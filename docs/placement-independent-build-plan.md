@@ -270,9 +270,16 @@ Gate: product identity encoding rejects a host path rather than canonicalizing
 it; no product compiler invocation carries a prefix mapping; and every product
 task identity is unchanged by relocating the checkout or the store.
 
-## Phase 4: Prove Reproducibility Across Checkouts and Machines
+## Phase 4: Prove Reuse and Artifact Agreement Across Checkouts
 
-Status: active
+Status: complete
+
+Gate evidence: both invocation orderings reuse 130 of 160 tasks without
+repeating compilation, and 36 product-store manifests accept provenance from
+both checkouts only after complete archive and file-digest agreement. The
+dirty-to-committed source comparison also preserves all 1505 identity
+components. These are the bounded two-checkout gates; cross-machine cache
+agreement belongs to the Linux development-host plan.
 
 Protected-main CI and the authoritative checkout resolve the same task
 identities and machine-store coordinates. Revision
@@ -499,8 +506,8 @@ The thirty are the same thirty each way, and each belongs to a category this
 gate already excludes: eight declared to run every time or discovered directly
 from one, two whose incrementality SwiftPM owns, two always-run test lowerings,
 the provenance-stamped source snapshot with the seven publication tasks beneath
-it, and the tests and release gates. What remains of Phase 4 is product-store
-digest agreement across the two checkouts.
+it, and the tests and release gates. Product-store digest agreement supplies
+the other part of this gate, as recorded below.
 
 Byte-identity is the assertion, not identity equality. Equal identities that
 name unequal artifacts is the failure this plan exists to prevent, and only
@@ -566,70 +573,32 @@ trusting the run that produced it. A product cohort admitted for signing
 carries the digest a rebuild reproduces, and a cohort that fails to reproduce
 is refused regardless of which run produced it.
 
-Status: partly established, and by a mechanism that was not built for it.
+Status: active
 
-Thirty-six of the eighty-four cohorts the product store holds -- eighteen per
-architecture -- carry provenance from two independent producers against one
-manifest. That is a reproduction result rather than a coincidence of storage:
-publishing an identity that already exists compares the entire incoming
-manifest against the stored one, archive digest and every file digest included,
-and refuses a mismatch as an artifact that "already exists with a different
-manifest". Two productions of one cohort identity have therefore agreed byte
-for byte, and a third that disagreed would already be refused. The remaining
-forty-eight were published by one producer, so nothing has checked them.
+Deliberate reassembly reproduced both architectures' retained package cohorts.
+The remaining gate is digest-bound reproduction evidence required by signing
+and publication admission, implemented with those consumers in the package
+distribution plan.
 
-Two things separate that from the gate. The first is that the check is
-incidental: it fires only where a second producer happens to publish the same
-identity, so a cohort is verified by luck of scheduling rather than because
-anything asked. A single run cannot verify one deliberately, because
-`--verify-reproduction` compares productions under the SwiftPM scratch roots
-and stops there -- it reaches compiled products and never the packages
-assembled from them, which is what a cohort is.
+The package entrypoint names the cohort and its publication as rebuild roots.
+A deliberate rebuild reassembles at the existing artifact identity; product-store
+publication compares the complete manifest, archive digest, and every file
+digest with the retained product and rejects a mismatch. Both architectures
+reassembled and republished the forty-eight retained cohorts with unchanged
+archive digests. Separate two-checkout production also established matching
+manifests for thirty-six products carrying both provenance authorities.
 
-The second is that nothing yet refuses. Signing and release publication belong
-to the [Linux package distribution and update
-plan](linux-package-distribution-and-update-plan.md) and do not exist, so the
-clause about what cannot reach them has nothing to attach to. Recording a
-reproduction qualification before there is a consumer for it would be
-scaffolding, and the qualification record already carries a role, a capability,
-an evidence digest and a qualifier trust domain, so the shape is there when the
-consumer arrives.
+Keep reproduction at the declared output slots: moving package assembly into
+a sibling root changes the cohort identity and would compare different
+products. Reassembly reuses qualified payload inputs and does not make delivery
+compile source.
 
-What this phase needs next is therefore the first gap and not the second:
-reproduction verification that reaches through packaging, so that one run can
-establish what two runs currently establish between them by accident.
-
-Two ways of reaching it were tried and neither works, for reasons worth
-keeping. Producing into a sibling, which is how the scratch roots are verified,
-cannot be applied to the packaging roots: `${artifacts}/package-work/...`
-appears in the cohort's identity, so a moved root is a different cohort, and
-the second production would be published beside the first rather than compared
-against it. That is not a defect in the roots -- a declared output slot is the
-contract other tasks reference by name, and belongs in identity for the same
-reason the scratch does not.
-
-Forcing the tail to re-run in place did not reach it either, until the
-entrypoint named what it is for. Rebuilding forces the tasks a selection names
-rather than everything beneath them, and the packaging entrypoint named only
-its terminal storage tasks, so a request to rebuild the packages rebuilt none
-of them and the cohort upstream was reused however often it was asked for. The
-entrypoint now names the cohort and the publication that stores it as well.
-Reachability was never the only thing a root decides.
-
-That is the whole of the mechanism, because the comparison already existed.
-Asking for the rebuild re-assembles each cohort at the identity it already has,
-publication meets the manifest the store retained, and an identity that exists
-is refused unless every digest in it matches. Run against the store's
-forty-eight retained cohorts, both architectures re-assembled and republished
-and every identity kept its archive digest, so the cohorts reproduce -- asked
-for by one run, rather than waited for until a second producer happened to
-arrive.
-
-What remains is the refusal. Nothing consumes this yet, because signing and
-release publication are not built, and a reproduction qualification recorded
-before there is a consumer would be scaffolding. The record already carries a
-role, a capability, an evidence digest and a qualifier trust domain for when
-one exists.
+Signing and release publication are not implemented yet. Their admission must
+require reproduction evidence naming the exact admitted cohort and reject
+missing or divergent results. The qualification record already supports the
+role, capability, evidence digest, and qualifier trust domain needed by that
+consumer. Final version-bearing packages and signed repository contents retain
+their own reproduction gates in the package distribution plan.
 
 Gate: rebuilding an admitted cohort from its recorded source and toolchain
 reproduces its exact digests; a cohort whose rebuild diverges cannot reach

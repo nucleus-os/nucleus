@@ -381,6 +381,13 @@ Status: complete.
 
 ## Phase 3: Build each generation from its predecessor
 
+Status: deferred
+
+The completed immutable source-image contract supports delivery today. Resume
+this optimization at its position in the [execution inventory](README.md),
+starting with measurements of source preparation stages. It is not a
+prerequisite for package reproduction, signing, or repository publication.
+
 Phases 1 and 2 reduce how many times the tree is materialized and what it
 costs to read each file. Neither reduces how many files are read, which stays
 at the whole tree for every source revision.

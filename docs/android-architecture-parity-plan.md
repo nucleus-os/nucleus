@@ -61,9 +61,11 @@ itself, so a consumer outside the AOSP container — the package input, and an
 installed runtime re-verifying later — holds one artifact rather than reaching
 into the build that produced it.
 
-What remains unproven is the cohort. No Linux runtime package has been
-assembled from either input, because assembling one requires building Chromium
-for both architectures.
+Both complete architecture cohorts now assemble and pass package lifecycle
+qualification from graph-produced inputs. Phase 5 records protected-main run
+33831059003 as the gate evidence. Phase 6 remains pending: physical arm64 guest
+qualification requires native host-toolchain, application-integration, and
+container-security acceptance.
 
 ## Phase 1: Separate the Device Tree From the Product
 
@@ -242,7 +244,7 @@ artifact, and the synthesized default input path is gone along with
 `--android-arm64`, `--android-x86-64`, and the path-supplied
 `collider android-runtime package-input` command.
 
-The first half of the gate is met. `collider package linux-runtime` assembles
+`collider package linux-runtime` assembles
 and qualifies both architectures' complete cohorts from graph-produced inputs
 alone, including `nucleus-android` for each: `nucleus-android_arm64.deb`,
 `nucleus-android-...aarch64.rpm`, and `nucleus-android-...aarch64.pkg.tar.zst`

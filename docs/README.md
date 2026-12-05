@@ -30,157 +30,104 @@ Architecture and contract documents describe the current system. An implementati
 
 ## Active execution plans
 
-Execute these phases in the declared order. The order is architecture first:
-the identity, artifact, and reproducibility invariants are established before
-the delivery contracts that consume them.
+Execute these phases in the declared order. Content-based build identity,
+immutable Chromium source images, and two-checkout reuse are established.
+Package qualification now resolves exact artifacts and provenance from the
+read-only product store without producer workspaces; both architectures pass
+all three package-family qualifiers. The next delivery milestone is a clean
+Linux machine installing an exact, signed, versioned cohort from a locally
+assembled repository.
 
-This inverts the previous sequence, which placed production artifact identity,
-qualification, packaging, CI, signing, publication, and distribution ahead of
-the architectural work on the theory that delivery contracts constrain the
-architecture serving them. The inversion is deliberate and it is not free:
-steps 1 through 4 deliver no product. It was taken because two invariants the
-delivery contracts depend on were not held, and the plans that establish them
-had been scheduled last. Chromium's prepared tree was a mutable workspace
-addressed by a hand-maintained cache key the graph could not see, and
-reproducibility across checkouts cannot be proven while a primary build input
-is established that way. That one is now held: the tree is a reproducible
-image whose filesystem identity and timestamps derive from the pinned inputs.
-The identity model's full-catalog acceptance is
-held too. What the remaining foundations still owe is the evidence that
-follows from both: reuse and reproduction across machines. Delivering against
-unproven reproducibility remains the larger risk.
-
-One consequence is recorded rather than silently accepted: the Collider
-architecture simplification stays late. It is pure restructuring that changes
-no behavior, and performing it before the packaging and publication contracts
-settle means restructuring against contracts that still move. Hoisting it
-would be paid for twice.
+The [placement-independent build plan](placement-independent-build-plan.md)
+records reuse in both local/automated orderings, product-store byte agreement,
+and deliberate package reproduction. Delivery still needs to require that
+reproduction evidence. Cross-machine cache agreement belongs to the Linux
+x86_64 development-host plan; it is not a prerequisite for this single-builder
+release pipeline. The macOS host-tool VM phase remains deferred until host
+execution produces a delivered artifact.
 
 The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Foundations
-
-1. Complete Phase 3 of
-   [Chromium source materialization](chromium-source-materialization-plan.md),
-   building each generation from its predecessor so that rolling one
-   dependency stops costing a full checkout and a full image. Phases 1 and 2
-   are done: the prepared tree was the last major build input that was not an
-   artifact -- a wipe-and-refill into a mutable workspace, keyed by a
-   `.nucleus-source-id` the graph could not see -- and it is now a reproducible
-   ext4 image written on the host by `SourceImageAssembly` and attached
-   read-only as a block device by every consumer. That retired the
-   wipe-and-refill's non-atomicity, the hand-maintained key, the source lock,
-   and the host open-file ceiling that failed the sweep on 2026-09-01, so
-   raising `kern.maxfiles` is not needed. What remains costly is that a
-   one-line dependency roll still rebuilds the whole tree and rewrites the
-   whole 29 GiB image, which is what Phase 3 addresses. Its safety property is
-   that a generation built incrementally is indistinguishable from one built
-   whole, which is what the content-based assessment in [build consumption
-   identity](build-consumption-identity-plan.md) exists to verify.
-2. Complete the reuse and reproduction acceptance in Phase 4 of the
-   [placement-independent build plan](placement-independent-build-plan.md).
-   Product execution uses canonical paths, and Phase 3's product-identity
-   rejection boundary has passed protected-main packaging. Record the remaining
-   local-to-automated cache reuse evidence. This was ordered after the Chromium
-   source work because position independence could not be claimed while a
-   primary input was established by a hand-keyed mutable workspace; that input
-   is now a content-addressed image whose filesystem identity and timestamps
-   are derived from the pinned inputs, so the evidence is the only thing still
-   outstanding. The macOS host-tool VM phase remains deferred until host
-   execution produces a delivered artifact.
-3. Complete the remaining gates in Phases 4, 5, and 7 of the
-   [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md).
-   The protected-main host-contract, provenance, build, and test lanes already
-   run successfully, and the installed root boot coordinator restores the
-   builder-domain container and runner services without an interactive login.
-   Protected-main supersession is accepted: a push admitted a newer revision
-   sixteen minutes into the previous sweep, the superseded run concluded
-   cancelled thirty-one seconds later and was recorded `interrupted` rather
-   than `failed`, and the superseding sweep took admission and passed with
-   nothing stranded. Prove the corrected local-to-automated warm-state reuse,
-   exercise a real host restart, and complete the container-network,
-   quarantine, and recovery gates. These are control-plane exercises rather
-   than code.
-4. Complete the product-store qualification and delivery remaining in Phase 6
-   of the [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md),
-   closing the verification graph against the artifacts steps 1 and 2
-   establish.
-
 ### Delivery
 
-5. Execute `collider build swift-sdk --rebuild`, the deliberate forced
-   production proving the target SDK builds from the snapshot host. Every
-   Ubuntu package now resolves through a declared `snapshot.ubuntu.com`
-   timestamp, so the availability risk that gate covered is already retired.
-   Phase 9 of the [build input currency plan](build-input-currency-plan.md)
-   remains blocked upstream: retiring the `/opt/swift-compat` closure waits on
-   swift.org publishing a 6.4 Ubuntu 26.04 toolchain, and no reordering
-   advances it.
-6. Execute the one outstanding gate of the completed
+1. Complete Phases 5 and 6 of the
+   [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
+   Authenticate protected-main inputs at the reservation authority, finalize
+   the exact payloads under reserved `YYYY.MM.DD.N` versions, qualify those
+   final bytes, assemble signed repository snapshots and enrollment packages
+   offline, and remove Collider's product-installation commands. Complete the
+   reproduction-evidence admission in Phase 5 of the
+   [placement-independent build plan](placement-independent-build-plan.md)
+   as part of signing admission. The allocator and deliberate package
+   reproduction already exist; signing must require digest-bound evidence.
+2. Complete Phase 6 of the
+   [Linux distribution portability plan](linux-distribution-portability-plan.md)
+   using the signed local repository snapshots. Qualify each unchanged artifact
+   digest across the declared distribution matrix without rebuilding it.
+3. Complete the remaining control-plane gates in Phases 4, 5, and 7 of the
+   [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md).
+   Two-ordering warm reuse and protected-main supersession are accepted.
+   Exercise a real host restart and complete container-network denial,
+   quarantine, and recovery qualification before external publication.
+4. Execute `collider build swift-sdk --rebuild`, proving target SDK production
+   from the declared Ubuntu snapshot inputs. Phase 9 of the
+   [build input currency plan](build-input-currency-plan.md) remains blocked
+   upstream on a Swift 6.4 Ubuntu 26.04 toolchain; that availability dependency
+   does not block local repository finalization.
+5. Execute the outstanding reconstruction gate of the
    [build store retention plan](build-store-retention-plan.md): delete the
-   on-demand AOSP source-input cache and re-hydrate 73.4 GiB over host
-   networking to prove the tree it promises to reconstruct.
-7. Complete Phases 5 and 6 of the
-    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
-    to reserve immutable `YYYY.MM.DD.N` nightly versions, finalize and qualify
-    the exact version-bearing cohorts, assemble signed repository snapshots
-    offline, and remove Collider's remaining product-installation commands.
-8. Complete Phases 1 through 5 of the
-    [Android native arm64 host toolchain plan](android-native-arm64-host-toolchain-plan.md).
-    Protected-main packaging does not wait for this reliability work. Measure
-    the translated host workload against the existing generations, then supply
-    the missing native host toolchains and prove both products without
-    translation before unattended Android qualification can be accepted.
-9. Complete Phase 6 of the
-    [Linux distribution portability plan](linux-distribution-portability-plan.md)
-    using the signed local repository snapshots: qualify each unchanged
-    artifact digest across the declared distribution matrix without rebuilding
-    it.
-10. Complete the remaining qualification plans in the order listed below.
-    Their agent-runnable gates bind native, physical, security, and product
-    evidence to the package cohorts, and complete the qualification portion of
-    the protected-main verification graph.
-11. Complete Phase 7 of the
-    [Linux distribution portability plan](linux-distribution-portability-plan.md)
-    on physical arm64 and x86_64 hardware. After the Android application and
-    container-security gates are complete, execute Phase 6 of the
-    [Android architecture parity plan](android-architecture-parity-plan.md) on
-    physical arm64 hardware as part of the same hardware-qualification stage.
-12. Complete Phase 7 of the
-    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
-    to publish qualified repository cohorts through the separated GitHub
-    Release and R2 authorities.
-13. Complete Phase 8 of the
+   on-demand AOSP source-input cache and re-hydrate it over host networking.
+   The plan records this as an unexecuted gate despite completed implementation.
+6. Complete Phases 1 through 5 of the
+   [Android native arm64 host toolchain plan](android-native-arm64-host-toolchain-plan.md).
+   Measure the translated host workload, supply the missing native host
+   toolchains, and prove both products without translation before unattended
+   Android qualification. Both architecture package inputs and cohorts already
+   exist; this work qualifies host-tool reliability.
+7. Complete the qualification plans in the sequence listed below. Bind their
+   native, security, and product evidence to the exact package cohorts and
+   complete the qualification portion of CI Phase 6.
+8. Complete Phase 7 of the
+   [Linux distribution portability plan](linux-distribution-portability-plan.md)
+   on physical arm64 and x86_64 hardware. Complete Phase 6 of the
+   [Android architecture parity plan](android-architecture-parity-plan.md)
+   after its native host-toolchain, application-integration, and
+   container-security activation gates.
+9. Complete Phase 7 of the
+    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
+    Publish qualified cohorts through the separated GitHub Release and R2
+    authorities. Complete the delivery portion of CI Phase 6 against these
+    exact signed artifacts, without compilation or artifact substitution.
+10. Complete Phase 8 of the
     [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
-    against the native package, repository, and qualification pipeline. Its
-    declared cold reconstruction is the machine-scale gate on steps 1 and 2,
-    which is why it stays last among the CI phases.
-14. Complete Phase 8 of the
+    against the package, repository, and qualification pipeline, including its
+    declared cold reconstruction and publication acceptance.
+11. Complete Phase 8 of the
     [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
-    to publish and qualify the nightly native update lifecycle.
-15. Complete the
+    to qualify public nightly enrollment, installation, ordinary native updates,
+    interruption recovery, downgrade, key transition, removal, and reinstallation.
+12. Resume Phase 3 of
+    [Chromium source materialization](chromium-source-materialization-plan.md).
+    Measure source preparation stages before implementing incremental
+    generations. Phases 1 and 2 already establish the immutable source-image
+    contract; this optimization does not gate repository delivery.
+13. Complete the
     [Collider architecture simplification plan](collider-architecture-simplification-plan.md)
-    after the nightly lifecycle fixes the build, packaging, qualification, and
-    publication contracts. Decompose catalog construction, storage policy,
-    package assembly, recipe ownership, and command execution policy before
-    adding new development-host execution surfaces.
-16. Complete Phase 9 of the
+    after the nightly lifecycle fixes the contracts it restructures.
+14. Complete Phase 9 of the
     [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
-    to add non-installed remote development generations over the established
-    product-artifact contract.
-17. Complete Phases 2 through 6 of
-    [macOS remote development](macos-remote-development-plan.md), including the
-    private-host, session-continuity, admission, presentation-target, and final
-    cutover gates.
-18. Complete Phases 3 through 13 of the
+    to add non-installed remote development generations.
+15. Complete Phases 2 through 6 of
+    [macOS remote development](macos-remote-development-plan.md), including its
+    private-host, session-continuity, admission, presentation-target, and cutover
+    gates.
+16. Complete Phases 3 through 13 of the
     [Linux x86_64 development host plan](linux-x86-64-development-host-plan.md).
-    The contributor workflow adds backend-neutral execution, a private
-    content-addressed action cache for Siso, Swift, and qualified compiler
-    actions, and signed OCI bootstrap inputs. Mutable build workspaces remain
-    host-local, cache results confer no CI or release authority, and Linux
-    remains capable of a complete uncached build.
+    Add backend-neutral execution, private content-addressed action caches, and
+    signed OCI bootstrap inputs. Cross-machine cache agreement is qualified
+    here; developer cache results confer no CI or release authority.
 
 ### Component implementation plans
 
@@ -190,16 +137,16 @@ dependency order:
 1. [RN networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
 2. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
 3. [Android render stack](android-render-stack-plan.md)
-3. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
-4. [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
-5. [Native shell completion](native-shell-completion-plan.md)
-6. [Screen capture and recording](screen-recording-plan.md)
-7. [View pixel alignment](view-pixel-alignment-plan.md)
-8. [Glyph dilation](text-glyph-dilation-plan.md)
+4. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
+5. [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
+6. [Native shell completion](native-shell-completion-plan.md)
+7. [Screen capture and recording](screen-recording-plan.md)
+8. [View pixel alignment](view-pixel-alignment-plan.md)
+9. [Glyph dilation](text-glyph-dilation-plan.md)
 
 ### Qualification sequence
 
-Step 13 executes these qualification plans after their corresponding
+The delivery qualification stage executes these plans after their corresponding
 implementation inputs are available:
 
 1. [Swift target SDK and Skia](swift-sdk-and-skia-qualification-plan.md)
@@ -210,10 +157,10 @@ implementation inputs are available:
 6. [Chromium and CEF products](chromium-cef-product-qualification-plan.md)
 7. [Nucleus Browser](nucleus-browser-qualification-plan.md)
 
-Step 14 consumes the completed Android application-integration and
-container-security gates before accepting Android architecture parity Phase 6;
-cross-architecture inspection and translated execution never substitute for
-that physical arm64 result.
+The hardware-qualification stage consumes the completed Android
+application-integration and container-security gates before accepting Android
+architecture parity Phase 6; cross-architecture inspection and translated
+execution never substitute for that physical arm64 result.
 
 ## Completed architecture consolidation
 
