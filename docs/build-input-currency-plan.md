@@ -199,7 +199,7 @@ commit -- and no Node 20 deprecation warning appears in the run.
 
 ## Phase 5: Apple container stack currency
 
-Status: active
+Status: complete
 
 The builder host's Apple container runtime, the `third-party/container` fork
 Collider links, and the `nucleus-os/containerization` fork move together. The
@@ -244,6 +244,13 @@ Gate: `swift test --package-path collider` and `swift test --package-path
 collider/engine`; then, with the signed 1.7.1 installer on the builder host and
 its per-user service restarted, a protected-main sweep whose host-contract check
 reports 1.7.1 and whose Linux build, test, and packaging lanes pass.
+
+Gate evidence: [protected-main run 47567912765](https://github.com/nucleus-os/nucleus/actions/runs/47567912765)
+verified revision `093308c863f233de911566e544405b3cc093661c` against container
+1.7.1 with 379 executed and 9 clean tasks and no failures. Provisioning the
+per-user service requires running the installer in the builder's own launchd
+bootstrap namespace (`launchctl asuser`); under plain `sudo -u` the health
+check's XPC lookup fails and reports a healthy service as down.
 
 ## Phase 6: Source-built native dependency currency
 
@@ -375,14 +382,13 @@ SONAMEs, so the 26.04 toolchain runs on the 26.10 base without this closure.
 
 Status: active
 
-Protected-main verification has not passed since 2026-09-10: the builder host
-received container 1.5.0 outside its contract. Phase 5 moves the stack to
-1.7.1; this phase proves it and brings the remaining CI host inputs current.
-The GitHub Actions runner moves to 2.338.2 and `actions/upload-artifact` to
-v7.0.2, both by exact archive digest or commit.
+Phase 5 restored protected-main verification on container 1.7.1. This phase
+brings the remaining CI host inputs current: the GitHub Actions runner moves to
+2.338.2 and `actions/upload-artifact` to v7.0.2, both by exact archive digest or
+commit.
 
-Gate: a protected-main sweep passes the host-contract check against container
-1.7.1 and runner 2.338.2 and completes the full graph.
+Gate: a protected-main sweep passes the host-contract check against runner
+2.338.2 and completes the full graph.
 
 ## Phase 11: Ubuntu 26.10 and the Swift 6.4.3 release
 

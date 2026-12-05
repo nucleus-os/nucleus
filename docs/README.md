@@ -62,14 +62,12 @@ verification below.
 
 ### Delivery
 
-1. Complete Phase 5 and Phases 10 through 17 of the
-   [build input currency plan](build-input-currency-plan.md). Protected-main
-   verification has not passed since the builder host received container 1.5.0
-   outside its contract, and the closure has drifted three to six months behind
-   upstream. The phases restore verification, then move the closure to Ubuntu
-   26.10, the Swift 6.4.3 release, CMake 4, current SwiftPM packages, Chromium
-   158, React Native 0.88, current JavaScript tooling, and AOSP r2, in that
-   order.
+1. Complete Phases 10 through 17 of the
+   [build input currency plan](build-input-currency-plan.md). The closure has
+   drifted three to six months behind upstream; the phases move the CI host to
+   the current runner, then the closure to Ubuntu 26.10, the Swift 6.4.3
+   release, CMake 4, current SwiftPM packages, Chromium 158, React Native 0.88,
+   current JavaScript tooling, and AOSP r2, in that order.
 2. Complete Phases 5 and 6 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Authenticate protected-main inputs at the reservation authority, finalize

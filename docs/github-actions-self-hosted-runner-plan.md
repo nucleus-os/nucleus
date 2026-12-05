@@ -973,7 +973,9 @@ the declared recovery gate completes.
 Status: active. The host-contract, provenance, build, test, and Linux-runtime
 packaging lanes run as one prepared `collider verify all` graph on protected
 main, and their evidence outlives ordinary local work. Source-free package-store
-qualification is implemented and locally accepted for both architectures.
+qualification is implemented and passed protected-main
+[run 47567912765](https://github.com/nucleus-os/nucleus/actions/runs/47567912765)
+for both architectures.
 Native/hardware qualification and delivery remain pending.
 
 Gate evidence: [protected-main run 33831059003](https://github.com/nucleus-os/nucleus/actions/runs/33831059003)
