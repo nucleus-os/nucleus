@@ -127,7 +127,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ needs.admission.outputs.revision }}
-          submodules: recursive
+          submodules: false
+      - name: Check out the pinned submodules
+        run: tools/checkout-pinned-submodules.sh
       - name: Begin diagnostic capture
         id: diagnostics
         run: python3 tools/ci-diagnostics.py begin
