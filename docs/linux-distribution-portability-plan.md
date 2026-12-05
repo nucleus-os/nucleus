@@ -36,21 +36,23 @@ code paths to this plan.
 
 The compositor, window manager, shell, and session protocol are Linux-facing and
 contain no essential Ubuntu product architecture. Collider now declares glibc
-2.43 as the minimum Linux ABI and classifies the supported ELF closure by SONAME
+2.44 as the minimum Linux ABI and classifies the supported ELF closure by SONAME
 as either artifact-owned or host-owned. Unknown dependencies fail staging and
 validation.
 
-The baseline is 2.43 because the target sysroot is built from Ubuntu 26.04, and
-glibc 2.43 re-versioned a batch of libm functions the Swift runtime calls: the
-runtime binds thirteen math symbols to `GLIBC_2.43`, so a payload built from
-that sysroot requires 2.43 wherever it runs. A distribution older than that is
-not supported, which excludes Ubuntu 24.04, Debian 13, and RHEL 10.
+The baseline is 2.44 because Ubuntu 26.10 is the target distribution and the
+release the target sysroot is built from: a payload binds the sysroot's symbol
+versions and requires them wherever it runs. A distribution older than that is
+not supported, which excludes Ubuntu 26.04 LTS and earlier, Debian 13, and
+RHEL 10. The host-owned TLS closure is OpenSSL 4 (`libssl.so.4`,
+`libcrypto.so.4`) with Ubuntu's `libupki_openssl.so.1`, because 26.10's curl
+links both.
 
-- the target Swift SDK is published as `nucleus-linux-glibc-2.43.sdk` beneath
+- the target Swift SDK is published as `nucleus-linux-glibc-2.44.sdk` beneath
   each architecture triple;
-- Ubuntu Resolute packages remain pinned SDK assembly inputs but do not appear
+- Ubuntu 26.10 packages remain pinned SDK assembly inputs but do not appear
   in installed SDK paths or metadata;
-- SDK and runtime validation reject glibc imports newer than `GLIBC_2.43`;
+- SDK and runtime validation reject glibc imports newer than `GLIBC_2.44`;
 - libc++, libc++abi, libunwind, the Swift runtime, and Nucleus-owned native
   libraries are artifact-owned;
 - glibc, graphics, input, seat, PAM, and service-manager libraries are

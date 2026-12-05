@@ -947,7 +947,7 @@ private func fixtureNativeBuilder(
             environment: environment,
             swiftPMOverlayRevision:
                 "5f40ba93598ca18b00c114e6dad28acdeebbbb60",
-            androidNDKRoot: "/opt/android-ndk-r30-beta3"),
+            androidNDKRoot: "/opt/android-ndk-r30"),
         swiftSDK: swiftSDK,
         nativeSysroot: swiftSDK,
         packageRootViews: [
@@ -2416,13 +2416,13 @@ private func artifactInput(
     #expect(
         androidExecutions[0].command.contains {
             $0.contains(
-                #"target_cc="/usr/bin/clang --target=aarch64-linux-android24 --sysroot=/opt/android-ndk-r30-beta3/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fno-addrsig""#
+                #"target_cc="/usr/bin/clang --target=aarch64-linux-android24 --sysroot=/opt/android-ndk-r30/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fno-addrsig""#
             )
         })
     #expect(
         androidExecutions[0].command.contains {
             $0.contains(
-                #"target_cxx="/usr/bin/clang++ --target=aarch64-linux-android24 --sysroot=/opt/android-ndk-r30-beta3/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fno-addrsig""#
+                #"target_cxx="/usr/bin/clang++ --target=aarch64-linux-android24 --sysroot=/opt/android-ndk-r30/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fno-addrsig""#
             )
         })
     for task in [linuxTask, androidTask] {

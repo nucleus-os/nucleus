@@ -2005,7 +2005,7 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
             // The generator names its output for the release it built from,
             // which is the release the builder image runs.
             let generatedTargetRoot = generatedTripleRoot.appending(
-                "ubuntu-resolute.sdk")
+                "ubuntu-stonking.sdk")
             let finalTripleRoot = finalLinuxSDK.appending(target.triple)
             let finalTargetRoot = finalTripleRoot.appending(
                 NucleusLinuxABI.sdkDirectoryName)
@@ -2015,7 +2015,7 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
                 "--no-host-toolchain",
                 "--target", target.triple,
                 "--distribution-name", "ubuntu",
-                "--distribution-version", "26.04.1",
+                "--distribution-version", "26.10",
                 "--swift-version", snapshot,
                 "--target-swift-package-path", target.runtimeInstall.string,
                 "--sdk-name", temporarySDKName,

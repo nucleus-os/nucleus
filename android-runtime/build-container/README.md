@@ -1,6 +1,6 @@
 # AOSP build container
 
-Collider prepares two thin Ubuntu 26.04 LTS images above the shared, pinned
+Collider prepares two thin Ubuntu 26.10 images above the shared, pinned
 native dependency image. The build image owns AOSP compilation. The artifact
 image owns local-development signing, image assembly, and validation. Changes
 to artifact processing therefore do not invalidate the expensive AOSP compile

@@ -5,7 +5,7 @@ not part of the portable Nucleus core. It defines the hermetic Linux environment
 used by the native SDK and product build lanes.
 
 Collider reads `native-builder-inputs.json`, downloads every digest-pinned
-archive and each pinned Ubuntu 26.04 snapshot `InRelease` file on the macOS
+archive and each pinned Ubuntu 26.10 snapshot `InRelease` file on the macOS
 host, and keeps those files in the persistent Nucleus cache. The signed release
 metadata supplies the package-index paths, sizes, and digests. Collider then
 runs `resolve-apt-packages.sh` in an offline resolver image to generate the

@@ -71,12 +71,13 @@
 [submodule "swift-sdk/source/swift"]
 	path = swift-sdk/source/swift
 	url = git@github.com:nucleus-os/swift.git
+	branch = nucleus-6.4.3
 [submodule "swift-sdk/source/swift-collections"]
 	path = swift-sdk/source/swift-collections
 	url = https://github.com/apple/swift-collections.git
 [submodule "swift-sdk/source/swift-corelibs-foundation"]
 	path = swift-sdk/source/swift-corelibs-foundation
-	url = git@github.com:nucleus-os/swift-corelibs-foundation.git
+	url = https://github.com/swiftlang/swift-corelibs-foundation.git
 [submodule "swift-sdk/source/swift-corelibs-libdispatch"]
 	path = swift-sdk/source/swift-corelibs-libdispatch
 	url = https://github.com/swiftlang/swift-corelibs-libdispatch.git
@@ -95,17 +96,18 @@
 [submodule "swift-sdk/source/swift-sdk-generator"]
 	path = swift-sdk/source/swift-sdk-generator
 	url = git@github.com:nucleus-os/swift-sdk-generator.git
+	branch = nucleus-6.4.3
 [submodule "swift-sdk/source/swift-testing"]
 	path = swift-sdk/source/swift-testing
 	url = https://github.com/swiftlang/swift-testing.git
 [submodule "swift-sdk/source/swift-build"]
 	path = swift-sdk/source/swift-build
 	url = git@github.com:nucleus-os/swift-build.git
-	branch = codex/linux-host-tool-sdk
+	branch = nucleus-6.4.3
 [submodule "swift-sdk/source/swift-package-manager"]
 	path = swift-sdk/source/swift-package-manager
 	url = git@github.com:nucleus-os/swift-package-manager.git
-	branch = codex/linux-swiftpm-overlay
+	branch = nucleus-6.4.3
 [submodule "swift-wayland/third-party/wayland"]
 	path = swift-wayland/third-party/wayland
 	url = https://gitlab.freedesktop.org/wayland/wayland.git

@@ -1,20 +1,10 @@
 {
-  "ubuntuSnapshot": "20260829T000000Z",
+  "ubuntuSnapshot": "20261205T000000Z",
   "archives": [
     {
       "name": "swift-arm64.tar.gz",
-      "url": "https://download.swift.org/swift-6.4.x-branch/ubuntu2404-aarch64/swift-6.4.x-DEVELOPMENT-SNAPSHOT-2026-08-26-a/swift-6.4.x-DEVELOPMENT-SNAPSHOT-2026-08-26-a-ubuntu24.04-aarch64.tar.gz",
-      "sha256": "040c5d553abed9591db318bdf04688e7361eaba192acc787bb836fb1a28a092f"
-    },
-    {
-      "name": "swift-libxml2-arm64.deb",
-      "url": "https://snapshot.ubuntu.com/ubuntu/20260829T000000Z/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3ubuntu3.8_arm64.deb",
-      "sha256": "f833e07c5dffb9f7a26084522ef58854c4297982439a2affc94e20dbb495c696"
-    },
-    {
-      "name": "swift-libicu74-arm64.deb",
-      "url": "https://snapshot.ubuntu.com/ubuntu/20260829T000000Z/pool/main/i/icu/libicu74_74.2-1ubuntu3_arm64.deb",
-      "sha256": "041df33ab32c57287a62ba141890a82512bf092854be455259c8034ab7ae9fbc"
+      "url": "https://download.swift.org/swift-6.4.3-release/ubuntu2604-aarch64/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-ubuntu26.04-aarch64.tar.gz",
+      "sha256": "5113532a8a9a915fb492c070270ae56eec9e2519f25f94e4742514320a8276b4"
     },
     {
       "name": "cmake-arm64.tar.gz",
@@ -23,32 +13,32 @@
     },
     {
       "name": "node-arm64.tar.xz",
-      "url": "https://nodejs.org/dist/v26.8.1/node-v26.8.1-linux-arm64.tar.xz",
-      "sha256": "23c1b4d19e2f12a7d06fe8aa3d6e0e4923cf77a47e13c5ccdf32fadaa33960f2"
+      "url": "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-arm64.tar.xz",
+      "sha256": "99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833915e872b"
     },
     {
       "name": "bun-arm64.zip",
-      "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.0/bun-linux-aarch64.zip",
-      "sha256": "4b1a332ee861983eb93bcfe6f770fff94e3e31b2c388bdaea3c8ed35e58eed0e"
+      "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip",
+      "sha256": "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84"
     },
     {
-      "name": "android-ndk-r30-beta3-linux.zip",
-      "url": "https://dl.google.com/android/repository/android-ndk-r30-beta3-linux.zip",
-      "sha256": "2698cca1e9f161048ecd84e1e70a556e1aa00b78409473d4c1e87969d40c3efc"
+      "name": "android-ndk-r30-linux.zip",
+      "url": "https://dl.google.com/android/repository/android-ndk-r30-linux.zip",
+      "sha256": "753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2"
     }
   ],
   "aptRepositories": [
     {
-      "suite": "resolute",
-      "inReleaseSHA256": "45f95ce276cdba3e41870516a130e03c58b8b7a79e9546b0efe9e526d255740c"
+      "suite": "stonking",
+      "inReleaseSHA256": "432b0f2ad42b2a997e2b373f5b61cabb3e80b3c5348cd0ff4b9cfc4df2e3d8fb"
     },
     {
-      "suite": "resolute-updates",
-      "inReleaseSHA256": "6d0779547cfe56239474b34d632ace29ace7a3814929423d8a9f6e4158c65402"
+      "suite": "stonking-updates",
+      "inReleaseSHA256": "0c326adc536c5e2b2661c83f71fdbe561e889d18bf6082bd4b9e3acf91447216"
     },
     {
-      "suite": "resolute-security",
-      "inReleaseSHA256": "69f139ab913aa85d68807b47e21b015449c0614399b2a783b22772fd7cb390a8"
+      "suite": "stonking-security",
+      "inReleaseSHA256": "74a28c0821d6baa352ffde7837b6363518afe3cfe58ae04c95879ce56bc25854"
     }
   ]
 }

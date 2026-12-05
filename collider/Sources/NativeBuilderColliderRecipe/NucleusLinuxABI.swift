@@ -9,12 +9,12 @@ public enum NucleusLinuxABI {
 
     /// The oldest glibc a Nucleus artifact may require.
     ///
-    /// Ubuntu 26.04 is the release the target sysroot is built from, and glibc
-    /// 2.43 re-versioned a batch of libm functions the Swift runtime calls, so
-    /// `libswiftCore`, `libFoundation`, and `libswiftGlibc` bind thirteen math
-    /// symbols to `GLIBC_2.43`. That is not something the ceiling can hold
-    /// below the sysroot: a payload built here needs 2.43 wherever it runs.
-    public static let minimumGlibcVersion = "2.43"
+    /// Ubuntu 26.10 is both the target distribution and the release the
+    /// target sysroot is built from, so the floor is that release's glibc.
+    /// A payload links against the sysroot's symbol versions and needs them
+    /// wherever it runs; holding the declared floor below the sysroot would
+    /// only move the failure from validation to the user's machine.
+    public static let minimumGlibcVersion = "2.44"
     public static let sdkDirectoryName =
         "nucleus-linux-glibc-\(minimumGlibcVersion).sdk"
 
@@ -43,7 +43,7 @@ public enum NucleusLinuxABI {
         "libbsd.so.0",
         "libbz2.so.1.0",
         "libcap.so.2",
-        "libcrypto.so.3",
+        "libcrypto.so.4",
         "libcurl.so.4",
         "libdl.so.2",
         "libdrm.so.2",
@@ -73,9 +73,10 @@ public enum NucleusLinuxABI {
         "librt.so.1",
         "libseat.so.1",
         "libssh.so.4",
-        "libssl.so.3",
+        "libssl.so.4",
         "libsystemd.so.0",
         "libudev.so.1",
+        "libupki_openssl.so.1",
         "libutil.so.1",
         "libvulkan.so.1",
         "libwacom.so.9",

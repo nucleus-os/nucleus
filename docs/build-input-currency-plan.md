@@ -386,6 +386,8 @@ Gate: a protected-main sweep passes the host-contract check against container
 
 ## Phase 11: Ubuntu 26.10 and the Swift 6.4.3 release
 
+Status: active
+
 The builder images, the Chromium build container, and the target sysroot move
 to Ubuntu 26.10 at one `snapshot.ubuntu.com` timestamp. The Swift closure
 moves from the 2026-08-26 development snapshot to `swift-6.4.3-RELEASE`: every
@@ -401,6 +403,21 @@ for 26.10, and 26.10 carries the SONAMEs that toolchain links. The
 are deleted. Bun converges on 1.4.5 in `tools/host-tools.json` and the builder
 inputs, which currently disagree; Node moves to 26.14.0 and the Android NDK from
 r30-beta3 to r30.
+
+Ubuntu 26.10 is the target distribution as well as the build base, so the
+target sysroot moves with the builder and the Linux ABI floor rises to glibc
+2.44. Ubuntu 26.04 LTS is unsupported from this phase on. 26.10's curl links
+OpenSSL 4 and `libupki_openssl`, so the host-owned SONAME closure names
+`libssl.so.4`, `libcrypto.so.4`, and `libupki_openssl.so.1`, and the sysroot
+pins `libssl4` and `libupki-openssl1` in place of `libssl3t64`.
+
+26.10's `InRelease` and package indexes publish only SHA-512. Collider's apt
+chain verifies indexes and packages by the signed SHA-512 list; that change
+lands first, against 26.04, which publishes both.
+
+The builder host's Android SDK is provisioned by hand, so the r30 NDK named by
+`core/android/gradle/libs.versions.toml` is installed into the builder's
+`android-sdks/ndk` alongside this phase.
 
 Gate: `collider build swift-sdk --rebuild` produces both architectures' target
 SDK from the release sources, the native builder rebuilds without the

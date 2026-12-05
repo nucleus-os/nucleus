@@ -408,7 +408,7 @@ import Testing
     #expect(inputs.linuxTargets.map(\.architecture) == [.arm64, .amd64])
     for target in inputs.linuxTargets {
         #expect(target.runtimeUbuntuPackages.count == 16)
-        #expect(target.sdkUbuntuPackages.count == 88)
+        #expect(target.sdkUbuntuPackages.count == 89)
         // The sysroot is closed under dependency, and the closure is transitive
         // rather than one level deep. Payload assembly walks the whole dynamic
         // graph and requires every undefined symbol in it to be defined
@@ -427,7 +427,7 @@ import Testing
         #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libcap-ng-dev_") })
         #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libgssapi-krb5-2_") })
         // Built from the release the builder image runs.
-        #expect(target.runtimeUbuntuPackages.contains { $0.path.contains("libc6_2.43") })
+        #expect(target.runtimeUbuntuPackages.contains { $0.path.contains("libc6_2.44") })
         #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libstdc++") })
         #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libicu") })
         #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libxml2") })
@@ -459,14 +459,14 @@ import Testing
     // a package and loses the file when a new one publishes, so a package that
     // named a live pool host would stop resolving without anything here
     // changing -- and the recorded hash would then describe a file nobody can
-    // obtain. The timestamp being a single declared field is what keeps 208
+    // obtain. The timestamp being a single declared field is what keeps 210
     // packages from drifting onto different archives, which is the state the
     // builder image reached while installing from two snapshots at once.
     #expect(inputs.ubuntuSnapshot.hasSuffix("Z"))
     let resolved = inputs.linuxTargets
         .flatMap(\.allUbuntuPackages)
         .map { inputs.url(for: $0) }
-    #expect(resolved.count == 208)
+    #expect(resolved.count == 210)
     #expect(
         resolved.allSatisfy {
             $0.hasPrefix("https://snapshot.ubuntu.com/ubuntu/\(inputs.ubuntuSnapshot)/pool/")

@@ -1,4 +1,4 @@
-FROM docker.io/library/ubuntu:26.04@sha256:2260313b31c8c011cd2eebe728008efac1b3982be73eb71348ea2648d2c0e09b
+FROM docker.io/library/ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -58,34 +58,8 @@ RUN sed -i 's/if delta > 0\.001:/if delta > 1.0:/' \
     && grep -Fq 'if delta > 1.0:' \
         /usr/lib/python3/dist-packages/mesonbuild/backend/backends.py
 
-# Swift.org's Ubuntu 24.04 compiler requires the libxml2.so.2 ABI, while the
-# Ubuntu 26.04 build environment intentionally provides libxml2.so.16. Keep the
-# exact older runtime closure isolated from the system multiarch directories so
-# it cannot replace the target SDK or the builder's native libraries.
-COPY inputs/archives/swift-libxml2-arm64.deb /tmp/swift-libxml2-arm64.deb
-COPY inputs/archives/swift-libicu74-arm64.deb /tmp/swift-libicu74-arm64.deb
-RUN echo 'f833e07c5dffb9f7a26084522ef58854c4297982439a2affc94e20dbb495c696  /tmp/swift-libxml2-arm64.deb' \
-        | sha256sum --check --strict \
-    && echo '041df33ab32c57287a62ba141890a82512bf092854be455259c8034ab7ae9fbc  /tmp/swift-libicu74-arm64.deb' \
-        | sha256sum --check --strict \
-    && mkdir -p \
-        /tmp/swift-compat-arm64 \
-        /opt/swift-compat/arm64 \
-    && dpkg-deb --extract /tmp/swift-libxml2-arm64.deb /tmp/swift-compat-arm64 \
-    && dpkg-deb --extract /tmp/swift-libicu74-arm64.deb /tmp/swift-compat-arm64 \
-    && cp -a /tmp/swift-compat-arm64/usr/lib/aarch64-linux-gnu/libxml2.so.2* \
-        /tmp/swift-compat-arm64/usr/lib/aarch64-linux-gnu/libicu*.so.74* \
-        /opt/swift-compat/arm64/ \
-    && printf '%s\n' /opt/swift-compat/arm64 \
-        > /etc/ld.so.conf.d/nucleus-swift-compat-arm64.conf \
-    && ldconfig \
-    && rm -rf \
-        /tmp/swift-compat-arm64 \
-        /tmp/swift-libxml2-arm64.deb \
-        /tmp/swift-libicu74-arm64.deb
-
 COPY inputs/archives/swift-arm64.tar.gz /tmp/swift.tar.gz
-RUN echo '040c5d553abed9591db318bdf04688e7361eaba192acc787bb836fb1a28a092f  /tmp/swift.tar.gz' \
+RUN echo '5113532a8a9a915fb492c070270ae56eec9e2519f25f94e4742514320a8276b4  /tmp/swift.tar.gz' \
         | sha256sum --check --strict \
     && mkdir -p /opt/swift \
     && tar --extract --gzip \
@@ -96,10 +70,9 @@ RUN echo '040c5d553abed9591db318bdf04688e7361eaba192acc787bb836fb1a28a092f  /tmp
     && test -x /opt/swift/usr/bin/swift-package \
     && readelf --file-header /opt/swift/usr/bin/swift-package \
         | grep --fixed-strings AArch64 \
-    && LD_LIBRARY_PATH=/opt/swift-compat/arm64 \
-        /opt/swift/usr/bin/swift --version \
-        | grep --fixed-strings 'Swift version 6.4-dev' \
-    && LD_LIBRARY_PATH=/opt/swift/usr/lib/swift/linux:/opt/swift-compat/arm64 \
+    && /opt/swift/usr/bin/swift --version \
+        | grep --fixed-strings 'Swift version 6.4.3 (swift-6.4.3-RELEASE)' \
+    && LD_LIBRARY_PATH=/opt/swift/usr/lib/swift/linux \
         /opt/swift/usr/bin/swift-package --version \
     && /opt/swift/usr/bin/swiftc -print-target-info \
         | grep --fixed-strings 'aarch64-unknown-linux-gnu'
@@ -119,27 +92,27 @@ RUN echo 'd18f50f01b001303d21f53c6c16ff12ee3aa45df5da1899c2fe95be7426aa026  /tmp
 ENV PATH=/opt/bun/bin:/opt/node/bin:/opt/cmake/bin:/opt/swift/usr/bin:/usr/lib/ccache:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 COPY inputs/archives/node-arm64.tar.xz /tmp/node.tar.xz
-RUN echo '23c1b4d19e2f12a7d06fe8aa3d6e0e4923cf77a47e13c5ccdf32fadaa33960f2  /tmp/node.tar.xz' \
+RUN echo '99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833915e872b  /tmp/node.tar.xz' \
         | sha256sum --check --strict \
     && mkdir -p /opt/node \
     && tar --extract --xz --file /tmp/node.tar.xz \
         --directory /opt/node --strip-components=1 \
     && rm -f /tmp/node.tar.xz \
-    && /opt/node/bin/node --version | grep --fixed-strings 'v26.8.1'
+    && /opt/node/bin/node --version | grep --fixed-strings 'v26.14.0'
 
 COPY inputs/archives/bun-arm64.zip /tmp/bun.zip
-RUN echo '4b1a332ee861983eb93bcfe6f770fff94e3e31b2c388bdaea3c8ed35e58eed0e  /tmp/bun.zip' \
+RUN echo '18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84  /tmp/bun.zip' \
         | sha256sum --check --strict \
     && unzip /tmp/bun.zip -d /tmp/bun \
     && install --directory --mode=0755 /opt/bun/bin \
     && install --mode=0755 /tmp/bun/bun-linux-aarch64/bun /opt/bun/bin/bun \
     && rm -rf /tmp/bun /tmp/bun.zip \
-    && /opt/bun/bin/bun --version | grep --fixed-strings '1.4.0'
+    && /opt/bun/bin/bun --version | grep --fixed-strings '1.4.5'
 
 # Android's NDK host tools remain x86_64. The ARM guest executes them through
 # the same explicit Intel-translation policy used by the Linux amd64 test lane.
-COPY inputs/archives/android-ndk-r30-beta3-linux.zip /tmp/android-ndk.zip
-RUN echo '2698cca1e9f161048ecd84e1e70a556e1aa00b78409473d4c1e87969d40c3efc  /tmp/android-ndk.zip' \
+COPY inputs/archives/android-ndk-r30-linux.zip /tmp/android-ndk.zip
+RUN echo '753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2  /tmp/android-ndk.zip' \
         | sha256sum --check --strict \
     && unzip -q /tmp/android-ndk.zip -d /opt \
     && rm -f /tmp/android-ndk.zip
@@ -161,7 +134,7 @@ COPY --chmod=0755 entrypoint.sh /usr/local/bin/nucleus-build
 USER nucleus-build
 WORKDIR /src
 
-ENV ANDROID_NDK_HOME=/opt/android-ndk-r30-beta3 \
+ENV ANDROID_NDK_HOME=/opt/android-ndk-r30 \
     CCACHE_COMPILERCHECK=content \
     CCACHE_DIR=/ccache \
     HOME=/home/nucleus-build \
