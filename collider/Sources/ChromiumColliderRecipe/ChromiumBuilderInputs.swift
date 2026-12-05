@@ -33,7 +33,7 @@ struct ChromiumBuilderInputManifest: Decodable, Hashable, Sendable {
                 specification: try chromiumBuilderDownloadSpec(
                     url: "https://snapshot.ubuntu.com/ubuntu/"
                         + "\(ubuntuSnapshot)/dists/\(repository.suite)/InRelease",
-                    sha256: repository.inReleaseSHA256),
+                    digest: try chromiumBuilderSHA256(repository.inReleaseSHA256)),
                 destination: root.appending("releases/\(repository.suite).InRelease"),
                 placement: .aptRelease(snapshot: ubuntuSnapshot, suite: repository.suite))
         }
@@ -73,7 +73,7 @@ func chromiumBuilderAPTIndexDownloads(
                     specification: try chromiumBuilderDownloadSpec(
                         url: "https://snapshot.ubuntu.com/ubuntu/\(snapshot)/dists/"
                             + "\(suite)/\(relativePath)",
-                        sha256: record.digest,
+                        digest: record.digest,
                         maximumResponseSize: record.size),
                     destination: root.appending(
                         "indexes/\(suite)_\(component)_\(architecture).Packages.gz"),
@@ -83,24 +83,28 @@ func chromiumBuilderAPTIndexDownloads(
     }
 }
 
+/// The `SHA512` file list of a signed `InRelease`.
+///
+/// Ubuntu 26.10 stopped publishing the `MD5Sum`, `SHA1`, and `SHA256` lists,
+/// so SHA-512 is the only digest that ties an index to the signed release.
 package func chromiumUbuntuSnapshotIndexRecords(
     _ inRelease: String
-) throws -> [String: (digest: String, size: Int64)] {
-    guard let section = inRelease.range(of: "\nSHA256:\n") else {
+) throws -> [String: (digest: ArtifactDigest, size: Int64)] {
+    guard let section = inRelease.range(of: "\nSHA512:\n") else {
         throw ChromiumBuilderInputFailure.invalidPackageIndex
     }
-    var records: [String: (digest: String, size: Int64)] = [:]
+    var records: [String: (digest: ArtifactDigest, size: Int64)] = [:]
     for line in inRelease[section.upperBound...].split(separator: "\n") {
         guard line.first == " " else { break }
         let fields = line.split(whereSeparator: \.isWhitespace)
         guard fields.count == 3,
             let size = Int64(fields[1]),
             size >= 0,
-            ArtifactDigest(sha256Hex: String(fields[0])) != nil
+            let digest = ArtifactDigest(sha512Hex: String(fields[0]))
         else {
             throw ChromiumBuilderInputFailure.invalidPackageIndex
         }
-        records[String(fields[2])] = (String(fields[0]), size)
+        records[String(fields[2])] = (digest, size)
     }
     guard !records.isEmpty else {
         throw ChromiumBuilderInputFailure.invalidPackageIndex
@@ -121,25 +125,32 @@ func chromiumBuilderPackageDownloads(
         else {
             throw ChromiumBuilderInputFailure.invalidPackageClosure
         }
-        let digest = String(fields[3])
+        guard let digest = ArtifactDigest(sha512Hex: String(fields[3])) else {
+            throw ChromiumBuilderInputFailure.invalidPackageClosure
+        }
         return ChromiumBuilderDownload(
             specification: try chromiumBuilderDownloadSpec(
                 url: String(fields[1]),
-                sha256: digest,
+                digest: digest,
                 maximumResponseSize: size),
-            destination: root.appending("packages/\(digest).deb"),
-            placement: .aptPackage(digest))
+            destination: root.appending("packages/\(digest.hexadecimal).deb"),
+            placement: .aptPackage(digest.hexadecimal))
     }
+}
+
+private func chromiumBuilderSHA256(_ hexadecimal: String) throws -> ArtifactDigest {
+    guard let digest = ArtifactDigest(sha256Hex: hexadecimal) else {
+        throw ChromiumBuilderInputFailure.invalidManifest
+    }
+    return digest
 }
 
 private func chromiumBuilderDownloadSpec(
     url urlString: String,
-    sha256: String,
+    digest: ArtifactDigest,
     maximumResponseSize: Int64 = .max
 ) throws -> DownloadSpec {
-    guard let url = URL(string: urlString),
-        let digest = ArtifactDigest(sha256Hex: sha256)
-    else {
+    guard let url = URL(string: urlString) else {
         throw ChromiumBuilderInputFailure.invalidManifest
     }
     return try DownloadSpec(

@@ -23,7 +23,21 @@ public struct ComponentID: RawRepresentable, Hashable, Codable, Sendable,
 public struct ArtifactDigest: Hashable, Codable, Sendable,
     CustomStringConvertible
 {
-    public enum Algorithm: String, Codable, Sendable { case sha256 }
+    /// SHA-256 identifies everything Collider produces. SHA-512 exists
+    /// because some upstream publishers sign only it: Ubuntu 26.10's
+    /// `InRelease` and package indexes carry no other digest, so verifying the
+    /// files they name against what was signed requires the same algorithm.
+    public enum Algorithm: String, Codable, Sendable {
+        case sha256
+        case sha512
+
+        public var byteCount: Int {
+            switch self {
+            case .sha256: 32
+            case .sha512: 64
+            }
+        }
+    }
 
     public let algorithm: Algorithm
     public let bytes: [UInt8]
@@ -34,7 +48,17 @@ public struct ArtifactDigest: Hashable, Codable, Sendable,
     }
 
     public init?(sha256Hex value: String) {
-        guard value.utf8.count == 64,
+        self.init(algorithm: .sha256, hexadecimal: value)
+    }
+
+    public init?(sha512Hex value: String) {
+        self.init(algorithm: .sha512, hexadecimal: value)
+    }
+
+    /// A digest from exactly `algorithm.byteCount` bytes of lowercase
+    /// hexadecimal.
+    public init?(algorithm: Algorithm, hexadecimal value: String) {
+        guard value.utf8.count == algorithm.byteCount * 2,
             value.utf8.allSatisfy({ byte in
                 (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
                     || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains(byte)
@@ -48,7 +72,7 @@ public struct ArtifactDigest: Hashable, Codable, Sendable,
             bytes.append(byte)
             index = end
         }
-        self.init(bytes: bytes)
+        self.init(algorithm: algorithm, bytes: bytes)
     }
 
     public static func sha256(_ bytes: some DataProtocol) -> ArtifactDigest {
@@ -244,8 +268,7 @@ public struct DownloadSpec: Hashable, Sendable {
             url.user == nil,
             url.password == nil
         else { throw DownloadSpecFailure.invalidURL }
-        guard expectedDigest.algorithm == .sha256,
-            expectedDigest.bytes.count == 32
+        guard expectedDigest.bytes.count == expectedDigest.algorithm.byteCount
         else { throw DownloadSpecFailure.invalidDigest }
         guard maximumResponseSize > 0 else {
             throw DownloadSpecFailure.unboundedResponse

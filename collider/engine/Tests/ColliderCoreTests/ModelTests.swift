@@ -413,6 +413,33 @@ private func progressOperation(task: TaskID?) -> OperationContext {
     #expect(ArtifactDigest(sha256Hex: "00") == nil)
 }
 
+@Test func artifactDigestParsesSHA512AtItsOwnLengthOnly() {
+    let value = String(repeating: "0a", count: 64)
+    #expect(ArtifactDigest(sha512Hex: value)?.description == "sha512:" + value)
+    #expect(ArtifactDigest(sha512Hex: String(repeating: "0a", count: 32)) == nil)
+    #expect(ArtifactDigest(sha256Hex: value) == nil)
+}
+
+@Test func downloadSpecificationsRequireTheDigestLengthOfItsAlgorithm() throws {
+    let url = URL(string: "https://example.invalid/archive")!
+    _ = try DownloadSpec(
+        url: url,
+        permittedRedirectOrigins: [],
+        expectedDigest: ArtifactDigest(
+            algorithm: .sha512, bytes: [UInt8](repeating: 0, count: 64)),
+        maximumResponseSize: 1,
+        acceptedMediaTypes: ["application/octet-stream"])
+    #expect(throws: DownloadSpecFailure.self) {
+        try DownloadSpec(
+            url: url,
+            permittedRedirectOrigins: [],
+            expectedDigest: ArtifactDigest(
+                algorithm: .sha512, bytes: [UInt8](repeating: 0, count: 32)),
+            maximumResponseSize: 1,
+            acceptedMediaTypes: ["application/octet-stream"])
+    }
+}
+
 @Test func downloadSpecificationsRejectUnboundedOrUnverifiedInputs() throws {
     let digest = ArtifactDigest(bytes: [UInt8](repeating: 0, count: 32))
     #expect(throws: DownloadSpecFailure.self) {

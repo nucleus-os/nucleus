@@ -1,6 +1,7 @@
 import ColliderCore
 import ColliderPersistence
 import ColliderRuntime
+import Crypto
 import Dispatch
 import Foundation
 import Synchronization
@@ -213,6 +214,38 @@ struct DownloadPolicyTests {
                 headers: encodedHeaders,
                 body: body),
             containing: "forbidden content encoding")
+    }
+
+    @Test func verifiesASHA512DigestWithItsOwnAlgorithm() async throws {
+        let body = Data("signed only by sha512".utf8)
+        let fixture = try fixture(
+            response: StubHTTPResponse(
+                status: 200,
+                headers: headers(for: body),
+                body: body),
+            expectedDigest: ArtifactDigest(
+                algorithm: .sha512, bytes: Array(SHA512.hash(data: body))))
+        defer { fixture.remove() }
+
+        try await fixture.download()
+        // A second acquisition adopts the verified candidate rather than
+        // misreading it as a mismatch under the default algorithm.
+        try await fixture.download()
+
+        #expect(try Data(contentsOf: fixture.candidate) == body)
+    }
+
+    @Test func rejectsASHA512MismatchUnderTheDeclaredAlgorithm() async throws {
+        let body = Data("wrong bytes".utf8)
+        try await expectFailure(
+            StubHTTPResponse(
+                status: 200,
+                headers: headers(for: body),
+                body: body),
+            expectedDigest: ArtifactDigest(
+                algorithm: .sha512,
+                bytes: Array(SHA512.hash(data: Data("expected".utf8)))),
+            containing: "digest mismatch")
     }
 
     @Test func rejectsDigestMismatchAndCleansPrivateCandidates() async throws {

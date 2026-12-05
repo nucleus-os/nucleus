@@ -86,7 +86,11 @@ public actor ColliderDownloads {
         progress: (@Sendable (DownloadProgress) -> Void)? = nil
     ) async throws {
         if FileManager.default.fileExists(atPath: candidate.string) {
-            if try digest(file: candidate) == specification.expectedDigest {
+            if try digest(
+                file: candidate,
+                algorithm: specification.expectedDigest.algorithm)
+                == specification.expectedDigest
+            {
                 try adoptStoreReadMode(candidate)
                 return
             }
@@ -347,7 +351,9 @@ public actor ColliderDownloads {
             withIntermediateDirectories: true)
         try? FileManager.default.removeItem(atPath: candidate.string)
         try copyFile(source, to: candidate)
-        let actual = try digest(file: candidate)
+        let actual = try digest(
+            file: candidate,
+            algorithm: specification.expectedDigest.algorithm)
         guard actual == specification.expectedDigest else {
             try? FileManager.default.removeItem(atPath: candidate.string)
             throw DownloadFailure.digestMismatch(
@@ -445,7 +451,7 @@ public actor ColliderDownloads {
     }
 
     private func statePaths(for digest: ArtifactDigest) -> DownloadStatePaths {
-        let directory = cacheRoot.appending("sha256").appending(
+        let directory = cacheRoot.appending(digest.algorithm.rawValue).appending(
             digest.hexadecimal)
         return DownloadStatePaths(
             directory: directory,
@@ -978,10 +984,24 @@ private func copyBytes(from input: FileDescriptor, to output: FileDescriptor) th
     }
 }
 
-private func digest(file path: FilePath) throws -> ArtifactDigest {
+private func digest(
+    file path: FilePath,
+    algorithm: ArtifactDigest.Algorithm
+) throws -> ArtifactDigest {
+    switch algorithm {
+    case .sha256: try digest(file: path, hasher: SHA256(), algorithm: algorithm)
+    case .sha512: try digest(file: path, hasher: SHA512(), algorithm: algorithm)
+    }
+}
+
+private func digest<Hasher: HashFunction>(
+    file path: FilePath,
+    hasher: Hasher,
+    algorithm: ArtifactDigest.Algorithm
+) throws -> ArtifactDigest {
     let descriptor = try FileDescriptor.open(path, .readOnly)
     defer { try? descriptor.close() }
-    var hasher = SHA256()
+    var hasher = hasher
     var buffer = [UInt8](repeating: 0, count: 256 * 1_024)
     while true {
         let count = try buffer.withUnsafeMutableBytes {
@@ -990,7 +1010,7 @@ private func digest(file path: FilePath) throws -> ArtifactDigest {
         if count == 0 { break }
         hasher.update(data: buffer[..<count])
     }
-    return ArtifactDigest(bytes: Array(hasher.finalize()))
+    return ArtifactDigest(algorithm: algorithm, bytes: Array(hasher.finalize()))
 }
 
 private func writeJSON<T: Encodable>(_ value: T, to path: FilePath) throws {

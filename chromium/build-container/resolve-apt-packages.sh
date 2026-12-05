@@ -27,14 +27,14 @@ done
 awk -v snapshot="$snapshot" '
     BEGIN { RS=""; FS="\n" }
     {
-        filename=""; size=""; sha256=""
+        filename=""; size=""; sha512=""
         for (i = 1; i <= NF; i++) {
             if ($i ~ /^Filename: /) filename=substr($i, 11)
             if ($i ~ /^Size: /) size=substr($i, 7)
-            if ($i ~ /^SHA256: /) sha256=substr($i, 9)
+            if ($i ~ /^SHA512: /) sha512=substr($i, 9)
         }
-        if (filename != "" && size != "" && sha256 != "") {
-            print "https://snapshot.ubuntu.com/ubuntu/" snapshot "/" filename "\t" size "\t" sha256
+        if (filename != "" && size != "" && sha512 != "") {
+            print "https://snapshot.ubuntu.com/ubuntu/" snapshot "/" filename "\t" size "\t" sha512
         }
     }
 ' "$lists"/*_Packages | sort -u > "$catalog"
