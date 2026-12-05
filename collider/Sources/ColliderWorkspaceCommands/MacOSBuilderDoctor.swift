@@ -866,8 +866,7 @@ struct MacOSBuilderDoctor {
     ) -> String? {
         guard
             health.apiServerAppName == "container-apiserver",
-            health.apiServerVersion.contains(
-                "version \(contract.appleContainer.version)"),
+            health.apiServerVersion == contract.appleContainer.version,
             health.apiServerCommit == contract.appleContainer.commit,
             normalizedPath(health.appRoot.path)
                 == normalizedPath(expectedAppRoot.string),

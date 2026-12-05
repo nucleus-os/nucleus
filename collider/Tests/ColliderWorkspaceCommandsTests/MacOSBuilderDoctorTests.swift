@@ -131,8 +131,7 @@ func macOSBuilderDoctorAcceptsPinnedContainerEvidence() throws {
     let health = OCIRuntimeHealth(
         appRoot: URL(fileURLWithPath: layout.appleContainerApplicationRoot.string),
         installRoot: URL(fileURLWithPath: "/usr/local/"),
-        apiServerVersion:
-            "container-apiserver version 1.7.1 (build: release, commit: a15b460)",
+        apiServerVersion: "1.7.1",
         apiServerCommit: "a15b46097aa4c2325da13c1fb5192b9274aab083",
         apiServerBuild: "release",
         apiServerAppName: "container-apiserver")
@@ -157,7 +156,7 @@ func macOSBuilderDoctorRejectsDriftedContainerEvidence() throws {
         appRoot: URL(
             fileURLWithPath: "/Users/developer/Library/Application Support/container"),
         installRoot: URL(fileURLWithPath: "/usr/local"),
-        apiServerVersion: "container-apiserver version 1.2.1",
+        apiServerVersion: "1.7.0",
         apiServerCommit: "wrong",
         apiServerBuild: "release",
         apiServerAppName: "container-apiserver")
