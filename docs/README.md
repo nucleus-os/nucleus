@@ -245,6 +245,8 @@ execution never substitute for that physical arm64 result.
   current consumers; future protocols require a named product consumer.
 - [Trackpad gestures](compositor-trackpad-gestures.md) are complete.
 - [RN animation backend](rn-animation-backend-plan.md) is complete.
+- [Nucleus 3D engine](nucleus-3d-engine-plan.md) is superseded by the Homo
+  Infinitus Swift port plan, which builds the engine inside the game.
 
 ## Deferred product plans
 
@@ -252,7 +254,6 @@ execution never substitute for that physical arm64 result.
 - [Browser custom UI](nucleus-browser-custom-ui-plan.md)
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md)
-- [Nucleus 3D engine](nucleus-3d-engine-plan.md)
 
 ## Research and qualification
 

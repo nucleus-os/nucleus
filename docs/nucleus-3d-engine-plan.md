@@ -1,6 +1,9 @@
 # Nucleus 3D engine plan
 
-Status: deferred.
+Status: superseded by the Swift port plan of the Homo Infinitus game
+(`docs/SWIFT_PORT.md` in that repository). The engine is built inside the game
+until a second consumer exists; Nucleus contributes NucleusUI, Tracy, and Vulkan
+bindings as package dependencies rather than an engine of its own.
 
 ## Invariant
 
