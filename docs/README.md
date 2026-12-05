@@ -50,6 +50,16 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
+### macOS application host
+
+1. Complete Phases 1 through 6 of the
+   [macOS Metal app host plan](macos-metal-app-host-plan.md) before the
+   delivery sequence below. They build the portable core, Skia Graphite on
+   Metal, the backend split, the AppKit window and input host, external GPU
+   content composition, and external-package consumption that the Homo
+   Infinitus Cutaway milestone requires. Phases 7 through 9 remain in the
+   component sequence.
+
 ### Delivery
 
 1. Complete Phase 5 and Phases 10 through 17 of the
@@ -146,7 +156,7 @@ dependency order:
 7. [Screen capture and recording](screen-recording-plan.md)
 8. [View pixel alignment](view-pixel-alignment-plan.md)
 9. [Glyph dilation](text-glyph-dilation-plan.md)
-10. [macOS Metal app host](macos-metal-app-host-plan.md)
+10. [macOS Metal app host](macos-metal-app-host-plan.md), Phases 7 through 9
 
 ### Qualification sequence
 

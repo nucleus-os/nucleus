@@ -1,6 +1,9 @@
 # macOS Metal app host plan
 
-Status: active.
+Status: active. Phases 1 through 6 execute ahead of the delivery sequence: they
+are the Nucleus prerequisites of the Cutaway milestone of the Homo Infinitus
+game (`docs/CUTAWAY.md` in that repository), which builds a Metal 4 engine
+renderer inside a Nucleus application.
 
 ## Invariant
 
@@ -102,10 +105,10 @@ with Linux and text golden images are recorded per platform.
 
 ## Phase 3 — Split the render core into a neutral core and GPU backends
 
-This phase follows the
+This phase moves code that the
 [render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
 and [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
-plans, because it moves the code they change.
+plans change. Both plans are re-audited against the split before they continue.
 
 `NucleusRenderer` keeps the backend-neutral pipeline:
 
@@ -146,22 +149,110 @@ Gate:
 - The Metal backend passes the presentation-backend contract test support on
   the `macos-arm64` lane.
 
-## Phase 4 — Implement the AppKit platform host
+## Phase 4 — Implement the AppKit window, input, and frame host
 
 `core/platform-macos/` owns `NucleusMacHost`, which conforms to
 `PlatformAppHost`.
 
 - **Run loop.** `run()` blocks on `NSApplication.run()`.
-- **Windows.** Each scene becomes an `NSWindow` whose content view is backed by
-  a `CAMetalLayer`. During live resize the layer uses `presentsWithTransaction`.
-  Backing-scale changes reach the render core as scale changes. Frame pacing
-  comes from the view's display link.
-- **Roles.** `ScenePresentationRequest.role` maps to `NSWindow` for ordinary
-  windows. Roles with no macOS equivalent map to `NSPanel`.
-  `SceneActivationPolicy.nonactivating` maps to a nonactivating panel.
-- **Input.** `NSEvent` pointer, keyboard, magnify, and rotate events translate
-  into NucleusUI events. Scroll events forward their phase and momentum phase,
-  so momentum comes from AppKit.
+- **Windows.**
+  - Each scene becomes an `NSWindow` whose content view is backed by a
+    `CAMetalLayer`.
+  - During live resize the layer uses `presentsWithTransaction`.
+  - Backing-scale changes reach the render core as scale changes.
+  - Frame pacing comes from the view's display link.
+- **Roles.**
+  - `ScenePresentationRequest.role` maps to `NSWindow` for ordinary windows.
+  - Roles with no macOS equivalent map to `NSPanel`.
+  - `SceneActivationPolicy.nonactivating` maps to a nonactivating panel.
+- **Pointer and scroll input.** `NSEvent` pointer events translate into
+  NucleusUI events. Scroll events forward their phase and momentum phase, so
+  momentum comes from AppKit.
+- **Magnify and rotate.** NucleusUI gains `magnify` and `rotate` event types
+  carrying `magnification` and `rotation`. AppKit's events and the Wayland
+  pointer-gestures protocol both produce them.
+- **Keyboard.** A macOS virtual-key table maps key codes to `KeyCode`, beside
+  the evdev table.
+- **Cursor and appearance.**
+  - NucleusUI cursor shapes map to `NSCursor`.
+  - The effective appearance and accent color feed the color scheme.
+- **Per-frame callback.** `View` gains a public per-frame callback. A view
+  registers with `requestFrames(_:)`, and every presented frame calls it with
+  the predicted presentation time until the view cancels. The AppKit display
+  link and the compositor frame loop drive it through
+  `UIContext.advanceAnimations`.
+- **Tabular digits.** `FontDescriptor` gains a tabular-digits feature, which
+  SkParagraph applies as the OpenType `tnum` feature.
+
+The `Nucleus` product's macOS closure includes `NucleusMacHost`. On macOS the
+umbrella resolves the AppKit host as the default for `App.main()`. `NucleusApp`
+depends on no platform host. A `NucleusMacSample` executable target exercises
+the host.
+
+Gate:
+
+- The event, magnify, key-table, and cursor translators pass behavior tests on
+  the `macos-arm64` lane, with AppKit value inputs and no window-server
+  session.
+- The per-frame callback passes behavior tests against `InMemoryAppHost`.
+
+The user then runs `NucleusMacSample` to qualify window presentation, live
+resize, and trackpad scrolling and magnification.
+
+## Phase 5 — Composite external GPU content
+
+NucleusUI gains a public `ExternalImageView`. It displays frames that a
+producer outside the UI renderer renders on the same GPU, and it composites
+them in the view tree like any other content, beneath and above sibling views.
+
+- **The Metal frame.** On macOS a frame is a `MetalImageFrame`, public in a
+  module the `Nucleus` umbrella re-exports on Apple platforms. It carries an
+  `MTLTexture`, an `MTLSharedEvent`, a ready value, and a release value.
+  - The Metal backend imports the texture as a Graphite backend image.
+  - The recording waits on the ready value as a Graphite wait semaphore before
+    sampling.
+  - When the composition that sampled the frame completes, it signals the
+    release value.
+  - The producer reuses a texture only after its release value is signaled.
+- **Device.** The Metal backend exposes its `MTLDevice` to producers, which
+  create their textures on it.
+- **Pixel exactness.** The texture's pixel size equals the view's backing
+  size, so the frame composites without resampling.
+- **Linux.** The Vulkan backend's frame is a DMA-BUF with sync-fd acquire and
+  release, reusing `registerSurfaceTexture`. It lands with this phase so the
+  view's API is backend-neutral from the start.
+- **Pacing.** A producer paces itself with the view's per-frame callback.
+
+Gate:
+
+- **macOS.** Compositing tests on the `macos-arm64` lane render a producer
+  frame on a separate `MTL4CommandQueue` and verify:
+  - ordering against sibling views above and below;
+  - the wait on the ready value;
+  - the release signal;
+  - byte-exact pixels at integer backing sizes;
+  - resize.
+- **Linux.** The same tests pass on the `gpu-headless` lane.
+
+## Phase 6 — Consume Nucleus from an external package
+
+External packages consume the `Nucleus` product on macOS through a path
+dependency on the checkout.
+
+- Native libraries (Skia and its dependencies) reach SwiftPM as `.binaryTarget`
+  XCFrameworks. Collider produces them inside the checkout, at a path the
+  manifest declares.
+- The macOS closure of the external products (`Nucleus`, `NucleusReactRuntime`,
+  and `NucleusFoundation`) carries no `unsafeFlags`. SwiftPM rejects them in
+  version-pinned dependencies, and this phase makes the closure ready for that
+  case.
+
+Gate: an external fixture package builds a macOS application on the
+`macos-arm64` lane. It depends on `Nucleus` the way a third-party application
+does, and it presents an `ExternalImageView` fed by a Metal 4 producer.
+
+## Phase 7 — Text input, pasteboard, accessibility, and menus
+
 - **Text input.** The content view implements `NSTextInputClient` over the
   platform-neutral editor, with the same semantic mapping as the text-input-v3
   adapter:
@@ -179,22 +270,12 @@ Gate:
 - **Menus.** `NucleusApp` gains a command vocabulary for scenes (command menus
   and command groups). The host builds the main `NSMenu` from it, including the
   standard application and Edit menus.
-- **Cursor and appearance.** NucleusUI cursor shapes map to `NSCursor`. The
-  effective appearance and accent color feed the color scheme.
 
-The `Nucleus` product's macOS closure includes `NucleusMacHost`. On macOS the
-umbrella resolves the AppKit host as the default for `App.main()`. `NucleusApp`
-depends on no platform host. A `NucleusMacSample` executable target exercises
-every service.
+Gate: the text-input, pasteboard, accessibility, and menu translators pass
+behavior tests on the `macos-arm64` lane. The user runs `NucleusMacSample` to
+qualify VoiceOver and IME candidate placement.
 
-Gate: the event, text-input, pasteboard, accessibility, and menu translators
-pass behavior tests on the `macos-arm64` lane. These tests use AppKit value
-inputs and no window-server session.
-
-The user then runs `NucleusMacSample` to qualify window presentation, live
-resize, VoiceOver, IME candidate placement, and trackpad scrolling.
-
-## Phase 5 — Run React Native on macOS
+## Phase 8 — Run React Native on macOS
 
 Host actions build the following for macOS arm64 into
 `~/.cache/nucleus/nucleus-native-sdk/macos-arm64/rn`:
@@ -213,7 +294,7 @@ The React Native Swift and C++ settings select `SK_METAL` on macOS.
 Gate: the React Native runtime tests pass on the `macos-arm64` lane. The user
 runs the React Native reference application on macOS.
 
-## Phase 6 — Assemble application bundles and distribute the SDK
+## Phase 9 — Assemble application bundles
 
 A Collider macOS assembly action produces an `.app` bundle. It writes:
 
@@ -226,14 +307,5 @@ Developer ID signing, the hardened runtime, and notarization belong to the
 release signing authority and never to the interactive account. Locally dirty
 or non-`main` bundles never qualify for delivery.
 
-External consumers reach the native libraries through `.binaryTarget`
-XCFrameworks. The macOS closure of the external products (`Nucleus`,
-`NucleusReactRuntime`, and `NucleusFoundation`) carries no `unsafeFlags`,
-because SwiftPM rejects them in version-pinned dependencies.
-
-Gate:
-
-- An assembled sample bundle passes structural validation and ad-hoc signature
-  verification.
-- An external fixture package that depends on `Nucleus` the way a third-party
-  application does builds a macOS application on the `macos-arm64` lane.
+Gate: an assembled sample bundle passes structural validation and ad-hoc
+signature verification.
