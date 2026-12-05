@@ -15,32 +15,38 @@ supported build path produces.
 ## Established state
 
 The following inputs are current against upstream and move only with the
-contract that pins them. They are not in scope below.
+contract that pins them.
 
-- The Swift 6.4 source closure. `swift-6.4.x-DEVELOPMENT-SNAPSHOT-2026-08-26-a`
-  is the newest tagged 6.4 snapshot upstream, and all eight `swift-sdk/source`
-  submodules sit on it consistently. `swift-corelibs-foundation` is a
-  `nucleus-os` fork one commit above that snapshot, carrying upstream's #5481
-  for the reason the libxml2 entry records. It returns to a plain upstream pin
-  when the #5541 cherry-pick merges to `release/6.4.x`.
-- The five React Native C++ submodules: folly `2024.11.18.00`, glog `0.3.5`,
-  fmt `12.1.0`, double-conversion `1.1.6`, fast_float `8.0.0`. These match React
-  Native 0.87's `gradle/libs.versions.toml` exactly and follow React Native.
 - `swift-sdk/source/libxml2` at `v2.15.4`, deliberately ahead of the `v2.11.5`
   upstream's `utils/update_checkout/update-checkout-config.json` pins. That pin
   governs Windows and the Android SDK; Linux toolchains link the distribution's
   libxml2, so upstream carries no Linux consumer of it. Ours is one: the target
-  SDK links the copy this submodule builds, and Ubuntu 26.04 -- the release the
-  target sysroot is built from -- ships 2.15.2 under the same `libxml2.so.16`
-  SONAME the 2.15 series produces.
-- The AOSP source graph at `android-17.0.0_r1` with Repo 2.65.
-- The browser stack at Chromium milestone 152. `chromium/source.lock.json`
-  pins Chromium `152.0.7977.54` with CEF `152.0.5+gb129680`, and the angle,
-  dawn, v8, and skia forks each sit one commit ahead of the exact revision that
-  milestone's `DEPS` names, zero behind. `core/third-party/skia` sits one commit
-  ahead of the head of Skia's `chrome/m152` branch, which is that same revision,
-  so both Skia consumers build one upstream tree. `DEPS` keeps upstream URLs and
-  release revisions; the gitlinks alone select the forked trees.
+  SDK links the copy this submodule builds, and Ubuntu 26.10 ships the same
+  2.15.4 under the `libxml2.so.16` SONAME the 2.15 series produces.
+- The five React Native C++ submodules: folly `2024.11.18.00`, glog `0.3.5`,
+  fmt `12.1.0`, double-conversion `1.1.6`, fast_float `8.0.0`. These match both
+  React Native 0.87's and 0.88's `gradle/libs.versions.toml` exactly and follow
+  React Native.
+- Wayland at `1.26.0` and Apple container at `1.7.1`.
+
+## Currency sweep inventory (2026-12-05)
+
+An inventory against upstream found the closure three to six months behind.
+Ubuntu 26.10 (`stonking`, released 2026-10-15) is the target distribution.
+Phases 10 through 17 move every input to its latest release in that order; each
+phase lands and passes protected-main verification before the next begins,
+because later phases build on the image and toolchain earlier ones produce.
+
+| Input | Pinned | Latest |
+|---|---|---|
+| Ubuntu base, apt snapshot | 26.04, 2026-08-29 | 26.10 |
+| Swift closure, swift-syntax | 6.4.x snapshot 2026-08-26 | 6.4.3-RELEASE |
+| Chromium, CEF | 152.0.7977.54 | 158.0.8127.107 |
+| Skia (core) | M152 | M160 |
+| React Native, Hermes, React | 0.87.1, 250829098.0.17, 19.2.8 | 0.88.1, 260318099.0.5, 19.3.1 |
+| AOSP | android-17.0.0_r1 | android-17.0.0_r2 |
+| CMake, Android NDK, Node, Bun | 3.30.2, r30-beta3, 26.8.1, 1.3.14/1.4.0 | 4.5.1, r30, 26.14.0, 1.4.5 |
+| GitHub Actions runner, upload-artifact | 2.337.0, v7.0.1 | 2.338.2, v7.0.2 |
 
 ## Phase 1: Immutable target SDK package acquisition
 
@@ -361,9 +367,115 @@ cherry-pick this repository now carries in its fork. So one upstream merge
 clears both this phase and the fork above it, and neither is actionable before
 it.
 
-Status: blocked upstream. Gate: when the 26.04 tarball publishes, the image
-drops both `.deb` inputs, the `/opt/swift-compat` layer, and the
-`ld.so.conf.d` entry, and `collider bootstrap native-builder` rebuilds.
+Status: superseded by Phase 11. Swift.org now publishes 6.4 toolchains for
+Ubuntu 26.04, and Ubuntu 26.10 ships the same `libxml2.so.16` and ICU 78
+SONAMEs, so the 26.04 toolchain runs on the 26.10 base without this closure.
+
+## Phase 10: Restore protected-main verification and CI host currency
+
+Status: active
+
+Protected-main verification has not passed since 2026-09-10: the builder host
+received container 1.5.0 outside its contract. Phase 5 moves the stack to
+1.7.1; this phase proves it and brings the remaining CI host inputs current.
+The GitHub Actions runner moves to 2.338.2 and `actions/upload-artifact` to
+v7.0.2, both by exact archive digest or commit.
+
+Gate: a protected-main sweep passes the host-contract check against container
+1.7.1 and runner 2.338.2 and completes the full graph.
+
+## Phase 11: Ubuntu 26.10 and the Swift 6.4.3 release
+
+The builder images, the Chromium build container, and the target sysroot move
+to Ubuntu 26.10 at one `snapshot.ubuntu.com` timestamp. The Swift closure
+moves from the 2026-08-26 development snapshot to `swift-6.4.3-RELEASE`: every
+`swift-sdk/source` submodule, `third-party/swift-syntax`, the target-SDK and
+native-builder inputs, and the SwiftPM overlay move together. The `swift`,
+`swift-build`, and `swift-package-manager` forks rebase onto the release tag;
+`swift-corelibs-foundation` returns to an upstream pin because #5541 shipped in
+6.4.0; `swift-sdk-generator` rebases from its 6.3 base onto 6.4.3.
+
+The host toolchain is Swift.org's Ubuntu 26.04 build: Swift.org publishes none
+for 26.10, and 26.10 carries the SONAMEs that toolchain links. The
+`/opt/swift-compat` closure, its two `.deb` inputs, and its `ld.so.conf.d` entry
+are deleted. Bun converges on 1.4.5 in `tools/host-tools.json` and the builder
+inputs, which currently disagree; Node moves to 26.14.0 and the Android NDK from
+r30-beta3 to r30.
+
+Gate: `collider build swift-sdk --rebuild` produces both architectures' target
+SDK from the release sources, the native builder rebuilds without the
+compatibility layer, and protected-main verification passes.
+
+## Phase 12: CMake 4
+
+CMake 4 removed compatibility with `cmake_minimum_required` below 3.5, and
+subprojects of the LLVM and Swift trees declare lower minimums. CMake honors
+`CMAKE_POLICY_VERSION_MINIMUM=3.5` for exactly that case, so the builder moves
+to CMake 4.5.1 with that policy floor declared where CMake is invoked rather
+than by patching vendored projects.
+
+Gate: every CMake-driven recipe builds with CMake 4.5.1 and protected-main
+verification passes.
+
+## Phase 13: SwiftPM package currency and closure hygiene
+
+Every SwiftPM dependency moves to its latest release: swift-nio, swift-nio-ssl,
+async-http-client, swift-protobuf, swift-collections, swift-log,
+swift-async-algorithms, swift-binary-parsing, and their transitive closure.
+Revision pins that name a tagged commit become `exact:` pins. The
+`swift-system`, `swift-subprocess`, and `swift-java` forks rebase onto their
+latest upstream releases. `collider/engine/Package.resolved` converges with
+the root and Collider resolutions, which today disagree on swift-nio,
+async-http-client, and swift-service-lifecycle. swift-crypto stays on 4.x:
+container 1.7.1 pins containerization 0.54.0, which admits nothing newer.
+
+The closure loses inputs no task builds: the `third-party/containerization`,
+`swift-crypto`, `swift-asn1`, `swift-argument-parser`, `swift-log`, and
+`swift-subprocess` submodules, which SwiftPM resolves by URL, and the orphaned
+`core/platform-android/Package.resolved`.
+
+Gate: all three resolutions agree, no submodule exists that no manifest or
+recipe references, and protected-main verification passes.
+
+## Phase 14: Chromium 158
+
+The browser stack moves from milestone 152 to the current stable milestone,
+158. The chromium, CEF, angle, dawn, v8, and skia forks rebase onto the exact
+revisions milestone 158's `DEPS` names, and `core/third-party/skia` rebases its
+one commit onto Skia's `chrome/m158` branch so both Skia consumers again build
+one upstream tree.
+
+Gate: both architectures' browser payloads build from the new lock, and
+protected-main verification, including browser packaging, passes.
+
+## Phase 15: React Native 0.88
+
+React Native, its npm packages, and Metro move to 0.88.1; Hermes moves to
+`hermes-v260318099.0.5`, the release 0.88 names; React moves to 19.3.1, which
+0.88 requires. The five C++ submodules stay where they are, because 0.88 names
+the same versions. The reanimated, worklets, and wgpu patches are re-made
+against their latest releases. The vendored React Native tree stays
+unmodified.
+
+Gate: the React Native lanes build and test, and protected-main verification
+passes.
+
+## Phase 16: JavaScript tooling majors
+
+TypeScript moves to 7, ESLint to 10, Babel to 8, and the remaining workspace
+dependencies to their latest releases, after React Native 0.88 so that each
+major is isolated from the framework move.
+
+Gate: lint, type-check, and the React Native lanes pass.
+
+## Phase 17: AOSP r2 and native graphics currency
+
+AOSP moves to `android-17.0.0_r2`; the gfxstream and Mesa forks rebase onto that
+release's revisions. Tracy moves to 0.15.0 and the vendored wayland-protocols to
+1.50.
+
+Gate: both architectures' Android products and package inputs build, and
+protected-main verification passes.
 
 ## Warnings the sweep emits that are not defects
 
@@ -386,14 +498,7 @@ because it passes no `-nostdinc++`, so there the flag does its job.
 
 ## Non-goals
 
-- CMake stays at 3.30.2. Upstream 4.4.3 removed compatibility with
-  `cmake_minimum_required` below 3.5; the LLVM and Swift trees the SDK builds
-  declare 3.20 and 3.19.6 at top level with subprojects declaring lower. The
-  upgrade carries real breakage and no benefit.
 - The five React Native C++ submodules are not upgraded independently of React
   Native, including fmt 12.2.0. Their versions are React Native's contract.
-- The Swift 6.4 snapshot is not moved. It is already the newest tagged.
-- containerization is not forked to widen its swift-crypto range. The supported
-  build path already resolves one swift-crypto for the whole graph; the
-  divergence is confined to the root package's standalone resolution, which
-  Phase 5 aligns. A fork would buy nothing but the fork.
+- containerization is not forked to widen its swift-crypto range. It moves only
+  with the container release that pins it.
