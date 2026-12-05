@@ -17,7 +17,7 @@ struct NucleusLinuxPackageQualifier {
 
     private static func run() async throws {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        guard arguments.count == 6,
+        guard arguments.count == 7,
             let family = LinuxDistributionFamily(rawValue: arguments[0]),
             let architecture = PlatformArchitecture(rawValue: arguments[1])
         else {
@@ -29,10 +29,11 @@ struct NucleusLinuxPackageQualifier {
                 QualifyLinuxNativePackageLifecycleAction(
                     family: family,
                     architecture: architecture,
-                    packagePublicationRoot: FilePath(arguments[2]),
-                    qualificationRoot: FilePath(arguments[3]),
-                    assemblerExecutable: FilePath(arguments[4]),
-                    builderImageID: FilePath(arguments[5]),
+                    productStoreRoot: FilePath(arguments[2]),
+                    productStoreReceipt: FilePath(arguments[3]),
+                    qualificationRoot: FilePath(arguments[4]),
+                    assemblerExecutable: FilePath(arguments[5]),
+                    builderImageID: FilePath(arguments[6]),
                     environment: ProcessInfo.processInfo.environment))
             await runtime.shutdown()
         } catch {
@@ -63,7 +64,7 @@ private enum LinuxPackageQualifierFailure: Error, CustomStringConvertible {
         switch self {
         case .invalidArguments:
             "usage: nucleus-linux-package-qualifier <debian|rpm|arch> "
-                + "<arm64|x86_64> <package-root> <qualification-root> "
+                + "<arm64|x86_64> <product-store> <receipt> <qualification-root> "
                 + "<assembler> <builder-image-id>"
         case .linuxRequired:
             "nucleus-linux-package-qualifier requires Linux"

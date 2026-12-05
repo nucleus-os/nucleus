@@ -9,7 +9,8 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
         let family: LinuxDistributionFamily
         let architecture: PlatformArchitecture
-        let packagePublicationRoot: FilePath
+        let productStoreRoot: FilePath
+        let productStoreReceipt: FilePath
         let qualificationRoot: FilePath
         let assemblerExecutable: FilePath
         let builderImageID: FilePath
@@ -17,7 +18,8 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
         package func encode(into encoder: inout IdentityEncoder) {
             encoder.append(family.rawValue)
             encoder.append(architecture.rawValue)
-            encoder.append(path: packagePublicationRoot)
+            encoder.append(path: productStoreRoot)
+            encoder.append(path: productStoreReceipt)
             encoder.append(path: qualificationRoot)
             encoder.append(path: assemblerExecutable)
             encoder.append(path: builderImageID)
@@ -29,7 +31,8 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
 
     private let family: LinuxDistributionFamily
     private let architecture: PlatformArchitecture
-    private let packagePublicationRoot: FilePath
+    private let productStoreRoot: FilePath
+    private let productStoreReceipt: FilePath
     private let qualificationRoot: FilePath
     private let assemblerExecutable: FilePath
     private let builderImageID: FilePath
@@ -38,7 +41,8 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
     package init(
         family: LinuxDistributionFamily,
         architecture: PlatformArchitecture,
-        packagePublicationRoot: FilePath,
+        productStoreRoot: FilePath,
+        productStoreReceipt: FilePath,
         qualificationRoot: FilePath,
         assemblerExecutable: FilePath,
         builderImageID: FilePath,
@@ -46,7 +50,8 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
     ) {
         self.family = family
         self.architecture = architecture
-        self.packagePublicationRoot = packagePublicationRoot
+        self.productStoreRoot = productStoreRoot
+        self.productStoreReceipt = productStoreReceipt
         self.qualificationRoot = qualificationRoot
         self.assemblerExecutable = assemblerExecutable
         self.builderImageID = builderImageID
@@ -57,7 +62,8 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
         Identity(
             family: family,
             architecture: architecture,
-            packagePublicationRoot: packagePublicationRoot,
+            productStoreRoot: productStoreRoot,
+            productStoreReceipt: productStoreReceipt,
             qualificationRoot: qualificationRoot,
             assemblerExecutable: assemblerExecutable,
             builderImageID: builderImageID)
@@ -87,7 +93,8 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             ],
             effects: [
                 ActionEffect(
-                    .read, scope: .input(packagePublicationRoot)),
+                    .read, scope: .input(productStoreRoot)),
+                ActionEffect(.read, scope: .input(productStoreReceipt)),
                 ActionEffect(.read, scope: .input(assemblerExecutable)),
                 ActionEffect(.read, scope: .input(builderImageID)),
                 ActionEffect(
@@ -104,41 +111,21 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
     }
 
     package func execute(in context: ActionContext) async throws {
-        let publicationRoot = try activePackagePublicationRoot(files: context.files)
-        let publication: LinuxNativePackageCohortPublication = try decodeLifecycleJSON(
-            context.files.read(
-                publicationRoot.appending("linux-native-package-cohort.json")))
-        guard publication.architecture == architecture else {
-            throw LinuxNativePackageLifecycleFailure(
-                "package publication architecture does not match qualification")
+        let receipt: LinuxNativePackageProductStoreReceipt = try decodeLifecycleJSON(
+            context.files.read(productStoreReceipt))
+        let production = try receipt.resolve(
+            family: family, architecture: architecture,
+            store: LocalProductArtifactStore(root: productStoreRoot))
+        let productionCohort = production.manifest
+        // Validate actual archive bytes before exercising the small lifecycle
+        // fixtures. The fixtures alone do not qualify production package bytes.
+        for (package, stored) in zip(productionCohort.packages, production.packages) {
+            try await AssembleLinuxNativePackagesAction.validate(
+                package: package, archive: stored.archive, scratchRoot: FilePath("/tmp"),
+                context: context)
         }
-        let productionProducts = publication.products.filter {
-            $0.family == family && $0.package != nil
-        }
-        guard productionProducts.count == lifecyclePackageNames.count else {
-            throw LinuxNativePackageLifecycleFailure(
-                "production package cohort is incomplete for (family.rawValue)")
-        }
-        let productionArtifacts = productionProducts.map(\.productArtifact).sorted {
-            $0.rawValue.hexadecimal < $1.rawValue.hexadecimal
-        }
-        let productionCohort: LinuxNativePackageCohortManifest =
-            try decodeLifecycleJSON(
-                context.files.read(
-                    publicationRoot.appending(
-                        "manifests/\(family.rawValue)-cohort.json")))
-        guard productionCohort.family == family,
-            productionCohort.architecture == architecture
-        else {
-            throw LinuxNativePackageLifecycleFailure(
-                "production cohort manifest does not match qualification")
-        }
-
-        let baseEnvelopeName =
-            "\(LinuxNativePackageName.runtime.rawValue)-\(family.rawValue).product.json"
-        let baseEnvelope: ProductArtifactEnvelope = try decodeLifecycleJSON(
-            context.files.read(
-                publicationRoot.appending("manifests/\(baseEnvelopeName)")))
+        let runtimeIndex = productionCohort.packages.firstIndex { $0.name == .runtime }!
+        let baseEnvelope = production.packages[runtimeIndex].envelope
         let assemblerIdentity = try context.files.digest(
             file: assemblerExecutable)
         let builderImageIdentity = try context.files.digest(file: builderImageID)
@@ -207,7 +194,8 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             architecture: architecture,
             oldVersion: oldCohort.packages[0].version,
             newVersion: newCohort.packages[0].version,
-            productionArtifacts: productionArtifacts,
+            productionCohort: production.reference,
+            productionPackages: production.packageReferences,
             fixtureArtifacts: fixtureArtifacts,
             operations: operations,
             lifecycleInvocations: try lifecycleLineCount(
@@ -230,7 +218,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
                         root: qualificationRoot)))
         guard report.family == family,
             report.architecture == architecture,
-            report.productionArtifacts.count == lifecyclePackageNames.count,
+            report.productionPackages.count == lifecyclePackageNames.count,
             report.fixtureArtifacts.count == lifecyclePackageNames.count * 2,
             report.operations == lifecycleOperations,
             report.lifecycleInvocations >= lifecycleOperations.count
@@ -240,24 +228,6 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
         }
     }
 
-    private func activePackagePublicationRoot(
-        files: ActionFileSystem
-    ) throws -> FilePath {
-        let current = packagePublicationRoot.appending("current")
-        guard
-            try files.metadataWithoutFollowingSymlinks(for: current)?.type
-                == .symbolicLink
-        else {
-            throw LinuxNativePackageLifecycleFailure(
-                "package publication is missing")
-        }
-        let target = try files.readSymbolicLink(current)
-        guard target.hasPrefix("generations/sha256-") else {
-            throw LinuxNativePackageLifecycleFailure(
-                "package publication is not content addressed")
-        }
-        return packagePublicationRoot.appending(target)
-    }
 }
 
 private struct LifecycleFixtureArtifact {
@@ -346,6 +316,7 @@ private func assembleLifecycleFixture(
         try await AssembleLinuxNativePackagesAction.validate(
             package: package,
             archive: archive,
+            scratchRoot: work,
             context: context)
         let envelope = try ProductArtifactBuilder.createEnvelope(
             payloadRoot: payload,

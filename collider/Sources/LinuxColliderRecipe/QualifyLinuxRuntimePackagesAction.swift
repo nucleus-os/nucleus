@@ -1,4 +1,5 @@
 import ColliderCore
+import ColliderPersistence
 import Foundation
 import LinuxPackageAssembly
 import LinuxPackageContracts
@@ -17,7 +18,6 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
     package static let kind: ActionKind = "linux.qualify-runtime-packages"
 
     private let architecture: PlatformArchitecture
-    private let packagePublicationRoot: FilePath
     private let productStoreRoot: FilePath
     private let productStoreReceipt: FilePath
     private let qualificationRoot: FilePath
@@ -25,7 +25,6 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
 
     package init(
         architecture: PlatformArchitecture,
-        packagePublicationRoot: FilePath,
         productStoreRoot: FilePath,
         productStoreReceipt: FilePath,
         assemblerSwiftPM: SwiftPMInvocation,
@@ -34,7 +33,6 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
         environment: [String: String]
     ) throws {
         self.architecture = architecture
-        self.packagePublicationRoot = packagePublicationRoot
         self.productStoreRoot = productStoreRoot
         self.productStoreReceipt = productStoreReceipt
         self.qualificationRoot = qualificationRoot
@@ -43,21 +41,13 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
         }
         // Every path this execution names is the path the container sees.
         let containerPath = placement.executionPath
-        let repositoryRoot = assemblerSwiftPM.context.packageRoot
-            .removingLastComponent()
-        var mounts = assemblerOCI.mounts.filter {
-            $0.target != containerPath(repositoryRoot)
-        }
+        // Qualification inherits no source, dependency-cache, compiler-workspace,
+        // or SwiftPM-overlay mounts from the tool's build invocation.
+        var mounts: [OCIMount] = []
         try appendQualificationMount(
             OCIMount(
                 source: assemblerSwiftPM.productsDirectory,
                 target: containerPath(assemblerSwiftPM.productsDirectory),
-                access: .readOnly),
-            to: &mounts)
-        try appendQualificationMount(
-            OCIMount(
-                source: packagePublicationRoot,
-                target: containerPath(packagePublicationRoot),
                 access: .readOnly),
             to: &mounts)
         try appendQualificationMount(
@@ -84,14 +74,12 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
                 target: containerPath(qualificationRoot)),
             to: &mounts)
 
-        var containerEnvironment = assemblerOCI.containerEnvironment
-        containerEnvironment["PATH"] =
-            "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:"
-            + "/usr/sbin:/usr/bin:/sbin:/bin"
-        containerEnvironment["LD_LIBRARY_PATH"] = [
-            assemblerOCI.containerEnvironment["LD_LIBRARY_PATH"],
-            "/opt/swift/usr/lib/swift/linux",
-        ].compactMap { $0 }.joined(separator: ":")
+        let containerEnvironment = [
+            "HOME": "/tmp",
+            "PATH":
+                "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux:/opt/swift-compat/arm64",
+        ]
         let qualifier = assemblerSwiftPM.executable(
             "nucleus-linux-package-qualifier")
         let assembler = assemblerSwiftPM.executable("nucleus-linux-assembler")
@@ -124,7 +112,8 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
                         containerPath(qualifier),
                         family.rawValue,
                         architecture.rawValue,
-                        containerPath(packagePublicationRoot),
+                        containerPath(productStoreRoot),
+                        containerPath(productStoreReceipt),
                         containerPath(qualificationRoot),
                         containerPath(assembler),
                         containerPath(assemblerOCI.imageID),
@@ -145,12 +134,9 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
     }
 
     package func validateOutputs(using files: ActionFileSystem) throws {
-        try validateLinuxNativePackageProductStoreReceipt(
-            architecture: architecture,
-            packagePublicationRoot: packagePublicationRoot,
-            productStoreRoot: productStoreRoot,
-            receipt: productStoreReceipt,
-            files: files)
+        let receipt: LinuxNativePackageProductStoreReceipt = try decodeQualificationJSON(
+            files.read(productStoreReceipt))
+        let store = LocalProductArtifactStore(root: productStoreRoot)
         let reports: [LinuxNativePackageLifecycleQualificationReport] =
             try LinuxDistributionFamily.allCases.map { family in
                 try decodeQualificationJSON(
@@ -170,37 +156,19 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
             throw LinuxNativePackageQualificationFailure(
                 "lifecycle qualification is incomplete")
         }
-        let publication = try currentPackagePublication(files: files)
         for report in reports {
-            let expected = publication.products.filter {
-                $0.family == report.family && $0.package != nil
-            }.map(\.productArtifact).sorted {
-                $0.rawValue.hexadecimal < $1.rawValue.hexadecimal
-            }
-            guard report.productionArtifacts == expected else {
+            let production = try receipt.resolve(
+                family: report.family, architecture: architecture, store: store)
+            guard report.productionCohort == production.reference,
+                report.productionPackages == production.packageReferences,
+                report.fixtureArtifacts.count == LinuxNativePackageName.allCases.count * 2
+            else {
                 throw LinuxNativePackageQualificationFailure(
                     "qualification refers to a substituted production cohort")
             }
         }
     }
 
-    private func currentPackagePublication(
-        files: ActionFileSystem
-    ) throws -> LinuxNativePackageCohortPublication {
-        let current = packagePublicationRoot.appending("current")
-        guard
-            try files.metadataWithoutFollowingSymlinks(for: current)?.type
-                == .symbolicLink
-        else {
-            throw LinuxNativePackageQualificationFailure(
-                "package publication is missing")
-        }
-        return try decodeQualificationJSON(
-            files.read(
-                packagePublicationRoot.appending(
-                    try files.readSymbolicLink(current)
-                ).appending("linux-native-package-cohort.json")))
-    }
 }
 
 private func appendQualificationMount(

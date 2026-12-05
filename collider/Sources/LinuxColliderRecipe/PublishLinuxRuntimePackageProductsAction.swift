@@ -5,12 +5,6 @@ import LinuxPackageAssembly
 import LinuxPackageContracts
 import SystemPackage
 
-package struct LinuxNativePackageProductStoreReceipt: Codable, Equatable, Sendable {
-    package let architecture: PlatformArchitecture
-    package let packageGeneration: String
-    package let products: [ProductArtifactID]
-}
-
 package struct PublishLinuxRuntimePackageProductsAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
         let architecture: PlatformArchitecture
@@ -76,6 +70,7 @@ package struct PublishLinuxRuntimePackageProductsAction: ColliderAction {
             outputRoot: packagePublicationRoot,
             files: context.files)
         let store = LocalProductArtifactStore(root: productStoreRoot)
+        var references: [LinuxNativePackageStoredReference] = []
         var inputByteCount: UInt64 = 0
         var outputByteCount: UInt64 = 0
         let publicationStart = ContinuousClock().now
@@ -86,6 +81,10 @@ package struct PublishLinuxRuntimePackageProductsAction: ColliderAction {
             let envelope = try JSONDecoder().decode(
                 ProductArtifactEnvelope.self,
                 from: Data(envelopeBytes))
+            references.append(
+                LinuxNativePackageStoredReference(
+                    family: product.family, package: product.package,
+                    artifact: envelope.identity, provenance: envelope.provenanceIdentity))
             let payload = publication.root.appending("product-payloads").appending(
                 product.productArtifact.rawValue.hexadecimal)
             let archive = publication.root.appending(product.archive)
@@ -113,9 +112,7 @@ package struct PublishLinuxRuntimePackageProductsAction: ColliderAction {
         let receipt = LinuxNativePackageProductStoreReceipt(
             architecture: architecture,
             packageGeneration: publication.target,
-            products: publication.publication.products.map(\.productArtifact).sorted {
-                $0.rawValue.hexadecimal < $1.rawValue.hexadecimal
-            })
+            references: references)
         try context.files.createDirectory(receiptRoot)
         try context.files.write(
             try encodedReceipt(receipt),
@@ -165,6 +162,21 @@ package func validateLinuxNativePackageProductStoreReceipt(
     else {
         throw LinuxNativePackageProductPublicationFailure(
             "product-store receipt does not match the active package generation")
+    }
+    let expectedReferences = try generation.publication.products.map { product in
+        let envelope = try JSONDecoder().decode(
+            ProductArtifactEnvelope.self,
+            from: Data(
+                files.read(
+                    generation.root.appending("manifests").appending(
+                        linuxNativePackageEnvelopeName(product)))))
+        return LinuxNativePackageStoredReference(
+            family: product.family, package: product.package,
+            artifact: envelope.identity, provenance: envelope.provenanceIdentity)
+    }
+    guard recorded.references == expectedReferences else {
+        throw LinuxNativePackageProductPublicationFailure(
+            "product-store receipt refers to substituted artifact provenance")
     }
     try validateLinuxNativePackagePublication(
         architecture: architecture,

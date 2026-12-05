@@ -50,19 +50,6 @@ package struct LinuxNativePackagePublication: Hashable, Sendable {
     }
 }
 
-package struct LinuxNativePackageCohortPublication: Codable, Equatable, Sendable {
-    package struct Product: Codable, Equatable, Sendable {
-        package let family: LinuxDistributionFamily
-        package let package: LinuxNativePackageName?
-        package let archive: String
-        package let archiveDigest: ArtifactDigest
-        package let productArtifact: ProductArtifactID
-    }
-
-    package let architecture: PlatformArchitecture
-    package let products: [Product]
-}
-
 package struct AssembleLinuxNativePackagesAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
         let publication: LinuxNativePackagePublication
@@ -368,6 +355,7 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                     try await Self.validate(
                         package: package,
                         archive: archive,
+                        scratchRoot: publication.outputRoot,
                         context: context)
                     let validationDuration = elapsedNanoseconds(
                         since: validationStart)
@@ -983,6 +971,7 @@ package struct AssembleLinuxNativePackageAdapterAction: ColliderAction {
         try await AssembleLinuxNativePackagesAction.validate(
             package: package,
             archive: archive,
+            scratchRoot: publication.outputRoot,
             context: context)
         let validationDuration = elapsedNanoseconds(since: validationStart)
         recorder.record(
@@ -1503,6 +1492,7 @@ extension AssembleLinuxNativePackagesAction {
     package static func validate(
         package: LinuxNativePackageManifest,
         archive: FilePath,
+        scratchRoot: FilePath,
         context: ActionContext
     ) async throws {
         let metadata: CommandResult
@@ -1532,8 +1522,7 @@ extension AssembleLinuxNativePackagesAction {
             archBuildMetadata = nil
             archMTreeMetadata = nil
         case .rpm:
-            let queryDatabase = archive.removingLastComponent().appending(
-                ".rpm-query-db")
+            let queryDatabase = scratchRoot.appending("rpm-query-\(UUID().uuidString)")
             try context.files.createDirectory(queryDatabase)
             defer { try? context.files.remove(queryDatabase) }
             metadata = try await requireSuccess(
@@ -1554,8 +1543,7 @@ extension AssembleLinuxNativePackagesAction {
             archBuildMetadata = nil
             archMTreeMetadata = nil
         case .arch:
-            let queryDatabase = archive.removingLastComponent().appending(
-                ".pacman-query-db")
+            let queryDatabase = scratchRoot.appending("pacman-query-\(UUID().uuidString)")
             try context.files.createDirectory(queryDatabase.appending("local"))
             defer { try? context.files.remove(queryDatabase) }
             _ = try await requireSuccess(
@@ -1579,8 +1567,7 @@ extension AssembleLinuxNativePackagesAction {
                 ["--zstd", "-xOf", archive.string, ".BUILDINFO"],
                 context: context
             ).standardOutput
-            let inspection = archive.removingLastComponent().appending(
-                ".arch-inspection-\(package.name.rawValue)")
+            let inspection = scratchRoot.appending("arch-inspection-\(UUID().uuidString)")
             try context.files.remove(inspection)
             try context.files.createDirectory(inspection)
             defer { try? context.files.remove(inspection) }

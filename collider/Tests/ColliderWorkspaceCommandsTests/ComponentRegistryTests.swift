@@ -804,7 +804,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         let qualification = try #require(
             catalog.tasks.first { $0.id == qualificationID })
         #expect(qualification.assessmentPolicy == .incremental)
-        #expect(qualification.dependencies.contains(id))
+        #expect(!qualification.dependencies.contains(id))
         #expect(qualification.dependencies.contains(productPublicationID))
         #expect(qualification.locks.count == 1)
         #expect(
@@ -839,7 +839,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
                     $0.target.hasSuffix("/nucleus-artifacts/product-store")
                 })
             #expect(storeMount.isReadOnly)
-            #expect(!qualificationExecution.command.contains(storeMount.target))
+            #expect(qualificationExecution.command.contains(storeMount.target))
             #expect(
                 qualificationExecution.mounts.contains {
                     $0.isReadOnly
@@ -851,9 +851,13 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
                     $0.target.contains("/nucleus-artifacts/package-qualification/")
                 })
             #expect(outputMount.purpose == .boundedExport)
+            #expect(qualificationExecution.mounts.count == 5)
+            #expect(qualificationExecution.persistentWorkspaceMounts.isEmpty)
             #expect(
                 !qualificationExecution.mounts.contains {
                     $0.target == fixturePlacement.executionPath(root)
+                        || $0.target.contains("/packages/linux-")
+                        || $0.target == "/swiftpm-overlay"
                 })
         }
     }

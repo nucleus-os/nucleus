@@ -124,8 +124,11 @@ execution tasks under the narrowed identities. The first reverse-order
 measurement then exposed one placement value still encoded opaquely:
 `CCACHE_BASEDIR` carried the physical checkout root through task and container
 environments. Environment values and host SwiftPM arguments now resolve through
-the same placement map as files and compiler arguments. The following local and
-automated source-equivalent runs are the two-ordering gate.
+the same placement map as files and compiler arguments. The subsequent
+two-ordering gate is accepted in the
+[placement-independent build plan](placement-independent-build-plan.md): both
+orderings reuse 130 of 160 tasks without repeating compilation, and shared
+product manifests establish byte agreement across checkout authorities.
 
 The installed workspace launcher fingerprints Collider's actual compilation
 closure rather than the repository commit or Git representation. Tracked and
@@ -146,9 +149,11 @@ Collider now also owns the portable product-artifact contract, a tested local
 content-addressed product-store primitive, distinct provenance identities, and
 digest-bound qualification records. Effective Git-owned source and task
 identities are independent of checkout placement and of whether identical
-contents have been committed. Production package producers and qualification
-consumers are not yet wired through that store; the active package phase and
-Phase 6 complete that integration before CI cutover.
+contents have been committed. Native package producers publish through that store, and protected-main
+verification includes both architecture cohorts and package lifecycle checks.
+Both architecture package qualifiers now pass from a source-free, cache-free
+store view. Phase 6 still owes native/hardware qualification and delivery
+admission against the resulting digest-bound evidence.
 
 Collider also owns the patched Linux SwiftPM/SwiftBuild host-tool closure. The
 root pins the Nucleus forks as submodules; host resolution materializes their
@@ -171,25 +176,14 @@ Apple Container import and unpack costs. Collider also verifies that every
 recorded clean image producer still has its exact local runtime digest before a
 job may reuse it.
 
-Collider's retained state is currently per-user, and its largest component is
-the set of Apple-container persistent volumes beneath the current user's
-Developer root. That placement is incidental rather than required: the container
-service accepts an explicit application root, so one machine-owned store serves
-every account. One trusted builder identity executes all build code, and Phase 4
-separates that identity from the location of the state it produces.
-
-Persistent workspace names are currently scoped by a digest of the absolute
-checkout root, and each volume also records that digest in its label and an
-absolute source path in its metadata. A builder-owned CI checkout and the
-authoritative development checkout therefore select different volumes even when
-the builder identity and source contents match. Phase 4 removes that
-workspace-owner identity rather than replacing it.
-
-The existing retained M2 Ultra state belongs to the interactive account and is
-roughly nine-tenths live data, so it is migrated rather than rebuilt. The
-machine-owned build store, allocation reporting, workspace reclamation, the
-interactive account's password-free path to the root launcher, and the complete
-`main` workflow do not yet exist.
+The builder identity owns the persistent machine store, Apple-container state,
+compiler caches, and workspaces shared by local and automated invocations.
+Workspace identity is independent of checkout placement. The installed root
+launcher admits local execution through the same builder identity without
+sharing personal credentials or granting checkout write access. Allocation
+reporting and workspace reclamation are implemented. The remaining acceptance
+work is the controlled restart, network-denial, quarantine/recovery, and final
+release-pipeline exercises described below.
 
 ## Threat Model and Host Roles
 
@@ -793,8 +787,11 @@ can write also removes a silent hazard the checkout version carried, in that a
 verification whose reconciliation succeeded left the tree it verified modified.
 
 Tests, packaging, and package lifecycle qualification now run in the
-protected-main sweep; product-store qualification and delivery remain pending.
-Their execution does not establish the reverse-order cache reuse gate.
+protected-main sweep. Source-free package-store qualification has also passed
+locally; native/hardware qualification and delivery remain pending.
+The separate two-ordering reuse gate is complete, with its task counts and
+product-store byte-agreement evidence recorded in the placement-independent
+build plan.
 
 Read-only commands no longer create durable run records, reconcile abandoned
 builder runs, create task-state directories, or persist planning digest indexes.
@@ -975,8 +972,9 @@ the declared recovery gate completes.
 
 Status: active. The host-contract, provenance, build, test, and Linux-runtime
 packaging lanes run as one prepared `collider verify all` graph on protected
-main, and their evidence outlives ordinary local work. Product-store
-qualification and delivery remain pending.
+main, and their evidence outlives ordinary local work. Source-free package-store
+qualification is implemented and locally accepted for both architectures.
+Native/hardware qualification and delivery remain pending.
 
 Gate evidence: [protected-main run 33831059003](https://github.com/nucleus-os/nucleus/actions/runs/33831059003)
 verified revision `f1fa6fcbea5a471386661c7937326ad82aed2fcd` with 102 clean
@@ -1057,21 +1055,45 @@ resolver now uses the pinned closure, which is authoritative; changing a
 dependency is an explicit update to the pin rather than a side effect of
 describing a graph.
 
-What remains is not plumbing. AOSP is pinned to one product, `nucleus_x86_64`,
-and the materialization verifies that the generation's provenance matches the
-architecture it packages for, so the arm64 cohort names an exact
-`nucleus-android` member no product in this repository can produce. Both
-architectures are supported equally, so the repository gains an arm64 product
-rather than narrowing the cohort. The
-[Android architecture parity plan](android-architecture-parity-plan.md) owns
-that work and produces both package inputs from the build graph, and this
-phase's packaging lane consumes them.
+Both Android products and their package inputs are now produced by the ordinary
+graph. Phases 1 through 5 of the
+[Android architecture parity plan](android-architecture-parity-plan.md) are
+complete, and protected-main run 33831059003 qualified both complete package
+cohorts. No Android input is supplied by path. Physical arm64 guest acceptance
+remains in that plan's Phase 6 and does not imply missing package production.
 
-Selection is therefore wired there rather than here. The materialization runs in
-the builder image, nothing in the catalog declares it yet, and the packaging
-lane still reads the input as a supplied tree with no producing task. Wiring one
-architecture while the other is supplied by path would build a conditional that
-the arm64 product immediately discards.
+The package qualifier now resolves exact artifact and provenance coordinates
+from the product-store receipt. Stored cohort manifests bind every member's
+manifest, archive digest, and provenance; archive validation reads the stored
+package bytes before the synthetic install/upgrade/downgrade/remove fixtures
+execute. Its container receives only the read-only product store, receipt,
+exported qualifier tools, builder identity, and bounded report output. It
+inherits no source, producer publication, SwiftPM overlay, or compiler-cache
+mounts. Reports bind the cohort and each member to both artifact and provenance
+identities. Host regression coverage deletes all producer files before resolving
+all three package families and rejects corrupted archives, incomplete receipts,
+wrong architectures, and substituted provenance. RPM/pacman query databases
+and Arch metadata extraction use caller-declared scratch directories:
+qualification uses temporary storage, and assembly uses its bounded writable
+output. Archive inspection never needs a write beside a stored package.
+Six focused tests in `collider` and sixteen product-artifact tests in
+`collider/engine` pass.
+
+Gate evidence: local packaging run `2026-09-11T16-12-48.453Z-40899` succeeded
+with 119 reused tasks, 12 executed tasks, and no failures. Debian, RPM, and Arch
+reports for both architectures bind all six package members and their cohort to
+exact artifact/provenance coordinates and record all six fixture lifecycle
+operations. This accepts the package-store isolation increment; it does not
+claim native hardware or protected-main release qualification. A preceding
+attempt crashed in the pinned SwiftPM host's `libdispatch` during qualifier
+build planning; an unchanged retry passed. The crash remains a toolchain
+reliability observation, not a packaging fix.
+
+The remaining work in this phase also includes the declared native and hardware
+qualification records and delivery admission. Synthetic lifecycle fixtures are
+not installation qualification of final version-bearing package bytes. Signed
+cohort finalization and publication belong to the package distribution plan;
+their consumers require exact artifact and reproduction evidence.
 
 Define the required verification graph once as a sequence of existing Collider
 commands. Automated `main`, GitHub manual, and a local request for the complete

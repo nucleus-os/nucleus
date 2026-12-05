@@ -92,7 +92,12 @@ through the local product store, isolated APT/RPM/pacman roots exercise the full
 install/upgrade/downgrade/remove lifecycle, and unchanged invocations reuse the
 published cohorts. Package storage retains the active and one rollback cohort
 per architecture and prunes product-store objects by exact retained-manifest
-reachability. Repository snapshots remain pending.
+reachability. Both architectures' Debian, RPM, and Arch qualifiers now consume
+only exact stored artifact/provenance coordinates, validate the real archive
+bytes, and execute synthetic lifecycle fixtures without source or producer
+publication mounts. Local run `2026-09-11T16-12-48.453Z-40899` accepted this
+boundary. Final version-bearing package lifecycle qualification and signed
+repository snapshots remain pending.
 
 `collider build browser` publishes validated arm64 and x86_64 browser payloads
 under their exact tree digests. A separate typed package-input publication binds
@@ -410,15 +415,15 @@ named as the prerequisite to the next increment and is now complete, audited
 against these contracts: a consumer is keyed by the content of what it
 consumes, assessment is deferred until its producers complete, and packaging
 inputs never become compiler inputs, so repackaging exactly the qualified
-payload trees rests on enforced behavior rather than on convention. That audit
-also found a second prerequisite this text did not name. The gate below
-requires that independently repeated assembly over one reservation, package
-set, and signing identity produce the same release index and repository
-contents, and that determinism is the [placement-independent build
-plan](placement-independent-build-plan.md)'s outstanding reproduction evidence.
-The next increment is unblocked with respect to identity and still gated on
-reproduction; reservation admission and version-bearing finalization retain the
-boundaries above.
+payload trees rests on enforced behavior rather than on convention. The
+[placement-independent build plan](placement-independent-build-plan.md) now
+records two-checkout reuse and byte agreement plus deliberate reassembly of
+both architectures' retained cohorts with matching archive digests. Reproduction
+is no longer an unexecuted prerequisite to finalization. Require digest-bound
+reproduction evidence at signing admission as part of this phase, and carry
+that binding into Phase 7 publication. Requalify the final version-bearing
+bytes and prove deterministic repository assembly with the explicit signing
+inputs; development-cohort reproduction does not satisfy those final-byte gates.
 
 Add protected nightly finalization after content-derived native package
 production and qualification. Select one exact successfully verified `main`

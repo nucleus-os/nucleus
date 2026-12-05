@@ -9,7 +9,8 @@ package struct LinuxNativePackageLifecycleQualificationReport: Codable,
     package let architecture: PlatformArchitecture
     package let oldVersion: String
     package let newVersion: String
-    package let productionArtifacts: [ProductArtifactID]
+    package let productionCohort: LinuxNativePackageStoredReference
+    package let productionPackages: [LinuxNativePackageStoredReference]
     package let fixtureArtifacts: [ProductArtifactID]
     package let operations: [String]
     package let lifecycleInvocations: Int
@@ -19,7 +20,8 @@ package struct LinuxNativePackageLifecycleQualificationReport: Codable,
         architecture: PlatformArchitecture,
         oldVersion: String,
         newVersion: String,
-        productionArtifacts: [ProductArtifactID],
+        productionCohort: LinuxNativePackageStoredReference,
+        productionPackages: [LinuxNativePackageStoredReference],
         fixtureArtifacts: [ProductArtifactID],
         operations: [String],
         lifecycleInvocations: Int
@@ -28,7 +30,8 @@ package struct LinuxNativePackageLifecycleQualificationReport: Codable,
         self.architecture = architecture
         self.oldVersion = oldVersion
         self.newVersion = newVersion
-        self.productionArtifacts = productionArtifacts
+        self.productionCohort = productionCohort
+        self.productionPackages = productionPackages
         self.fixtureArtifacts = fixtureArtifacts
         self.operations = operations
         self.lifecycleInvocations = lifecycleInvocations

@@ -350,7 +350,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
             let qualification = try packageQualificationTask(
                 architecture: architecture,
                 lane: lane,
-                packages: nativePackages,
                 productPublication: productPublication,
                 configuration: runtimeArtifact)
             tasks.append(qualification.task)
@@ -1140,7 +1139,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
     private static func packageQualificationTask(
         architecture: PlatformArchitecture,
         lane: LinuxRuntimeArtifactLane,
-        packages: PreparedNativePackages,
         productPublication: PreparedPublishedNativePackages,
         configuration: LinuxRuntimeArtifactConfiguration
     ) throws -> PreparedPackageQualification {
@@ -1164,7 +1162,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         var builder = TaskBuilder(
             id: LinuxTaskIDs.packageLifecycleQualification(architecture),
             component: descriptor.id)
-        builder.consume(packages.publication)
         builder.consume(productPublication.receipt)
         builder.consume(assemblerOCI.image)
         let report: ArtifactReference = try builder.output(
@@ -1181,7 +1178,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
             action: try AnyColliderAction(
                 QualifyLinuxRuntimePackagesAction(
                     architecture: architecture,
-                    packagePublicationRoot: lane.packageRoot,
                     productStoreRoot: configuration.productStoreRoot,
                     productStoreReceipt: productPublication.receipt.path,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
