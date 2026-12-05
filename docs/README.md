@@ -146,6 +146,7 @@ dependency order:
 7. [Screen capture and recording](screen-recording-plan.md)
 8. [View pixel alignment](view-pixel-alignment-plan.md)
 9. [Glyph dilation](text-glyph-dilation-plan.md)
+10. [macOS Metal app host](macos-metal-app-host-plan.md)
 
 ### Qualification sequence
 
@@ -250,6 +251,8 @@ execution never substitute for that physical arm64 result.
 - [Collider ratatui TUI](collider-ratatui-tui-plan.md)
 - [Browser custom UI](nucleus-browser-custom-ui-plan.md)
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
+- [Windows Vulkan app host](windows-vulkan-app-host-plan.md)
+- [Nucleus 3D engine](nucleus-3d-engine-plan.md)
 
 ## Research and qualification
 

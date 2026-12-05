@@ -102,9 +102,10 @@ libc++ native, no custom release system.
 - **Apple behavior backend:** CoreAnimation compositor, CoreText + native
   text-input/IME, native scroll, NS/UIAccessibility, native menus and
   notifications.
-- **Controls stay Skia-Metal self-draw into CALayer** — house style, not
-  native-look controls.
-- **macOS first**, then iOS/iPadOS reusing most of the backend (touch, scenes;
+- **Controls stay Skia-Metal self-draw into one `CAMetalLayer` per window** —
+  house style, not native-look controls.
+- **macOS first** through the
+  [macOS Metal app host plan](macos-metal-app-host-plan.md), then iOS/iPadOS reusing most of the backend (touch, scenes;
   Hermes AOT bytecode already satisfies the no-JIT rule).
 
 **Exit.** Reference app on macOS + iOS, pixel-identical to Linux, native feel, one
@@ -116,8 +117,9 @@ codebase. The interface is now proven across two radically different backends.
 native-feel bar than Apple, so it's high reward at lower risk once the seam
 exists. Equal priority to Apple in the long run.
 
-- **Windows behavior backend:** DirectComposition compositor, Skia-D3D12
-  self-draw, TSF text/IME, UIA accessibility, native integration.
+- **Windows behavior backend:** DirectComposition compositor, Skia Graphite
+  Vulkan self-draw, TSF text/IME, UIA accessibility, native integration,
+  through the [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md).
 - **Themeable self-draw** — ship a Fluent-flavored theme so an app can blend into
   Windows, or keep the house brand. Same code, a config switch — a choice
   WinUI-mapping can't offer.
