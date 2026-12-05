@@ -9,10 +9,10 @@
     "testingMacroPluginRelativePath": "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib"
   },
   "appleContainer": {
-    "version": "1.2.0",
-    "commit": "6e65319fe476ffe8db8ddaf828a537ed36fe2859",
-    "installerURL": "https://github.com/apple/container/releases/download/1.2.0/container-1.2.0-installer-signed.pkg",
-    "installerSHA256": "d140d4076ff0593d6b4f7c58722717b2abe87d75452cfe0a203792ba7f48f07c",
+    "version": "1.7.1",
+    "commit": "a15b46097aa4c2325da13c1fb5192b9274aab083",
+    "installerURL": "https://github.com/apple/container/releases/download/1.7.1/container-1.7.1-installer-signed.pkg",
+    "installerSHA256": "b6739caf3d47ca53a78f1a7edf32521420a75c7941838c3cefa75f30b80f5a97",
     "executable": "/usr/local/bin/container",
     "apiServerExecutable": "/usr/local/bin/container-apiserver",
     "installRoot": "/usr/local",

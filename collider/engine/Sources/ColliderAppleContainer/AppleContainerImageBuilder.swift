@@ -9,7 +9,7 @@ import ContainerCommands
 struct AppleContainerImageBuilder: Sendable {
     func build(_ preparation: OCIImagePreparation) async throws -> String {
         try validateOCIPlatform(preparation.executionPlatform)
-        let configuration = try await Application.loadContainerSystemConfig()
+        let configuration = try await ClientHealthCheck.loadContainerSystemConfig()
         if preparation.baseImageSource == .local {
             let base = try ociLocalBaseImage(preparation)
             let image = try await ClientImage.get(
@@ -23,9 +23,8 @@ struct AppleContainerImageBuilder: Sendable {
                 throw AppleContainerFailure.invalidImageDigest
             }
         }
-        let command = try Application.BuildCommand.parse(
-            appleContainerBuildArguments(preparation))
-        try await command.run()
+        let options = try BuildOptions.parse(appleContainerBuildArguments(preparation))
+        try await options.runLinuxBuild(containerSystemConfig: configuration)
 
         let image = try await ClientImage.get(
             reference: preparation.imageName,

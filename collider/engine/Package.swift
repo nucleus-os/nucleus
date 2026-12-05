@@ -20,14 +20,14 @@ let package = Package(
         .package(path: "../../third-party/container"),
         .package(
             url: "https://github.com/nucleus-os/containerization.git",
-            revision: "71d4b746a84b17cf7de09225c10b6b38316172ec"),
+            revision: "8b3f718754e6db4f4720e4b54320bbd996226bba"),
         .package(
             url: "https://github.com/nucleus-os/swift-system.git",
             revision: "2b0f3ac4a6b12719c7f72ebe7db26a34dabd7979"),
         .package(
             url: "https://github.com/nucleus-os/swift-subprocess.git",
             revision: "809c53762b881a045030acdbddd7399dd92a6175"),
-        .package(url: "https://github.com/apple/swift-crypto.git", exact: "3.15.1"),
+        .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.5.1"),
         .package(url: "https://github.com/apple/swift-log.git", exact: "1.14.0"),
     ],
     targets: [

@@ -1,5 +1,5 @@
 {
-  "originHash" : "1cc2f8a0fe105ce6fecd7b3b9721a9e6687df59dbed97de13a27742d54c42284",
+  "originHash" : "e5ad16e7b326edbe1bf10b34e8db075e4faffa747dc1033a31560e836e413ae0",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -14,7 +14,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/nucleus-os/containerization.git",
       "state" : {
-        "revision" : "71d4b746a84b17cf7de09225c10b6b38316172ec"
+        "revision" : "8b3f718754e6db4f4720e4b54320bbd996226bba"
       }
     },
     {
@@ -139,8 +139,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-crypto.git",
       "state" : {
-        "revision" : "95ba0316a9b733e92bb6b071255ff46263bbe7dc",
-        "version" : "3.15.1"
+        "revision" : "47d3869a7291f085c1fb9fb1e6d3b97a793f45c6",
+        "version" : "4.5.1"
       }
     },
     {

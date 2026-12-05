@@ -17,10 +17,10 @@ func macOSBuilderContractSelectsOneImmutableHost() throws {
         contract.xcode.developerDirectory
             == "/Applications/Xcode-beta.app/Contents/Developer")
     #expect(contract.xcode.majorVersion == 27)
-    #expect(contract.appleContainer.version == "1.2.0")
+    #expect(contract.appleContainer.version == "1.7.1")
     #expect(
         contract.appleContainer.commit
-            == "6e65319fe476ffe8db8ddaf828a537ed36fe2859")
+            == "a15b46097aa4c2325da13c1fb5192b9274aab083")
     #expect(contract.appleContainer.network == "nucleus-build-internal")
     #expect(contract.launchd.maximumOpenFileCount == 245_760)
     #expect(contract.builder.user == "nucleus-builder")
@@ -132,8 +132,8 @@ func macOSBuilderDoctorAcceptsPinnedContainerEvidence() throws {
         appRoot: URL(fileURLWithPath: layout.appleContainerApplicationRoot.string),
         installRoot: URL(fileURLWithPath: "/usr/local/"),
         apiServerVersion:
-            "container-apiserver version 1.2.0 (build: release, commit: 6e65319)",
-        apiServerCommit: "6e65319fe476ffe8db8ddaf828a537ed36fe2859",
+            "container-apiserver version 1.7.1 (build: release, commit: a15b460)",
+        apiServerCommit: "a15b46097aa4c2325da13c1fb5192b9274aab083",
         apiServerBuild: "release",
         apiServerAppName: "container-apiserver")
     let network = OCIRuntimeNetworkState(

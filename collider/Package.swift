@@ -8,7 +8,7 @@ var packageDependencies: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     .package(
         url: "https://github.com/nucleus-os/containerization.git",
-        revision: "71d4b746a84b17cf7de09225c10b6b38316172ec"),
+        revision: "8b3f718754e6db4f4720e4b54320bbd996226bba"),
 ]
 let nucleusSessionDependencies: [Target.Dependency] = [
     .product(

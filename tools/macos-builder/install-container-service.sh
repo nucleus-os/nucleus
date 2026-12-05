@@ -152,9 +152,16 @@ done
 # Booting out the LaunchAgent alone therefore does not restart the API server or
 # reload its persisted image and volume metadata.
 /bin/launchctl bootout "$service_domain/$service_label" >/dev/null 2>&1 || true
-if /usr/local/bin/container system status --format json >/dev/null 2>&1; then
-  /usr/local/bin/container system stop
-fi
+# Stop unconditionally. After an upgrade the services still running are the
+# previous release's, and the new client's health check against them fails:
+# gating the stop on that check leaves them registered, and the new release's
+# `system start` then finds an API server already registered and exits without
+# replacing it. `system stop` deregisters the plugin services regardless of
+# health but boots out the API server only when it answers, so its label is
+# booted out explicitly as well.
+/usr/local/bin/container system stop || true
+/bin/launchctl bootout "$service_domain/com.apple.container.apiserver" \
+  >/dev/null 2>&1 || true
 install_derived_file "$starter_source" "$starter_target" 0755
 temporary_agent="$(/usr/bin/mktemp /tmp/nucleus-container-agent.XXXXXX)"
 trap '/bin/rm -f "$temporary_agent"' EXIT

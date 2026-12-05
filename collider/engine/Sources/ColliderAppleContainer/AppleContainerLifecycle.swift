@@ -245,7 +245,7 @@ public struct AppleContainerRuntimeBackend: OCIRuntimeBackend {
 
     public func images() async throws -> [OCIImageState] {
         try validateRunner()
-        let configuration = try await Application.loadContainerSystemConfig()
+        let configuration = try await ClientHealthCheck.loadContainerSystemConfig()
         let activeReferences = try await runningImageReferences()
         var states: [OCIImageState] = []
         for image in try await ClientImage.list() {
@@ -318,7 +318,7 @@ public struct AppleContainerRuntimeBackend: OCIRuntimeBackend {
 
     public func infrastructureImages() async throws -> OCIInfrastructureImages {
         try validateRunner()
-        let configuration = try await Application.loadContainerSystemConfig()
+        let configuration = try await ClientHealthCheck.loadContainerSystemConfig()
         var current: [String: String] = [:]
         for reference in [configuration.build.image, configuration.vminit.image] {
             let parsed = try ContainerizationOCI.Reference.parse(reference)
@@ -609,7 +609,7 @@ struct AppleContainerLifecycle: Sendable {
             persistentWorkspaceNames: persistentWorkspaceNames,
             addedCapabilities: addedCapabilities)
         try flags.management.validate()
-        let systemConfiguration = try await Application.loadContainerSystemConfig()
+        let systemConfiguration = try await ClientHealthCheck.loadContainerSystemConfig()
         let (configuration, kernel, initImage) = try await Utility.containerConfigFromFlags(
             id: name,
             image: imageReference,

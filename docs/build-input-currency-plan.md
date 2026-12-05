@@ -193,64 +193,51 @@ commit -- and no Node 20 deprecation warning appears in the run.
 
 ## Phase 5: Apple container stack currency
 
-`collider/Package.swift` and `collider/engine/Package.swift` both pin
-`containerization` at `exact: "0.40.2"` against upstream 0.43.0, and the
-`third-party/container` fork sits at 1.2.0 against upstream 1.3.1. This is the
-substrate every Linux task executes on, so it moves as its own phase with the
-full container-executing surface as the gate.
+Status: active
 
-This phase also settles the swift-crypto resolution. The root package declares
-no swift-crypto dependency; it arrives transitively and resolves to 4.5.1 when
-the root package is resolved alone. `collider/engine/Package.swift` declares
-`exact: "3.15.1"`, and because `collider/Package.swift` includes the root
-package by path, the graph that builds delivered products resolves 3.15.1.
-The root's own `Package.resolved` therefore records a version the supported
-build path never produces. Upgrading containerization does not converge them:
-0.43.0 still declares `swift-crypto` as `from: "3.0.0"`, which excludes 4.x.
+The builder host's Apple container runtime, the `third-party/container` fork
+Collider links, and the `nucleus-os/containerization` fork move together. The
+host runtime serves the API the linked client speaks, and the fork's
+`scVersion` feeds `CZ_VERSION` and therefore the `vminit` image tag, so the
+guest agent moves with the library rather than being pinned separately. This is
+the substrate every Linux task executes on, so it moves as its own phase with
+the full container-executing surface as the gate.
 
-Achieved state: containerization sits at 0.43.0, the container fork is rebased
-onto 1.3.1 with its Nucleus changes replayed, and the swift-crypto resolution
-recorded for the root package is the one the Collider graph produces. Where the
-two cannot agree, the reason is stated beside the pin rather than left to be
-rediscovered from two `Package.resolved` files.
+The host received container 1.5.0 outside the pinned contract, and the
+host-contract check correctly refused every protected-main sweep from then on.
+Rather than restore an older runtime, the stack moves to upstream 1.7.1.
 
-The container fork is rebased and pushed: 1.3.1 plus its two functional Nucleus
-commits, the offline BuildKit builder support and the XPC file-descriptor
-ownership fix. The third commit is gone deliberately. It existed only to hold
-`scVersion` equal to the containerization version this repository pins, and
-1.3.1 sets that line itself, to 0.42.0 -- so the alignment burden moves to this
-repository's manifests and the fork stops carrying a pin.
+Achieved state:
 
-That coupling is why the submodule pointer does not move on its own.
-`collider/engine/Package.swift` declares the fork by path and containerization
-by `exact:`, so the fork's `exact: scVersion` and this repository's `exact:` pin
-must name one version or resolution fails outright. Upstream validated 1.3.1
-against 0.42.0; 0.43.0 is two commits further, one of them an EXT4 fix rejecting
-`..` components that escape the image root during unpack, and the other a
-vminitd filesystem-namespace change that also moves the guest agent protocol.
-Taking 0.43.0 means running ahead of the combination upstream tested, and the
-vminit image the runtime boots has to move with it.
+- `tools/macos-builder/contract.json` pins container 1.7.1 at
+  `a15b46097aa4c2325da13c1fb5192b9274aab083` with the Apple-signed, notarized
+  installer's SHA-256, which matches the release asset's published digest.
+- The container fork is 1.7.1 plus four Nucleus commits on its
+  `nucleus-1.7.1` branch: XPC file-descriptor ownership, offline BuildKit
+  builders, terminal-resize task observation, and the containerization fork
+  pin. Upstream moved `container build` into a CLI plugin, so offline builder
+  support now lives where builder startup does, in `ContainerBuild`'s
+  `Builder.start` and `ContainerCommands`' `BuildOptions`. An offline builder
+  compares its absent resolver configuration against empty rather than against
+  the system defaults 1.7.1 merges into the online builder; otherwise every
+  offline build would see a changed builder and recreate it.
+- The containerization fork is 0.54.0, the version 1.7.1 pins, plus its three
+  reproducible-ext4 commits on `nucleus-reproducible-ext4-0.54.0`. The source
+  image path never configures a journal, so the formatter's remaining clock
+  read in journal setup is unreachable from it.
+- Collider builds images through `BuildOptions.runLinuxBuild` and loads system
+  configuration through `ClientHealthCheck`, the library entry points the
+  plugin itself uses.
 
-Status: complete. containerization is at 0.43.0 in both Collider manifests and
-in the fork's `scVersion`, which also feeds `CZ_VERSION` and therefore the
-`vminit` image tag, so the guest agent moves with the library rather than being
-pinned separately. The fork is 1.3.1 plus its two functional commits and one
-alignment commit, and it builds against 0.43.0.
+The swift-crypto resolutions converge. Containerization 0.54.0 accepts
+swift-crypto `3.0.0..<5.0.0`, so Collider's engine pins 4.5.1 exactly, the
+version the root package already resolves alone. The root still declares no
+swift-crypto dependency, because it uses none.
 
-The swift-crypto disagreement is stated rather than forced. 0.43.0 still
-declares swift-crypto `from: "3.0.0"`, which excludes 4.x, so the root package
-resolved alone still takes 4.5.1 while the Collider graph produces 3.15.1.
-Declaring swift-crypto in the root to force agreement would add a dependency it
-does not use, so the reason sits beside the root's dependency list instead.
-
-Gate: `swift test --package-path collider` for Collider's own host Swift code,
-then `collider build linux` and `collider test linux` for the container
-execution path. The host tests could not run from the interactive account for
-this change: planning writes SwiftPM's package-graph cache, that cache lives in
-the builder-owned store, and a changed graph therefore fails with `invalid
-access` for any other account. `swift test --package-path collider/engine`
-passed, the fork builds against 0.43.0, and both resolutions were confirmed;
-the rest is the sweep's.
+Gate: `swift test --package-path collider` and `swift test --package-path
+collider/engine`; then, with the signed 1.7.1 installer on the builder host and
+its per-user service restarted, a protected-main sweep whose host-contract check
+reports 1.7.1 and whose Linux build, test, and packaging lanes pass.
 
 ## Phase 6: Source-built native dependency currency
 
