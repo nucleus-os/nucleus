@@ -57,8 +57,9 @@ public struct SwiftPMLowering: TaskPlanLowering {
         let groupedTests = Dictionary(grouping: tests) {
             $0.requirement.options
         }.sorted {
-            SwiftPMOperation.test($0.key).identityArguments.lexicographicallyPrecedes(
-                SwiftPMOperation.test($1.key).identityArguments)
+            SwiftPMOperation.test($0.key, product: nil).identityArguments
+                .lexicographicallyPrecedes(
+                    SwiftPMOperation.test($1.key, product: nil).identityArguments)
         }
         let invocation =
             products.first?.requirement.invocation
@@ -392,13 +393,21 @@ public struct SwiftPMLowering: TaskPlanLowering {
             }
         }
         let testOptions = first.options.addingFilter(testFilter)
-        let testOperation = SwiftPMOperation.test(testOptions)
+        let testOperations: [SwiftPMOperation] =
+            switch testOptions.scope {
+            case .package:
+                [.test(testOptions, product: nil)]
+            case .product:
+                Array(Set(requirements.map(\.testProduct))).sorted().map {
+                    .test(testOptions, product: $0)
+                }
+            }
         let identity = physicalTaskID(
             role: "test",
             context: first.invocation.context,
             products: testProducts,
             prebuildTargets: [],
-            arguments: testOperation.identityArguments)
+            arguments: testOperations.flatMap(\.identityArguments))
         var builder = TaskBuilder(
             id: identity.id,
             component: ComponentID(rawValue: "swift-package"))
@@ -419,7 +428,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 action: try swiftPMAction(
                     invocation: first.invocation,
                     environment: environment,
-                    operations: [testOperation],
+                    operations: testOperations,
                     recordsTestResults: true)
             ),
             identityBytes: identity.bytes)
@@ -707,21 +716,34 @@ private struct SwiftPMProcess: Hashable, Sendable {
 private enum SwiftPMOperation: Hashable, Sendable {
     case buildProduct(String)
     case buildTarget(String)
-    case test(SwiftTestOptions)
+    /// A product names the one test product to build and run; without one,
+    /// every test product of the package.
+    case test(SwiftTestOptions, product: String?)
     case productsPath
 
     var commandArguments: [String] {
         switch self {
         case .buildProduct(let product): ["build", "--product", product]
         case .buildTarget(let target): ["build", "--target", target]
-        case .test(let options):
-            ["test"]
-                + options.filters.flatMap { ["--filter", $0] }
-                + options.skips.flatMap { ["--skip", $0] }
-                + (options.parallel ? ["--parallel"] : [])
-                + (options.workers.map { ["--num-workers", String($0)] } ?? [])
+        case .test(let options, let product):
+            Self.testArguments(options, product: product)
         case .productsPath: ["build", "--show-bin-path"]
         }
+    }
+
+    private static func testArguments(
+        _ options: SwiftTestOptions,
+        product: String?
+    ) -> [String] {
+        var arguments = ["test"]
+        if let product { arguments += ["--test-product", product] }
+        arguments += options.filters.flatMap { ["--filter", $0] }
+        arguments += options.skips.flatMap { ["--skip", $0] }
+        if options.parallel { arguments.append("--parallel") }
+        if let workers = options.workers {
+            arguments += ["--num-workers", String(workers)]
+        }
+        return arguments
     }
 
     var identityArguments: [String] { commandArguments }
@@ -730,7 +752,8 @@ private enum SwiftPMOperation: Hashable, Sendable {
         switch self {
         case .buildProduct(let product): "swift-package.build-product.\(product)"
         case .buildTarget(let target): "swift-package.compile.\(target)"
-        case .test: "swift-package.test"
+        case .test(_, let product):
+            product.map { "swift-package.test.\($0)" } ?? "swift-package.test"
         case .productsPath: "swift-package.products-publication"
         }
     }
@@ -783,11 +806,11 @@ private struct SwiftPMDriverRequest: Codable, Hashable, Sendable {
             self.operation = "buildTarget"
             selection = target
             test = nil
-        case .test(let options):
+        case .test(let options, let product):
             self.operation = "test"
             selection = nil
             test = TestOptions(
-                product: nil,
+                product: product,
                 filters: options.filters,
                 skips: options.skips,
                 parallel: options.parallel,

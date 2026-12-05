@@ -19,6 +19,7 @@ package enum CoreTaskIDs {
     package static let validateAndroidHost = TaskID(
         rawValue: "core.android-host.validate")
     package static let androidBuild = TaskID(rawValue: "core.android.build")
+    package static let macOSTest = TaskID(rawValue: "core.test.macos-arm64")
 
     package static func skia(_ target: NativeLinuxTarget) -> TaskID {
         TaskID(rawValue: "core.skia.\(target.identifier)")
@@ -160,9 +161,12 @@ public enum CoreColliderRecipe: ColliderComponent {
             validation: androidValidation.ordering,
             host: androidHost,
             ndk: ndk)
+        let macOSTest = testMacOS(
+            swiftPM: try context.swiftPM(.hostDebug),
+            environment: context.environment)
         tasks += [
             androidSkia.task, androidNativeSDK.task, androidHost.task,
-            androidValidation.task, androidBuild,
+            androidValidation.task, androidBuild, macOSTest,
         ]
         func producers(_ matches: (String) -> Bool) -> Set<StorageProducer> {
             Set(tasks.compactMap { matches($0.id.rawValue) ? .task($0.id) : nil })
@@ -242,6 +246,7 @@ public enum CoreColliderRecipe: ColliderComponent {
                 ComponentEntrypoint(
                     id: CoreEntrypoints.androidVerify,
                     roots: [androidBuild.id]),
+                ComponentEntrypoint(id: .testDefault, roots: [macOSTest.id]),
             ],
             storage: storage)
         return ComponentArtifacts(
@@ -249,6 +254,37 @@ public enum CoreColliderRecipe: ColliderComponent {
             skiaExternalSources: sources.externalSources,
             linuxICULibraries: linuxICULibraries,
             nativeSDKs: nativeSDKs)
+    }
+
+    /// The portable core's test bundles on the macOS host.
+    ///
+    /// The core closure has no Skia, Vulkan, or Wayland dependency, so it builds
+    /// natively with the Xcode toolchain and needs nothing the graph produces.
+    /// The rest of the package does not build for Darwin, which is why the run
+    /// names its bundles rather than testing the package.
+    package static let macOSTestProducts = [
+        "NucleusAppTests", "NucleusDiagnosticsTests", "NucleusRenderHostTests",
+        "NucleusRenderModelTests", "NucleusRuntimeGraphTests", "NucleusUIEmbedderTests",
+    ]
+
+    package static func testMacOS(
+        swiftPM: SwiftPMInvocation,
+        environment: [String: String]
+    ) -> TaskDeclaration {
+        let options = SwiftTestOptions(scope: .product)
+        let requirements = macOSTestProducts.map {
+            swiftPM.testProduct(
+                package: "nucleus",
+                testProduct: $0,
+                packageRoot: swiftPM.context.packageRoot,
+                environment: environment,
+                options: options)
+        }
+        return TaskBuilder(id: CoreTaskIDs.macOSTest, component: descriptor.id).build(
+            swiftTests: requirements,
+            inputs: [swiftPM.identityInput],
+            postconditions: [swiftPM.postcondition],
+            assessmentPolicy: .always)
     }
 
     /// Where Skia's DEPS checkouts are materialized.

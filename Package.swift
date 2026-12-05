@@ -93,9 +93,9 @@ let reactNativeSwiftSettings: [SwiftSetting] = [
         "-Xcc", "-DFOLLY_CFG_NO_COROUTINES=1",
         "-Xcc", "-DFMT_USE_CONSTEVAL=0",
         "-Xcc", "-DSK_GRAPHITE",
-        "-Xcc", "-DSK_VULKAN",
         "-Xcc", "-std=c++20",
-    ])
+    ]),
+    .unsafeFlags(["-Xcc", "-DSK_VULKAN"], .when(platforms: [.linux, .android])),
 ]
 
 let reactNativeBridgeCxxSettings: [CXXSetting] = [
@@ -111,23 +111,25 @@ let reactNativeHostCxxSettings: [CXXSetting] = [
         "-std=c++20", "-fexceptions", "-frtti", "-DJS_RUNTIME_HERMES=1",
         "-DHERMES_V1_ENABLED=1", "-DREACT_NATIVE_DEBUG=1", "-DFOLLY_NO_CONFIG=1",
         "-DFOLLY_MOBILE=0", "-DFOLLY_CFG_NO_COROUTINES=1", "-DFMT_USE_CONSTEVAL=0",
-        "-DSK_GRAPHITE", "-DSK_VULKAN", "-DNUCLEUS=1",
-    ])
+        "-DSK_GRAPHITE", "-DNUCLEUS=1",
+    ]),
+    .unsafeFlags(["-DSK_VULKAN"], .when(platforms: [.linux, .android])),
 ]
 
 let reactNativeRuntimeLinkerSettings: [LinkerSetting] = [
-    .unsafeFlags([
-        "-Xlinker", "--start-group", "-lhermes_lean_combined", "-lreact_native",
-        "-lworklets", "-lreanimated",
-        "-lreact_cxx_platform", "-lyogacore", "-lfolly_runtime", "-lglog", "-lfmt",
-        "-ldouble-conversion", "-Xlinker", "--end-group", "-latomic", "-lpthread", "-ldl",
-        "-lm", "-Xlinker", "--start-group", "-lskia", "-lskshaper", "-lskparagraph",
-        "-lskunicode_core", "-lskunicode_icu", "-lsvg", "-lskcms", "-lskresources",
-        "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg", "-ljpeg12", "-ljpeg16",
-        "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs", "-ldng_sdk", "-lpiex",
-        "-Xlinker", "--end-group", "-ldl",
-        "-lpthread", "-lm",
-    ])
+    .unsafeFlags(
+        [
+            "-Xlinker", "--start-group", "-lhermes_lean_combined", "-lreact_native",
+            "-lworklets", "-lreanimated",
+            "-lreact_cxx_platform", "-lyogacore", "-lfolly_runtime", "-lglog", "-lfmt",
+            "-ldouble-conversion", "-Xlinker", "--end-group", "-latomic", "-lpthread", "-ldl",
+            "-lm", "-Xlinker", "--start-group", "-lskia", "-lskshaper", "-lskparagraph",
+            "-lskunicode_core", "-lskunicode_icu", "-lsvg", "-lskcms", "-lskresources",
+            "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg", "-ljpeg12", "-ljpeg16",
+            "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs", "-ldng_sdk", "-lpiex",
+            "-Xlinker", "--end-group", "-ldl",
+            "-lpthread", "-lm",
+        ], .when(platforms: [.linux, .android]))
 ]
 
 let targets: [Target] = [
@@ -292,7 +294,8 @@ let targets: [Target] = [
             "NucleusIPCTransportC", "NucleusAndroidSharedRingC",
         ], path: "android-runtime/Sources/NucleusAndroidGfxstreamBroker",
         linkerSettings: [
-            .linkedLibrary("pthread"), .unsafeFlags(["-Xlinker", "--export-dynamic"]),
+            .linkedLibrary("pthread"),
+            .unsafeFlags(["-Xlinker", "--export-dynamic"], .when(platforms: [.linux, .android])),
         ]),
     .executableTarget(
         name: "NucleusAndroidDisplayHost", dependencies: ["NucleusAndroidDisplayHostCore"],
@@ -667,7 +670,9 @@ let targets: [Target] = [
             "NucleusRenderServerRuntime", "NucleusFoundation", "NucleusSessionProtocol",
         ],
         path: "compositor/compositor/Sources/NucleusCompositor",
-        linkerSettings: [.unsafeFlags(["-Xlinker", "--as-needed"])]),
+        linkerSettings: [
+            .unsafeFlags(["-Xlinker", "--as-needed"], .when(platforms: [.linux, .android]))
+        ]),
     .target(
         name: "NucleusConfigSyntax", path: "config/Sources/NucleusConfigSyntax"),
     .testTarget(
@@ -825,17 +830,19 @@ let targets: [Target] = [
         name: "NucleusSkiaGraphiteTests", dependencies: ["NucleusSkiaGraphiteBridge"],
         path: "core/swift/Tests/NucleusSkiaGraphiteTests",
         linkerSettings: [
-            .unsafeFlags([
-                "-Xlinker", "--start-group", "-lskia",
-                "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
-                "-lskcms",
-                "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                "-ljpeg12",
-                "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs", "-ldng_sdk",
-                "-lpiex",
-                "-Xlinker", "--end-group", "-ldl",
-                "-lpthread", "-lm",
-            ])
+            .unsafeFlags(
+                [
+                    "-Xlinker", "--start-group", "-lskia",
+                    "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
+                    "-lskcms",
+                    "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
+                    "-ljpeg12",
+                    "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
+                    "-ldng_sdk",
+                    "-lpiex",
+                    "-Xlinker", "--end-group", "-ldl",
+                    "-lpthread", "-lm",
+                ], .when(platforms: [.linux, .android]))
         ]),
     .target(
         name: "NucleusBlockingSynchronizationC",
@@ -878,17 +885,19 @@ let targets: [Target] = [
         ],
         path: "core/swift/Tests/NucleusRendererTests",
         linkerSettings: [
-            .unsafeFlags([
-                "-Xlinker", "--start-group", "-lskia",
-                "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
-                "-lskcms",
-                "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                "-ljpeg12",
-                "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs", "-ldng_sdk",
-                "-lpiex",
-                "-Xlinker", "--end-group", "-ldl",
-                "-lpthread", "-lm",
-            ])
+            .unsafeFlags(
+                [
+                    "-Xlinker", "--start-group", "-lskia",
+                    "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
+                    "-lskcms",
+                    "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
+                    "-ljpeg12",
+                    "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
+                    "-ldng_sdk",
+                    "-lpiex",
+                    "-Xlinker", "--end-group", "-ldl",
+                    "-lpthread", "-lm",
+                ], .when(platforms: [.linux, .android]))
         ]),
     .testTarget(
         name: "NucleusDiagnosticsTests", dependencies: ["NucleusFoundation"],
@@ -943,17 +952,19 @@ let targets: [Target] = [
             "NucleusFoundation",
         ], path: "core/swift/Tests/NucleusUITests",
         linkerSettings: [
-            .unsafeFlags([
-                "-Xlinker", "--start-group", "-lskia",
-                "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
-                "-lskcms",
-                "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                "-ljpeg12",
-                "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs", "-ldng_sdk",
-                "-lpiex",
-                "-Xlinker", "--end-group", "-ldl",
-                "-lpthread", "-lm",
-            ])
+            .unsafeFlags(
+                [
+                    "-Xlinker", "--start-group", "-lskia",
+                    "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
+                    "-lskcms",
+                    "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
+                    "-ljpeg12",
+                    "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
+                    "-ldng_sdk",
+                    "-lpiex",
+                    "-Xlinker", "--end-group", "-ldl",
+                    "-lpthread", "-lm",
+                ], .when(platforms: [.linux, .android]))
         ]),
     .executableTarget(
         name: "NucleusHeadlessBenchmarks",
@@ -977,17 +988,19 @@ let targets: [Target] = [
         ],
         path: "core/swift/SanitizerHarnesses/NucleusCoreThreadSanitizerHarness",
         linkerSettings: [
-            .unsafeFlags([
-                "-Xlinker", "--start-group", "-lskia",
-                "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
-                "-lskcms",
-                "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                "-ljpeg12",
-                "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs", "-ldng_sdk",
-                "-lpiex",
-                "-Xlinker", "--end-group", "-ldl",
-                "-lpthread", "-lm",
-            ])
+            .unsafeFlags(
+                [
+                    "-Xlinker", "--start-group", "-lskia",
+                    "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
+                    "-lskcms",
+                    "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
+                    "-ljpeg12",
+                    "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
+                    "-ldng_sdk",
+                    "-lpiex",
+                    "-Xlinker", "--end-group", "-ldl",
+                    "-lpthread", "-lm",
+                ], .when(platforms: [.linux, .android]))
         ]),
     .target(
         name: "NucleusDesktop",
@@ -1030,7 +1043,7 @@ let targets: [Target] = [
         path:
             "integration-tests/window-client-conformance/Tests/NucleusWindowClientPasteboardIntegrationTests",
         linkerSettings: [
-            .unsafeFlags(["-lwayland-client", "-lm"])
+            .unsafeFlags(["-lwayland-client", "-lm"], .when(platforms: [.linux, .android]))
         ]),
     .testTarget(
         name: "NucleusWindowClientInputIntegrationTests",
@@ -1051,7 +1064,7 @@ let targets: [Target] = [
         path:
             "integration-tests/window-client-conformance/Tests/NucleusWindowClientInputIntegrationTests",
         linkerSettings: [
-            .unsafeFlags(["-lwayland-client", "-lm"])
+            .unsafeFlags(["-lwayland-client", "-lm"], .when(platforms: [.linux, .android]))
         ]),
     .executableTarget(
         name: "NucleusControlCLI",
@@ -1203,7 +1216,9 @@ let targets: [Target] = [
             "NucleusTextBackend", "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
             "NucleusUITestSupport",
         ], path: "platform-linux/desktop/Tests/NucleusLinuxAccessibilityTests",
-        linkerSettings: [.unsafeFlags(["-Xlinker", "--no-as-needed"])]),
+        linkerSettings: [
+            .unsafeFlags(["-Xlinker", "--no-as-needed"], .when(platforms: [.linux, .android]))
+        ]),
     .testTarget(
         name: "NucleusLinuxEnvironmentTests",
         dependencies: [
@@ -1213,7 +1228,9 @@ let targets: [Target] = [
             "NucleusSkiaGraphiteBridge",
             "NucleusTextBackend", "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
         ], path: "platform-linux/desktop/Tests/NucleusLinuxEnvironmentTests",
-        linkerSettings: [.unsafeFlags(["-Xlinker", "--no-as-needed"])]),
+        linkerSettings: [
+            .unsafeFlags(["-Xlinker", "--no-as-needed"], .when(platforms: [.linux, .android]))
+        ]),
     .executableTarget(
         name: "NucleusSessionSupervisor",
         dependencies: [
@@ -1248,11 +1265,12 @@ let targets: [Target] = [
         name: "NucleusReactNativeCxxTests", dependencies: ["NucleusReactNativeCxxBridge"],
         path: "react-native/swift/Tests/NucleusReactNativeCxxTests",
         linkerSettings: [
-            .unsafeFlags([
-                "-Xlinker", "--start-group", "-lhermes_lean_combined", "-lfolly_runtime",
-                "-lglog", "-lfmt", "-ldouble-conversion", "-Xlinker", "--end-group", "-licu",
-                "-lpthread", "-ldl", "-lm",
-            ])
+            .unsafeFlags(
+                [
+                    "-Xlinker", "--start-group", "-lhermes_lean_combined", "-lfolly_runtime",
+                    "-lglog", "-lfmt", "-ldouble-conversion", "-Xlinker", "--end-group", "-licu",
+                    "-lpthread", "-ldl", "-lm",
+                ], .when(platforms: [.linux, .android]))
         ]),
     .testTarget(
         name: "NucleusReactRuntimeFabricTests",

@@ -419,6 +419,78 @@ private func executeWithSwiftPM(
     #expect(received[received.index(after: xunit)].hasSuffix("/swift-test-0.xml"))
 }
 
+@Test func productScopedTestsRunEachNamedProductOnce() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "collider-swift-test-products-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let package = directory.appendingPathComponent("package")
+    let tools = directory.appendingPathComponent("tools")
+    let scratch = directory.appendingPathComponent("scratch")
+    try FileManager.default.createDirectory(
+        at: package, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(
+        at: tools, withIntermediateDirectories: true)
+    try Data("// swift-tools-version: 6.4\n".utf8).write(
+        to: package.appendingPathComponent("Package.swift"))
+
+    let arguments = directory.appendingPathComponent("arguments")
+    let swift = tools.appendingPathComponent("swift")
+    let script = """
+        #!/bin/sh
+        set -eu
+        \(fakeSwiftBinPathResponse)
+        printf '%s ' "$@" >> "\(arguments.path)"
+        printf '\\n' >> "\(arguments.path)"
+        mkdir -p "\(scratch.path)"
+        """
+    try Data(script.utf8).write(to: swift)
+    try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: swift.path)
+
+    let packageRoot = FilePath(package.path)
+    let invocation = SwiftPMInvocation(
+        context: SwiftBuildContext(
+            packageRoot: packageRoot,
+            configuration: .debug,
+            target: .host(identity: "arm64-macos"),
+            toolchainIdentity: "fixture-toolchain"),
+        scratchPath: FilePath(scratch.path))
+    let requirements = ["SecondTests", "FirstTests", "SecondTests"].map {
+        SwiftTestRequirement(
+            package: "fixture",
+            testProduct: $0,
+            packageRoot: packageRoot,
+            invocation: invocation,
+            inputs: [],
+            environment: ["PATH": "\(tools.path):/usr/bin:/bin"],
+            options: SwiftTestOptions(scope: .product))
+    }
+    let task = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.product-tests"),
+        component: ComponentID(rawValue: "fixture"),
+        swiftTests: requirements)
+
+    _ = try await executeWithSwiftPM(
+        graph: TaskGraph([task]),
+        selected: [task.id],
+        stateRoot: FilePath(directory.appendingPathComponent("state").path))
+
+    let runs = try String(contentsOf: arguments, encoding: .utf8)
+        .split(whereSeparator: \.isNewline)
+        .map { $0.split(separator: " ").map(String.init) }
+        .filter { $0.first == "test" }
+    let products = try runs.map { run in
+        let flag = try #require(run.firstIndex(of: "--test-product"))
+        return run[run.index(after: flag)]
+    }
+    #expect(products == ["FirstTests", "SecondTests"])
+    let results = runs.compactMap { run in
+        run.firstIndex(of: "--xunit-output").map { run[run.index(after: $0)] }
+    }
+    #expect(results.count == 2)
+    #expect(Set(results).count == 2)
+}
+
 @Test func hostSwiftPMDoesNotReceiveTargetSDKSourceIdentities() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-host-swift-environment-\(UUID().uuidString)")

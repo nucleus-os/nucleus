@@ -1425,6 +1425,7 @@ private func fixtureReactNativeNodeModules(
         all == [
             "collider.test.cli",
             "collider.test.engine",
+            "core.test.macos-arm64",
             "linux.arm64.test",
             "test.release-gate.collection",
             "test.release-gate.compositor-transition",
@@ -1446,8 +1447,22 @@ private func fixtureReactNativeNodeModules(
     }
     #expect(
         try selectedTestTasks(in: catalog, selection: "runtime").map(\.rawValue) == [
-            "linux.arm64.test"
+            "core.test.macos-arm64", "linux.arm64.test",
         ])
+    #expect(
+        try selectedTestTasks(in: catalog, selection: "core").map(\.rawValue) == [
+            "core.test.macos-arm64", "linux.arm64.test",
+        ])
+    #expect(
+        try selectedTestTasks(in: catalog, selection: "macos").map(\.rawValue) == [
+            "core.test.macos-arm64"
+        ])
+    let macOSTest = try #require(catalog.tasks.first { $0.id == CoreTaskIDs.macOSTest })
+    #expect(macOSTest.swiftTests.map(\.testProduct) == CoreColliderRecipe.macOSTestProducts)
+    for requirement in macOSTest.swiftTests {
+        #expect(requirement.options.scope == .product)
+        #expect(requirement.invocation.context.execution == .host)
+    }
     #expect(
         try selectedTestTasks(in: catalog, selection: "config").map(\.rawValue) == [
             "linux.arm64.test"
@@ -1585,7 +1600,7 @@ private func artifactInput(
     for selection in [
         "runtime", "tracy", "vulkan", "wayland", "core", "config", "ipc",
         "linux", "rn", "compositor", "shell", "android-runtime", "browser",
-        "android", "loader", "gpu-headless",
+        "android", "macos", "loader", "gpu-headless",
     ] {
         #expect(
             declared.isSuperset(

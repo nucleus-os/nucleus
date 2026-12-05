@@ -1,6 +1,13 @@
-import Glibc
 import NucleusDiagnostics
 import Testing
+
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Android)
+import Android
+#elseif canImport(Darwin)
+import Darwin
+#endif
 
 @Test
 func loggerFormatsAndRedirectsRecords() {

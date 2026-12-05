@@ -883,23 +883,36 @@ public struct SwiftTestRequirement: Hashable, Sendable {
     }
 }
 
+/// Which test products one test run builds and runs.
+public enum SwiftTestScope: Hashable, Sendable {
+    /// Every test product of the package, in one `swift test`.
+    case package
+    /// Each requirement's own test product, one `swift test --test-product`
+    /// apiece. A context whose platform cannot build the package's whole test
+    /// closure names the products it can.
+    case product
+}
+
 public struct SwiftTestOptions: Hashable, Sendable {
     public let filters: [String]
     public let skips: [String]
     public let parallel: Bool
     public let workers: Int?
+    public let scope: SwiftTestScope
 
     public init(
         filters: [String] = [],
         skips: [String] = [],
         parallel: Bool = false,
-        workers: Int? = nil
+        workers: Int? = nil,
+        scope: SwiftTestScope = .package
     ) {
         precondition(workers == nil || workers! > 0)
         self.filters = filters
         self.skips = skips
         self.parallel = parallel
         self.workers = workers
+        self.scope = scope
     }
 
     public func addingFilter(_ filter: String?) -> SwiftTestOptions {
@@ -908,7 +921,8 @@ public struct SwiftTestOptions: Hashable, Sendable {
             filters: filters + [filter],
             skips: skips,
             parallel: parallel,
-            workers: workers)
+            workers: workers,
+            scope: scope)
     }
 }
 

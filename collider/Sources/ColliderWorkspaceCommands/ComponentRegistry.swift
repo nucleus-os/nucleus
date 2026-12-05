@@ -463,6 +463,12 @@ package struct ComponentRegistry {
                     component: shell,
                     entrypoint: .bootstrap))
         }
+        // A component whose own test lane runs beside the Linux one. The core
+        // closure's macOS lane is the only such lane: everything else a
+        // component spelling tests is in the Linux package tests.
+        let componentTestLanes: [String: ComponentEntrypointReference] = [
+            "core": ComponentEntrypointReference(component: core, entrypoint: .testDefault)
+        ]
         var routes = runtimeSpellings.flatMap { spelling in
             [
                 ComponentEntrypointRoute(
@@ -472,9 +478,9 @@ package struct ComponentRegistry {
                 ComponentEntrypointRoute(
                     spelling: spelling,
                     requestedEntrypoint: .testDefault,
-                    destinations: generatedSourceVerifications[spelling].map {
-                        [linuxTest, $0]
-                    } ?? [linuxTest]),
+                    destinations: [linuxTest]
+                        + [generatedSourceVerifications[spelling], componentTestLanes[spelling]]
+                        .compactMap { $0 }),
             ]
         }
         routes += [
@@ -552,6 +558,14 @@ package struct ComponentRegistry {
                     ComponentEntrypointReference(
                         component: core,
                         entrypoint: CoreEntrypoints.androidVerify)
+                ]),
+            ComponentEntrypointRoute(
+                spelling: "macos",
+                requestedEntrypoint: .testDefault,
+                destinations: [
+                    ComponentEntrypointReference(
+                        component: core,
+                        entrypoint: .testDefault)
                 ]),
             ComponentEntrypointRoute(
                 spelling: "android-native",
@@ -667,7 +681,7 @@ package struct ComponentRegistry {
             .testDefault,
             to: runtimeSpellings
                 + [
-                    "android", "browser", "chromium", "gpu-headless",
+                    "android", "macos", "browser", "chromium", "gpu-headless",
                     "gpu-drm", "loader",
                 ])
         expose(.testDefault, to: ["collider"])

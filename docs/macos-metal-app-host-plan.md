@@ -68,6 +68,21 @@ and `NucleusRuntimeGraphTests`.
 Gate: the `macos-arm64` core lane passes those tests. The Linux and Android core
 lanes are unchanged.
 
+Status: active. The macOS gate passed; the Linux and Android gate is the
+protected-main run of the revision carrying this phase, which has not been
+pushed.
+
+- Every GNU-linker flag and `-DSK_VULKAN` in `Package.swift` is conditioned on
+  `.linux` or `.android`. The closure needed one source change: the logger test
+  imports its C library per platform instead of `Glibc` alone.
+- `collider test macos` selects the lane, `core.test.macos-arm64`, and
+  `collider test core`, `runtime`, and `all` include it. It runs on the host
+  through the `host.debug` SwiftPM context. `SwiftTestScope.product` runs one
+  `swift test --test-product` per named bundle, because the rest of the package
+  does not build for Darwin.
+- Evidence: `collider test macos` ran all six bundles as `nucleus-builder`,
+  85 tests passing. Both Collider host packages pass `swift test`.
+
 ## Phase 2 — Build Skia with Metal and render offscreen
 
 Split `commonGNArguments` in `CoreColliderRecipe` into backend-neutral arguments
