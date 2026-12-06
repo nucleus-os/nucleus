@@ -267,9 +267,8 @@ package final class TextDocumentLayoutStore: ~Sendable {
                     at: index,
                     textSystem: textSystem)
             else { continue }
-            let localRange =
-                (lower - paragraph.utf16Range.lowerBound)
-            ..<(upper - paragraph.utf16Range.lowerBound)
+            let base = paragraph.utf16Range.lowerBound
+            let localRange = (lower - base)..<(upper - base)
             result.append(
                 contentsOf: layout.selectionRects(
                     forUTF16Range: localRange,
