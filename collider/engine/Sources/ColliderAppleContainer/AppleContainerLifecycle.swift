@@ -463,7 +463,10 @@ public struct AppleContainerRuntimeBackend: OCIRuntimeBackend {
             logging: request.logging,
             stage: request.stage,
             persistentWorkspaceNames: [mount.workspace.identity: volumeName],
-            addedCapabilities: ["CAP_CHOWN"])
+            // `install` gives the directory its owner before its mode. Once
+            // the owner is the build user, root changes the mode only with
+            // CAP_FOWNER, so the chown capability alone fails the chmod.
+            addedCapabilities: ["CAP_CHOWN", "CAP_FOWNER"])
         try initialization.result.requireSuccess(
             reason: "persistent workspace ownership initialization failed")
     }
