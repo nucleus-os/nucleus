@@ -61,26 +61,16 @@ apt-get $apt_options --yes --no-install-recommends --print-uris \
     install $(grep -Ev '^[[:space:]]*(#|$)' /input/apt-install-packages.txt) \
     > /output/install-uris.txt
 
-# These packages intentionally remain uninstalled because Ubuntu's arm64 and
-# amd64 libc++ packages contain colliding versioned LLVM paths. The final image
-# extracts only their amd64 runtime objects.
-# shellcheck disable=SC2086
-apt-get $apt_options --yes --print-uris \
-    download $(grep -Ev '^[[:space:]]*(#|$)' /input/apt-extract-packages.txt) \
-    > /output/extract-uris.txt
-
 : > /output/packages.tsv
-for role in install extract; do
-    sed -n "s/^'\([^']*\)'.*/\1/p" "/output/$role-uris.txt" \
-        | while IFS= read -r encoded_url; do
-            escaped_url=$(printf '%s' "$encoded_url" | sed 's/%/\\x/g')
-            url=$(printf '%b' "$escaped_url")
-            record=$(awk -F '\t' -v url="$url" '$1 == url { print; exit }' "$catalog")
-            if test -z "$record"; then
-                printf 'apt selected %s, which no indexed SHA512 record describes\n' "$url" >&2
-                exit 1
-            fi
-            printf '%s\t%s\n' "$role" "$record"
-        done >> /output/packages.tsv
-done
+sed -n "s/^'\([^']*\)'.*/\1/p" /output/install-uris.txt \
+    | while IFS= read -r encoded_url; do
+        escaped_url=$(printf '%s' "$encoded_url" | sed 's/%/\\x/g')
+        url=$(printf '%b' "$escaped_url")
+        record=$(awk -F '\t' -v url="$url" '$1 == url { print; exit }' "$catalog")
+        if test -z "$record"; then
+            printf 'apt selected %s, which no indexed SHA512 record describes\n' "$url" >&2
+            exit 1
+        fi
+        printf 'install\t%s\n' "$record"
+    done >> /output/packages.tsv
 sort -u -o /output/packages.tsv /output/packages.tsv

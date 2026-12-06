@@ -89,7 +89,8 @@
 	url = https://github.com/swiftlang/swift-experimental-string-processing.git
 [submodule "swift-sdk/source/swift-foundation"]
 	path = swift-sdk/source/swift-foundation
-	url = https://github.com/swiftlang/swift-foundation.git
+	url = git@github.com:nucleus-os/swift-foundation.git
+	branch = nucleus-6.4.3
 [submodule "swift-sdk/source/swift-foundation-icu"]
 	path = swift-sdk/source/swift-foundation-icu
 	url = https://github.com/swiftlang/swift-foundation-icu.git

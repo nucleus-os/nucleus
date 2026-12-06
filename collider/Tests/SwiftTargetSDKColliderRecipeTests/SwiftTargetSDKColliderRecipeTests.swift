@@ -431,7 +431,7 @@ import Testing
         #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libstdc++") })
         #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libicu") })
         #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libxml2") })
-        #expect(target.runtimeUbuntuPackages.contains { $0.path.contains("libc++-18-dev") })
+        #expect(target.runtimeUbuntuPackages.contains { $0.path.contains("libc++-22-dev") })
         #expect(target.runtimeUbuntuPackages.contains { $0.path.contains("liblzma5_") })
         #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libvulkan-dev_") })
         #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libvulkan1_") })

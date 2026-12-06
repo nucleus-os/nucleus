@@ -425,17 +425,55 @@ The builder host's Android SDK is provisioned by hand, so the r30 NDK named by
 `core/android/gradle/libs.versions.toml` is installed into the builder's
 `android-sdks/ndk` alongside this phase.
 
+No toolchain component stays behind the newest the distribution or upstream
+ships. The target sysroot moves from LLVM 18's libc++, libc++abi, and libunwind
+to LLVM 22's (`libc++-22-dev`, `libc++1`, `libc++abi-22-dev`, `libc++abi1`,
+`libunwind-22-dev`, `llvm-libunwind1`) and from `libgcc-13-dev` to
+`libgcc-16-dev`, matching the GCC 16 runtime it already ships. The builder
+installs `llvm-22-dev` by explicit version for the standalone Swift runtime's
+LLVM CMake package, because the unversioned `llvm-dev` follows the distribution
+default. LLVM 22's runtime packages ship only multiarch paths, so the builder
+installs the amd64 libc++, libc++abi, and libunwind runtimes as ordinary
+co-installed packages; the separate extract-only package role, its resolver
+pass, and the image's hand-installed copies are deleted. CMake moves to 4.5.1,
+which absorbs Phase 12.
+
+Linux 7.3's system headers expose glibc's `stat` and `timespec` to Swift through
+both `Glibc` and `_FoundationCShims`, and the 6.4.3 compiler's
+`MemberImportVisibility` check then attributes them to whichever module it
+loaded first (swiftlang/swift#94760, open). The 6.4.3 compiler and sources build
+Foundation against the 26.04 sysroot and against 26.10 with 7.0 kernel headers;
+only the 7.3 headers trigger it. `swift-foundation` therefore moves to a
+`nucleus-os` fork whose `nucleus-6.4.3` branch adds an explicit
+`internal import _FoundationCShims` to the three FoundationEssentials files that
+use those types. The import is redundant once the compiler fix ships, and the
+fork returns to an upstream pin then.
+
+The target runtime build points pkg-config at the target sysroot. Without it,
+CMake 4's FindCURL linked Foundation against the arm64 builder's own
+`libcurl.so`, which fails the x86_64 link and silently links the builder's copy
+on arm64. The runtime build tree also records a fingerprint of its configuration
+inputs (entrypoint, presets, compiler wrapper, compiler version) and drops every
+CMake cache when it changes, because `--reconfigure` keeps cached find results
+across configuration changes; compiled objects survive.
+
 Gate: `collider build swift-sdk --rebuild` produces both architectures' target
 SDK from the release sources, the native builder rebuilds without the
 compatibility layer, and protected-main verification passes.
 
 ## Phase 12: CMake 4
 
+Status: superseded by Phase 11
+
 CMake 4 removed compatibility with `cmake_minimum_required` below 3.5, and
 subprojects of the LLVM and Swift trees declare lower minimums. CMake honors
 `CMAKE_POLICY_VERSION_MINIMUM=3.5` for exactly that case, so the builder moves
 to CMake 4.5.1 with that policy floor declared where CMake is invoked rather
-than by patching vendored projects.
+than by patching vendored projects. Of the CMake projects the builder
+configures, only React Native's `double-conversion` and `glog` declare a
+minimum below 3.5, and their configure steps already pass the floor; `folly`
+is consumed through React Native's own CMake project rather than configured
+alone. Phase 11 moves the builder to 4.5.1.
 
 Gate: every CMake-driven recipe builds with CMake 4.5.1 and protected-main
 verification passes.

@@ -19,7 +19,7 @@ git
 gnupg
 libc++-dev
 libc++abi-dev
-libunwind-18
+llvm-libunwind1
 libblocksruntime-dev
 libbsd-dev
 libcurl4-openssl-dev
@@ -57,7 +57,7 @@ libzstd-dev
 lz4
 lld
 llvm
-llvm-21-dev
+llvm-22-dev
 mesa-vulkan-drivers
 meson
 ninja-build
@@ -80,6 +80,8 @@ xsltproc
 zip
 zstd
 zlib1g-dev
+libc++1:amd64
+libc++abi1:amd64
 libc6-dev:amd64
 libbsd-dev:amd64
 libcurl4t64:amd64
@@ -88,7 +90,7 @@ libedit-dev:amd64
 libffi-dev:amd64
 libfontconfig1-dev:amd64
 libfreetype-dev:amd64
-libgcc-13-dev:amd64
+libgcc-16-dev:amd64
 libstdc++6:amd64
 libgbm-dev:amd64
 libgl-dev:amd64
@@ -113,6 +115,7 @@ libxcb1-dev:amd64
 libxkbcommon-dev:amd64
 libxml2-dev:amd64
 libzstd-dev:amd64
+llvm-libunwind1:amd64
 mesa-vulkan-drivers:amd64
 uuid-dev:amd64
 zlib1g-dev:amd64

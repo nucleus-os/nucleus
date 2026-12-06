@@ -7,13 +7,9 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Install the architecture-neutral libinput headers from the native package,
 # then expose the amd64 runtime SONAME through the normal linker development
 # name without pulling in the conflicting amd64 development package.
-# LLVM's libc++ runtime packages also install architecture-colliding versioned
-# paths and cannot be co-installed. Extract only the current amd64 runtime
-# objects into the multiarch directory used when translated x86_64 products run.
 # Collider resolves and downloads this exact package closure on the host. The
 # image build never contacts an Ubuntu mirror.
 COPY inputs/apt/install/ /tmp/nucleus-apt/install/
-COPY inputs/apt/extract/ /tmp/nucleus-apt/extract/
 RUN test "$(dpkg --print-architecture)" = arm64 \
     && dpkg --add-architecture amd64 \
     && mkdir -p /tmp/nucleus-empty-apt-sources \
@@ -26,26 +22,8 @@ RUN test "$(dpkg --print-architecture)" = arm64 \
     && dpkg --compare-versions \
         "$(PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig pkg-config --modversion vulkan)" \
         ge 1.4 \
-    && mkdir -p /tmp/nucleus-amd64-libcxx \
-    && for package in \
-        /tmp/nucleus-apt/extract/*.deb; do \
-        dpkg-deb --extract "$package" /tmp/nucleus-amd64-libcxx; \
-    done \
-    && libcxx=$(find /tmp/nucleus-amd64-libcxx -type f -name libc++.so.1.0 -print -quit) \
-    && libcxxabi=$(find /tmp/nucleus-amd64-libcxx -type f -name libc++abi.so.1.0 -print -quit) \
-    && libunwind=$(find /tmp/nucleus-amd64-libcxx -type f -name libunwind.so.1.0 -print -quit) \
-    && test -n "$libcxx" \
-    && test -n "$libcxxabi" \
-    && test -n "$libunwind" \
-    && install --mode=0644 "$libcxx" /usr/lib/x86_64-linux-gnu/libc++.so.1.0 \
-    && install --mode=0644 "$libcxxabi" /usr/lib/x86_64-linux-gnu/libc++abi.so.1.0 \
-    && install --mode=0644 "$libunwind" /usr/lib/x86_64-linux-gnu/libunwind.so.1.0 \
-    && ln -s libc++.so.1.0 /usr/lib/x86_64-linux-gnu/libc++.so.1 \
-    && ln -s libc++abi.so.1.0 /usr/lib/x86_64-linux-gnu/libc++abi.so.1 \
-    && ln -s libunwind.so.1.0 /usr/lib/x86_64-linux-gnu/libunwind.so.1 \
     && ln -s libinput.so.10 /usr/lib/x86_64-linux-gnu/libinput.so \
     && rm -rf \
-        /tmp/nucleus-amd64-libcxx \
         /tmp/nucleus-apt \
         /tmp/nucleus-empty-apt-sources
 
@@ -78,7 +56,7 @@ RUN echo '5113532a8a9a915fb492c070270ae56eec9e2519f25f94e4742514320a8276b4  /tmp
         | grep --fixed-strings 'aarch64-unknown-linux-gnu'
 
 COPY inputs/archives/cmake-arm64.tar.gz /tmp/cmake.tar.gz
-RUN echo 'd18f50f01b001303d21f53c6c16ff12ee3aa45df5da1899c2fe95be7426aa026  /tmp/cmake.tar.gz' \
+RUN echo '3bec208f11ed96c173032eeaf97937c54dd246acefee22acd7794a6b4e70d536  /tmp/cmake.tar.gz' \
         | sha256sum --check --strict \
     && mkdir -p /opt/cmake \
     && tar --extract --gzip \
@@ -87,7 +65,7 @@ RUN echo 'd18f50f01b001303d21f53c6c16ff12ee3aa45df5da1899c2fe95be7426aa026  /tmp
         --strip-components=1 \
     && rm -f /tmp/cmake.tar.gz \
     && /opt/cmake/bin/cmake --version \
-        | grep --fixed-strings 'cmake version 3.30.2'
+        | grep --fixed-strings 'cmake version 4.5.1'
 
 ENV PATH=/opt/bun/bin:/opt/node/bin:/opt/cmake/bin:/opt/swift/usr/bin:/usr/lib/ccache:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 

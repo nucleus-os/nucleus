@@ -15,6 +15,28 @@ test -d /target-sysroot/usr/include/c++/v1
 test -w /build
 test -w /output
 export SWIFT_BUILD_ROOT=/build
+# pkg-config answers for the target sysroot, never the arm64 builder: CMake's
+# FindCURL adds the libraries pkg-config reports to Foundation's link line.
+export PKG_CONFIG_SYSROOT_DIR=/target-sysroot
+export PKG_CONFIG_LIBDIR="/target-sysroot/usr/lib/$NUCLEUS_TARGET_GNU_ARCHITECTURE/pkgconfig:/target-sysroot/usr/share/pkgconfig"
+unset PKG_CONFIG_PATH
+
+# The persistent build tree outlives configuration changes, but a CMake cache
+# is only valid for the configuration that produced it: --reconfigure reruns
+# CMake over cached find results such as pkg-config's link libraries. When the
+# configuration changes, drop every CMake cache and keep the compiled objects.
+configuration_identity=$(
+  {
+    cat "${BASH_SOURCE[0]}" /recipe/nucleus-target-runtime-presets.ini \
+      /runtime-builder/nucleus-target-swiftc
+    /opt/swift/usr/bin/swiftc --version
+  } | sha256sum | cut -d ' ' -f 1
+)
+configuration_stamp=/build/.nucleus-configuration-identity
+if test "$(cat "$configuration_stamp" 2>/dev/null)" != "$configuration_identity"; then
+  rm -f /build/*/CMakeCache.txt /build/Ninja-Release/*/CMakeCache.txt
+  printf '%s\n' "$configuration_identity" > "$configuration_stamp"
+fi
 
 if find /target-sysroot \
     \( -name 'libstdc++*' -o -name 'libstdcxx*' \) -print -quit \

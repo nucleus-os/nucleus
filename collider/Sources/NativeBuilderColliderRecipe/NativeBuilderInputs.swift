@@ -84,7 +84,7 @@ struct NativeBuilderDownload: Hashable, Sendable {
         case archive(String)
         case aptRelease(snapshot: String, suite: String)
         case aptIndex(String)
-        case aptPackage(role: String, digest: String)
+        case aptPackage(String)
     }
 
     let identity: DownloadActionIdentity
@@ -189,13 +189,12 @@ func nativeBuilderPackageDownloads(
     try manifest.split(whereSeparator: \.isNewline).map { line in
         let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
         guard fields.count == 4,
-            fields[0] == "install" || fields[0] == "extract",
+            fields[0] == "install",
             let size = Int64(fields[2]),
             size > 0
         else {
             throw NativeBuilderInputFailure.invalidPackageClosure
         }
-        let role = String(fields[0])
         guard let digest = ArtifactDigest(sha512Hex: String(fields[3])) else {
             throw NativeBuilderInputFailure.invalidPackageClosure
         }
@@ -206,7 +205,7 @@ func nativeBuilderPackageDownloads(
                     digest: digest,
                     maximumResponseSize: size),
                 destination: root.appending("packages/\(digest.hexadecimal).deb")),
-            placement: .aptPackage(role: role, digest: digest.hexadecimal))
+            placement: .aptPackage(digest.hexadecimal))
     }
 }
 

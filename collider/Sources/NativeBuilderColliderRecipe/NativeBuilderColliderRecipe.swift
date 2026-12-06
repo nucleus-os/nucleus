@@ -543,7 +543,6 @@ private func nativeBuilderDependencyInputs(
         "Dependencies.Containerfile",
         "entrypoint.sh",
         "Resolver.Containerfile",
-        "apt-extract-packages.txt",
         "apt-install-packages.txt",
         "native-builder-inputs.json",
         "resolve-apt-packages.sh",
@@ -748,9 +747,9 @@ private struct PrepareNativeBuilderDependencyImageAction: ColliderAction {
                 continue
             case .aptIndex:
                 continue
-            case .aptPackage(let role, let digest):
+            case .aptPackage(let digest):
                 destination = candidate.appending(
-                    "inputs/apt/\(role)/\(digest).deb")
+                    "inputs/apt/install/\(digest).deb")
             }
             try files.createDirectory(destination.removingLastComponent())
             try files.copy(
