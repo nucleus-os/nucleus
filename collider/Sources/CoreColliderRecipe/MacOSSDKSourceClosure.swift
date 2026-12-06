@@ -80,12 +80,14 @@ struct MacOSSDKSourceClosure {
             if name == "TracyBridge" { arguments.append("exclude: [\"tracy-public\"]") }
             var grouped: [String: [String]] = [:]
             for setting in settings where setting.condition?.includesMacOS != false {
-                if setting.kind["unsafeFlags"] != nil, name == "NucleusSkiaGraphiteBridge",
-                    setting.tool == "linker"
+                // The SDK's Skia targets reach Skia through the xcframework,
+                // so the root package's Skia source includes and archive link
+                // flags have no counterpart in it.
+                if setting.kind["unsafeFlags"] != nil || setting.kind["headerSearchPath"] != nil,
+                    skiaTargets.contains(name)
                 {
                     continue
                 }
-                if setting.kind["headerSearchPath"] != nil, skiaTargets.contains(name) { continue }
                 grouped[setting.tool, default: []].append(try setting.swiftSource(owner: name))
             }
             for (tool, argument) in [

@@ -85,6 +85,14 @@ let skiaCxxSettings: [CXXSetting] = [
     .define("SK_METAL", .when(platforms: [.macOS])),
 ]
 
+/// Skia's source tree, for the macOS targets that include Graphite's private
+/// headers. It is a system include so that Skia's own code is not held to this
+/// package's warnings: SwiftBuild's default Clang warnings include
+/// `-Wshorten-64-to-32`, which Skia's headers raise and `-Werror` would fail.
+let skiaMacOSSourceHeaders: CXXSetting = .unsafeFlags(
+    ["-isystem", Context.packageDirectory + "/core/third-party/skia"],
+    .when(platforms: [.macOS]))
+
 /// Skia's archives and the frameworks they reference, for an Apple link. ld64
 /// resolves archive cycles itself, so the GNU group flags have no counterpart.
 let skiaAppleLinkerSettings: [LinkerSetting] = [
@@ -512,9 +520,7 @@ let targets: [Target] = [
         pkgConfig: linuxPkgConfig("nucleus-render-system")),
     .target(
         name: "NucleusTextBackendNative", path: "core/render-cxx/skia",
-        cxxSettings: skiaCxxSettings + [
-            .headerSearchPath("../../third-party/skia", .when(platforms: [.macOS]))
-        ]),
+        cxxSettings: skiaCxxSettings + [skiaMacOSSourceHeaders]),
     .target(
         name: "NucleusTextBackend",
         dependencies: [
@@ -555,9 +561,7 @@ let targets: [Target] = [
             .target(name: "NucleusRenderSystemC", condition: .when(platforms: [.linux]))
         ],
         path: "core/swift/Sources/NucleusSkiaGraphite/cxx",
-        cxxSettings: skiaCxxSettings + [
-            .headerSearchPath("../../../../third-party/skia", .when(platforms: [.macOS]))
-        ],
+        cxxSettings: skiaCxxSettings + [skiaMacOSSourceHeaders],
         linkerSettings: [
             .unsafeFlags(
                 [
