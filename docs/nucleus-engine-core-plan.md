@@ -143,6 +143,15 @@ forward pipeline within its reference parity thresholds.
 - render extraction into an immutable snapshot the render thread consumes;
 - a transform hierarchy, cameras, skeletal animation, and an input-action
   layer, with gamepads from GameController on macOS and evdev on Linux;
+- large-world positions: world positions are double precision in the
+  simulation, and extraction makes them camera-relative single precision, so
+  objects hundreds of kilometres from the origin neither jitter nor drift;
+- moving reference frames: an entity can be parented to a moving body, such as
+  a vehicle or a drifting station, and its movement and physics run in that
+  body's frame, so a character walks inside an aircraft that banks;
+- seeded random streams: every system draws from its own stream derived from
+  the world's seed and its identity, so the same seed and input reproduce the
+  same world whatever else is added;
 - a headless mode with no GPU, which a Linux server runs;
 - a world journal: in development builds, every component write records its
   tick, its writer (a system, a command and its author, or a script), and its
@@ -154,7 +163,9 @@ Gate: a recorded input stream replays to identical per-tick world-state hashes
 on macOS arm64, Linux arm64, and Linux x86_64; extraction tests verify snapshot
 isolation; the headless world runs on the Linux test lanes; re-simulating to an
 arbitrary tick from the journal reproduces that tick's recorded world-state
-hash.
+hash; an entity 300 km from the origin moves without jitter; a character walks
+the length of a banking aircraft without sliding; adding a system leaves every
+other system's random draws unchanged.
 
 ## Phase 6 — Add the Vulkan backend and Slang shaders
 

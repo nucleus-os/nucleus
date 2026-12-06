@@ -138,10 +138,11 @@ verification below.
    Cutaway and Homo Infinitus as projects.
 5. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
    skeletal animation and its control with first-person view models, piloted
-   walking machines, and driven vehicles,
-   navigation and crowds, combat queries and abilities, visual effects,
-   environment, streamed terrain, cloud, translucent growth, and thermal view rendering, and spatial audio
-   with dialogue, proven in a playable Archive district slice.
+   walking machines, driven vehicles, and buoyant aircraft; navigation and
+   crowds; combat queries and abilities; visual effects; a simulated wind
+   field and environment, streamed terrain, cloud, translucent growth, and
+   thermal view rendering; spatial audio with dialogue; and seeded stage
+   generation with sweeps over seeds, proven in a playable generated run.
 6. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
    procedural modeling in TypeScript, look-development captures and metrics,
    spatial queries and rule placement, scene checks, variant contact sheets,
