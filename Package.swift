@@ -123,6 +123,24 @@ let reactNativeHostCxxSettings: [CXXSetting] = [
     .unsafeFlags(["-DSK_VULKAN"], .when(platforms: [.linux, .android])),
 ]
 
+/// Skia's Linux archives, for a test bundle whose Metal- or macOS-only sources
+/// compile to nothing on Linux while its renderer dependencies still link.
+let skiaLinuxTestLinkerSettings: [LinkerSetting] = [
+    .unsafeFlags(
+        [
+            "-Xlinker", "--start-group", "-lskia",
+            "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
+            "-lskcms",
+            "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
+            "-ljpeg12",
+            "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
+            "-ldng_sdk",
+            "-lpiex",
+            "-Xlinker", "--end-group", "-ldl",
+            "-lpthread", "-lm",
+        ], .when(platforms: [.linux, .android]))
+]
+
 let reactNativeRuntimeLinkerSettings: [LinkerSetting] = [
     .unsafeFlags(
         [
@@ -664,7 +682,8 @@ let targets: [Target] = [
             "NucleusApp", "NucleusUI",
             .target(name: "NucleusMacHost", condition: .when(platforms: [.macOS])),
         ],
-        path: "core/platform-macos/Tests/NucleusMacHostTests"),
+        path: "core/platform-macos/Tests/NucleusMacHostTests",
+        linkerSettings: skiaLinuxTestLinkerSettings),
     .executableTarget(
         name: "NucleusMacSample", dependencies: ["Nucleus"],
         path: "core/platform-macos/Samples/NucleusMacSample"),
@@ -724,7 +743,8 @@ let targets: [Target] = [
             .target(
                 name: "NucleusRendererMetalTestSupport", condition: .when(platforms: [.macOS])),
         ],
-        path: "core/swift/Tests/NucleusRendererMetalTests"),
+        path: "core/swift/Tests/NucleusRendererMetalTests",
+        linkerSettings: skiaLinuxTestLinkerSettings),
     .testTarget(
         name: "NucleusDiagnosticsTests", dependencies: ["NucleusFoundation"],
         path: "core/swift/Tests/NucleusDiagnosticsTests"),

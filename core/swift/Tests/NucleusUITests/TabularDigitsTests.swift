@@ -19,17 +19,21 @@ import Testing
         try #require(SkiaTextLayoutBackend.install(in: system))
 
         let tabular = widths(tabular: true, in: system)
-        let proportional = widths(tabular: false, in: system)
 
         #expect(tabular.allSatisfy { $0 > 0 })
         let widest = try #require(tabular.max())
         let narrowest = try #require(tabular.min())
         #expect(widest - narrowest < 0.01, "tabular widths \(tabular)")
-        // The system font's default digits are proportional, so the feature
-        // is what equalizes them.
+        #if os(macOS)
+        // The macOS system font's default digits are proportional, so the
+        // feature is what equalizes them. The Linux test image's default
+        // font already has tabular digits, so there the spread is zero
+        // with or without the feature.
+        let proportional = widths(tabular: false, in: system)
         let proportionalSpread =
             (proportional.max() ?? 0) - (proportional.min() ?? 0)
         #expect(proportionalSpread > 1, "proportional widths \(proportional)")
+        #endif
     }
 
     @Test func theFeatureIsPartOfTheFontsIdentity() {

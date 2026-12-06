@@ -1,5 +1,5 @@
 import Glibc
-import NucleusAppHostProtocols
+internal import NucleusAppHostProtocols
 import NucleusDmaBuf
 import NucleusRenderModel
 import NucleusWindowClientRender

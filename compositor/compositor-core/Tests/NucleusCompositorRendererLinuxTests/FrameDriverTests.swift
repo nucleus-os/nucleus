@@ -357,7 +357,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 1),
                 scanout: scanout)
-            let result = try requireValue(
+            let result = try unsafe requireValue(
                 driver.renderFrame(firstRequest, resolver: resolver) { recording, _ in
                     unsafe context.submitAsync(recording, firstRequest.frame.frameSerial)
                 },
@@ -374,7 +374,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 2),
                 scanout: scanout)
-            let second = try requireValue(
+            let second = try unsafe requireValue(
                 driver.renderFrame(secondRequest, resolver: resolver) { recording, _ in
                     unsafe context.submitAsync(recording, secondRequest.frame.frameSerial)
                 },
