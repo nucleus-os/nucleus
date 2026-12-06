@@ -132,6 +132,8 @@ package enum WindowClientImageResidency: Sendable, Equatable {
 @MainActor
 @safe package final class NucleusWindowClientRenderEngine {
     package let core: RenderCore<VulkanRenderGPU>
+    /// The surfaces `ExternalImageView`s present DMA-BUF frames into.
+    package let externalImages: WindowClientExternalImages
     private var presenters: [UInt64: SwapchainPresenter] = [:]
     private var refreshMillihertzByOutput: [UInt64: Int32] = [:]
     private var presentationContextIDByOutput: [UInt64: UInt32] = [:]
@@ -177,6 +179,12 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         else { return nil }
         self.core = core
         self.connection = connection
+        let externalImages = WindowClientExternalImages(
+            core: core, renderDevice: mainDevice)
+        self.externalImages = externalImages
+        core.onSurfaceReleaseSync = { [weak externalImages] surfaceID in
+            externalImages?.surfaceReleased(surfaceID)
+        }
     }
 
     /// Register a shell surface as a presentable output and build its swapchain presenter.
@@ -356,6 +364,11 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                     postedOutputIDs.insert(outputID)
                 }
             }
+            // A replaced external frame is released once the composition that
+            // last sampled it completes, which an idle frame never polls.
+            if externalImages.awaitingRelease {
+                core.releaseRetiredGpuResources()
+            }
             deviceLost = presenters.values.contains {
                 switch $0.lastStatus {
                 case .acquireFailed, .renderFailed, .presentFailed:
@@ -395,6 +408,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         for (_, p) in presenters { p.teardown() }
         presenters.removeAll()
         core.shutdownRenderResources()
+        externalImages.invalidate()
         core.teardownDevice()
     }
 }

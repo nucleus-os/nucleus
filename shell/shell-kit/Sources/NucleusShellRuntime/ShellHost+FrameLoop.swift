@@ -173,6 +173,9 @@ extension ShellHost {
 
         let postedOutputIDs = engine.renderFrame(
             presentTimeNs: predictedPresentationNanoseconds)
+        // Keep polling GPU completion until replaced external frames are
+        // released to their producers.
+        if engine.externalImages.awaitingRelease { renderWorkDue = true }
         if engine.deviceLost {
             writeErr(
                 "nucleus-shell: renderer device lost; terminating client")

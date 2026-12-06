@@ -3,7 +3,12 @@
 @_exported import NucleusUI
 
 #if os(macOS)
+@_exported import NucleusMetal
 internal import NucleusMacHost
+#endif
+
+#if os(Linux)
+@_exported import NucleusDmaBuf
 #endif
 
 // The application entry point lives here rather than in `NucleusApp` because

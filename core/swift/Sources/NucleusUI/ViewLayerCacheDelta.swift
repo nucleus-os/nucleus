@@ -20,6 +20,7 @@ extension ViewLayerPublisher {
         var paintHeight: Float?
         var paintRecording: PaintRecording
         var paintCacheKey: PaintCacheKey?
+        var external: ExternalLayerFrame?
         var animationGeneration: UInt64
         var dirtyGenerations: ViewDirtyGenerations
         var subtreeDirtyGenerations: ViewDirtyGenerations

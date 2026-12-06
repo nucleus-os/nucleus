@@ -1,9 +1,6 @@
 # macOS Metal app host plan
 
-Status: active. Phases 1 through 6 execute ahead of the delivery sequence: they
-are the Nucleus prerequisites of the Cutaway milestone of the Homo Infinitus
-game (`docs/CUTAWAY.md` in that repository), which builds a Metal 4 engine
-renderer inside a Nucleus application.
+Status: active. Phases 1 through 5 supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone. The [Swift SDK distribution plan](swift-sdk-distribution-plan.md) owns external consumption.
 
 ## Invariant
 
@@ -286,6 +283,62 @@ resize, and trackpad scrolling and magnification.
 
 ## Phase 5 — Composite external GPU content
 
+Status: active. The macOS half is implemented and passes its gate locally.
+The Linux DMA-BUF frame is implemented; its compositing tests are pending.
+
+Achieved on macOS:
+
+- `ExternalImageView` (NucleusUI) owns one client surface from the host's
+  package `ExternalImageService`, allocated with the first frame and returned
+  when the view leaves its hierarchy. Each frame republishes the layer's
+  content as `.external(surface)`, which damages it; the view draws nothing
+  itself.
+- `NucleusMetal`, re-exported by the umbrella on macOS, holds the public
+  `MetalImageFrame` and `ExternalImageView.metalDevice` /
+  `present(_:)`. `present` rejects a frame whose size is not the view's
+  `pixelSize`.
+- `MetalRenderGPU` imports a frame as a `MetalClientImage`. A frame whose event
+  has not reached its ready value is a pending acquire, and Graphite waits on
+  it through a Metal wait semaphore (`GraphiteContext::submitWaitingOnEvents`).
+  The release value is signalled from the CPU when the completion poll shows
+  the last composition that sampled the frame has finished; the Mac host keeps
+  its display link polling while any replaced frame awaits release.
+- Gate evidence: `MetalExternalImageTests` (a producer on its own
+  `MTL4CommandQueue`: ordering against siblings above and below, the ready
+  wait, release after completion, byte-exact pixels at backing scale 2,
+  resize) and `ExternalImageViewTests`. The ready-wait test fails when the
+  wait semaphores are removed. All twelve `macos-arm64` lane bundles pass
+  under plain SwiftPM; the Collider lane run is pending.
+
+Achieved on Linux:
+
+- `NucleusDmaBuf`, re-exported by the umbrella on Linux, holds the public
+  `DmaBufImageFrame` and `ExternalImageView.dmaBufTarget` / `present(_:)`. A
+  frame borrows its plane descriptors and acquire sync_file; `present` rejects a
+  size other than `pixelSize` and a format outside the target's sampled table
+  before anything is imported.
+- Release is a main-actor handler on the frame, run once the last composition
+  that sampled it completes. The core already learns completion on the CPU, so
+  a release fence would only report a point that has passed.
+  `DmaBufReleaseQueue` maps the core's per-surface retirement reports, which
+  arrive in retirement order, to each frame's handler.
+- The window client's `WindowClientExternalImages` imports frames through
+  `registerSurfaceTexture`, so composition waits on the acquire fence through
+  the existing client acquire semaphore. The `waylandSwapchain` Vulkan contract
+  now requires DMA-BUF and sync_file import. The engine polls retirement while
+  frames await release and releases the rest at shutdown; the shell passes the
+  service to its views.
+- Gate evidence so far: `DmaBufImageFrameTests` (validation, release order)
+  pass on macOS. `gpuDRM_externalFramesImportAndReleaseInOrder` imports GBM
+  buffers into a real Vulkan render core on the provisioned render node and
+  checks release order, the unsampled-format rejection, surface return, and
+  shutdown release; it compiles and runs only on the Linux lane.
+- Remaining: the compositing tests the gate names (sibling ordering, the
+  acquire wait, exact pixels, resize) need a Vulkan offscreen presenter and a
+  producer that exports a sync_file. They run on the `gpu-drm` lane, which
+  provisions the render node that GBM allocation needs; `gpu-headless` has no
+  DMA-BUF import.
+
 NucleusUI gains a public `ExternalImageView`. It displays frames that a
 producer outside the UI renderer renders on the same GPU, and it composites
 them in the view tree like any other content, beneath and above sibling views.
@@ -303,9 +356,9 @@ them in the view tree like any other content, beneath and above sibling views.
   create their textures on it.
 - **Pixel exactness.** The texture's pixel size equals the view's backing
   size, so the frame composites without resampling.
-- **Linux.** The Vulkan backend's frame is a DMA-BUF with sync-fd acquire and
-  release, reusing `registerSurfaceTexture`. It lands with this phase so the
-  view's API is backend-neutral from the start.
+- **Linux.** The Vulkan backend's frame is a DMA-BUF with a sync_file acquire
+  and a release handler, reusing `registerSurfaceTexture`. It lands with this
+  phase so the view's API is backend-neutral from the start.
 - **Pacing.** A producer paces itself with the view's per-frame callback.
 
 Gate:
@@ -317,24 +370,15 @@ Gate:
   - the release signal;
   - byte-exact pixels at integer backing sizes;
   - resize.
-- **Linux.** The same tests pass on the `gpu-headless` lane.
+- **Linux.** The same tests pass on the `gpu-drm` lane.
 
 ## Phase 6 — Consume Nucleus from an external package
 
-External packages consume the `Nucleus` product on macOS through a path
-dependency on the checkout.
-
-- Native libraries (Skia and its dependencies) reach SwiftPM as `.binaryTarget`
-  XCFrameworks. Collider produces them inside the checkout, at a path the
-  manifest declares.
-- The macOS closure of the external products (`Nucleus`, `NucleusReactRuntime`,
-  and `NucleusFoundation`) carries no `unsafeFlags`. SwiftPM rejects them in
-  version-pinned dependencies, and this phase makes the closure ready for that
-  case.
-
-Gate: an external fixture package builds a macOS application on the
-`macos-arm64` lane. It depends on `Nucleus` the way a third-party application
-does, and it presents an `ExternalImageView` fed by a Metal 4 producer.
+Status: superseded by [Swift SDK distribution](swift-sdk-distribution-plan.md).
+External packages consume a generated, published SDK package rather than this
+checkout. A local binary target cannot carry the native libraries here:
+SwiftPM refuses to resolve a manifest whose binary artifact is missing, and the
+builder identity cannot write the checkout.
 
 ## Phase 7 — Text input, pasteboard, accessibility, and menus
 

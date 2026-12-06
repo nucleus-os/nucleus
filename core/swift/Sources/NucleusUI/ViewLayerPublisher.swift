@@ -406,6 +406,7 @@ package final class ViewLayerPublisher: ~Sendable {
                     paintHeight: nil,
                     paintRecording: PaintRecording(),
                     paintCacheKey: nil,
+                    external: nil,
                     animationGeneration: 0,
                     dirtyGenerations: ViewDirtyGenerations(),
                     subtreeDirtyGenerations: ViewDirtyGenerations(),
@@ -572,14 +573,23 @@ package final class ViewLayerPublisher: ~Sendable {
                     didMutate = true
                     metrics.propertyUpdates &+= 1
                 }
-                try publishPaint(
-                    snapshot: snapshot,
-                    state: &state,
-                    transaction: &transaction,
-                    cacheDelta: &cacheDelta,
-                    didMutate: &didMutate,
-                    metrics: &metrics
-                )
+                if snapshot.external != nil || state.external != nil {
+                    publishExternal(
+                        snapshot: snapshot,
+                        state: &state,
+                        transaction: &transaction,
+                        cacheDelta: &cacheDelta,
+                        didMutate: &didMutate)
+                } else {
+                    try publishPaint(
+                        snapshot: snapshot,
+                        state: &state,
+                        transaction: &transaction,
+                        cacheDelta: &cacheDelta,
+                        didMutate: &didMutate,
+                        metrics: &metrics
+                    )
+                }
                 if state.isHidden != wasHidden {
                     cacheDelta.hiddenLayerCountDelta +=
                         state.isHidden ? 1 : -1

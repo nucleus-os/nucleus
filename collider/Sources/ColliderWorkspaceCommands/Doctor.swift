@@ -162,7 +162,7 @@ struct WorkspaceDoctor {
                 ],
                 under: context.root,
                 scope: "runtime")
-            + [nativeSDKLayout(scope: "runtime")]
+            + [nativeSDKLayout(scope: "runtime"), hostSwiftPMDriver(scope: "runtime")]
             + paths(
                 [
                     "render/include", "render/lib/skia-graphite",
@@ -292,6 +292,35 @@ struct WorkspaceDoctor {
             let expected = "linux-\(RunnerPlatform.current.architecture.rawValue)"
             guard root.lastComponent?.string == expected else { return nil }
             return root.string
+        }
+    }
+
+    /// The host answers package-graph questions with the SwiftPM fork the
+    /// Linux overlay carries, so the two must be one revision. A host build of
+    /// a modified or different fork would describe a graph no container build
+    /// shares.
+    private func hostSwiftPMDriver(scope: String) -> HostPrerequisite {
+        let overlayInputs = context.root.appending(
+            "collider/images/native-builder/swiftpm-overlay-inputs.json")
+        return HostPrerequisite(
+            id: "host-swiftpm-driver",
+            scope: scope,
+            description: "host SwiftPM driver built from the overlay's SwiftPM revision",
+            remediation:
+                "run Collider through the installed `collider` command, which rebuilds "
+                + "the driver from swift-sdk/source/swift-package-manager; that "
+                + "submodule and swiftPackageManagerRevision in \(overlayInputs) "
+                + "must name the same commit"
+        ) {
+            guard
+                let driver = try? HostSwiftPMDriver(
+                    processEnvironment: ProcessInfo.processInfo.environment),
+                let data = try? Data(contentsOf: URL(fileURLWithPath: overlayInputs.string)),
+                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let overlay = object["swiftPackageManagerRevision"] as? String,
+                driver.revision == overlay
+            else { return nil }
+            return "\(driver.revision) at \(driver.executable)"
         }
     }
 

@@ -336,6 +336,11 @@ public actor ColliderRuntime {
                     recordedObservations.withLock {
                         $0.testCases.append(contentsOf: testCases)
                     }
+                },
+                recordDiscoveredInputs: { paths in
+                    recordedObservations.withLock {
+                        $0.discoveredInputs.append(contentsOf: paths.map(\.string))
+                    }
                 })
         )
         try await action.execute(in: context)

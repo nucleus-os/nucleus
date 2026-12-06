@@ -45,6 +45,25 @@ The retained render model and renderer are platform-neutral. Platform presenters
 
 The shell uses the same render core through Wayland WSI. Android application hosting uses an Android Vulkan swapchain. The Android desktop runtime exports broker-owned buffers to the compositor with explicit acquire/release synchronization. No supported path copies a full framebuffer through CPU memory each frame.
 
+### React Native animation frames
+
+Each React runtime coalesces JavaScript `requestAnimationFrame`, native
+animation, and Reanimated and Worklets frame demand into one outstanding
+one-shot request through `NucleusAnimationFrameClock`. Ordinary JavaScript
+timers use `NucleusPlatformTimerRegistry`. The Worklets UI scheduler dispatches
+through the runtime-owned JS executor. Presentation callbacks deliver timestamps.
+
+On Wayland, the window arms and commits a `wl_surface.frame` callback and
+releases it before delivery so the consumer can rearm. Cancellation and window
+closure destroy the proxy. The clock anchors protocol milliseconds to monotonic
+time and handles wraparound without moving backwards. A replacement source can
+satisfy demand left pending after a failed request.
+
+On Android, the existing Choreographer frame loop delivers its nanosecond
+timestamp through `NucleusPresentationFrameRelay`. Stop, surface loss, and
+teardown cancel pending callbacks before releasing the surface or runtime.
+Repeated start and replacement notifications coalesce.
+
 ## Session and configuration
 
 The launcher owns XDG roots, the private runtime directory, private session bus, standard environment coordinates, and immutable launch configuration. The compositor owns the Wayland socket and display state. The shell receives no privileged Wayland identity.

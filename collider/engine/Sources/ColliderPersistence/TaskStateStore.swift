@@ -54,6 +54,20 @@ public struct TaskStateStore: Sendable {
         try TaskStateSnapshot(root: root)
     }
 
+    /// One task's state, read without loading every record the store holds.
+    public func lookup(_ task: TaskID) -> PlanningTaskState {
+        let path = path(for: task)
+        guard FileManager.default.fileExists(atPath: path.string) else {
+            return .missing
+        }
+        guard
+            let data = try? Data(contentsOf: URL(fileURLWithPath: path.string)),
+            let record = try? JSONDecoder().decode(TaskStateRecord.self, from: data),
+            record.task == task
+        else { return .corrupt }
+        return .record(record)
+    }
+
     public func persist(_ record: TaskStateRecord) throws {
         try DurableFile.writeJSON(record, to: path(for: record.task))
     }

@@ -28,6 +28,23 @@ acquisition boundary. Collider resolves them by immutable manifest and blob
 digest into its host download cache, then mounts them read-only. They are never
 persistent-workspace outputs, end-user packages, or product publication.
 
+## macOS host layout
+
+The authoritative checkout lives at `/Library/Nucleus/checkout`. On a
+provisioned builder, `MacOSHostStorageLayout` resolves service configuration,
+build state, acquired inputs and caches, and logs to `configuration`, `state`,
+`cache`, and `logs` under `/Library/Nucleus/Collider`. The
+`nucleus-builder` account writes retained build state for both CI and locally
+requested builds.
+
+On a Mac without a provisioned machine store, the corresponding roots are
+`~/Library/Application Support/Nucleus/Collider`,
+`~/Library/Developer/Nucleus/Collider`, `~/Library/Caches/Nucleus/Collider`,
+and `~/Library/Logs/Nucleus/Collider`. Launch agents belong to the invoking
+user's login session. Editor SwiftPM scratch also stays in that user's
+Developer directory. Collider uses the default macOS Data filesystem.
+Case-sensitive Linux work runs inside sparse container volumes.
+
 ## Storage Classes
 
 Collider exposes four disjoint storage classes to container actions:
@@ -88,7 +105,7 @@ storage operations. A recipe declares capacity, filesystem, journal policy,
 guest target, and access; it does not manipulate the backing image.
 
 The Apple container service stores its application state and natural `volumes`
-subdirectory under `~/Library/Developer/Nucleus/Collider/apple-container`.
+subdirectory under `apple-container` in the resolved build-state root.
 These sparse image files live on the default macOS Data filesystem; Apple
 container owns EXT4 creation, formatting, attachment, and exclusive-use
 enforcement. DiskImageKit is not part of the build-workspace path because it

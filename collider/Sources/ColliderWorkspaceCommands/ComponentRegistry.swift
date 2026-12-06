@@ -68,12 +68,10 @@ package struct ComponentRegistry {
         // the view a lane mounts and the subtrees mounted inside it are the
         // same derivation rather than two that must agree.
         let nucleusGraph = try await context.swiftPackageGraphs.graph(
-            packageRoot: context.root,
-            swiftExecutable: try context.graphSwiftPath())
+            packageRoot: context.root)
         let assemblerRoot = context.root.appending("collider")
         let assemblerGraph = try await context.swiftPackageGraphs.graph(
-            packageRoot: assemblerRoot,
-            swiftExecutable: try context.graphSwiftPath())
+            packageRoot: assemblerRoot)
         let nucleusIncludeRoots = nativeSDKCompilerConfiguration(
             nativeSDK: context.nativeSDKRoot(for: NativeLinuxTarget(architecture: .arm64)),
             placement: context.identityPathMap

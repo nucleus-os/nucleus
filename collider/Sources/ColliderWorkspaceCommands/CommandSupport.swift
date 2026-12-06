@@ -115,9 +115,7 @@ extension WorkspaceContext {
                 return FileManager.default.fileExists(atPath: lock.string)
                     ? lock : nil
             }(),
-            sourceGraph: try await swiftPackageGraphs.graph(
-                packageRoot: packageRoot,
-                swiftExecutable: graphSwiftPath()))
+            sourceGraph: try await swiftPackageGraphs.graph(packageRoot: packageRoot))
         let isDefaultContext =
             packageRoot == layout.root
             && configuration == .debug
@@ -205,25 +203,6 @@ extension WorkspaceContext {
         else { return scratch }
         return scratch.removingLastComponent()
             .appending(name.string + verificationScratchSuffix)
-    }
-
-    func graphSwiftPath() throws -> FilePath {
-        let hostEnvironment = taskEnvironment
-        if let toolchain = hostEnvironment["SWIFT_TOOLCHAIN"], !toolchain.isEmpty {
-            let candidate = FilePath(toolchain).appending("bin/swift")
-            if FileManager.default.isExecutableFile(atPath: candidate.string) {
-                return candidate
-            }
-        }
-        let searchPath = hostEnvironment["PATH"] ?? ""
-        for directory in searchPath.split(separator: ":") {
-            let candidate = FilePath(String(directory)).appending("swift")
-            if FileManager.default.isExecutableFile(atPath: candidate.string) {
-                return candidate
-            }
-        }
-        throw WorkspaceFailure.message(
-            "unable to resolve host swift for SwiftPM graph materialization")
     }
 
     fileprivate func swiftCompilerPath() throws -> FilePath {

@@ -2091,6 +2091,52 @@ SubmissionResult GraphiteContext::submitAsyncSimulatingInsertStatus(
     });
 }
 
+#if defined(__APPLE__)
+SubmissionResult GraphiteContext::submitWaitingOnEvents(
+    const Recording &recording,
+    std::span<const MetalEventWait> waits [[clang::noescape]],
+    uint64_t submissionSerial) const noexcept {
+    return interopOr(SubmissionResult{
+        .status = Status::submitFailed,
+        .contextUsable = false,
+    }, [&] {
+    if (!isValid() || submissionSerial == 0) {
+        return invalidSubmission(
+            Status::invalidArgument,
+            "event submission requires a valid context and nonzero serial");
+    }
+    Recording::Impl *rec = GraphiteInternalAccess::get(recording);
+    if (!rec || !rec->recording) {
+        return invalidSubmission(
+            Status::invalidArgument,
+            "event submission requires one valid recording");
+    }
+
+    std::vector<skgpu::graphite::BackendSemaphore> semaphores;
+    semaphores.reserve(waits.size());
+    for (const MetalEventWait &wait : waits) {
+        if (wait.event == nullptr) continue;
+        semaphores.push_back(skgpu::graphite::BackendSemaphores::MakeMetal(
+            static_cast<CFTypeRef>(wait.event), wait.value));
+    }
+    skgpu::graphite::InsertRecordingInfo info;
+    info.fRecording = rec->recording.get();
+    info.fNumWaitSemaphores = semaphores.size();
+    info.fWaitSemaphores = semaphores.data();
+    attachSubmissionCompletion(
+        info, impl_->submissionCompletion, submissionSerial, false);
+    auto result = insertionResult(impl_->context->insertRecording(info));
+    if (!result.isOk()) return result;
+    if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
+        return invalidSubmission(
+            Status::submitFailed,
+            "Graphite rejected the queued event submission");
+    }
+    return result;
+    });
+}
+#endif
+
 #if !defined(__APPLE__)
 SubmissionResult GraphiteContext::submitWithSemaphores(
     const Recording &recording,

@@ -331,7 +331,7 @@ let targets: [Target] = [
             "NucleusSkiaGraphiteBridge", "NucleusTextBackend", "NucleusTextRenderingBridge",
             "NucleusUI",
             "NucleusUIEmbedder", "NucleusPresentationBackendContractTestSupport",
-            "NucleusFoundation",
+            "NucleusFoundation", "NucleusDmaBuf", "NucleusWindowClientRender",
             "Vulkan",
         ], path: "compositor/compositor-core/Tests/NucleusCompositorRendererLinuxTests"),
     .testTarget(
@@ -464,6 +464,8 @@ let targets: [Target] = [
             "NucleusApp", "NucleusUI", "NucleusFoundation",
             .target(name: "NucleusRenderSystemC", condition: .when(platforms: [.linux])),
             .target(name: "NucleusMacHost", condition: .when(platforms: [.macOS])),
+            .target(name: "NucleusMetal", condition: .when(platforms: [.macOS])),
+            .target(name: "NucleusDmaBuf", condition: .when(platforms: [.linux])),
         ],
         path: "core/swift/Sources/Nucleus",
         linkerSettings: [
@@ -627,11 +629,23 @@ let targets: [Target] = [
             .linkedFramework("QuartzCore", .when(platforms: [.macOS])),
         ]),
     .target(
+        name: "NucleusDmaBuf",
+        dependencies: ["NucleusUI"],
+        path: "core/swift/Sources/NucleusDmaBuf",
+        swiftSettings: [.enableUpcomingFeature("InternalImportsByDefault")]),
+    .target(
+        name: "NucleusMetal",
+        dependencies: ["NucleusUI"],
+        path: "core/swift/Sources/NucleusMetal",
+        swiftSettings: [.enableUpcomingFeature("InternalImportsByDefault")],
+        linkerSettings: [.linkedFramework("Metal", .when(platforms: [.macOS]))]),
+    .target(
         name: "NucleusMacHost",
         dependencies: [
             "NucleusApp", "NucleusAppHostBundle", "NucleusAppHostProtocols", "NucleusFoundation",
             "NucleusLayers", "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
             "NucleusTextBackend", "NucleusUI",
+            .target(name: "NucleusMetal", condition: .when(platforms: [.macOS])),
             .target(name: "NucleusRendererMetal", condition: .when(platforms: [.macOS])),
         ],
         path: "core/platform-macos/Sources/NucleusMacHost",
@@ -752,7 +766,7 @@ let targets: [Target] = [
     .testTarget(
         name: "NucleusUITests",
         dependencies: [
-            "NucleusTypes", "NucleusUI", "NucleusUIEmbedder", "NucleusLayers",
+            "NucleusTypes", "NucleusUI", "NucleusUIEmbedder", "NucleusLayers", "NucleusDmaBuf",
             "NucleusTextBackend",
             "NucleusSkiaGraphiteBridge", "NucleusRenderHost", "NucleusRenderModel",
             "NucleusRetainedSceneTestSupport", "NucleusHostProjectionTestSupport",
@@ -1438,6 +1452,7 @@ let targets: [Target] = [
             "NucleusAppHostProtocols", "NucleusFoundation", "NucleusWindowClientRuntime",
             "NucleusWindowClientWayland",
             "WaylandClientDispatch", "Nucleus", "NucleusApp", "NucleusAppHostBundle",
+            "NucleusDmaBuf",
             "NucleusLayers",
             "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer", "NucleusRendererVulkan",
             "NucleusSkiaGraphiteBridge",

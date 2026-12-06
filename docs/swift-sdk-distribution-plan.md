@@ -1,0 +1,143 @@
+# Swift SDK distribution plan
+
+Status: active.
+
+## Invariant
+
+Third-party applications consume Nucleus as a published SwiftPM package and
+nothing else: no path into a checkout, no build-store location, no flags passed
+on the command line.
+
+- The published package is generated from one protected-main monorepo revision
+  and is never edited by hand. Source changes are made only in the monorepo.
+- It lives in its own repository, `nucleus-os/nucleus-sdk`. Each release is one
+  commit and one semantic-version tag, annotated with the monorepo revision it
+  was generated from.
+- Its manifest declares only the public products. It carries no
+  `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
+- Swift and first-party C++ bridge code ship as source and compile in the
+  consumer's build. Native libraries (Skia and its dependencies) ship as binary
+  targets downloaded by URL and checksum from the SDK repository's GitHub
+  Release assets: an XCFramework on macOS, static-library artifact bundles on
+  Linux.
+
+## Decisions
+
+- **A generated repository, not the monorepo.** SwiftPM depends on source only
+  through a git repository or a package registry. Depending on the monorepo
+  would clone it with every submodule, expose the development manifest with its
+  Linux, Android, compositor, and shell targets and their `unsafeFlags`, and put
+  SDK versions in the monorepo's tag namespace.
+- **Not a registry.** A registry dependency resolves only after each consumer
+  configures the registry for its scope, and registries serve source archives
+  only, so the native binaries need asset hosting regardless. GitHub hosts no
+  Swift registry. If signed releases become a requirement, a self-hosted
+  Forgejo or a managed Cloudsmith registry replaces the generated repository;
+  only the publication step changes.
+- **Source Swift, binary native code.** Binary Swift modules are excluded:
+  library evolution with C++ interoperability and `package` access does not
+  produce a usable interface.
+- **Product scope.** `Nucleus` and `NucleusFoundation` on macOS first.
+  `NucleusReactRuntime` joins when React Native runs on macOS (Phase 8 of the
+  [macOS Metal app host plan](macos-metal-app-host-plan.md)). `NucleusDesktop`
+  and the Linux products join in Phase 6.
+- **No binary target in the development manifest.** SwiftPM refuses to load a
+  manifest whose local binary target is missing, and the builder identity
+  cannot write the checkout. The development manifest keeps linking through the
+  native SDK Collider supplies; only the generated manifest declares binary
+  targets.
+- **Co-development.** A consumer's manifest names only the published URL. A
+  developer changing Nucleus and a consumer together points that URL at a local
+  export with a SwiftPM mirror or `swift package edit`, both per-machine
+  configuration outside the consumer's committed sources.
+
+## Phase 1 — Express the public closure without unsafe flags
+
+The source of every target in the macOS closure of `Nucleus` and
+`NucleusFoundation` builds from settings a generated manifest can state.
+
+- Skia's compile definitions become `.define` settings, with `SK_METAL` on
+  Apple platforms and `SK_VULKAN` elsewhere.
+- C++20 becomes the package's `cxxLanguageStandard`.
+- Skia's headers reach the bridge targets through `.headerSearchPath` settings
+  into `core/third-party/skia`, replacing the `-isystem` flags Collider passes.
+- The only remaining unsafe settings in that closure are the Skia link
+  libraries and their search path, which the generated manifest replaces with
+  the binary target.
+
+Gate: the `macos-arm64` lane and the Linux lanes pass on the changed manifest.
+
+## Phase 2 — Export the macOS SDK
+
+A Collider task, `sdk.export.macos-arm64`, writes the SDK into the build store
+from the macOS native SDK and the checkout.
+
+- **XCFramework.** The render SDK's static archives merge into one archive
+  (`libtool -static`) and become `NucleusSkia.xcframework` with the headers the
+  bridges need: the transitive include closure of the bridge sources, taken
+  from the compiler's dependency output. The task zips it and records the
+  SwiftPM checksum.
+- **Source tree.** The sources of every target in the products' closure are
+  copied under the generated package's `Sources/`, with a generated
+  `Package.swift` declaring those targets, the two products, and
+  `NucleusSkia` as a binary target at the in-tree XCFramework path.
+- **Repository snapshot.** The tree is committed to a bare git repository in
+  the build store and tagged with the version the export was given, so
+  consumers resolve it exactly as they resolve the published repository.
+
+Gate: Collider host tests cover the closure computation and manifest
+generation; `collider build sdk` produces the zip, checksum, and repository
+snapshot.
+
+## Phase 3 — Consume the export as a third party
+
+`integration-tests/sdk-consumer` is a package whose manifest depends on
+`https://github.com/nucleus-os/nucleus-sdk` by exact version, and nothing else
+from Nucleus.
+
+- The `macos-arm64` lane maps that URL to the Phase 2 snapshot with a SwiftPM
+  mirror, so resolution applies SwiftPM's remote-dependency rules: no
+  `unsafeFlags`, products only, no `package` declarations.
+- Its app is an `App` whose window shows an `ExternalImageView` fed by a Metal
+  4 producer on `metalDevice`. Its test target presents a producer frame and
+  checks the view's pixel size and the frame's release.
+
+Gate: the lane resolves, builds, and tests the consumer against the export.
+This replaces Phase 6 of the macOS Metal app host plan.
+
+## Phase 4 — Move Homo Infinitus onto the SDK
+
+The game repository's manifest depends on the SDK by its published URL and
+exact version. Until the first publication, its developer maps the URL to the
+local export with a mirror. The Cutaway app shell (Phase 10 of the game's
+Cutaway plan) builds on this dependency.
+
+Gate: the game's `swift build` resolves Nucleus through the URL alone, with no
+path in its committed sources.
+
+## Phase 5 — Publish from protected main
+
+Protected-main CI publishes each verified revision's export.
+
+- The generated tree is pushed to `nucleus-os/nucleus-sdk` as one commit with
+  tag `0.N.0`, where `N` increases by one per published revision. Until 1.0
+  every release may break source compatibility.
+- The XCFramework zip is uploaded to that tag's GitHub Release. The published
+  manifest's binary target names the asset URL and the Phase 2 checksum; the
+  in-tree XCFramework path appears only in local snapshots.
+- Publication uses the GitHub Release authority Phase 7 of the
+  [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
+  establishes, and runs only on protected-main artifacts.
+
+Gate: on a machine with no Nucleus checkout and no mirror, the Phase 3 consumer
+and Homo Infinitus resolve and build against the published tag.
+
+## Phase 6 — Linux SDK
+
+The export gains `linux-arm64` and `linux-x86_64`: the render SDK's archives
+as static-library artifact bundles, `NucleusDesktop` as a product, and Linux
+sources in the generated tree. The Phase 3 consumer gains a Linux build on the
+container lanes.
+
+Gate: the consumer builds on both Linux architectures against the export and,
+after the next publication, against the published tag.

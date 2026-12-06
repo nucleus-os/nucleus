@@ -2,12 +2,7 @@
 
 Status: active
 
-Execution position: Phases 1 and 2 are complete. Phases 3 through 13 follow the
-production package, CI, publication, distribution-qualification, development-
-deployment, and Collider-simplification sequence in the root documentation
-inventory. The contributor workflow reuses portable build identities and
-content-addressed results without becoming a production artifact, release path,
-or remote CI runner.
+Phases 1 and 2 are complete. The [execution inventory](README.md) schedules independent host qualification and subsequent cross-host cache work.
 
 ## Invariant
 
@@ -301,16 +296,82 @@ budget. Apple Container uses sparse EXT4 volumes under backend policy. Linux
 uses Collider-owned directories below the XDG cache root. Both report allocated
 size and apply the declared budget as a diagnostic and pruning threshold.
 
+Gate: the M2 graph retains its artifact targets and warm state, and backend-independent workspace tests pass with directory-backed storage.
+
+## Phase 5: Produce the x86_64 Native-Builder Image
+
+Add an x86_64 variant of the native-builder input manifest and image. Acquire
+the official x86_64 Swift 6.4 toolchain, CMake, Node, Bun, and all other archives
+on the host with exact digests. Assemble the same pinned Ubuntu package-snapshot
+closure used by the arm64 image.
+
+The image contains no arm64 multiarch layer. Chromium, Android NDK, Swift,
+and generator tools execute natively. Publish it to `ghcr.io/nucleus-os` by
+immutable OCI digest. Tags remain discovery aliases and never enter identity.
+
+Gate: an x86_64 Linux host pulls the image by digest and completes network-
+disabled representative Swift, C, and C++ builds with the declared glibc and
+libc++ contracts.
+
+## Phase 6: Publish and Resolve Contributor Build Inputs
+
+Publish each allowlisted non-image input as an OCI artifact in GHCR with the
+Phase 3 manifest. Split payloads only at natural independently verified
+component boundaries. A dedicated publisher signs the manifest after trusted
+build evidence and receives only GitHub package authority. Public consumers pull
+by immutable digest.
+
+Add a host-side Collider resolver. It requests the exact manifest identity,
+downloads blobs into the content-addressed download cache, verifies signature
+and digests, and atomically publishes the local generation. Containers consume
+the generation through read-only mounts.
+
+Resolution belongs to the ordinary graph. A matching artifact satisfies its
+declared producer boundary. An absent artifact leaves the local producer
+runnable. Signature, digest, platform, or identity mismatch is a hard failure
+and never falls through to a similar artifact. Action-cache eviction remains
+independent of published-input retention.
+
+Gate: a fresh host materializes every allowlisted input exactly once; offline
+consumers reuse it; corruption and substitution fail; and modifying an owned
+source input selects its local producer without a mode flag.
+
+## Phase 7: Implement the Rootless Linux Backend and Host Role
+
+Implement `OCIRuntimeBackend` over rootless Podman. Collider owns image
+inspection and build, offline execution, cancellation, logs, isolated network
+state, bind mounts, directory-backed persistent workspaces, disk reporting, and declared pruning. The backend does not add a
+second task graph or shell-script orchestration layer.
+
+Enforce no general container network, all capabilities dropped, privilege
+acquisition prohibited, bounded processes and writable mounts, read-only source
+and acquired inputs, no host Podman socket, and no credentials.
+
+Replace operating-system-driven host augmentation with explicit macOS builder,
+Linux x86_64 builder, Linux presentation-target, and CI-owned trusted roles.
+Add XDG storage, Podman health, official Swift 6.4, Java, Android, Bun, Git, and
+downloader prerequisites. Reintroduce Linux support in `collider-setup.sh` and
+the normal launcher without installing Nucleus products.
+
+Gate: a fresh x86_64 Linux installation completes setup and `collider doctor`;
+backend lifecycle and cancellation tests pass without sudo, privileged
+containers, loop devices, general container networking, leaked processes, or
+leaked workspaces; and presentation commands appear only under their role.
+
+## Phase 8: Qualify independent Linux development
+
+From a fresh x86_64 checkout, build, test, and run the supported graph with the M2 and shared cache service unavailable. Exercise the SwiftPM, native SDK, browser, and Android producers, including a source rebuild when a published input is absent. Reject unsupported arm64 requests during planning. Record the cold build and Chromium source-preparation measurements for later comparison.
+
+Gate: a contributor completes the workflow using local execution, with native GPU, DRM, and kernel checks on Linux hardware.
+
+## Phase 9: Establish the Cache Service and Host Proxy
+
 Add a cache capability declaration to OCI execution. It names protocol,
 namespace class, read/write policy, and the guest socket path; it never accepts
 an arbitrary host endpoint. Filesystem effects and task identity account for
 the socket without treating service location as a semantic build input.
 
-Gate: the M2 graph retains its artifact targets and warm state;
-backend-independent workspace tests use a directory implementation; and an
-action without a cache capability cannot observe the proxy socket.
-
-## Phase 5: Establish the Cache Service and Host Proxy
+Project the per-run socket only for actions declaring this capability. Verify that other actions cannot observe it.
 
 Pin `bazel-remote` by source revision and binary digest, build or acquire its
 macOS arm64 executable as a host input, and provision its cache-only service in
@@ -344,7 +405,7 @@ namespace access controls reject cross-authority writes; CAS corruption fails
 verification; transport loss falls back locally; and containers cannot reach
 the private network or obtain service credentials.
 
-## Phase 6: Prove Chromium Siso Remote Caching
+## Phase 10: Prove Chromium Siso Remote Caching
 
 Replace Chromium's unconditional `siso ninja --offline` with a Collider-
 supplied Siso configuration targeting the guest cache socket. Preserve a fully
@@ -368,7 +429,7 @@ Gate: two empty M2 workspaces reuse cacheable Chromium actions without sharing
 Ninja state, all invalidation cases select the correct misses, and final CEF and
 Browser payload digests match uncached builds.
 
-## Phase 7: Enable Swift Compilation CAS
+## Phase 11: Enable Swift Compilation CAS
 
 Enable Swift compiler compilation caching in the pinned SwiftPM/SwiftBuild
 path. Configure a local CAS beneath each host cache and connect it to the host
@@ -396,7 +457,7 @@ replay reproduces modules, objects, diagnostics, and debug path mappings; and
 cross-host equivalence is either qualified with evidence or explicitly kept
 separate.
 
-## Phase 8: Extend Fine-Grained C and C++ Reuse
+## Phase 12: Extend Fine-Grained C and C++ Reuse
 
 Add remote storage to existing ccache integrations through the host proxy. Keep
 local ccache directories as bounded near caches. Preserve content-based compiler
@@ -419,69 +480,7 @@ Gate: each enabled component demonstrates correct hits across empty local build
 workspaces, precise invalidation, bounded transfer overhead, and byte-identical
 declared outputs; components without a demonstrated benefit remain local.
 
-## Phase 9: Produce the x86_64 Native-Builder Image
-
-Add an x86_64 variant of the native-builder input manifest and image. Acquire
-the official x86_64 Swift 6.4 toolchain, CMake, Node, Bun, and all other archives
-on the host with exact digests. Assemble the same pinned Ubuntu package-snapshot
-closure used by the arm64 image.
-
-The image contains no arm64 multiarch layer. Chromium, Android NDK, Swift,
-and generator tools execute natively. Publish it to `ghcr.io/nucleus-os` by
-immutable OCI digest. Tags remain discovery aliases and never enter identity.
-
-Gate: an x86_64 Linux host pulls the image by digest and completes network-
-disabled representative Swift, C, and C++ builds with the declared glibc and
-libc++ contracts.
-
-## Phase 10: Publish and Resolve Contributor Build Inputs
-
-Publish each allowlisted non-image input as an OCI artifact in GHCR with the
-Phase 3 manifest. Split payloads only at natural independently verified
-component boundaries. A dedicated publisher signs the manifest after trusted
-build evidence and receives only GitHub package authority. Public consumers pull
-by immutable digest.
-
-Add a host-side Collider resolver. It requests the exact manifest identity,
-downloads blobs into the content-addressed download cache, verifies signature
-and digests, and atomically publishes the local generation. Containers consume
-the generation through read-only mounts.
-
-Resolution belongs to the ordinary graph. A matching artifact satisfies its
-declared producer boundary. An absent artifact leaves the local producer
-runnable. Signature, digest, platform, or identity mismatch is a hard failure
-and never falls through to a similar artifact. Action-cache eviction remains
-independent of published-input retention.
-
-Gate: a fresh host materializes every allowlisted input exactly once; offline
-consumers reuse it; corruption and substitution fail; and modifying an owned
-source input selects its local producer without a mode flag.
-
-## Phase 11: Implement the Rootless Linux Backend and Host Role
-
-Implement `OCIRuntimeBackend` over rootless Podman. Collider owns image
-inspection and build, offline execution, cancellation, logs, isolated network
-state, bind mounts, directory-backed persistent workspaces, cache-proxy socket
-projection, disk reporting, and declared pruning. The backend does not add a
-second task graph or shell-script orchestration layer.
-
-Enforce no general container network, all capabilities dropped, privilege
-acquisition prohibited, bounded processes and writable mounts, read-only source
-and acquired inputs, no host Podman socket, and no credentials. The cache proxy
-socket is the only live service boundary admitted to build containers.
-
-Replace operating-system-driven host augmentation with explicit macOS builder,
-Linux x86_64 builder, Linux presentation-target, and CI-owned trusted roles.
-Add XDG storage, Podman health, official Swift 6.4, Java, Android, Bun, Git, and
-downloader prerequisites. Reintroduce Linux support in `collider-setup.sh` and
-the normal launcher without installing Nucleus products.
-
-Gate: a fresh x86_64 Linux installation completes setup and `collider doctor`;
-backend lifecycle and cancellation tests pass without sudo, privileged
-containers, loop devices, general container networking, leaked processes, or
-leaked workspaces; and presentation commands appear only under their role.
-
-## Phase 12: Cut Over and Qualify Cross-Host Reuse
+## Phase 13: Qualify Cross-Host Reuse
 
 Run the x86_64 SwiftPM, native SDK, browser, and Android graphs through the
 native x86_64 builder. Materialize published inputs lazily and enable each
@@ -508,7 +507,7 @@ graph without the M2 or a warm cache; a warm clone reuses all qualified action
 classes and published inputs; mutations invalidate only their exact closure;
 and native GPU, DRM, kernel, and performance evidence remains Linux-owned.
 
-## Phase 13: Complete the Platform Contract
+## Phase 14: Complete the Platform Contract
 
 Regenerate the Collider skill, update the documentation inventory, and revise
 architecture, package, remote-development, storage, security, retention, and CI

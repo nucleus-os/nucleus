@@ -1,4 +1,5 @@
 import Foundation
+import SystemPackage
 
 public struct RunID: RawRepresentable, Hashable, Codable, Sendable,
     CustomStringConvertible
@@ -144,25 +145,31 @@ public struct TaskExecutionObservations: Codable, Hashable, Sendable {
     public var containerExecutions: [OCIExecutionObservation]
     public var actionStages: [ActionStageObservation]
     public var testCases: [TestCaseObservation]
+    /// Absolute paths the action reported reading, in report order.
+    public var discoveredInputs: [String]
 
     public init(
         containerExecutions: [OCIExecutionObservation] = [],
         actionStages: [ActionStageObservation] = [],
-        testCases: [TestCaseObservation] = []
+        testCases: [TestCaseObservation] = [],
+        discoveredInputs: [String] = []
     ) {
         self.containerExecutions = containerExecutions
         self.actionStages = actionStages
         self.testCases = testCases
+        self.discoveredInputs = discoveredInputs
     }
 
     public var isEmpty: Bool {
         containerExecutions.isEmpty && actionStages.isEmpty && testCases.isEmpty
+            && discoveredInputs.isEmpty
     }
 
     private enum CodingKeys: String, CodingKey {
         case containerExecutions
         case actionStages
         case testCases
+        case discoveredInputs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -182,6 +189,11 @@ public struct TaskExecutionObservations: Codable, Hashable, Sendable {
                 [TestCaseObservation].self,
                 forKey: .testCases
             ) ?? []
+        discoveredInputs =
+            try container.decodeIfPresent(
+                [String].self,
+                forKey: .discoveredInputs
+            ) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -192,6 +204,9 @@ public struct TaskExecutionObservations: Codable, Hashable, Sendable {
         }
         if !testCases.isEmpty {
             try container.encode(testCases, forKey: .testCases)
+        }
+        if !discoveredInputs.isEmpty {
+            try container.encode(discoveredInputs, forKey: .discoveredInputs)
         }
     }
 }
@@ -314,19 +329,51 @@ public struct TaskStateRecord: Codable, Sendable {
     /// Optional because records written before this existed decode without
     /// it, and because a plan that carried no components has nothing to keep.
     public let identityComponents: Data?
+    /// Every file the action reported reading beyond its declared inputs,
+    /// with the digest it had when the action succeeded. The record is reused
+    /// only while each one still has that digest.
+    ///
+    /// Optional for the same reason `identityComponents` is: a record written
+    /// by a task that reported nothing carries nothing to check.
+    public let discoveredInputs: [DiscoveredInputRecord]?
 
     public init(
         task: TaskID,
         identity: ArtifactDigest,
         outputs: [String],
         completedAt: String,
-        identityComponents: [UInt8]? = nil
+        identityComponents: [UInt8]? = nil,
+        discoveredInputs: [DiscoveredInputRecord] = []
     ) {
         self.task = task
         self.identity = identity
         self.outputs = outputs
         self.completedAt = completedAt
         self.identityComponents = identityComponents.map { Data($0) }
+        self.discoveredInputs = discoveredInputs.isEmpty ? nil : discoveredInputs
+    }
+
+    /// Whether every discovered input still exists with its recorded digest.
+    ///
+    /// A file that cannot be read counts as changed: the action read it
+    /// once, and a result that depended on it cannot be trusted to describe
+    /// a world where it is gone.
+    public func discoveredInputsAreCurrent(
+        digest: (FilePath) throws -> ArtifactDigest
+    ) -> Bool {
+        (discoveredInputs ?? []).allSatisfy { input in
+            (try? digest(FilePath(input.path))) == input.digest
+        }
+    }
+}
+
+public struct DiscoveredInputRecord: Codable, Hashable, Sendable {
+    public let path: String
+    public let digest: ArtifactDigest
+
+    public init(path: String, digest: ArtifactDigest) {
+        self.path = path
+        self.digest = digest
     }
 }
 

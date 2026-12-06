@@ -1,0 +1,376 @@
+#if canImport(Metal)
+import Metal
+import NucleusAppHostProtocols
+import NucleusRenderModel
+import NucleusRenderer
+import NucleusRendererMetal
+import NucleusRendererMetalTestSupport
+import NucleusTypes
+import Testing
+
+private struct IgnoredWakeSink: AsyncRenderWakeSink {
+    nonisolated func signalRenderWork() {}
+}
+
+/// A producer outside the renderer: its own Metal 4 queue on the renderer's
+/// device, rendering into textures it owns and signalling a shared event.
+@MainActor
+fileprivate final class Producer {
+    let device: any MTLDevice
+    let queue: any MTL4CommandQueue
+    let allocator: any MTL4CommandAllocator
+    let residency: any MTLResidencySet
+    let event: any MTLSharedEvent
+
+    init(device: any MTLDevice) throws {
+        self.device = device
+        queue = try #require(device.makeMTL4CommandQueue())
+        allocator = try #require(device.makeCommandAllocator())
+        residency = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
+        queue.addResidencySet(residency)
+        event = try #require(device.makeSharedEvent())
+    }
+
+    func makeTexture(width: Int, height: Int) throws -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        let texture = try #require(device.makeTexture(descriptor: descriptor))
+        residency.addAllocation(texture)
+        residency.commit()
+        return texture
+    }
+
+    /// Clear `texture` to `color` on the producer's queue and signal `ready`,
+    /// first waiting until `gate` reaches `gateValue` when one is given.
+    func clear(
+        _ texture: any MTLTexture, to color: MTLClearColor, signalling ready: UInt64,
+        after gate: (event: any MTLSharedEvent, value: UInt64)? = nil
+    ) throws {
+        let commandBuffer = try #require(device.makeCommandBuffer())
+        commandBuffer.beginCommandBuffer(allocator: allocator)
+        let pass = MTL4RenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = color
+        let encoder = try #require(commandBuffer.makeRenderCommandEncoder(descriptor: pass))
+        encoder.endEncoding()
+        commandBuffer.endCommandBuffer()
+        if let gate { queue.waitForEvent(gate.event, value: gate.value) }
+        queue.commit([commandBuffer])
+        queue.signalEvent(event, value: ready)
+    }
+
+    /// Fill `texture` from the CPU and mark it ready at once.
+    func upload(_ pixels: [UInt8], to texture: any MTLTexture, signalling ready: UInt64) {
+        pixels.withUnsafeBytes {
+            unsafe texture.replace(
+                region: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0,
+                withBytes: $0.baseAddress!, bytesPerRow: 4 * texture.width)
+        }
+        event.signaledValue = ready
+    }
+
+    func waitForEvent(reaching value: UInt64) -> Bool {
+        event.wait(untilSignaledValue: value, timeoutMS: 10_000)
+    }
+}
+
+/// External client frames composited by the Metal render core: ordering
+/// against siblings, the GPU wait on the producer's ready value, the release
+/// back to the producer, exact pixels, and a resize.
+@MainActor
+@Suite struct MetalExternalImageTests {
+    static let outputID: UInt64 = 1
+    static let size = 64
+
+    let core: RenderCore<MetalRenderGPU>
+    let presenter: MetalOffscreenPresenter
+    fileprivate let producer: Producer
+    let surfaceID: UInt64
+
+    init() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let gpu = try #require(MetalRenderGPU(device: device))
+        let resourceHost = SwiftResourceHost()
+        core = try #require(
+            RenderCore(
+                gpu: gpu,
+                store: RetainedTreeStore(resourceHost: resourceHost),
+                resourceHost: resourceHost,
+                asyncRenderWakeSink: IgnoredWakeSink()))
+        presenter = try #require(
+            MetalOffscreenPresenter(
+                gpu: gpu, outputID: Self.outputID, width: Self.size, height: Self.size))
+        producer = try Producer(device: device)
+        surfaceID = UInt64(core.allocSurfaceId())
+    }
+
+    private func attachOutput(scale: Double) {
+        let logical = Double(Self.size) / scale
+        core.attachOutputGeometry(
+            outputID: Self.outputID, logicalX: 0, logicalY: 0,
+            logicalWidth: logical, logicalHeight: logical,
+            pixelWidth: UInt32(Self.size), pixelHeight: UInt32(Self.size),
+            fractionalScale: scale)
+    }
+
+    private func teardown() {
+        core.waitForGpuIdle()
+        core.shutdownRenderResources()
+        core.teardownDevice()
+    }
+
+    /// A blue background, the external surface at `frame`, and a red square
+    /// above it at (40, 40, 16, 16), all in logical points.
+    private func commitTree(external frame: (x: Float, y: Float, w: Float, h: Float)) throws {
+        var background = LayerCreated(
+            nodeId: 1, kind: .container,
+            position: Point2D(x: 0, y: 0), anchorPoint: Point2D(x: 0, y: 0),
+            bounds: Bounds(w: Float(Self.size), h: Float(Self.size)))
+        background.visualStyle = VisualStyle(backgroundColor: Color(0, 0, 1, 1))
+        var external = LayerCreated(
+            nodeId: 2, kind: .container,
+            position: Point2D(x: frame.x, y: frame.y), anchorPoint: Point2D(x: 0, y: 0),
+            bounds: Bounds(w: frame.w, h: frame.h))
+        external.initialContent = .external(IOSurfaceID(raw: UInt32(surfaceID)))
+        var above = LayerCreated(
+            nodeId: 3, kind: .container,
+            position: Point2D(x: 40, y: 40), anchorPoint: Point2D(x: 0, y: 0),
+            bounds: Bounds(w: 16, h: 16))
+        above.visualStyle = VisualStyle(backgroundColor: Color(1, 0, 0, 1))
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [background, external, above]
+        transaction.inserted = [
+            LayerInserted(nodeId: 1, parentId: 0, index: 0),
+            LayerInserted(nodeId: 2, parentId: 1, index: 0),
+            LayerInserted(nodeId: 3, parentId: 1, index: 1),
+        ]
+        guard case .success = core.store.ingest(transaction) else {
+            throw ExternalImageTestFailure.treeRejected
+        }
+    }
+
+    /// Damage the external layer, as a view's new frame does.
+    private func damageExternalLayer() throws {
+        var transaction = Transaction(contextId: compositorContextId)
+        var update = LayerPropertyUpdate(nodeId: 2)
+        update.content = .external(IOSurfaceID(raw: UInt32(surfaceID)))
+        transaction.propertyUpdates = [update]
+        guard case .success = core.store.ingest(transaction) else {
+            throw ExternalImageTestFailure.treeRejected
+        }
+    }
+
+    private func present(
+        _ texture: any MTLTexture, ready: UInt64, release: UInt64
+    ) -> Bool {
+        core.registerClientSurfaceImage(
+            iosurfaceID: surfaceID,
+            image: MetalClientImage(
+                texture: texture, event: producer.event,
+                readyValue: ready, releaseValue: release),
+            width: UInt32(texture.width), height: UInt32(texture.height),
+            contentGeneration: core.freshContentGeneration())
+    }
+
+    private func renderAndWait() throws -> any MTLTexture {
+        try #require(core.renderReady(backend: presenter))
+        presenter.waitForPresentation()
+        return try #require(presenter.presentedTexture)
+    }
+
+    private static let blue: [UInt8] = [255, 0, 0, 255]
+    private static let red: [UInt8] = [0, 0, 255, 255]
+    private static let green: [UInt8] = [0, 255, 0, 255]
+    private static let magenta: [UInt8] = [255, 0, 255, 255]
+
+    @Test func theFrameCompositesBetweenItsSiblings() throws {
+        defer { teardown() }
+        attachOutput(scale: 1)
+        let texture = try producer.makeTexture(width: 32, height: 32)
+        try producer.clear(texture, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try #require(present(texture, ready: 1, release: 2))
+        try commitTree(external: (16, 16, 32, 32))
+
+        let output = try renderAndWait()
+        #expect(bgraPixel(output, x: 4, y: 4) == Self.blue, "the sibling below shows around it")
+        #expect(bgraPixel(output, x: 20, y: 20) == Self.green, "the frame covers what is below")
+        #expect(bgraPixel(output, x: 44, y: 44) == Self.red, "the sibling above covers the frame")
+        #expect(bgraPixel(output, x: 50, y: 50) == Self.red)
+        #expect(bgraPixel(output, x: 52, y: 20) == Self.blue)
+    }
+
+    @Test func compositionWaitsForTheReadyValue() async throws {
+        defer { teardown() }
+        attachOutput(scale: 1)
+        let texture = try producer.makeTexture(width: 32, height: 32)
+        try producer.clear(
+            texture, to: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1), signalling: 1)
+        #expect(producer.waitForEvent(reaching: 1))
+
+        // The second render is held behind a gate the CPU opens only after the
+        // composition is submitted: sampling before the wait would see magenta.
+        let gate = try #require(producer.device.makeSharedEvent())
+        try producer.clear(
+            texture, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 2,
+            after: (gate, 1))
+        try #require(present(texture, ready: 2, release: 3))
+        try commitTree(external: (16, 16, 32, 32))
+        try #require(core.renderReady(backend: presenter))
+        // Long enough for an unordered composition to finish; an ordered one
+        // cannot, because the frame it waits for is behind the closed gate.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(producer.event.signaledValue == 1, "the producer is still held at the gate")
+        #expect(
+            core.pollCompletedSubmissionSerial() < core.lastSubmittedSerial,
+            "the composition waits for the frame's ready value")
+        gate.signaledValue = 1
+        presenter.waitForPresentation()
+
+        let output = try #require(presenter.presentedTexture)
+        #expect(bgraPixel(output, x: 20, y: 20) == Self.green)
+    }
+
+    @Test func aReplacedFrameIsReleasedOnceItsCompositionCompletes() throws {
+        defer { teardown() }
+        attachOutput(scale: 1)
+        let first = try producer.makeTexture(width: 32, height: 32)
+        let second = try producer.makeTexture(width: 32, height: 32)
+        try producer.clear(first, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try #require(present(first, ready: 1, release: 10))
+        try commitTree(external: (16, 16, 32, 32))
+        _ = try renderAndWait()
+        core.releaseRetiredGpuResources()
+        #expect(producer.event.signaledValue < 10, "a displayed frame is not released")
+
+        try producer.clear(
+            second, to: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1), signalling: 11)
+        try #require(present(second, ready: 11, release: 20))
+        #expect(core.gpu.hasRetiredClientImages)
+        try damageExternalLayer()
+        let output = try renderAndWait()
+        #expect(bgraPixel(output, x: 20, y: 20) == Self.magenta)
+        core.releaseRetiredGpuResources()
+        #expect(producer.event.signaledValue == 11, "the second frame is still displayed")
+        #expect(!core.gpu.hasRetiredClientImages)
+
+        // Returning the surface releases the frame it still displayed.
+        core.releaseSurfaceTexture(iosurfaceID: surfaceID)
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        #expect(producer.event.signaledValue == 20)
+    }
+
+    @Test func theFirstReleaseWaitsForTheCompositionThatSampledIt() throws {
+        defer { teardown() }
+        attachOutput(scale: 1)
+        let first = try producer.makeTexture(width: 32, height: 32)
+        let second = try producer.makeTexture(width: 32, height: 32)
+        try producer.clear(first, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try #require(present(first, ready: 1, release: 10))
+        try commitTree(external: (16, 16, 32, 32))
+        // Submitted but deliberately not awaited: the composition that samples
+        // the first frame may still be running when it is replaced.
+        try #require(core.renderReady(backend: presenter))
+        try producer.clear(
+            second, to: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1), signalling: 11)
+        try #require(present(second, ready: 11, release: 20))
+        core.releaseRetiredGpuResources(completedSubmissionSerial: 0)
+        #expect(producer.event.signaledValue < 10, "nothing completed yet releases nothing")
+
+        presenter.waitForPresentation()
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        #expect(producer.event.signaledValue == 11)
+        #expect(!core.gpu.hasRetiredClientImages)
+        _ = second
+    }
+
+    @Test func pixelsArriveExactlyAtAnIntegerBackingScale() throws {
+        defer { teardown() }
+        attachOutput(scale: 2)
+        // 16 logical points at scale 2 is 32 backing pixels.
+        let width = 32
+        let texture = try producer.makeTexture(width: width, height: width)
+        let pixels = Self.pattern(width: width, height: width)
+        producer.upload(pixels, to: texture, signalling: 1)
+        try #require(present(texture, ready: 1, release: 2))
+        try commitTree(external: (4, 4, 16, 16))
+
+        let output = try renderAndWait()
+        var mismatches = 0
+        for y in 0..<width {
+            for x in 0..<width {
+                let offset = 4 * (y * width + x)
+                let expected = Array(pixels[offset..<offset + 4])
+                if bgraPixel(output, x: 8 + x, y: 8 + y) != expected { mismatches += 1 }
+            }
+        }
+        #expect(mismatches == 0, "every backing pixel is the producer's pixel")
+    }
+
+    @Test func aResizedViewCompositesTheResizedFrame() throws {
+        defer { teardown() }
+        attachOutput(scale: 1)
+        let small = try producer.makeTexture(width: 16, height: 16)
+        try producer.clear(small, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try #require(present(small, ready: 1, release: 2))
+        try commitTree(external: (8, 8, 16, 16))
+        var output = try renderAndWait()
+        #expect(bgraPixel(output, x: 20, y: 20) == Self.green)
+        #expect(bgraPixel(output, x: 30, y: 30) == Self.blue)
+
+        let large = try producer.makeTexture(width: 32, height: 32)
+        try producer.clear(
+            large, to: MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1), signalling: 3)
+        try #require(present(large, ready: 3, release: 4))
+        var transaction = Transaction(contextId: compositorContextId)
+        var update = LayerPropertyUpdate(nodeId: 2)
+        update.bounds = Bounds(w: 32, h: 32)
+        update.content = .external(IOSurfaceID(raw: UInt32(surfaceID)))
+        transaction.propertyUpdates = [update]
+        guard case .success = core.store.ingest(transaction) else {
+            throw ExternalImageTestFailure.treeRejected
+        }
+        output = try renderAndWait()
+        #expect(bgraPixel(output, x: 30, y: 30) == Self.magenta)
+        #expect(bgraPixel(output, x: 38, y: 38) == Self.magenta)
+        #expect(bgraPixel(output, x: 42, y: 42) == Self.red, "the sibling above still covers it")
+    }
+
+    /// Opaque pixels that differ in every channel from their neighbours, so a
+    /// resampled or shifted copy cannot match.
+    private static func pattern(width: Int, height: Int) -> [UInt8] {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(4 * width * height)
+        for y in 0..<height {
+            for x in 0..<width {
+                bytes += [
+                    UInt8(truncatingIfNeeded: x &* 7 &+ y &* 3),
+                    UInt8(truncatingIfNeeded: x &* 13 &+ y &* 29),
+                    UInt8(truncatingIfNeeded: (x ^ y) &* 17),
+                    255,
+                ]
+            }
+        }
+        return bytes
+    }
+
+    private func bgraPixel(_ texture: any MTLTexture, x: Int, y: Int) -> [UInt8] {
+        var bytes: [UInt8] = [0, 0, 0, 0]
+        bytes.withUnsafeMutableBytes {
+            unsafe texture.getBytes(
+                $0.baseAddress!, bytesPerRow: 4 * texture.width,
+                from: MTLRegionMake2D(x, y, 1, 1), mipmapLevel: 0)
+        }
+        return bytes
+    }
+}
+
+private enum ExternalImageTestFailure: Error {
+    case treeRejected
+}
+#endif

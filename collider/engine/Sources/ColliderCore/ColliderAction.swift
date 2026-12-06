@@ -287,13 +287,28 @@ public enum ActionContainerScopeFailure: Error, CustomStringConvertible, Sendabl
 public struct ActionObservationRecorder: Sendable {
     private let recordStageBody: @Sendable (ActionStageObservation) -> Void
     private let recordTestCasesBody: @Sendable ([TestCaseObservation]) -> Void
+    private let recordDiscoveredInputsBody: @Sendable ([FilePath]) -> Void
 
     public init(
         record: @escaping @Sendable (ActionStageObservation) -> Void = { _ in },
-        recordTestCases: @escaping @Sendable ([TestCaseObservation]) -> Void = { _ in }
+        recordTestCases: @escaping @Sendable ([TestCaseObservation]) -> Void = { _ in },
+        recordDiscoveredInputs: @escaping @Sendable ([FilePath]) -> Void = { _ in }
     ) {
         recordStageBody = record
         recordTestCasesBody = recordTestCases
+        recordDiscoveredInputsBody = recordDiscoveredInputs
+    }
+
+    /// Reports files the action read whose set is known only once it has run.
+    ///
+    /// The engine digests each one when the action succeeds and keeps the
+    /// digests with the task's state. A later plan reuses the result only
+    /// while every one of them still exists with the digest it had, so an
+    /// action whose reads depend on what it finds -- a package manager loading
+    /// whichever manifests a resolution names -- is invalidated by exactly the
+    /// files it consumed and by nothing it did not.
+    public func record(discoveredInputs: [FilePath]) {
+        recordDiscoveredInputsBody(discoveredInputs)
     }
 
     public func record(_ observation: ActionStageObservation) {

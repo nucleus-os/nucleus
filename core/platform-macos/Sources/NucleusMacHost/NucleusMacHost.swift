@@ -31,6 +31,7 @@ package final class NucleusMacHost: PlatformAppHost {
     private let retainedStore: RetainedTreeStore
     private let hostBundle: NucleusAppHostBundle
     private let textSystem: TextSystem
+    private let externalImages: MacExternalImages
     private let applicationDelegate: MacApplicationDelegate
     private var controllers: [SceneID: MacSceneController] = [:]
     private var nextOutputID: UInt64 = 1
@@ -77,6 +78,7 @@ package final class NucleusMacHost: PlatformAppHost {
         self.retainedStore = retainedStore
         self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
         self.textSystem = textSystem
+        self.externalImages = MacExternalImages(core: core)
         self.applicationDelegate = MacApplicationDelegate()
         self.colorScheme = MacColorScheme(Self.currentAppearance(of: application))
 
@@ -116,6 +118,7 @@ package final class NucleusMacHost: PlatformAppHost {
             textSystem: textSystem,
             pasteboard: Pasteboard(adapter: UnavailablePasteboardAdapter()),
             imageSourceResolver: .directResourcesOnly,
+            externalImages: externalImages,
             diagnosticSink: { diagnostic in
                 NucleusLogger(subsystem: "mac-host").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")
@@ -290,6 +293,7 @@ package final class NucleusMacHost: PlatformAppHost {
         guard !isShutDown else { return }
         isShutDown = true
         for controller in Array(controllers.values) { controller.close() }
+        externalImages.invalidate()
         if let publicationObserver {
             CFRunLoopRemoveObserver(CFRunLoopGetMain(), publicationObserver, .commonModes)
         }

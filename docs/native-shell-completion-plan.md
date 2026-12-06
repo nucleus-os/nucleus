@@ -66,6 +66,12 @@ to the shell unless a narrow authenticated capability requires it.
 Gate: AT-SPI behavior, hostile service fixtures, PAM isolation, privilege
 denial, session failure, and complete teardown pass.
 
+Interactive qualification remains a user-run handoff. Exercise a real IME in
+a native editor and on the shell lock screen. Check key repeat, preedit
+replacement, commit, focus transfer, cancellation, failed-authentication
+reset, and teardown. The existing editor and wire suites cover UTF conversion,
+stale serials, secure-field redaction, and credential zeroization.
+
 ## Phase 6 — Qualify the daily-driver shell
 
 Run the complete native session acceptance suite with output hotplug,

@@ -48,3 +48,13 @@ folded into the reactor wait plan; idle operation does not redraw periodically.
 The lock screen uses the same native scene and surface registry as the bar. PAM
 runs in `NucleusShellPamHelper`, keeping arbitrary PAM modules outside the
 Wayland/Vulkan shell process.
+
+## Bar layout and activation
+
+Each output bar lays out start, center, and end sections along its main axis.
+The center section uses the midpoint of the whole bar. A separate underlay
+draws hover and capsule chrome behind adjacent eligible widgets, outside hit
+testing and widget layout. A widget reports activation with its anchor in bar
+coordinates. The shell decides which panel to present. Widgets refresh when
+their data changes and use `UIContext` animation demand for animated content.
+Bar settings come from the configuration service's typed shell projection.

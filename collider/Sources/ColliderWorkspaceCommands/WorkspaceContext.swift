@@ -84,6 +84,7 @@ private let nucleusProductProvenanceEnvironmentNames: Set<String> = [
 /// builds, so allowing them into recipe environments would make equivalent CI
 /// and locally initiated builds claim different identities.
 private let nucleusInvocationEnvironmentNames: Set<String> = [
+    "NUCLEUS_HOST_SWIFTPM_DRIVER_DESCRIPTOR",
     "NUCLEUS_REVALIDATE_SOURCE",
     "NUCLEUS_RUN_DIR",
     "NUCLEUS_RUN_LOG",
@@ -155,7 +156,7 @@ package struct WorkspaceContext: Sendable {
                 workspaceRoot: root,
                 verifying: producesIntoVerificationScratch)
     }
-    let swiftPackageGraphs: SwiftPackageGraphResolver
+    let swiftPackageGraphs: SwiftPackageGraphs
 
     package init(
         root: FilePath,
@@ -224,16 +225,23 @@ package struct WorkspaceContext: Sendable {
         self.hostPhases = hostPhases
         self.sourceRevalidation = sourceRevalidation
         requestedOCIConfiguration = ociConfiguration
-        swiftPackageGraphs = SwiftPackageGraphResolver(
-            cacheRoot: Self.hostPackageGraphRoot(hostBuildRoot: hostBuildRoot),
-            environment: normalizedEnvironment,
+        swiftPackageGraphs = SwiftPackageGraphs(
+            roots: [
+                root,
+                root.appending("collider"),
+                root.appending("collider/engine"),
+            ],
+            graphRoot: Self.hostPackageGraphRoot(hostBuildRoot: hostBuildRoot),
             identityPathMap: Self.identityPathMap(
                 root: root,
                 cacheRoot: resolvedCacheRoot,
                 hostBuildRoot: hostBuildRoot,
                 artifactRoot: artifactRoot,
                 identityRoot: identityRoot,
-                logRoot: logRoot))
+                logRoot: logRoot),
+            environment: normalizedEnvironment,
+            runtime: runtime,
+            phases: hostPhases)
     }
 
     func repository(_ name: String) -> FilePath { root.appending(name) }

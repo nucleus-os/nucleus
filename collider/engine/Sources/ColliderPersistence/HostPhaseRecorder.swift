@@ -2,8 +2,10 @@ import ColliderCore
 import Foundation
 
 public struct HostPhaseRecorder: Sendable {
-    private let registry: RunRegistry?
-    private let run: RunHandle?
+    /// The run this recorder reports into, for work that records its own
+    /// events beside the phase it belongs to.
+    public let registry: RunRegistry?
+    public let run: RunHandle?
 
     public init(registry: RunRegistry?, run: RunHandle?) {
         self.registry = registry

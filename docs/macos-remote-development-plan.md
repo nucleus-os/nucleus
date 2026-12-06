@@ -91,27 +91,16 @@ failed or interrupted run when its resolved task identities still match.
 Persistent Linux build and compiler-cache state is separate from source and
 survives individual build-container lifetimes.
 
-Task-executing and state-mutating commands currently acquire a per-user kernel
-lease below the conventional Collider Developer state root. It coordinates
-local terminals, remote SSH sessions, and alternate checkouts for one user but
-cannot yet serialize the interactive and future `nucleus-builder` accounts. The
-main-only CI plan replaces it with machine-wide admission while leaving
-inspection and dry-run commands lock-free. Contended runs publish wait events,
-and cancellation releases admission after normal runtime shutdown and run
-finalization.
-
-The authoritative checkout already lives at `/Library/Nucleus/checkout`. The
-[macOS host storage consolidation plan](macos-host-storage-consolidation-plan.md)
-removes the remaining custom APFS storage contract and places Collider-managed
-state in conventional per-user directories. No custom volume owns source.
+The provisioned host serializes task execution through machine-wide admission.
+Inspection and dry runs stay in the invoking account. The authoritative
+checkout and builder-owned retained state follow the
+[Collider host layout](collider-build-storage-architecture.md#macos-host-layout).
 
 ## Phase 1: Correct Host Storage Ownership
 
 Status: complete. The authoritative checkout is `/Library/Nucleus/checkout`, Collider
 discovers it directly, and Git plus its remotes own durable source history.
-Custom APFS source and snapshot volumes are not part of the endpoint. The
-remaining builder-storage migration belongs exclusively to the
-[macOS host storage consolidation plan](macos-host-storage-consolidation-plan.md).
+Custom APFS source and snapshot volumes are not part of the endpoint.
 
 Gate evidence: the active checkout is `/Library/Nucleus/checkout`; local editing and
 Collider workspace discovery use that checkout directly; and no source move,

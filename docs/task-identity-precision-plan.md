@@ -1,6 +1,6 @@
 # Task identity precision
 
-Status: active
+Status: complete
 
 ## Invariant
 

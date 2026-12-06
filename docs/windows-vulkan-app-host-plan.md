@@ -1,6 +1,6 @@
 # Windows Vulkan app host plan
 
-Status: deferred.
+Status: active.
 
 ## Invariant
 
@@ -11,10 +11,7 @@ renders through the Vulkan render backend produced by Phase 3 of the
 Win32 surface swapchain, and receives windows, input, text services,
 accessibility, clipboard, menus, and run-loop ownership from Win32.
 
-Windows products cross-compile on the macOS host through Collider. Windows
-execution, including GPU qualification, runs on physical Windows hardware as a
-user-run handoff. Collider gains no Windows worker and no remote-execution
-protocol.
+The first contributor milestone builds and runs locally from PowerShell on Windows 11 x86_64 with WSL absent. The same Collider CLI owns selection, planning, and diagnostics. Physical Windows devices qualify runtime and GPU behavior. Protected-main execution and publication authority remain on the M2.
 
 ## Decisions
 
@@ -29,9 +26,7 @@ protocol.
   Swift's Windows C++ interoperability is built against the MSVC STL. Collider's
   C++ runtime validation becomes per target. Linux, Android, and macOS assert
   libc++. Windows asserts the MSVC STL and rejects libc++.
-- **Build placement.** Apple's Virtualization framework does not host Windows
-  guests. Cross-compilation from the authoritative macOS checkout is therefore
-  the only placement that preserves the single-builder model.
+- **Build placement.** The native Windows role owns contributor execution. Mac-produced Windows artifacts and arm64 execution each have a separate qualification gate.
 - **COM.** Win32 services implement COM interfaces through function-pointer
   vtables. That is an external C contract demanding `@convention(c)` entry
   points, so it is the permitted use of that convention. Every first-party C++
@@ -39,41 +34,28 @@ protocol.
 
 ## Phase 1 — Establish the Windows target toolchain
 
-Host acquisition actions produce pinned local inputs:
+Add native Windows setup, launcher, and doctor support. Acquire and verify the
+pinned x86_64 Swift compiler and SwiftPM, Windows SDK, linker, MSVC CRT and
+STL, and native build tools. Select Windows target dependencies in the root
+manifest. Implement Windows process launch and cancellation, path handling,
+and user-local workspaces in the shared Collider engine.
 
-- the official Swift for Windows runtime and modules for x86_64 and arm64;
-- the official `lld-link` matching that toolchain;
-- the Windows SDK headers and import libraries;
-- the MSVC CRT and STL headers and libraries.
-
-Each input is verified by digest. Collider assembles them into one Windows
-target Swift SDK artifact with both architectures. `Package.swift` adds
-`.windows` conditions wherever Phase 1 of the macOS plan introduced
-per-platform settings.
-
-The portable closure from macOS Phase 1 cross-compiles for both Windows
-architectures. Collider packages its test executables into an archive for
-execution on Windows.
-
-Gate:
-
-- The Windows lanes compile the portable closure and the C++ runtime
-  validation passes.
-- The user runs the test archive on Windows hardware.
+Gate on a fresh checkout in a path containing spaces. Run setup and doctor from
+PowerShell, compile and link the portable closure, and execute a Swift/C++ test
+with MSVC runtime validation. Cancel a build, verify its subprocesses exit,
+and run it again.
 
 ## Phase 2 — Build Skia for Windows
 
-Host actions build Skia for `target_os="win"` on both architectures with
+Host actions build Skia for `target_os="win"` on native x86_64 with
 clang-cl and the acquired Windows inputs. The configuration enables Graphite
 with Vulkan and the DirectWrite font manager, and disables fontconfig and
-FreeType. Output stages under
-`~/.cache/nucleus/nucleus-native-sdk/windows-x86_64/render` and
-`windows-arm64/render`.
+FreeType. Stage the render SDK under the host-local Windows x86_64 target root.
 
 `TextRegistry.cpp` creates its platform font manager with
 `SkFontMgr_New_DirectWrite` on Windows.
 
-Gate: the Skia and Graphite test executables cross-compile. On Windows
+Gate: the Skia and Graphite test executables build locally. On Windows
 hardware, the user's run of the offscreen Vulkan golden tests matches the
 Linux geometry golden images.
 
@@ -91,14 +73,17 @@ Vendor drivers implement the swapchain with DXGI flip-model presentation. The
 Linux-only DMA-BUF, DRM syncobj, and GBM paths remain absent from Windows
 builds.
 
-Gate: the presenter passes the presentation-backend contract test support in
-the Windows test archive. The user qualifies live resize and multi-monitor DPI
-on Windows hardware.
+Connect the presenter to a minimal `PlatformAppHost` in
+`core/platform-windows/`. Launch the Swift sample through Collider from
+PowerShell and present its first Nucleus frame.
 
-## Phase 4 — Implement the Win32 platform host
+Gate: the presenter passes the presentation-backend contract tests. On
+physical x86_64 Windows hardware, qualify live resize, multi-monitor DPI,
+minimize, restore, and teardown.
 
-`core/platform-windows/` owns `NucleusWindowsHost`, which conforms to
-`PlatformAppHost`.
+## Phase 4 — Complete the Win32 platform host
+
+Extend the same `NucleusWindowsHost` with desktop services.
 
 - **Run loop.** `run()` owns the message loop.
 - **Windows.** Each scene is a per-monitor-v2 DPI-aware `HWND`.
@@ -111,8 +96,7 @@ on Windows hardware.
   `AccessibilityTreeSnapshot` and `AccessibilityTreeUpdate`. Secure content is
   redacted before projection.
 - **Clipboard and drag and drop.** These use OLE data objects and drop targets.
-- **Menus.** Window menus come from the scene command vocabulary that the macOS
-  plan introduces.
+- **Menus.** Use the shared scene command vocabulary for native window menus. Establish that portable vocabulary here if the macOS menu adapter is still pending.
 - **Cursor and appearance.** Cursor shapes, dark mode, and the accent color
   come from the system.
 
@@ -120,14 +104,14 @@ On Windows the `Nucleus` umbrella resolves this host as the default for
 `App.main()`.
 
 Gate: the input, text-store, accessibility, and clipboard translators pass
-behavior tests in the Windows test archive. The user qualifies Narrator, the
+behavior tests in the native Windows test suite. The user qualifies Narrator, the
 IME candidate UI, and touchpad scrolling on a sample application.
 
 ## Phase 5 — Run React Native on Windows
 
 Host actions build Hermes, ReactCommon, the React C++ platform, folly, glog,
 fmt, double-conversion, yoga, worklets, and Reanimated with clang-cl against
-the MSVC STL, for both Windows architectures. `NucleusReactRuntime` mounts into
+the MSVC STL, for Windows x86_64. `NucleusReactRuntime` mounts into
 `NucleusWindowsHost`.
 
 Gate: the React Native runtime tests run on Windows hardware, and the user runs
@@ -136,9 +120,31 @@ the React Native reference application.
 ## Phase 6 — Package and sign
 
 A Collider assembly action produces an MSIX package with the executable,
-Hermes bytecode, fonts, and assets. Authenticode signing belongs to the
+required Swift runtime and native DLLs, Hermes bytecode, fonts, assets, and notices. Authenticode signing belongs to the
 release signing authority. Locally dirty or non-`main` packages never qualify
 for delivery.
 
-Gate: the package passes structural validation. The user installs, launches,
-updates, and removes it on Windows hardware.
+Gate: a fresh x86_64 developer machine builds, tests, and packages the Swift and
+RN samples from source with Collider. On a second Windows machine with the
+declared GPU and runtime prerequisites, a standard user installs, launches,
+updates, and removes both packages without the checkout, developer toolchain,
+or WSL.
+
+## Phase 7 — Qualify Mac-produced Windows x86_64 artifacts
+
+Status: deferred.
+
+Acquire the digest-pinned Windows SDK, MSVC CRT and STL, official Windows
+Swift runtime and modules, and matching lld-link on the Mac. Assemble the
+x86_64 target Swift SDK. Run the same product recipes through the Mac-hosted
+toolchain and qualify the resulting packages and test executables on x86_64
+Windows hardware.
+
+## Phase 8 — Qualify Windows arm64
+
+Status: deferred.
+
+Extend the Mac-produced Swift SDK, native dependency closure, tests, and MSIX
+assembly to Windows arm64. On physical arm64 Windows hardware, qualify the
+Swift and RN samples, offscreen goldens, presentation, input, accessibility,
+and install/update/remove lifecycle against those exact packages.

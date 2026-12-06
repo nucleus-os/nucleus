@@ -12,6 +12,10 @@ package enum VkRequirements {
     /// through `VK_KHR_wayland_surface`.
     /// `headless` creates Graphite without any presentation or external-memory contract and
     /// is the mandatory software-device test architecture.
+    ///
+    /// Every Linux mode that presents also imports DMA-BUFs with sync_file
+    /// acquires: the compositor for its clients' buffers, a Wayland client for
+    /// the frames its `ExternalImageView`s composite.
     package enum PresentationMode: Sendable, Equatable {
         case platformDefault
         case waylandSwapchain
@@ -35,14 +39,18 @@ package enum VkRequirements {
     }
 
     package static func contract(for mode: PresentationMode = .platformDefault) -> Contract {
+        let dmaBufImportEntryPoints = [
+            "vkGetMemoryFdPropertiesKHR", "vkGetSemaphoreFdKHR", "vkImportSemaphoreFdKHR",
+        ]
         let presentationEntryPoints: [String]
         switch mode {
         case .waylandSwapchain:
-            presentationEntryPoints = [
-                "vkAcquireNextImageKHR", "vkCreateSwapchainKHR",
-                "vkDestroySwapchainKHR", "vkGetSwapchainImagesKHR",
-                "vkQueuePresentKHR", "vkReleaseSwapchainImagesKHR",
-            ]
+            presentationEntryPoints =
+                [
+                    "vkAcquireNextImageKHR", "vkCreateSwapchainKHR",
+                    "vkDestroySwapchainKHR", "vkGetSwapchainImagesKHR",
+                    "vkQueuePresentKHR", "vkReleaseSwapchainImagesKHR",
+                ] + dmaBufImportEntryPoints
         case .platformDefault:
             #if os(Android)
             presentationEntryPoints = [
@@ -50,9 +58,7 @@ package enum VkRequirements {
                 "vkGetSwapchainImagesKHR", "vkQueuePresentKHR", "vkReleaseSwapchainImagesKHR",
             ]
             #else
-            presentationEntryPoints = [
-                "vkGetMemoryFdPropertiesKHR", "vkGetSemaphoreFdKHR", "vkImportSemaphoreFdKHR",
-            ]
+            presentationEntryPoints = dmaBufImportEntryPoints
             #endif
         case .headless:
             presentationEntryPoints = []
@@ -152,6 +158,14 @@ package enum VkRequirements {
     /// Device extensions required for presentation + GPU resource sharing.
     package static func deviceExtensions(for mode: PresentationMode = .platformDefault) -> [String]
     {
+        let dmaBufImportSet: [String] = [
+            VK.Ext.khrExternalMemoryFd,
+            VK.Ext.extExternalMemoryDmaBuf,
+            VK.Ext.extImageDrmFormatModifier,
+            VK.Ext.extPhysicalDeviceDrm,
+            VK.Ext.khrExternalSemaphoreFd,
+            VK.Ext.extQueueFamilyForeign,
+        ]
         let swapchainSet: [String] = [
             VK.Ext.khrSwapchain,
             VK.Ext.khrSwapchainMaintenance1,
@@ -164,24 +178,18 @@ package enum VkRequirements {
         ]
         switch mode {
         case .waylandSwapchain:
-            return swapchainSet
+            return swapchainSet + dmaBufImportSet
         case .platformDefault:
             #if os(Android)
             return swapchainSet
             #else
-            return [
-                VK.Ext.khrExternalMemoryFd,
-                VK.Ext.extExternalMemoryDmaBuf,
-                VK.Ext.extImageDrmFormatModifier,
-                VK.Ext.extPhysicalDeviceDrm,
-                VK.Ext.khrExternalSemaphoreFd,
+            return dmaBufImportSet + [
                 VK.Ext.khrTimelineSemaphore,
                 VK.Ext.khrGetMemoryRequirements2,
                 VK.Ext.khrSamplerYcbcrConversion,
                 VK.Ext.khrBindMemory2,
                 VK.Ext.khrMaintenance1,
                 VK.Ext.khrMaintenance3,
-                VK.Ext.extQueueFamilyForeign,
             ]
             #endif
         case .headless:

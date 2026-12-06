@@ -32,17 +32,21 @@ package struct ViewLayerContent: Sendable, Equatable {
     package var damage: Rect?
     package var presentation: ViewLayerPresentation
     package var shadow: Shadow?
+    /// A client surface the layer displays in place of `recording`.
+    package var external: ExternalLayerFrame?
 
     package init(
         recording: PaintRecording = PaintRecording(),
         damage: Rect? = nil,
         presentation: ViewLayerPresentation = .default,
-        shadow: Shadow? = nil
+        shadow: Shadow? = nil,
+        external: ExternalLayerFrame? = nil
     ) {
         self.recording = recording
         self.damage = damage
         self.presentation = presentation
         self.shadow = shadow
+        self.external = external
     }
 
     package static let none = ViewLayerContent()

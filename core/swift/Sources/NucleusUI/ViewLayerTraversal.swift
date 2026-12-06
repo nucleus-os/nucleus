@@ -45,6 +45,7 @@ extension ViewLayerPublisher {
         var backdropMaterial: BackdropMaterial
         var recording: PaintRecording
         var paintDamage: SnapshotRect?
+        var external: ExternalLayerFrame?
         var role: LayerRole
         var backdropGroup: BackdropGroup
         var actionPolicies: [ViewDirtyDomain: ActionPolicy]
@@ -233,6 +234,7 @@ extension ViewLayerPublisher {
                         height: $0.size.height)
                 }
                 : nil,
+            external: content.external,
             role: presentation.role,
             backdropGroup: presentation.backdropGroup,
             actionPolicies: presentation.actionPolicy == .none

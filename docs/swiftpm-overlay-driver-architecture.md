@@ -29,15 +29,41 @@ environment beside the compiler and target SDK they control. Collider remains a
 small, stable host executable whose identity does not absorb SwiftPM,
 SwiftBuild, llbuild, or their dependency closure.
 
+## Host Graph Query
+
+The host asks the same driver for the package graph. The workspace launcher
+builds the fork's unified `swift-package-manager` executable for the host from
+`swift-sdk/source/swift-package-manager`, the revision the overlay manifest
+names, with the host toolchain, and rebuilds it exactly when its source
+fingerprint changes. Each account builds and runs its own copy. The launcher
+describes the build -- executable, source fingerprint, fork revision, and the
+toolchain that compiles manifests -- in a per-account, per-clone descriptor and
+names it to Collider; the driver is a tool of the Collider process rather than
+a property of the workspace a context describes. `collider doctor` fails when
+the host driver's revision differs from the overlay's.
+
+The `graph` operation loads each requested root as its own workspace with
+resolved versions forced, in one process, and writes one document. Every
+package appears once, keyed by absolute path, with its declarations in
+SwiftPM's own manifest encoding split per target and product; conditions on
+settings are carried unevaluated, and where a package was found stays out of
+the encoding. A package loaded as a root is described in full. A package two
+roots reach only as a dependency is the union of what each load required.
+Dependency edges belong to each root, because a local package two roots share
+resolves its dependencies into each root's own checkouts. The document lists
+every manifest the loads evaluated and every resolution file they consulted;
+those are the query's discovered inputs. The document's bytes depend only on
+the graph, not on root order or run.
+
 ## Request and Event Contract
 
-Collider lowers each OCI build, prebuild target, test invocation, and products
-path query into a typed request. The request carries the operation, exact
-selection, test filters and scheduling, package and scratch placement, build
-system, target, SDK and toolsets, compiler and linker flags, traits, sanitizer,
-parallelism, and resolved-file policy. It is serialized as JSON only while
-crossing the process boundary; neither side reconstructs or parses a human
-SwiftPM command line.
+Collider lowers each OCI build, prebuild target, test invocation, products path
+query, and host graph query into a typed request. The request carries the
+operation, exact selection, test filters and scheduling, package and scratch
+placement, build system, target, SDK and toolsets, compiler and linker flags,
+traits, sanitizer, parallelism, and resolved-file policy. It is serialized as
+JSON only while crossing the process boundary; neither side reconstructs or
+parses a human SwiftPM command line.
 
 The driver maps that request directly into SwiftPM's option and command models.
 Builds use `SwiftCommandState.createBuildSystem` and `BuildSystem.build`, tests

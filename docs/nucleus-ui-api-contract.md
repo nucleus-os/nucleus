@@ -140,7 +140,15 @@ identity; a content `revision` controls reconfiguration independently of
 selection and focus. View and paint counts remain bounded to the viewport,
 overscan, and reuse pool.
 
+Scrollable content consumes continuous distance. Controls that step through
+discrete values use `ScrollDetentAccumulator` to accumulate fractional steps,
+discard the remainder on reversal, and cap wheel events at one step apiece.
+
 ## Responder, focus, pointer, and keyboard behavior
+
+Keyboard events carry the physical key in `keyCode` and composed text in
+`characters`. Unmapped platform key codes resolve to `.unknown`. Text entry
+uses the composed text.
 
 Every event sequence has stable device and sequence identity. Pointer/touch
 capture belongs to the routed sequence and is cancelled on focus loss, window
@@ -170,6 +178,11 @@ window owns a `TextInputContext`; a platform adapter supplies surrounding-text
 and candidate-rectangle protocol traffic. Secure entry masks by grapheme,
 exports no surrounding or selected text, clears recoverable history when
 security changes, and redacts accessibility.
+
+On Wayland, the compositor mediates input-method-v2 against each seat's
+text-input-v3 focus and serial. It owns popup roles, keyboard grabs, and
+ordered preedit, deletion, commit, and done batches. The editor owns selection
+and marked text. Focus changes and teardown invalidate stale edits.
 
 Every context owns its `Pasteboard`. Reads, writes, and clears are asynchronous
 because native selections may transfer through another process. Replacing an

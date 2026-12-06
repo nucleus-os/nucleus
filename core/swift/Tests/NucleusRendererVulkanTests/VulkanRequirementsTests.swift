@@ -15,7 +15,7 @@ struct VulkanRequirementsTests {
         #expect(usage.contains(.transferDstBit))
     }
 
-    @Test("Wayland presentation uses the shared Vulkan WSI contract")
+    @Test("Wayland presentation uses the shared Vulkan WSI contract and imports DMA-BUFs")
     func waylandSwapchainRequirements() {
         let contract = VkRequirements.contract(
             for: .waylandSwapchain)
@@ -30,10 +30,14 @@ struct VulkanRequirementsTests {
         #expect(instance.contains("VK_KHR_surface"))
         #expect(instance.contains("VK_KHR_wayland_surface"))
         #expect(device.contains("VK_KHR_swapchain"))
-        #expect(!device.contains("VK_KHR_external_memory_fd"))
-        #expect(!device.contains("VK_EXT_external_memory_dma_buf"))
-        #expect(!device.contains("VK_EXT_image_drm_format_modifier"))
-        #expect(!device.contains("VK_KHR_external_semaphore_fd"))
+        // External images composite producer DMA-BUFs, ordered by sync_files.
+        #expect(device.contains("VK_KHR_external_memory_fd"))
+        #expect(device.contains("VK_EXT_external_memory_dma_buf"))
+        #expect(device.contains("VK_EXT_image_drm_format_modifier"))
+        #expect(device.contains("VK_KHR_external_semaphore_fd"))
+        #expect(
+            contract.requiredDeviceEntryPoints.contains(
+                "vkImportSemaphoreFdKHR"))
         #expect(
             contract.requiredInstanceEntryPoints.contains(
                 "vkCreateWaylandSurfaceKHR"))

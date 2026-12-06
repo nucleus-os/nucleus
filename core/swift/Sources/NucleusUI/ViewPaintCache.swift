@@ -137,6 +137,36 @@ extension ViewLayerPublisher {
             &* UInt64(MemoryLayout<PaintCommand>.stride)
     }
 
+    /// Publish a client surface as the layer's content. A new frame of the same
+    /// surface republishes the content with full damage, which is what makes
+    /// the renderer sample it; the layer's drawing, if it had one, is released.
+    func publishExternal(
+        snapshot: ViewLayerSnapshot,
+        state: inout VisualLayerCache,
+        transaction: inout LayerTransaction,
+        cacheDelta: inout PublicationCacheDelta,
+        didMutate: inout Bool
+    ) {
+        guard snapshot.external != state.external else { return }
+        let content: LayerContent
+        if let external = snapshot.external {
+            // Surface lifetime belongs to the host's external-image service,
+            // not to the layer, so the content holds no lifetime reference.
+            content = .external(IOSurfaceContent(handle: external.surfaceID))
+        } else {
+            content = .none
+        }
+        stagePaintReferenceRemoval(for: state, cacheDelta: &cacheDelta)
+        transaction.mutations.append(
+            .properties(layer: state.layer.id, LayerPropertyUpdate(content: content)))
+        state.paintWidth = nil
+        state.paintHeight = nil
+        state.paintRecording = PaintRecording()
+        state.paintCacheKey = nil
+        state.external = snapshot.external
+        didMutate = true
+    }
+
     func stagePaintReferenceRemoval(
         for state: VisualLayerCache,
         cacheDelta: inout PublicationCacheDelta

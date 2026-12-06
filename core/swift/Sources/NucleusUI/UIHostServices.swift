@@ -49,6 +49,8 @@ public struct UIHostServices: ~Sendable {
     public let pasteboard: Pasteboard
     public let imageSourceResolver: ImageSourceResolver
     public let requiresTextBackend: Bool
+    /// The host's external-image surfaces, when its renderer composites them.
+    package let externalImages: (any ExternalImageService)?
     private let diagnosticSink: DiagnosticSink
 
     public init(
@@ -58,10 +60,29 @@ public struct UIHostServices: ~Sendable {
         requiresTextBackend: Bool = true,
         diagnosticSink: @escaping DiagnosticSink
     ) {
+        self.init(
+            textSystem: textSystem,
+            pasteboard: pasteboard,
+            imageSourceResolver: imageSourceResolver,
+            requiresTextBackend: requiresTextBackend,
+            externalImages: nil,
+            diagnosticSink: diagnosticSink)
+    }
+
+    /// Services from a first-party host, which may composite external images.
+    package init(
+        textSystem: TextSystem,
+        pasteboard: Pasteboard,
+        imageSourceResolver: ImageSourceResolver,
+        requiresTextBackend: Bool = true,
+        externalImages: (any ExternalImageService)?,
+        diagnosticSink: @escaping DiagnosticSink
+    ) {
         self.textSystem = textSystem
         self.pasteboard = pasteboard
         self.imageSourceResolver = imageSourceResolver
         self.requiresTextBackend = requiresTextBackend
+        self.externalImages = externalImages
         self.diagnosticSink = diagnosticSink
 
         textSystem.diagnosticHandler = { [weak textSystem] issue in

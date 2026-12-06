@@ -16,16 +16,17 @@ This inventory is generated from `ReactRuntimeHost::registerCoreTurboModules()` 
 | `NativeDOM` | portable React Native implementation |
 | `NativeMicrotasks` | portable React Native implementation |
 | `NativeReactNativeFeatureFlags` | portable React Native implementation |
+| `WorkletsModule` | Worklets UI runtime and scheduling |
+| `ReanimatedModule` | Reanimated integration with Fabric |
 
-Timer and animation-frame globals are installed through the runtime timer registry and are not TurboModules.
+Ordinary timer globals use the runtime timer registry. Animation-frame demand follows the [presentation clock contract](nucleus-runtime-architecture.md#react-native-animation-frames).
 
 ## Required next
 
 1. Networking, WebSocket, Blob, and FileReader follow `rn-networking-and-websocket-plan.md` after asynchronous JS dispatch exists.
-2. Native animation follows `rn-animation-backend-plan.md` and the per-surface presentation clock.
-3. Image loading reuses the current Nucleus image pipeline and cache rather than adding an RN-only decoder.
-4. Appearance, clipboard, linking, and accessibility receive owning platform services before registration.
-5. DevSupport modules land as one cohesive Metro/LogBox/DevTools capability, never as silent stubs.
+2. Image loading reuses the current Nucleus image pipeline and cache rather than adding an RN-only decoder.
+3. Appearance, clipboard, linking, and accessibility receive owning platform services before registration.
+4. DevSupport modules land as one cohesive Metro/LogBox/DevTools capability, never as silent stubs.
 
 ## Registration rule
 

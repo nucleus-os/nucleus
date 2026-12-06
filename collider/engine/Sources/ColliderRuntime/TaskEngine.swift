@@ -656,7 +656,8 @@ extension ColliderRuntime {
                     var reusable = false
                     if !execution.plan.isForced, task.assessmentPolicy != .always,
                         case .record(let prior) = priorState.lookup(task.id),
-                        prior.identity == resolvedIdentity
+                        prior.identity == resolvedIdentity,
+                        prior.discoveredInputsAreCurrent(digest: ArtifactHasher.digest(file:))
                     {
                         do {
                             try TaskOutputValidator(fileSystem: actionFileSystem()).validate(task)
@@ -905,7 +906,8 @@ extension ColliderRuntime {
                     identity: plan.identity,
                     outputs: task.outputs.map { $0.path.string },
                     completedAt: ISO8601DateFormatter().string(from: Date()),
-                    identityComponents: identityComponents))
+                    identityComponents: identityComponents,
+                    discoveredInputs: try digestDiscoveredInputs(observations)))
             if let eventRun, let eventRegistry {
                 try await eventRegistry.recordTaskDuration(
                     elapsedNanoseconds(since: taskStart),
@@ -1064,6 +1066,148 @@ private func safeLockName(_ value: String) -> String {
     value.map {
         $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "-"
     }.reduce(into: "") { $0.append($1) }
+}
+
+/// What a catalog-stage action did to make its outputs current.
+public enum CatalogStageOutcome: Hashable, Sendable {
+    /// The recorded result matched the identity and every discovered input.
+    case reused
+    case executed
+}
+
+extension ColliderRuntime {
+    /// Make one action's outputs current while the catalog is being built.
+    ///
+    /// The catalog cannot be planned until some of what it describes is known,
+    /// and finding that out is work like any other: it has an identity, it
+    /// can be reused, and it takes time a run should account for. This runs
+    /// it through the same action execution, identity encoding, and persisted
+    /// task state the planned graph uses, and reports it with the same task
+    /// events under a host phase of the same name. It runs whether or not the
+    /// command is a dry run, because a dry run plans too.
+    ///
+    /// It takes no execution admission. A lock in the store it records into
+    /// serializes concurrent materialization of one task, and a caller that
+    /// waited on it finds the record the holder wrote and reuses it.
+    @discardableResult
+    public func materializeCatalogStage<Action: ColliderAction>(
+        _ action: Action,
+        task: TaskID,
+        stateRoot: FilePath,
+        identityPathMap: IdentityPathMap = .empty,
+        run: RunHandle?,
+        registry: RunRegistry?
+    ) async throws -> CatalogStageOutcome {
+        let erased = try AnyColliderAction(action)
+        var encoder = IdentityEncoder()
+        encoder.append("catalog-stage")
+        encoder.append(erased.kind.rawValue)
+        encoder.append(bytes: erased.identity(using: identityPathMap))
+        let identity = ArtifactHasher.digest(bytes: encoder.bytes)
+        let phases = HostPhaseRecorder(registry: registry, run: run)
+        let phase = try await phases.begin(task.rawValue)
+        do {
+            let outcome = try await materializeCatalogStage(
+                erased,
+                task: task,
+                identity: identity,
+                identityComponents: encoder.bytes,
+                stateRoot: stateRoot,
+                run: run,
+                registry: registry)
+            try await phases.finish(phase)
+            return outcome
+        } catch {
+            try? await phases.fail(phase)
+            throw error
+        }
+    }
+
+    private func materializeCatalogStage(
+        _ erased: AnyColliderAction,
+        task: TaskID,
+        identity: ArtifactDigest,
+        identityComponents: [UInt8],
+        stateRoot: FilePath,
+        run: RunHandle?,
+        registry: RunRegistry?
+    ) async throws -> CatalogStageOutcome {
+            try FileManager.default.createDirectory(
+                atPath: stateRoot.string,
+                withIntermediateDirectories: true)
+            let held = try await acquireTaskLocks(
+                [.checkout("catalog-stage-" + task.rawValue)],
+                stateRoot: stateRoot,
+                run: run,
+                registry: registry,
+                task: task,
+                purpose: "catalog stage",
+                cancellation: cancellation)
+            defer { withExtendedLifetime(held) {} }
+            let store = TaskStateStore(root: stateRoot)
+            if case .record(let prior) = store.lookup(task),
+                prior.identity == identity,
+                prior.discoveredInputsAreCurrent(digest: ArtifactHasher.digest(file:)),
+                (try? erased.validateOutputs(using: actionFileSystem())) != nil
+            {
+                if let run, let registry {
+                    try await registry.record(
+                        .task(
+                            .skipped(
+                                task: task,
+                                explanation:
+                                    "identity, discovered inputs, and outputs are current")),
+                        in: run)
+                }
+                return .reused
+            }
+            if let run, let registry {
+                try await registry.record(.task(.started(task)), in: run)
+            }
+            do {
+                let observations = try await execute(erased, stage: task)
+                try erased.validateOutputs(using: actionFileSystem())
+                try store.persist(
+                    TaskStateRecord(
+                        task: task,
+                        identity: identity,
+                        outputs: [],
+                        completedAt: ISO8601DateFormatter().string(from: Date()),
+                        identityComponents: identityComponents,
+                        discoveredInputs: try digestDiscoveredInputs(observations)))
+                if let run, let registry {
+                    try await registry.record(.task(.succeeded(task)), in: run)
+                }
+                return .executed
+            } catch {
+                if let run, let registry {
+                    let failure = ExecutionFailure(
+                        task: task,
+                        logPath: await registry.stageLogPath(for: task, in: run).string,
+                        reason: String(describing: error))
+                    try? await registry.record(
+                        .task(.failed(task: task, failure: failure)),
+                        in: run)
+                    throw failure
+                }
+                throw error
+            }
+    }
+}
+
+/// The digest of every discovered input, once each, in path order.
+///
+/// A path the action reported and that cannot be read now fails the task:
+/// the action said its result depends on that file, and a record that cannot
+/// say what the file was could never be checked against it later.
+private func digestDiscoveredInputs(
+    _ observations: TaskExecutionObservations
+) throws -> [DiscoveredInputRecord] {
+    try Set(observations.discoveredInputs).sorted().map { path in
+        DiscoveredInputRecord(
+            path: path,
+            digest: try ArtifactHasher.digest(file: FilePath(path)))
+    }
 }
 
 private func acquireTaskLocks(

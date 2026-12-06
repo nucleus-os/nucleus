@@ -290,6 +290,11 @@ public struct ColliderPlanner {
                 explanation:
                     "input identity changed (recorded \(record.identity), planned \(identity))")
         }
+        guard record.discoveredInputsAreCurrent(digest: services.digestFile) else {
+            return TaskAssessment(
+                isClean: false,
+                explanation: "a file the task read when it last ran has changed")
+        }
         do {
             try services.validateOutputs(task)
             return TaskAssessment(

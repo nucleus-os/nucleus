@@ -47,7 +47,7 @@ Keep that fixture synchronized with every registry change.
 Status: complete.
 
 Implement input-method-v2 mediation over the existing text-input-v3 runtime as
-specified by [`appkit-api-plan.md`](appkit-api-plan.md). Add content-type only
+specified by the [NucleusUI text-input contract](nucleus-ui-api-contract.md#text-editing-input-methods-and-pasteboard). Add content-type only
 with a current consumer and a complete compositor-to-client mapping.
 
 Gate: real IME behavior and hostile-client wire tests cover serials, focus,

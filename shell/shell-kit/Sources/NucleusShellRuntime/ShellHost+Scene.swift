@@ -13,6 +13,7 @@ import NucleusUIEmbedder
 import NucleusWindowClientContracts
 internal import NucleusWindowClientInput
 import NucleusWindowClientPasteboard
+internal import NucleusWindowClientRender
 internal import NucleusWindowClientWayland
 
 @MainActor
@@ -35,6 +36,7 @@ extension ShellHost {
                     adapter: UnavailablePasteboardAdapter()),
                 imageSourceResolver:
                     iconSourceResolver.imageSourceResolver,
+                externalImages: engine.externalImages,
                 diagnosticSink: { [weak self] diagnostic in
                     self?.writeErr("shell UI service failure: \(diagnostic)")
                 })

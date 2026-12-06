@@ -513,9 +513,14 @@ open class View: Responder, Accessible, ~Sendable {
             recording: cachedRecording,
             damage: cachedPaintDamage,
             presentation: layerPresentation,
-            shadow: shadow == .none ? nil : shadow
+            shadow: shadow == .none ? nil : shadow,
+            external: externalLayerFrame
         )
     }
+
+    /// The client surface this view's layer displays instead of its drawing;
+    /// set only by `ExternalImageView`.
+    package var externalLayerFrame: ExternalLayerFrame?
 
     @discardableResult
     package func recordMutation(_ domain: ViewDirtyDomain) -> UInt64 {

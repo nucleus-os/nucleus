@@ -121,10 +121,15 @@ final class MacSceneController: NSObject, NSWindowDelegate {
             _ = host.core.renderReady(backend: presenter)
             framePending = presenter.acquisitionFailed
         }
+        // A replaced external frame returns to its producer only once the
+        // composition that last sampled it completes, which a frame that
+        // presented nothing new still has to observe.
+        if host.core.gpu.hasRetiredClientImages { host.core.releaseRetiredGpuResources() }
         // A hidden window draws nothing; becoming visible asks for a frame.
         view.isDisplayLinkPaused =
             !presenter.isVisible
-            || !(animationDemand || layersAnimating || framePending)
+            || !(animationDemand || layersAnimating || framePending
+                || host.core.gpu.hasRetiredClientImages)
     }
 
     /// Publish the scene into the retained tree and route the window's

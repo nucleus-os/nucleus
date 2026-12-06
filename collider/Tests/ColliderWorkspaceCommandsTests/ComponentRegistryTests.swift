@@ -1,4 +1,5 @@
 import ColliderCore
+import ColliderPersistence
 import ColliderPlanning
 import ColliderRuntime
 import ColliderSwiftPM
@@ -3274,27 +3275,31 @@ private func artifactInput(
 }
 
 @Test func swiftPackageResolutionIsFiledUnderOnePlacementIndependentName() {
-    func key(workspace: FilePath, cache: FilePath) -> String {
-        SwiftPackageGraphResolver(
-            cacheRoot: cache.appending("swift-package-graphs"),
-            environment: [:],
+    func key(workspace: FilePath, cache: FilePath) -> String? {
+        SwiftPackageGraphs(
+            roots: [workspace.appending("collider/engine")],
+            graphRoot: cache.appending("swift-package-graphs"),
             identityPathMap: IdentityPathMap(roots: [
                 IdentityPathRoot(name: "workspace", path: workspace),
                 IdentityPathRoot(name: "cache", path: cache),
-            ])
-        ).resolutionKey(workspace.appending("collider/engine"))
+            ]),
+            environment: [:],
+            runtime: ColliderRuntime(),
+            phases: HostPhaseRecorder(registry: nil, run: nil)
+        ).scratch(for: workspace.appending("collider/engine")).lastComponent?.string
     }
 
     // SwiftPM materializes dependency checkouts inside the scratch this names,
     // and those checkouts are build inputs. Two names give one package two
     // scratches, so identical source plans differently from a second checkout.
-    #expect(
-        key(
-            workspace: FilePath("/Library/Nucleus/checkout"),
-            cache: FilePath("/Library/Nucleus/Collider/cache"))
-            == key(
-                workspace: FilePath("/Users/builder/actions/_work/nucleus/nucleus"),
-                cache: FilePath("/Library/Nucleus/Collider/cache")))
+    let authoritative = key(
+        workspace: FilePath("/Library/Nucleus/checkout"),
+        cache: FilePath("/Library/Nucleus/Collider/cache"))
+    let runner = key(
+        workspace: FilePath("/Users/builder/actions/_work/nucleus/nucleus"),
+        cache: FilePath("/Library/Nucleus/Collider/cache"))
+    #expect(authoritative != nil)
+    #expect(authoritative == runner)
 }
 
 /// The image's NDK is named in two files, and they have to agree.

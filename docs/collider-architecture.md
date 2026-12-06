@@ -56,6 +56,31 @@ SwiftPM product locations come from its public interfaces. Collider does not
 reconstruct private SwiftPM intermediate directories or duplicate SwiftPM's
 build-before-test semantics.
 
+A catalog-stage action is an ordinary action the catalog itself consumes, so
+it executes while the catalog is being built rather than as a planned task. It
+has an identity, persisted task state, a host phase, and task events in the run
+record exactly as a planned task does, and concurrent requests for one stage in
+one process execute it once. An action whose real inputs are known only after it
+runs reports them as discovered inputs: the paths it read, recorded with their
+digests in the task state. Reuse requires the declared identity to match, every
+discovered input to still hash to its recorded digest, and the outputs to
+validate. A discovered input that changed or disappeared re-executes the action.
+Discovered inputs are available to every action, planned or catalog-stage, and
+the planner treats a changed one as an unclean task.
+
+The Swift package graph the catalog consumes is one such stage. One query to the
+host build of the pinned SwiftPM driver loads every package root the workspace
+builds from -- the Nucleus root, the assembler root, and the engine root, as
+far as they exist -- and its discovered inputs are every manifest and resolution
+file the load read. An unchanged checkout therefore reuses the graph on a digest
+check, and one changed manifest or pin re-executes the query once. The query and
+its task state belong to one set of absolute roots, because the graph names
+absolute paths; each root's dependency checkouts resolve into a scratch named by
+the root's placement-independent path, so two checkouts of one revision share
+them. Collider maps the driver's document directly onto
+`SwiftPackageSourceGraph` and never reconstructs package structure or settings
+from `describe` or `dump-package` output.
+
 The Linux builder pairs the official arm64 Swift 6.4 toolchain with a
 Collider-built Nucleus SwiftPM/SwiftBuild host-tool artifact. The pinned SwiftPM
 and SwiftBuild checkouts are root submodules. Collider resolves their exact

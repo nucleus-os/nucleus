@@ -52,23 +52,29 @@ verification below.
 
 ### macOS application host
 
-1. Complete Phases 1 through 6 of the
-   [macOS Metal app host plan](macos-metal-app-host-plan.md) before the
-   delivery sequence below. They build the portable core, Skia Graphite on
-   Metal, the backend split, the AppKit window and input host, external GPU
-   content composition, and external-package consumption that the Homo
-   Infinitus Cutaway milestone requires. Phases 7 through 9 remain in the
-   component sequence.
+1. Close the remaining gates in Phases 1 through 5 of the
+   [macOS Metal app host plan](macos-metal-app-host-plan.md). Qualify the
+   AppKit sample on the Mac and Linux DMA-BUF composition, and verify the
+   shared changes on the protected-main Linux and Android lanes. Restore
+   protected-main verification as soon as a gate depends on it.
+2. Complete Phases 1 through 4 of the
+   [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the public
+   closure without unsafe flags, the generated macOS SDK export, a third-party
+   consumer on the `macos-arm64` lane, and Homo Infinitus on the SDK. Phase 5
+   publishes from protected main after delivery step 8 establishes the GitHub
+   Release authority; Phase 6 adds the Linux SDK after it.
 
 ### Delivery
 
-1. Complete Phases 10 through 17 of the
-   [build input currency plan](build-input-currency-plan.md). The closure has
-   drifted three to six months behind upstream; the phases move the CI host to
-   the current runner, then the closure to Ubuntu 26.10, the Swift 6.4.3
-   release, CMake 4, current SwiftPM packages, Chromium 158, React Native 0.88,
-   current JavaScript tooling, Tracy, and wayland-protocols, in that order.
-2. Complete Phases 5 and 6 of the
+1. Finish Phases 10 and 11, then 14 through 17, of the
+   [build input currency plan](build-input-currency-plan.md). Phase 11 owns
+   the CMake update and Phase 13 has completed SwiftPM package alignment.
+2. Finish Phases 3 through 5 of the [package graph query plan](package-graph-query-plan.md).
+   Catalog construction obtains the Swift package graph from one structured
+   query to the pinned SwiftPM driver, run as a memoized engine action with
+   discovered inputs, and Collider's private `describe`/`dump-package`
+   resolver is deleted.
+3. Complete Phases 5 and 6 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Authenticate protected-main inputs at the reservation authority, finalize
    the exact payloads under reserved `YYYY.MM.DD.N` versions, qualify those
@@ -78,70 +84,71 @@ verification below.
    [placement-independent build plan](placement-independent-build-plan.md)
    as part of signing admission. The allocator and deliberate package
    reproduction already exist; signing must require digest-bound evidence.
-3. Complete Phase 6 of the
+4. Complete Phase 6 of the
    [Linux distribution portability plan](linux-distribution-portability-plan.md)
    using the signed local repository snapshots. Qualify each unchanged artifact
    digest across the declared distribution matrix without rebuilding it.
-4. Complete the remaining control-plane gates in Phases 4, 5, and 7 of the
+5. Complete the remaining control-plane gates in Phases 4, 5, and 7 of the
    [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md).
    Two-ordering warm reuse and protected-main supersession are accepted.
    Exercise a real host restart and complete container-network denial,
    quarantine, and recovery qualification before external publication.
-5. Complete the qualification plans in the sequence listed below. Bind their
+6. Complete the qualification plans in the sequence listed below. Bind their
    native, security, and product evidence to the exact package cohorts and
    complete the qualification portion of CI Phase 6.
-6. Complete Phase 7 of the
+7. Complete Phase 7 of the
    [Linux distribution portability plan](linux-distribution-portability-plan.md)
    on physical arm64 and x86_64 hardware.
-7. Complete Phase 7 of the
+8. Complete Phase 7 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Publish qualified cohorts through the separated GitHub Release and R2
    authorities. Complete the delivery portion of CI Phase 6 against these
    exact signed artifacts, without compilation or artifact substitution.
-8. Complete Phase 8 of the
+9. Complete Phase 8 of the
    [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
    against the package, repository, and qualification pipeline, including its
    declared cold reconstruction and publication acceptance.
-9. Complete Phase 8 of the
+10. Complete Phase 8 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
    to qualify public nightly enrollment, installation, ordinary native updates,
    interruption recovery, downgrade, key transition, removal, and reinstallation.
-10. Resume Phase 3 of
-    [Chromium source materialization](chromium-source-materialization-plan.md).
-    Measure source preparation stages before implementing incremental
-    generations. Phases 1 and 2 already establish the immutable source-image
-    contract; this optimization does not gate repository delivery.
-11. Complete the
-    [Collider architecture simplification plan](collider-architecture-simplification-plan.md)
-    after the nightly lifecycle fixes the contracts it restructures.
-12. Complete Phase 9 of the
-    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
-    to add non-installed remote development generations.
-13. Complete Phases 2 through 6 of
-    [macOS remote development](macos-remote-development-plan.md), including its
-    private-host, session-continuity, admission, presentation-target, and cutover
-    gates.
-14. Complete Phases 3 through 13 of the
-    [Linux x86_64 development host plan](linux-x86-64-development-host-plan.md).
-    Add backend-neutral execution, private content-addressed action caches, and
-    signed OCI bootstrap inputs. Cross-machine cache agreement is qualified
-    here; developer cache results confer no CI or release authority.
+11. Finish [Swift SDK distribution](swift-sdk-distribution-plan.md) Phases 5
+    and 6. Publish the macOS SDK through the release authority established
+    in step 8 and qualify the Linux SDK export on both architectures.
 
-### Component implementation plans
+### Developer workflows
 
-After the product and host foundations above, execute these component plans in
-dependency order:
+1. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md)
+   against the qualified nightly lifecycle.
+2. Complete [Linux distribution Phase 9](linux-package-distribution-and-update-plan.md)
+   for non-installed development generations.
+3. Complete [macOS remote development](macos-remote-development-plan.md)
+   Phases 2 through 6 through private access, session continuity, admission,
+   presentation-target qualification, and cutover.
+4. Complete [Linux x86_64 development](linux-x86-64-development-host-plan.md)
+   Phases 3 through 8. A fresh contributor checkout builds, tests, and runs
+   with the M2 and shared cache unavailable.
+5. Complete [Windows application development](windows-vulkan-app-host-plan.md)
+   Phases 1 through 6. Qualify the first Win32 frame on x86_64 hardware,
+   then interaction, RN, and installation on a clean Windows machine.
 
-1. [RN networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
-2. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
-3. [Android render stack](android-render-stack-plan.md)
-4. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
-5. [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
-6. [Native shell completion](native-shell-completion-plan.md)
-7. [Screen capture and recording](screen-recording-plan.md)
-8. [View pixel alignment](view-pixel-alignment-plan.md)
-9. [Glyph dilation](text-glyph-dilation-plan.md)
-10. [macOS Metal app host](macos-metal-app-host-plan.md), Phases 7 through 9
+### Platform completion and build performance
+
+1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phases 7
+   through 9 for desktop services, RN, and application bundles.
+2. [RN networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
+3. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
+4. [Android render stack](android-render-stack-plan.md)
+5. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
+6. [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
+7. [Native shell completion](native-shell-completion-plan.md)
+8. [Screen capture and recording](screen-recording-plan.md)
+9. [View pixel alignment](view-pixel-alignment-plan.md)
+10. [Glyph dilation](text-glyph-dilation-plan.md)
+11. Use the cold Linux baseline to qualify [cross-host caching](linux-x86-64-development-host-plan.md)
+    in Phases 9 through 14. Record reuse and overhead per enabled action class.
+12. Resume [Chromium source materialization](chromium-source-materialization-plan.md)
+    Phase 3. Measure source preparation before implementing incremental generations.
 
 ### Qualification sequence
 
@@ -195,9 +202,6 @@ implementation inputs are available:
   removed alternate runtime invariants, silent in-memory defaults, production
   test factories and hooks, injected native allocators, and test support from
   production source trees.
-- [macOS host storage consolidation](macos-host-storage-consolidation-plan.md)
-  established the conventional per-user host layout and removed custom APFS
-  volume policy.
 - [Linux lane configuration](linux-lane-configuration-plan.md) gave each
   architecture one Linux build context. Three lanes had taken `.debug` from an
   omitted default while the release gates asked for `.release`, so one package
@@ -225,14 +229,9 @@ implementation inputs are available:
   collections and a deque, moved every residual manual lock onto
   standard-library `Mutex`, and replaced the Collider progress side task with
   one explicitly terminating merged sequence.
-- [Bar-first shell work](bar-first-port-order.md) is superseded by the native
-  shell completion plan.
-- [AppKit API completion](appkit-api-plan.md) is complete; real-IME and
-  lock-screen interaction remains an explicit user qualification handoff.
 - [Wayland protocol coverage](wayland-protocol-coverage-plan.md) is complete for
   current consumers; future protocols require a named product consumer.
 - [Trackpad gestures](compositor-trackpad-gestures.md) are complete.
-- [RN animation backend](rn-animation-backend-plan.md) is complete.
 - [Nucleus 3D engine](nucleus-3d-engine-plan.md) is superseded by the Homo
   Infinitus Swift port plan, which builds the engine inside the game.
 
@@ -241,7 +240,7 @@ implementation inputs are available:
 - [Collider ratatui TUI](collider-ratatui-tui-plan.md)
 - [Browser custom UI](nucleus-browser-custom-ui-plan.md)
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
-- [Windows Vulkan app host](windows-vulkan-app-host-plan.md)
+- [Windows Vulkan app host](windows-vulkan-app-host-plan.md) Phases 7 and 8 cover Mac-produced Windows artifacts and Windows arm64 qualification.
 
 ## Research and qualification
 

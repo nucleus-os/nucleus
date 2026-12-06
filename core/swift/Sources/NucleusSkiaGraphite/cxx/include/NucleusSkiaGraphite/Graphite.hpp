@@ -538,6 +538,13 @@ RasterDecodeResult decodeEncodedImageMemory(
 /// A borrowed `id<MTLTexture>` to wrap as a Graphite image or render target. The
 /// façade never retains it: the owner keeps the texture alive for as long as a
 /// wrapping `Image` or `Surface` is in use.
+/// One wait on a borrowed `id<MTLSharedEvent>`: the submission's GPU work
+/// starts only once the event reaches `value`.
+struct MetalEventWait {
+    const void *event = nullptr;  // id<MTLSharedEvent> (borrowed)
+    uint64_t value = 0;
+};
+
 struct MetalTextureDescriptor {
     const void *texture = nullptr;  // id<MTLTexture> (borrowed)
     int32_t width = 0;
@@ -688,6 +695,15 @@ public:
         std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
         uintptr_t signalSemaphore, uint32_t presentQueueFamily,
         uint64_t submissionSerial, bool requestGpuTiming) const noexcept;
+#endif
+#if defined(__APPLE__)
+    /// Insert exactly one recording whose GPU work first waits on every event in
+    /// `waits`, and submit without waiting on the CPU. The events are borrowed
+    /// for the call; Graphite retains what its command buffer still needs.
+    SubmissionResult submitWaitingOnEvents(
+        const Recording &recording,
+        std::span<const MetalEventWait> waits [[clang::noescape]],
+        uint64_t submissionSerial) const noexcept;
 #endif
     /// Submit ordinary Graphite work without a CPU wait. Completion advances the
     /// same monotonically increasing serial observed by
