@@ -527,14 +527,14 @@ recipe references, and protected-main verification passes.
 
 ## Phase 14: Chromium 158
 
-The browser stack moves from milestone 152 to the current stable milestone,
-158. The chromium, CEF, angle, dawn, v8, and skia forks rebase onto the exact
-revisions milestone 158's `DEPS` names, and `core/third-party/skia` rebases its
-one commit onto Skia's `chrome/m158` branch so both Skia consumers again build
-one upstream tree.
+The Chromium stack that CEF builds from moves from milestone 152 to the current
+stable milestone, 158. The chromium, CEF, angle, dawn, v8, and skia forks rebase
+onto the exact revisions milestone 158's `DEPS` names, and
+`core/third-party/skia` rebases its one commit onto Skia's `chrome/m158` branch
+so both Skia consumers again build one upstream tree.
 
-Gate: both architectures' browser payloads build from the new lock, and
-protected-main verification, including browser packaging, passes.
+Gate: both architectures' CEF distributions build from the new lock, the
+focused Ozone tests pass, and protected-main verification passes.
 
 ## Phase 15: React Native 0.88
 

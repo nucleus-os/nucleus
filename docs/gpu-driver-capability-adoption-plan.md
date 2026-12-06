@@ -82,12 +82,14 @@ and the missing conversion object. The required feature currently buys nothing
 and begins paying here.
 
 Entry condition: a named product consumer that actually exports YCbCr dmabufs.
-The candidate is Chromium accelerated video decode, exercised by Phase 4 of the
-Nucleus Browser qualification plan. The pinned Chromium revision is not
-materialized in this checkout, so what its Ozone Wayland presenter exports is
-unverified; verify it against the pinned revision before this phase starts. On
-Nvidia the enabling platform condition is driver support for multiplanar YCbCr
-DRM format modifiers, which the 610 branch supplies and earlier branches do not.
+The candidate is Chromium accelerated video decode in an application embedding
+CEF, exercised by Phase 4 of the [CEF product qualification
+plan](chromium-cef-product-qualification-plan.md). The pinned Chromium revision
+is not materialized in this checkout, so what its Ozone Wayland presenter
+exports is unverified; verify it against the pinned revision before this phase
+starts. On Nvidia the enabling platform condition is driver support for
+multiplanar YCbCr DRM format modifiers, which the 610 branch supplies and
+earlier branches do not.
 
 Extend the fourcc table and probed format list to `NV12` and `P010`, validate
 each plane's offset and stride against that plane's subsampled dimensions and
@@ -114,8 +116,8 @@ specifically to avoid HDMI and Nvidia color behavior. Graphite applies the sRGB
 transfer function in fragment shaders, and the blending model that follows from
 it is a deliberate choice recorded in the color debugging document.
 
-Entry condition: the browser qualification plan's presentation gate, which names
-color metadata and HDR metadata, produces a real consumer. The enabling platform
+Entry condition: a named product client that declares color and HDR metadata
+exists. The enabling platform
 is the per-plane DRM color pipeline introduced in kernel 6.19 with a driver that
 implements it; on Nvidia the 610 branch is the first proprietary branch that
 does. Target the upstream per-plane interface, never a vendor-specific color

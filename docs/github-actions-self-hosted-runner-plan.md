@@ -984,15 +984,14 @@ tasks, 30 executed tasks, and no failures. Both architectures' native package
 cohorts and package lifecycle qualification completed in the same graph.
 
 Packaging is requested by the same function that requests building and testing,
-last, because it consumes what they produce. It carries the browser prerequisite
-check explicitly: that check answers only to a selection naming the browser, and
-a verification names everything, so the graph would otherwise skip a
-prerequisite the packaging lane depends on.
+last, because it consumes what they produce. The CEF lane carries its
+prerequisite check explicitly: that check answers only to a selection naming
+CEF, and a verification names everything, so the graph would otherwise skip a
+prerequisite the CEF lane depends on.
 
-Adding it takes the graph from 55 tasks to 148 -- the runtime artifact, the
-browser and Chromium construction beneath it, both architectures' package
-payloads and adapters, and the cohorts. The first sweep to run it pays for all
-of that at once.
+Adding it takes the graph from 55 tasks to 148 -- the runtime artifact, both
+architectures' package payloads and adapters, and the cohorts. The first sweep
+to run it pays for all of that at once.
 
 Adding it found what a build-only graph had been hiding. Neither staged native
 SDK could be read where it is used: the render SDK and the React Native SDK
@@ -1111,8 +1110,8 @@ The graph includes:
   SwiftPM/SwiftBuild overlay build;
 - complete repository build and test lanes for every supported target
   architecture;
-- Swift SDK, native SDK, Android, Chromium, CEF, compositor, shell, and browser
-  artifact construction selected by the ordinary build graph;
+- Swift SDK, native SDK, Android, CEF, compositor, and shell artifact
+  construction selected by the ordinary build graph;
 - artifact linkage, dependency-closure, ABI, packaging, and consumer
   validation;
 - publication of every transferable product through

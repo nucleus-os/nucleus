@@ -11,7 +11,7 @@ package struct AssembleCEFArtifactAction: ColliderAction {
         }
     }
 
-    package static let kind: ActionKind = "browser.assemble-cef"
+    package static let kind: ActionKind = "cef.assemble-cef"
 
     let assembly: CEFArtifactAssembly
 
@@ -312,6 +312,25 @@ private func requireCEFContainerSuccess(
 
 private func cefEnvironment(_ assembly: CEFArtifactAssembly) -> [String: String] {
     assembly.environment
+}
+
+private func chromiumBuildID(
+    manifest: FilePath,
+    files: ActionFileSystem
+) throws -> String {
+    let object = try JSONSerialization.jsonObject(
+        with: Data(files.read(manifest)))
+    guard let dictionary = object as? [String: Any],
+        let value = dictionary["buildID"] as? String
+            ?? dictionary["build_id"] as? String,
+        value.range(
+            of: #"^[0-9a-f]{24}$"#,
+            options: .regularExpression) != nil
+    else {
+        throw CEFArtifactActionFailure.invalidOutput(
+            "Chromium build identity is missing: \(manifest)")
+    }
+    return value
 }
 
 private enum CEFArtifactActionFailure: Error, CustomStringConvertible {

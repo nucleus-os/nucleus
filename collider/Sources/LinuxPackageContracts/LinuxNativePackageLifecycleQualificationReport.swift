@@ -13,7 +13,6 @@ package struct LinuxNativePackageLifecycleQualificationReport: Codable,
     package let productionPackages: [LinuxNativePackageStoredReference]
     package let fixtureArtifacts: [ProductArtifactID]
     package let operations: [String]
-    package let lifecycleInvocations: Int
 
     package init(
         family: LinuxDistributionFamily,
@@ -23,8 +22,7 @@ package struct LinuxNativePackageLifecycleQualificationReport: Codable,
         productionCohort: LinuxNativePackageStoredReference,
         productionPackages: [LinuxNativePackageStoredReference],
         fixtureArtifacts: [ProductArtifactID],
-        operations: [String],
-        lifecycleInvocations: Int
+        operations: [String]
     ) {
         self.family = family
         self.architecture = architecture
@@ -34,6 +32,5 @@ package struct LinuxNativePackageLifecycleQualificationReport: Codable,
         self.productionPackages = productionPackages
         self.fixtureArtifacts = fixtureArtifacts
         self.operations = operations
-        self.lifecycleInvocations = lifecycleInvocations
     }
 }

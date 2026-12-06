@@ -22,8 +22,8 @@ right-sizing the lanes.
 
 Run `2026-08-16T17-45-01.664Z-43818` is the unchanged package baseline. All
 expensive package cohorts and qualifications remained clean. Executed work was
-9.298 seconds in `core.sources`, 1.936 seconds in `browser.depot-tools`, 1.839
-seconds in package retention, and negligible Swift SDK discovery. The run spent
+9.298 seconds in `core.sources`, 1.936 seconds in Chromium `depot_tools`
+validation, 1.839 seconds in package retention, and negligible Swift SDK discovery. The run spent
 9.323 seconds executing and 12.396 seconds planning. `core.sources` currently
 performs a forced detached checkout and redundant Git queries for every Skia
 external even when its commit, remote, and tracked state already match.
@@ -62,16 +62,15 @@ depend only on `LinuxPackageContracts` plus engine products, while
 `LinuxPackageContracts` has no recipe-target dependencies.
 
 Run `2026-08-16T21-58-39.169Z-81635` is the per-package RPM evidence gate.
-Hard-linked RPM source-view construction took only 0.36 seconds for the 633 MB
-arm64 browser payload and 0.33 seconds for the 705 MB x86_64 payload. The
-browser `rpmbuild` subprocess instead took 182.98 and 210.45 seconds; runtime
-`rpmbuild` took 48.08 and 49.43 seconds. Archive publication and cleanup were
-negligible. Explicit RPM zstd level 7 in run
+Hard-linked RPM source-view construction took at most 0.36 seconds for any
+payload, while the `rpmbuild` subprocess took up to 210.45 seconds per package;
+runtime `rpmbuild` took 48.08 and 49.43 seconds. Archive publication and
+cleanup were negligible. Explicit RPM zstd level 7 in run
 `2026-08-16T22-11-07.785Z-85102` reduced aggregate RPM assembly from 232.07 and
 260.80 seconds to 19.02 and 20.83 seconds. Complete cohort time fell from
 335.75 and 376.57 seconds to 124.67 and 137.60 seconds while both lifecycle
-qualifications passed. RPM browser and runtime archives grew by approximately
-21–23 percent; the measured throughput trade is intentional.
+qualifications passed. RPM archives grew by approximately 21–23 percent; the
+measured throughput trade is intentional.
 
 Run `2026-08-16T23-58-06.658Z-43964` is the per-package graph gate. Five
 content-addressed payload tasks and fifteen independently cached family adapter
@@ -80,16 +79,15 @@ of 18.44 seconds for arm64 and 19.45 seconds for x86_64. Canonical payload
 materialization totaled 17.34 and 18.95 seconds instead of rebuilding the same
 logical payload for each family. APFS copy-on-write family views represented
 6.18 GB of logical input across all 30 adapters but took 0.741 seconds total;
-the slowest view took 0.123 seconds. The arm64 Debian browser adapter remained
-active while all five arm64 RPM adapters executed, proving that disjoint family
-adapters overlap within the two-container OCI lane. Browser `rpmbuild` took
-13.35 and 16.00 seconds, and runtime `rpmbuild` took 5.79 and 4.40 seconds. Both
-architecture lifecycle qualifications passed. Debian browser assembly is now
-the dominant archive stage at 98.31 and 120.13 seconds; Debian runtime assembly
-took 26.30 and 27.35 seconds. The 18 control-only session,
-development-host, and complete adapter tasks used 44.14 seconds of summed task
-time even though each archive assembly took less than 0.2 seconds; container
-bootstrap and teardown dominate those tasks.
+the slowest view took 0.123 seconds. An arm64 Debian adapter remained active
+while all five arm64 RPM adapters executed, proving that disjoint family
+adapters overlap within the two-container OCI lane. Runtime `rpmbuild` took
+5.79 and 4.40 seconds. Both architecture lifecycle qualifications passed.
+Debian assembly became the dominant archive stage; Debian runtime assembly took
+26.30 and 27.35 seconds. The 18 control-only session, development-host, and
+complete adapter tasks used 44.14 seconds of summed task time even though each
+archive assembly took less than 0.2 seconds; container bootstrap and teardown
+dominate those tasks.
 
 Run `2026-08-17T01-48-28.948Z-19896` is the Linux packaging-tool gate. The
 packaging-tool SwiftPM action completed in 271.91 seconds from a clean tool
@@ -173,8 +171,7 @@ shared-store serialization.
 
 Status: complete.
 
-The Linux package schema, browser package-input validation, distribution
-manifest schema, archive assembly and validation, lifecycle report, and
+The Linux package schema, distribution manifest schema, archive assembly and validation, lifecycle report, and
 stage-observation contract live in `LinuxPackageContracts`. Package assembly
 and qualification helpers consume only that target plus engine products. A
 separate runtime-publication executable owns the Shell runtime action, so the
@@ -256,14 +253,14 @@ Independent adapters use two CPUs and 8 GB each and overlap within the
 two-container OCI lane. The architecture cohort action only validates adapter
 publications, copies immutable archives into the generation, constructs
 envelopes, and publishes the generation. Exact-cohort versioning deliberately
-means that a browser or runtime digest change invalidates every family adapter:
+means that a runtime digest change invalidates every family adapter:
 all archives embed that cohort version. Content-addressed runtime and session
 payload generations remain byte-identical when their own bytes do not change;
 the graph never claims that a version-bearing archive is unrelated to another
 cohort member.
 
-Gate satisfied: run `2026-08-16T23-58-06.658Z-43964` materialized runtime and
-browser payload bytes once per architecture, isolated format metadata in
+Gate satisfied: run `2026-08-16T23-58-06.658Z-43964` materialized each
+payload's bytes once per architecture, isolated format metadata in
 adapter-owned views, overlapped independent Debian and RPM adapters, published
 both architecture cohorts, and passed every native package lifecycle test.
 Run `2026-08-16T23-47-28.022Z-36170` reused 21 already valid adapter
@@ -291,12 +288,10 @@ match the current contract, and the plan records the measured time/size trade.
 
 Gate satisfied: run `2026-08-17T00-21-19.477Z-57263` used explicit zstd level
 7 with two threads and passed both architecture lifecycle qualifications.
-Browser `dpkg-deb` fell from 98.31 and 120.13 seconds to 3.84 and 4.29 seconds;
-runtime fell from 26.30 and 27.35 seconds to 1.23 and 1.20 seconds. Control-tree
-construction, archive publication, and cleanup each remained below 5
-milliseconds. Browser archives grew from 142.04/148.36 MB to 172.57/178.33 MB,
-and runtime archives grew from 43.57/44.19 MB to 53.27/53.52 MB. The measured
-20–22 percent size increase matches the accepted RPM throughput trade.
+Runtime `dpkg-deb` fell from 26.30 and 27.35 seconds to 1.23 and 1.20 seconds.
+Control-tree construction, archive publication, and cleanup each remained below
+5 milliseconds. Runtime archives grew from 43.57/44.19 MB to 53.27/53.52 MB. The
+measured 21–22 percent size increase matches the accepted RPM throughput trade.
 
 ## Phase 8: Accelerate Linux Packaging Tool Builds
 
@@ -341,7 +336,7 @@ Replace the separate session, development-host, and complete payload containers
 with one architecture-local control-payload task that publishes three distinct
 content-addressed payload outputs. Replace their nine family adapter containers
 per architecture with one control-adapter task that publishes nine distinct
-archive outputs. Keep runtime and browser tasks independent. This batching does
+archive outputs. Keep the runtime tasks independent. This batching does
 not broaden semantic invalidation: exact-cohort versioning already invalidates
 all three control-only packages and all family metadata together.
 
@@ -354,7 +349,7 @@ container bootstrap/cleanup time against any lost scheduling overlap.
 The graph now owns session, development-host, and complete payloads through one
 three-output control-payload task per architecture. One nine-output
 control-adapter task per architecture owns their Debian, RPM, and Arch archives.
-Runtime and browser retain independent payload and family-adapter tasks. Payload
+Runtime retains independent payload and family-adapter tasks. Payload
 publication metadata binds the logical package and active content generation;
 adapter metadata binds the family and logical package. Every batched output
 therefore retains an independent content-addressed publication and fails closed
@@ -381,11 +376,11 @@ are byte-identical across arm64 and x86_64. A distribution architecture value of
 `all`, `noarch`, or `any` does not establish that invariant.
 
 The audit of qualified run `2026-08-17T02-47-26.416Z-36896` found no eligible
-package. Runtime and browser contain architecture-bearing binaries. Session
+package. Runtime contains architecture-bearing binaries. Session
 contains `/opt/nucleus/current` with the architecture-specific runtime
 generation target and has an exact-cohort runtime dependency. Development-host
 and complete contain their architecture cohort version in the installed marker;
-complete also carries exact-cohort runtime, session, and browser dependencies.
+complete also carries exact-cohort runtime and session dependencies.
 The arm64 and x86_64 payload generation digests therefore differ for all three
 control-only packages. Their package manifests differ, and every Debian, RPM,
 and Arch archive has a different SHA-256 digest.

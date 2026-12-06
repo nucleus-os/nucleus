@@ -162,19 +162,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             work: work,
             context: context)
 
-        let lifecycleLog = work.appending("lifecycle.log")
-        let toolRoot = FilePath("/usr/bin")
-        let desktopRefresh = toolRoot.appending("update-desktop-database")
-        try context.files.write(
-            Array(
-                "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> \"${NUCLEUS_LIFECYCLE_LOG:?}\"\n"
-                    .utf8),
-            to: desktopRefresh)
-        try context.files.setPermissions(0o755, for: desktopRefresh)
-        let commandEnvironment = lifecycleCommandEnvironment(
-            toolRoot: toolRoot,
-            lifecycleLog: lifecycleLog,
-            home: work)
+        let commandEnvironment = lifecycleCommandEnvironment(home: work)
         let operations = try await exercisePackageManager(
             family: family,
             architecture: architecture,
@@ -183,7 +171,6 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             oldArtifacts: oldArtifacts,
             newArtifacts: newArtifacts,
             work: work,
-            lifecycleLog: lifecycleLog,
             environment: commandEnvironment,
             context: context)
         let fixtureArtifacts = (oldArtifacts + newArtifacts).map {
@@ -197,10 +184,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             productionCohort: production.reference,
             productionPackages: production.packageReferences,
             fixtureArtifacts: fixtureArtifacts,
-            operations: operations,
-            lifecycleInvocations: try lifecycleLineCount(
-                lifecycleLog,
-                files: context.files))
+            operations: operations)
         try context.files.createDirectory(qualificationRoot)
         try context.files.write(
             try encodeLifecycleJSON(report),
@@ -220,8 +204,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             report.architecture == architecture,
             report.productionPackages.count == lifecyclePackageNames.count,
             report.fixtureArtifacts.count == lifecyclePackageNames.count * 2,
-            report.operations == lifecycleOperations,
-            report.lifecycleInvocations >= lifecycleOperations.count
+            report.operations == lifecycleOperations
         else {
             throw LinuxNativePackageLifecycleFailure(
                 "package lifecycle qualification report is incomplete")
@@ -238,7 +221,7 @@ private struct LifecycleFixtureArtifact {
 }
 
 private let lifecyclePackageNames: [LinuxNativePackageName] = [
-    .runtime, .session, .browser, .developmentHost, .complete,
+    .runtime, .session, .developmentHost, .complete,
 ]
 
 private let lifecycleOperations = [
@@ -268,16 +251,13 @@ private func lifecycleFixtureCohort(
                         ? packageVersion : nil)
             },
             conflicts: package.conflicts,
-            ownedPaths: package.ownedPaths,
-            lifecycle: package.lifecycle)
+            ownedPaths: package.ownedPaths)
     }
     return LinuxNativePackageCohortManifest(
         family: production.family,
         canonicalVersion: canonicalVersion,
         architecture: production.architecture,
         runtimeArtifactDigest: production.runtimeArtifactDigest,
-        browserPayloadDigest: production.browserPayloadDigest,
-        browserBuildManifestDigest: production.browserBuildManifestDigest,
         packages: packages)
 }
 
@@ -404,7 +384,6 @@ private func exercisePackageManager(
     oldArtifacts: [LifecycleFixtureArtifact],
     newArtifacts: [LifecycleFixtureArtifact],
     work: FilePath,
-    lifecycleLog: FilePath,
     environment: [String: String],
     context: ActionContext
 ) async throws -> [String] {
@@ -425,11 +404,6 @@ private func exercisePackageManager(
         work: work,
         environment: environment,
         context: context)
-    var lifecycleCount = try lifecycleLineCount(lifecycleLog, files: context.files)
-    guard lifecycleCount >= 1 else {
-        throw LinuxNativePackageLifecycleFailure(
-            "package manager did not execute the install lifecycle hook")
-    }
 
     let configurationPath = FilePath("/etc/pam.d/nucleus")
     let operatorConfiguration = Array("operator-preserved\n".utf8)
@@ -454,12 +428,6 @@ private func exercisePackageManager(
         work: work,
         environment: environment,
         context: context)
-    var nextCount = try lifecycleLineCount(lifecycleLog, files: context.files)
-    guard nextCount > lifecycleCount else {
-        throw LinuxNativePackageLifecycleFailure(
-            "package manager did not execute the upgrade lifecycle hook")
-    }
-    lifecycleCount = nextCount
 
     try await packageManagerUpgrade(
         family: family,
@@ -481,12 +449,6 @@ private func exercisePackageManager(
         work: work,
         environment: environment,
         context: context)
-    nextCount = try lifecycleLineCount(lifecycleLog, files: context.files)
-    guard nextCount > lifecycleCount else {
-        throw LinuxNativePackageLifecycleFailure(
-            "package manager did not execute the downgrade lifecycle hook")
-    }
-    lifecycleCount = nextCount
 
     let sessionArtifact = try requireLifecycle(
         oldArtifacts.first { $0.package.name == .session })
@@ -501,12 +463,6 @@ private func exercisePackageManager(
         environment: environment,
         context: context)
     try validateRemovedLifecycleCohort(oldCohort, files: context.files)
-    nextCount = try lifecycleLineCount(lifecycleLog, files: context.files)
-    guard nextCount > lifecycleCount else {
-        throw LinuxNativePackageLifecycleFailure(
-            "package manager did not execute the removal lifecycle hook")
-    }
-    lifecycleCount = nextCount
 
     try await packageManagerInstall(
         family: family,
@@ -516,12 +472,6 @@ private func exercisePackageManager(
         environment: environment,
         context: context)
     try validateInstalledLifecycleCohort(newCohort, files: context.files)
-    nextCount = try lifecycleLineCount(lifecycleLog, files: context.files)
-    guard nextCount > lifecycleCount else {
-        throw LinuxNativePackageLifecycleFailure(
-            "package manager did not execute the reinstall lifecycle hook")
-    }
-    lifecycleCount = nextCount
 
     try await packageManagerRemove(
         family: family,
@@ -531,11 +481,6 @@ private func exercisePackageManager(
         environment: environment,
         context: context)
     try validateRemovedLifecycleCohort(newCohort, files: context.files)
-    nextCount = try lifecycleLineCount(lifecycleLog, files: context.files)
-    guard nextCount > lifecycleCount else {
-        throw LinuxNativePackageLifecycleFailure(
-            "package manager did not execute the final removal lifecycle hook")
-    }
     return lifecycleOperations
 }
 
@@ -759,20 +704,14 @@ private func requirePreservedConfiguration(
     }
 }
 
-private func lifecycleCommandEnvironment(
-    toolRoot: FilePath,
-    lifecycleLog: FilePath,
-    home: FilePath
-) -> [String: String] {
+private func lifecycleCommandEnvironment(home: FilePath) -> [String: String] {
     [
         "DEBIAN_FRONTEND": "noninteractive",
         "DPKG_COLORS": "never",
         "HOME": home.string,
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
-        "NUCLEUS_LIFECYCLE_LOG": lifecycleLog.string,
-        "PATH": toolRoot.string
-            + ":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     ]
 }
 
@@ -806,15 +745,6 @@ private func pacmanArguments(
         "--logfile", work.appending("pacman.log").string,
         "--arch", architecture == .arm64 ? "aarch64" : "x86_64",
     ]
-}
-
-private func lifecycleLineCount(
-    _ path: FilePath,
-    files: ActionFileSystem
-) throws -> Int {
-    guard try files.metadata(for: path) != nil else { return 0 }
-    return String(decoding: try files.read(path), as: UTF8.self)
-        .split(separator: "\n").count
 }
 
 @discardableResult

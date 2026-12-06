@@ -38,15 +38,15 @@ struct NucleusLinuxAssembler {
     }
 
     private static func assembleControlAdapters(_ arguments: [String]) async throws {
-        guard arguments.count == 7,
-            let architecture = PlatformArchitecture(rawValue: arguments[4])
+        guard arguments.count == 5,
+            let architecture = PlatformArchitecture(rawValue: arguments[2])
         else {
             throw LinuxAssemblerFailure.invalidArguments
         }
         var stages: [ActionStageObservation] = []
         for family in LinuxDistributionFamily.allCases {
             for package in LinuxNativePackageName.controlOnly {
-                let root = FilePath(arguments[3]).appending(
+                let root = FilePath(arguments[1]).appending(
                     "\(family.rawValue)/\(package.rawValue)")
                 let observations = try await execute(
                     AssembleLinuxNativePackageAdapterAction(
@@ -55,29 +55,22 @@ struct NucleusLinuxAssembler {
                             family: family,
                             package: package,
                             runtimeArtifactRoot: FilePath(arguments[0]),
-                            browser: BrowserPackageInputPublication(
-                                target: ArtifactTarget(
-                                    operatingSystem: .linux,
-                                    architecture: architecture,
-                                    abi: "glibc"),
-                                distributionRoot: FilePath(arguments[1]),
-                                packageInputRoot: FilePath(arguments[2])),
                             payloadRoot: root.appending(".payload-view"),
                             outputRoot: root,
-                            assemblerExecutable: FilePath(arguments[5]))))
+                            assemblerExecutable: FilePath(arguments[3]))))
                 stages += observations.actionStages
             }
         }
         try Data(JSONEncoder().encode(stages)).write(
-            to: URL(fileURLWithPath: arguments[6]),
+            to: URL(fileURLWithPath: arguments[4]),
             options: .atomic)
     }
 
     private static func assembleAdapter(_ arguments: [String]) async throws {
-        guard arguments.count == 10,
-            let architecture = PlatformArchitecture(rawValue: arguments[5]),
-            let family = LinuxDistributionFamily(rawValue: arguments[6]),
-            let package = LinuxNativePackageName(rawValue: arguments[7])
+        guard arguments.count == 8,
+            let architecture = PlatformArchitecture(rawValue: arguments[3]),
+            let family = LinuxDistributionFamily(rawValue: arguments[4]),
+            let package = LinuxNativePackageName(rawValue: arguments[5])
         else {
             throw LinuxAssemblerFailure.invalidArguments
         }
@@ -88,25 +81,18 @@ struct NucleusLinuxAssembler {
                     family: family,
                     package: package,
                     runtimeArtifactRoot: FilePath(arguments[0]),
-                    browser: BrowserPackageInputPublication(
-                        target: ArtifactTarget(
-                            operatingSystem: .linux,
-                            architecture: architecture,
-                            abi: "glibc"),
-                        distributionRoot: FilePath(arguments[1]),
-                        packageInputRoot: FilePath(arguments[2])),
-                    payloadRoot: FilePath(arguments[3]),
-                    outputRoot: FilePath(arguments[4]),
-                    assemblerExecutable: FilePath(arguments[8]))))
+                    payloadRoot: FilePath(arguments[1]),
+                    outputRoot: FilePath(arguments[2]),
+                    assemblerExecutable: FilePath(arguments[6]))))
         try Data(JSONEncoder().encode(observations.actionStages)).write(
-            to: URL(fileURLWithPath: arguments[9]),
+            to: URL(fileURLWithPath: arguments[7]),
             options: .atomic)
     }
 
     private static func materializePayload(_ arguments: [String]) async throws {
-        guard arguments.count == 7,
-            let architecture = PlatformArchitecture(rawValue: arguments[4]),
-            let package = LinuxNativePackageName(rawValue: arguments[5])
+        guard arguments.count == 5,
+            let architecture = PlatformArchitecture(rawValue: arguments[2]),
+            let package = LinuxNativePackageName(rawValue: arguments[3])
         else {
             throw LinuxAssemblerFailure.invalidArguments
         }
@@ -115,23 +101,16 @@ struct NucleusLinuxAssembler {
                 publication: LinuxNativePackagePayloadPublication(
                     architecture: architecture,
                     runtimeArtifactRoot: FilePath(arguments[0]),
-                    browser: BrowserPackageInputPublication(
-                        target: ArtifactTarget(
-                            operatingSystem: .linux,
-                            architecture: architecture,
-                            abi: "glibc"),
-                        distributionRoot: FilePath(arguments[1]),
-                        packageInputRoot: FilePath(arguments[2])),
-                    outputRoot: FilePath(arguments[3]),
+                    outputRoot: FilePath(arguments[1]),
                     package: package)))
         try Data(JSONEncoder().encode(observations.actionStages)).write(
-            to: URL(fileURLWithPath: arguments[6]),
+            to: URL(fileURLWithPath: arguments[4]),
             options: .atomic)
     }
 
     private static func materializeControlPayloads(_ arguments: [String]) async throws {
-        guard arguments.count == 6,
-            let architecture = PlatformArchitecture(rawValue: arguments[4])
+        guard arguments.count == 4,
+            let architecture = PlatformArchitecture(rawValue: arguments[2])
         else {
             throw LinuxAssemblerFailure.invalidArguments
         }
@@ -142,28 +121,21 @@ struct NucleusLinuxAssembler {
                     publication: LinuxNativePackagePayloadPublication(
                         architecture: architecture,
                         runtimeArtifactRoot: FilePath(arguments[0]),
-                        browser: BrowserPackageInputPublication(
-                            target: ArtifactTarget(
-                                operatingSystem: .linux,
-                                architecture: architecture,
-                                abi: "glibc"),
-                            distributionRoot: FilePath(arguments[1]),
-                            packageInputRoot: FilePath(arguments[2])),
-                        outputRoot: FilePath(arguments[3]).appending(
+                        outputRoot: FilePath(arguments[1]).appending(
                             package.rawValue),
                         package: package)))
             stages += observations.actionStages
         }
         try Data(JSONEncoder().encode(stages)).write(
-            to: URL(fileURLWithPath: arguments[5]),
+            to: URL(fileURLWithPath: arguments[3]),
             options: .atomic)
     }
 
     private static func assemblePackages(_ arguments: [String]) async throws {
-        guard arguments.count == 13,
-            let architecture = PlatformArchitecture(rawValue: arguments[6]),
-            let runnerOperatingSystem = PlatformOperatingSystem(rawValue: arguments[8]),
-            let runnerArchitecture = PlatformArchitecture(rawValue: arguments[9])
+        guard arguments.count == 11,
+            let architecture = PlatformArchitecture(rawValue: arguments[4]),
+            let runnerOperatingSystem = PlatformOperatingSystem(rawValue: arguments[6]),
+            let runnerArchitecture = PlatformArchitecture(rawValue: arguments[7])
         else {
             throw LinuxAssemblerFailure.invalidArguments
         }
@@ -173,24 +145,17 @@ struct NucleusLinuxAssembler {
                     architecture: architecture,
                     sourceSnapshot: FilePath(arguments[0]),
                     runtimeArtifactRoot: FilePath(arguments[1]),
-                    browser: BrowserPackageInputPublication(
-                        target: ArtifactTarget(
-                            operatingSystem: .linux,
-                            architecture: architecture,
-                            abi: "glibc"),
-                        distributionRoot: FilePath(arguments[2]),
-                        packageInputRoot: FilePath(arguments[3])),
-                    adapterRoot: FilePath(arguments[4]),
-                    outputRoot: FilePath(arguments[5]),
-                    assemblerExecutable: FilePath(arguments[7]),
-                    builderImageID: FilePath(arguments[10]),
-                    producingTask: TaskID(rawValue: arguments[11]),
+                    adapterRoot: FilePath(arguments[2]),
+                    outputRoot: FilePath(arguments[3]),
+                    assemblerExecutable: FilePath(arguments[5]),
+                    builderImageID: FilePath(arguments[8]),
+                    producingTask: TaskID(rawValue: arguments[9]),
                     producerRunner: RunnerPlatform(
                         operatingSystem: runnerOperatingSystem,
                         architecture: runnerArchitecture),
                     environment: ProcessInfo.processInfo.environment)))
         try Data(JSONEncoder().encode(observations.actionStages)).write(
-            to: URL(fileURLWithPath: arguments[12]),
+            to: URL(fileURLWithPath: arguments[10]),
             options: .atomic)
     }
 

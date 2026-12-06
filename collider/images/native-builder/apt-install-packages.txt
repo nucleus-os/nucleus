@@ -9,7 +9,6 @@ clang
 cpio
 curl
 dbus-daemon
-desktop-file-utils
 dpkg
 file
 fakeroot

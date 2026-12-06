@@ -121,6 +121,13 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
         self.storage = storage
     }
 
+    /// Manifest declarations for tooling that emits a platform-specific
+    /// derivative of the workspace package.
+    public var rootPackage: Package? {
+        guard case .resolved(let root, let packages) = storage else { return nil }
+        return packages.first { $0.root == root }
+    }
+
     public func inputs(forProduct productName: String) -> [ArtifactInput] {
         switch storage {
         case .packageWide(let inputs):

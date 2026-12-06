@@ -238,3 +238,68 @@ private func runGit(_ arguments: [String]) throws -> String {
     return String(decoding: bytes, as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)
 }
+
+/// The container source root is built where Collider writes, so a clean
+/// checkout that has none of the ignored paths DEPS names still yields a root
+/// holding every one of them.
+@Test func skiaSourceViewLinksTheCheckoutAndDependenciesByContainerPath() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "collider-skia-view-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let skia = directory.appendingPathComponent("skia")
+    for path in ["src/core", "include", "third_party/libpng", ".git"] {
+        try FileManager.default.createDirectory(
+            at: skia.appendingPathComponent(path),
+            withIntermediateDirectories: true)
+    }
+    for path in ["BUILD.gn", "DEPS", "src/core/SkCanvas.cpp", "third_party/libpng/BUILD.gn"] {
+        try Data("x".utf8).write(to: skia.appendingPathComponent(path))
+    }
+    let view = FilePath(directory.appendingPathComponent("view").path)
+    let action = AssembleSkiaSourceViewAction(
+        skia: FilePath(skia.path),
+        view: view,
+        dependencyRoots: ["third_party/externals", "buildtools"])
+    let files = ColliderRuntime().actionFileSystem()
+    try await action.execute(
+        in: ActionContext(
+            files: files,
+            cancellation: ActionCancellation {},
+            logger: ActionLogger { _ in },
+            commands: ActionCommandExecutor { _ in CommandResult(status: 1) },
+            downloads: ActionDownloader { _, _ in }))
+    try action.validateOutputs(using: files)
+
+    func link(_ relative: String) throws -> String {
+        try FileManager.default.destinationOfSymbolicLink(
+            atPath: view.appending(relative).string)
+    }
+    #expect(try link("src") == "/skia/src")
+    #expect(try link("BUILD.gn") == "/skia/BUILD.gn")
+    #expect(try link("buildtools") == "/skia-dependencies/buildtools")
+    #expect(
+        try link("third_party/externals")
+            == "/skia-dependencies/third_party/externals")
+    #expect(
+        try link("third_party/libpng/BUILD.gn") == "/skia/third_party/libpng/BUILD.gn")
+    #expect(
+        try FileManager.default.attributesOfItem(
+            atPath: view.appending("third_party/libpng").string)[.type] as? FileAttributeType
+            == .typeDirectory)
+    #expect(
+        !FileManager.default.fileExists(atPath: view.appending(".git").string))
+
+    let nested = AssembleSkiaSourceViewAction(
+        skia: FilePath(skia.path),
+        view: view,
+        dependencyRoots: ["third_party/externals", "src/core/vendored"])
+    await #expect(throws: (any Error).self) {
+        try await nested.execute(
+            in: ActionContext(
+                files: files,
+                cancellation: ActionCancellation {},
+                logger: ActionLogger { _ in },
+                commands: ActionCommandExecutor { _ in CommandResult(status: 1) },
+                downloads: ActionDownloader { _, _ in }))
+    }
+}

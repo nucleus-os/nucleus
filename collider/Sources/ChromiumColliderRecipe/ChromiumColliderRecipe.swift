@@ -1,50 +1,35 @@
 import ColliderCore
 import Foundation
-import LinuxPackageContracts
 import SystemPackage
 
 package enum ChromiumTaskIDs {
-    package static let source = TaskID(rawValue: "browser.source")
-    package static let sourceImage = TaskID(rawValue: "browser.source-image")
+    package static let source = TaskID(rawValue: "cef.source")
+    package static let sourceImage = TaskID(rawValue: "cef.source-image")
     package static let builderDependencies = TaskID(
-        rawValue: "browser.builder-dependencies")
+        rawValue: "cef.builder-dependencies")
     package static let testRuntimeDependencies = TaskID(
-        rawValue: "browser.test-runtime-dependencies")
-    package static let retention = TaskID(rawValue: "browser.retention")
+        rawValue: "cef.test-runtime-dependencies")
+    package static let depotTools = TaskID(rawValue: "cef.depot-tools")
+    package static let depotToolsBootstrap = TaskID(
+        rawValue: "cef.depot-tools-bootstrap")
+    package static let retention = TaskID(rawValue: "cef.retention")
 
-    package static func build(
-        _ product: ChromiumProduct,
-        _ target: ChromiumLinuxTarget
-    ) -> TaskID {
-        TaskID(
-            rawValue:
-                "browser.\(product.rawValue).\(target.architecture.rawValue).build")
+    package static func build(_ target: ChromiumLinuxTarget) -> TaskID {
+        TaskID(rawValue: "cef.\(target.architecture.rawValue).build")
     }
 
-    package static func artifact(
-        _ product: ChromiumProduct,
-        _ target: ChromiumLinuxTarget
-    ) -> TaskID {
-        TaskID(
-            rawValue:
-                "browser.\(product.rawValue).\(target.architecture.rawValue).artifact")
+    package static func artifact(_ target: ChromiumLinuxTarget) -> TaskID {
+        TaskID(rawValue: "cef.\(target.architecture.rawValue).artifact")
     }
 
     package static func test(_ target: ChromiumLinuxTarget) -> TaskID {
-        TaskID(rawValue: "browser.\(target.architecture.rawValue).test")
-    }
-
-    package static func packageInput(_ target: ChromiumLinuxTarget) -> TaskID {
-        TaskID(
-            rawValue:
-                "browser.\(target.architecture.rawValue).package-input")
+        TaskID(rawValue: "cef.\(target.architecture.rawValue).test")
     }
 }
 
 enum ChromiumRetention {
     static let sourceRollbackGenerationCount: UInt32 = 0
     static let cefRollbackGenerationCount: UInt32 = 1
-    static let browserRollbackGenerationCount: UInt32 = 1
 }
 
 public struct ChromiumRecipeLayout: Hashable, Sendable {
@@ -70,37 +55,15 @@ public struct ChromiumRecipeLayout: Hashable, Sendable {
 }
 
 public enum ChromiumColliderRecipe: ColliderComponent {
-    package struct PackageInput: Sendable {
-        package let reference: ArtifactReference
-        package let payloadReference: ArtifactReference
-        package let publication: BrowserPackageInputPublication
-    }
-
-    package struct PreparedComponent: Sendable {
-        package let component: ComponentDefinition
-        package let packageInputs: [ChromiumLinuxTarget: PackageInput]
-    }
-
-    private struct PreparedTasks {
-        let tasks: [TaskDeclaration]
-        let packageInputs: [ChromiumLinuxTarget: PackageInput]
-    }
-
     public static let descriptor = ComponentDescriptor(
-        id: ComponentID(rawValue: "browser"),
-        canonicalName: "browser",
+        id: ComponentID(rawValue: "cef"),
+        canonicalName: "cef",
         directoryName: "chromium",
         aliases: ["chromium"])
 
     public static func makeComponent(
         in context: RecipeContext
     ) throws -> ComponentDefinition {
-        try prepare(in: context).component
-    }
-
-    package static func prepare(
-        in context: RecipeContext
-    ) throws -> PreparedComponent {
         let lockData = try Data(
             contentsOf: URL(
                 fileURLWithPath: context.repositoryRoot.appending(
@@ -113,29 +76,24 @@ public enum ChromiumColliderRecipe: ColliderComponent {
         let sourceID = String(
             ArtifactDigest.sha256(lockData).hexadecimal.prefix(24))
         let cacheRoot = context.cacheRoot.appending("cef")
-        let preparedTasks = try prepareTasks(
+        let tasks = try tasks(
             workspaceRoot: context.repositoryRoot,
             environment: context.environment,
             layout: ChromiumRecipeLayout(
                 sourceID: sourceID,
                 cacheRoot: cacheRoot,
-                artifactRoot: context.artifactRoot.appending("browser"),
-                logRoot: context.logRoot.appending("browser"),
+                artifactRoot: context.artifactRoot.appending("cef"),
+                logRoot: context.logRoot.appending("cef"),
                 jobs: Int(context.environment["NUCLEUS_CHROMIUM_JOBS"] ?? "")
                     ?? Int(OCIResourceLimits.build.cpuCount ?? 12)))
-        let tasks = preparedTasks.tasks
         func producers(_ ids: TaskID...) -> Set<StorageProducer> {
             Set(ids.map(StorageProducer.task))
         }
         let retention = ChromiumTaskIDs.retention
-        let buildTaskIDs = chromiumLinuxTargets.flatMap { target in
-            ChromiumProduct.allCases.map { product in
-                ChromiumTaskIDs.build(product, target)
-            }
-        }
+        let buildTaskIDs = chromiumLinuxTargets.map(ChromiumTaskIDs.build)
         var storage: [StorageDeclaration] = [
             StorageDeclaration(
-                id: "browser-repository-cache",
+                id: "cef-repository-cache",
                 owner: descriptor.id,
                 producers: producers(ChromiumTaskIDs.source),
                 storageClass: .cache,
@@ -143,7 +101,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                 safetyRoot: cacheRoot,
                 retentionPolicy: .singleWorkingSet),
             StorageDeclaration(
-                id: "browser-source-generations",
+                id: "cef-source-generations",
                 owner: descriptor.id,
                 producers: producers(ChromiumTaskIDs.source, retention),
                 storageClass: .generation,
@@ -155,7 +113,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                 generationNaming: .contentIdentity,
                 interruptedCandidateNaming: .contentIdentityCandidate),
             StorageDeclaration(
-                id: "browser-source-images",
+                id: "cef-source-images",
                 owner: descriptor.id,
                 producers: producers(ChromiumTaskIDs.sourceImage, retention),
                 storageClass: .generation,
@@ -167,7 +125,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                 generationNaming: .contentIdentity,
                 interruptedCandidateNaming: .contentIdentityCandidate),
             StorageDeclaration(
-                id: "browser-build-metadata",
+                id: "cef-build-metadata",
                 owner: descriptor.id,
                 producers: Set(
                     (buildTaskIDs + [retention]).map(StorageProducer.task)),
@@ -176,17 +134,17 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                 safetyRoot: cacheRoot,
                 retentionPolicy: .singleWorkingSet),
             StorageDeclaration(
-                id: "browser-depot-tools",
+                id: "cef-depot-tools",
                 owner: descriptor.id,
                 producers: producers(
-                    TaskID(rawValue: "browser.depot-tools"),
-                    TaskID(rawValue: "browser.depot-tools-bootstrap")),
+                    ChromiumTaskIDs.depotTools,
+                    ChromiumTaskIDs.depotToolsBootstrap),
                 storageClass: .cache,
                 root: cacheRoot.appending("depot_tools"),
                 safetyRoot: cacheRoot,
                 retentionPolicy: .singleWorkingSet),
             StorageDeclaration(
-                id: "browser-builder-metadata",
+                id: "cef-builder-metadata",
                 owner: descriptor.id,
                 producers: producers(
                     ChromiumTaskIDs.builderDependencies),
@@ -195,7 +153,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                 safetyRoot: cacheRoot,
                 retentionPolicy: .singleWorkingSet),
             StorageDeclaration(
-                id: "browser-test-runtime-metadata",
+                id: "cef-test-runtime-metadata",
                 owner: descriptor.id,
                 producers: producers(
                     ChromiumTaskIDs.testRuntimeDependencies),
@@ -204,15 +162,15 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                 safetyRoot: cacheRoot,
                 retentionPolicy: .singleWorkingSet),
             StorageDeclaration(
-                id: "browser-logs",
+                id: "cef-logs",
                 owner: descriptor.id,
                 producers: Set(buildTaskIDs.map(StorageProducer.task)),
                 storageClass: .diagnostic,
-                root: context.logRoot.appending("browser"),
+                root: context.logRoot.appending("cef"),
                 safetyRoot: context.logRoot,
                 retentionPolicy: .boundedHistory(maximumEntries: 20)),
             StorageDeclaration(
-                id: "browser-locks",
+                id: "cef-locks",
                 owner: descriptor.id,
                 producers: Set(tasks.map { .task($0.id) }),
                 storageClass: .incremental,
@@ -221,27 +179,21 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                 retentionPolicy: .protected),
         ]
         for target in chromiumLinuxTargets {
-            let identifier = target.identifier
-            let cefRoot = context.artifactRoot.appending("browser/cef/\(identifier)")
-            let browserRoot = context.artifactRoot.appending(
-                "browser/product/\(identifier)")
-            let packageInputRoot = context.artifactRoot.appending(
-                "browser/package-input/\(identifier)")
+            let cefRoot = context.artifactRoot.appending("cef/\(target.identifier)")
             storage.append(
                 StorageDeclaration(
-                    id: "browser-cef-\(target.architecture.rawValue)-artifact-root",
+                    id: "cef-\(target.architecture.rawValue)-artifact-root",
                     owner: descriptor.id,
-                    producers: producers(ChromiumTaskIDs.artifact(.cef, target)),
+                    producers: producers(ChromiumTaskIDs.artifact(target)),
                     storageClass: .published,
                     root: cefRoot,
                     safetyRoot: cefRoot.removingLastComponent(),
                     retentionPolicy: .protected))
             storage.append(
                 StorageDeclaration(
-                    id: "browser-cef-\(target.architecture.rawValue)-generations",
+                    id: "cef-\(target.architecture.rawValue)-generations",
                     owner: descriptor.id,
-                    producers: producers(
-                        ChromiumTaskIDs.artifact(.cef, target), retention),
+                    producers: producers(ChromiumTaskIDs.artifact(target), retention),
                     storageClass: .generation,
                     root: cefRoot.appending("releases"),
                     safetyRoot: cefRoot,
@@ -250,55 +202,8 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                     activeGenerationLink: cefRoot.appending("current-release"),
                     generationNaming: .contentIdentity,
                     interruptedCandidateNaming: nil))
-            storage.append(
-                StorageDeclaration(
-                    id: "browser-product-\(target.architecture.rawValue)-artifact-root",
-                    owner: descriptor.id,
-                    producers: producers(ChromiumTaskIDs.artifact(.browser, target)),
-                    storageClass: .published,
-                    root: browserRoot,
-                    safetyRoot: browserRoot.removingLastComponent(),
-                    retentionPolicy: .protected))
-            storage.append(
-                StorageDeclaration(
-                    id: "browser-product-\(target.architecture.rawValue)-generations",
-                    owner: descriptor.id,
-                    producers: producers(
-                        ChromiumTaskIDs.artifact(.browser, target), retention),
-                    storageClass: .generation,
-                    root: browserRoot.appending("generations"),
-                    safetyRoot: browserRoot,
-                    retentionPolicy: .keepActiveAndRollback(
-                        count: ChromiumRetention.browserRollbackGenerationCount),
-                    activeGenerationLink: browserRoot.appending("current"),
-                    generationNaming: .artifactDigestDirectory,
-                    interruptedCandidateNaming: .contentIdentityCandidate))
-            storage.append(
-                StorageDeclaration(
-                    id: "browser-package-input-\(target.architecture.rawValue)-artifact-root",
-                    owner: descriptor.id,
-                    producers: producers(ChromiumTaskIDs.packageInput(target)),
-                    storageClass: .published,
-                    root: packageInputRoot,
-                    safetyRoot: packageInputRoot.removingLastComponent(),
-                    retentionPolicy: .protected))
-            storage.append(
-                StorageDeclaration(
-                    id: "browser-package-input-\(target.architecture.rawValue)-generations",
-                    owner: descriptor.id,
-                    producers: producers(
-                        ChromiumTaskIDs.packageInput(target), retention),
-                    storageClass: .generation,
-                    root: packageInputRoot.appending("generations"),
-                    safetyRoot: packageInputRoot,
-                    retentionPolicy: .keepActiveAndRollback(
-                        count: ChromiumRetention.browserRollbackGenerationCount),
-                    activeGenerationLink: packageInputRoot.appending("current"),
-                    generationNaming: .artifactDigestDirectory,
-                    interruptedCandidateNaming: .artifactDigestCandidate))
         }
-        return PreparedComponent(
-            component: try ComponentDefinition(
+        return try ComponentDefinition(
                 descriptor: descriptor,
                 tasks: tasks,
                 entrypoints: [
@@ -313,8 +218,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                         roots: Set(
                             chromiumLinuxTargets.map(ChromiumTaskIDs.test))),
                 ],
-                storage: storage),
-            packageInputs: preparedTasks.packageInputs)
+                storage: storage)
     }
 
     public static func tasks(
@@ -322,18 +226,6 @@ public enum ChromiumColliderRecipe: ColliderComponent {
         environment: [String: String],
         layout: ChromiumRecipeLayout
     ) throws -> [TaskDeclaration] {
-        try prepareTasks(
-            workspaceRoot: workspaceRoot,
-            environment: environment,
-            layout: layout
-        ).tasks
-    }
-
-    private static func prepareTasks(
-        workspaceRoot: FilePath,
-        environment: [String: String],
-        layout: ChromiumRecipeLayout
-    ) throws -> PreparedTasks {
         let chromium = workspaceRoot.appending("chromium")
         let sourceLockFile = chromium.appending("source.lock.json")
         let sourceLock = try JSONDecoder().decode(
@@ -423,8 +315,8 @@ public enum ChromiumColliderRecipe: ColliderComponent {
             .file(chromium.appending("build-host-tools/cipd")),
         ]
         var depotToolsBuilder = TaskBuilder(
-            id: TaskID(rawValue: "browser.depot-tools"),
-            component: ComponentID(rawValue: "browser"))
+            id: ChromiumTaskIDs.depotTools,
+            component: descriptor.id)
         let _: ArtifactReference = try depotToolsBuilder.output(
             "head",
             path: depotTools.appending(".git/HEAD"),
@@ -450,8 +342,8 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                         commit: sourceLock.depotTools.commit,
                         environment: childEnvironment)))
         var bootstrapBuilder = TaskBuilder(
-            id: TaskID(rawValue: "browser.depot-tools-bootstrap"),
-            component: ComponentID(rawValue: "browser"))
+            id: ChromiumTaskIDs.depotToolsBootstrap,
+            component: descriptor.id)
         bootstrapBuilder.consume(depotBootstrapExecutable)
         let bootstrapMarker: ArtifactReference = try bootstrapBuilder.output(
             "python-relative-directory",
@@ -477,7 +369,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
             environment: childEnvironment)
         var sourceBuilder = TaskBuilder(
             id: ChromiumTaskIDs.source,
-            component: ComponentID(rawValue: "browser"))
+            component: descriptor.id)
         sourceBuilder.consume(bootstrapMarker)
         let sourceProvenance: ArtifactReference = try sourceBuilder.output(
             "provenance",
@@ -502,7 +394,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
             environment: childEnvironment)
         var sourceImageBuilder = TaskBuilder(
             id: ChromiumTaskIDs.sourceImage,
-            component: ComponentID(rawValue: "browser"))
+            component: descriptor.id)
         sourceImageBuilder.consume(sourceProvenance)
         let sourceImage: ArtifactReference = try sourceImageBuilder.output(
             "image",
@@ -522,7 +414,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                     BuildChromiumSourceImageAction(imaging: imaging)))
         var dependencyImageBuilder = TaskBuilder(
             id: ChromiumTaskIDs.builderDependencies,
-            component: ComponentID(rawValue: "browser"))
+            component: descriptor.id)
         let dependencyImage: ArtifactReference =
             try dependencyImageBuilder.output(
                 "image-id",
@@ -562,7 +454,7 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                             environment: childEnvironment))))
         var testRuntimeBuilder = TaskBuilder(
             id: ChromiumTaskIDs.testRuntimeDependencies,
-            component: ComponentID(rawValue: "browser"))
+            component: descriptor.id)
         testRuntimeBuilder.consume(dependencyImage)
         let testRuntimeImage: ArtifactReference = try testRuntimeBuilder.output(
             "image-id",
@@ -615,97 +507,77 @@ public enum ChromiumColliderRecipe: ColliderComponent {
             containerDirectory: "/collider-entrypoints/chromium-artifact")
         var buildTasks: [TaskDeclaration] = []
         var artifactTasks: [TaskDeclaration] = []
-        var packageInputTasks: [TaskDeclaration] = []
-        var publications: [ArtifactReference] = []
-        var packageInputs: [ArtifactReference] = []
-        var preparedPackageInputs: [ChromiumLinuxTarget: PackageInput] = [:]
-        var browserPublications: [ChromiumLinuxTarget: ArtifactReference] = [:]
-        var browserManifests: [ChromiumLinuxTarget: ArtifactReference] = [:]
-        var browserWorkspaces: [ChromiumLinuxTarget: PersistentWorkspaceDeclaration] = [:]
+        var publications: [ChromiumLinuxTarget: ArtifactReference] = [:]
+        var manifests: [ChromiumLinuxTarget: ArtifactReference] = [:]
 
-        for product in ChromiumProduct.allCases {
-            for target in chromiumLinuxTargets {
-                let metadata = buildMetadata.appending(
-                    "\(target.identifier)/\(product.rawValue)")
-                let manifest = metadata.appending("build-manifest.json")
-                let outputWorkspace = chromiumOutputWorkspace(
-                    product: product,
-                    target: target)
-                let compilerCacheWorkspace = chromiumCompilerCacheWorkspace(
-                    target: target)
-                let productEnvironment = childEnvironment.merging(
-                    chromiumCompilerCacheEnvironment.merging([
-                        "NUCLEUS_CHROMIUM_TARGET_ARCHITECTURE":
-                            target.architecture.rawValue
-                    ]) { _, required in required }
-                ) { _, required in required }
-                let productBuild = ChromiumProductBuild(
-                    product: product,
-                    target: target,
-                    sourceRoot: source,
-                    buildManifest: manifest,
-                    inputRoot: metadata.appending("inputs"),
-                    sourceImage: imaging.image,
-                    outputWorkspace: outputWorkspace,
-                    compilerCacheWorkspace: compilerCacheWorkspace,
-                    entrypoint: buildTool,
-                    gnArguments: chromiumGNArguments(
-                        product: product,
-                        target: target),
-                    targets: product == .cef
-                        ? ["libcef", "chrome_sandbox"]
-                        : ["chrome", "chrome_sandbox"],
-                    jobs: UInt32(layout.jobs),
-                    environment: productEnvironment)
-                var buildBuilder = TaskBuilder(
-                    id: ChromiumTaskIDs.build(product, target),
-                    component: ComponentID(rawValue: "browser"))
-                buildBuilder.consume(sourceProvenance)
-                buildBuilder.consume(sourceImage)
-                buildBuilder.consume(buildTool.image)
-                let buildArtifact: ArtifactReference =
-                    try buildBuilder.output(
-                        "build-manifest",
-                        path: manifest,
-                        validation: .json)
-                buildTasks.append(
-                    buildBuilder.build(
-                        inputs: [buildTool.input],
-                        locks: [
-                            .shared(
-                                cache.appending(
-                                    "locks/\(product.rawValue)-"
-                                        + "\(target.architecture.rawValue)-build.lock"
-                                ))
-                        ],
-                        action:
-                            try AnyColliderAction(
-                                BuildChromiumProductAction(
-                                    build: productBuild))))
+        for target in chromiumLinuxTargets {
+            let metadata = buildMetadata.appending(target.identifier)
+            let manifest = metadata.appending("build-manifest.json")
+            let outputWorkspace = chromiumOutputWorkspace(target: target)
+            let compilerCacheWorkspace = chromiumCompilerCacheWorkspace(
+                target: target)
+            let buildEnvironment = childEnvironment.merging(
+                chromiumCompilerCacheEnvironment.merging([
+                    "NUCLEUS_CHROMIUM_TARGET_ARCHITECTURE":
+                        target.architecture.rawValue
+                ]) { _, required in required }
+            ) { _, required in required }
+            let build = ChromiumBuild(
+                target: target,
+                sourceRoot: source,
+                buildManifest: manifest,
+                inputRoot: metadata.appending("inputs"),
+                sourceImage: imaging.image,
+                outputWorkspace: outputWorkspace,
+                compilerCacheWorkspace: compilerCacheWorkspace,
+                entrypoint: buildTool,
+                gnArguments: chromiumGNArguments(target: target),
+                targets: ["libcef", "chrome_sandbox"],
+                jobs: UInt32(layout.jobs),
+                environment: buildEnvironment)
+            var buildBuilder = TaskBuilder(
+                id: ChromiumTaskIDs.build(target),
+                component: descriptor.id)
+            buildBuilder.consume(sourceProvenance)
+            buildBuilder.consume(sourceImage)
+            buildBuilder.consume(buildTool.image)
+            let buildArtifact: ArtifactReference =
+                try buildBuilder.output(
+                    "build-manifest",
+                    path: manifest,
+                    validation: .json)
+            buildTasks.append(
+                buildBuilder.build(
+                    inputs: [buildTool.input],
+                    locks: [
+                        .shared(
+                            cache.appending(
+                                "locks/cef-\(target.architecture.rawValue)-build.lock"))
+                    ],
+                    action: try AnyColliderAction(BuildChromiumAction(build: build))))
 
-                let distributionRoot = artifacts.appending(
-                    product == .cef
-                        ? "cef/\(target.identifier)"
-                        : "product/\(target.identifier)")
-                var artifactBuilder = TaskBuilder(
-                    id: ChromiumTaskIDs.artifact(product, target),
-                    component: ComponentID(rawValue: "browser"))
-                artifactBuilder.consume(sourceProvenance)
-                artifactBuilder.consume(sourceImage)
-                artifactBuilder.consume(buildArtifact)
-                artifactBuilder.consume(artifactTool.image)
-                let publication: ArtifactReference =
-                    try artifactBuilder.output(
-                        "publication",
-                        path: distributionRoot.appending("current"),
-                        validation: .symlinkTarget)
-                let publicationLock = cache.appending(
-                    "locks/\(product.rawValue)-"
-                        + "\(target.architecture.rawValue)-publication.lock")
-                let artifactAction: AnyColliderAction
-                switch product {
-                case .cef:
-                    artifactAction = try AnyColliderAction(
+            let distributionRoot = artifacts.appending(target.identifier)
+            var artifactBuilder = TaskBuilder(
+                id: ChromiumTaskIDs.artifact(target),
+                component: descriptor.id)
+            artifactBuilder.consume(sourceProvenance)
+            artifactBuilder.consume(sourceImage)
+            artifactBuilder.consume(buildArtifact)
+            artifactBuilder.consume(artifactTool.image)
+            let publication: ArtifactReference =
+                try artifactBuilder.output(
+                    "publication",
+                    path: distributionRoot.appending("current"),
+                    validation: .symlinkTarget)
+            artifactTasks.append(
+                artifactBuilder.build(
+                    inputs: [artifactTool.input],
+                    locks: [
+                        .shared(
+                            cache.appending(
+                                "locks/cef-\(target.architecture.rawValue)-publication.lock"))
+                    ],
+                    action: try AnyColliderAction(
                         AssembleCEFArtifactAction(
                             assembly: CEFArtifactAssembly(
                                 target: target,
@@ -717,92 +589,15 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                                 distributionRoot: distributionRoot,
                                 cefCheckout: cefRepository.commit,
                                 chromiumVersion: sourceLock.chromiumVersion,
-                                environment: productEnvironment)))
-                case .browser:
-                    artifactAction = try AnyColliderAction(
-                        AssembleBrowserArtifactAction(
-                            assembly: BrowserArtifactAssembly(
-                                target: target,
-                                chromiumSource: chromiumSource,
-                                buildManifest: manifest,
-                                sourceImage: imaging.image,
-                                outputWorkspace: outputWorkspace,
-                                entrypoint: artifactTool,
-                                distributionRoot: distributionRoot,
-                                launcher: chromium.appending(
-                                    "launcher/nucleus-browser"),
-                                desktopTemplate: chromium.appending(
-                                    "share/applications/"
-                                        + "dev.nucleus.Browser.desktop.in"),
-                                environment: productEnvironment)))
-                    browserPublications[target] = publication
-                    browserManifests[target] = buildArtifact
-                    browserWorkspaces[target] = outputWorkspace
-                }
-                artifactTasks.append(
-                    artifactBuilder.build(
-                        inputs: [artifactTool.input]
-                            + (product == .browser
-                                ? [
-                                    .file(
-                                        chromium.appending(
-                                            "launcher/nucleus-browser")),
-                                    .file(
-                                        chromium.appending(
-                                            "share/applications/"
-                                                + "dev.nucleus.Browser.desktop.in")),
-                                ] : []),
-                        locks: [.shared(publicationLock)],
-                        action: artifactAction))
-                publications.append(publication)
-            }
-        }
-        for target in chromiumLinuxTargets {
-            let browserPublication = try required(browserPublications[target])
-            let distributionRoot = artifacts.appending(
-                "product/\(target.identifier)")
-            let packageInputRoot = artifacts.appending(
-                "package-input/\(target.identifier)")
-            var packageInputBuilder = TaskBuilder(
-                id: ChromiumTaskIDs.packageInput(target),
-                component: ComponentID(rawValue: "browser"))
-            packageInputBuilder.consume(browserPublication)
-            let packageInput: ArtifactReference = try packageInputBuilder.output(
-                "package-input",
-                path: packageInputRoot.appending("current"),
-                validation: .symlinkTarget)
-            packageInputTasks.append(
-                packageInputBuilder.build(
-                    locks: [
-                        .shared(
-                            cache.appending(
-                                "locks/browser-\(target.architecture.rawValue)-publication.lock"
-                            )),
-                        .shared(
-                            cache.appending(
-                                "locks/browser-\(target.architecture.rawValue)-package-input.lock"
-                            )),
-                    ],
-                    action: try AnyColliderAction(
-                        PublishBrowserPackageInputAction(
-                            publication: BrowserPackageInputPublication(
-                                target: target.artifactTarget,
-                                distributionRoot: distributionRoot,
-                                packageInputRoot: packageInputRoot)))))
-            packageInputs.append(packageInput)
-            preparedPackageInputs[target] = PackageInput(
-                reference: packageInput,
-                payloadReference: browserPublication,
-                publication: BrowserPackageInputPublication(
-                    target: target.artifactTarget,
-                    distributionRoot: distributionRoot,
-                    packageInputRoot: packageInputRoot))
+                                environment: buildEnvironment)))))
+            publications[target] = publication
+            manifests[target] = buildArtifact
         }
         var retentionBuilder = TaskBuilder(
             id: ChromiumTaskIDs.retention,
-            component: ComponentID(rawValue: "browser"))
-        for publication in publications + packageInputs {
-            retentionBuilder.consume(publication)
+            component: descriptor.id)
+        for target in chromiumLinuxTargets {
+            retentionBuilder.consume(try required(publications[target]))
         }
         let sourceRetentionRules = [
             DirectoryRetentionRule(
@@ -829,40 +624,17 @@ public enum ChromiumColliderRecipe: ColliderComponent {
         ]
         var artifactRetentionRules: [DirectoryRetentionRule] = []
         for target in chromiumLinuxTargets {
-            let cefDistribution = artifacts.appending("cef/\(target.identifier)")
-            let browserDistribution = artifacts.appending(
-                "product/\(target.identifier)")
+            let distribution = artifacts.appending(target.identifier)
             artifactRetentionRules += [
                 DirectoryRetentionRule(
-                    root: cefDistribution.appending("releases"),
-                    current: cefDistribution.appending("current-release"),
+                    root: distribution.appending("releases"),
+                    current: distribution.appending("current-release"),
                     retain: ChromiumRetention.cefRollbackGenerationCount,
                     naming: .contentIdentity),
                 DirectoryRetentionRule(
-                    root: cefDistribution.appending("releases"),
+                    root: distribution.appending("releases"),
                     retain: 0,
                     naming: .contentIdentityCandidate),
-                DirectoryRetentionRule(
-                    root: browserDistribution.appending("generations"),
-                    current: browserDistribution.appending("current"),
-                    retain: ChromiumRetention.browserRollbackGenerationCount,
-                    naming: .artifactDigestDirectory),
-                DirectoryRetentionRule(
-                    root: browserDistribution.appending("generations"),
-                    retain: 0,
-                    naming: .contentIdentityCandidate),
-                DirectoryRetentionRule(
-                    root: artifacts.appending(
-                        "package-input/\(target.identifier)/generations"),
-                    current: artifacts.appending(
-                        "package-input/\(target.identifier)/current"),
-                    retain: ChromiumRetention.browserRollbackGenerationCount,
-                    naming: .artifactDigestDirectory),
-                DirectoryRetentionRule(
-                    root: artifacts.appending(
-                        "package-input/\(target.identifier)/generations"),
-                    retain: 0,
-                    naming: .artifactDigestCandidate),
             ]
         }
         let retention = retentionBuilder.build(
@@ -889,12 +661,15 @@ public enum ChromiumColliderRecipe: ColliderComponent {
             Int(OCIResourceLimits.build.cpuCount ?? 12))
         var testTasks: [TaskDeclaration] = []
         for target in chromiumLinuxTargets {
-            let publication = try required(browserPublications[target])
-            let manifest = try required(browserManifests[target])
-            let workspace = try required(browserWorkspaces[target])
+            // The Ozone suites build beside libcef in its own output, so they
+            // exercise the Ozone/Wayland path CEF renders through, compiled
+            // with the arguments CEF ships with.
+            let publication = try required(publications[target])
+            let manifest = try required(manifests[target])
+            let workspace = chromiumOutputWorkspace(target: target)
             var testBuilder = TaskBuilder(
                 id: ChromiumTaskIDs.test(target),
-                component: ComponentID(rawValue: "browser"))
+                component: descriptor.id)
             testBuilder.consume(publication)
             testBuilder.consume(manifest)
             testBuilder.consume(sourceImage)
@@ -929,14 +704,11 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                                         environment: childEnvironment)
                                 ]))))
         }
-        return PreparedTasks(
-            tasks: [
+        return [
                 depotToolsTask, depotBootstrap,
                 sourceTask, sourceImageTask, builderDependencyTask,
                 testRuntimeTask,
-            ] + buildTasks + artifactTasks + packageInputTasks + [retention]
-                + testTasks,
-            packageInputs: preparedPackageInputs)
+            ] + buildTasks + artifactTasks + [retention] + testTasks
     }
 
     private static func validateSourceLock(
@@ -1054,7 +826,7 @@ private struct PrepareChromiumDependencyImageAction: ColliderAction {
         }
     }
 
-    static let kind: ActionKind = "browser.prepare-dependency-image"
+    static let kind: ActionKind = "cef.prepare-dependency-image"
 
     let sourceContext: FilePath
     let inputRoot: FilePath
@@ -1268,7 +1040,7 @@ private struct RunChromiumTestsAction: ColliderAction {
         }
     }
 
-    static let kind: ActionKind = "browser.run-tests"
+    static let kind: ActionKind = "cef.run-tests"
 
     let pipeline: OCIExecutionPipeline
 
@@ -1302,7 +1074,7 @@ package struct PrepareChromiumDepotToolsAction: ColliderAction {
         }
     }
 
-    package static let kind: ActionKind = "browser.prepare-depot-tools"
+    package static let kind: ActionKind = "cef.prepare-depot-tools"
 
     let repository: FilePath
     let remote: String
@@ -1457,7 +1229,7 @@ private struct PruneChromiumCacheAction: ColliderAction {
         }
     }
 
-    static let kind: ActionKind = "browser.prune-cache"
+    static let kind: ActionKind = "cef.prune-cache"
 
     let plans: [DirectoryRetentionPlan]
 
@@ -1498,7 +1270,7 @@ private struct BootstrapChromiumDepotToolsAction: ColliderAction {
         }
     }
 
-    static let kind: ActionKind = "browser.bootstrap-depot-tools"
+    static let kind: ActionKind = "cef.bootstrap-depot-tools"
 
     let executable: FilePath
     let repository: FilePath
@@ -1603,13 +1375,9 @@ private func required<Value>(_ value: Value?) throws -> Value {
     return value
 }
 
-package func chromiumGNArguments(
-    product: ChromiumProduct,
-    target: ChromiumLinuxTarget
-) -> String {
-    let base = product == .cef ? cefGNArguments : browserGNArguments
+package func chromiumGNArguments(target: ChromiumLinuxTarget) -> String {
     let arguments =
-        base
+        cefGNArguments
         .replacingOccurrences(of: #"cc_wrapper="""#, with: #"cc_wrapper="ccache""#)
         .replacingOccurrences(
             of: #"target_cpu="x64""#,
@@ -1628,6 +1396,3 @@ package func chromiumGNArguments(
 
 private let cefGNArguments =
     #"angle_enable_swiftshader=false blink_heap_inside_shared_library=true cc_wrapper="" chrome_pgo_phase=2 clang_base_path="//third_party/llvm-build/Linux_x64" clang_use_chrome_plugins=false dcheck_always_on=false disable_fieldtrial_testing_config=true enable_background_mode=false enable_backup_ref_ptr_support=false enable_downgrade_processing=false enable_expensive_dchecks=false enable_linux_installer=false enable_precompiled_headers=false enable_resource_allowlist_generation=false enable_swiftshader=false enable_swiftshader_vulkan=false enable_widevine=true ffmpeg_branding="Chrome" forbid_non_component_debug_builds=false is_component_build=false is_debug=false is_official_build=true optimize_webui=true ozone_platform="wayland" ozone_platform_wayland=true ozone_platform_x11=false proprietary_codecs=true symbol_level=0 target_cpu="x64" thin_lto_enable_optimizations=true treat_warnings_as_errors=false use_allocator_shim=false use_dbus=true use_lld=true use_mold=false use_partition_alloc_as_malloc=false use_qt5=false use_qt6=false use_siso=true use_sysroot=true use_thin_lto=true use_unified_system_module=false"#
-
-private let browserGNArguments =
-    #"proprietary_codecs=true ffmpeg_branding="Chrome" is_chrome_branded=false enable_cef=false use_dbus=true enable_widevine=true is_official_build=true is_component_build=false symbol_level=0 dcheck_always_on=false enable_expensive_dchecks=false chrome_pgo_phase=2 use_thin_lto=true thin_lto_enable_optimizations=true use_mold=false use_lld=true use_siso=true cc_wrapper="" use_allocator_shim=true use_partition_alloc_as_malloc=true enable_backup_ref_ptr_support=true enable_swiftshader=false enable_swiftshader_vulkan=false angle_enable_swiftshader=false treat_warnings_as_errors=false clang_base_path="//third_party/llvm-build/Linux_x64" clang_use_chrome_plugins=false ozone_platform="wayland" ozone_platform_wayland=true ozone_platform_x11=false use_sysroot=true target_cpu="x64""#

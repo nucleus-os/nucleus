@@ -5,7 +5,6 @@ import SystemPackage
 package enum LinuxNativePackageName: String, CaseIterable, Codable, Hashable, Sendable {
     case runtime = "nucleus-runtime"
     case session = "nucleus-session"
-    case browser = "nucleus-browser"
     case developmentHost = "nucleus-development-host"
     case complete = "nucleus"
 
@@ -67,16 +66,6 @@ package struct LinuxNativePackageRelationship: Codable, Equatable, Sendable {
     }
 }
 
-package struct LinuxNativePackageLifecycle: Codable, Equatable, Sendable {
-    package let afterInstall: [String]
-    package let afterRemove: [String]
-
-    package init(afterInstall: [String] = [], afterRemove: [String] = []) {
-        self.afterInstall = afterInstall
-        self.afterRemove = afterRemove
-    }
-}
-
 package struct LinuxNativePackageManifest: Codable, Equatable, Sendable {
     package let family: LinuxDistributionFamily
     package let name: LinuxNativePackageName
@@ -86,7 +75,6 @@ package struct LinuxNativePackageManifest: Codable, Equatable, Sendable {
     package let relationships: [LinuxNativePackageRelationship]
     package let conflicts: [String]
     package let ownedPaths: [LinuxNativePackageOwnedPath]
-    package let lifecycle: LinuxNativePackageLifecycle
 
     package init(
         family: LinuxDistributionFamily,
@@ -96,8 +84,7 @@ package struct LinuxNativePackageManifest: Codable, Equatable, Sendable {
         summary: String,
         relationships: [LinuxNativePackageRelationship],
         conflicts: [String],
-        ownedPaths: [LinuxNativePackageOwnedPath],
-        lifecycle: LinuxNativePackageLifecycle
+        ownedPaths: [LinuxNativePackageOwnedPath]
     ) {
         self.family = family
         self.name = name
@@ -107,7 +94,6 @@ package struct LinuxNativePackageManifest: Codable, Equatable, Sendable {
         self.relationships = relationships
         self.conflicts = conflicts
         self.ownedPaths = ownedPaths
-        self.lifecycle = lifecycle
     }
 
     package var configurationFiles: [String] {
@@ -120,8 +106,6 @@ package struct LinuxNativePackageCohortManifest: Codable, Equatable, Sendable {
     package let canonicalVersion: String
     package let architecture: PlatformArchitecture
     package let runtimeArtifactDigest: ArtifactDigest
-    package let browserPayloadDigest: ArtifactDigest
-    package let browserBuildManifestDigest: ArtifactDigest
     package let packages: [LinuxNativePackageManifest]
 
     package init(
@@ -129,16 +113,12 @@ package struct LinuxNativePackageCohortManifest: Codable, Equatable, Sendable {
         canonicalVersion: String,
         architecture: PlatformArchitecture,
         runtimeArtifactDigest: ArtifactDigest,
-        browserPayloadDigest: ArtifactDigest,
-        browserBuildManifestDigest: ArtifactDigest,
         packages: [LinuxNativePackageManifest]
     ) {
         self.family = family
         self.canonicalVersion = canonicalVersion
         self.architecture = architecture
         self.runtimeArtifactDigest = runtimeArtifactDigest
-        self.browserPayloadDigest = browserPayloadDigest
-        self.browserBuildManifestDigest = browserBuildManifestDigest
         self.packages = packages
     }
 }
@@ -148,29 +128,20 @@ package struct LinuxNativePackageCohortContract: Sendable {
 
     package init(
         runtime: LinuxDistributionPackageManifest,
-        browser: BrowserPackageInputManifest,
         architecture: PlatformArchitecture
     ) throws {
-        let target = ArtifactTarget(
-            operatingSystem: .linux,
-            architecture: architecture,
-            abi: "glibc")
-        guard browser.packageName == LinuxNativePackageName.browser.rawValue,
-            browser.artifactTarget == target,
-            runtime.architecture
+        guard runtime.architecture
                 == runtime.family.packageArchitecture(architecture),
             runtime.artifactDigest.hasPrefix("sha256:"),
             let runtimeDigest = ArtifactDigest(
                 sha256Hex: String(runtime.artifactDigest.dropFirst("sha256:".count)))
         else {
             throw LinuxNativePackageContractFailure(
-                "runtime and browser package inputs do not describe one target")
+                "runtime package input does not describe its target")
         }
         var versionIdentity = IdentityEncoder()
         versionIdentity.append("linux-native-package-cohort")
         versionIdentity.append(digest: runtimeDigest)
-        versionIdentity.append(digest: browser.payloadDigest)
-        versionIdentity.append(digest: browser.buildManifestDigest)
         let versionDigest = ArtifactDigest.sha256(versionIdentity.bytes)
         let canonicalVersion =
             "0.0.0-dev."
@@ -178,7 +149,7 @@ package struct LinuxNativePackageCohortContract: Sendable {
         let familyVersion = Self.packageVersion(
             canonicalVersion: canonicalVersion,
             family: runtime.family)
-        let exactPackages: [LinuxNativePackageName] = [.runtime, .session, .browser]
+        let exactPackages: [LinuxNativePackageName] = [.runtime, .session]
         let exactRelationships = exactPackages.map {
             LinuxNativePackageRelationship(
                 package: $0.rawValue,
@@ -190,15 +161,7 @@ package struct LinuxNativePackageCohortContract: Sendable {
                 package: $0,
                 requirement: .runtimeCapability)
         }
-        let browserRelationships = try Self.browserRuntimeRelationships(
-            capabilities: browser.hostCapabilities,
-            family: runtime.family)
         let runtimeGeneration = runtime.runtimeGeneration
-        let browserGeneration =
-            "/usr/lib/nucleus-browser/\(browser.payloadGeneration)"
-        let desktopRefresh = [
-            "update-desktop-database /usr/share/applications"
-        ]
         let packages = [
             LinuxNativePackageManifest(
                 family: runtime.family,
@@ -212,8 +175,7 @@ package struct LinuxNativePackageCohortContract: Sendable {
                     LinuxNativePackageOwnedPath(
                         path: runtimeGeneration,
                         kind: .tree)
-                ],
-                lifecycle: LinuxNativePackageLifecycle()),
+                ]),
             LinuxNativePackageManifest(
                 family: runtime.family,
                 name: .session,
@@ -235,38 +197,7 @@ package struct LinuxNativePackageCohortContract: Sendable {
                         kind: LinuxNativePackagePathKind($0.kind),
                         symbolicLinkTarget: $0.target,
                         configurationFile: $0.destination == "/etc/pam.d/nucleus")
-                },
-                lifecycle: LinuxNativePackageLifecycle()),
-            LinuxNativePackageManifest(
-                family: runtime.family,
-                name: .browser,
-                version: familyVersion,
-                architecture: runtime.architecture,
-                summary: "Nucleus Chromium browser",
-                relationships: browserRelationships,
-                conflicts: [],
-                ownedPaths: [
-                    LinuxNativePackageOwnedPath(
-                        path: browserGeneration,
-                        kind: .tree),
-                    LinuxNativePackageOwnedPath(
-                        path: "/usr/lib/nucleus-browser/current",
-                        kind: .symbolicLink,
-                        symbolicLinkTarget: browser.payloadGeneration),
-                    LinuxNativePackageOwnedPath(
-                        path: "/usr/bin/nucleus-browser",
-                        kind: .symbolicLink,
-                        symbolicLinkTarget:
-                            "../lib/nucleus-browser/current/bin/nucleus-browser"),
-                    LinuxNativePackageOwnedPath(
-                        path:
-                            "/usr/share/applications/dev.nucleus.Browser.desktop",
-                        kind: .file,
-                        permissions: 0o644),
-                ] + Self.browserIconPaths(),
-                lifecycle: LinuxNativePackageLifecycle(
-                    afterInstall: desktopRefresh,
-                    afterRemove: desktopRefresh)),
+                }),
             LinuxNativePackageManifest(
                 family: runtime.family,
                 name: .developmentHost,
@@ -280,8 +211,7 @@ package struct LinuxNativePackageCohortContract: Sendable {
                         path: "/usr/share/nucleus/package-cohorts/development-host",
                         kind: .file,
                         permissions: 0o644)
-                ],
-                lifecycle: LinuxNativePackageLifecycle()),
+                ]),
             LinuxNativePackageManifest(
                 family: runtime.family,
                 name: .complete,
@@ -295,16 +225,13 @@ package struct LinuxNativePackageCohortContract: Sendable {
                         path: "/usr/share/nucleus/package-cohorts/complete",
                         kind: .file,
                         permissions: 0o644)
-                ],
-                lifecycle: LinuxNativePackageLifecycle()),
+                ]),
         ]
         manifest = LinuxNativePackageCohortManifest(
             family: runtime.family,
             canonicalVersion: canonicalVersion,
             architecture: architecture,
             runtimeArtifactDigest: runtimeDigest,
-            browserPayloadDigest: browser.payloadDigest,
-            browserBuildManifestDigest: browser.buildManifestDigest,
             packages: packages)
         try validate()
     }
@@ -312,7 +239,7 @@ package struct LinuxNativePackageCohortContract: Sendable {
     package func validate() throws {
         guard
             manifest.packages.map(\.name) == [
-                .runtime, .session, .browser, .developmentHost, .complete,
+                .runtime, .session, .developmentHost, .complete,
             ]
         else {
             throw LinuxNativePackageContractFailure(
@@ -358,7 +285,6 @@ package struct LinuxNativePackageCohortContract: Sendable {
                         "non-symlink package path declares a target: \(path.path)")
                 }
             }
-            try validateLinuxPackageLifecycle(package.lifecycle)
         }
     }
 
@@ -388,109 +314,6 @@ package struct LinuxNativePackageCohortContract: Sendable {
         }
     }
 
-    private static func browserIconPaths() -> [LinuxNativePackageOwnedPath] {
-        browserIconSizes.map { size in
-            LinuxNativePackageOwnedPath(
-                path:
-                    "/usr/share/icons/hicolor/\(size)x\(size)/apps/"
-                    + "dev.nucleus.Browser.png",
-                kind: .symbolicLink,
-                symbolicLinkTarget:
-                    "../../../../../lib/nucleus-browser/current/share/icons/"
-                    + "hicolor/\(size)x\(size)/apps/dev.nucleus.Browser.png")
-        } + [
-            LinuxNativePackageOwnedPath(
-                path: "/usr/libexec/nucleus-browser/chrome-sandbox",
-                kind: .file,
-                permissions: 0o4755)
-        ]
-    }
-
-    private static func browserRuntimeRelationships(
-        capabilities: [String],
-        family: LinuxDistributionFamily
-    ) throws -> [LinuxNativePackageRelationship] {
-        let packages: [String: [String]] =
-            switch family {
-            case .debian:
-                [
-                    "audio.alsa": ["libasound2"],
-                    "desktop.at-spi": ["libatk-bridge2.0-0"],
-                    "desktop.gtk3": ["libgtk-3-0"],
-                    "device.udev": ["libudev1"],
-                    "font.fontconfig": ["libfontconfig1"],
-                    "font.pango": ["libpango-1.0-0"],
-                    "graphics.cairo": ["libcairo2"],
-                    "graphics.gbm": ["libgbm1"],
-                    "ipc.dbus": ["libdbus-1-3"],
-                    "network.nss": ["libnspr4", "libnss3"],
-                    "printing.cups": ["libcups2"],
-                    "runtime.expat": ["libexpat1"],
-                    "runtime.glib": ["libglib2.0-0"],
-                    "x11.compatibility": [
-                        "libx11-6", "libxcb1", "libxcomposite1", "libxdamage1",
-                        "libxext6", "libxfixes3", "libxrandr2",
-                    ],
-                    "xkb.common": ["libxkbcommon0"],
-                ]
-            case .rpm:
-                [
-                    "audio.alsa": ["alsa-lib"],
-                    "desktop.at-spi": ["at-spi2-atk"],
-                    "desktop.gtk3": ["gtk3"],
-                    "device.udev": ["systemd-libs"],
-                    "font.fontconfig": ["fontconfig"],
-                    "font.pango": ["pango"],
-                    "graphics.cairo": ["cairo"],
-                    "graphics.gbm": ["mesa-libgbm"],
-                    "ipc.dbus": ["dbus-libs"],
-                    "network.nss": ["nspr", "nss"],
-                    "printing.cups": ["cups-libs"],
-                    "runtime.expat": ["expat"],
-                    "runtime.glib": ["glib2"],
-                    "x11.compatibility": [
-                        "libX11", "libXcomposite", "libXdamage", "libXext",
-                        "libXfixes", "libXrandr", "libxcb",
-                    ],
-                    "xkb.common": ["libxkbcommon"],
-                ]
-            case .arch:
-                [
-                    "audio.alsa": ["alsa-lib"],
-                    "desktop.at-spi": ["at-spi2-core"],
-                    "desktop.gtk3": ["gtk3"],
-                    "device.udev": ["systemd-libs"],
-                    "font.fontconfig": ["fontconfig"],
-                    "font.pango": ["pango"],
-                    "graphics.cairo": ["cairo"],
-                    "graphics.gbm": ["mesa"],
-                    "ipc.dbus": ["dbus"],
-                    "network.nss": ["nspr", "nss"],
-                    "printing.cups": ["cups"],
-                    "runtime.expat": ["expat"],
-                    "runtime.glib": ["glib2"],
-                    "x11.compatibility": [
-                        "libx11", "libxcb", "libxcomposite", "libxdamage",
-                        "libxext", "libxfixes", "libxrandr",
-                    ],
-                    "xkb.common": ["libxkbcommon"],
-                ]
-            }
-        var dependencies: Set<String> = ["bash"]
-        for capability in capabilities {
-            guard let mapped = packages[capability] else {
-                throw LinuxNativePackageContractFailure(
-                    "browser capability has no \(family.rawValue) mapping: "
-                        + capability)
-            }
-            dependencies.formUnion(mapped)
-        }
-        return dependencies.sorted().map {
-            LinuxNativePackageRelationship(
-                package: $0,
-                requirement: .runtimeCapability)
-        }
-    }
 
 }
 
@@ -599,28 +422,6 @@ package func installedLinuxPackagePath(
             "package path escapes its staging root: \(absolute)")
     }
     return installed
-}
-
-private func validateLinuxPackageLifecycle(
-    _ lifecycle: LinuxNativePackageLifecycle
-) throws {
-    let safeCharacters = CharacterSet(
-        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-/")
-    for command in lifecycle.afterInstall + lifecycle.afterRemove {
-        let fields = command.split(separator: " ", omittingEmptySubsequences: false)
-        guard !fields.isEmpty, fields.allSatisfy({ !$0.isEmpty }),
-            fields.allSatisfy({ field in
-                field.unicodeScalars.allSatisfy(safeCharacters.contains)
-            }),
-            !fields[0].contains("/")
-        else {
-            throw LinuxNativePackageContractFailure(
-                "package lifecycle command is unsafe: \(command)")
-        }
-        for field in fields.dropFirst() where field.hasPrefix("/") {
-            _ = try validatedLinuxPackageAbsolutePath(String(field))
-        }
-    }
 }
 
 extension LinuxNativePackagePathKind {

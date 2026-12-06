@@ -140,7 +140,6 @@ let package = Package(
             name: "ChromiumColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                "LinuxPackageContracts",
                 "SourceImageAssembly",
             ]),
         .target(
@@ -160,7 +159,6 @@ let package = Package(
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
                 .product(name: "ColliderPersistence", package: "engine"),
-                "ChromiumColliderRecipe",
                 "LinuxPackageAssembly",
                 "LinuxPackageContracts",
                 "NativeBuilderColliderRecipe",
@@ -247,7 +245,6 @@ let package = Package(
                 .product(name: "ColliderPersistence", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
                 "ChromiumColliderRecipe",
-                "LinuxPackageContracts",
             ]),
         .testTarget(
             name: "ColliderCLITests",
@@ -341,7 +338,6 @@ let package = Package(
                 .product(name: "ColliderPersistence", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
                 .product(name: "ColliderTesting", package: "engine"),
-                "ChromiumColliderRecipe",
                 "LinuxColliderRecipe",
                 "LinuxPackageAssembly",
                 "LinuxPackageContracts",

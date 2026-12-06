@@ -140,7 +140,7 @@ struct Graph: ColliderInspectionCommand {
 
     @OptionGroup var outputOptions: CommandOutputOptions
     @Argument var operation: GraphOperation
-    @Argument(help: "Selection spelling such as all, runtime, core, or browser.")
+    @Argument(help: "Selection spelling such as all, runtime, core, or cef.")
     var target: String?
 
     mutating func run(in context: WorkspaceContext) async throws {

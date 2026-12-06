@@ -50,7 +50,7 @@ Arguments and options:
 - `--color` `<color>` — Color policy for human output.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress` `<progress>` — Progress rendering policy.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress-format` `<progress-format>` — Progress stream format.; values: `human`, `json`
-- `<scope>` — Prerequisite group: all, runtime, swift-sdk, android, browser, or ci-macos-builder.; values: `all`, `runtime`, `swift-sdk`, `android`, `browser`, `ci-macos-builder`; default: `all`
+- `<scope>` — Prerequisite group: all, runtime, swift-sdk, android, cef, or ci-macos-builder.; values: `all`, `runtime`, `swift-sdk`, `android`, `cef`, `ci-macos-builder`; default: `all`
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
@@ -72,7 +72,7 @@ Arguments and options:
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
 - `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
-- `<component>` — all, runtime, browser, or a component name.
+- `<component>` — all, runtime, cef, or a component name.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
@@ -94,7 +94,7 @@ Arguments and options:
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
 - `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
-- `<component>` — all, runtime, swift-sdk, android, browser, or a component name.
+- `<component>` — all, runtime, swift-sdk, android, cef, or a component name.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
@@ -116,7 +116,7 @@ Arguments and options:
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
 - `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
-- `<component>` — all, runtime, collider, android, macos, browser, loader, gpu-headless, gpu-drm, or a component name.
+- `<component>` — all, runtime, collider, android, macos, cef, loader, gpu-headless, gpu-drm, or a component name.
 - `--filter` `<filter>` — Run only the tests whose names match this pattern. A filtered run is a distinct task from the unfiltered one, so it never records the component's full test task as satisfied.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
@@ -465,7 +465,7 @@ Arguments and options:
 - `--progress` `<progress>` — Progress rendering policy.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress-format` `<progress-format>` — Progress stream format.; values: `human`, `json`
 - `<operation>` — values: `bootstrap`, `build`, `test`, `generate`, `install`
-- `<target>` — Selection spelling such as all, runtime, core, or browser.
+- `<target>` — Selection spelling such as all, runtime, core, or cef.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 

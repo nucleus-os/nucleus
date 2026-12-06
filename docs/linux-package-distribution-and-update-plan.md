@@ -69,11 +69,7 @@ plan's package-manager boundary.
 
 Collider retains one transitional product installation surface:
 `collider install session` assembles a generation below the checkout-local
-`.install` prefix. Android has no Nucleus- or Collider-owned installation,
-activation, generation-store, compatibility-document, or publisher-signature
-surface. `nucleus-android` is an exact-cohort native package; package-manager
-ownership activates its capability declaration, while Android Verified Boot
-authenticates its image chain.
+`.install` prefix.
 
 `collider run` now publishes or reuses the requested checkout-private development
 generation directly. Its active generation lives below
@@ -84,9 +80,9 @@ publication rather than installation.
 The Linux distribution portability work provides the common relocatable runtime
 payload, explicit host dependency contract, content-addressed generations, and
 host-integration templates. The root `collider package linux-runtime` operation,
-typed Debian, RPM, and Arch adapters, exact browser package input, native archive
-assemblers, and product-artifact envelopes are implemented and qualified for
-both architectures. The root SwiftPM closure resolves Swift System through one
+typed Debian, RPM, and Arch adapters, native archive assemblers, and
+product-artifact envelopes are implemented and qualified for both
+architectures. The root SwiftPM closure resolves Swift System through one
 pinned `nucleus-os` source identity. Every package and family cohort publishes
 through the local product store, isolated APT/RPM/pacman roots exercise the full
 install/upgrade/downgrade/remove lifecycle, and unchanged invocations reuse the
@@ -99,17 +95,10 @@ publication mounts. Local run `2026-09-11T16-12-48.453Z-40899` accepted this
 boundary. Final version-bearing package lifecycle qualification and signed
 repository snapshots remain pending.
 
-`collider build browser` publishes validated arm64 and x86_64 browser payloads
-under their exact tree digests. A separate typed package-input publication binds
-each selected payload digest, target architecture, immutable generation, and
-build-manifest digest. Collider has no browser installation task, component
-entrypoint, prefix policy, or command.
-
-Immutable releases are enabled for `nucleus-os/nucleus`. Existing browser
-runtime publications and the signed Android image archive fit below GitHub's
-per-asset limit. Final native package assembly must enforce that limit for every
-architecture and package family rather than relying on those preliminary
-measurements.
+Immutable releases are enabled for `nucleus-os/nucleus`. Existing runtime
+publications fit below GitHub's per-asset limit. Final native package assembly
+must enforce that limit for every architecture and package family rather than
+relying on those preliminary measurements.
 
 ## Package Cohort
 
@@ -118,9 +107,6 @@ One release publishes a version-matched package cohort:
 - `nucleus-runtime` contains the architecture-specific immutable runtime;
 - `nucleus-session` contains systemd, PAM, Wayland-session, and host-integration
   policy;
-- `nucleus-browser` contains the architecture-specific Chromium/CEF product;
-- `nucleus-android` contains the optional architecture-specific Android
-  capability, its AVB-authenticated images, and its session declaration;
 - `nucleus-development-host` contains only the host capability dependencies
   needed to run user-owned development generations;
 - `nucleus` is the complete-installation meta-package; and
@@ -129,8 +115,7 @@ One release publishes a version-matched package cohort:
 
 Packages whose runtime contracts cannot drift require the exact matching Nucleus
 release. Architecture-neutral integration and enrollment packages are `all` or
-`noarch`; runtime, browser, and Android payloads are published for arm64 and
-x86_64.
+`noarch`; runtime payloads are published for arm64 and x86_64.
 
 ## Version Contract
 
@@ -291,37 +276,16 @@ content-addressed reuse, runtime validation, profiling, sanitizer selection, and
 Gate: every developer launch uses a validated private generation and no
 developer workflow invokes `collider install session`.
 
-## Phase 2: Make the Browser a Package Input
-
-Status: complete.
-
-Both browser architectures are ordinary immutable outputs of `collider build
-browser`. Each validated payload generation is named by its complete tree
-digest. A separate content-addressed package-input manifest binds the selected
-payload digest, target architecture, immutable generation, and build-manifest
-digest for the common Linux package graph.
-
-The special x86_64 installation action, task, storage generation, component
-entrypoint, checkout prefix, macOS command, and installation tests are deleted.
-Development diagnostics consume the validated build publication directly and
-do not simulate a system installation on macOS.
-
-Gate satisfied: behavioral graph coverage proves that each architecture's
-package-input task consumes only its matching browser publication, while
-artifact coverage proves that the manifest resolves the exact immutable payload
-and rejects substituted bytes. CLI composition and grammar coverage prove that
-no browser installation surface remains.
-
 ## Phase 3: Emit Native Distribution Packages
 
 Status: complete.
 
 `collider package linux-runtime` emits real `.deb`, `.rpm`, and `.pkg.tar.zst`
-cohorts for arm64 and x86_64 from exact runtime and browser publications. Each
+cohorts for arm64 and x86_64 from exact runtime publications. Each
 package and family cohort is an immutable `ProductArtifactEnvelope` published
 through `LocalProductArtifactStore`. Arch metadata, archive entry ownership and
-mode, sandbox setuid identity, path containment, dependency closure, maintainer
-scripts, and clean removal are validated from the package bytes.
+mode, path containment, dependency closure, maintainer scripts, and clean
+removal are validated from the package bytes.
 
 The SwiftPM closure resolves the canonical Swift System identity through the
 pinned `nucleus-os` mirror without a duplicate identity. RPM disables every
@@ -339,52 +303,6 @@ package cohort and qualification while still running reachability retention;
 empty-cache dependency resolution selected the pinned forks without an identity
 warning; and retention reduced package/product storage to two generations per
 architecture with zero interrupted candidates.
-
-## Phase 4: Make Android an Ordinary Native Package
-
-Status: complete.
-
-Emit `nucleus-android` as an architecture-specific member of every native
-package cohort. The package owns one immutable Android payload path and
-`/usr/share/nucleus/session-capabilities/android.json`. Installation activates
-the capability by installing that declaration; removal deactivates it by
-removing the declaration. Exact-cohort dependency on `nucleus-runtime` prevents
-the Android host binaries and base runtime from drifting.
-
-Keep `/var/lib/nucleus/android` outside package ownership so upgrades,
-downgrades, and removal retain persistent Android state. Package signatures
-authenticate the native package, and the packaged AVB public key verifies the
-Android image chain at runtime. Do not add lifecycle hooks when ordinary file
-ownership provides the required transaction.
-
-Delete the separate add-on manager, generation store, compatibility document,
-publisher key and signature, installed `nucleus addon` commands,
-`collider install android-addon`, and the downloadable-directory packaging
-surface. An offline artifact is installed through the host package manager's
-local-package operation; it is not a second product format.
-
-Gate: APT, DNF, and pacman installation, upgrade, downgrade, removal, and
-reinstallation activate the exact packaged Android capability while retaining
-persistent state; malformed payload or AVB provenance fails package
-qualification; neither Nucleus nor Collider exposes a parallel add-on
-installation or activation system.
-
-Achieved state: `nucleus-android` is the sixth member of each architecture and
-package-family cohort, owns an immutable package payload plus the Android
-capability declaration, depends exactly on `nucleus-runtime`, and leaves
-`/var/lib/nucleus/android` outside package ownership. The custom manager,
-generation store, compatibility and publisher-signature inputs, installed
-`nucleus addon` grammar, and `collider install android-addon` grammar are gone.
-The package input and runtime contract use package terminology and contain no
-independent schema-version, installer, updater, or trust root.
-
-Gate evidence: Collider run `2026-08-17T08-43-25.628Z-3959` passed the complete
-Collider suite, including exact package-input payload/provenance acceptance and
-malformed identity and unsigned-provenance rejection. Run
-`2026-08-17T08-26-34.228Z-95006` assembled arm64 and x86_64 Debian, RPM, and Arch
-cohorts, qualified install, upgrade, downgrade, removal, reinstallation, and
-final removal for every package, retained Android persistent state, and
-completed product-store retention.
 
 ## Phase 5: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
@@ -448,11 +366,6 @@ identities, and an immutable package set. It performs no upload and no source or
 package download. The signing job can read the reservation and final package
 artifacts but cannot allocate a version or publish externally. Unsigned local
 test snapshots are a distinct test fixture and cannot satisfy a release gate.
-
-Use the same repository signing identity and metadata path for
-`nucleus-android` as every other native package. Do not introduce an Android-only
-publisher key, enrollment flow, repository, or update channel; AVB remains the
-independent integrity boundary only for the packaged Android image chain.
 
 Generate the family-specific repository enrollment and keyring packages here,
 from the public half of the explicit signing identity. They carry repository
@@ -535,10 +448,8 @@ package or documented trust bootstrap. Qualify on arm64 and x86_64:
 3. interrupted download and interrupted transaction recovery;
 4. explicit downgrade to a retained prior cohort;
 5. signing-key transition through an earlier keyring update;
-6. Android package installation, update, removal, and persistent-state
-   preservation;
-7. removal without deleting user-authored or persistent product state; and
-8. reinstallation after removal.
+6. removal without deleting user-authored or persistent product state; and
+7. reinstallation after removal.
 
 Qualification also proves that retries preserve the reserved version, gaps from
 abandoned reservations do not break package-manager ordering, the release index
@@ -633,9 +544,7 @@ The target satisfies host dependencies through its enrolled package repository.
 The `nucleus-development-host` package provides the runtime-only host capability
 dependencies for a target that does not otherwise have Nucleus installed. It
 does not contain a Nucleus runtime or grant a development generation additional
-privilege. Optional capabilities such as Android are used only when a matching
-development capability generation is deployed; a development session never
-silently mixes its private runtime with the installed `nucleus-android` payload.
+privilege.
 
 Retain the current generation, a bounded number of prior generations, and every
 generation held by a live session lease. Pruning takes the generation's lease

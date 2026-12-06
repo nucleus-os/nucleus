@@ -60,8 +60,8 @@ import Testing
         "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
     ]
     let depotTask = TaskDeclaration(
-        id: TaskID(rawValue: "browser.depot-tools-fixture"),
-        component: ComponentID(rawValue: "browser"),
+        id: TaskID(rawValue: "cef.depot-tools-fixture"),
+        component: ComponentID(rawValue: "cef"),
         inputs: [.value(name: "commit", bytes: Array(first.utf8))],
         outputs: [
             OutputDeclaration(

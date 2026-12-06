@@ -205,20 +205,11 @@ Unknown store paths survive. Generation stores declare their own naming pattern,
 so cache pruning does not confuse legacy 24-hex names with digest-prefixed
 names.
 
-The browser build graph publishes one validated payload for each Linux
-architecture under the payload's complete tree digest. A separate
-`BrowserPackageInputManifest` binds the target, exact immutable payload
-generation, payload digest, build-manifest digest, and distro-neutral host
-capability contract. The identity covers the complete manifest, so dependency
-contract changes invalidate package assembly without rebuilding or copying the
-browser payload.
-
-`collider package linux-runtime` consumes the exact runtime and browser
-publications and validated Android package inputs for arm64 and x86_64. Its offline
-Linux arm64 builder emits native Debian, RPM, and Arch cohorts containing separate
-runtime, session, browser, Android, development-host, and complete-installation
-packages. Installing or removing the Android package installs or removes its generic
-session capability declaration; Collider and Nucleus expose no parallel installer.
+`collider package linux-runtime` consumes the exact runtime publications for
+arm64 and x86_64. Its offline Linux arm64 builder emits native Debian, RPM, and
+Arch cohorts containing separate runtime, session, development-host, and
+complete-installation packages; Collider and Nucleus expose no parallel
+installer.
 Every emitted package and complete family cohort carries a
 `ProductArtifactEnvelope` bound to source provenance and the exact consumed
 publications. Repository enrollment is produced later with the explicit signing
@@ -228,10 +219,9 @@ Distribution adapters preserve the staged payload byte-for-byte. In particular,
 RPM disables `__os_install_post`; host-architecture strip helpers never inspect
 or rewrite a cross-architecture package payload.
 
-The browser package-input manifest is a local typed input to native package
-assembly, not a transferable product bundle or generic cache entry.
-Development diagnostics read the browser publication directly. Collider has no
-browser installation task, prefix, component entrypoint, or command.
+The `cef` component builds and publishes the CEF distribution for each Linux
+architecture under `artifacts/cef/`. No package or Swift target consumes it;
+Collider has no CEF installation task, prefix, or package input.
 
 Task outputs have one description: producer, slot, path, and `PathValidation`.
 An `ExecutableReference` is the only additional capability and the only output

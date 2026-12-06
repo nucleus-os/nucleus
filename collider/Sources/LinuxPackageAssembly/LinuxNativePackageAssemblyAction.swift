@@ -8,7 +8,6 @@ package struct LinuxNativePackagePublication: Hashable, Sendable {
     package let architecture: PlatformArchitecture
     package let sourceSnapshot: FilePath
     package let runtimeArtifactRoot: FilePath
-    package let browser: BrowserPackageInputPublication
     package let canonicalPayloadRoot: FilePath?
     package let adapterRoot: FilePath?
     package let outputRoot: FilePath
@@ -22,7 +21,6 @@ package struct LinuxNativePackagePublication: Hashable, Sendable {
         architecture: PlatformArchitecture,
         sourceSnapshot: FilePath,
         runtimeArtifactRoot: FilePath,
-        browser: BrowserPackageInputPublication,
         canonicalPayloadRoot: FilePath? = nil,
         adapterRoot: FilePath? = nil,
         outputRoot: FilePath,
@@ -35,7 +33,6 @@ package struct LinuxNativePackagePublication: Hashable, Sendable {
         self.architecture = architecture
         self.sourceSnapshot = sourceSnapshot
         self.runtimeArtifactRoot = runtimeArtifactRoot
-        self.browser = browser
         self.canonicalPayloadRoot = canonicalPayloadRoot
         self.adapterRoot = adapterRoot
         self.outputRoot = outputRoot
@@ -55,8 +52,6 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
             encoder.append(publication.architecture.rawValue)
             encoder.append(path: publication.sourceSnapshot)
             encoder.append(path: publication.runtimeArtifactRoot)
-            encoder.append(path: publication.browser.distributionRoot)
-            encoder.append(path: publication.browser.packageInputRoot)
             if let canonicalPayloadRoot = publication.canonicalPayloadRoot {
                 encoder.append(path: canonicalPayloadRoot)
             }
@@ -89,12 +84,6 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
             ActionEffect(
                 .read,
                 scope: .input(publication.runtimeArtifactRoot)),
-            ActionEffect(
-                .read,
-                scope: .input(publication.browser.distributionRoot)),
-            ActionEffect(
-                .read,
-                scope: .input(publication.browser.packageInputRoot)),
         ]
         if let canonicalPayloadRoot = publication.canonicalPayloadRoot {
             effects.append(
@@ -118,10 +107,6 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                     "bash", executable: .named("bash"), role: .operational),
                 ActionToolRequirement(
                     "cp", executable: .named("cp"), role: .semantic),
-                ActionToolRequirement(
-                    "desktop-file-validate",
-                    executable: .named("desktop-file-validate"),
-                    role: .semantic),
                 ActionToolRequirement(
                     "dpkg-deb", executable: .named("dpkg-deb"), role: .semantic),
                 ActionToolRequirement(
@@ -147,11 +132,6 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
 
     package func execute(in context: ActionContext) async throws {
         let stageRecorder = LinuxNativePackageStageRecorder()
-        let browser = try validatedBrowserPackageInput(
-            publication.browser,
-            files: context.files)
-        let browserPayload = publication.browser.distributionRoot.appending(
-            browser.payloadGeneration)
         let runtimePublication = try activeRuntimePublication(files: context.files)
         let producerTrustDomain = try producerTrustDomain()
         let source = try JSONDecoder().decode(
@@ -209,7 +189,6 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                 activeDigest: runtimePublication.digest)
             let canonicalCohort = try LinuxNativePackageCohortContract(
                 runtime: canonicalRuntime,
-                browser: browser,
                 architecture: publication.architecture)
             for package in canonicalCohort.manifest.packages {
                 let root = payloadRoot.appending(package.name.rawValue)
@@ -219,8 +198,6 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                     cohort: canonicalCohort.manifest,
                     runtimeManifest: canonicalRuntime,
                     runtimePayload: runtimePublication.payload,
-                    browserManifest: browser,
-                    browserPayload: browserPayload,
                     root: root,
                     files: context.files)
                 let byteCount = try linuxNativePackageLogicalByteCount(
@@ -250,7 +227,6 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                 activeDigest: runtimePublication.digest)
             let cohort = try LinuxNativePackageCohortContract(
                 runtime: runtime,
-                browser: browser,
                 architecture: publication.architecture)
             let familyRoot = staging.appending(family.rawValue)
             try context.files.createDirectory(familyRoot)
@@ -385,9 +361,6 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                         abi: "glibc"),
                     toolchainIdentity: toolchainIdentity,
                     nativeSDKIdentities: [
-                        ProductArtifactNamedIdentity(
-                            name: "browser-payload",
-                            digest: browser.payloadDigest),
                         ProductArtifactNamedIdentity(
                             name: "runtime-payload",
                             digest: cohort.manifest.runtimeArtifactDigest),
@@ -561,20 +534,17 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
 package struct LinuxNativePackagePayloadPublication: Hashable, Sendable {
     package let architecture: PlatformArchitecture
     package let runtimeArtifactRoot: FilePath
-    package let browser: BrowserPackageInputPublication
     package let outputRoot: FilePath
     package let package: LinuxNativePackageName
 
     package init(
         architecture: PlatformArchitecture,
         runtimeArtifactRoot: FilePath,
-        browser: BrowserPackageInputPublication,
         outputRoot: FilePath,
         package: LinuxNativePackageName
     ) {
         self.architecture = architecture
         self.runtimeArtifactRoot = runtimeArtifactRoot
-        self.browser = browser
         self.outputRoot = outputRoot
         self.package = package
     }
@@ -592,8 +562,6 @@ package struct MaterializeLinuxNativePackagePayloadAction: ColliderAction {
         package func encode(into encoder: inout IdentityEncoder) {
             encoder.append(publication.architecture.rawValue)
             encoder.append(path: publication.runtimeArtifactRoot)
-            encoder.append(path: publication.browser.distributionRoot)
-            encoder.append(path: publication.browser.packageInputRoot)
             encoder.append(path: publication.outputRoot)
             encoder.append(publication.package.rawValue)
         }
@@ -616,12 +584,6 @@ package struct MaterializeLinuxNativePackagePayloadAction: ColliderAction {
                     .read,
                     scope: .input(publication.runtimeArtifactRoot)),
                 ActionEffect(
-                    .read,
-                    scope: .input(publication.browser.distributionRoot)),
-                ActionEffect(
-                    .read,
-                    scope: .input(publication.browser.packageInputRoot)),
-                ActionEffect(
                     .readWrite,
                     scope: .publication(publication.outputRoot)),
             ],
@@ -633,17 +595,11 @@ package struct MaterializeLinuxNativePackagePayloadAction: ColliderAction {
     }
 
     package func execute(in context: ActionContext) async throws {
-        let browser = try validatedBrowserPackageInput(
-            publication.browser,
-            files: context.files)
-        let browserPayload = publication.browser.distributionRoot.appending(
-            browser.payloadGeneration)
         let assembly = AssembleLinuxNativePackagesAction(
             publication: LinuxNativePackagePublication(
                 architecture: publication.architecture,
                 sourceSnapshot: FilePath("/unused/source-snapshot"),
                 runtimeArtifactRoot: publication.runtimeArtifactRoot,
-                browser: publication.browser,
                 outputRoot: publication.outputRoot,
                 assemblerExecutable: FilePath("/unused/assembler"),
                 builderImageID: FilePath("/unused/builder-image"),
@@ -659,7 +615,6 @@ package struct MaterializeLinuxNativePackagePayloadAction: ColliderAction {
             activeDigest: runtimePublication.digest)
         let cohort = try LinuxNativePackageCohortContract(
             runtime: runtime,
-            browser: browser,
             architecture: publication.architecture)
         guard
             let package = cohort.manifest.packages.first(where: {
@@ -680,8 +635,6 @@ package struct MaterializeLinuxNativePackagePayloadAction: ColliderAction {
             cohort: cohort.manifest,
             runtimeManifest: runtime,
             runtimePayload: runtimePublication.payload,
-            browserManifest: browser,
-            browserPayload: browserPayload,
             root: candidate,
             files: context.files)
         let byteCount = try linuxNativePackageLogicalByteCount(
@@ -765,7 +718,6 @@ package struct LinuxNativePackageAdapterPublication: Hashable, Sendable {
     package let family: LinuxDistributionFamily
     package let package: LinuxNativePackageName
     package let runtimeArtifactRoot: FilePath
-    package let browser: BrowserPackageInputPublication
     package let payloadRoot: FilePath
     package let outputRoot: FilePath
     package let assemblerExecutable: FilePath
@@ -775,7 +727,6 @@ package struct LinuxNativePackageAdapterPublication: Hashable, Sendable {
         family: LinuxDistributionFamily,
         package: LinuxNativePackageName,
         runtimeArtifactRoot: FilePath,
-        browser: BrowserPackageInputPublication,
         payloadRoot: FilePath,
         outputRoot: FilePath,
         assemblerExecutable: FilePath
@@ -784,7 +735,6 @@ package struct LinuxNativePackageAdapterPublication: Hashable, Sendable {
         self.family = family
         self.package = package
         self.runtimeArtifactRoot = runtimeArtifactRoot
-        self.browser = browser
         self.payloadRoot = payloadRoot
         self.outputRoot = outputRoot
         self.assemblerExecutable = assemblerExecutable
@@ -800,8 +750,6 @@ package struct AssembleLinuxNativePackageAdapterAction: ColliderAction {
             encoder.append(publication.family.rawValue)
             encoder.append(publication.package.rawValue)
             encoder.append(path: publication.runtimeArtifactRoot)
-            encoder.append(path: publication.browser.distributionRoot)
-            encoder.append(path: publication.browser.packageInputRoot)
             encoder.append(path: publication.payloadRoot)
             encoder.append(path: publication.outputRoot)
             encoder.append(path: publication.assemblerExecutable)
@@ -838,12 +786,6 @@ package struct AssembleLinuxNativePackageAdapterAction: ColliderAction {
                 ActionEffect(
                     .read,
                     scope: .input(publication.runtimeArtifactRoot)),
-                ActionEffect(
-                    .read,
-                    scope: .input(publication.browser.distributionRoot)),
-                ActionEffect(
-                    .read,
-                    scope: .input(publication.browser.packageInputRoot)),
                 ActionEffect(.readWrite, scope: .output(publication.payloadRoot)),
                 ActionEffect(
                     .readWrite,
@@ -860,15 +802,11 @@ package struct AssembleLinuxNativePackageAdapterAction: ColliderAction {
     }
 
     package func execute(in context: ActionContext) async throws {
-        let browser = try validatedBrowserPackageInput(
-            publication.browser,
-            files: context.files)
         let assembly = AssembleLinuxNativePackagesAction(
             publication: LinuxNativePackagePublication(
                 architecture: publication.architecture,
                 sourceSnapshot: FilePath("/unused/source-snapshot"),
                 runtimeArtifactRoot: publication.runtimeArtifactRoot,
-                browser: publication.browser,
                 outputRoot: publication.outputRoot,
                 assemblerExecutable: publication.assemblerExecutable,
                 builderImageID: FilePath("/unused/builder-image"),
@@ -886,7 +824,6 @@ package struct AssembleLinuxNativePackageAdapterAction: ColliderAction {
             activeDigest: runtimePublication.digest)
         let cohort = try LinuxNativePackageCohortContract(
             runtime: runtime,
-            browser: browser,
             architecture: publication.architecture)
         guard
             let package = cohort.manifest.packages.first(where: {
@@ -1034,8 +971,6 @@ extension AssembleLinuxNativePackagesAction {
         cohort: LinuxNativePackageCohortManifest,
         runtimeManifest: LinuxDistributionPackageManifest,
         runtimePayload: FilePath,
-        browserManifest: BrowserPackageInputManifest,
-        browserPayload: FilePath,
         root: FilePath,
         files: ActionFileSystem
     ) throws {
@@ -1072,58 +1007,6 @@ extension AssembleLinuxNativePackagesAction {
                     break
                 }
             }
-        case .browser:
-            let generation = try installedLinuxPackagePath(
-                "/usr/lib/nucleus-browser/\(browserManifest.payloadGeneration)",
-                in: root)
-            try copyTree(browserPayload, to: generation, files: files)
-            try files.createDirectory(
-                installedLinuxPackagePath("/usr/lib/nucleus-browser", in: root))
-            try files.replaceSymlink(
-                at: installedLinuxPackagePath(
-                    "/usr/lib/nucleus-browser/current",
-                    in: root),
-                target: browserManifest.payloadGeneration)
-            try files.createDirectory(
-                installedLinuxPackagePath("/usr/bin", in: root))
-            try files.replaceSymlink(
-                at: installedLinuxPackagePath("/usr/bin/nucleus-browser", in: root),
-                target: "../lib/nucleus-browser/current/bin/nucleus-browser")
-            let desktopTemplate = String(
-                decoding: try files.read(
-                    browserPayload.appending(
-                        "share/applications/dev.nucleus.Browser.desktop.in")),
-                as: UTF8.self)
-            let desktop = try installedLinuxPackagePath(
-                "/usr/share/applications/dev.nucleus.Browser.desktop",
-                in: root)
-            try files.createDirectory(desktop.removingLastComponent())
-            try files.write(
-                Array(
-                    desktopTemplate.replacingOccurrences(
-                        of: "@NUCLEUS_BROWSER_LAUNCHER@",
-                        with: "/usr/bin/nucleus-browser"
-                    ).utf8),
-                to: desktop)
-            try files.setPermissions(0o644, for: desktop)
-            for path in package.ownedPaths
-            where path.kind == .symbolicLink
-                && path.path.hasPrefix("/usr/share/icons/")
-            {
-                let destination = try installedLinuxPackagePath(path.path, in: root)
-                try files.createDirectory(destination.removingLastComponent())
-                try files.replaceSymlink(
-                    at: destination,
-                    target: path.symbolicLinkTarget!)
-            }
-            let sandbox = try installedLinuxPackagePath(
-                "/usr/libexec/nucleus-browser/chrome-sandbox",
-                in: root)
-            try files.createDirectory(sandbox.removingLastComponent())
-            try files.copy(
-                from: browserPayload.appending("runtime/chrome_sandbox"),
-                to: sandbox)
-            try files.setPermissions(0o4755, for: sandbox)
         case .developmentHost, .complete:
             guard let marker = package.ownedPaths.first else {
                 throw LinuxNativePackageAssemblyFailure(
@@ -1200,7 +1083,6 @@ extension AssembleLinuxNativePackagesAction {
                 Array((package.configurationFiles.joined(separator: "\n") + "\n").utf8),
                 to: control.appending("conffiles"))
         }
-        try writeMaintainerScripts(package, to: control, files: context.files)
         let controlByteCount = try linuxNativePackageLogicalByteCount(
             at: control,
             files: context.files)
@@ -1384,15 +1266,6 @@ extension AssembleLinuxNativePackagesAction {
                 ).utf8),
             to: buildInfo)
         try context.files.setPermissions(0o644, for: buildInfo)
-        let install = root.appending(".INSTALL")
-        if !package.lifecycle.afterInstall.isEmpty
-            || !package.lifecycle.afterRemove.isEmpty
-        {
-            try context.files.write(
-                Array(archInstallScript(package).utf8),
-                to: install)
-            try context.files.setPermissions(0o644, for: install)
-        }
         let mtreeSource = root.appending(".MTREE.source")
         let mtree = root.appending(".MTREE")
         try context.files.write(
@@ -1422,7 +1295,6 @@ extension AssembleLinuxNativePackagesAction {
         try context.files.remove(metadata)
         try context.files.remove(buildInfo)
         try context.files.remove(mtree)
-        try context.files.remove(install)
     }
 
     package static func validate(
@@ -1678,9 +1550,6 @@ extension AssembleLinuxNativePackagesAction {
                 abi: "glibc"),
             toolchainIdentity: toolchainIdentity,
             nativeSDKIdentities: [
-                ProductArtifactNamedIdentity(
-                    name: "browser-payload",
-                    digest: cohort.browserPayloadDigest),
                 ProductArtifactNamedIdentity(
                     name: "runtime-payload",
                     digest: cohort.runtimeArtifactDigest),
@@ -2208,7 +2077,6 @@ package func rpmSpec(_ package: LinuxNativePackageManifest) -> String {
         + "\n\n%description\n\(package.summary)\n"
         + "\n%prep\n%build\n%install\n"
         + "cp -a %{_sourcedir}/root/. %{buildroot}/\n"
-        + rpmLifecycle(package)
         + "\n%files\n%defattr(-,root,root,-)\n"
         + files.joined(separator: "\n") + "\n"
 }
@@ -2223,60 +2091,6 @@ private func relationshipStrings(_ package: LinuxNativePackageManifest) -> [Stri
         case .rpm: return "\(relationship.package) = \(version)"
         case .arch: return "\(relationship.package)=\(version)"
         }
-    }
-}
-
-private func rpmLifecycle(_ package: LinuxNativePackageManifest) -> String {
-    var sections = ""
-    if !package.lifecycle.afterInstall.isEmpty {
-        sections += "\n%post\n" + safeLifecycle(package.lifecycle.afterInstall)
-    }
-    if !package.lifecycle.afterRemove.isEmpty {
-        sections += "\n%postun\n" + safeLifecycle(package.lifecycle.afterRemove)
-    }
-    return sections
-}
-
-private func archInstallScript(_ package: LinuxNativePackageManifest) -> String {
-    var script = ""
-    if !package.lifecycle.afterInstall.isEmpty {
-        script +=
-            "post_install() {\n"
-            + safeLifecycle(
-                package.lifecycle.afterInstall) + "}\n"
-        script += "post_upgrade() { post_install; }\n"
-    }
-    if !package.lifecycle.afterRemove.isEmpty {
-        script +=
-            "post_remove() {\n"
-            + safeLifecycle(
-                package.lifecycle.afterRemove) + "}\n"
-    }
-    return script
-}
-
-private func safeLifecycle(_ commands: [String]) -> String {
-    commands.map { command in
-        let executable = command.split(separator: " ").first.map(String.init) ?? ""
-        return "command -v \(executable) >/dev/null 2>&1 && \(command) || true\n"
-    }.joined()
-}
-
-private func writeMaintainerScripts(
-    _ package: LinuxNativePackageManifest,
-    to control: FilePath,
-    files: ActionFileSystem
-) throws {
-    let scripts: [(String, [String])] = [
-        ("postinst", package.lifecycle.afterInstall),
-        ("postrm", package.lifecycle.afterRemove),
-    ]
-    for (name, commands) in scripts where !commands.isEmpty {
-        let path = control.appending(name)
-        try files.write(
-            Array(("#!/bin/sh\nset -e\n" + safeLifecycle(commands)).utf8),
-            to: path)
-        try files.setPermissions(0o755, for: path)
     }
 }
 

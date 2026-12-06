@@ -250,7 +250,7 @@ import Testing
     let current = generations.appendingPathComponent("current")
     let task = TaskDeclaration(
         id: TaskID(rawValue: "fixture.prepare-chromium-source"),
-        component: ComponentID(rawValue: "browser"),
+        component: ComponentID(rawValue: "cef"),
         outputs: [
             OutputDeclaration(
                 path: FilePath(

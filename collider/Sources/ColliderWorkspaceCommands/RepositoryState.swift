@@ -304,7 +304,7 @@ struct RepositoryState {
         return switch run.command[1] {
         case "swift-sdk": "swift-sdk"
         case "android": "android"
-        case "browser": "browser"
+        case "cef": "cef"
         default: "runtime"
         }
     }

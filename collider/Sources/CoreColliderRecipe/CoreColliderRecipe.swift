@@ -7,6 +7,8 @@ package enum CoreEntrypoints {
     package static let androidBuild = ComponentEntrypointID(rawValue: "android.build")
     package static let androidNative = ComponentEntrypointID(rawValue: "android.native")
     package static let androidVerify = ComponentEntrypointID(rawValue: "android.verify")
+    package static let macSDKConsumer = ComponentEntrypointID(rawValue: "sdk.consumer")
+    package static let macSDKExport = ComponentEntrypointID(rawValue: "sdk.build")
     package static let macSampleBuild = ComponentEntrypointID(rawValue: "mac-sample.build")
 }
 
@@ -14,6 +16,7 @@ package enum CoreTaskIDs {
     package static let gnDownload = TaskID(rawValue: "core.gn-download")
     package static let gnInstall = TaskID(rawValue: "core.gn-install")
     package static let sources = TaskID(rawValue: "core.sources")
+    package static let skiaSourceView = TaskID(rawValue: "core.skia-source-view")
     package static let androidNativeSDK = TaskID(rawValue: "core.native-sdk.android-arm64")
     package static let androidSkia = TaskID(rawValue: "core.skia.android-arm64")
     package static let androidHostBuild = TaskID(rawValue: "core.android-host.build")
@@ -54,6 +57,9 @@ public enum CoreColliderRecipe: ColliderComponent {
         /// What DEPS names, so a consumer attaches exactly those paths.
         package let dependencies: [SkiaGitDependency]
         package let externalSources: ArtifactReference
+        /// Skia's source root as the Linux and Android containers read it.
+        package let sourceView: ArtifactReference
+        package let sourceViewPath: FilePath
         package let gn: ExecutableReference
     }
 
@@ -191,16 +197,98 @@ public enum CoreColliderRecipe: ColliderComponent {
             swiftPM: macOSSwiftPM,
             environment: context.environment,
             nativeSDK: macOSNativeSDK.outputs)
+        var sdkArchive = TaskBuilder(
+            id: TaskID(rawValue: "sdk.archive.macos-arm64"), component: descriptor.id)
+        sdkArchive.consume(macOSSkia.buildDirectory)
+        sdkArchive.consume(sources.externalSources)
+        let archivePath = context.buildRoot.appending("sdk/macos-arm64/libNucleusSkia.a")
+        let _: ArtifactReference = try sdkArchive.output(
+            "archive", path: archivePath, validation: .regularFile)
+        let frameworkPath = archivePath.removingLastComponent().appending("NucleusSkia.xcframework")
+        let framework: ArtifactReference = try sdkArchive.output(
+            "xcframework", path: frameworkPath, validation: .nonEmptyDirectory)
+        let zipPath = frameworkPath.removingLastComponent().appending("NucleusSkia.xcframework.zip")
+        let checksumPath = zipPath.removingLastComponent().appending(
+            "NucleusSkia.xcframework.zip.sha256")
+        let _: ArtifactReference = try sdkArchive.output(
+            "zip", path: zipPath, validation: .regularFile)
+        let _: ArtifactReference = try sdkArchive.output(
+            "checksum", path: checksumPath, validation: .regularFile)
+        let packageRoot = macOSSwiftPM.context.packageRoot
+        let skiaHeaderRoots = [
+            packageRoot.appending("core/third-party/skia"), sources.materializationRoot,
+        ]
+        let graphiteBridge = packageRoot.appending("core/swift/Sources/NucleusSkiaGraphite/cxx")
+        let textBridge = packageRoot.appending("core/render-cxx/skia")
+        let sdkArchiveTask = sdkArchive.build(
+            inputs: [skiaHeaderRoots[0], graphiteBridge, textBridge].map { .sourceCheckout($0) },
+            locks: [.checkout("core-macos-sdk")],
+            action: try AnyColliderAction(
+                AssembleMacOSSkiaArchiveAction(
+                    source: macOSSkia.buildDirectory.path,
+                    destination: archivePath,
+                    framework: frameworkPath, zip: zipPath, checksum: checksumPath,
+                    headerRoots: skiaHeaderRoots,
+                    bridgeSources: [
+                        graphiteBridge.appending("Graphite.cpp"),
+                        textBridge.appending("TextRegistry.cpp"),
+                        textBridge.appending("skia_text_backend.cpp"),
+                    ],
+                    archives: skiaArchives(for: .macOS))))
+        let sdkClosure = try MacOSSDKSourceClosure(graph: macOSSwiftPM.sourceGraph)
+        let sdkSources = sdkClosure.targets.map {
+            PublishMacOSSDKSnapshotAction.Source(name: $0.name, path: $0.path)
+        }
+        let tracyHeaders = macOSSwiftPM.context.packageRoot.appending(
+            "swift-tracy/third-party/tracy/public")
+        let snapshotPath = archivePath.removingLastComponent().appending("snapshot")
+        var sdkSnapshot = TaskBuilder(
+            id: TaskID(rawValue: "sdk.export.macos-arm64"), component: descriptor.id)
+        sdkSnapshot.consume(framework)
+        let snapshot: ArtifactReference = try sdkSnapshot.output(
+            "snapshot", path: snapshotPath, validation: .nonEmptyDirectory)
+        let sdkSnapshotTask = sdkSnapshot.build(
+            inputs: (sdkSources.map { $0.path } + [tracyHeaders]).map { .sourceCheckout($0) },
+            locks: [.checkout("core-macos-sdk")],
+            action: try AnyColliderAction(
+                PublishMacOSSDKSnapshotAction(
+                    sources: sdkSources, tracyHeaders: tracyHeaders, framework: framework.path,
+                    output: snapshotPath, manifest: sdkClosure.manifest, version: "0.1.0")))
+        let consumerFixture = packageRoot.appending("integration-tests/sdk-consumer")
+        let consumerWorkspace = context.buildRoot.appending("sdk/consumer-macos-arm64")
+        var sdkConsumer = TaskBuilder(
+            id: TaskID(rawValue: "sdk.consumer.macos-arm64"), component: descriptor.id)
+        sdkConsumer.consume(snapshot)
+        let _: ArtifactReference = try sdkConsumer.output(
+            "workspace", path: consumerWorkspace, validation: .nonEmptyDirectory)
+        let sdkConsumerTask = sdkConsumer.build(
+            inputs: [.sourceCheckout(consumerFixture)],
+            locks: [.checkout("core-macos-sdk")],
+            assessmentPolicy: .always,
+            action: try AnyColliderAction(
+                BuildMacOSSDKConsumerAction(
+                    fixture: consumerFixture, snapshot: snapshot.path, workspace: consumerWorkspace)
+            ))
         tasks +=
             macOSTools.tasks + [
                 androidSkia.task, androidNativeSDK.task, androidHost.task,
                 androidValidation.task, androidBuild, macOSSkia.task, macOSNativeSDK.task,
-                macOSTest, macSample,
+                macOSTest, macSample, sdkArchiveTask, sdkSnapshotTask, sdkConsumerTask,
             ]
         func producers(_ matches: (String) -> Bool) -> Set<StorageProducer> {
             Set(tasks.compactMap { matches($0.id.rawValue) ? .task($0.id) : nil })
         }
         var storage: [StorageDeclaration] = [
+            StorageDeclaration(
+                id: "core-macos-sdk-export",
+                owner: descriptor.id,
+                producers: [
+                    .task(sdkArchiveTask.id), .task(sdkSnapshotTask.id), .task(sdkConsumerTask.id),
+                ],
+                storageClass: .published,
+                root: context.buildRoot.appending("sdk"),
+                safetyRoot: context.buildRoot,
+                retentionPolicy: .singleWorkingSet),
             StorageDeclaration(
                 id: "core-skia-source-materialization",
                 owner: descriptor.id,
@@ -231,6 +319,7 @@ public enum CoreColliderRecipe: ColliderComponent {
                         || $0 == CoreTaskIDs.macOSGNInstall.rawValue
                         || $0 == CoreTaskIDs.macOSNinjaDownload.rawValue
                         || $0 == CoreTaskIDs.macOSNinjaInstall.rawValue
+                        || $0 == CoreTaskIDs.skiaSourceView.rawValue
                 },
                 storageClass: .cache,
                 root: skiaInputRoot,
@@ -301,6 +390,9 @@ public enum CoreColliderRecipe: ColliderComponent {
                     id: CoreEntrypoints.androidVerify,
                     roots: [androidBuild.id]),
                 ComponentEntrypoint(id: .testDefault, roots: [macOSTest.id]),
+                ComponentEntrypoint(
+                    id: CoreEntrypoints.macSDKConsumer, roots: [sdkConsumerTask.id]),
+                ComponentEntrypoint(id: CoreEntrypoints.macSDKExport, roots: [sdkSnapshotTask.id]),
                 ComponentEntrypoint(
                     id: CoreEntrypoints.macSampleBuild,
                     roots: [macSample.id]),
@@ -686,11 +778,30 @@ public enum CoreColliderRecipe: ColliderComponent {
                         archive: gnArchive,
                         executable: gnExecutable,
                         builder: builder)))
+        let sourceViewPath = downloadRoot.appending("container-source-view")
+        var viewBuilder = TaskBuilder(
+            id: CoreTaskIDs.skiaSourceView,
+            component: ComponentID(rawValue: "core"))
+        let sourceView: ArtifactReference = try viewBuilder.output(
+            "source-view",
+            path: sourceViewPath,
+            validation: .nonEmptyDirectory)
+        let view = viewBuilder.build(
+            inputs: [.sourceCheckout(skia)],
+            locks: [.checkout("core-sources")],
+            action:
+                try AnyColliderAction(
+                    AssembleSkiaSourceViewAction(
+                        skia: skia,
+                        view: sourceViewPath,
+                        dependencyRoots: skiaDependencyRoots(dependencies))))
         return SkiaSourceArtifacts(
-            tasks: [download, sources, install],
+            tasks: [download, sources, install, view],
             materializationRoot: materializationRoot,
             dependencies: dependencies,
             externalSources: externalSources,
+            sourceView: sourceView,
+            sourceViewPath: sourceViewPath,
             gn: gn)
     }
 
@@ -742,10 +853,7 @@ public enum CoreColliderRecipe: ColliderComponent {
             mode: "linux",
             artifactTarget: target.artifactTarget,
             containerEnvironment: targetEnvironment(target),
-            externalSources: sources.externalSources,
-            materializationRoot: sources.materializationRoot,
-            dependencies: sources.dependencies,
-            gn: sources.gn,
+            sources: sources,
             builder: builder)
     }
 
@@ -780,10 +888,7 @@ public enum CoreColliderRecipe: ColliderComponent {
             mode: "android",
             artifactTarget: .androidARM64(apiLevel: minimumAndroidAPI),
             containerEnvironment: [:],
-            externalSources: sources.externalSources,
-            materializationRoot: sources.materializationRoot,
-            dependencies: sources.dependencies,
-            gn: sources.gn,
+            sources: sources,
             builder: builder)
     }
 
@@ -1770,35 +1875,19 @@ private func androidNDKCxxRuntimePath(_ ndk: FilePath) -> FilePath {
             + "aarch64-linux-android/libc++_shared.so")
 }
 
-/// The DEPS checkouts, attached where Skia's own build names them.
+/// The paths DEPS checkouts occupy beneath Skia's source root.
 ///
-/// Skia's `BUILD.gn` files reach for `third_party/externals/...` relative to
-/// the source root, and that root is a read-only share of a checkout this
-/// identity does not own. The checkouts are materialized elsewhere and
-/// attached over the paths the build expects, which the runtime supports: a
-/// share nested inside another is established rather than shadowed, and
-/// `test.source-image.attachment` asserts that against a guest kernel.
-///
-/// `third_party/externals` is attached as one directory because every entry in
-/// it comes from DEPS, and anything DEPS names outside it is attached on its
-/// own, because its parent holds source the build also needs. Deriving the set
-/// this way means a DEPS entry added outside `third_party/externals` arrives
-/// with its own mount rather than silently missing.
-private func skiaDependencyMounts(
-    materializationRoot: FilePath,
-    dependencies: [SkiaGitDependency]
-) -> [OCIMount] {
+/// `third_party/externals` is one root because every entry in it comes from
+/// DEPS, and anything DEPS names outside it is a root of its own, because its
+/// parent holds source the build also needs. Deriving the set this way means a
+/// DEPS entry added outside `third_party/externals` arrives in the view rather
+/// than silently missing.
+private func skiaDependencyRoots(_ dependencies: [SkiaGitDependency]) -> [String] {
     let externals = "third_party/externals/"
     let outside = dependencies.map(\.relativePath).filter {
         !$0.hasPrefix(externals)
     }
-    let roots = [String(externals.dropLast())] + outside.sorted()
-    return roots.map { relative in
-        OCIMount(
-            source: materializationRoot.appending(relative),
-            target: "/src/" + relative,
-            access: .readOnly)
-    }
+    return [String(externals.dropLast())] + outside.sorted()
 }
 
 private func skiaTask(
@@ -1810,12 +1899,10 @@ private func skiaTask(
     mode: String,
     artifactTarget: ArtifactTarget,
     containerEnvironment: [String: String],
-    externalSources: ArtifactReference,
-    materializationRoot: FilePath,
-    dependencies: [SkiaGitDependency],
-    gn: ExecutableReference,
+    sources: CoreColliderRecipe.SkiaSourceArtifacts,
     builder: NativeOCIConfiguration
 ) throws -> CoreColliderRecipe.SkiaBuildArtifacts {
+    let gn = sources.gn
     let skia = root.appending("third-party/skia")
     let containerBuildDirectory = "/build"
     let buildWorkspace = PersistentWorkspaceDeclaration(
@@ -1835,29 +1922,33 @@ private func skiaTask(
         filesystem: .ext4,
         journal: .writeback64MiB,
         retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024))
-    let mounts =
-        [
-            OCIMount(
-                source: skia,
-                target: "/src",
-                access: .readOnly),
-            OCIMount(
-                boundedExport: exportDirectory,
-                target: "/export"),
-            OCIMount(
-                source: builder.swiftSDKRoot,
-                target: "/swift-sdk",
-                access: .readOnly),
-            // GN is mounted from the storage it was installed into, rather than
-            // read out of the read-only source mount it used to be written into.
-            OCIMount(
-                source: gn.path.removingLastComponent(),
-                target: "/gn",
-                access: .readOnly),
-        ]
-        + skiaDependencyMounts(
-            materializationRoot: materializationRoot,
-            dependencies: dependencies)
+    let mounts = [
+        OCIMount(
+            source: sources.sourceViewPath,
+            target: "/src",
+            access: .readOnly),
+        OCIMount(
+            source: skia,
+            target: AssembleSkiaSourceViewAction.checkoutMount.string,
+            access: .readOnly),
+        OCIMount(
+            source: sources.materializationRoot,
+            target: AssembleSkiaSourceViewAction.dependencyMount.string,
+            access: .readOnly),
+        OCIMount(
+            boundedExport: exportDirectory,
+            target: "/export"),
+        OCIMount(
+            source: builder.swiftSDKRoot,
+            target: "/swift-sdk",
+            access: .readOnly),
+        // GN is mounted from the storage it was installed into, rather than
+        // read out of the read-only source mount it used to be written into.
+        OCIMount(
+            source: gn.path.removingLastComponent(),
+            target: "/gn",
+            access: .readOnly),
+    ]
     let persistentWorkspaceMounts = [
         OCIPersistentWorkspaceMount(
             workspace: buildWorkspace,
@@ -1905,7 +1996,8 @@ private func skiaTask(
     var task = TaskBuilder(
         id: id,
         component: ComponentID(rawValue: "core"))
-    task.consume(externalSources)
+    task.consume(sources.externalSources)
+    task.consume(sources.sourceView)
     task.consume(gn)
     task.consume(builder.image)
     task.consume(builder.nativeSysroot)
@@ -2147,6 +2239,119 @@ private struct RunHostSkiaBuildAction: ColliderAction {
                 output: .logged))
         guard result.succeeded else {
             throw result.executionFailure(reason: "Skia host build failed")
+        }
+    }
+}
+
+/// Skia's source root as its Linux and Android containers read it.
+///
+/// GN needs one root holding the checkout with the DEPS checkouts beneath it,
+/// at the paths DEPS names. The checkout is a read-only share this identity
+/// does not own, and Skia ignores the paths DEPS names, so a clean checkout
+/// does not have them. Mounting the dependencies over those paths asked the
+/// guest to create the mountpoints inside a read-only share, which fails, and
+/// it only ever worked where an older checkout had left the directories behind.
+/// The view is built where Collider writes instead: links to the checkout's
+/// top-level entries and to the dependency roots, and `third_party` rebuilt as
+/// real directories of per-file links, so Skia's `../externals/...` references
+/// resolve beneath the view rather than the checkout. Every link names a
+/// container path, so one view serves every target and never names the host.
+package struct AssembleSkiaSourceViewAction: ColliderAction {
+    package struct Identity: ColliderActionIdentity {
+        let skia: FilePath
+        let view: FilePath
+        let dependencyRoots: [String]
+
+        package func encode(into encoder: inout IdentityEncoder) {
+            encoder.append(path: skia)
+            encoder.append(path: view)
+            encoder.appendSequence(dependencyRoots) { $0.append($1) }
+        }
+    }
+
+    package static let kind: ActionKind = "core.assemble-skia-source-view"
+    /// Where the containers mount the checkout.
+    package static let checkoutMount = FilePath("/skia")
+    /// Where the containers mount the DEPS materialization root.
+    package static let dependencyMount = FilePath("/skia-dependencies")
+
+    package let skia: FilePath
+    package let view: FilePath
+    package let dependencyRoots: [String]
+
+    package init(skia: FilePath, view: FilePath, dependencyRoots: [String]) {
+        self.skia = skia
+        self.view = view
+        self.dependencyRoots = dependencyRoots
+    }
+
+    package var identity: Identity {
+        Identity(skia: skia, view: view, dependencyRoots: dependencyRoots)
+    }
+
+    package var requirements: ActionRequirements {
+        ActionRequirements(
+            effects: [
+                ActionEffect(.read, scope: .input(skia)),
+                ActionEffect(.readWrite, scope: .output(view)),
+            ],
+            executionPlatform: .macOSARM64Native)
+    }
+
+    package func execute(in context: ActionContext) async throws {
+        let files = context.files
+        let topLevel = Set(dependencyRoots.filter { !$0.contains("/") })
+        let nested = dependencyRoots.filter { $0.contains("/") }
+        for root in nested where !root.hasPrefix("third_party/") {
+            throw SkiaSourceViewFailure.unsupportedDependencyRoot(root)
+        }
+        if try files.metadataWithoutFollowingSymlinks(for: view) != nil {
+            try files.remove(view)
+        }
+        try files.createDirectory(view)
+        let replaced = topLevel.union([".git", "third_party"])
+        for entry in try files.listDirectory(skia)
+        where !replaced.contains(entry.relativePath) {
+            try files.replaceSymlink(
+                at: view.appending(entry.relativePath),
+                target: Self.checkoutMount.appending(entry.relativePath).string)
+        }
+        let thirdParty = view.appending("third_party")
+        try files.createDirectory(thirdParty)
+        for entry in try files.listRecursively(skia.appending("third_party")) {
+            let relative = "third_party/" + entry.relativePath
+            guard
+                !nested.contains(where: {
+                    relative == $0 || relative.hasPrefix($0 + "/")
+                })
+            else { continue }
+            let destination = view.appending(relative)
+            switch entry.metadata.type {
+            case .directory:
+                try files.createDirectory(destination)
+            default:
+                try files.replaceSymlink(
+                    at: destination,
+                    target: Self.checkoutMount.appending(relative).string)
+            }
+        }
+        for root in topLevel.sorted() + nested {
+            let destination = view.appending(root)
+            try files.createDirectory(destination.removingLastComponent())
+            try files.replaceSymlink(
+                at: destination,
+                target: Self.dependencyMount.appending(root).string)
+        }
+    }
+}
+
+private enum SkiaSourceViewFailure: Error, CustomStringConvertible {
+    case unsupportedDependencyRoot(String)
+
+    var description: String {
+        switch self {
+        case .unsupportedDependencyRoot(let root):
+            "Skia DEPS names \(root), which lies beneath a checkout directory the source view links whole"
         }
     }
 }

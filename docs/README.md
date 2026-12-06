@@ -158,8 +158,7 @@ implementation inputs are available:
 1. [Swift target SDK and Skia](swift-sdk-and-skia-qualification-plan.md)
 2. [Visibility and native linking](visibility-and-native-link-qualification-plan.md)
 3. [Wayland compositor residual behavior](wayland-compositor-residual-qualification-plan.md)
-4. [Chromium and CEF products](chromium-cef-product-qualification-plan.md)
-5. [Nucleus Browser](nucleus-browser-qualification-plan.md)
+4. [CEF product](chromium-cef-product-qualification-plan.md)
 
 ## Completed architecture consolidation
 
@@ -238,7 +237,6 @@ implementation inputs are available:
 ## Deferred product plans
 
 - [Collider ratatui TUI](collider-ratatui-tui-plan.md)
-- [Browser custom UI](nucleus-browser-custom-ui-plan.md)
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) Phases 7 and 8 cover Mac-produced Windows artifacts and Windows arm64 qualification.
 
@@ -251,4 +249,4 @@ implementation inputs are available:
 - [Linux build toolchain faults](linux-build-toolchain-faults.md)
 - [Compositor hardware qualification](compositor-followups.md)
 - [WWDC26 Swift what's new transcript](wwdc26-swift-whatsnew.txt)
-- [Chromium/CEF](../chromium/README.md) and [CEF](../cef/README.md) contain component qualification commands and current runtime contracts.
+- [CEF](../chromium/README.md) contains component qualification commands and current runtime contracts.

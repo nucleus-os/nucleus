@@ -46,12 +46,12 @@ publishes immutable typed state and accepts typed commands.
 Gate: private fixture services prove reconnection, malformed peer handling,
 cancellation, authorization, and teardown without a live desktop.
 
-## Phase 4 — Add browser-backed product surfaces
+## Phase 4 — Add CEF-backed product surfaces
 
 After CEF product qualification passes, host the Apple Music surface in a
 separate shell service process. Exchange only commands, input, lifecycle, and
-GPU-buffer metadata through narrow opaque-handle boundaries. A browser crash
-cannot terminate or stall the shell.
+GPU-buffer metadata through narrow opaque-handle boundaries. A CEF crash cannot
+terminate or stall the shell.
 
 Gate: process crash/restart, focus, audio ownership, explicit synchronization,
 GPU-buffer retirement, and complete resource cleanup pass.
@@ -76,7 +76,7 @@ stale serials, secure-field redaction, and credential zeroization.
 
 Run the complete native session acceptance suite with output hotplug,
 pause/resume, service restart, lock/unlock, application launch, notification and
-panel activity, browser-service failure, and shutdown.
+panel activity, CEF-service failure, and shutdown.
 
 Gate: the installed runtime contains only the native shell path and every
 required shell capability is either functional or a directed startup failure.

@@ -53,12 +53,15 @@ on the command line.
 
 ## Phase 1 — Express the public closure without unsafe flags
 
+Status: active.
+
 The source of every target in the macOS closure of `Nucleus` and
 `NucleusFoundation` builds from settings a generated manifest can state.
 
 - Skia's compile definitions become `.define` settings, with `SK_METAL` on
   Apple platforms and `SK_VULKAN` elsewhere.
-- C++20 becomes the package's `cxxLanguageStandard`.
+- C++20 becomes the package's `cxxLanguageStandard`. Swift, C, and C++
+  diagnostics use SwiftPM's typed warning settings.
 - Skia's headers reach the bridge targets through `.headerSearchPath` settings
   into `core/third-party/skia`, replacing the `-isystem` flags Collider passes.
 - The only remaining unsafe settings in that closure are the Skia link
@@ -68,6 +71,8 @@ The source of every target in the macOS closure of `Nucleus` and
 Gate: the `macos-arm64` lane and the Linux lanes pass on the changed manifest.
 
 ## Phase 2 — Export the macOS SDK
+
+Status: active.
 
 A Collider task, `sdk.export.macos-arm64`, writes the SDK into the build store
 from the macOS native SDK and the checkout.
@@ -91,6 +96,8 @@ snapshot.
 
 ## Phase 3 — Consume the export as a third party
 
+Status: active.
+
 `integration-tests/sdk-consumer` is a package whose manifest depends on
 `https://github.com/nucleus-os/nucleus-sdk` by exact version, and nothing else
 from Nucleus.
@@ -106,6 +113,8 @@ Gate: the lane resolves, builds, and tests the consumer against the export.
 This replaces Phase 6 of the macOS Metal app host plan.
 
 ## Phase 4 — Move Homo Infinitus onto the SDK
+
+Status: active.
 
 The game repository's manifest depends on the SDK by its published URL and
 exact version. Until the first publication, its developer maps the URL to the

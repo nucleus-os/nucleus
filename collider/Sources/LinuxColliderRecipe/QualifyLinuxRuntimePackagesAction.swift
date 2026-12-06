@@ -150,7 +150,6 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
                         "install-old", "upgrade-new", "downgrade-old",
                         "remove-old", "reinstall-new", "remove-new",
                     ]
-                    && report.lifecycleInvocations >= 6
             })
         else {
             throw LinuxNativePackageQualificationFailure(

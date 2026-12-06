@@ -2,12 +2,11 @@ import ColliderCore
 import Foundation
 import SystemPackage
 
-package struct BuildChromiumProductAction: ColliderAction {
+package struct BuildChromiumAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
-        let build: ChromiumProductBuild
+        let build: ChromiumBuild
 
         package func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(build.product.rawValue)
             encoder.append(build.target.architecture.rawValue)
             encoder.append(path: build.sourceRoot)
             encoder.append(path: build.buildManifest)
@@ -32,11 +31,11 @@ package struct BuildChromiumProductAction: ColliderAction {
         }
     }
 
-    package static let kind: ActionKind = "browser.build-product"
+    package static let kind: ActionKind = "cef.build"
 
-    let build: ChromiumProductBuild
+    let build: ChromiumBuild
 
-    package init(build: ChromiumProductBuild) {
+    package init(build: ChromiumBuild) {
         self.build = build
     }
 
@@ -206,7 +205,6 @@ package struct BuildChromiumProductAction: ColliderAction {
             throw failure("Chromium clang is missing: \(clang)")
         }
         let identity = ChromiumBuildIdentity(
-            product: build.product.rawValue,
             architecture: build.target.architecture.rawValue,
             sourceID: sourceID,
             sourceManifestSHA256: try context.files.digest(
@@ -286,7 +284,7 @@ package struct BuildChromiumProductAction: ColliderAction {
         return Array(try encoder.encode(value))
     }
 
-    private func failure(_ message: String) -> ChromiumProductActionFailure {
+    private func failure(_ message: String) -> ChromiumBuildActionFailure {
         .invalidOutput(message)
     }
 }
@@ -297,7 +295,6 @@ private struct ChromiumProfileIdentity: Codable {
 }
 
 private struct ChromiumBuildIdentity: Codable {
-    let product: String
     let architecture: String
     let sourceID: String
     let sourceManifestSHA256: String
@@ -312,7 +309,7 @@ private struct ChromiumBuildManifest: Codable {
     let buildID: String
 }
 
-private enum ChromiumProductActionFailure: Error, CustomStringConvertible {
+private enum ChromiumBuildActionFailure: Error, CustomStringConvertible {
     case invalidOutput(String)
 
     var description: String {

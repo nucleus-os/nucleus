@@ -327,7 +327,7 @@ then executed against that store with `native.builder-dependencies` reporting
 `localClean` and no image rebuilt or base re-pulled.
 
 The packaging graph then ran against the same store with both image families
-reporting `localClean`, `browser.builder-dependencies` alongside
+reporting `localClean`, the Chromium builder dependencies alongside
 `native.builder-dependencies`, so the Chromium family's retention is established
 by a graph that consumed it rather than argued from its classification.
 

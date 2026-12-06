@@ -4,19 +4,22 @@ import Testing
 
 @testable import ColliderWorkspaceCommands
 
-/// A lane no sweep selects is verified by nobody. The browser lane was added by
-/// name for `.build` and not for `.testDefault`, which left its focused Ozone
+/// A lane no sweep selects is verified by nobody. The CEF lane was once added
+/// by name for `.build` and not for `.testDefault`, which left its focused Ozone
 /// and Viz presenter suites out of the plan entirely -- absent rather than
-/// skipped as clean, so no run reported them and nothing failed. That is the
-/// same condition that had already let three defects sit in the CEF build lane
-/// until the day something finally compiled it.
-@Test func verifyingEverythingSelectsBothHalvesOfTheBrowserLane() {
+/// skipped as clean, so no run reported them and nothing failed.
+@Test func verifyingEverythingSelectsBothHalvesOfTheCEFLane() {
     let requests = ComponentRegistry.verificationRequests(selection: nil)
-    let browser = requests.filter { $0.spelling == "browser" }
+    let cef = requests.filter { $0.spelling == "cef" }
 
-    #expect(browser.contains { $0.entrypoint == ComponentEntrypointID.build })
-    #expect(browser.contains { $0.entrypoint == ComponentEntrypointID.testDefault })
-    #expect(browser.count == 2)
+    #expect(cef.contains { $0.entrypoint == ComponentEntrypointID.build })
+    #expect(cef.contains { $0.entrypoint == ComponentEntrypointID.testDefault })
+    #expect(cef.count == 2)
+}
+
+@Test func verifyingEverythingBuildsTheStandaloneSDKConsumer() {
+    let requests = ComponentRegistry.verificationRequests(selection: "all")
+    #expect(requests.contains { $0.spelling == "sdk" && $0.entrypoint == .testDefault })
 }
 
 /// Packaging consumes what building and testing produce, so it is asked for
@@ -24,18 +27,14 @@ import Testing
 @Test func verificationAsksForPackagingAfterWhatItConsumes() {
     let requests = ComponentRegistry.verificationRequests(selection: nil)
     let packaging = requests.lastIndex { $0.entrypoint == LinuxEntrypoints.packageRuntime }
-    let browserBuild = requests.firstIndex {
-        $0.spelling == "browser" && $0.entrypoint == ComponentEntrypointID.build
-    }
-    let browserTest = requests.firstIndex {
-        $0.spelling == "browser" && $0.entrypoint == ComponentEntrypointID.testDefault
-    }
+    let build = requests.firstIndex { $0.entrypoint == ComponentEntrypointID.build }
+    let test = requests.firstIndex { $0.entrypoint == ComponentEntrypointID.testDefault }
 
     #expect(packaging != nil)
-    #expect(browserBuild != nil)
-    #expect(browserTest != nil)
-    #expect(browserBuild! < packaging!)
-    #expect(browserTest! < packaging!)
+    #expect(build != nil)
+    #expect(test != nil)
+    #expect(build! < packaging!)
+    #expect(test! < packaging!)
 }
 
 /// A named selection verifies what was named and nothing else. The extra lanes

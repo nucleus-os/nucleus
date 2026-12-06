@@ -34,7 +34,7 @@ package struct PrepareChromiumSourceAction: ColliderAction {
         }
     }
 
-    package static let kind: ActionKind = "browser.prepare-source"
+    package static let kind: ActionKind = "cef.prepare-source"
 
     let preparation: ChromiumSourcePreparation
 
@@ -570,7 +570,7 @@ package struct PrepareChromiumSourceAction: ColliderAction {
             environment: environment,
             context: context)
         guard depotCommit == preparation.sourceLock.depotTools.commit else {
-            throw failure("depot_tools does not match the browser source lock")
+            throw failure("depot_tools does not match the Chromium source lock")
         }
         let chromium = sourceRoot.appending("chromium/src")
         return ChromiumSourceProvenance(
@@ -808,7 +808,7 @@ package struct PrepareChromiumSourceAction: ColliderAction {
         }
         guard matches.count == 1, let repository = matches.first else {
             throw failure(
-                "browser source lock must contain exactly one \(name) repository")
+                "Chromium source lock must contain exactly one \(name) repository")
         }
         return repository
     }
@@ -834,7 +834,7 @@ package struct PrepareChromiumSourceAction: ColliderAction {
         files: ActionFileSystem
     ) throws -> ChromiumSourceFileIdentity {
         guard try isNonEmptyFile(path, files: files) else {
-            throw failure("browser source profile is missing: \(path)")
+            throw failure("Chromium source profile is missing: \(path)")
         }
         return ChromiumSourceFileIdentity(
             name: path.lastComponent?.string ?? "",

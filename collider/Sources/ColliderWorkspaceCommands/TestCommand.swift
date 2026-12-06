@@ -8,7 +8,7 @@ struct Test: TaskControlledCommand {
     @OptionGroup var taskOptions: TaskControlOptions
     @Argument(
         help: """
-            all, runtime, collider, android, macos, browser, loader, \
+            all, runtime, collider, android, macos, cef, loader, \
             gpu-headless, gpu-drm, or a component name.
             """)
     var component: String?

@@ -320,8 +320,8 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(storageOwners["linux-arm64-native-package-generations"] == "linux")
     #expect(storageOwners["linux-x86_64-native-package-generations"] == "linux")
     #expect(storageOwners["linux-package-source-snapshot"] == "linux")
-    #expect(storageOwners["browser-product-arm64-generations"] == "browser")
-    #expect(storageOwners["browser-product-x86_64-generations"] == "browser")
+    #expect(storageOwners["cef-arm64-generations"] == "cef")
+    #expect(storageOwners["cef-x86_64-generations"] == "cef")
     let swiftBuildRegression = try #require(
         withoutLinuxOperations.tasks.first {
             $0.id == NativeBuilderTaskIDs.swiftBuildRegressionTest
@@ -482,7 +482,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
             || kind == "linux.package-runtime-adapter"
             || kind == "linux.package-control-adapters"
     }
-    #expect(packageExecutionTasks.count == 20)
+    #expect(packageExecutionTasks.count == 12)
     for architecture in PlatformArchitecture.allCases {
         let packageNames = LinuxNativePackageName.allCases
         for package in packageNames where !package.isControlOnly {
@@ -578,16 +578,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         #expect(task.assessmentPolicy == .incremental)
         #expect(dependencies.contains(sourceSnapshot.id))
         #expect(dependencies.contains(LinuxTaskIDs.runtimeArtifact(architecture)))
-        #expect(
-            dependencies.contains(
-                TaskID(
-                    rawValue:
-                        "browser.\(architecture.rawValue).package-input")))
-        #expect(
-            dependencies.contains(
-                TaskID(
-                    rawValue:
-                        "browser.browser.\(architecture.rawValue).artifact")))
+        #expect(!dependencies.contains { $0.rawValue.hasPrefix("cef.") })
         for package in packageNames {
             for family in LinuxDistributionFamily.allCases {
                 #expect(
@@ -1462,7 +1453,7 @@ private func artifactInput(
     let declared = Set(catalog.tasks.map(\.id))
     for selection in [
         "runtime", "tracy", "vulkan", "wayland", "core", "config", "ipc",
-        "linux", "rn", "compositor", "shell", "browser", "android", "macos",
+        "linux", "rn", "compositor", "shell", "cef", "android", "macos",
         "loader", "gpu-headless",
     ] {
         #expect(
@@ -1481,7 +1472,7 @@ private func artifactInput(
 
     for selection in [
         "all", "runtime", "tracy", "vulkan", "wayland", "core", "config",
-        "ipc", "linux", "rn", "compositor", "shell", "browser", "swift-sdk",
+        "ipc", "linux", "rn", "compositor", "shell", "cef", "swift-sdk",
         "android",
     ] {
         #expect(
@@ -2175,17 +2166,21 @@ private func artifactInput(
         builder: builder
     ).task
     let linuxExecutions = try await ociExecutions(in: linuxTask.action)
-    // The build still finds the checkouts where Skia's own BUILD.gn files name
-    // them, by a share nested inside the read-only source share rather than by
-    // having been written into it.
-    let externals = try #require(
-        linuxExecutions[0].mounts.first {
-            $0.target == "/src/third_party/externals"
-        })
+    // The build reads a Collider-owned view as its source root, beside the
+    // checkout and the DEPS checkouts the view links to. Nothing is mounted
+    // inside another read-only share, so no mountpoint has to exist in a
+    // checkout that ignores the paths DEPS names.
+    let mounts = Dictionary(
+        uniqueKeysWithValues: linuxExecutions[0].mounts.map { ($0.target, $0) })
+    #expect(mounts["/src"]?.source == sources.sourceViewPath)
+    #expect(mounts["/skia"]?.source == root.appending("third-party/skia"))
+    #expect(mounts["/skia-dependencies"]?.source == materializationRoot)
     #expect(
-        externals.source == materializationRoot.appending("third_party/externals"))
-    #expect(externals.isReadOnly)
-    #expect(linuxExecutions[0].mounts.contains { $0.target == "/src" })
+        ["/src", "/skia", "/skia-dependencies"].allSatisfy {
+            mounts[$0]?.isReadOnly == true
+        })
+    #expect(!mounts.keys.contains { $0.hasPrefix("/src/") })
+    #expect(linuxTask.dependencies.contains(CoreTaskIDs.skiaSourceView))
     #expect(
         linuxExecutions[0].command.contains {
             $0.contains(#"cc="/usr/bin/clang""#)
@@ -2233,9 +2228,14 @@ private func artifactInput(
             executions.allSatisfy {
                 $0.mounts.contains(
                     OCIMount(
-                        source: root.appending("third-party/skia"),
+                        source: sources.sourceViewPath,
                         target: "/src",
                         access: .readOnly))
+                    && $0.mounts.contains(
+                        OCIMount(
+                            source: root.appending("third-party/skia"),
+                            target: "/skia",
+                            access: .readOnly))
             })
         #expect(
             executions.allSatisfy {

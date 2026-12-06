@@ -98,11 +98,6 @@ package struct ChromiumSourcePreparation: Hashable, Sendable {
     }
 }
 
-package enum ChromiumProduct: String, CaseIterable, Hashable, Sendable {
-    case cef
-    case browser
-}
-
 package struct ChromiumLinuxTarget: Hashable, Sendable {
     package let architecture: PlatformArchitecture
 
@@ -151,12 +146,11 @@ package let chromiumV8BuiltinsPGOProfile = "x64.profile"
 package let chromiumLinuxClangRoot = "third_party/llvm-build/Linux_x64"
 
 package func chromiumOutputWorkspace(
-    product: ChromiumProduct,
     target: ChromiumLinuxTarget
 ) -> PersistentWorkspaceDeclaration {
     PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
-            key: "chromium-\(product.rawValue)-output",
+            key: "chromium-cef-output",
             artifactTarget: target.artifactTarget,
             role: "build"),
         capacityBytes: 150 * 1_024 * 1_024 * 1_024,
@@ -256,8 +250,7 @@ package struct ChromiumSourceImaging: Hashable, Sendable {
     }
 }
 
-package struct ChromiumProductBuild: Hashable, Sendable {
-    package let product: ChromiumProduct
+package struct ChromiumBuild: Hashable, Sendable {
     package let target: ChromiumLinuxTarget
     package let sourceRoot: FilePath
     package let buildManifest: FilePath
@@ -272,7 +265,6 @@ package struct ChromiumProductBuild: Hashable, Sendable {
     package let environment: [String: String]
 
     package init(
-        product: ChromiumProduct,
         target: ChromiumLinuxTarget,
         sourceRoot: FilePath,
         buildManifest: FilePath,
@@ -286,7 +278,6 @@ package struct ChromiumProductBuild: Hashable, Sendable {
         jobs: UInt32,
         environment: [String: String]
     ) {
-        self.product = product
         self.target = target
         self.sourceRoot = sourceRoot
         self.buildManifest = buildManifest
@@ -324,54 +315,6 @@ package struct ChromiumProductBuild: Hashable, Sendable {
             workspace: compilerCacheWorkspace,
             target: "/ccache",
             access: .readWrite)
-    }
-}
-
-package struct BrowserArtifactAssembly: Hashable, Sendable {
-    package let target: ChromiumLinuxTarget
-    package let chromiumSource: FilePath
-    package let buildManifest: FilePath
-    package let sourceImage: FilePath
-    package let outputWorkspace: PersistentWorkspaceDeclaration
-    package let entrypoint: OCIMountedEntrypoint
-    package let distributionRoot: FilePath
-    package let launcher: FilePath
-    package let desktopTemplate: FilePath
-    package let environment: [String: String]
-
-    package init(
-        target: ChromiumLinuxTarget,
-        chromiumSource: FilePath,
-        buildManifest: FilePath,
-        sourceImage: FilePath,
-        outputWorkspace: PersistentWorkspaceDeclaration,
-        entrypoint: OCIMountedEntrypoint,
-        distributionRoot: FilePath,
-        launcher: FilePath,
-        desktopTemplate: FilePath,
-        environment: [String: String]
-    ) {
-        self.target = target
-        self.chromiumSource = chromiumSource
-        self.buildManifest = buildManifest
-        self.sourceImage = sourceImage
-        self.outputWorkspace = outputWorkspace
-        self.entrypoint = entrypoint
-        self.distributionRoot = distributionRoot
-        self.launcher = launcher
-        self.desktopTemplate = desktopTemplate
-        self.environment = environment
-    }
-
-    package var readOnlyOutputMount: OCIPersistentWorkspaceMount {
-        OCIPersistentWorkspaceMount(
-            workspace: outputWorkspace,
-            target: "/build",
-            access: .readOnly)
-    }
-
-    package var readOnlySourceMount: OCIBlockImageMount {
-        chromiumSourceMount(image: sourceImage)
     }
 }
 

@@ -39,7 +39,7 @@ private let phaseReportLeaves: [[String]] = [
 
 private let diagnosticLeaves: [[String]] = [
     ["doctor"],
-    ["doctor", "browser"],
+    ["doctor", "cef"],
     ["clean", "core"],
     ["cache", "prune"],
 ]
@@ -275,16 +275,6 @@ func nonTaskLeavesExposeOnlyTheirDeclaredControls() throws {
         #expect(throws: (any Error).self) {
             try ColliderCommand.parseAsRoot(path + ["--json"])
         }
-    }
-}
-
-@Test
-func browserInstallationGrammarIsRemoved() throws {
-    #expect(throws: (any Error).self) {
-        try ColliderCommand.parseAsRoot(["install", "browser"])
-    }
-    #expect(throws: (any Error).self) {
-        try ColliderCommand.parseAsRoot(["browser", "install"])
     }
 }
 

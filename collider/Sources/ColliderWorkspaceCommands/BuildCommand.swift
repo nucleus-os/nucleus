@@ -6,7 +6,7 @@ import SystemPackage
 
 struct Build: TaskControlledCommand {
     @OptionGroup var taskOptions: TaskControlOptions
-    @Argument(help: "all, runtime, swift-sdk, android, browser, or a component name.")
+    @Argument(help: "all, runtime, swift-sdk, android, cef, or a component name.")
     var component: String?
 
     mutating func run(in context: WorkspaceContext) async throws {

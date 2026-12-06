@@ -52,7 +52,7 @@ Nucleus is a monorepo built with Swift 6.4 through SwiftPM.
   package's tests, never the built Collider executable, and it produces nothing
   the build store retains. Every other test needs the graph -- Linux lanes
   executing in containers, `gpu-headless`, `gpu-drm`, `loader`, `android`,
-  `browser`, release gates, and anything consuming a Swift SDK, native SDK, or
+  `cef`, release gates, and anything consuming a Swift SDK, native SDK, or
   image the graph produces -- and runs as `collider test <selection> --filter
   <pattern>`.
 - A filtered test run is a distinct task from the unfiltered one, so it never

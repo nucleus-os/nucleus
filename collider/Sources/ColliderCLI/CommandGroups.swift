@@ -94,7 +94,7 @@ private struct VerifySkill: AsyncParsableCommand {
 
 package struct Install: AsyncParsableCommand {
     package static let configuration = CommandConfiguration(
-        abstract: "Install Nucleus runtime and browser products.",
+        abstract: "Install Nucleus runtime products.",
         subcommands: installSubcommands())
 
     private static func installSubcommands() -> [ParsableCommand.Type] {

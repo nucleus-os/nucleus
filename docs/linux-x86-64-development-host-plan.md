@@ -88,7 +88,7 @@ of action-cache lookups. The allowlisted inputs are:
 - the x86_64 native-builder image;
 - the x86_64 slice of the Nucleus Linux Swift target SDK;
 - the x86_64 `render`, `rn`, and `wayland` native SDK partitions; and
-- the x86_64 Chromium/CEF product.
+- the x86_64 CEF distribution.
 
 These inputs provide cold-start bootstrap, survive action-cache eviction, and
 cross a deliberate producer/consumer boundary. They are not end-user packages,
@@ -360,7 +360,7 @@ leaked workspaces; and presentation commands appear only under their role.
 
 ## Phase 8: Qualify independent Linux development
 
-From a fresh x86_64 checkout, build, test, and run the supported graph with the M2 and shared cache service unavailable. Exercise the SwiftPM, native SDK, browser, and Android producers, including a source rebuild when a published input is absent. Reject unsupported arm64 requests during planning. Record the cold build and Chromium source-preparation measurements for later comparison.
+From a fresh x86_64 checkout, build, test, and run the supported graph with the M2 and shared cache service unavailable. Exercise the SwiftPM, native SDK, CEF, and Android producers, including a source rebuild when a published input is absent. Reject unsupported arm64 requests during planning. Record the cold build and Chromium source-preparation measurements for later comparison.
 
 Gate: a contributor completes the workflow using local execution, with native GPU, DRM, and kernel checks on Linux hardware.
 
@@ -426,8 +426,8 @@ produce undeclared outputs. Do not claim success from wall-clock improvement
 alone; compare restored outputs and final product manifests.
 
 Gate: two empty M2 workspaces reuse cacheable Chromium actions without sharing
-Ninja state, all invalidation cases select the correct misses, and final CEF and
-Browser payload digests match uncached builds.
+Ninja state, all invalidation cases select the correct misses, and final CEF
+distribution digests match uncached builds.
 
 ## Phase 11: Enable Swift Compilation CAS
 
@@ -482,7 +482,7 @@ declared outputs; components without a demonstrated benefit remain local.
 
 ## Phase 13: Qualify Cross-Host Reuse
 
-Run the x86_64 SwiftPM, native SDK, browser, and Android graphs through the
+Run the x86_64 SwiftPM, native SDK, CEF, and Android graphs through the
 native x86_64 builder. Materialize published inputs lazily and enable each
 qualified fine-grained cache integration. Preserve local source rebuilds for
 every owning component, including Chromium/CEF when its identity changes.

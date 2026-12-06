@@ -4,7 +4,6 @@ import ColliderEngine
 import ColliderPersistence
 import ColliderRuntime
 import Foundation
-import LinuxPackageContracts
 import SystemPackage
 import Testing
 
@@ -40,9 +39,8 @@ func chromiumBuildReadsTheSourceImageWithoutMaterializingIt() async throws {
     ).write(to: source.appendingPathComponent("source-provenance.json"))
 
     let target = ChromiumLinuxTarget(architecture: .arm64)
-    let action = BuildChromiumProductAction(
-        build: ChromiumProductBuild(
-            product: .browser,
+    let action = BuildChromiumAction(
+        build: ChromiumBuild(
             target: target,
             sourceRoot: FilePath(source.path),
             buildManifest: FilePath(
@@ -50,14 +48,12 @@ func chromiumBuildReadsTheSourceImageWithoutMaterializingIt() async throws {
             inputRoot: FilePath(metadata.appendingPathComponent("inputs").path),
             sourceImage: FilePath(
                 directory.appendingPathComponent("source.img").path),
-            outputWorkspace: chromiumOutputWorkspace(
-                product: .browser,
-                target: target),
+            outputWorkspace: chromiumOutputWorkspace(target: target),
             compilerCacheWorkspace: chromiumCompilerCacheWorkspace(
                 target: target),
             entrypoint: entrypoint,
             gnArguments: "is_debug=false",
-            targets: ["chrome"],
+            targets: ["libcef"],
             jobs: 12,
             environment: ["PATH": "/usr/bin:/bin"]))
     let executions = OCIExecutionRecorder()
@@ -82,7 +78,7 @@ func chromiumBuildReadsTheSourceImageWithoutMaterializingIt() async throws {
     #expect(
         build.command == [
             "build", "0123456789abcdef01234567", "is_debug=false", "12",
-            "chrome",
+            "libcef",
         ])
     // Attached, not established: the source arrives as a block device holding
     // a filesystem, and nothing the build runs may write to it.
@@ -132,9 +128,8 @@ func chromiumBuildReadsTheSourceImageWithoutMaterializingIt() async throws {
     ).write(to: source.appendingPathComponent("source-provenance.json"))
 
     let target = ChromiumLinuxTarget(architecture: .arm64)
-    let action = BuildChromiumProductAction(
-        build: ChromiumProductBuild(
-            product: .cef,
+    let action = BuildChromiumAction(
+        build: ChromiumBuild(
             target: target,
             sourceRoot: FilePath(source.path),
             buildManifest: FilePath(
@@ -142,9 +137,7 @@ func chromiumBuildReadsTheSourceImageWithoutMaterializingIt() async throws {
             inputRoot: FilePath(metadata.appendingPathComponent("inputs").path),
             sourceImage: FilePath(
                 directory.appendingPathComponent("source.img").path),
-            outputWorkspace: chromiumOutputWorkspace(
-                product: .cef,
-                target: target),
+            outputWorkspace: chromiumOutputWorkspace(target: target),
             compilerCacheWorkspace: chromiumCompilerCacheWorkspace(
                 target: target),
             entrypoint: entrypoint,
@@ -178,155 +171,6 @@ func chromiumBuildReadsTheSourceImageWithoutMaterializingIt() async throws {
     // Half an allocation would leave the other half idle for hours.
     #expect(build.resourceLimits == .build)
     #expect(build.resourceLimits.cpuCount == OCIResourceLimits.build.cpuCount)
-}
-
-@Test(arguments: PlatformArchitecture.allCases)
-func browserArtifactAssemblyPublishesAValidatedImmutableGeneration(
-    architecture: PlatformArchitecture
-) async throws {
-    let target = ChromiumLinuxTarget(architecture: architecture)
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-browser-artifact-\(architecture.rawValue)-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let source = directory.appendingPathComponent("chromium")
-    let output = directory.appendingPathComponent("out")
-    let distribution = directory.appendingPathComponent("dist")
-    let imageID = directory.appendingPathComponent("image-id")
-    try FileManager.default.createDirectory(
-        at: directory, withIntermediateDirectories: true)
-    try Data("fixture-image".utf8).write(to: imageID)
-    try FileManager.default.createDirectory(
-        at: output.appendingPathComponent("locales"),
-        withIntermediateDirectories: true)
-    let required = [
-        "chrome", "chrome_crashpad_handler", "chrome_sandbox",
-        "icudtl.dat", "resources.pak", "chrome_100_percent.pak",
-        "chrome_200_percent.pak", "v8_context_snapshot.bin",
-        "libEGL.so", "libGLESv2.so", "libvulkan.so.1",
-    ]
-    for name in required {
-        try Data(name.utf8).write(
-            to: output.appendingPathComponent(name))
-    }
-    try Data("locale".utf8).write(
-        to: output.appendingPathComponent("locales/en-US.pak"))
-    // Every size the package contract declares, because the assembly now
-    // refuses to publish a generation missing one of them.
-    for size in browserIconSizes {
-        let icon = source.appendingPathComponent(
-            "chrome/app/theme/chromium/linux/product_logo_\(size).png")
-        try FileManager.default.createDirectory(
-            at: icon.deletingLastPathComponent(),
-            withIntermediateDirectories: true)
-        try Data("icon".utf8).write(to: icon)
-    }
-    let launcher = directory.appendingPathComponent("nucleus-browser")
-    try Data("#!/bin/sh\nexit 0\n".utf8).write(to: launcher)
-    let desktop = directory.appendingPathComponent("browser.desktop.in")
-    try Data(
-        "Exec=@NUCLEUS_BROWSER_LAUNCHER@\n".utf8
-    ).write(to: desktop)
-    let buildID = "abcdefabcdefabcdefabcdef"
-    let buildManifest = directory.appendingPathComponent("build-manifest.json")
-    try JSONSerialization.data(
-        withJSONObject: ["buildID": buildID],
-        options: [.sortedKeys]
-    ).write(to: buildManifest)
-    let tools = directory.appendingPathComponent("tools")
-    try FileManager.default.createDirectory(
-        at: tools, withIntermediateDirectories: true)
-    let ldd = tools.appendingPathComponent("ldd")
-    try Data("#!/bin/sh\nprintf 'all resolved\\n'\n".utf8).write(to: ldd)
-    try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: ldd.path)
-    let assembly = BrowserArtifactAssembly(
-        target: target,
-        chromiumSource: FilePath(source.path),
-        buildManifest: FilePath(buildManifest.path),
-        sourceImage: FilePath(
-            directory.appendingPathComponent("source.img").path),
-        outputWorkspace: chromiumOutputWorkspace(
-            product: .browser,
-            target: target),
-        entrypoint: try fixtureEntrypoint(imageID: imageID),
-        distributionRoot: FilePath(distribution.path),
-        launcher: FilePath(launcher.path),
-        desktopTemplate: FilePath(desktop.path),
-        environment: [
-            "PATH": tools.path + ":"
-                + (ProcessInfo.processInfo.environment["PATH"]
-                    ?? "/usr/bin:/bin")
-        ])
-    let action = AssembleBrowserArtifactAction(assembly: assembly)
-    let executions = OCIExecutionRecorder()
-    try await execute(
-        action,
-        recording: executions,
-        containerRun: { execution in
-            if execution.command == ["browser-stage"] {
-                let candidate = try #require(
-                    execution.mounts.first { $0.target == "/candidate" }
-                ).source
-                let runtime = candidate.appending("runtime")
-                try FileManager.default.createDirectory(
-                    atPath: runtime.string,
-                    withIntermediateDirectories: true)
-                for name in required {
-                    try FileManager.default.copyItem(
-                        atPath: output.appendingPathComponent(name).path,
-                        toPath: runtime.appending(name).string)
-                }
-                try FileManager.default.copyItem(
-                    atPath: output.appendingPathComponent("locales").path,
-                    toPath: runtime.appending("locales").string)
-            }
-            return CommandResult(status: 0)
-        })
-    let recorded = await executions.values()
-    #expect(
-        recorded.map(\.command) == [
-            ["browser-stage"], ["validate-browser", architecture.rawValue],
-        ])
-    let validation = try #require(recorded.last)
-    #expect(validation.executionPlatform == .linuxARM64OCI)
-    #expect(validation.artifactTarget == target.artifactTarget)
-    #expect(validation.executableRequirements.isEmpty)
-    #expect(validation.command == ["validate-browser", architecture.rawValue])
-    let payloadTarget = try FileManager.default.destinationOfSymbolicLink(
-        atPath: distribution.appendingPathComponent("current").path)
-    let payload = distribution.appendingPathComponent(payloadTarget)
-    let payloadDigest = try ArtifactHasher.digest(tree: FilePath(payload.path))
-    #expect(
-        payloadTarget
-            == "generations/sha256-\(payloadDigest.hexadecimal)")
-
-    let packageInputRoot = directory.appendingPathComponent("package-input")
-    let packagePublication = BrowserPackageInputPublication(
-        target: target.artifactTarget,
-        distributionRoot: FilePath(distribution.path),
-        packageInputRoot: FilePath(packageInputRoot.path))
-    try await execute(
-        PublishBrowserPackageInputAction(publication: packagePublication),
-        recording: executions,
-        containerRun: { execution in
-            Issue.record(
-                "package-input publication must not execute a container: \(execution)")
-            return CommandResult(status: 64)
-        })
-    let packageInput = try validatedBrowserPackageInput(
-        packagePublication,
-        files: ColliderRuntime().actionFileSystem())
-    #expect(packageInput.packageName == "nucleus-browser")
-    #expect(packageInput.artifactTarget == target.artifactTarget)
-    #expect(packageInput.payloadDigest == payloadDigest)
-    #expect(packageInput.payloadGeneration == payloadTarget)
-    try Data("substituted".utf8).write(
-        to: payload.appendingPathComponent("runtime/icudtl.dat"))
-    #expect(throws: (any Error).self) {
-        try validatedBrowserPackageInput(
-            packagePublication,
-            files: ColliderRuntime().actionFileSystem())
-    }
 }
 
 @Test(arguments: PlatformArchitecture.allCases)
@@ -446,9 +290,7 @@ func cefArtifactAssemblyPublishesSDKAndChecksummedArchive(
         buildManifest: FilePath(buildManifest.path),
         sourceImage: FilePath(
             directory.appendingPathComponent("source.img").path),
-        outputWorkspace: chromiumOutputWorkspace(
-            product: .cef,
-            target: target),
+        outputWorkspace: chromiumOutputWorkspace(target: target),
         entrypoint: try fixtureEntrypoint(imageID: imageID),
         distributionRoot: FilePath(distribution.path),
         cefCheckout: checkout,

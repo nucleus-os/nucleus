@@ -246,7 +246,6 @@ package struct ComponentRegistry {
             identityPathMap: context.identityPathMap,
             buildContexts: buildContexts,
             configurations: configurations)
-        let chromium = try ChromiumColliderRecipe.prepare(in: baseRecipeContext)
         let coreArtifacts = try CoreColliderRecipe.prepare(in: baseRecipeContext)
         let waylandArtifacts = try WaylandColliderRecipe.prepare(
             in: baseRecipeContext)
@@ -324,10 +323,6 @@ package struct ComponentRegistry {
                                     ])
                         )
                     }),
-                browserPackageInputs: Dictionary(
-                    uniqueKeysWithValues: chromium.packageInputs.map {
-                        ($0.key.architecture, $0.value)
-                    }),
                 assemblerSwiftPM: runtimeAssembler,
                 packageSourceSnapshotRoot: context.hostBuildRoot.appending(
                     "product-source/linux-packages"),
@@ -362,7 +357,7 @@ package struct ComponentRegistry {
                 try ColliderStorageComponent.makeComponent(in: context),
                 try ColliderSelfComponent.makeComponent(in: context),
                 nativeBuilder.component, swiftTargetSDK.component,
-                chromium.component,
+                try ChromiumColliderRecipe.makeComponent(in: baseRecipeContext),
                 coreArtifacts.component,
                 reactNativeArtifacts.component,
                 waylandArtifacts.component,
@@ -516,6 +511,22 @@ package struct ComponentRegistry {
                         entrypoint: .testDefault)
                 ]),
             ComponentEntrypointRoute(
+                spelling: "sdk",
+                requestedEntrypoint: .testDefault,
+                destinations: [
+                    ComponentEntrypointReference(
+                        component: core,
+                        entrypoint: CoreEntrypoints.macSDKConsumer)
+                ]),
+            ComponentEntrypointRoute(
+                spelling: "sdk",
+                requestedEntrypoint: .build,
+                destinations: [
+                    ComponentEntrypointReference(
+                        component: core,
+                        entrypoint: CoreEntrypoints.macSDKExport)
+                ]),
+            ComponentEntrypointRoute(
                 spelling: "mac-sample",
                 requestedEntrypoint: .build,
                 destinations: [
@@ -613,21 +624,21 @@ package struct ComponentRegistry {
             .build,
             to: runtimeSpellings
                 + [
-                    "android", "android-native", "browser", "chromium",
-                    "linux-runtime", "mac-sample",
+                    "android", "android-native", "cef", "chromium",
+                    "linux-runtime", "mac-sample", "sdk",
                 ])
         expose(
             .testDefault,
             to: runtimeSpellings
                 + [
-                    "android", "macos", "browser", "chromium", "gpu-headless",
-                    "gpu-drm", "loader",
+                    "android", "macos", "cef", "chromium", "gpu-headless",
+                    "gpu-drm", "loader", "sdk",
                 ])
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [
             "all", "runtime", "linux", "native-builder", "core",
             "react-native", "rn", "wayland", "compositor", "shell",
-            "browser", "chromium",
+            "cef", "chromium",
         ]
         if includeLinuxOperations { bootstrapSpellings.append("tracy") }
         expose(.bootstrap, to: bootstrapSpellings)
@@ -651,7 +662,7 @@ package struct ComponentRegistry {
         selection: String?,
         controls: TaskControls
     ) async throws {
-        try await checkBrowserPrerequisites(selection: selection, controls: controls)
+        try await checkCEFPrerequisites(selection: selection, controls: controls)
         let catalog = try await componentCatalog(
             forceSwiftSDKGeneration:
                 selection == SwiftTargetSDKColliderRecipe.descriptor.canonicalName
@@ -670,7 +681,7 @@ package struct ComponentRegistry {
         selection: String?,
         controls: TaskControls
     ) async throws {
-        try await checkBrowserPrerequisites(selection: selection, controls: controls)
+        try await checkCEFPrerequisites(selection: selection, controls: controls)
         let catalog = try await componentCatalog()
         try await context.execute(
             catalog: catalog,
@@ -686,7 +697,7 @@ package struct ComponentRegistry {
         selection: String?,
         controls: TaskControls
     ) async throws {
-        try await checkBrowserPrerequisites(selection: selection, controls: controls)
+        try await checkCEFPrerequisites(selection: selection, controls: controls)
         let catalog = try await componentCatalog()
         if selection == ReleaseGateColliderRecipe.descriptor.canonicalName {
             try await context.execute(
@@ -720,16 +731,15 @@ package struct ComponentRegistry {
         selection: String?,
         controls: TaskControls
     ) async throws {
-        try await checkBrowserPrerequisites(selection: selection, controls: controls)
+        try await checkCEFPrerequisites(selection: selection, controls: controls)
         let catalog = try await componentCatalog()
         if Self.verificationCoversEveryLane(selection) {
-            // The browser prerequisite is checked the way the packaging and
-            // browser commands check it. `checkBrowserPrerequisites` answers
-            // only to a selection naming the browser, and this selection names
-            // everything, so asking it about "all" skips the check both lanes
-            // depend on.
-            try await checkBrowserPrerequisites(
-                selection: "browser",
+            // The CEF prerequisite is checked the way the CEF commands check
+            // it. `checkCEFPrerequisites` answers only to a selection naming
+            // CEF, and this selection names everything, so asking it about
+            // "all" skips the check the CEF lane depends on.
+            try await checkCEFPrerequisites(
+                selection: "cef",
                 controls: controls)
         }
         try await context.execute(
@@ -745,8 +755,8 @@ package struct ComponentRegistry {
     /// The entrypoints a verification sweep asks for.
     ///
     /// Separated from executing them because which lanes a sweep covers is a
-    /// policy worth stating on its own. Requesting `.build` for the browser
-    /// without `.testDefault` left its focused suites absent from the plan
+    /// policy worth stating on its own. Requesting `.build` for CEF without
+    /// `.testDefault` left its focused suites absent from the plan
     /// rather than skipped as clean, and nothing anywhere failed to say so.
     static func verificationRequests(
         selection: String?
@@ -760,16 +770,15 @@ package struct ComponentRegistry {
                 selection: selection),
         ]
         guard verificationCoversEveryLane(selection) else { return requests }
-        // The browser lane answers to its own spelling. `.build` under "all"
-        // reaches the runtime components, and packaging pulls in only the
-        // Chromium product it consumes, so neither one reaches the CEF binary
-        // distribution. Naming "browser" is what builds it, and without that
-        // the lane assembling what actually ships is verified by nobody until
-        // someone tries to ship.
+        // The CEF lane answers to its own spelling. `.build` under "all"
+        // reaches the runtime components, and no package consumes the CEF
+        // binary distribution, so nothing else reaches it. Naming "cef" is
+        // what builds it, and without that the lane is verified by nobody
+        // until an application first embeds it.
         requests.append(
             ComponentEntrypointRequest(
                 entrypoint: .build,
-                selection: "browser"))
+                selection: "cef"))
         // And its tests, for the same reason and by the same spelling. This
         // was missing, which is the exact condition that had already let three
         // defects sit in the CEF build lane until something finally compiled
@@ -777,7 +786,7 @@ package struct ComponentRegistry {
         requests.append(
             ComponentEntrypointRequest(
                 entrypoint: .testDefault,
-                selection: "browser"))
+                selection: "cef"))
         requests.append(
             ComponentEntrypointRequest(
                 entrypoint: ReleaseGateEntrypoints.test,
@@ -790,6 +799,12 @@ package struct ComponentRegistry {
             ComponentEntrypointRequest(
                 entrypoint: SourceImageEntrypoints.test,
                 selection: SourceImageColliderRecipe.descriptor.canonicalName))
+        // Build a consumer through the SDK URL to exercise SwiftPM's
+        // third-party dependency rules on the same revision as the host.
+        requests.append(
+            ComponentEntrypointRequest(
+                entrypoint: .testDefault,
+                selection: "sdk"))
         // Packaging belongs to verification rather than after it. Building and
         // testing prove the products compile and behave; packaging is what
         // proves they assemble and qualify into the cohorts actually
@@ -882,9 +897,6 @@ package struct ComponentRegistry {
     }
 
     func packageLinuxRuntime(controls: TaskControls) async throws {
-        try await checkBrowserPrerequisites(
-            selection: "browser",
-            controls: controls)
         let catalog = try await componentCatalog()
         try await context.execute(
             catalog: catalog,
@@ -911,15 +923,15 @@ package struct ComponentRegistry {
             controls: controls)
     }
 
-    private func checkBrowserPrerequisites(
+    private func checkCEFPrerequisites(
         selection: String?,
         controls: TaskControls
     ) async throws {
         guard !controls.dryRun,
-            selection == "browser" || selection == "chromium"
+            selection == "cef" || selection == "chromium"
         else { return }
         try await WorkspaceDoctor(context: context).run(
-            scope: .browser,
+            scope: .cef,
             dryRun: false,
             quiet: true)
     }

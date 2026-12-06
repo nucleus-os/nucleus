@@ -10,7 +10,7 @@ enum DoctorScope: String, CaseIterable, ExpressibleByArgument {
     case runtime
     case swiftSDK = "swift-sdk"
     case android
-    case browser
+    case cef
     case ciMacOSBuilder = "ci-macos-builder"
 }
 
@@ -127,7 +127,7 @@ struct WorkspaceDoctor {
     ) -> [HostPrerequisite] {
         var all =
             runtimePrerequisites + swiftSDKPrerequisites
-            + androidPrerequisites + browserPrerequisites
+            + androidPrerequisites + cefPrerequisites
         if RunnerPlatform.current
             == RunnerPlatform(
                 operatingSystem: .macOS,
@@ -225,19 +225,19 @@ struct WorkspaceDoctor {
                 scope: "android")
     }
 
-    private var browserPrerequisites: [HostPrerequisite] {
-        [ociExecutor(scope: "browser")]
+    private var cefPrerequisites: [HostPrerequisite] {
+        [ociExecutor(scope: "cef")]
             + executables(
                 [
                     "git", "python3", "tar",
                 ],
-                scope: "browser")
+                scope: "cef")
             + paths(
                 [
-                    "cef/apt-deps.txt", "chromium/source.lock.json",
+                    "chromium/source.lock.json",
                 ],
                 under: context.root,
-                scope: "browser")
+                scope: "cef")
     }
 
     private func ociExecutor(scope: String) -> HostPrerequisite {

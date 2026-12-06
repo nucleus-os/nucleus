@@ -8,15 +8,15 @@ import Testing
 
 @Test
 func chromiumCommandHasOneOpinionatedOperationSurface() throws {
-    #expect((try Bootstrap.parse(["browser"])).component == "browser")
+    #expect((try Bootstrap.parse(["cef"])).component == "cef")
     #expect(
-        try Build.parse(["browser", "--dry-run"]).taskOptions.dryRun)
+        try Build.parse(["cef", "--dry-run"]).taskOptions.dryRun)
     #expect(
-        try Test.parse(["browser", "--verbose"]).taskOptions.verbose)
+        try Test.parse(["cef", "--verbose"]).taskOptions.verbose)
 }
 
 @Test
-func chromiumRecipeOwnsTheTypedConcurrentCefAndBrowserGraph() async throws {
+func chromiumRecipeOwnsTheTypedConcurrentCEFGraph() async throws {
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -29,8 +29,8 @@ func chromiumRecipeOwnsTheTypedConcurrentCefAndBrowserGraph() async throws {
         layout: ChromiumRecipeLayout(
             sourceID: "source-identity",
             cacheRoot: FilePath("/cache/cef"),
-            artifactRoot: FilePath("/artifacts/browser"),
-            logRoot: FilePath("/logs/browser"),
+            artifactRoot: FilePath("/artifacts/cef"),
+            logRoot: FilePath("/logs/cef"),
             jobs: 16))
     let graph = try TaskGraph(tasks)
     #expect(
@@ -41,8 +41,7 @@ func chromiumRecipeOwnsTheTypedConcurrentCefAndBrowserGraph() async throws {
                 ChromiumTaskIDs.retention,
                 ChromiumTaskIDs.builderDependencies,
                 ChromiumTaskIDs.testRuntimeDependencies,
-            ] + chromiumLinuxTargets.map(ChromiumTaskIDs.test)
-                + chromiumLinuxTargets.map(ChromiumTaskIDs.packageInput)))
+            ] + chromiumLinuxTargets.map(ChromiumTaskIDs.test)))
     let orderedBuildTasks = try graph.orderedTasks(selecting: [
         ChromiumTaskIDs.retention
     ]).map(\.id)
@@ -51,15 +50,15 @@ func chromiumRecipeOwnsTheTypedConcurrentCefAndBrowserGraph() async throws {
 
     #expect(
         Set(tasks.compactMap(\.action).map(\.kind)).isSuperset(of: [
-            ActionKind(rawValue: "browser.bootstrap-depot-tools"),
-            ActionKind(rawValue: "browser.run-tests"),
+            ActionKind(rawValue: "cef.bootstrap-depot-tools"),
+            ActionKind(rawValue: "cef.run-tests"),
         ]))
 
     let productActions = tasks.compactMap(\.action).filter {
-        $0.kind == ActionKind(rawValue: "browser.build-product")
+        $0.kind == ActionKind(rawValue: "cef.build")
     }
-    #expect(productActions.count == 4)
-    #expect(Set(productActions.map(\.identity)).count == 4)
+    #expect(productActions.count == 2)
+    #expect(Set(productActions.map(\.identity)).count == 2)
     // Two workspaces, not three. The source is no longer a workspace a build
     // establishes and then reads; it is an image the build consumes, and a
     // consumed artifact is not a persistent workspace effect.
@@ -73,7 +72,7 @@ func chromiumRecipeOwnsTheTypedConcurrentCefAndBrowserGraph() async throws {
     // filesystem has to exist.
     #expect(
         tasks.filter {
-            $0.action?.kind == ActionKind(rawValue: "browser.build-product")
+            $0.action?.kind == ActionKind(rawValue: "cef.build")
         }.allSatisfy { $0.dependencies.contains(ChromiumTaskIDs.sourceImage) })
     #expect(
         Set(productActions.compactMap(\.requirements.artifactTarget))
@@ -89,7 +88,9 @@ func chromiumRecipeOwnsTheTypedConcurrentCefAndBrowserGraph() async throws {
     }
     let execution = try #require(
         try await ociExecutions(in: test.action).first)
-    #expect(testAction.kind == "browser.run-tests")
+    #expect(testAction.kind == "cef.run-tests")
+    // The Ozone suites build beside libcef, so they wait for its artifact.
+    #expect(test.dependencies.contains(ChromiumTaskIDs.artifact(x86Target)))
     // One container at a time, so a test run is bounded by the same machine a
     // build is. The layout above asks for sixteen jobs and the host has
     // twenty-four, so sixteen is what it gets.
@@ -121,66 +122,44 @@ func chromiumRecipeOwnsTheTypedConcurrentCefAndBrowserGraph() async throws {
         runtimeImage.localBaseImageID
             == FilePath("/cache/cef/build-container/dependency-image-id"))
 
-    let buildIDs = chromiumLinuxTargets.flatMap { target in
-        ChromiumProduct.allCases.map { product in
-            ChromiumTaskIDs.build(product, target)
-        }
-    }
+    let buildIDs = chromiumLinuxTargets.map(ChromiumTaskIDs.build)
     for left in buildIDs {
         let task = try #require(tasks.first { $0.id == left })
         #expect(task.dependencies.allSatisfy { !buildIDs.contains($0) })
         #expect(task.dependencies.contains(ChromiumTaskIDs.builderDependencies))
     }
     for target in chromiumLinuxTargets {
-        for product in ChromiumProduct.allCases {
-            let task = try #require(
-                tasks.first {
-                    $0.id == ChromiumTaskIDs.artifact(product, target)
-                })
-            #expect(
-                task.dependencies.contains(ChromiumTaskIDs.builderDependencies))
-        }
-        let packageInput = try #require(
-            tasks.first { $0.id == ChromiumTaskIDs.packageInput(target) })
+        let task = try #require(
+            tasks.first { $0.id == ChromiumTaskIDs.artifact(target) })
         #expect(
-            packageInput.dependencies
-                == [ChromiumTaskIDs.artifact(.browser, target)])
-        #expect(packageInput.action?.kind == "browser.publish-package-input")
-        #expect(packageInput.action?.requirements.artifactTarget == nil)
+            task.dependencies.contains(ChromiumTaskIDs.builderDependencies))
     }
     let retention = try #require(
         tasks.first { $0.id == ChromiumTaskIDs.retention })
     #expect(
         Set(retention.dependencies).isSuperset(
-            of: Set(
-                chromiumLinuxTargets.flatMap { target in
-                    ChromiumProduct.allCases.map { product in
-                        ChromiumTaskIDs.artifact(product, target)
-                    }
-                } + chromiumLinuxTargets.map(ChromiumTaskIDs.packageInput))))
+            of: Set(chromiumLinuxTargets.map(ChromiumTaskIDs.artifact))))
 }
 
 @Test
 func chromiumGNConfigurationsAreTargetSpecificAndUsePersistentCompilerCaches() {
-    for product in ChromiumProduct.allCases {
-        for target in chromiumLinuxTargets {
-            let arguments = chromiumGNArguments(product: product, target: target)
-            #expect(arguments.contains(#"cc_wrapper="ccache""#))
-            #expect(
-                arguments.contains(
-                    #"clang_base_path="//third_party/llvm-build/Linux_x64""#))
-            #expect(arguments.contains("use_sysroot=true"))
-            #expect(arguments.contains(#"target_cpu="\#(target.gnCPU)""#))
-            #expect(
-                arguments.contains(
-                    target.architecture == .x86_64
-                        ? "chrome_pgo_phase=2"
-                        : "chrome_pgo_phase=0"))
-            #expect(
-                arguments.contains(
-                    #"v8_snapshot_toolchain="//build/toolchain/linux:clang_arm64""#)
-                    == (target.architecture == .arm64))
-        }
+    for target in chromiumLinuxTargets {
+        let arguments = chromiumGNArguments(target: target)
+        #expect(arguments.contains(#"cc_wrapper="ccache""#))
+        #expect(
+            arguments.contains(
+                #"clang_base_path="//third_party/llvm-build/Linux_x64""#))
+        #expect(arguments.contains("use_sysroot=true"))
+        #expect(arguments.contains(#"target_cpu="\#(target.gnCPU)""#))
+        #expect(
+            arguments.contains(
+                target.architecture == .x86_64
+                    ? "chrome_pgo_phase=2"
+                    : "chrome_pgo_phase=0"))
+        #expect(
+            arguments.contains(
+                #"v8_snapshot_toolchain="//build/toolchain/linux:clang_arm64""#)
+                == (target.architecture == .arm64))
     }
 
     let arm64 = ChromiumLinuxTarget(architecture: .arm64)

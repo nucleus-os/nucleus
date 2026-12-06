@@ -1,4 +1,3 @@
-import ChromiumColliderRecipe
 import ColliderCore
 import Foundation
 import LinuxPackageAssembly
@@ -29,7 +28,6 @@ package struct PackageLinuxRuntimePayloadAction: ColliderAction {
         architecture: PlatformArchitecture,
         package: LinuxNativePackageName,
         runtimeArtifactRoot: FilePath,
-        browser: ChromiumColliderRecipe.PackageInput,
         assemblerSwiftPM: SwiftPMInvocation,
         outputRoot: FilePath,
         placement: IdentityPathMap,
@@ -56,14 +54,6 @@ package struct PackageLinuxRuntimePayloadAction: ColliderAction {
             OCIMount(
                 source: runtimeArtifactRoot,
                 target: containerPath(runtimeArtifactRoot),
-                access: .readOnly),
-            OCIMount(
-                source: browser.publication.distributionRoot,
-                target: containerPath(browser.publication.distributionRoot),
-                access: .readOnly),
-            OCIMount(
-                source: browser.publication.packageInputRoot,
-                target: containerPath(browser.publication.packageInputRoot),
                 access: .readOnly),
             OCIMount(boundedExport: outputRoot, target: containerPath(outputRoot)),
         ] {
@@ -103,8 +93,6 @@ package struct PackageLinuxRuntimePayloadAction: ColliderAction {
                 containerPath(assembler),
                 "payload",
                 containerPath(runtimeArtifactRoot),
-                containerPath(browser.publication.distributionRoot),
-                containerPath(browser.publication.packageInputRoot),
                 containerPath(outputRoot),
                 architecture.rawValue,
                 package.rawValue,

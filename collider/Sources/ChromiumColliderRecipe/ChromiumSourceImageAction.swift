@@ -25,7 +25,7 @@ package struct BuildChromiumSourceImageAction: ColliderAction {
         }
     }
 
-    package static let kind: ActionKind = "browser.build-source-image"
+    package static let kind: ActionKind = "cef.build-source-image"
 
     let imaging: ChromiumSourceImaging
 

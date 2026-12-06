@@ -101,7 +101,7 @@ private struct PackageQualificationFixture {
                     version: LinuxNativePackageCohortContract.packageVersion(
                         canonicalVersion: version, family: family),
                     architecture: "all", summary: name.rawValue, relationships: [], conflicts: [],
-                    ownedPaths: [], lifecycle: LinuxNativePackageLifecycle())
+                    ownedPaths: [])
             }
             for package in packages {
                 let payload = producer.appendingPathComponent(
@@ -126,8 +126,7 @@ private struct PackageQualificationFixture {
             let payload = producer.appendingPathComponent("\(family.rawValue)/cohort")
             let manifest = LinuxNativePackageCohortManifest(
                 family: family, canonicalVersion: version, architecture: .arm64,
-                runtimeArtifactDigest: digest, browserPayloadDigest: digest,
-                browserBuildManifestDigest: digest, packages: packages)
+                runtimeArtifactDigest: digest, packages: packages)
             try write(manifest, to: payload.appendingPathComponent("cohort.json"))
             try write(products, to: payload.appendingPathComponent("products.json"))
             for (package, envelope) in zip(packages, envelopes) {
@@ -245,7 +244,6 @@ func packageQualificationArchiveInspectionKeepsStoreReadOnly(
     try await AssembleLinuxNativePackagesAction.validate(
         package: LinuxNativePackageManifest(
             family: family, name: .complete, version: "1-1", architecture: "all",
-            summary: "fixture", relationships: [], conflicts: [], ownedPaths: [],
-            lifecycle: LinuxNativePackageLifecycle()),
+            summary: "fixture", relationships: [], conflicts: [], ownedPaths: []),
         archive: archive, scratchRoot: FilePath(scratchRoot), context: context)
 }

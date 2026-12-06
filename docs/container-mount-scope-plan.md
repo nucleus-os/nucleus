@@ -287,8 +287,8 @@ the runtime and one mounting outside it does not, reading a tree is not writing
 it, and a workspace mounted read-only under a read-write declaration is within
 that declaration while the same workspace at another container path is not. A
 complete `collider package linux-runtime` run then executed 114 tasks with
-container executions across both Chromium builds and browser artifact
-assemblies, the Chromium and native builder dependency images, Skia, and the
+container executions across both Chromium builds, the Chromium and native
+builder dependency images, Skia, and the
 whole Linux packaging lane, and no execution exceeded its declaration. The CEF
 artifact actions are not in that graph and were corrected by reading their
 declarations against the executions they construct; Wayland source generation

@@ -1,4 +1,3 @@
-import ChromiumColliderRecipe
 import ColliderCore
 import Foundation
 import ShellColliderRecipe
@@ -81,7 +80,6 @@ import Testing
 @Test func adapterPublicationRejectsAnotherFamilyOrLogicalPackage() throws {
     let cohort = try LinuxNativePackageCohortContract(
         runtime: runtimeManifest(family: .debian, architecture: .arm64),
-        browser: browserManifest(architecture: .arm64),
         architecture: .arm64)
     let package = try #require(
         cohort.manifest.packages.first { $0.name == .session })
@@ -146,18 +144,15 @@ import Testing
 @Test func nativePackageCohortsSplitOwnershipAndBindExactRelationships() throws {
     for family in LinuxDistributionFamily.allCases {
         let runtime = runtimeManifest(family: family, architecture: .arm64)
-        let browser = browserManifest(architecture: .arm64)
         let cohort = try LinuxNativePackageCohortContract(
             runtime: runtime,
-            browser: browser,
             architecture: .arm64)
 
         #expect(
             cohort.manifest.packages.map(\.name) == [
-                .runtime, .session, .browser, .developmentHost, .complete,
+                .runtime, .session, .developmentHost, .complete,
             ])
         #expect(cohort.manifest.runtimeArtifactDigest.description == runtime.artifactDigest)
-        #expect(cohort.manifest.browserPayloadDigest == browser.payloadDigest)
         #expect(Set(cohort.manifest.packages.map(\.version)).count == 1)
 
         let session = try #require(
@@ -171,30 +166,11 @@ import Testing
                     version: session.version)
             ])
 
-        let browserPackage = try #require(
-            cohort.manifest.packages.first { $0.name == .browser })
-        let browserDependencies = Set(browserPackage.relationships.map(\.package))
-        #expect(
-            browserDependencies.contains("pango") || browserDependencies.contains("libpango-1.0-0"))
-        #expect(
-            browserDependencies.contains("systemd-libs") || browserDependencies.contains("libudev1")
-        )
-        #expect(
-            browserPackage.ownedPaths.contains {
-                $0.path == "/usr/libexec/nucleus-browser/chrome-sandbox"
-                    && $0.permissions == 0o4755
-            })
-        #expect(
-            browserPackage.ownedPaths.contains {
-                $0.path.hasSuffix(browser.payloadDigest.hexadecimal)
-                    && $0.kind == .tree
-            })
-
         let complete = try #require(
             cohort.manifest.packages.first { $0.name == .complete })
         #expect(
             Set(complete.relationships.map(\.package)) == [
-                "nucleus-runtime", "nucleus-session", "nucleus-browser",
+                "nucleus-runtime", "nucleus-session",
             ])
         #expect(
             complete.relationships.allSatisfy {
@@ -203,41 +179,27 @@ import Testing
     }
 }
 
-@Test func nativePackageCohortIdentityChangesWithEitherImmutableInput() throws {
-    let runtime = runtimeManifest(family: .debian, architecture: .x86_64)
-    let browser = browserManifest(architecture: .x86_64)
+@Test func nativePackageCohortIdentityChangesWithTheRuntimeInput() throws {
     let baseline = try LinuxNativePackageCohortContract(
-        runtime: runtime,
-        browser: browser,
+        runtime: runtimeManifest(family: .debian, architecture: .x86_64),
         architecture: .x86_64)
     let changedRuntime = try LinuxNativePackageCohortContract(
         runtime: runtimeManifest(
             family: .debian,
             architecture: .x86_64,
             digestByte: "b"),
-        browser: browser,
-        architecture: .x86_64)
-    let changedBrowser = try LinuxNativePackageCohortContract(
-        runtime: runtime,
-        browser: browserManifest(
-            architecture: .x86_64,
-            payloadByte: "d"),
         architecture: .x86_64)
 
     #expect(
-        Set([
-            baseline.manifest.canonicalVersion,
-            changedRuntime.manifest.canonicalVersion,
-            changedBrowser.manifest.canonicalVersion,
-        ]).count == 3)
+        baseline.manifest.canonicalVersion
+            != changedRuntime.manifest.canonicalVersion)
 }
 
 @Test func nativePackageCohortRejectsCrossArchitectureSubstitution() throws {
     #expect(throws: (any Error).self) {
         _ = try LinuxNativePackageCohortContract(
             runtime: runtimeManifest(family: .rpm, architecture: .arm64),
-            browser: browserManifest(architecture: .x86_64),
-            architecture: .arm64)
+            architecture: .x86_64)
     }
 }
 
@@ -269,7 +231,6 @@ import Testing
     for family in LinuxDistributionFamily.allCases {
         let cohort = try LinuxNativePackageCohortContract(
             runtime: runtimeManifest(family: family, architecture: .x86_64),
-            browser: browserManifest(architecture: .x86_64),
             architecture: .x86_64)
         let complete = try #require(
             cohort.manifest.packages.first { $0.name == .complete })
@@ -305,7 +266,6 @@ import Testing
 @Test func archBuildInfoNamesTheActualAssemblerIdentity() throws {
     let package = try LinuxNativePackageCohortContract(
         runtime: runtimeManifest(family: .arch, architecture: .arm64),
-        browser: browserManifest(architecture: .arm64),
         architecture: .arm64
     ).manifest.packages[0]
     let identity = ArtifactDigest(
@@ -320,33 +280,32 @@ import Testing
 @Test func rpmSpecDeclaresExactOwnedPathModes() throws {
     let package = try LinuxNativePackageCohortContract(
         runtime: runtimeManifest(family: .rpm, architecture: .x86_64),
-        browser: browserManifest(architecture: .x86_64),
         architecture: .x86_64
-    ).manifest.packages.first { $0.name == .browser }
-    let browser = try #require(package)
+    ).manifest.packages.first { $0.name == .complete }
+    let complete = try #require(package)
 
     #expect(
-        rpmSpec(browser).hasPrefix("%global __os_install_post %{nil}\n"))
+        rpmSpec(complete).hasPrefix("%global __os_install_post %{nil}\n"))
     #expect(
-        rpmSpec(browser).contains(
-            "%attr(4755,root,root) /usr/libexec/nucleus-browser/chrome-sandbox"))
+        rpmSpec(complete).contains(
+            "%attr(0644,root,root) /usr/share/nucleus/package-cohorts/complete"))
 }
 
 @Test func packageArchiveEntriesPreserveExactFamilyMetadata() throws {
     let fixtures: [(LinuxDistributionFamily, String, Bool)] = [
         (
             .debian,
-            "-rwsr-xr-x root/root 25088 1970-01-01 00:00 ./usr/libexec/nucleus-browser/chrome-sandbox",
+            "-rwsr-xr-x root/root 25088 1970-01-01 00:00 ./usr/libexec/nucleus/helper",
             false
         ),
         (
             .rpm,
-            "/usr/libexec/nucleus-browser/chrome-sandbox 25088 1786877379 d75481de 0104755 root root 0 0 0 X",
+            "/usr/libexec/nucleus/helper 25088 1786877379 d75481de 0104755 root root 0 0 0 X",
             false
         ),
         (
             .arch,
-            "-rwsr-xr-x 0/0 25088 1970-01-01 00:00 usr/libexec/nucleus-browser/chrome-sandbox",
+            "-rwsr-xr-x 0/0 25088 1970-01-01 00:00 usr/libexec/nucleus/helper",
             false
         ),
         (
@@ -362,7 +321,7 @@ import Testing
         let path =
             configurationFile
             ? "/etc/pam.d/nucleus"
-            : "/usr/libexec/nucleus-browser/chrome-sandbox"
+            : "/usr/libexec/nucleus/helper"
         let entry = try #require(entries[path])
         #expect(entry.kind == .file)
         #expect(entry.permissions == (configurationFile ? 0o644 : 0o4755))
@@ -414,22 +373,22 @@ import Testing
     }
 
     try validateLinuxPackageSymlinkTarget(
-        "../lib/nucleus-browser/current/bin/nucleus-browser",
-        at: "/usr/bin/nucleus-browser")
+        "../lib/nucleus/current/bin/nucleus-session",
+        at: "/usr/bin/nucleus-session")
     #expect(throws: (any Error).self) {
         try validateLinuxPackageSymlinkTarget(
             "../../../../outside",
-            at: "/usr/bin/nucleus-browser")
+            at: "/usr/bin/nucleus-session")
     }
     #expect(throws: (any Error).self) {
         try validateLinuxPackageSymlinkTarget(
-            "../lib/nucleus-browser/current/..",
-            at: "/usr/bin/nucleus-browser")
+            "../lib/nucleus/current/..",
+            at: "/usr/bin/nucleus-session")
     }
     #expect(throws: (any Error).self) {
         try validateLinuxPackageSymlinkTarget(
-            "../lib/other/../nucleus-browser",
-            at: "/usr/bin/nucleus-browser")
+            "../lib/other/../nucleus",
+            at: "/usr/bin/nucleus-session")
     }
 }
 
@@ -468,21 +427,4 @@ private func runtimeManifest(
             "/etc/pam.d/nucleus", LinuxDistributionPackageAdapter.runtimeRoot,
             generation,
         ])
-}
-
-private func browserManifest(
-    architecture: PlatformArchitecture,
-    payloadByte: Character = "c"
-) -> BrowserPackageInputManifest {
-    let payload = ArtifactDigest(
-        sha256Hex: String(repeating: payloadByte, count: 64))!
-    return BrowserPackageInputManifest(
-        artifactTarget: ArtifactTarget(
-            operatingSystem: .linux,
-            architecture: architecture,
-            abi: "glibc"),
-        payloadDigest: payload,
-        payloadGeneration: "generations/sha256-\(payload.hexadecimal)",
-        buildManifestDigest: ArtifactDigest(
-            sha256Hex: String(repeating: "e", count: 64))!)
 }

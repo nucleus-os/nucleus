@@ -1,4 +1,3 @@
-import ChromiumColliderRecipe
 import ColliderCore
 import Foundation
 import LinuxPackageAssembly
@@ -28,7 +27,6 @@ package struct PackageLinuxControlAdaptersAction: ColliderAction {
     package init(
         architecture: PlatformArchitecture,
         runtimeArtifactRoot: FilePath,
-        browser: ChromiumColliderRecipe.PackageInput,
         payloadRoot: FilePath,
         assemblerSwiftPM: SwiftPMInvocation,
         outputRoot: FilePath,
@@ -60,14 +58,6 @@ package struct PackageLinuxControlAdaptersAction: ColliderAction {
             OCIMount(
                 source: runtimeArtifactRoot,
                 target: containerPath(runtimeArtifactRoot),
-                access: .readOnly),
-            OCIMount(
-                source: browser.publication.distributionRoot,
-                target: containerPath(browser.publication.distributionRoot),
-                access: .readOnly),
-            OCIMount(
-                source: browser.publication.packageInputRoot,
-                target: containerPath(browser.publication.packageInputRoot),
                 access: .readOnly),
             OCIMount(
                 source: payloadRoot,
@@ -119,8 +109,6 @@ package struct PackageLinuxControlAdaptersAction: ColliderAction {
                 containerPath(assembler),
                 "control-adapters",
                 containerPath(runtimeArtifactRoot),
-                containerPath(browser.publication.distributionRoot),
-                containerPath(browser.publication.packageInputRoot),
                 containerPath(outputRoot),
                 architecture.rawValue,
                 containerPath(assembler),

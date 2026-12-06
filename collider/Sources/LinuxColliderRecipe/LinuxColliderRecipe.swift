@@ -1,4 +1,3 @@
-import ChromiumColliderRecipe
 import ColliderCore
 import LinuxPackageContracts
 import NativeBuilderColliderRecipe
@@ -159,7 +158,6 @@ package struct LinuxRuntimeArtifactLane: Sendable {
 
 package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
     package let lanes: [PlatformArchitecture: LinuxRuntimeArtifactLane]
-    package let browserPackageInputs: [PlatformArchitecture: ChromiumColliderRecipe.PackageInput]
     package let assemblerSwiftPM: SwiftPMInvocation
     package let packageSourceSnapshotRoot: FilePath
     package let productStoreRoot: FilePath
@@ -180,8 +178,6 @@ package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
 
     package init(
         lanes: [PlatformArchitecture: LinuxRuntimeArtifactLane],
-        browserPackageInputs:
-            [PlatformArchitecture: ChromiumColliderRecipe.PackageInput],
         assemblerSwiftPM: SwiftPMInvocation,
         packageSourceSnapshotRoot: FilePath,
         productStoreRoot: FilePath,
@@ -191,7 +187,6 @@ package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
         buildEnvironment: [String: String]
     ) {
         self.lanes = lanes
-        self.browserPackageInputs = browserPackageInputs
         self.assemblerSwiftPM = assemblerSwiftPM
         self.packageSourceSnapshotRoot = packageSourceSnapshotRoot
         self.productStoreRoot = productStoreRoot
@@ -255,10 +250,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 targetArtifacts: try native.artifacts(for: target))
             tasks.append(artifact.task)
             runtimeArtifactTasks.insert(artifact.task.id)
-            guard let browser = runtimeArtifact.browserPackageInputs[architecture]
-            else {
-                throw LinuxRuntimeArtifactFailure.missingBrowser(architecture)
-            }
             var payloads: [PreparedNativePackagePayload] = []
             for package in LinuxNativePackageName.allCases
             where !package.isControlOnly {
@@ -267,7 +258,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     package: package,
                     lane: lane,
                     runtime: artifact,
-                    browser: browser,
                     configuration: runtimeArtifact)
                 tasks.append(payload.task)
                 payloads.append(payload)
@@ -276,7 +266,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 architecture: architecture,
                 lane: lane,
                 runtime: artifact,
-                browser: browser,
                 configuration: runtimeArtifact)
             tasks.append(controlPayloads.task)
             payloads += controlPayloads.payloads
@@ -289,7 +278,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                         payload: payload,
                         lane: lane,
                         runtime: artifact,
-                        browser: browser,
                         configuration: runtimeArtifact)
                     tasks.append(adapter.task)
                     adapters.append(adapter)
@@ -300,7 +288,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 payloads: controlPayloads.payloads,
                 lane: lane,
                 runtime: artifact,
-                browser: browser,
                 configuration: runtimeArtifact)
             tasks.append(controlAdapters.task)
             adapters += controlAdapters.adapters
@@ -308,7 +295,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 architecture: architecture,
                 lane: lane,
                 runtime: artifact,
-                browser: browser,
                 adapters: adapters,
                 sourceSnapshot: packageSourceSnapshot.snapshot,
                 configuration: runtimeArtifact)
@@ -761,7 +747,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         architecture: PlatformArchitecture,
         lane: LinuxRuntimeArtifactLane,
         runtime: PreparedRuntimeArtifact,
-        browser: ChromiumColliderRecipe.PackageInput,
         adapters: [PreparedNativePackageAdapter],
         sourceSnapshot: ArtifactReference,
         configuration: LinuxRuntimeArtifactConfiguration
@@ -788,8 +773,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
             component: descriptor.id)
         builder.consume(runtime.runtime)
         builder.consume(runtime.packageManifests)
-        builder.consume(browser.reference)
-        builder.consume(browser.payloadReference)
         for adapter in adapters {
             builder.consume(adapter.publication)
         }
@@ -817,7 +800,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     architecture: architecture,
                     sourceSnapshot: sourceSnapshot.path,
                     runtimeArtifactRoot: lane.artifactRoot,
-                    browser: browser,
                     adapterRoot: lane.packageWorkRoot.appending("adapters"),
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     outputRoot: lane.packageRoot,
@@ -833,7 +815,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         package: LinuxNativePackageName,
         lane: LinuxRuntimeArtifactLane,
         runtime: PreparedRuntimeArtifact,
-        browser: ChromiumColliderRecipe.PackageInput,
         configuration: LinuxRuntimeArtifactConfiguration
     ) throws -> PreparedNativePackagePayload {
         let assembler = configuration.assemblerSwiftPM.product(
@@ -854,8 +835,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
             component: descriptor.id)
         builder.consume(runtime.runtime)
         builder.consume(runtime.packageManifests)
-        builder.consume(browser.reference)
-        builder.consume(browser.payloadReference)
         let payload: ArtifactReference = try builder.output(
             "payload",
             path: outputRoot.appending("current"),
@@ -870,7 +849,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     architecture: architecture,
                     package: package,
                     runtimeArtifactRoot: lane.artifactRoot,
-                    browser: browser,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     outputRoot: outputRoot,
                     placement: configuration.placement,
@@ -885,7 +863,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         architecture: PlatformArchitecture,
         lane: LinuxRuntimeArtifactLane,
         runtime: PreparedRuntimeArtifact,
-        browser: ChromiumColliderRecipe.PackageInput,
         configuration: LinuxRuntimeArtifactConfiguration
     ) throws -> PreparedControlPayloads {
         let assembler = configuration.assemblerSwiftPM.product(
@@ -905,8 +882,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
             component: descriptor.id)
         builder.consume(runtime.runtime)
         builder.consume(runtime.packageManifests)
-        builder.consume(browser.reference)
-        builder.consume(browser.payloadReference)
         var publications:
             [(
                 package: LinuxNativePackageName, payload: ArtifactReference
@@ -930,7 +905,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 PackageLinuxControlPayloadsAction(
                     architecture: architecture,
                     runtimeArtifactRoot: lane.artifactRoot,
-                    browser: browser,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     payloadRoot: payloadRoot,
                     placement: configuration.placement,
@@ -951,7 +925,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         payload: PreparedNativePackagePayload,
         lane: LinuxRuntimeArtifactLane,
         runtime: PreparedRuntimeArtifact,
-        browser: ChromiumColliderRecipe.PackageInput,
         configuration: LinuxRuntimeArtifactConfiguration
     ) throws -> PreparedNativePackageAdapter {
         let assembler = configuration.assemblerSwiftPM.product(
@@ -978,8 +951,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         builder.consume(payload.payload)
         builder.consume(runtime.runtime)
         builder.consume(runtime.packageManifests)
-        builder.consume(browser.reference)
-        builder.consume(browser.payloadReference)
         let publication: ArtifactReference = try builder.output(
             "adapter",
             path: outputRoot.appending("current"),
@@ -995,7 +966,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     family: family,
                     package: payload.package,
                     runtimeArtifactRoot: lane.artifactRoot,
-                    browser: browser,
                     payloadPublicationRoot: payloadRoot,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     outputRoot: outputRoot,
@@ -1013,7 +983,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         payloads: [PreparedNativePackagePayload],
         lane: LinuxRuntimeArtifactLane,
         runtime: PreparedRuntimeArtifact,
-        browser: ChromiumColliderRecipe.PackageInput,
         configuration: LinuxRuntimeArtifactConfiguration
     ) throws -> PreparedControlAdapters {
         let assembler = configuration.assemblerSwiftPM.product(
@@ -1036,8 +1005,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         }
         builder.consume(runtime.runtime)
         builder.consume(runtime.packageManifests)
-        builder.consume(browser.reference)
-        builder.consume(browser.payloadReference)
         var publications:
             [(
                 family: LinuxDistributionFamily,
@@ -1068,7 +1035,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 PackageLinuxControlAdaptersAction(
                     architecture: architecture,
                     runtimeArtifactRoot: lane.artifactRoot,
-                    browser: browser,
                     payloadRoot: lane.packageWorkRoot.appending("payloads"),
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     outputRoot: adapterRoot,
@@ -1316,7 +1282,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
 private enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
     case requiresOCI
     case missingArchitecture(PlatformArchitecture)
-    case missingBrowser(PlatformArchitecture)
 
     var description: String {
         switch self {
@@ -1324,8 +1289,6 @@ private enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
             "Linux runtime artifact assembly requires the canonical OCI builder"
         case .missingArchitecture(let architecture):
             "Linux runtime artifact assembly has no \(architecture.rawValue) lane"
-        case .missingBrowser(let architecture):
-            "Linux package assembly has no \(architecture.rawValue) browser input"
         }
     }
 }

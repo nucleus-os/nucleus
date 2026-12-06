@@ -29,7 +29,7 @@ import Testing
         outputByteCount: 37)
     recorder.record(
         .debianBuild,
-        package: .browser,
+        package: .session,
         family: .debian,
         durationNanoseconds: 41,
         inputByteCount: 43,
@@ -49,7 +49,7 @@ import Testing
                 outputByteCount: 36),
             ActionStageObservation(
                 name:
-                    "linux-native-package.debian.nucleus-browser."
+                    "linux-native-package.debian.nucleus-session."
                     + "dpkg-deb-zstd-level-7-threads-2",
                 durationNanoseconds: 41,
                 inputByteCount: 43,

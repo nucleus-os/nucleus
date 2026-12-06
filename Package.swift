@@ -77,13 +77,12 @@ let reactNativeSwiftSettings: [SwiftSetting] = [
 /// What a translation unit compiled against Skia's public headers declares:
 /// Graphite on Vulkan everywhere except Apple targets, which use Metal.
 let skiaCxxSettings: [CXXSetting] = [
-    .unsafeFlags(
-        [
-            "-std=c++20", "-DNDEBUG", "-DSK_GRAPHITE", "-DSK_GAMMA_APPLY_TO_A8",
-            "-DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1",
-        ]),
-    .unsafeFlags(["-DSK_VULKAN"], .when(platforms: [.linux, .android])),
-    .unsafeFlags(["-DSK_METAL"], .when(platforms: [.macOS])),
+    .define("NDEBUG"),
+    .define("SK_GRAPHITE"),
+    .define("SK_GAMMA_APPLY_TO_A8"),
+    .define("SK_ALLOW_STATIC_GLOBAL_INITIALIZERS", to: "1"),
+    .define("SK_VULKAN", .when(platforms: [.linux, .android])),
+    .define("SK_METAL", .when(platforms: [.macOS])),
 ]
 
 /// Skia's archives and the frameworks they reference, for an Apple link. ld64
@@ -495,7 +494,9 @@ let targets: [Target] = [
         pkgConfig: linuxPkgConfig("nucleus-render-system")),
     .target(
         name: "NucleusTextBackendNative", path: "core/render-cxx/skia",
-        cxxSettings: skiaCxxSettings),
+        cxxSettings: skiaCxxSettings + [
+            .headerSearchPath("../../third-party/skia", .when(platforms: [.macOS]))
+        ]),
     .target(
         name: "NucleusTextBackend",
         dependencies: [
@@ -536,7 +537,9 @@ let targets: [Target] = [
             .target(name: "NucleusRenderSystemC", condition: .when(platforms: [.linux]))
         ],
         path: "core/swift/Sources/NucleusSkiaGraphite/cxx",
-        cxxSettings: skiaCxxSettings,
+        cxxSettings: skiaCxxSettings + [
+            .headerSearchPath("../../../../third-party/skia", .when(platforms: [.macOS]))
+        ],
         linkerSettings: [
             .unsafeFlags(
                 [
@@ -1286,7 +1289,7 @@ let targets: [Target] = [
     .target(
         name: "TracyBridge", path: "swift-tracy/Sources/TracyBridge",
         cxxSettings: [
-            .headerSearchPath("../../third-party/tracy/public"), .unsafeFlags(["-std=c++20"]),
+            .headerSearchPath("../../third-party/tracy/public")
         ],
         linkerSettings: [
             .linkedLibrary("pthread", .when(platforms: [.linux])), .linkedLibrary("dl"),
@@ -1526,16 +1529,16 @@ let targets: [Target] = [
 let uniformSwiftSettings: [SwiftSetting] = [
     .interoperabilityMode(.Cxx),
     .strictMemorySafety(),
-    .unsafeFlags(["-warnings-as-errors"]),
-    .unsafeFlags(["-Werror", "StrictLanguageFeatures"]),
+    .treatAllWarnings(as: .error),
+    .treatWarning("StrictLanguageFeatures", as: .error),
 ]
 
 for target in targets {
     switch target.type {
     case .regular, .executable, .test, .macro:
         target.swiftSettings = (target.swiftSettings ?? []) + uniformSwiftSettings
-        target.cSettings = (target.cSettings ?? []) + [.unsafeFlags(["-Werror"])]
-        target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(["-Werror"])]
+        target.cSettings = (target.cSettings ?? []) + [.treatAllWarnings(as: .error)]
+        target.cxxSettings = (target.cxxSettings ?? []) + [.treatAllWarnings(as: .error)]
     case .system, .binary, .plugin:
         break
     @unknown default:

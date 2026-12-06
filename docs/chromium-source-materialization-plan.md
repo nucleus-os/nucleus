@@ -7,7 +7,7 @@ Status: active
 The prepared Chromium tree at a given source revision is a pure function of
 pinned inputs, and every consumer reads it without writing to it. It is
 therefore an artifact, and the build graph must model it as one: produced once,
-addressed by content, shared by every product and architecture that reads it,
+addressed by content, shared by every consumer and architecture that reads it,
 and reclaimed by the same retention rules that govern every other output.
 
 A materialized tree that is instead modeled as a mutable workspace is a defect
@@ -18,7 +18,7 @@ the copy that establishes it is not atomic.
 
 ## Established state
 
-`browser.source` produces a host directory: a gclient checkout of the pinned
+`cef.source` produces a host directory: a gclient checkout of the pinned
 revisions plus the Linux sysroot archives and a provenance record. That
 directory is immutable once written and is addressed by a source id.
 
@@ -36,8 +36,8 @@ artifact target, and `materialize-source` filled it:
     tar -C /host-source -cf - chromium linux-sysroot-archives \
       source-provenance.json | tar -C /source --no-same-owner -xf -
 
-Every consumer mounts that workspace read-only -- the product build, the CEF
-artifact assembly, and the browser artifact assembly. The only writer is the
+Every consumer mounts that workspace read-only -- the product build and the
+CEF artifact assembly. The only writer is the
 materialization step, and it writes the same bytes whatever target asked for
 it, because nothing in the copy is target-specific.
 
@@ -49,7 +49,6 @@ system-wide file table and failed the sweep:
     tar: chromium/src/third_party/sqlite/src/test/analyze9.test: Cannot stat:
       Too many open files in system
     Error: Too many open files in system
-      task: browser.browser.arm64.build
       command: materialize-source fd51051519b837fadac158bb
 
 `Too many open files in system` is ENFILE, the machine-wide table, not a
@@ -66,12 +65,12 @@ partial and unmarked, recoverable only by another full copy.
 
 ## Phase 1: One materialized tree
 
-Give the source workspace no artifact target, so one tree serves every product
+Give the source workspace no artifact target, so one tree serves every consumer
 and architecture. `PersistentWorkspaceIdentity.artifactTarget` is optional for
 exactly this reason: source belongs to no single target.
 
 Sharing the tree means the two builds can no longer materialize concurrently,
-because the refill is not atomic. Both product builds therefore take one shared
+because the refill is not atomic. Both builds therefore take one shared
 source lock, which serializes them outright. That is coarse and deliberately
 temporary: the lock exists only while the tree is mutable, and Phase 2 removes
 the mutability rather than widening the lock.
@@ -83,11 +82,9 @@ under protected-main and local-development authority alike.
 
 The lock costs wall clock, and more of it than the reasoning above accounted
 for. A task lock serializes whole tasks, so the Chromium builds no longer
-overlap -- and there are four of them, browser and CEF for each architecture,
-not the two this reasoning first counted. Measured on 2026-09-02 they were
-4h04m, 4h08m, and a CEF build still running at 3h38m, against under nine
-minutes for every artifact and packaging task in the sweep combined. A cold
-sweep is about seventeen hours.
+overlap. Measured on 2026-09-02 a cold Chromium build took over four hours,
+against under nine minutes for every artifact and packaging task in the sweep
+combined.
 
 The workspaces this phase replaced are still resident. Retiring the per-target
 identity left `chromium-source-linux-arm64-glibc-source` and
@@ -196,7 +193,7 @@ generation -- 29.1 GiB across 1,197,620 entries, more than twice the file count
 this plan estimated -- written on the host by
 `sourceTreeImageScaleMeasurement`, which is opt-in behind
 `COLLIDER_MEASURE_SOURCE_IMAGE`. Five minutes per source revision, paid once
-for every product and architecture that reads it, is a cost this phase can
+for every consumer and architecture that reads it, is a cost this phase can
 carry.
 
 Measure it in release. The same tree takes 1,478 s built by a debug binary, a
@@ -325,9 +322,9 @@ containerization stack already clones block images.
 Deleted: `materialize-source`, the `.nucleus-source-id` protocol, the `rm -rf`
 wipe-and-refill, the writable source workspace, `chromiumSourceWorkspace` and
 its residency justification, and the source lock. A reproducible
-content-addressed artifact needs none of them, and each consumer -- the four
-product builds, the CEF and browser artifact assemblies, and the two ozone test
-runs -- now attaches the image read-only where it used to mount the workspace.
+content-addressed artifact needs none of them, and each consumer -- the two CEF
+builds, the two CEF artifact assemblies, and the two Ozone test runs -- attaches
+the image read-only.
 
 Both of this recipe's locks are gone, for different reasons. The source lock
 existed because a shared tree was refilled in place and the refill was not
@@ -337,7 +334,7 @@ because capacity is a property of the machine rather than of Chromium, and it
 now lives where the machine is known: the scheduler runs one container task at
 a time and gives it the whole host. A recipe asserting a machine-wide fact by
 holding a lock was the wrong place to say it, and saying it once in the
-scheduler covers every build rather than these four. The wall clock that is
+scheduler covers every build rather than these. The wall clock that is
 actually recoverable is in the compiler cache and in Phase 3.
 
 The workspace this phase retires was resident, exactly as Phase 1's were:
@@ -347,8 +344,8 @@ Phase 1's two orphans, taking the volume from 428 GiB free to 700 GiB.
 
 Gate evidence: [protected-main run 34164726541](https://github.com/nucleus-os/nucleus/actions/runs/34164726541)
 verified `630846ed` -- 121 clean, 39 executed, 0 failed, elapsed 1420.0 s.
-All four Chromium builds executed against the image and succeeded, linking
-`libcef.so` for both architectures, which is the claim no fixture could make:
+Both architectures' CEF builds executed against the image and succeeded,
+linking `libcef.so`, which is the claim no fixture could make:
 1.2 million entries and 29 GiB arrive intact and readable by a compiler that
 runs for minutes against them. The sysroots are proven by the same run rather
 than separately, because the tree's own copy of that directory is excluded
@@ -366,15 +363,15 @@ a debug enumeration of 1.2 million entries impractical, which is worth knowing
 before anyone writes a validator that walks a published image.
 
 What this run also measures is the cost of serializing. Execution took 1380.4 s
-against a critical path of 497.2 s, and `browser.cef.arm64.build` waited 891.7 s
+against a critical path of 497.2 s, and the arm64 CEF build waited 891.7 s
 to run 284.8 s, so roughly nine hundred seconds of a warm sweep is builds
 waiting for each other. That question is now settled by arithmetic rather than
-by experiment. Four builds sharing twenty-four cores have twenty-four cores
+by experiment. Builds sharing twenty-four cores have twenty-four cores
 between them, which is what one build already has, so dividing conserves
 aggregate throughput; the only recoverable time is the serial link tail, about
 ninety seconds of a two hundred and eighty-five second build. Against that, the
-class sized for sharing was twelve cores and 56 GiB, so four at once would ask
-for 224 GiB of a 128 GiB machine. Bounded upside, unbounded downside, and the
+class sized for sharing was twelve cores and 56 GiB, so every concurrent build
+adds 56 GiB to a 128 GiB machine already running the rest of the sweep. Bounded upside, unbounded downside, and the
 answer is to stop dividing: one container at a time, with the machine.
 
 Status: complete.

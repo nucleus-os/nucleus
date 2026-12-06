@@ -66,31 +66,6 @@ validate_elf_dependencies() {
 }
 
 case "${1:-}" in
-  validate-browser)
-    if [[ $# -ne 2 \
-        || ! -x /artifact/runtime/nucleus-browser-bin \
-        || ! -f /artifact/bin/nucleus-browser \
-        || ! -d /source/chromium/src ]]; then
-      echo "error: validate-browser requires an architecture, source, and artifact" >&2
-      exit 64
-    fi
-    bash -n /artifact/bin/nucleus-browser
-    if [[ "$2" == x86_64 ]]; then
-      build_context_output="$(target_build_context "$2")"
-      mapfile -t build_context <<<"$build_context_output"
-      sysroot="${build_context[0]}"
-      library_path="$(
-        sysroot_link_library_path "$sysroot" /artifact/runtime
-      )"
-      readelf -h /artifact/runtime/nucleus-browser-bin \
-        | grep -Eq '^[[:space:]]*Machine:[[:space:]]+Advanced Micro Devices X86-64$'
-      validate_elf_dependencies \
-        /artifact/runtime/nucleus-browser-bin "$library_path"
-      exit 0
-    fi
-    exec env LD_LIBRARY_PATH=/artifact/runtime \
-      /artifact/runtime/nucleus-browser-bin --version
-    ;;
   cef-make-distrib)
     if [[ $# -ne 2 \
         || ( "$2" != "--arm64-build" && "$2" != "--x64-build" ) \
@@ -114,30 +89,6 @@ case "${1:-}" in
       --no-docs \
       --no-format \
       --no-archive
-    ;;
-  browser-stage)
-    if [[ $# -ne 1 || ! -d /build || ! -w /candidate ]]; then
-      echo "error: browser-stage requires build and candidate mounts" >&2
-      exit 64
-    fi
-    mkdir -p /candidate/runtime
-    for name in \
-      chrome chrome_crashpad_handler chrome_sandbox icudtl.dat resources.pak \
-      chrome_100_percent.pak chrome_200_percent.pak libEGL.so libGLESv2.so \
-      libvulkan.so.1; do
-      cp -a "/build/$name" "/candidate/runtime/$name"
-    done
-    if [[ -f /build/v8_context_snapshot.bin ]]; then
-      cp -a /build/v8_context_snapshot.bin /candidate/runtime/
-    else
-      cp -a /build/snapshot_blob.bin /candidate/runtime/
-    fi
-    for name in chrome_management_service locales default_apps MEIPreload \
-      PrivacySandboxAttestationsPreloaded; do
-      if [[ -e "/build/$name" ]]; then
-        cp -a "/build/$name" /candidate/runtime/
-      fi
-    done
     ;;
   validate-cef)
     if [[ $# -ne 2 \

@@ -12,7 +12,7 @@ struct Doctor: ColliderWorkspaceCommand {
     @OptionGroup var outputOptions: CommandOutputOptions
     @Argument(
         help:
-            "Prerequisite group: all, runtime, swift-sdk, android, browser, or ci-macos-builder.")
+            "Prerequisite group: all, runtime, swift-sdk, android, cef, or ci-macos-builder.")
     var scope: DoctorScope = .all
 
     var requiresExecutionAdmission: Bool { false }

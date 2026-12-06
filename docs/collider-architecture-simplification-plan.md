@@ -194,7 +194,7 @@ grammar.
 Run the focused Collider host test suites throughout the phases. At completion,
 run the complete Collider package tests, compare representative full dry-run
 graphs and identity traces against the Phase 1 baseline, and use the protected
-`main` CI sweep for graph-executing Linux, Android, browser, GPU, packaging, and
+`main` CI sweep for graph-executing Linux, Android, CEF, GPU, packaging, and
 release gates.
 
 Gate: the composition root and major subsystems have cohesive file ownership;
