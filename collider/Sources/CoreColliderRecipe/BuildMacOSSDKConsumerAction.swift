@@ -6,6 +6,11 @@ struct BuildMacOSSDKConsumerAction: ColliderAction, ColliderActionIdentity {
     static let kind: ActionKind = "core.build-macos-sdk-consumer"
     private static let swift = CommandSpec.Executable.path("/usr/bin/swift")
     private static let sdkURL = "https://github.com/nucleus-os/nucleus-sdk"
+    /// SwiftPM clones the mirrored SDK repository by running `git` from the
+    /// search path, so a child given no `PATH` fails every clone with an empty
+    /// message. The system directories hold the Xcode `git` shim and nothing
+    /// the account installed.
+    private static let environment = ["PATH": "/usr/bin:/bin"]
 
     let fixture: FilePath
     let snapshot: FilePath
@@ -18,6 +23,10 @@ struct BuildMacOSSDKConsumerAction: ColliderAction, ColliderActionIdentity {
         encoder.append(path: snapshot)
         encoder.append(path: workspace)
         encoder.append(Self.sdkURL)
+        for (name, value) in Self.environment.sorted(by: { $0.key < $1.key }) {
+            encoder.append(name)
+            encoder.append(value)
+        }
     }
 
     var requirements: ActionRequirements {
@@ -61,7 +70,7 @@ struct BuildMacOSSDKConsumerAction: ColliderAction, ColliderActionIdentity {
         let result = try await context.commands.execute(
             CommandSpec(
                 executable: Self.swift, arguments: arguments, workingDirectory: workspace,
-                environment: [:], output: .logged))
+                environment: Self.environment, output: .logged))
         guard result.succeeded else {
             throw result.executionFailure(reason: "Standalone macOS SDK consumer build failed")
         }

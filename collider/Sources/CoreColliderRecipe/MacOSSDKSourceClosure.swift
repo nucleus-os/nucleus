@@ -72,6 +72,12 @@ struct MacOSSDKSourceClosure {
                 "name: \(name.debugDescription)",
                 "dependencies: [\(dependencies.map(\.debugDescription).joined(separator: ", "))]",
             ]
+            // The SDK copies Tracy's public tree into TracyBridge, where
+            // SwiftPM would compile every source in it, including
+            // libbacktrace's ELF reader that only builds on Linux. The bridge
+            // compiles Tracy through TracyClientShim.cpp and reaches the tree
+            // only as a header search path, as the root package does.
+            if name == "TracyBridge" { arguments.append("exclude: [\"tracy-public\"]") }
             var grouped: [String: [String]] = [:]
             for setting in settings where setting.condition?.includesMacOS != false {
                 if setting.kind["unsafeFlags"] != nil, name == "NucleusSkiaGraphiteBridge",
