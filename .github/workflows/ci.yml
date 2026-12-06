@@ -130,13 +130,14 @@ jobs:
           submodules: false
       - name: Check out the pinned submodules
         run: tools/checkout-pinned-submodules.sh
-      # Formatting needs Xcode's own swift-format, so it runs here, first. It
-      # reports at once without stopping the sweep, and fails the job at the
-      # end, so a formatting slip never hides a build result.
-      - name: Check Swift formatting
+      # Formatting needs Xcode's own swift-format and the skill check needs
+      # Collider, so both run here, first. They report at once without stopping
+      # the sweep, and fail the job at the end, so a hygiene slip never hides a
+      # build result.
+      - name: Check Swift formatting and the Collider skill
         id: swift-format
         continue-on-error: true
-        run: tools/check-hygiene.sh swift
+        run: tools/check-hygiene.sh swift skills
       - name: Begin diagnostic capture
         id: diagnostics
         run: python3 tools/ci-diagnostics.py begin
@@ -174,10 +175,10 @@ jobs:
           retention-days: 1
           # The XCFramework is already a zip.
           compression-level: 0
-      - name: Fail on Swift formatting
+      - name: Fail on Swift formatting or the Collider skill
         if: ${{ steps.swift-format.outcome == 'failure' }}
         run: |
-          echo "::error::Swift formatting failed; run tools/check-hygiene.sh --fix swift"
+          echo "::error::Swift hygiene failed; run tools/check-hygiene.sh --fix swift skills"
           exit 1
       # Never invoke Collider to recover from a Collider crash. Preserve the
       # verification outcome even if diagnostic collection itself fails.

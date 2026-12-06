@@ -1,11 +1,12 @@
 #!/bin/bash
-# Repository hygiene: Swift formatting, the React Native workspace's formatting,
-# lint, and type check, and shell script lint. Protected-main CI runs the same
-# checks; run this before pushing.
+# Repository hygiene: Swift formatting, the Collider skill generated from
+# Collider's command grammar, the React Native workspace's formatting, lint, and
+# type check, and shell script lint. Protected-main CI runs the same checks; run
+# this before pushing.
 #
-# Usage: tools/check-hygiene.sh [--fix] [swift|react-native|shell]...
-#   --fix  rewrite Swift and React Native sources into their formatted shape
-#          instead of reporting them.
+# Usage: tools/check-hygiene.sh [--fix] [swift|skills|react-native|shell]...
+#   --fix  rewrite Swift and React Native sources into their formatted shape and
+#          regenerate the Collider skill, instead of reporting them.
 # With no section named, every section runs.
 #
 # Swift uses the active Xcode toolchain's swift-format with the root
@@ -19,11 +20,11 @@ sections=()
 for argument in "$@"; do
   case "$argument" in
     --fix) fix=true ;;
-    swift | react-native | shell) sections+=("$argument") ;;
-    *) echo "usage: tools/check-hygiene.sh [--fix] [swift|react-native|shell]..." >&2; exit 2 ;;
+    swift | skills | react-native | shell) sections+=("$argument") ;;
+    *) echo "usage: tools/check-hygiene.sh [--fix] [swift|skills|react-native|shell]..." >&2; exit 2 ;;
   esac
 done
-[[ ${#sections[@]} -eq 0 ]] && sections=(swift react-native shell)
+[[ ${#sections[@]} -eq 0 ]] && sections=(swift skills react-native shell)
 
 failed=()
 
@@ -40,6 +41,17 @@ check_swift() {
     swift_files | xargs -0 "$formatter" format --configuration .swift-format --parallel --in-place
   else
     swift_files | xargs -0 "$formatter" lint --configuration .swift-format --parallel --strict
+  fi
+}
+
+# The Collider skill documents Collider's command grammar, so it is generated
+# from that grammar rather than written. The upstream-backed skills are checked
+# by `collider skill verify` against their sources, which needs the network.
+check_skills() {
+  if $fix; then
+    collider skill generate collider
+  else
+    collider skill verify collider
   fi
 }
 
@@ -64,6 +76,7 @@ for section in "${sections[@]}"; do
   echo "== $section"
   case "$section" in
     swift) check_swift || failed+=(swift) ;;
+    skills) check_skills || failed+=(skills) ;;
     react-native) check_react_native || failed+=(react-native) ;;
     shell) check_shell || failed+=(shell) ;;
   esac
