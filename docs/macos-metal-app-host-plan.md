@@ -338,11 +338,13 @@ Achieved on Linux:
   buffers into a real Vulkan render core on the provisioned render node and
   checks release order, the unsampled-format rejection, surface return, and
   shutdown release; it compiles and runs only on the Linux lane.
-- Remaining: the compositing tests the gate names (sibling ordering, the
-  acquire wait, exact pixels, resize) need a Vulkan offscreen presenter and a
-  producer that exports a sync_file. They run on the `gpu-drm` lane, which
-  provisions the render node that GBM allocation needs; `gpu-headless` has no
-  DMA-BUF import.
+- The DRM fixture now renders an imported GBM frame between a background
+  and foreground layer and checks exact BGRA samples at backing scale 2.
+  It then replaces the frame with a smaller GBM buffer and checks the new
+  pixels, the exposed background, and the foreground. These assertions
+  still need the `gpu-drm` hardware run. The producer exports Vulkan
+  completion as a sync_file and the fixture checks that composition consumes
+  each imported acquire. The headless lane has no DMA-BUF import.
 
 NucleusUI gains a public `ExternalImageView`. It displays frames that a
 producer outside the UI renderer renders on the same GPU, and it composites

@@ -107,8 +107,11 @@ snapshot.
 Status: active. `sdk.consumer.macos-arm64` resolves the consumer against the
 `0.1.0` snapshot through a SwiftPM mirror and builds its app, which presents a
 Metal 4 frame through `ExternalImageView`; that build passes in protected-main
-verification of `12f31781`. The consumer has no test target yet, so the
-frame-presentation test remains.
+verification of `12f31781`. The standalone app's `--verify-presentation`
+mode submits two backing-sized frames and checks the release event for the
+first. The interactive check passes when the window shows the blue viewport
+and prints `SDK presentation verified: backing pixel size and producer release`.
+The run remains pending.
 
 `integration-tests/sdk-consumer` is a package whose manifest depends on
 `https://github.com/nucleus-os/nucleus-sdk` by exact version, and nothing else
@@ -126,9 +129,13 @@ This replaces Phase 6 of the macOS Metal app host plan.
 
 ## Phase 4 — Move Homo Infinitus onto the SDK
 
-Status: active. The game's Cutaway app depends on the SDK by URL at exactly
-`0.1.0` and shows the rooms through `ExternalImageView`. The gate's resolution
-through the local export with no committed path is not yet recorded.
+Status: complete. SwiftPM resolved the game's exact SDK URL dependency through
+a machine-local mirror to the exported `0.1.0` snapshot at
+`8536fcd5e4f6e7c8e74e2b8ed43bdd78b526a812`. The game imports the public
+`Nucleus` and `NucleusFoundation` products, and
+`swift build --product Cutaway` with an isolated scratch directory linked
+the arm64 executable. Interactive presentation remains in the game's
+Cutaway qualification.
 
 The game repository's manifest depends on the SDK by its published URL and
 exact version. Until the first publication, its developer maps the URL to the
