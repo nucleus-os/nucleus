@@ -12,6 +12,10 @@ enum ColliderStorageComponent {
         let root = context.root
         let state = context.stateRoot
         let cache = context.cacheRoot
+        // The graph query keeps its state with the account that runs it, which
+        // on macOS is outside the build root (see `hostPackageGraphRoot`).
+        let packageGraphRoot = WorkspaceContext.hostPackageGraphRoot(
+            hostBuildRoot: context.hostBuildRoot)
         return try ComponentDefinition(
             descriptor: descriptor,
             tasks: [],
@@ -47,8 +51,8 @@ enum ColliderStorageComponent {
                     owner: owner,
                     producers: [.runtime("swiftpm-graph")],
                     storageClass: .cache,
-                    root: context.hostBuildRoot.appending("swift-package-graphs"),
-                    safetyRoot: context.hostBuildRoot,
+                    root: packageGraphRoot,
+                    safetyRoot: packageGraphRoot.removingLastComponent(),
                     retentionPolicy: .singleWorkingSet),
                 StorageDeclaration(
                     id: "language-server-configuration",

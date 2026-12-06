@@ -61,7 +61,7 @@ verification below.
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the public
    closure without unsafe flags, the generated macOS SDK export, a third-party
    consumer on the `macos-arm64` lane, and Homo Infinitus on the SDK. Phase 5
-   publishes from protected main after delivery step 8 establishes the GitHub
+   publishes from protected main after delivery step 7 establishes the GitHub
    Release authority; Phase 6 adds the Linux SDK after it.
 
 ### Delivery
@@ -69,12 +69,7 @@ verification below.
 1. Finish Phase 14 of the
    [build input currency plan](build-input-currency-plan.md): Chromium 158 and
    the CEF built from it. Every other input in the sweep is current.
-2. Finish Phases 3 through 5 of the [package graph query plan](package-graph-query-plan.md).
-   Catalog construction obtains the Swift package graph from one structured
-   query to the pinned SwiftPM driver, run as a memoized engine action with
-   discovered inputs, and Collider's private `describe`/`dump-package`
-   resolver is deleted.
-3. Complete Phases 5 and 6 of the
+2. Complete Phases 5 and 6 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Authenticate protected-main inputs at the reservation authority, finalize
    the exact payloads under reserved `YYYY.MM.DD.N` versions, qualify those
@@ -84,35 +79,35 @@ verification below.
    [placement-independent build plan](placement-independent-build-plan.md)
    as part of signing admission. The allocator and deliberate package
    reproduction already exist; signing must require digest-bound evidence.
-4. Complete Phase 6 of the
+3. Complete Phase 6 of the
    [Linux distribution portability plan](linux-distribution-portability-plan.md)
    using the signed local repository snapshots. Qualify each unchanged artifact
    digest across the declared distribution matrix without rebuilding it.
-5. Complete the remaining control-plane gates in Phases 4, 5, and 7 of the
+4. Complete the remaining control-plane gates in Phases 4, 5, and 7 of the
    [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md).
    Two-ordering warm reuse and protected-main supersession are accepted.
    Exercise a real host restart and complete container-network denial,
    quarantine, and recovery qualification before external publication.
-6. Complete the qualification plans in the sequence listed below. Bind their
+5. Complete the qualification plans in the sequence listed below. Bind their
    native, security, and product evidence to the exact package cohorts and
    complete the qualification portion of CI Phase 6.
-7. Complete Phase 7 of the
+6. Complete Phase 7 of the
    [Linux distribution portability plan](linux-distribution-portability-plan.md)
    on physical arm64 and x86_64 hardware.
-8. Complete Phase 7 of the
+7. Complete Phase 7 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Publish qualified cohorts through the separated GitHub Release and R2
    authorities. Complete the delivery portion of CI Phase 6 against these
    exact signed artifacts, without compilation or artifact substitution.
-9. Complete Phase 8 of the
+8. Complete Phase 8 of the
    [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
    against the package, repository, and qualification pipeline, including its
    declared cold reconstruction and publication acceptance.
-10. Complete Phase 8 of the
+9. Complete Phase 8 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
    to qualify public nightly enrollment, installation, ordinary native updates,
    interruption recovery, downgrade, key transition, removal, and reinstallation.
-11. Finish [Swift SDK distribution](swift-sdk-distribution-plan.md) Phases 5
+10. Finish [Swift SDK distribution](swift-sdk-distribution-plan.md) Phases 5
     and 6. Publish the macOS SDK through the release authority established
     in step 8 and qualify the Linux SDK export on both architectures.
 
