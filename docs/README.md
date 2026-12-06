@@ -58,10 +58,9 @@ verification below.
    [macOS Metal app host plan](macos-metal-app-host-plan.md) on Linux: run the
    DMA-BUF import test on the `gpu-drm` lane and add the Linux compositing
    tests.
-2. Close Phases 3 and 4 of the
-   [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the
-   consumer's frame-presentation test, and Homo Infinitus resolving the SDK
-   through the local export with no committed path.
+2. Close Phase 3 of the
+   [Swift SDK distribution plan](swift-sdk-distribution-plan.md): run the
+   consumer's `--verify-presentation` mode on the Mac. Phase 4 is complete.
 3. Complete Phase 5 of the Swift SDK distribution plan: protected main
    publishes the macOS SDK to `nucleus-os/nucleus-sdk` through its own
    publication job, independent of Linux product delivery.
