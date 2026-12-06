@@ -61,15 +61,11 @@ verification below.
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the public
    closure without unsafe flags, the generated macOS SDK export, a third-party
    consumer on the `macos-arm64` lane, and Homo Infinitus on the SDK. Phase 5
-   publishes from protected main after delivery step 7 establishes the GitHub
+   publishes from protected main after delivery step 6 establishes the GitHub
    Release authority; Phase 6 adds the Linux SDK after it.
 
 ### Delivery
-
-1. Finish Phase 14 of the
-   [build input currency plan](build-input-currency-plan.md): Chromium 158 and
-   the CEF built from it. Every other input in the sweep is current.
-2. Complete Phases 5 and 6 of the
+1. Complete Phases 5 and 6 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Authenticate protected-main inputs at the reservation authority, finalize
    the exact payloads under reserved `YYYY.MM.DD.N` versions, qualify those
@@ -79,35 +75,35 @@ verification below.
    [placement-independent build plan](placement-independent-build-plan.md)
    as part of signing admission. The allocator and deliberate package
    reproduction already exist; signing must require digest-bound evidence.
-3. Complete Phase 6 of the
+2. Complete Phase 6 of the
    [Linux distribution portability plan](linux-distribution-portability-plan.md)
    using the signed local repository snapshots. Qualify each unchanged artifact
    digest across the declared distribution matrix without rebuilding it.
-4. Complete the remaining control-plane gates in Phases 4, 5, and 7 of the
+3. Complete the remaining control-plane gates in Phases 4, 5, and 7 of the
    [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md).
    Two-ordering warm reuse and protected-main supersession are accepted.
    Exercise a real host restart and complete container-network denial,
    quarantine, and recovery qualification before external publication.
-5. Complete the qualification plans in the sequence listed below. Bind their
+4. Complete the qualification plans in the sequence listed below. Bind their
    native, security, and product evidence to the exact package cohorts and
    complete the qualification portion of CI Phase 6.
-6. Complete Phase 7 of the
+5. Complete Phase 7 of the
    [Linux distribution portability plan](linux-distribution-portability-plan.md)
    on physical arm64 and x86_64 hardware.
-7. Complete Phase 7 of the
+6. Complete Phase 7 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Publish qualified cohorts through the separated GitHub Release and R2
    authorities. Complete the delivery portion of CI Phase 6 against these
    exact signed artifacts, without compilation or artifact substitution.
-8. Complete Phase 8 of the
+7. Complete Phase 8 of the
    [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
    against the package, repository, and qualification pipeline, including its
    declared cold reconstruction and publication acceptance.
-9. Complete Phase 8 of the
+8. Complete Phase 8 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
    to qualify public nightly enrollment, installation, ordinary native updates,
    interruption recovery, downgrade, key transition, removal, and reinstallation.
-10. Finish [Swift SDK distribution](swift-sdk-distribution-plan.md) Phases 5
+9. Finish [Swift SDK distribution](swift-sdk-distribution-plan.md) Phases 5
     and 6. Publish the macOS SDK through the release authority established
     in step 8 and qualify the Linux SDK export on both architectures.
 
@@ -180,7 +176,6 @@ verification below.
    pane.
 
 ### Platform completion and build performance
-
 1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phases 7
    through 9 for desktop services, RN, and application bundles.
 2. [RN networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
@@ -205,8 +200,6 @@ verification below.
     green sweep.
 14. Use the cold Linux baseline to qualify [cross-host caching](linux-x86-64-development-host-plan.md)
     in Phases 9 through 14. Record reuse and overhead per enabled action class.
-15. Resume [Chromium source materialization](chromium-source-materialization-plan.md)
-    Phase 3. Measure source preparation before implementing incremental generations.
 
 ### Qualification sequence
 
@@ -216,7 +209,6 @@ implementation inputs are available:
 1. [Swift target SDK and Skia](swift-sdk-and-skia-qualification-plan.md)
 2. [Visibility and native linking](visibility-and-native-link-qualification-plan.md)
 3. [Wayland compositor residual behavior](wayland-compositor-residual-qualification-plan.md)
-4. [CEF product](chromium-cef-product-qualification-plan.md)
 
 ## Completed architecture consolidation
 
@@ -293,6 +285,14 @@ implementation inputs are available:
   [Collider UI](collider-ui-plan.md).
 
 ## Deferred product plans
+
+- CEF work waits until the Nucleus engine adopts CEF; until then protected-main
+  verification keeps building and testing the pinned milestone 152
+  distribution. It then proceeds in this order: the Chromium and CEF move in
+  Phase 14 of the [build input currency plan](build-input-currency-plan.md),
+  every other input of which is current; Phase 3 of
+  [Chromium source materialization](chromium-source-materialization-plan.md);
+  and the [CEF product qualification](chromium-cef-product-qualification-plan.md).
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) Phases 7 and 8 cover Mac-produced Windows artifacts and Windows arm64 qualification.

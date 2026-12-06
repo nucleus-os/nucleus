@@ -1,6 +1,7 @@
 # Chromium source materialization
 
-Status: active
+Status: deferred until the Nucleus engine adopts CEF. Phases 1 and 2 are
+complete; Phase 3 waits for the next Chromium revision change.
 
 ## Invariant
 
@@ -378,11 +379,13 @@ Status: complete.
 
 ## Phase 3: Build each generation from its predecessor
 
-Status: deferred
+Status: deferred until the Nucleus engine adopts CEF
 
-The completed immutable source-image contract supports delivery today. Resume
-this optimization at its position in the [execution inventory](README.md),
-starting with measurements of source preparation stages. It is not a
+The completed immutable source-image contract supports delivery today. This
+optimization pays only when the Chromium revision changes, so it resumes with
+the Chromium move in Phase 14 of the
+[build input currency plan](build-input-currency-plan.md), starting with
+measurements of source preparation stages. It is not a
 prerequisite for package reproduction, signing, or repository publication.
 
 Phases 1 and 2 reduce how many times the tree is materialized and what it

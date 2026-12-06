@@ -1,6 +1,7 @@
 # Build input currency
 
-Status: active
+Status: deferred. Every input is current except Chromium and CEF, whose move to
+milestone 158 (Phase 14) waits until the Nucleus engine adopts CEF.
 
 ## Invariant
 
@@ -33,9 +34,10 @@ contract that pins them.
 
 An inventory against upstream found the closure three to six months behind.
 Ubuntu 26.10 (`stonking`, released 2026-10-15) is the target distribution.
-Phases 10 through 17 move every input to its latest release in that order; each
-phase lands and passes protected-main verification before the next begins,
-because later phases build on the image and toolchain earlier ones produce.
+Phases 10 through 17 move every input to its latest release in that order,
+except the deferred Phase 14. Each phase lands and passes protected-main
+verification before the next begins, because later phases build on the image
+and toolchain earlier ones produce.
 
 | Input | Pinned | Latest |
 |---|---|---|
@@ -542,6 +544,12 @@ Gate: all three resolutions agree, no submodule exists that no manifest or
 recipe references, and protected-main verification passes.
 
 ## Phase 14: Chromium 158
+
+Status: deferred until the Nucleus engine adopts CEF. Nothing consumes CEF yet; protected-main
+verification keeps building and testing the milestone 152 distribution, so the
+pinned stack stays proven while it waits. When the engine plan that introduces
+CEF begins, this phase moves to the then-current stable milestone rather than
+158 literally.
 
 The Chromium stack that CEF builds from moves from milestone 152 to the current
 stable milestone, 158. The chromium, CEF, angle, dawn, v8, and skia forks rebase
