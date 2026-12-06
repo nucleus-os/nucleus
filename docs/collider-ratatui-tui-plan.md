@@ -1,6 +1,6 @@
 # Collider Ratatui TUI plan
 
-Status: deferred.
+Status: superseded by [Collider UI](collider-ui-plan.md).
 
 ## Invariant
 

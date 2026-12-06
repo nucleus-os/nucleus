@@ -116,6 +116,45 @@ verification below.
     and 6. Publish the macOS SDK through the release authority established
     in step 8 and qualify the Linux SDK export on both architectures.
 
+### Engine
+
+1. Complete the [engine core](nucleus-engine-core-plan.md): the Homo Infinitus
+   engine layers and the Cutaway sample move into `engine/` as the public
+   `NucleusEngine` product, then the scene, asset, bake, and renderer port,
+   the world runtime, the Vulkan backend with Slang, and physics and audio.
+2. Complete [engine scripting](nucleus-engine-scripting-plan.md): the Swift
+   binding macros, first-party React Native modules on them, the deterministic
+   TypeScript gameplay runtime, state-preserving reload, and React Native UI
+   over the world.
+3. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
+   layouts derived from component schemas, TypeScript shader functions
+   translated to Slang, and declarative compute passes, materials, and post
+   effects with shader reload.
+4. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
+   the `nucleus` project tool on Collider's engine libraries, one generated
+   command surface for the editor, the CLI, MCP, and agent skills, the
+   scenario, time-travel, and capture verification loop, the runtime-hosting
+   editor with agent change review, addons, export, and published tools, with
+   Cutaway and Homo Infinitus as projects.
+5. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+   skeletal animation and its control, navigation and crowds, combat queries
+   and abilities, visual effects, environment rendering, and spatial audio
+   with dialogue, proven in a playable Archive district slice.
+6. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+   procedural modeling in TypeScript, look-development captures and metrics,
+   spatial queries and rule placement, scene checks, variant contact sheets,
+   and art direction.
+
+### Asset forge
+
+1. Complete the [asset forge](nucleus-engine-asset-forge-plan.md): the
+   `nucleus-forge` control plane and its model-server protocol, installable
+   model server packages on any enrolled machine, evaluation and the qualified
+   reference set, declarative pipelines, GPU scheduling, vision-model and human
+   review, and publishing into projects.
+   Phases 1 through 6 depend on no engine phase; Phase 7 follows engine core
+   Phase 3, projects and editor Phases 3 and 9, and content authoring Phase 2.
+
 ### Developer workflows
 
 1. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md)
@@ -131,6 +170,16 @@ verification below.
 5. Complete [Windows application development](windows-vulkan-app-host-plan.md)
    Phases 1 through 6. Qualify the first Win32 frame on x86_64 hardware,
    then interaction, RN, and installation on a clean Windows machine.
+6. Complete [Collider planning latency](collider-planning-latency-plan.md):
+   the persistent input index that makes warm planning fast with no daemon.
+7. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
+   Collider's observation output, the Swift Collider client, run navigation,
+   live logs, and the task graph view on the native NucleusUI API.
+8. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+   libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
+   shared by the Collider UI and the game engine's debug console.
+9. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
+   pane.
 
 ### Platform completion and build performance
 
@@ -145,9 +194,20 @@ verification below.
 8. [Screen capture and recording](screen-recording-plan.md)
 9. [View pixel alignment](view-pixel-alignment-plan.md)
 10. [Glyph dilation](text-glyph-dilation-plan.md)
-11. Use the cold Linux baseline to qualify [cross-host caching](linux-x86-64-development-host-plan.md)
+11. Complete [case-sensitive build inputs](case-sensitive-build-inputs-plan.md):
+    move `/Library/Nucleus` onto a case-sensitive volume, require it, and
+    stage npm native sources so JavaScript-only changes leave native builds
+    untouched.
+12. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
+    runtimes in the Linux Swift SDK, every sanitizer selection passing, and
+    sanitizers in the protected-main sweep.
+13. Complete the [build storage lifecycle](collider-build-storage-lifecycle-plan.md):
+    measure container overhead, mount workspaces with online discard, key
+    build trees by role, retain images by reference, and collect after every
+    green sweep.
+14. Use the cold Linux baseline to qualify [cross-host caching](linux-x86-64-development-host-plan.md)
     in Phases 9 through 14. Record reuse and overhead per enabled action class.
-12. Resume [Chromium source materialization](chromium-source-materialization-plan.md)
+15. Resume [Chromium source materialization](chromium-source-materialization-plan.md)
     Phase 3. Measure source preparation before implementing incremental generations.
 
 ### Qualification sequence
@@ -231,12 +291,11 @@ implementation inputs are available:
 - [Wayland protocol coverage](wayland-protocol-coverage-plan.md) is complete for
   current consumers; future protocols require a named product consumer.
 - [Trackpad gestures](compositor-trackpad-gestures.md) are complete.
-- [Nucleus 3D engine](nucleus-3d-engine-plan.md) is superseded by the Homo
-  Infinitus Swift port plan, which builds the engine inside the game.
+- [Collider ratatui TUI](collider-ratatui-tui-plan.md) is superseded by the
+  [Collider UI](collider-ui-plan.md).
 
 ## Deferred product plans
 
-- [Collider ratatui TUI](collider-ratatui-tui-plan.md)
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) Phases 7 and 8 cover Mac-produced Windows artifacts and Windows arm64 qualification.
 

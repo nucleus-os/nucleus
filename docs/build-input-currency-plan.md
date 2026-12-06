@@ -456,6 +456,14 @@ inputs (entrypoint, presets, compiler wrapper, compiler version) and drops every
 CMake cache when it changes, because `--reconfigure` keeps cached find results
 across configuration changes; compiled objects survive.
 
+The runtime build compiles no LLVM on either architecture: it takes LLVM and
+Clang from the builder image's `llvm-22-dev` through `LLVM_DIR` and `Clang_DIR`.
+Upstream `build-script` still configured the LLVM product for the amd64 cross
+host, which made the 165k-path `llvm-project` checkout a required input for a
+build directory nothing read. The `swift` fork skips configuring LLVM for a host
+that builds no LLVM target, and the `llvm-project` submodule leaves the source
+closure.
+
 Gate: `collider build swift-sdk --rebuild` produces both architectures' target
 SDK from the release sources, the native builder rebuilds without the
 compatibility layer, and protected-main verification passes.
@@ -538,29 +546,87 @@ focused Ozone tests pass, and protected-main verification passes.
 
 ## Phase 15: React Native 0.88
 
-React Native, its npm packages, and Metro move to 0.88.1; Hermes moves to
-`hermes-v260318099.0.5`, the release 0.88 names; React moves to 19.3.1, which
-0.88 requires. The five C++ submodules stay where they are, because 0.88 names
-the same versions. The reanimated, worklets, and wgpu patches are re-made
-against their latest releases. The vendored React Native tree stays
-unmodified.
+Status: active.
+
+React Native and its `@react-native` packages move to 0.88.1, with the
+canonical gitlink at `v0.88.1`. Hermes moves to `hermes-v260318099.0.5`, and
+the `hermes-compiler` override names the same release, exactly what 0.88.1
+depends on. React moves to 19.3.1, which 0.88 requires. Metro stays on the
+0.87 line at 0.87.3, because 0.88.1 and its metro-config and CLI plugin all
+depend on `^0.87.1`, and a 0.88 Metro would put two in the graph. The five C++
+submodules stay where they are, because 0.88.1's `libs.versions.toml` names the
+same versions.
+
+Reanimated and worklets leave their August nightlies for the 4.8.1 and 0.14.1
+releases, both of which declare React Native 0.87 through 0.89. Their patches
+are re-made against those releases: worklets takes the Linux thread-name
+signature, and reanimated treats Nucleus as Apple for synchronous prop updates
+and keeps the transition counter its `react_native_assert` reads, because that
+assert follows React Native's debug flag rather than `NDEBUG`. The native
+reanimated build passes 4.8.1's static feature flags with the two Nucleus
+overrides: the animation backend on, and no forced React render for settled
+animations. `react-native-wgpu` and `@shopify/react-native-skia` are removed,
+because nothing in Nucleus uses them.
+
+Worklets 0.14 splits runtime setup into construction, attachment to the React
+runtime, and start, and Nucleus's animation module host follows that order.
+
+React Native's native build compiles 0.88's two new source directories,
+`react/nativemodule/resizeobserver` and `react/renderer/observers/resize`,
+because the default TurboModule set now constructs the ResizeObserver module.
+The vendored React Native tree stays unmodified.
 
 Gate: the React Native lanes build and test, and protected-main verification
 passes.
 
 ## Phase 16: JavaScript tooling majors
 
-TypeScript moves to 7, ESLint to 10, Babel to 8, and the remaining workspace
-dependencies to their latest releases, after React Native 0.88 so that each
-major is isolated from the framework move.
+Status: active.
 
-Gate: lint, type-check, and the React Native lanes pass.
+TypeScript moves to 7.0.2, ESLint to 10.16, and the Babel the workspace's own
+tooling loads to 8.1.5. Every other workspace dependency moves to its latest
+release: react-native-gesture-handler leaves its April nightly for 3.5.1,
+react-native-svg moves to 15.16.2, zustand to 5.1.0, and the type packages,
+Prettier, tsx, ws, and the rnx-kit Metro packages to their latest. Gesture
+handler and svg are JavaScript-only here; the native build compiles neither.
+
+TypeScript 7 has no JavaScript compiler API, and typescript-eslint parses
+through that API, accepting TypeScript 7 only from 7.1. The workspace enabled no
+typescript-eslint rule -- its parser existed so the React Hooks rules could see
+TypeScript files -- so `@babel/eslint-parser` now parses TypeScript as well,
+and typescript-eslint leaves. eslint-plugin-react, which does not accept ESLint
+10 and only switched off two rules nothing enabled, leaves with it. The lint
+parser no longer reads `babel.config.js`: that is Metro's Babel 7 bundle
+configuration, which React Native's preset ties to Babel 7, and linting needs
+syntax only. Babel 8 no longer turns JSX on for `.js` files by itself, so the
+JavaScript block names it. `baseUrl`, which TypeScript 7 removes, leaves the
+`tsconfig.json`; nothing resolved through it.
+
+Gate: format check, lint, and type-check pass, a deliberate React Hooks
+violation fails lint in both a `.tsx` and a `.js` file, and the React Native
+lanes build and test.
 
 ## Phase 17: Native graphics currency
 
-Tracy moves to 0.15.0 and the vendored wayland-protocols to 1.50. The AOSP r2,
-gfxstream, and Mesa moves this phase once carried left with the Android
-container runtime, which Nucleus no longer builds.
+Status: active.
+
+Tracy moves to 0.15.0. Its one Nucleus commit, bounded formatting for thread
+IDs, is re-applied by hand because the surrounding code moved, and every Tracy C
+function the bridge calls is unchanged. The `tracy-capture` receiver builds from
+the same submodule, so client and receiver protocols move together.
+
+The vendored wayland-protocols moves from 1.48+2 to 1.50, and the generated
+modules are regenerated. 1.50 adds or removes no protocol file; it raises
+linux-dmabuf to version 6, presentation-time to 3, and color-management to 3.
+The compositor advertises each global at a version it pins in
+`WaylandRouterRuntime.swift`, so the advertised set does not change; adopting
+the new versions is feature work, not currency. The regenerated linux-dmabuf
+bindings still require a handler for version 6's `set_sampling_device`, which
+no client of the advertised version 5 can send: it validates the `dev_t` size
+the protocol specifies and otherwise imports on the single render device.
+
+The AOSP r2, gfxstream, and Mesa moves this phase once carried left with the
+Android container runtime, which Nucleus no longer builds.
 
 Gate: the compositor and Tracy-instrumented lanes build and test, and
 protected-main verification passes.
