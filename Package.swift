@@ -41,10 +41,6 @@ let products: [Product] = [
 ]
 let dependencies: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-binary-parsing.git", exact: "0.0.4"),
-    // No target here imports Crypto; it arrives through swift-nio-ssl and
-    // async-http-client, which accept 5.x. Pinning it keeps this resolution
-    // equal to Collider's, where containerization 0.54.0 admits only 4.x.
-    .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.5.2"),
     .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
     .package(url: "https://github.com/swift-server/async-http-client.git", exact: "1.37.1"),
     .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
