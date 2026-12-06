@@ -53,7 +53,12 @@ on the command line.
 
 ## Phase 1 — Express the public closure without unsafe flags
 
-Status: active.
+Status: complete. The macOS closure of `Nucleus` and `NucleusFoundation`
+states Skia's definitions with `.define`, C++20 as the package's
+`cxxLanguageStandard`, and Skia's headers as system header search paths, and
+its diagnostics use typed warning settings. The `macos-arm64`, Linux, and
+Android lanes pass in protected-main verification of `6b3a6d4b` and
+`12f31781`.
 
 The source of every target in the macOS closure of `Nucleus` and
 `NucleusFoundation` builds from settings a generated manifest can state.
@@ -72,7 +77,10 @@ Gate: the `macos-arm64` lane and the Linux lanes pass on the changed manifest.
 
 ## Phase 2 — Export the macOS SDK
 
-Status: active.
+Status: complete. `sdk.export.macos-arm64` writes the merged
+`libNucleusSkia.a`, `NucleusSkia.xcframework`, its zip and SwiftPM checksum,
+and a `nucleus-sdk.git` snapshot tagged `0.1.0` into the build store.
+`collider test sdk` passes.
 
 A Collider task, `sdk.export.macos-arm64`, writes the SDK into the build store
 from the macOS native SDK and the checkout.
@@ -96,7 +104,11 @@ snapshot.
 
 ## Phase 3 — Consume the export as a third party
 
-Status: active.
+Status: active. `sdk.consumer.macos-arm64` resolves the consumer against the
+`0.1.0` snapshot through a SwiftPM mirror and builds its app, which presents a
+Metal 4 frame through `ExternalImageView`; that build passes in protected-main
+verification of `12f31781`. The consumer has no test target yet, so the
+frame-presentation test remains.
 
 `integration-tests/sdk-consumer` is a package whose manifest depends on
 `https://github.com/nucleus-os/nucleus-sdk` by exact version, and nothing else
@@ -114,7 +126,9 @@ This replaces Phase 6 of the macOS Metal app host plan.
 
 ## Phase 4 — Move Homo Infinitus onto the SDK
 
-Status: active.
+Status: active. The game's Cutaway app depends on the SDK by URL at exactly
+`0.1.0` and shows the rooms through `ExternalImageView`. The gate's resolution
+through the local export with no committed path is not yet recorded.
 
 The game repository's manifest depends on the SDK by its published URL and
 exact version. Until the first publication, its developer maps the URL to the

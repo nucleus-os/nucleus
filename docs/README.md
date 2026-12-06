@@ -58,15 +58,14 @@ verification below.
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md):
    delete `collider install` and every product-installation surface, so
    Collider only builds, tests, stages development generations, and packages.
-2. Close the remaining gates in Phases 1 through 5 of the
-   [macOS Metal app host plan](macos-metal-app-host-plan.md). Qualify the
-   AppKit sample on the Mac and Linux DMA-BUF composition, and verify the
-   shared changes on the protected-main Linux and Android lanes. Restore
-   protected-main verification as soon as a gate depends on it.
-3. Complete Phases 1 through 4 of the
-   [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the public
-   closure without unsafe flags, the generated macOS SDK export, a third-party
-   consumer on the `macos-arm64` lane, and Homo Infinitus on the SDK.
+2. Close Phase 5 of the
+   [macOS Metal app host plan](macos-metal-app-host-plan.md) on Linux: run the
+   DMA-BUF import test on the `gpu-drm` lane and add the Linux compositing
+   tests.
+3. Close Phases 3 and 4 of the
+   [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the
+   consumer's frame-presentation test, and Homo Infinitus resolving the SDK
+   through the local export with no committed path.
 4. Complete Phase 5 of the Swift SDK distribution plan: protected main
    publishes the macOS SDK to `nucleus-os/nucleus-sdk` through its own
    publication job, independent of Linux product delivery.
