@@ -79,7 +79,8 @@ Gate: the `macos-arm64` lane and the Linux lanes pass on the changed manifest.
 
 Status: complete. `sdk.export.macos-arm64` writes the merged
 `libNucleusSkia.a`, `NucleusSkia.xcframework`, its zip and SwiftPM checksum,
-and a `nucleus-sdk.git` snapshot tagged `0.1.0` into the build store.
+and a `nucleus-sdk.git` snapshot into the build store, tagged with a version
+derived from its contents.
 `collider test sdk` passes.
 
 A Collider task, `sdk.export.macos-arm64`, writes the SDK into the build store
@@ -95,8 +96,13 @@ from the macOS native SDK and the checkout.
   `Package.swift` declaring those targets, the two products, and
   `NucleusSkia` as a binary target at the in-tree XCFramework path.
 - **Repository snapshot.** The tree is committed to a bare git repository in
-  the build store and tagged with the version the export was given, so
-  consumers resolve it exactly as they resolve the published repository.
+  the build store, so consumers resolve it exactly as they resolve the
+  published repository. Its version is `0.9999.<n>`, with `n` taken from the
+  commit's tree, written beside it as `version`. The minor is above every
+  published version, so a `from:` requirement written against any published
+  version accepts a local export, and the patch changes whenever the contents
+  do, so SwiftPM never sees one version with two contents. After a new
+  export, `swift package update` picks it up.
 
 Gate: Collider host tests cover the closure computation and manifest
 generation; `collider build sdk` produces the zip, checksum, and repository

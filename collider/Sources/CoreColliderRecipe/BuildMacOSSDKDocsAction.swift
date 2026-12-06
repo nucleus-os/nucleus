@@ -27,18 +27,16 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
     private static let environment = ["PATH": "/usr/bin:/bin"]
 
     let snapshot: FilePath
-    let version: String
     let sources: [MacOSSDKPackageTree.Source]
     let productTargets: [String]
     let dependencies: [String: [String]]
     let workspace: FilePath
 
     package init(
-        snapshot: FilePath, version: String, sources: [MacOSSDKPackageTree.Source],
+        snapshot: FilePath, sources: [MacOSSDKPackageTree.Source],
         productTargets: [String], dependencies: [String: [String]], workspace: FilePath
     ) {
         self.snapshot = snapshot
-        self.version = version
         self.sources = sources
         self.productTargets = productTargets
         self.dependencies = dependencies
@@ -51,7 +49,6 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
 
     package func encode(into encoder: inout IdentityEncoder) {
         encoder.append(path: snapshot)
-        encoder.append(version)
         encoder.appendSequence(sources) { encoder, source in
             encoder.append(source.name)
             encoder.append(path: source.path)
@@ -178,7 +175,7 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
             let package = Package(
                 name: "DocsHost",
                 platforms: [.macOS("27.0")],
-                dependencies: [.package(url: "\(Self.sdkURL)", exact: "\(version)")],
+                dependencies: [.package(url: "\(Self.sdkURL)", from: "0.1.0")],
                 targets: [
                     .target(
                         name: "DocsHost",

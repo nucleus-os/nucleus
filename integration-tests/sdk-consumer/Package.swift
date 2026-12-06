@@ -5,7 +5,7 @@ let package = Package(
     name: "SDKConsumer",
     platforms: [.macOS("27")],
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "0.1.0")
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.1.0")
     ],
     targets: [
         .executableTarget(

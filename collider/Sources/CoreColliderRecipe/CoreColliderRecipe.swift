@@ -49,10 +49,6 @@ package enum CoreTaskIDs {
 }
 
 public enum CoreColliderRecipe: ColliderComponent {
-    /// The version every local snapshot tags. Only the publisher numbers
-    /// published versions.
-    static let snapshotVersion = "0.1.0"
-
     package struct ComponentArtifacts: Sendable {
         package let component: ComponentDefinition
         package let skiaExternalSources: ArtifactReference
@@ -265,13 +261,12 @@ public enum CoreColliderRecipe: ColliderComponent {
             action: try AnyColliderAction(
                 PublishMacOSSDKSnapshotAction(
                     tree: sdkTree, framework: framework.path,
-                    output: snapshotPath, manifest: sdkClosure.manifest,
-                    version: Self.snapshotVersion)))
+                    output: snapshotPath, manifest: sdkClosure.manifest)))
         let docsWorkspace = context.buildRoot.appending("sdk/docs-macos-arm64")
         var sdkDocs = TaskBuilder(id: CoreTaskIDs.macOSSDKDocs, component: descriptor.id)
         sdkDocs.consume(snapshot)
         let docsAction = BuildMacOSSDKDocsAction(
-            snapshot: snapshot.path, version: Self.snapshotVersion, sources: sdkTree.sources,
+            snapshot: snapshot.path, sources: sdkTree.sources,
             productTargets: sdkClosure.productTargets, dependencies: sdkClosure.dependencies,
             workspace: docsWorkspace)
         let docs: ArtifactReference = try sdkDocs.output(

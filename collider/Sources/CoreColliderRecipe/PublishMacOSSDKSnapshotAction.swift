@@ -1,27 +1,41 @@
 import ColliderCore
 import SystemPackage
 
-struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
-    static let kind: ActionKind = "core.publish-macos-sdk-snapshot"
+/// Commits the generated SDK package, with the Skia XCFramework beside it, to a
+/// bare repository a SwiftPM mirror can point the SDK's URL at.
+///
+/// The snapshot's version is `0.9999.<n>`, where `n` comes from the commit's
+/// tree. Its minor is above every version the publisher assigns, so a game's
+/// `from:` requirement written against any published version accepts it, and
+/// its patch differs whenever its contents do, so SwiftPM never sees one
+/// version with two contents. `swift package update` picks up a new export.
+package struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
+    package static let kind: ActionKind = "core.publish-macos-sdk-snapshot"
     private static let git = CommandSpec.Executable.path("/usr/bin/git")
 
     let tree: MacOSSDKPackageTree
     let framework: FilePath
     let output: FilePath
     let manifest: String
-    let version: String
 
-    var identity: Self { self }
+    package static let localMinor = 9999
 
-    func encode(into encoder: inout IdentityEncoder) {
+    /// The version a snapshot whose commit has `tree` as its tree carries.
+    package static func version(tree: String) -> String {
+        "0.\(localMinor).\(UInt32(tree.prefix(8), radix: 16) ?? 0)"
+    }
+
+    package var identity: Self { self }
+
+    package func encode(into encoder: inout IdentityEncoder) {
         tree.encode(into: &encoder)
         encoder.append(path: framework)
         encoder.append(path: output)
         encoder.append(manifest)
-        encoder.append(version)
+        encoder.append("0.\(Self.localMinor)")
     }
 
-    var requirements: ActionRequirements {
+    package var requirements: ActionRequirements {
         ActionRequirements(
             tools: [ActionToolRequirement("git", executable: Self.git, role: .semantic)],
             effects: tree.inputs.map { ActionEffect(.read, scope: .input($0)) } + [
@@ -31,7 +45,7 @@ struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
             executionPlatform: .macOSARM64Native)
     }
 
-    func execute(in context: ActionContext) async throws {
+    package func execute(in context: ActionContext) async throws {
         if try context.files.metadataWithoutFollowingSymlinks(for: output) != nil {
             try context.files.remove(output)
         }
@@ -45,15 +59,22 @@ struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
             context: context)
         let arguments = ["--git-dir", repository.string, "--work-tree", work.string]
         try await git(arguments + ["add", "--all", "--force"], in: work, context: context)
+        let tree = try await git(arguments + ["write-tree"], in: work, context: context)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let version = Self.version(tree: tree)
         try await git(
             arguments + ["commit", "-m", "Nucleus macOS SDK \(version)"], in: work, context: context
         )
-        try await git(arguments + ["tag", version], in: work, context: context)
+        try await git(
+            arguments + ["tag", "-m", "Nucleus macOS SDK \(version)", version],
+            in: work, context: context)
         try context.files.remove(work)
+        try context.files.write(Array("\(version)\n".utf8), to: output.appending("version"))
     }
 
+    @discardableResult
     private func git(_ arguments: [String], in directory: FilePath, context: ActionContext)
-        async throws
+        async throws -> String
     {
         let result = try await context.commands.execute(
             CommandSpec(
@@ -69,5 +90,6 @@ struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
         guard result.succeeded else {
             throw result.executionFailure(reason: "SDK repository snapshot failed")
         }
+        return result.standardOutput
     }
 }

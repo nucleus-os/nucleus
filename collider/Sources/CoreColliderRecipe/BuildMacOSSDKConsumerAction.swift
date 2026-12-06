@@ -62,9 +62,8 @@ struct BuildMacOSSDKConsumerAction: ColliderAction, ColliderActionIdentity {
                 mirror.absoluteString,
             ],
             context: context)
-        // A fresh machine has never seen an SDK version. Every export tags its
-        // snapshot with the same version, so the account's own fingerprint
-        // store and repository cache would reject or reuse the previous one.
+        // The consumer resolves as a fresh machine does: the account's own
+        // fingerprint store and repository cache take no part.
         let state = workspace.appending(".swiftpm-state")
         let isolation = [
             "--security-path", state.appending("security").string,

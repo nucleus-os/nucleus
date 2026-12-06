@@ -309,6 +309,16 @@ private func runGit(_ arguments: [String]) throws -> String {
     }
 }
 
+/// A local export's version is above every published one and differs whenever
+/// its contents do.
+@Test func macOSSDKSnapshotVersionsFollowTheirContents() {
+    let first = PublishMacOSSDKSnapshotAction.version(
+        tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+    #expect(first == "0.9999.1266834886")
+    #expect(PublishMacOSSDKSnapshotAction.version(tree: "ffffffff00") == "0.9999.4294967295")
+    #expect(first != PublishMacOSSDKSnapshotAction.version(tree: "4b825dc7"))
+}
+
 /// The site documents what the products re-export, each module under its own
 /// name, and converts dependencies first so links between modules resolve.
 @Test func macOSSDKDocsDocumentTheReexportedModulesInDependencyOrder() throws {
@@ -333,7 +343,7 @@ private func runGit(_ arguments: [String]) throws -> String {
         MacOSSDKPackageTree.Source(name: $0, path: root.appending($0))
     }
     let action = BuildMacOSSDKDocsAction(
-        snapshot: root.appending("snapshot"), version: "0.1.0", sources: sources,
+        snapshot: root.appending("snapshot"), sources: sources,
         productTargets: ["Facade"],
         dependencies: [
             "Facade": ["Metal2D", "UI"], "Metal2D": ["UI"], "UI": ["Hidden", "Types"],
