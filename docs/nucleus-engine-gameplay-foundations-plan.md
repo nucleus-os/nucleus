@@ -205,12 +205,18 @@ of a resource) pass. `nucleus generate sweep` runs the checks over a range of
 seeds, and a failing seed is a reproducible test case that builds the same
 stage and replays the same scenario. A run's state (seed, generated world, what
 a player carries) is kept apart from a project's persistent state, so a run can
-end and the persistent state carries on.
+end and the persistent state carries on. A run can be suspended: the world
+snapshot, its random streams, and the run state are written to one file, and
+resuming restores them and continues the simulation exactly where it stopped.
+A project decides whether resuming consumes the file, so a hardcore game can
+suspend without allowing a death to be undone.
 
 Gate: a sweep over a thousand seeds of a sample module set produces stages that
 all pass their checks, a deliberately broken module set produces failing seeds
 that reproduce identically on every platform, and the same seed builds a
-byte-identical scene on macOS arm64, Linux arm64, and Linux x86_64.
+byte-identical scene on macOS arm64, Linux arm64, and Linux x86_64; a run
+suspended mid-stage and resumed reaches the same per-tick world-state hashes as
+the same run played without suspending.
 
 ## Phase 9 — Prove the foundations in one playable run
 
