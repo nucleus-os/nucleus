@@ -223,7 +223,8 @@ Gate:
 
 ## Phase 4 — Implement the AppKit window, input, and frame host
 
-Status: complete. The user qualified `NucleusMacSample` on the Mac.
+Status: complete. The user qualified `NucleusMacSample` on the Mac. It now
+lives on as the cross-platform `ui-basics` sample in `nucleus-os/samples`.
 `NucleusMacHost` is the first production `PlatformAppHost` and presents
 through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
 `App.main()` and passes the AppKit host as the default on macOS; an installed
@@ -409,8 +410,8 @@ builder identity cannot write the checkout.
   standard application and Edit menus.
 
 Gate: the text-input, pasteboard, accessibility, and menu translators pass
-behavior tests on the `macos-arm64` lane. The user runs `NucleusMacSample` to
-qualify VoiceOver and IME candidate placement.
+behavior tests on the `macos-arm64` lane. The user runs the `ui-basics` sample
+in `nucleus-os/samples` to qualify VoiceOver and IME candidate placement.
 
 ## Phase 8 — Run React Native on macOS
 

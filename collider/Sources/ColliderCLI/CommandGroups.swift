@@ -11,9 +11,6 @@ func colliderCommandSubcommands() -> [ParsableCommand.Type] {
     #if os(Linux)
     commands.append(contentsOf: LinuxOperationCommandSet.root)
     #endif
-    #if os(macOS)
-    commands.append(MacOSRun.self)
-    #endif
     commands.append(Skill.self)
     commands.append(contentsOf: WorkspaceCommandSet.rootSuffix)
     return commands

@@ -22,7 +22,7 @@ build, so those outputs carry no version field.
 
 The UI is an executable target of the root package in the top-level
 `collider-ui/` directory, runs on the Nucleus macOS AppKit host, and is built
-and launched with `collider run`. Its log, graph, and terminal views are
+and launched with `collider run collider-ui`. Its log, graph, and terminal views are
 NucleusUI views with no React Native layer.
 
 Every performance gate in this plan measures the 99th percentile frame time
@@ -95,6 +95,11 @@ critical path and scheduling wait from the run manifest, and the failure excerpt
 of a failed task. The UI starts build, test, and verify operations as `collider`
 child processes with `--progress-format json`, takes each operation's run from
 its first record, and cancels operations through the client.
+
+`collider run collider-ui` builds the app through an ordinary `collider build`
+child, which crosses to the builder identity as one typed by hand would, then
+launches it in the invoking login session, because an AppKit app needs that
+session's window server.
 
 Gate: an operation started from the UI is followed to completion and its run
 detail matches `collider runs show`; a second operation cancelled from the UI

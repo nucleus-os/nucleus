@@ -535,14 +535,6 @@ package struct ComponentRegistry {
                         entrypoint: CoreEntrypoints.macSDKDocs)
                 ]),
             ComponentEntrypointRoute(
-                spelling: "mac-sample",
-                requestedEntrypoint: .build,
-                destinations: [
-                    ComponentEntrypointReference(
-                        component: core,
-                        entrypoint: CoreEntrypoints.macSampleBuild)
-                ]),
-            ComponentEntrypointRoute(
                 spelling: "android-native",
                 requestedEntrypoint: .build,
                 destinations: [
@@ -633,7 +625,7 @@ package struct ComponentRegistry {
             to: runtimeSpellings
                 + [
                     "android", "android-native", "cef", "chromium",
-                    "linux-runtime", "mac-sample", "sdk", "sdk-docs",
+                    "linux-runtime", "sdk", "sdk-docs",
                 ])
         expose(
             .testDefault,

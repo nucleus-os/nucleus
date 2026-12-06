@@ -14,7 +14,6 @@ package enum CoreEntrypoints {
     package static let macSDKRelease = ComponentEntrypointID(rawValue: "sdk.release")
     /// The DocC site of the SDK's supported surface, as the release carries it.
     package static let macSDKDocs = ComponentEntrypointID(rawValue: "sdk.docs")
-    package static let macSampleBuild = ComponentEntrypointID(rawValue: "mac-sample.build")
 }
 
 package enum CoreTaskIDs {
@@ -31,7 +30,6 @@ package enum CoreTaskIDs {
         rawValue: "core.android-host.validate")
     package static let androidBuild = TaskID(rawValue: "core.android.build")
     package static let macOSTest = TaskID(rawValue: "core.test.macos-arm64")
-    package static let macSample = TaskID(rawValue: "core.mac-sample.macos-arm64")
     package static let macOSGNDownload = TaskID(rawValue: "core.gn-download.macos-arm64")
     package static let macOSGNInstall = TaskID(rawValue: "core.gn-install.macos-arm64")
     package static let macOSNinjaDownload = TaskID(rawValue: "core.ninja-download.macos-arm64")
@@ -200,10 +198,6 @@ public enum CoreColliderRecipe: ColliderComponent {
             swiftPM: macOSSwiftPM,
             environment: context.environment,
             nativeSDK: macOSNativeSDK.outputs)
-        let macSample = try buildMacSample(
-            swiftPM: macOSSwiftPM,
-            environment: context.environment,
-            nativeSDK: macOSNativeSDK.outputs)
         var sdkArchive = TaskBuilder(
             id: TaskID(rawValue: "sdk.archive.macos-arm64"), component: descriptor.id)
         sdkArchive.consume(macOSSkia.buildDirectory)
@@ -310,7 +304,7 @@ public enum CoreColliderRecipe: ColliderComponent {
             macOSTools.tasks + [
                 androidSkia.task, androidNativeSDK.task, androidHost.task,
                 androidValidation.task, androidBuild, macOSSkia.task, macOSNativeSDK.task,
-                macOSTest, macSample, sdkArchiveTask, sdkSnapshotTask, sdkDocsTask,
+                macOSTest, sdkArchiveTask, sdkSnapshotTask, sdkDocsTask,
                 sdkReleaseTask, sdkConsumerTask,
             ]
         func producers(_ matches: (String) -> Bool) -> Set<StorageProducer> {
@@ -434,9 +428,6 @@ public enum CoreColliderRecipe: ColliderComponent {
                 ComponentEntrypoint(id: CoreEntrypoints.macSDKExport, roots: [sdkSnapshotTask.id]),
                 ComponentEntrypoint(id: CoreEntrypoints.macSDKRelease, roots: [sdkReleaseTask.id]),
                 ComponentEntrypoint(id: CoreEntrypoints.macSDKDocs, roots: [sdkDocsTask.id]),
-                ComponentEntrypoint(
-                    id: CoreEntrypoints.macSampleBuild,
-                    roots: [macSample.id]),
             ],
             storage: storage)
         return ComponentArtifacts(
@@ -485,52 +476,6 @@ public enum CoreColliderRecipe: ColliderComponent {
             swiftTests: requirements,
             inputs: [swiftPM.identityInput],
             postconditions: [swiftPM.postcondition],
-            assessmentPolicy: .always)
-    }
-
-    /// The macOS host sample app, which `collider run mac-sample` launches.
-    package static let macSampleProduct = "NucleusMacSample"
-    package static let macSampleExecutable: OutputSlotID = "executable"
-
-    /// Builds the sample app the user runs to qualify the AppKit host.
-    ///
-    /// It shares the macOS test lane's SwiftPM invocation, so it reuses that
-    /// lane's scratch and debug configuration: the sample is for interactive
-    /// qualification, where symbols matter more than speed. The executable
-    /// stays in the products directory beside the resource bundles it loads,
-    /// which the interactive account reads through the build-state group.
-    package static func buildMacSample(
-        swiftPM: SwiftPMInvocation,
-        environment: [String: String],
-        nativeSDK: ArtifactReferenceSet
-    ) throws -> TaskDeclaration {
-        let executable = swiftPM.productsDirectory.appending(macSampleProduct)
-        var builder = TaskBuilder(id: CoreTaskIDs.macSample, component: descriptor.id)
-        builder.consume(nativeSDK)
-        _ = try builder.output(
-            macSampleExecutable,
-            path: executable,
-            validation: .regularFile)
-        return builder.build(
-            swiftProducts: [
-                swiftPM.product(
-                    package: "nucleus",
-                    product: macSampleProduct,
-                    packageRoot: swiftPM.context.packageRoot,
-                    environment: environment,
-                    compilationArtifacts: nativeSDK,
-                    expectedOutputs: [
-                        PathPostcondition(path: executable, validation: .regularFile)
-                    ])
-            ],
-            inputs: [swiftPM.identityInput],
-            postconditions: [
-                swiftPM.postcondition,
-                PathPostcondition(path: executable, validation: .regularFile),
-            ],
-            // SwiftPM owns incrementality, as for the macOS test lane: the
-            // task's inputs do not name the sources, so assessing it from
-            // them could launch a sample older than the checkout.
             assessmentPolicy: .always)
     }
 

@@ -788,9 +788,6 @@ let targets: [Target] =
             ],
             path: "core/platform-macos/Tests/NucleusMacHostTests",
             linkerSettings: skiaLinuxTestLinkerSettings),
-        .executableTarget(
-            name: "NucleusMacSample", dependencies: ["Nucleus"],
-            path: "core/platform-macos/Samples/NucleusMacSample"),
         .testTarget(
             name: "NucleusRendererTests",
             dependencies: [
