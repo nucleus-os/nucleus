@@ -80,7 +80,7 @@ sudo_access="$(/usr/bin/sudo -n -l -U "$builder_user" 2>&1 || true)"
   /usr/bin/git -C "$checkout" rev-parse --git-dir >/dev/null 2>&1 \
   || fail "builder cannot read the checkout through Git"
 /bin/launchctl asuser "$builder_uid" /usr/bin/sudo -H -u "$builder_user" \
-  /usr/bin/git -C "$checkout/third-party/swift-system" rev-parse --git-dir >/dev/null 2>&1 \
+  /usr/bin/git -C "$checkout/third-party/container" rev-parse --git-dir >/dev/null 2>&1 \
   || fail "builder cannot read checkout submodules through Git"
 /bin/launchctl asuser "$builder_uid" /usr/bin/sudo -H -u "$builder_user" \
   /bin/test ! -w "$checkout" || fail "builder can mutate checkout root"

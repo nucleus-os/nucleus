@@ -796,7 +796,7 @@ public actor ColliderRuntime {
                 executable: executable,
                 environment: environment,
                 platform: platform,
-                input: FileDescriptorInput.standardInput,
+                input: FileDescriptorInput.currentStandardInput,
                 stage: stage,
                 onStarted: onStarted,
                 process: process,

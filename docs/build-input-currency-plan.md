@@ -479,6 +479,34 @@ verification passes.
 
 ## Phase 13: SwiftPM package currency and closure hygiene
 
+Status: complete. Achieved state: the root, Collider, and engine resolutions
+agree on every package, and every direct pin is an exact release except
+swift-syntax, which pins the 604.0.0 tag by revision because
+swift-binary-parsing 0.0.4 still declares 603.x and only a root revision pin
+overrides that range. Three packages sit below their latest release because
+Apple container 1.7.1, and its `main`, pin containerization 0.54.0 exactly:
+containerization itself, swift-crypto (4.5.2, the newest 4.x), and zstd
+(1.5.7). The root declares swift-crypto exactly so its resolution matches
+Collider's.
+
+The swift-system and swift-subprocess forks are gone. Swift System 1.9.0 ships
+multishot io_uring poll, and Swift Subprocess 1.0.2 fixes the end-of-stream
+descriptor ownership the fork patched; the reactor and Collider follow the two
+renamed APIs. With no fork left to redirect to, the SwiftPM mirror files and
+the Collider plumbing that projected them into containers are deleted.
+swift-java is rebased onto 0.7.0 as five commits on the `nucleus-0.7.0` fork
+branch: C++-interoperable and memory-safe JNI thunks, the runtime-and-plugin
+narrowing, the active-compiler build configuration, and a generator-local
+`OrderedSet` in place of a swift-collections dependency. Its generated Java API
+and thunks are unchanged for Nucleus. jni-core stays at 0.5.1 plus its one
+C++-interop commit.
+
+Eight unreferenced submodules are deleted (containerization, swift-argument-parser,
+swift-asn1, swift-crypto, swift-log, swift-subprocess, swift-syntax,
+swift-system), with the orphaned `core/platform-android/Package.resolved`.
+Gate: the engine host suite passes against the new closure; protected-main
+verification of the folded sweep is the remaining evidence.
+
 Every SwiftPM dependency moves to its latest release: swift-nio, swift-nio-ssl,
 async-http-client, swift-protobuf, swift-collections, swift-log,
 swift-async-algorithms, swift-binary-parsing, and their transitive closure.

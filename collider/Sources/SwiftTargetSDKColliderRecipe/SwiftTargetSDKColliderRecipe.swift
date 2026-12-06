@@ -890,8 +890,7 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         var containerEnvironment = [
             "CCACHE_BASEDIR": "/",
             "CCACHE_DIR": "/ccache",
-            "LD_LIBRARY_PATH":
-                "/opt/swift/usr/lib/swift/linux:/opt/swift-compat/arm64",
+            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
             "NUCLEUS_TARGET_ARCHITECTURE": architecture.swiftBuildArchitecture,
             "NUCLEUS_TARGET_GNU_ARCHITECTURE": architecture.gnuArchitecture,
             "NUCLEUS_TARGET_TRIPLE": architecture.triple,

@@ -154,8 +154,7 @@ public enum NativeBuilderColliderRecipe {
                         resourceLimits: .build,
                         containerEnvironment: [
                             "HOME": "/home/nucleus-build",
-                            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux:"
-                                + "/opt/swift-compat/arm64",
+                            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
                             "NUCLEUS_SWIFTPM_RETAIN_CONTEXTS": "1",
                         ],
                         commandPrefix: ["swiftpm"])),
@@ -212,8 +211,7 @@ public enum NativeBuilderColliderRecipe {
                         resourceLimits: .build,
                         containerEnvironment: [
                             "HOME": "/home/nucleus-build",
-                            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux:"
-                                + "/opt/swift-compat/arm64",
+                            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
                             "NUCLEUS_SWIFTPM_RETAIN_CONTEXTS": "1",
                         ],
                         commandPrefix: ["swiftpm"])),
@@ -444,8 +442,7 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
             resourceLimits: .build,
             containerEnvironment: [
                 "HOME": "/home/nucleus-build",
-                "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux:"
-                    + "/opt/swift-compat/arm64",
+                "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
                 "NUCLEUS_SWIFTPM_OVERLAY_OUTPUT": identityPathMap.executionPath(outputRoot),
                 "NUCLEUS_SWIFTPM_OVERLAY_PRODUCTS": identityPathMap.executionPath(products),
                 "NUCLEUS_SWIFTPM_REVISION": inputs.swiftPackageManagerRevision,

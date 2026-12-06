@@ -986,8 +986,7 @@ private func fixtureReactNativeNodeModules(
                 + NativeLinuxTarget(architecture: .arm64).targetTriple + "/"
                 + NucleusLinuxABI.sdkDirectoryName
                 + "/usr/lib/swift/linux:"
-                + "/opt/swift/usr/lib/swift/linux:"
-                + "/opt/swift-compat/arm64:") == true)
+                + "/opt/swift/usr/lib/swift/linux:") == true)
     #expect(
         x86Execution.containerEnvironment["LD_LIBRARY_PATH"]?.hasPrefix(
             SwiftPMInvocation.ociSwiftSDKDirectory.string
@@ -995,8 +994,7 @@ private func fixtureReactNativeNodeModules(
                 + NativeLinuxTarget(architecture: .x86_64).targetTriple + "/"
                 + NucleusLinuxABI.sdkDirectoryName
                 + "/usr/lib/swift/linux:"
-                + "/opt/swift/usr/lib/swift/linux:"
-                + "/opt/swift-compat/arm64:") == true)
+                + "/opt/swift/usr/lib/swift/linux:") == true)
     #expect(
         armExecution.containerEnvironment["PATH"]?.hasPrefix(
             "/swiftpm-overlay/usr/bin:/opt/swift/usr/bin:") == true)
@@ -1417,7 +1415,7 @@ private func fixtureReactNativeNodeModules(
         #expect(!execution.command.contains("swift"))
         #expect(
             execution.containerEnvironment["LD_LIBRARY_PATH"]
-                == "/opt/swift/usr/lib/swift/linux:/opt/swift-compat/arm64")
+                == "/opt/swift/usr/lib/swift/linux")
         #expect(
             execution.containerEnvironment["NUCLEUS_TARGET_LIBRARY_PATH"]?
                 .contains(

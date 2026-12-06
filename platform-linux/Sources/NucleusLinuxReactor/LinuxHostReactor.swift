@@ -867,7 +867,7 @@ package final class LinuxHostReactor {
         func makeRequest() -> IORing.Request {
             IORing.Request.pollAdd(
                 FileDescriptor(rawValue: fileDescriptor),
-                pollEvents: IORing.Request.PollEvents(
+                events: IORing.Request.PollEvents(
                     rawValue: UInt32(UInt16(bitPattern: events))),
                 isMultiShot: isMultiShot,
                 context: context)

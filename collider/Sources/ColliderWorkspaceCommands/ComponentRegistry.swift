@@ -146,18 +146,7 @@ package struct ComponentRegistry {
                             context.root.appending("Package.resolved"),
                             context.root.appending(
                                 "swift-sdk/linux-builder-toolset.json"),
-                        ]
-                        // Filtered by existence, unlike the directories: a
-                        // package legitimately has no mirrors, and resolution
-                        // already treats the file's presence as part of what
-                        // it resolved against. Without it a container sees
-                        // `Package.resolved` naming a location the manifest
-                        // does not declare and fetches it.
-                        + [context.root]
-                        .map { swiftPMMirrorConfiguration(under: $0) }
-                        .filter {
-                            FileManager.default.fileExists(atPath: $0.string)
-                        },
+                        ],
                     nestedDirectories: checkoutRoots),
                 try PackageRootViewRequest(
                     identifier: Self.assemblerPackageRootViewIdentifier,
@@ -177,12 +166,7 @@ package struct ComponentRegistry {
                             assemblerRoot.appending("Package.resolved"),
                             context.root.appending(
                                 "swift-sdk/linux-builder-toolset.json"),
-                        ]
-                        + [context.root, assemblerRoot]
-                        .map { swiftPMMirrorConfiguration(under: $0) }
-                        .filter {
-                            FileManager.default.fileExists(atPath: $0.string)
-                        },
+                        ],
                     nestedDirectories: assemblerCheckoutRoots),
             ])
         let androidToolchain = try AndroidToolchainVersions.load(
@@ -1030,7 +1014,6 @@ package struct ComponentRegistry {
         let targetRuntimeLibraryDirectory =
             guestTargetSDK + "/usr/lib/\(target.gnuArchitecture)"
         let hostSwiftRuntimeLibraryDirectory = "/opt/swift/usr/lib/swift/linux"
-        let hostSwiftCompatibilityLibraryDirectory = "/opt/swift-compat/arm64"
         let hostSwiftBinaryDirectory = "/opt/swift/usr/bin"
         let placement = context.identityPathMap
         let nativeCompiler = nativeSDKCompilerConfiguration(
@@ -1140,7 +1123,6 @@ package struct ComponentRegistry {
                     "LD_LIBRARY_PATH": [
                         guestTargetSDK + "/usr/lib/swift/linux",
                         hostSwiftRuntimeLibraryDirectory,
-                        hostSwiftCompatibilityLibraryDirectory,
                         placement.executionPath(waylandSDK.appending("lib")),
                     ].joined(separator: ":"),
                     "SWIFTPM_CUSTOM_BIN_DIR": hostSwiftBinaryDirectory,
@@ -1223,7 +1205,7 @@ package struct ComponentRegistry {
                 containerEnvironment: [
                     "HOME": "/home/nucleus-build",
                     "LD_LIBRARY_PATH":
-                        "/opt/swift/usr/lib/swift/linux:/opt/swift-compat/arm64",
+                        "/opt/swift/usr/lib/swift/linux",
                     "PKG_CONFIG_PATH": context.identityPathMap.executionPath(
                         context.layout.swiftSDK.appending("pkgconfig")),
                     "SWIFTPM_CUSTOM_BIN_DIR": "/opt/swift/usr/bin",

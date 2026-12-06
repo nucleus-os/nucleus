@@ -38,31 +38,25 @@ let products: [Product] = [
     .executable(name: "SwiftWaylandGen", targets: ["SwiftWaylandGen"]),
     .library(name: "nucleus-android", type: .dynamic, targets: ["NucleusAndroidDeployment"]),
 ]
-// swift-crypto is deliberately absent here. It arrives transitively, and this
-// package resolved alone takes the same 4.5.1 that Collider's engine pins
-// exactly for the graph that builds delivered products. Containerization 0.54.0
-// accepts swift-crypto through 4.x, so the two resolutions agree; declaring it
-// here would add a dependency this package does not use.
 let dependencies: [Package.Dependency] = [
-    .package(url: "https://github.com/apple/swift-binary-parsing.git", exact: "0.0.2"),
-    .package(url: "https://github.com/apple/swift-collections.git", from: "1.6.0"),
-    .package(
-        url: "https://github.com/swift-server/async-http-client.git",
-        revision: "f95c908967e98c68c5ce3fd61a7974e7e869e303"),
+    .package(url: "https://github.com/apple/swift-binary-parsing.git", exact: "0.0.4"),
+    // No target here imports Crypto; it arrives through swift-nio-ssl and
+    // async-http-client, which accept 5.x. Pinning it keeps this resolution
+    // equal to Collider's, where containerization 0.54.0 admits only 4.x.
+    .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.5.2"),
+    .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
+    .package(url: "https://github.com/swift-server/async-http-client.git", exact: "1.37.1"),
     .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     .package(name: "swift-java", path: "third-party/swift-java"),
-    .package(
-        url: "https://github.com/apple/swift-nio.git",
-        revision: "48119dbbd23e3eabba48952ac7f75ebeeb87c217"),
-    .package(
-        url: "https://github.com/apple/swift-nio-ssl.git",
-        revision: "d930168b86f46ca51a4bc09c5ca45c1833db8067"),
+    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.3"),
+    .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.37.8"),
+    // The 604.0.0 tag, pinned by revision rather than version: swift-binary-parsing
+    // 0.0.4 still declares swift-syntax 603.x, and only a root revision pin
+    // overrides that range. Move to `exact:` once a release admits 604.
     .package(
         url: "https://github.com/swiftlang/swift-syntax.git",
         revision: "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf"),
-    .package(
-        url: "https://github.com/nucleus-os/swift-system.git",
-        revision: "2b0f3ac4a6b12719c7f72ebe7db26a34dabd7979"),
+    .package(url: "https://github.com/apple/swift-system.git", exact: "1.9.0"),
 ]
 
 let reactNativeSwiftSettings: [SwiftSetting] = [

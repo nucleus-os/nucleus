@@ -132,15 +132,14 @@ collider_source_fingerprint() {
   local source_repositories=(
     third-party/container
     third-party/swift-java
+    third-party/swift-java-jni-core
   )
   local root_paths=(
     collider/Package.swift
     collider/Package.resolved
-    collider/.swiftpm/configuration/mirrors.json
     collider/Sources
     collider/engine/Package.swift
     collider/engine/Package.resolved
-    collider/engine/.swiftpm/configuration/mirrors.json
     collider/engine/Sources
     tools/collider-launcher.sh
     tools/host-env.sh

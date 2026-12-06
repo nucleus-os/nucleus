@@ -206,11 +206,9 @@ package final class SwiftPackageGraphResolver: Sendable {
         var identityPaths = descriptions.map {
             FilePath($0.path).appending("Package.swift")
         }
-        for path in [
-            packageRoot.appending("Package.resolved"),
-            swiftPMMirrorConfiguration(under: packageRoot),
-        ] where FileManager.default.fileExists(atPath: path.string) {
-            identityPaths.append(path)
+        let lock = packageRoot.appending("Package.resolved")
+        if FileManager.default.fileExists(atPath: lock.string) {
+            identityPaths.append(lock)
         }
         let identities = try Set(identityPaths).map {
             GraphIdentity(
@@ -240,15 +238,11 @@ package final class SwiftPackageGraphResolver: Sendable {
     ) throws -> Bool {
         guard !identities.isEmpty else { return false }
         let cachedPaths = Set(identities.map(\.path))
-        for resolutionPath in [
-            packageRoot.appending("Package.resolved"),
-            swiftPMMirrorConfiguration(under: packageRoot),
-        ] {
-            guard
-                FileManager.default.fileExists(atPath: resolutionPath.string)
-                    == cachedPaths.contains(resolutionPath.string)
-            else { return false }
-        }
+        let lock = packageRoot.appending("Package.resolved")
+        guard
+            FileManager.default.fileExists(atPath: lock.string)
+                == cachedPaths.contains(lock.string)
+        else { return false }
         for identity in identities {
             let path = FilePath(identity.path)
             guard FileManager.default.fileExists(atPath: path.string),

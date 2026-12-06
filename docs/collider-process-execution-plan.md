@@ -21,9 +21,9 @@ until someone notices.
 ## Current State
 
 Two mechanisms execute child processes. `ColliderRuntime` uses the pinned
-`nucleus-os` fork of `swift-subprocess`, which drains concurrently by
-construction, and `WorkspaceContext.run` routes command-shaped work through it.
-Every other layer reaches the same fork through `CapturedChildProcess` in
+`swift-subprocess` release, which drains concurrently by construction, and
+`WorkspaceContext.run` routes command-shaped work through it. Every other layer
+reaches the same package through `CapturedChildProcess` in
 `ColliderProcess`, which owns how Collider captures a child.
 
 No site constructs `Foundation.Process`. Five did before Phases 1 and 2, and

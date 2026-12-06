@@ -203,7 +203,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     .file(invocation.context.packageRoot.appending("Package.swift")),
                     .file(lock),
                     .tool(.named("swift")),
-                ] + invocation.dependencyConfigurationFiles.map(ArtifactInput.file),
+                ],
                 postconditions: [
                     PathPostcondition(path: marker, validation: .regularFile)
                 ],
@@ -222,7 +222,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
                         scratchPath: invocation.scratchPath,
                         dependencyCache: execution.hostDependencyCache,
                         lock: lock,
-                        dependencyConfigurationFiles: invocation.dependencyConfigurationFiles,
                         marker: marker))),
             identityBytes: identity.bytes)
     }
@@ -259,11 +258,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
         }
         if lhs.invocation.dependencyLock != rhs.invocation.dependencyLock {
             fields.append("dependency lock")
-        }
-        if lhs.invocation.dependencyConfigurationFiles
-            != rhs.invocation.dependencyConfigurationFiles
-        {
-            fields.append("dependency configuration files")
         }
         if lhs.invocation.sourceGraph != rhs.invocation.sourceGraph {
             fields.append("source graph")
@@ -1118,7 +1112,6 @@ private struct SwiftPMDependencyMaterializationAction: ColliderAction {
     let command: CommandSpec
     let packageManifest: FilePath
     let lock: FilePath
-    let dependencyConfigurationFiles: [FilePath]
     let marker: FilePath
     let checkouts: FilePath
 
@@ -1128,13 +1121,11 @@ private struct SwiftPMDependencyMaterializationAction: ColliderAction {
         scratchPath: FilePath,
         dependencyCache: FilePath,
         lock: FilePath,
-        dependencyConfigurationFiles: [FilePath],
         marker: FilePath
     ) throws {
         self.command = command
         packageManifest = packageRoot.appending("Package.swift")
         self.lock = lock
-        self.dependencyConfigurationFiles = dependencyConfigurationFiles
         self.marker = marker
         checkouts = scratchPath.appending("checkouts")
         identity = Identity(
@@ -1176,9 +1167,6 @@ private struct SwiftPMDependencyMaterializationAction: ColliderAction {
         var encoder = IdentityEncoder()
         encoder.append(try context.files.digest(file: packageManifest).description)
         encoder.append(try context.files.digest(file: lock).description)
-        for configuration in dependencyConfigurationFiles {
-            encoder.append(try context.files.digest(file: configuration).description)
-        }
         let digest = ArtifactDigest.sha256(encoder.bytes)
         try context.files.write(Array("\(digest)\n".utf8), to: marker)
     }

@@ -331,7 +331,6 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     public let scratchPath: FilePath
     public let swiftExecutable: CommandSpec.Executable
     public let dependencyLock: FilePath?
-    public let dependencyConfigurationFiles: [FilePath]
     public let sourceGraph: SwiftPackageSourceGraph
 
     public init(
@@ -339,16 +338,12 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         scratchPath: FilePath,
         swiftExecutable: CommandSpec.Executable = .named("swift"),
         dependencyLock: FilePath? = nil,
-        dependencyConfigurationFiles: [FilePath] = [],
         sourceGraph: SwiftPackageSourceGraph? = nil
     ) {
         self.context = context
         self.scratchPath = scratchPath
         self.swiftExecutable = swiftExecutable
         self.dependencyLock = dependencyLock
-        self.dependencyConfigurationFiles = Array(Set(dependencyConfigurationFiles)).sorted {
-            $0.string < $1.string
-        }
         self.sourceGraph = sourceGraph ?? .packageWide(context.packageRoot)
     }
 

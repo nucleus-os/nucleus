@@ -4,7 +4,7 @@ import PackageDescription
 var packageDependencies: [Package.Dependency] = [
     .package(path: "engine"),
     .package(name: "Nucleus", path: ".."),
-    .package(url: "https://github.com/apple/swift-async-algorithms.git", from: "1.1.5"),
+    .package(url: "https://github.com/apple/swift-async-algorithms.git", exact: "1.1.7"),
     .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     .package(
         url: "https://github.com/nucleus-os/containerization.git",

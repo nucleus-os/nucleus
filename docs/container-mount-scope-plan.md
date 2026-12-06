@@ -205,11 +205,6 @@ derivation returns nothing for such a path, which is its answer rather than a
 gap: the path names no checkout directory, and the lanes whose flags reach it
 attach the subtrees they read as mounts of their own.
 
-`Package.resolved` records `apple/swift-system` while the manifest declares the
-`nucleus-os` fork, and only `.swiftpm/configuration/mirrors.json` reconciles
-them. A view built from manifests alone omitted it and a container resolved the
-recorded location literally, reaching for the network.
-
 Two directories hold data a product is assembled from rather than source it is
 compiled from: the session package's scripts, unit, and PAM template. It was
 already declared

@@ -69,8 +69,8 @@ warning, unavailable ref, or missing module.
 
 The active target-SDK generation now publishes SwiftPM discovery through stable
 `current` paths behind an explicit repair barrier. Empty-cache resolution selects
-the pinned `nucleus-os` Swift System and Swift Subprocess forks without a
-duplicate identity, and the complete dual-architecture package graph consumes
+the pinned Swift System and Swift Subprocess releases without a duplicate
+identity, and the complete dual-architecture package graph consumes
 the repaired SDK discovery. Fresh-clone, root host, image-reconstruction, and
 remaining public-consumer gates remain.
 

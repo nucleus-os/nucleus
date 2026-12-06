@@ -19,6 +19,11 @@ fi
 
 readonly anonymous=(-c "url.https://github.com/.insteadOf=git@github.com:" -c protocol.version=2)
 
+# A checkout never deletes the working tree of a submodule the new revision no
+# longer declares, and the clean that precedes it ran against the old revision,
+# where that path was still tracked. Removing untracked nested repositories here
+# keeps a submodule deleted upstream from surviving as untracked source.
+git clean -ffdx --quiet
 git "${anonymous[@]}" submodule sync --quiet
 git config -f .gitmodules --get-regexp '\.path$' | while read -r _ path; do
   pinned="$(git rev-parse "HEAD:$path")"

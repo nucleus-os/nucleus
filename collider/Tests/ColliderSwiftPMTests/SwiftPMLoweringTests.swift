@@ -215,7 +215,6 @@ private func executeWithSwiftPM(
     let packageRoot = FilePath("/fixture/package")
     let scratch = FilePath("/fixture/scratch")
     let lock = packageRoot.appending("Package.resolved")
-    let mirrors = packageRoot.appending(".swiftpm/configuration/mirrors.json")
     var imageBuilder = TaskBuilder(
         id: TaskID(rawValue: "fixture.image"),
         component: ComponentID(rawValue: "fixture"))
@@ -253,8 +252,7 @@ private func executeWithSwiftPM(
                     hostDependencyCache: FilePath("/fixture/cache"),
                     containerEnvironment: [:]))),
         scratchPath: scratch,
-        dependencyLock: lock,
-        dependencyConfigurationFiles: [mirrors])
+        dependencyLock: lock)
     let owner = TaskBuilder(
         id: TaskID(rawValue: "fixture.product"),
         component: ComponentID(rawValue: "fixture")
@@ -294,8 +292,7 @@ private func executeWithSwiftPM(
     #expect(container.prerequisites.contains(overlayBuilder.id))
     #expect(container.task.artifactReferences.contains(overlay))
     #expect(!container.task.artifactReferences.contains(preparation))
-    #expect(host.task.inputs.contains(.file(mirrors)))
-    #expect(!container.task.inputs.contains(.file(mirrors)))
+    #expect(host.task.inputs.contains(.file(lock)))
     #expect(host.task.locks.contains(.checkout("fixture-oci-capacity")))
     #expect(container.task.locks.contains(.checkout("fixture-oci-capacity")))
     let execution = try invocation.ociExecution(

@@ -48,6 +48,6 @@ readelf --file-header "$output/usr/bin/swift-package-manager" \
 test "$(readlink "$output/usr/bin/swift-package")" = swift-package-manager
 test "$(readlink "$output/usr/bin/swift-build")" = swift-package-manager
 test "$(readlink "$output/usr/bin/swift-nucleus-driver")" = swift-package-manager
-LD_LIBRARY_PATH=/opt/swift/usr/lib/swift/linux:/opt/swift-compat/arm64 \
+LD_LIBRARY_PATH=/opt/swift/usr/lib/swift/linux \
   SWIFTPM_EXEC_NAME=swift-build \
   "$output/usr/bin/swift-package-manager" --version

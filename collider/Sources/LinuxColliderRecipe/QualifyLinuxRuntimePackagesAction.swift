@@ -78,7 +78,7 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
             "HOME": "/tmp",
             "PATH":
                 "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux:/opt/swift-compat/arm64",
+            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
         ]
         let qualifier = assemblerSwiftPM.executable(
             "nucleus-linux-package-qualifier")

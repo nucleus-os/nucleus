@@ -2,14 +2,10 @@
 	path = core/third-party/skia
 	url = git@github.com:nucleus-os/skia.git
 	branch = nucleus-vulkan-render-pass-dependencies
-[submodule "third-party/swift-system"]
-	path = third-party/swift-system
-	url = git@github.com:nucleus-os/swift-system.git
-	branch = nucleus
 [submodule "third-party/swift-java"]
 	path = third-party/swift-java
 	url = git@github.com:nucleus-os/swift-java.git
-	branch = nucleus-cxx-interop
+	branch = nucleus-0.7.0
 [submodule "third-party/swift-java-jni-core"]
 	path = third-party/swift-java-jni-core
 	url = git@github.com:nucleus-os/swift-java-jni-core.git
@@ -38,22 +34,6 @@
 [submodule "swift-tracy/third-party/tracy"]
 	path = swift-tracy/third-party/tracy
 	url = https://github.com/nucleus-os/tracy.git
-[submodule "third-party/swift-argument-parser"]
-	path = third-party/swift-argument-parser
-	url = https://github.com/apple/swift-argument-parser.git
-[submodule "third-party/swift-subprocess"]
-	path = third-party/swift-subprocess
-	url = git@github.com:nucleus-os/swift-subprocess.git
-	branch = nucleus-immutable-swift-system
-[submodule "third-party/swift-crypto"]
-	path = third-party/swift-crypto
-	url = https://github.com/apple/swift-crypto.git
-[submodule "third-party/swift-asn1"]
-	path = third-party/swift-asn1
-	url = https://github.com/apple/swift-asn1.git
-[submodule "third-party/swift-syntax"]
-	path = third-party/swift-syntax
-	url = https://github.com/swiftlang/swift-syntax.git
 [submodule "swift-sdk/source/libxml2"]
 	path = swift-sdk/source/libxml2
 	url = https://github.com/gnome/libxml2.git
@@ -108,11 +88,3 @@
 	path = third-party/container
 	url = git@github.com:nucleus-os/container.git
 	branch = nucleus-1.7.1
-[submodule "third-party/containerization"]
-	path = third-party/containerization
-	url = https://github.com/apple/containerization.git
-	branch = main
-[submodule "third-party/swift-log"]
-	path = third-party/swift-log
-	url = https://github.com/apple/swift-log.git
-	branch = main
