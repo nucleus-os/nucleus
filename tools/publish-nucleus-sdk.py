@@ -5,7 +5,9 @@ The bundle is what `collider package macos-sdk` copies out of the build store:
 
     package/                      the generated SwiftPM package tree
     NucleusSkia.xcframework.zip   the Skia binary the manifest downloads
-    release.json                  repository, binary release tag, asset, checksum
+    docs/                         the DocC site, its base path's version a placeholder
+    release.json                  repository, binary release tag, asset, checksum,
+                                  docs version placeholder
 
 Publication is idempotent and ordered so a consumer never sees a version that
 cannot resolve:
@@ -17,6 +19,12 @@ cannot resolve:
    Skia share one asset.
 4. The asset is downloaded through its public URL and its checksum compared.
 5. Only then is the annotated version tag `0.N.0` pushed.
+6. The version's documentation joins the `gh-pages` branch, which GitHub
+   Pages serves: the newest DOCS_KEPT versions' sites, a root page
+   redirecting to the newest, and `.nojekyll`, as one commit with no
+   history so the repository does not grow with every publication. A tree
+   identical to the latest version's re-checks its documentation, so a
+   publication whose pages push failed is repaired by the next run.
 
 Git and the GitHub CLI authenticate with GH_TOKEN, a token scoped to the SDK
 repository. The token never enters a URL, the git configuration on disk, or
@@ -37,6 +45,8 @@ import urllib.request
 from pathlib import Path
 
 VERSION_TAG = re.compile(r"^0\.(\d+)\.0$")
+DOCS_BRANCH = "gh-pages"
+DOCS_KEPT = 5
 COMMITTER = {
     "GIT_AUTHOR_NAME": "Nucleus SDK",
     "GIT_AUTHOR_EMAIL": "sdk@nucleus-os.org",
@@ -153,6 +163,83 @@ def verify_asset(record):
     print(f"verified {url}")
 
 
+def version_key(name):
+    match = VERSION_TAG.match(name)
+    return int(match.group(1)) if match else -1
+
+
+def stamp_site(site, destination, placeholder, version):
+    """Copies a site, filling the version into its HTML pages' base path."""
+    shutil.copytree(site, destination, symlinks=True)
+    for page in destination.rglob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        if placeholder in text:
+            page.write_text(text.replace(placeholder, version), encoding="utf-8")
+
+
+def root_page(repository_name, versions):
+    newest = versions[0]
+    links = "\n".join(
+        f'      <li><a href="{v}/documentation/">{v}</a></li>' for v in versions
+    )
+    return f"""<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Nucleus SDK documentation</title>
+    <meta http-equiv="refresh" content="0; url={newest}/documentation/">
+    <link rel="canonical" href="/{repository_name}/{newest}/documentation/">
+  </head>
+  <body>
+    <p>Nucleus SDK documentation. The newest version is
+      <a href="{newest}/documentation/">{newest}</a>.</p>
+    <ul>
+{links}
+    </ul>
+  </body>
+</html>
+"""
+
+
+def publish_docs(record, docs, version, remote, token):
+    """Adds `version`'s site to the Pages branch, keeping the newest versions."""
+    placeholder = record["docsVersionPlaceholder"]
+    repository_name = record["repository"].split("/")[1]
+    with tempfile.TemporaryDirectory() as work:
+        pages = Repository(Path(work), remote, token)
+        pages.git("init", "--quiet", f"--initial-branch={DOCS_BRANCH}")
+        pages.git("remote", "add", "origin", remote)
+        heads = pages.git("ls-remote", "--heads", "origin", DOCS_BRANCH, capture=True)
+        previous = None
+        if heads:
+            pages.git("fetch", "--quiet", "--depth=1", "origin", f"+refs/heads/{DOCS_BRANCH}:refs/remotes/origin/{DOCS_BRANCH}")
+            pages.git("checkout", "--quiet", f"origin/{DOCS_BRANCH}", "--", ".")
+            previous = pages.git("rev-parse", f"origin/{DOCS_BRANCH}^{{tree}}", capture=True)
+        root = Path(work)
+        existing = sorted(
+            (e.name for e in root.iterdir() if e.is_dir() and VERSION_TAG.match(e.name)),
+            key=version_key, reverse=True,
+        )
+        kept = sorted(set(existing) | {version}, key=version_key, reverse=True)[:DOCS_KEPT]
+        for name in existing:
+            if name not in kept or name == version:
+                shutil.rmtree(root / name)
+        stamp_site(docs, root / version, placeholder, version)
+        (root / "index.html").write_text(root_page(repository_name, kept))
+        (root / ".nojekyll").write_text("")
+        pages.git("add", "--all", "--force")
+        staged = pages.git("write-tree", capture=True)
+        if staged == previous:
+            print(f"documentation for {version} already published")
+            return
+        tree = staged
+        commit = pages.git(
+            "commit-tree", tree, "-m", f"Nucleus SDK documentation {', '.join(kept)}", capture=True,
+        )
+        pages.git("push", "--quiet", "--force", "origin", f"{commit}:refs/heads/{DOCS_BRANCH}")
+        print(f"published documentation for {', '.join(kept)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("bundle", type=Path, help="directory collider package macos-sdk wrote")
@@ -166,6 +253,9 @@ def main():
     record = json.loads((options.bundle / "release.json").read_text())
     package = options.bundle / "package"
     zip_path = options.bundle / record["asset"]
+    docs = options.bundle / "docs"
+    if not (docs / "documentation").is_dir():
+        raise SystemExit(f"{docs} holds no documentation site")
     if hashlib.sha256(zip_path.read_bytes()).hexdigest() != record["checksum"]:
         raise SystemExit(f"{zip_path} does not match release.json")
     token = os.environ.get("GH_TOKEN", "")
@@ -180,6 +270,7 @@ def main():
         latest = latest_version(tags)
         if latest and repository.tree_equals(latest):
             print(f"unchanged since {latest}; nothing to publish")
+            publish_docs(record, docs, latest, remote, token)
             return
         version = next_version(tags)
         source = f"nucleus-os/nucleus@{options.revision}"
@@ -192,6 +283,7 @@ def main():
         repository.git("tag", "--annotate", version, "-m", f"Nucleus SDK {version}\n\nGenerated from {source}.")
         repository.git("push", "--quiet", "origin", f"refs/tags/{version}")
         print(f"published {version} at {commit} from {source}")
+        publish_docs(record, docs, version, remote, token)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a") as handle:
                 handle.write(f"Published Nucleus SDK `{version}` from `{options.revision}`.\n")

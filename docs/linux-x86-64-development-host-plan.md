@@ -362,7 +362,11 @@ leaked workspaces; and presentation commands appear only under their role.
 
 From a fresh x86_64 checkout, build, test, and run the supported graph with the M2 and shared cache service unavailable. Exercise the SwiftPM, native SDK, CEF, and Android producers, including a source rebuild when a published input is absent. Reject unsupported arm64 requests during planning. Record the cold build and Chromium source-preparation measurements for later comparison.
 
-Gate: a contributor completes the workflow using local execution, with native GPU, DRM, and kernel checks on Linux hardware.
+Gate: a contributor completes the workflow using local execution, with native
+GPU, DRM, and kernel checks on Linux hardware. Those checks include the Linux
+gate of [external GPU content](macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content):
+on the `gpu-drm` lane, `gpuDRM_externalFramesImportAndReleaseInOrder` and the
+DRM fixture that composites imported GBM frames between sibling layers pass.
 
 ## Phase 9: Establish the Cache Service and Host Proxy
 

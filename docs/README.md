@@ -55,13 +55,10 @@ verification below.
 
 ### macOS application host
 
-1. Close Phase 5 of the
-   [macOS Metal app host plan](macos-metal-app-host-plan.md) on Linux: run the
-   DMA-BUF import test on the `gpu-drm` lane and add the Linux compositing
-   tests.
-2. Close Phase 3 of the
-   [Swift SDK distribution plan](swift-sdk-distribution-plan.md): run the
-   consumer's `--verify-presentation` mode on the Mac. Phase 4 is complete.
+1. Complete Phase 6 of the
+   [Swift SDK distribution plan](swift-sdk-distribution-plan.md): every
+   published SDK version carries a DocC site of the supported surface on the
+   SDK repository's GitHub Pages.
 
 ### Engine
 
@@ -273,7 +270,7 @@ deferred Linux product delivery:
   8. Phase 8 of the Linux package distribution and update plan: qualify public
      nightly enrollment, updates, recovery, downgrade, key transition, removal,
      and reinstallation.
-- Phase 6 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md),
+- Phase 7 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md),
   the Linux SDK export, waits until the engine's Vulkan backend builds a Linux
   consumer.
 

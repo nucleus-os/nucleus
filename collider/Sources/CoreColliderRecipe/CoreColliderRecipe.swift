@@ -12,6 +12,8 @@ package enum CoreEntrypoints {
     /// What protected main publishes: the release bundle `collider package
     /// macos-sdk` copies out of the build store.
     package static let macSDKRelease = ComponentEntrypointID(rawValue: "sdk.release")
+    /// The DocC site of the SDK's supported surface, as the release carries it.
+    package static let macSDKDocs = ComponentEntrypointID(rawValue: "sdk.docs")
     package static let macSampleBuild = ComponentEntrypointID(rawValue: "mac-sample.build")
 }
 
@@ -21,6 +23,7 @@ package enum CoreTaskIDs {
     package static let sources = TaskID(rawValue: "core.sources")
     package static let skiaSourceView = TaskID(rawValue: "core.skia-source-view")
     package static let macOSSDKRelease = TaskID(rawValue: "sdk.release.macos-arm64")
+    package static let macOSSDKDocs = TaskID(rawValue: "sdk.docs.macos-arm64")
     package static let androidNativeSDK = TaskID(rawValue: "core.native-sdk.android-arm64")
     package static let androidSkia = TaskID(rawValue: "core.skia.android-arm64")
     package static let androidHostBuild = TaskID(rawValue: "core.android-host.build")
@@ -46,6 +49,10 @@ package enum CoreTaskIDs {
 }
 
 public enum CoreColliderRecipe: ColliderComponent {
+    /// The version every local snapshot tags. Only the publisher numbers
+    /// published versions.
+    static let snapshotVersion = "0.1.0"
+
     package struct ComponentArtifacts: Sendable {
         package let component: ComponentDefinition
         package let skiaExternalSources: ArtifactReference
@@ -258,12 +265,27 @@ public enum CoreColliderRecipe: ColliderComponent {
             action: try AnyColliderAction(
                 PublishMacOSSDKSnapshotAction(
                     tree: sdkTree, framework: framework.path,
-                    output: snapshotPath, manifest: sdkClosure.manifest, version: "0.1.0")))
+                    output: snapshotPath, manifest: sdkClosure.manifest,
+                    version: Self.snapshotVersion)))
+        let docsWorkspace = context.buildRoot.appending("sdk/docs-macos-arm64")
+        var sdkDocs = TaskBuilder(id: CoreTaskIDs.macOSSDKDocs, component: descriptor.id)
+        sdkDocs.consume(snapshot)
+        let docsAction = BuildMacOSSDKDocsAction(
+            snapshot: snapshot.path, version: Self.snapshotVersion, sources: sdkTree.sources,
+            productTargets: sdkClosure.productTargets, dependencies: sdkClosure.dependencies,
+            workspace: docsWorkspace)
+        let docs: ArtifactReference = try sdkDocs.output(
+            "workspace", path: docsWorkspace, validation: .nonEmptyDirectory)
+        let sdkDocsTask = sdkDocs.build(
+            inputs: sdkTree.inputs.map { .sourceCheckout($0) },
+            locks: [.checkout("core-macos-sdk")],
+            action: try AnyColliderAction(docsAction))
         let releasePath = archivePath.removingLastComponent().appending("release")
         var sdkRelease = TaskBuilder(
             id: CoreTaskIDs.macOSSDKRelease, component: descriptor.id)
         sdkRelease.consume(zip)
         sdkRelease.consume(checksum)
+        sdkRelease.consume(docs)
         let _: ArtifactReference = try sdkRelease.output(
             "release", path: releasePath, validation: .nonEmptyDirectory)
         let sdkReleaseTask = sdkRelease.build(
@@ -272,7 +294,8 @@ public enum CoreColliderRecipe: ColliderComponent {
             action: try AnyColliderAction(
                 AssembleMacOSSDKReleaseAction(
                     tree: sdkTree, targetDeclarations: sdkClosure.targetDeclarations,
-                    zip: zip.path, checksum: checksum.path, output: releasePath)))
+                    zip: zip.path, checksum: checksum.path, docs: docsAction.site,
+                    output: releasePath)))
         let consumerFixture = packageRoot.appending("integration-tests/sdk-consumer")
         let consumerWorkspace = context.buildRoot.appending("sdk/consumer-macos-arm64")
         var sdkConsumer = TaskBuilder(
@@ -292,8 +315,8 @@ public enum CoreColliderRecipe: ColliderComponent {
             macOSTools.tasks + [
                 androidSkia.task, androidNativeSDK.task, androidHost.task,
                 androidValidation.task, androidBuild, macOSSkia.task, macOSNativeSDK.task,
-                macOSTest, macSample, sdkArchiveTask, sdkSnapshotTask, sdkReleaseTask,
-                sdkConsumerTask,
+                macOSTest, macSample, sdkArchiveTask, sdkSnapshotTask, sdkDocsTask,
+                sdkReleaseTask, sdkConsumerTask,
             ]
         func producers(_ matches: (String) -> Bool) -> Set<StorageProducer> {
             Set(tasks.compactMap { matches($0.id.rawValue) ? .task($0.id) : nil })
@@ -303,8 +326,8 @@ public enum CoreColliderRecipe: ColliderComponent {
                 id: "core-macos-sdk-export",
                 owner: descriptor.id,
                 producers: [
-                    .task(sdkArchiveTask.id), .task(sdkSnapshotTask.id), .task(sdkReleaseTask.id),
-                    .task(sdkConsumerTask.id),
+                    .task(sdkArchiveTask.id), .task(sdkSnapshotTask.id), .task(sdkDocsTask.id),
+                    .task(sdkReleaseTask.id), .task(sdkConsumerTask.id),
                 ],
                 storageClass: .published,
                 root: context.buildRoot.appending("sdk"),
@@ -415,6 +438,7 @@ public enum CoreColliderRecipe: ColliderComponent {
                     id: CoreEntrypoints.macSDKConsumer, roots: [sdkConsumerTask.id]),
                 ComponentEntrypoint(id: CoreEntrypoints.macSDKExport, roots: [sdkSnapshotTask.id]),
                 ComponentEntrypoint(id: CoreEntrypoints.macSDKRelease, roots: [sdkReleaseTask.id]),
+                ComponentEntrypoint(id: CoreEntrypoints.macSDKDocs, roots: [sdkDocsTask.id]),
                 ComponentEntrypoint(
                     id: CoreEntrypoints.macSampleBuild,
                     roots: [macSample.id]),

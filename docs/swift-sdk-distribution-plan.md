@@ -40,7 +40,7 @@ on the command line.
 - **Product scope.** `Nucleus` and `NucleusFoundation` on macOS first.
   `NucleusReactRuntime` joins when React Native runs on macOS (Phase 8 of the
   [macOS Metal app host plan](macos-metal-app-host-plan.md)). `NucleusDesktop`
-  and the Linux products join in Phase 6.
+  and the Linux products join in Phase 7.
 - **No binary target in the development manifest.** SwiftPM refuses to load a
   manifest whose local binary target is missing, and the builder identity
   cannot write the checkout. The development manifest keeps linking through the
@@ -104,14 +104,11 @@ snapshot.
 
 ## Phase 3 — Consume the export as a third party
 
-Status: active. `sdk.consumer.macos-arm64` resolves the consumer against the
-`0.1.0` snapshot through a SwiftPM mirror and builds its app, which presents a
-Metal 4 frame through `ExternalImageView`; that build passes in protected-main
-verification of `12f31781`. The standalone app's `--verify-presentation`
-mode submits two backing-sized frames and checks the release event for the
-first. The interactive check passes when the window shows the blue viewport
-and prints `SDK presentation verified: backing pixel size and producer release`.
-The run remains pending.
+Status: complete. `sdk.consumer.macos-arm64` resolves the consumer against
+the snapshot through a SwiftPM mirror, builds it, and runs `EngineConsumer`;
+that passes in protected-main verification. The user ran the consumer app on
+the Mac and its window showed the producer's blue Metal 4 frame through
+`ExternalImageView`.
 
 `integration-tests/sdk-consumer` is a package whose manifest depends on
 `https://github.com/nucleus-os/nucleus-sdk` by exact version, and nothing else
@@ -121,8 +118,9 @@ from Nucleus.
   mirror, so resolution applies SwiftPM's remote-dependency rules: no
   `unsafeFlags`, products only, no `package` declarations.
 - Its app is an `App` whose window shows an `ExternalImageView` fed by a Metal
-  4 producer on `metalDevice`. Its test target presents a producer frame and
-  checks the view's pixel size and the frame's release.
+  4 producer on `metalDevice`. Its `EngineConsumer` executable loads the
+  engine's shader library, which SwiftPM compiles from the SDK's Metal sources
+  in the consumer's own build.
 
 Gate: the lane resolves, builds, and tests the consumer against the export.
 This replaces Phase 6 of the macOS Metal app host plan.
@@ -199,7 +197,49 @@ differs from the latest published version.
 Gate: on a machine with no Nucleus checkout and no mirror, the Phase 3 consumer
 and Homo Infinitus resolve and build against the published tag.
 
-## Phase 6 — Linux SDK
+## Phase 6 — Publish the SDK documentation
+
+Every published version carries a DocC site of the SDK's supported surface,
+served from the SDK repository's GitHub Pages at
+`https://nucleus-os.github.io/nucleus-sdk/<version>/documentation/`, with the
+site root redirecting to the newest version.
+
+- **The documented surface is what the products re-export.** The products are
+  facades, so their own symbol graphs repeat other modules' symbols without
+  their doc comments. The site documents each module reachable from a product
+  through `@_exported` imports, under its own name, and the products
+  themselves contribute only the landing page.
+- **Docs are built the way a game sees the SDK.** The SDK builds cleanly only
+  as a dependency, so `sdk.docs.macos-arm64` builds a host package that
+  depends on all three products from the local snapshot, with the compiler
+  emitting public symbol graphs for every module. Nothing in the generated
+  manifest changes: there is no documentation plugin dependency for games to
+  inherit.
+- **Links cross modules.** Modules convert in dependency order, each with its
+  dependencies' archives, so a `NucleusUI` declaration naming `Rect` links to
+  `NucleusTypes`. `docc merge` combines them under a synthesized "Nucleus SDK"
+  landing page, and DocC's static-hosting transform writes the site.
+- **Only the publisher knows the version.** The site is built with the base
+  path `nucleus-sdk/NUCLEUS-SDK-VERSION`. The docs action fails if that
+  placeholder appears in any file but an HTML page, so the publisher's
+  substitution in HTML pages alone is complete; the publisher fills it in
+  once it has chosen the version.
+- **The release bundle carries the site** as `docs/`, and the publisher
+  pushes it after the version tag: an orphan commit on the SDK repository's
+  `gh-pages` branch holding the newest five versions' sites, a root page
+  redirecting to the newest, and `.nojekyll`. The branch holds no history, so
+  the repository does not grow with every publication. The App's contents
+  permission covers the push; Pages serves the branch.
+- **Articles live beside the code.** A module's `<Module>.docc` catalog in the
+  monorepo carries its articles and overview into the site. Undocumented
+  public symbols are reported, not rejected, so coverage grows without
+  blocking publication.
+
+Gate: the newest published version's site loads from GitHub Pages, a
+declaration in one module links to a type in another, and the previous
+version's site remains reachable at its own path.
+
+## Phase 7 — Linux SDK
 
 Status: deferred until the engine's Vulkan backend builds a Linux consumer.
 

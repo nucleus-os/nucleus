@@ -10,6 +10,11 @@ struct MacOSSDKSourceClosure {
     let targets: [SwiftPackageSourceGraph.Target]
     /// The source declarations of the selected targets, in target order.
     let targetDeclarations: [String]
+    /// The targets the products name directly: the facades games import.
+    let productTargets: [String]
+    /// Each selected target's dependencies on other selected targets, with
+    /// platform conditions evaluated for macOS.
+    let dependencies: [String: [String]]
 
     /// The manifest of a local snapshot, whose binary target is the
     /// XCFramework committed beside the sources.
@@ -61,9 +66,11 @@ struct MacOSSDKSourceClosure {
             }
             pending += product.targets
         }
+        productTargets = pending.sorted()
 
         var visited: Set<String> = []
         var declarations: [String: String] = [:]
+        var edges: [String: [String]] = [:]
         var selected: [SwiftPackageSourceGraph.Target] = []
         while let name = pending.popLast() {
             guard visited.insert(name).inserted else { continue }
@@ -76,11 +83,13 @@ struct MacOSSDKSourceClosure {
                 try $0.macOSTargets(owner: name)
             }
             pending.append(contentsOf: dependencies)
+            edges[name] = dependencies.sorted()
             declarations[name] = try declaration.swiftSource(name: name, dependencies: dependencies)
             selected.append(target)
         }
         targets = selected.sorted { $0.name < $1.name }
         targetDeclarations = targets.compactMap { declarations[$0.name] }
+        dependencies = edges
     }
 
     private struct TargetDeclaration: Decodable {

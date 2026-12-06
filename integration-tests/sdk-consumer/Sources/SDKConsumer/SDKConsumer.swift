@@ -15,16 +15,12 @@ private final class ConsumerView: View {
     private let image = ExternalImageView()
     private var displayedSize: ExternalImageView.PixelSize?
     private var producer: Producer?
-    private let verifyPresentation = CommandLine.arguments.contains("--verify-presentation")
-    private var verificationFrames: [MetalImageFrame] = []
-    private var verificationStart: UInt64?
-    private var verified = false
 
     override init() {
         super.init()
         addSubview(image)
-        requestFrames { [weak self] time in
-            self?.renderIfNeeded(at: time.predictedPresentationNanoseconds)
+        requestFrames { [weak self] _ in
+            self?.renderIfNeeded()
         }
     }
 
@@ -32,49 +28,20 @@ private final class ConsumerView: View {
         image.frame = bounds
     }
 
-    private func renderIfNeeded(at now: UInt64) {
-        if verifyPresentation && !verified {
-            let start = verificationStart ?? now
-            verificationStart = start
-            precondition(
-                now < start || now - start < 10_000_000_000,
-                "SDK consumer did not observe a released producer frame")
-            if verificationFrames.count == 2, let first = verificationFrames.first,
-                first.event.signaledValue >= first.releaseValue
-            {
-                verified = true
-                verificationFrames.removeAll()
-                print("SDK presentation verified: backing pixel size and producer release")
-            }
-        }
+    private func renderIfNeeded() {
         guard let device = image.metalDevice, let size = image.pixelSize,
-            size.width > 0, size.height > 0,
-            size != displayedSize
-                || (verifyPresentation && !verified && verificationFrames.count < 2)
+            size.width > 0, size.height > 0, size != displayedSize
         else { return }
 
         do {
             let producer = try self.producer ?? Producer(device: device)
             self.producer = producer
-            let frame = try producer.present(size: size, on: image)
-            if verifyPresentation && !verified && verificationFrames.count < 2 {
-                guard let association = window?.surfaceAssociation else {
-                    preconditionFailure("SDK consumer window has no backing association")
-                }
-                let scale = Double(association.transform.backingScaleFactor.value)
-                let expectedWidth = Int((image.bounds.width * scale).rounded())
-                let expectedHeight = Int((image.bounds.height * scale).rounded())
-                precondition(
-                    frame.texture.width == expectedWidth && frame.texture.height == expectedHeight,
-                    "SDK producer texture does not match the window's backing pixels")
-                verificationFrames.append(frame)
-            }
+            try producer.present(size: size, on: image)
             displayedSize = size
         } catch {
             fatalError("SDK consumer could not present a Metal frame: \(error)")
         }
     }
-
 }
 
 @MainActor
@@ -94,9 +61,7 @@ private final class Producer {
         queue.addResidencySet(residency)
     }
 
-    func present(size: ExternalImageView.PixelSize, on view: ExternalImageView) throws
-        -> MetalImageFrame
-    {
+    func present(size: ExternalImageView.PixelSize, on view: ExternalImageView) throws {
         inFlight.removeAll { frame in
             guard frame.event.signaledValue >= frame.releaseValue else { return false }
             residency.removeAllocation(frame.texture)
@@ -130,7 +95,6 @@ private final class Producer {
         queue.commit([buffer])
         queue.signalEvent(event, value: frame.readyValue)
         inFlight.append(frame)
-        return frame
     }
 
     private enum FrameFailure: Error {

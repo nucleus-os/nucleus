@@ -309,6 +309,44 @@ private func runGit(_ arguments: [String]) throws -> String {
     }
 }
 
+/// The site documents what the products re-export, each module under its own
+/// name, and converts dependencies first so links between modules resolve.
+@Test func macOSSDKDocsDocumentTheReexportedModulesInDependencyOrder() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sdk-docs-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    func write(_ text: String, _ relative: String) throws {
+        let url = directory.appendingPathComponent(relative)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+    try write(
+        "@_exported import UI\n#if os(macOS)\n  @_exported import Metal2D\n#endif\n",
+        "Facade/F.swift")
+    try write("@_exported public import Types\nimport Hidden\n", "UI/UI.swift")
+    try write("public struct Rect {}\n", "Types/Types.swift")
+    try write("public struct Hidden {}\n", "Hidden/Hidden.swift")
+    try write("@_exported import UI\n", "Metal2D/M.swift")
+    let root = FilePath(directory.path)
+    let sources = ["Facade", "UI", "Types", "Hidden", "Metal2D"].map {
+        MacOSSDKPackageTree.Source(name: $0, path: root.appending($0))
+    }
+    let action = BuildMacOSSDKDocsAction(
+        snapshot: root.appending("snapshot"), version: "0.1.0", sources: sources,
+        productTargets: ["Facade"],
+        dependencies: [
+            "Facade": ["Metal2D", "UI"], "Metal2D": ["UI"], "UI": ["Hidden", "Types"],
+        ],
+        workspace: root.appending("docs"))
+
+    let modules = try action.documentedModules(files: ColliderRuntime().actionFileSystem())
+    #expect(modules == ["Metal2D", "Types", "UI"])
+    #expect(try action.conversionOrder(of: modules) == ["Types", "UI", "Metal2D"])
+    #expect(action.transitiveDependencies(of: "Metal2D") == ["Hidden", "Types", "UI"])
+    #expect(BuildMacOSSDKDocsAction.reexports(in: "// @_exported import Nope\n") == [])
+}
+
 /// A release names Skia by URL and checksum, so SwiftPM resolves the published
 /// tag with nothing but the network; the tree and zip are what the publisher
 /// uploads unchanged.
@@ -327,6 +365,7 @@ private func runGit(_ arguments: [String]) throws -> String {
     try write("zip", "build/NucleusSkia.xcframework.zip")
     let digest = String(repeating: "ab", count: 32)
     try write(digest + "\n", "build/NucleusSkia.xcframework.zip.sha256")
+    try write("<html>site</html>\n", "docs/site/documentation/index.html")
 
     let root = FilePath(directory.path)
     let output = root.appending("release")
@@ -337,7 +376,7 @@ private func runGit(_ arguments: [String]) throws -> String {
         targetDeclarations: [".target(name: \"Nucleus\", dependencies: [])"],
         zip: root.appending("build/NucleusSkia.xcframework.zip"),
         checksum: root.appending("build/NucleusSkia.xcframework.zip.sha256"),
-        output: output)
+        docs: root.appending("docs/site"), output: output)
     let files = ColliderRuntime().actionFileSystem()
     let context = ActionContext(
         files: files,
@@ -373,6 +412,11 @@ private func runGit(_ arguments: [String]) throws -> String {
         AssembleMacOSSDKReleaseAction.Record.self,
         from: Data(contentsOf: URL(fileURLWithPath: output.appending("release.json").string)))
     #expect(record.binaryTag == "nucleus-skia-abababababababab")
+    #expect(record.docsVersionPlaceholder == "NUCLEUS-SDK-VERSION")
+    #expect(
+        try String(
+            contentsOfFile: output.appending("docs/documentation/index.html").string,
+            encoding: .utf8) == "<html>site</html>\n")
     #expect(record.checksum == digest)
     #expect(record.repository == "nucleus-os/nucleus-sdk")
 

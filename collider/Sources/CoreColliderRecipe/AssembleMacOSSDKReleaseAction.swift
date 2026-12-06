@@ -4,7 +4,8 @@ import SystemPackage
 
 /// Assembles what one SDK publication uploads: the generated package tree
 /// whose manifest downloads Skia from a GitHub Release, the XCFramework zip
-/// that release carries, and a record of both.
+/// that release carries, the documentation site, and a record of the Skia
+/// release.
 ///
 /// The Skia release is named by the zip's checksum rather than by the SDK
 /// version, so every SDK version built from the same Skia shares one asset and
@@ -19,16 +20,19 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
     let targetDeclarations: [String]
     let zip: FilePath
     let checksum: FilePath
+    /// The static site whose base path carries the version placeholder.
+    let docs: FilePath
     let output: FilePath
 
     package init(
         tree: MacOSSDKPackageTree, targetDeclarations: [String], zip: FilePath,
-        checksum: FilePath, output: FilePath
+        checksum: FilePath, docs: FilePath, output: FilePath
     ) {
         self.tree = tree
         self.targetDeclarations = targetDeclarations
         self.zip = zip
         self.checksum = checksum
+        self.docs = docs
         self.output = output
     }
 
@@ -39,6 +43,7 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
         encoder.appendSequence(targetDeclarations) { $0.append($1) }
         encoder.append(path: zip)
         encoder.append(path: checksum)
+        encoder.append(path: docs)
         encoder.append(path: output)
         encoder.append(Self.repository)
         encoder.append(Self.assetName)
@@ -49,6 +54,7 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
             effects: tree.inputs.map { ActionEffect(.read, scope: .input($0)) } + [
                 ActionEffect(.read, scope: .input(zip)),
                 ActionEffect(.read, scope: .input(checksum)),
+                ActionEffect(.read, scope: .input(docs)),
                 ActionEffect(.readWrite, scope: .output(output)),
             ],
             executionPlatform: .macOSARM64Native)
@@ -79,9 +85,11 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
                 url: Self.assetURL(checksum: checksum), checksum: checksum),
             to: output.appending("package"), files: context.files)
         try context.files.copy(from: zip, to: output.appending(Self.assetName))
+        try context.files.copyTree(from: docs, to: output.appending("docs"))
         let record = Record(
             repository: Self.repository, binaryTag: Self.binaryTag(checksum: checksum),
-            asset: Self.assetName, checksum: checksum)
+            asset: Self.assetName, checksum: checksum,
+            docsVersionPlaceholder: BuildMacOSSDKDocsAction.versionPlaceholder)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try context.files.write(
@@ -94,6 +102,8 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
         package let binaryTag: String
         package let asset: String
         package let checksum: String
+        /// The text standing for the version in the site's HTML pages.
+        package let docsVersionPlaceholder: String
     }
 
     enum Failure: Error, CustomStringConvertible {
