@@ -2,6 +2,8 @@
 # Shared host environment for Nucleus build entry points. Source this file.
 
 if [[ -n "${ZSH_VERSION:-}" ]]; then
+  # zsh's own expansion for the sourced file's path; only zsh reaches it.
+  # shellcheck disable=SC2296
   nucleus_host_env_source="${(%):-%x}"
 else
   nucleus_host_env_source="${BASH_SOURCE[0]}"

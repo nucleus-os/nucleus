@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   admission:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       revision: ${{ steps.admit.outputs.revision }}
     steps:
@@ -130,6 +130,13 @@ jobs:
           submodules: false
       - name: Check out the pinned submodules
         run: tools/checkout-pinned-submodules.sh
+      # Formatting needs Xcode's own swift-format, so it runs here, first. It
+      # reports at once without stopping the sweep, and fails the job at the
+      # end, so a formatting slip never hides a build result.
+      - name: Check Swift formatting
+        id: swift-format
+        continue-on-error: true
+        run: tools/check-hygiene.sh swift
       - name: Begin diagnostic capture
         id: diagnostics
         run: python3 tools/ci-diagnostics.py begin
@@ -167,6 +174,11 @@ jobs:
           retention-days: 1
           # The XCFramework is already a zip.
           compression-level: 0
+      - name: Fail on Swift formatting
+        if: ${{ steps.swift-format.outcome == 'failure' }}
+        run: |
+          echo "::error::Swift formatting failed; run tools/check-hygiene.sh --fix swift"
+          exit 1
       # Never invoke Collider to recover from a Collider crash. Preserve the
       # verification outcome even if diagnostic collection itself fails.
       - name: Collect this attempt's diagnostics
@@ -186,6 +198,32 @@ jobs:
           retention-days: 14
           compression-level: 6
 
+  # The React Native workspace's formatting, lint, and type check, and shell
+  # script lint. They need no Nucleus toolchain, so a GitHub-hosted runner
+  # checks them beside the sweep without taking the builder's admission.
+  hygiene:
+    needs: admission
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the admitted revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.admission.outputs.revision }}
+          persist-credentials: false
+      - name: Install Bun
+        env:
+          BUN_URL: https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip
+          BUN_SHA256: 94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/bun.zip" "${BUN_URL}"
+          echo "${BUN_SHA256}  ${RUNNER_TEMP}/bun.zip" | sha256sum --check --quiet
+          unzip -q "${RUNNER_TEMP}/bun.zip" -d "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/bun-linux-x64" >> "${GITHUB_PATH}"
+      - name: Check React Native and shell hygiene
+        run: tools/check-hygiene.sh react-native shell
+
   # Publishes the verified macOS SDK to nucleus-os/nucleus-sdk. It runs on a
   # GitHub-hosted runner, so the builder never holds the publication
   # credential, and the credential is a GitHub App token minted per run, scoped
@@ -200,9 +238,9 @@ jobs:
   # serialized job: a push landing after the check waits for this job and then
   # publishes its newer tree on top.
   publish-sdk:
-    needs: [admission, verify]
+    needs: [admission, verify, hygiene]
     if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: nucleus-sdk
     # Versions are numbered from the repository's tags, so two publications
     # must never interleave. A superseded run's cancellation can stop one

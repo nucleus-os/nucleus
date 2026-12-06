@@ -353,7 +353,10 @@ admission, so a newer admitted push cancels the run in flight for an older one,
 and a superseded revision's result is discarded; a manual dispatch naming a
 revision re-verifies it without cancelling the tip's run. A push changing only
 documentation bypasses the M2 workflow and runs the GitHub-hosted documentation
-check, so it neither cancels nor queues behind a build. Local runs take the
+check, so it neither cancels nor queues behind a build. Hygiene runs beside
+the sweep: Swift formatting first in the M2 job, with Xcode's own
+`swift-format`, and the React Native and shell checks on a GitHub-hosted
+runner; both use `tools/check-hygiene.sh`, and publication waits on them. Local runs take the
 same admission, so they exist to shorten the feedback loop on uncommitted work,
 not to reproduce the sweep.
 
