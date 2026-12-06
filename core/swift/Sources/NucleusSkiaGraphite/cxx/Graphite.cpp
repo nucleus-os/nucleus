@@ -1817,11 +1817,14 @@ UploadTexture Recorder::makeUploadTextureRGBA(
 static SkColorType skColorTypeForMetalPixelFormat(uint64_t pixelFormat) {
     switch (pixelFormat) {
         case 70:  // MTLPixelFormatRGBA8Unorm
-        case 71:  // MTLPixelFormatRGBA8Unorm_sRGB
             return kRGBA_8888_SkColorType;
         case 80:  // MTLPixelFormatBGRA8Unorm
-        case 81:  // MTLPixelFormatBGRA8Unorm_sRGB
             return kBGRA_8888_SkColorType;
+        // Graphite reads both sRGB layouts as its one sRGB colour type, BGRA
+        // through a swizzle; pairing either with a linear type is refused.
+        case 71:  // MTLPixelFormatRGBA8Unorm_sRGB
+        case 81:  // MTLPixelFormatBGRA8Unorm_sRGB
+            return kSRGBA_8888_SkColorType;
         case 90:  // MTLPixelFormatRGB10A2Unorm
             return kRGBA_1010102_SkColorType;
         case 94:  // MTLPixelFormatBGR10A2Unorm
@@ -1928,11 +1931,14 @@ Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexce
 static SkColorType skColorTypeForVkFormat(uint32_t format) {
     switch (format) {
         case VK_FORMAT_B8G8R8A8_UNORM:
-        case VK_FORMAT_B8G8R8A8_SRGB:
             return kBGRA_8888_SkColorType;
         case VK_FORMAT_R8G8B8A8_UNORM:
-        case VK_FORMAT_R8G8B8A8_SRGB:
             return kRGBA_8888_SkColorType;
+        // Graphite reads both sRGB layouts as its one sRGB colour type, BGRA
+        // through a swizzle; pairing either with a linear type is refused.
+        case VK_FORMAT_B8G8R8A8_SRGB:
+        case VK_FORMAT_R8G8B8A8_SRGB:
+            return kSRGBA_8888_SkColorType;
         case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
             return kRGBA_1010102_SkColorType;
         case VK_FORMAT_A2R10G10B10_UNORM_PACK32:

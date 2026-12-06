@@ -80,6 +80,22 @@ import Testing
         #expect(pixel(pixels, x: 2, y: 2, width: 4) == [255, 255, 0, 255])
     }
 
+    /// Every format the bridge maps wraps for sampling and as a render
+    /// target: a mapped format Graphite refuses fails only when an app first
+    /// presents a frame in it.
+    @Test(arguments: [
+        MTLPixelFormat.rgba8Unorm, .rgba8Unorm_srgb, .bgra8Unorm, .bgra8Unorm_srgb,
+        .rgb10a2Unorm, .bgr10a2Unorm, .rgba16Float,
+    ])
+    func everyMappedFormatWraps(_ format: MTLPixelFormat) throws {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format, width: 4, height: 4, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        let texture = try #require(device.makeTexture(descriptor: descriptor))
+        #expect(unsafe recorder.wrapBackendImage(describe(texture)).isValid())
+        #expect(unsafe recorder.wrapBackendSurface(describe(texture)).isValid())
+    }
+
     @Test func aTextureOutsideTheWrappableFormatsIsRefused() throws {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .r32Float, width: 4, height: 4, mipmapped: false)
