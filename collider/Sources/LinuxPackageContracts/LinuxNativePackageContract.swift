@@ -6,7 +6,6 @@ package enum LinuxNativePackageName: String, CaseIterable, Codable, Hashable, Se
     case runtime = "nucleus-runtime"
     case session = "nucleus-session"
     case browser = "nucleus-browser"
-    case androidPackage = "nucleus-android"
     case developmentHost = "nucleus-development-host"
     case complete = "nucleus"
 
@@ -179,9 +178,7 @@ package struct LinuxNativePackageCohortContract: Sendable {
         let familyVersion = Self.packageVersion(
             canonicalVersion: canonicalVersion,
             family: runtime.family)
-        let exactPackages: [LinuxNativePackageName] = [
-            .runtime, .session, .browser, .androidPackage,
-        ]
+        let exactPackages: [LinuxNativePackageName] = [.runtime, .session, .browser]
         let exactRelationships = exactPackages.map {
             LinuxNativePackageRelationship(
                 package: $0.rawValue,
@@ -199,8 +196,6 @@ package struct LinuxNativePackageCohortContract: Sendable {
         let runtimeGeneration = runtime.runtimeGeneration
         let browserGeneration =
             "/usr/lib/nucleus-browser/\(browser.payloadGeneration)"
-        let androidGeneration =
-            "/usr/lib/nucleus-android/\(canonicalVersion)"
         let desktopRefresh = [
             "update-desktop-database /usr/share/applications"
         ]
@@ -274,29 +269,6 @@ package struct LinuxNativePackageCohortContract: Sendable {
                     afterRemove: desktopRefresh)),
             LinuxNativePackageManifest(
                 family: runtime.family,
-                name: .androidPackage,
-                version: familyVersion,
-                architecture: runtime.architecture,
-                summary: "Nucleus Android capability",
-                relationships: [
-                    LinuxNativePackageRelationship(
-                        package: LinuxNativePackageName.runtime.rawValue,
-                        requirement: .exactCohort,
-                        version: familyVersion)
-                ],
-                conflicts: [],
-                ownedPaths: [
-                    LinuxNativePackageOwnedPath(
-                        path: androidGeneration,
-                        kind: .tree),
-                    LinuxNativePackageOwnedPath(
-                        path: "/usr/share/nucleus/session-capabilities/android.json",
-                        kind: .file,
-                        permissions: 0o644),
-                ],
-                lifecycle: LinuxNativePackageLifecycle()),
-            LinuxNativePackageManifest(
-                family: runtime.family,
                 name: .developmentHost,
                 version: familyVersion,
                 architecture: Self.neutralArchitecture(for: runtime.family),
@@ -340,8 +312,7 @@ package struct LinuxNativePackageCohortContract: Sendable {
     package func validate() throws {
         guard
             manifest.packages.map(\.name) == [
-                .runtime, .session, .browser, .androidPackage, .developmentHost,
-                .complete,
+                .runtime, .session, .browser, .developmentHost, .complete,
             ]
         else {
             throw LinuxNativePackageContractFailure(

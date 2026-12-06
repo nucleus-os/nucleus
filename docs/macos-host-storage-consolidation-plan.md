@@ -107,39 +107,32 @@ Phase 7 owns restart persistence and live health verification.
 
 ## Phase 3: Move case-sensitive workspaces behind container volumes
 
-Status: implementation complete. AOSP declares independent protected source,
-output, and compiler-cache volumes. Host-native preparation owns every network
-operation. The host keeps a metadata-only partial-clone Repo cache, hydrates
-every blob reachable from the exact locked revisions, and an offline container
-copies that object store into the source volume before local-only checkout. The
-migrated live workspace is qualified in Phases 6 and 7.
+Status: implementation complete. Linux workloads with case-sensitive trees
+declare independent protected source, output, and compiler-cache volumes.
+Host-native preparation owns every network operation, and an offline container
+materializes source from host-provided inputs. The migrated live workspaces are
+qualified in Phases 6 and 7.
 
 Declare persistent Apple-container source, output, and compiler-cache volumes
 for every Linux workload that currently places a case-sensitive tree directly
 under `NUCLEUS_BUILD_ROOT`.
 
-Move the AOSP working checkout into a dedicated persistent source volume. Keep
-the AOSP output and compiler cache in their existing independent persistent
-volumes. Mount source read-only for ordinary builds and read-write only for the
-source-materialization action.
+Each case-sensitive source tree lives in a dedicated persistent source volume,
+separate from its output and compiler-cache volumes. Source is mounted read-only
+for ordinary builds and read-write only for the source-materialization action.
 
-The host owns all network access. It downloads the exact manifest, Git objects,
-and repository inputs into a content-addressed cache under the standard Caches
-directory. An offline source-materialization container consumes those inputs
-and updates the case-sensitive source volume. The host object store is
-reconstructible from the locked manifest, which is what makes it collectable;
-it is not spare once the source volume exists, because that volume symlinks its
-`.repo/project-objects` at the host store rather than copying it, and so reaches
-through the mount for every object it reads. No container performs network
-access.
+The host owns all network access. It downloads exact locked inputs into a
+content-addressed cache under the standard Caches directory. An offline
+source-materialization container consumes those inputs and updates the
+case-sensitive source volume. No container performs network access.
 
-Apply the same invariant to future Linux source workspaces. A loose checkout on
+Apply the same invariant to every Linux source workspace. A loose checkout on
 the case-insensitive macOS Data volume is never a Linux build source merely
 because the current revision happens not to contain a case collision.
 
-Gate: AOSP source preparation succeeds with container networking unavailable,
-the materialized Repo checkout matches every locked revision, and an incremental
-AOSP build reuses both its source and output volumes.
+Gate: source preparation succeeds with container networking unavailable, the
+materialized source matches every locked revision, and an incremental build
+reuses both its source and output volumes.
 
 ## Phase 4: Convert build, cache, artifact, and log consumers
 
@@ -195,9 +188,7 @@ source or artifact ownership.
 
 Status: complete. Apple-container state, persistent workspaces, host caches,
 SDKs, staged artifacts, and logs operate from the conventional per-user roots.
-The locked AOSP checkout is materialized into its protected persistent source
-volume from host-provided offline inputs, and the former loose checkout is
-retired. Each obsolete custom APFS volume contains only filesystem metadata;
+Each obsolete custom APFS volume contains only filesystem metadata;
 none contains authoritative or uniquely expensive state.
 
 Stop the Apple-container login agent and confirm that no Collider run or
@@ -214,10 +205,8 @@ for a second complete copy:
 3. Copy the remaining Apple-container application state and verify image and
    snapshot visibility through the API.
 4. Move host caches, SDKs, artifacts, and logs into their standard locations.
-5. Materialize the locked AOSP checkout into its new persistent source volume
-   from host-provided offline inputs.
-6. Retire the loose AOSP checkout and residual old build directories only after
-   the source volume and incremental build state pass their gates.
+5. Retire residual old build directories only after the source volumes and
+   incremental build state pass their gates.
 
 This is a hard migration. Collider does not retain fallback lookup in old
 locations and does not select between old and new layouts.
@@ -231,8 +220,7 @@ Status: complete. The Linux runtime suite passes against the generated Swift
 6.4 target SDK, and a subsequent run reuses all native prerequisites and the
 persistent SwiftPM workspace. The active Swift SDK generation is clean. The
 browser source generation, dual-architecture Browser/CEF output and compiler
-caches, protected AOSP source and output, and AOSP compiler cache are retained
-at their conventional locations. Cache status and dry-run pruning complete
+caches are retained at their conventional locations. Cache status and dry-run pruning complete
 without touching retained state. Restarting the login-session Apple-container
 service preserves its conventional application root and host-only network, and
 the complete macOS builder doctor passes after restart.
@@ -247,8 +235,7 @@ Verify representative incremental workflows in order:
 2. Native and Swift SDK reuse.
 3. Browser and CEF source, compiler-cache, and output reuse for both
    architectures.
-4. Offline AOSP source preparation and incremental Android build.
-5. Cache status and dry-run pruning.
+4. Cache status and dry-run pruning.
 
 Gate: each workflow reuses its migrated state, performs no container networking,
 and emits no reference to a custom APFS mount.

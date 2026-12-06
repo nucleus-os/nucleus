@@ -15,9 +15,8 @@ identity moves converts itself into an always-run subgraph.
 
 A revision changing three files -- the SwiftPM overlay pin, one document, and
 the SwiftPM gitlink -- left 215 of 286 tasks clean and gave 71 tasks work. The
-71 are almost entirely Swift SDK consumers, and they include six C and C++
-builds that contain no Swift: Skia, gfxstream, Hermes, `rn.cxx`, `rn.support`,
-and wayland, each for both Linux architectures.
+71 are almost entirely Swift SDK consumers, and they include C and C++ builds
+that contain no Swift: Skia, Hermes, `rn.cxx`, `rn.support`, and wayland, each for both Linux architectures.
 
 The same set re-executes on a local build with no source change at all. That
 run finished in roughly seven minutes, because ccache and the persistent ninja
@@ -113,7 +112,7 @@ any identity by doing so.
 Status: complete
 
 Skia declares `task.consume(builder.swiftSDK)` and mounts `builder.swiftSDKRoot`
-read-only; gfxstream, Hermes, `rn.cxx`, `rn.support`, and wayland consume it the
+read-only; Hermes, `rn.cxx`, `rn.support`, and wayland consume it the
 same way. Each is a GN, Ninja, or CMake build of C and C++ containing no Swift.
 
 What they read from that bundle is the target sysroot, and only that. The

@@ -67,7 +67,7 @@ verification below.
    drifted three to six months behind upstream; the phases move the CI host to
    the current runner, then the closure to Ubuntu 26.10, the Swift 6.4.3
    release, CMake 4, current SwiftPM packages, Chromium 158, React Native 0.88,
-   current JavaScript tooling, and AOSP r2, in that order.
+   current JavaScript tooling, Tracy, and wayland-protocols, in that order.
 2. Complete Phases 5 and 6 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Authenticate protected-main inputs at the reservation authority, finalize
@@ -87,54 +87,41 @@ verification below.
    Two-ordering warm reuse and protected-main supersession are accepted.
    Exercise a real host restart and complete container-network denial,
    quarantine, and recovery qualification before external publication.
-5. Execute the outstanding reconstruction gate of the
-   [build store retention plan](build-store-retention-plan.md): delete the
-   on-demand AOSP source-input cache and re-hydrate it over host networking.
-   The plan records this as an unexecuted gate despite completed implementation.
-6. Complete Phases 1 through 5 of the
-   [Android native arm64 host toolchain plan](android-native-arm64-host-toolchain-plan.md).
-   Measure the translated host workload, supply the missing native host
-   toolchains, and prove both products without translation before unattended
-   Android qualification. Both architecture package inputs and cohorts already
-   exist; this work qualifies host-tool reliability.
-7. Complete the qualification plans in the sequence listed below. Bind their
+5. Complete the qualification plans in the sequence listed below. Bind their
    native, security, and product evidence to the exact package cohorts and
    complete the qualification portion of CI Phase 6.
-8. Complete Phase 7 of the
+6. Complete Phase 7 of the
    [Linux distribution portability plan](linux-distribution-portability-plan.md)
-   on physical arm64 and x86_64 hardware. Complete Phase 6 of the
-   [Android architecture parity plan](android-architecture-parity-plan.md)
-   after its native host-toolchain, application-integration, and
-   container-security activation gates.
-9. Complete Phase 7 of the
+   on physical arm64 and x86_64 hardware.
+7. Complete Phase 7 of the
    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
    Publish qualified cohorts through the separated GitHub Release and R2
    authorities. Complete the delivery portion of CI Phase 6 against these
    exact signed artifacts, without compilation or artifact substitution.
-10. Complete Phase 8 of the
-    [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
-    against the package, repository, and qualification pipeline, including its
-    declared cold reconstruction and publication acceptance.
-11. Complete Phase 8 of the
-    [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
-    to qualify public nightly enrollment, installation, ordinary native updates,
-    interruption recovery, downgrade, key transition, removal, and reinstallation.
-12. Resume Phase 3 of
+8. Complete Phase 8 of the
+   [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
+   against the package, repository, and qualification pipeline, including its
+   declared cold reconstruction and publication acceptance.
+9. Complete Phase 8 of the
+   [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
+   to qualify public nightly enrollment, installation, ordinary native updates,
+   interruption recovery, downgrade, key transition, removal, and reinstallation.
+10. Resume Phase 3 of
     [Chromium source materialization](chromium-source-materialization-plan.md).
     Measure source preparation stages before implementing incremental
     generations. Phases 1 and 2 already establish the immutable source-image
     contract; this optimization does not gate repository delivery.
-13. Complete the
+11. Complete the
     [Collider architecture simplification plan](collider-architecture-simplification-plan.md)
     after the nightly lifecycle fixes the contracts it restructures.
-14. Complete Phase 9 of the
+12. Complete Phase 9 of the
     [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
     to add non-installed remote development generations.
-15. Complete Phases 2 through 6 of
+13. Complete Phases 2 through 6 of
     [macOS remote development](macos-remote-development-plan.md), including its
     private-host, session-continuity, admission, presentation-target, and cutover
     gates.
-16. Complete Phases 3 through 13 of the
+14. Complete Phases 3 through 13 of the
     [Linux x86_64 development host plan](linux-x86-64-development-host-plan.md).
     Add backend-neutral execution, private content-addressed action caches, and
     signed OCI bootstrap inputs. Cross-machine cache agreement is qualified
@@ -164,15 +151,8 @@ implementation inputs are available:
 1. [Swift target SDK and Skia](swift-sdk-and-skia-qualification-plan.md)
 2. [Visibility and native linking](visibility-and-native-link-qualification-plan.md)
 3. [Wayland compositor residual behavior](wayland-compositor-residual-qualification-plan.md)
-4. [Android application integration](android-application-integration-plan.md)
-5. [Android container security](android-container-security-qualification-plan.md)
-6. [Chromium and CEF products](chromium-cef-product-qualification-plan.md)
-7. [Nucleus Browser](nucleus-browser-qualification-plan.md)
-
-The hardware-qualification stage consumes the completed Android
-application-integration and container-security gates before accepting Android
-architecture parity Phase 6; cross-architecture inspection and translated
-execution never substitute for that physical arm64 result.
+4. [Chromium and CEF products](chromium-cef-product-qualification-plan.md)
+5. [Nucleus Browser](nucleus-browser-qualification-plan.md)
 
 ## Completed architecture consolidation
 
@@ -272,4 +252,4 @@ execution never substitute for that physical arm64 result.
 - [Linux build toolchain faults](linux-build-toolchain-faults.md)
 - [Compositor hardware qualification](compositor-followups.md)
 - [WWDC26 Swift what's new transcript](wwdc26-swift-whatsnew.txt)
-- [Chromium/CEF](../chromium/README.md), [CEF](../cef/README.md), and [Android runtime](../android-runtime/README.md) contain component qualification commands and current runtime contracts.
+- [Chromium/CEF](../chromium/README.md) and [CEF](../cef/README.md) contain component qualification commands and current runtime contracts.

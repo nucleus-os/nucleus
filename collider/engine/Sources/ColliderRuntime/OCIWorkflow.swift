@@ -138,10 +138,10 @@ extension ColliderRuntime {
                     // The inner mount hides part of the outer one, which is
                     // safe only when nothing writes the outer through the
                     // region now hidden. Either may be the inner: a writable
-                    // output workspace sits inside the read-only AOSP source,
-                    // and the read-only device tree sits inside that same
-                    // source. Requiring the workspace to be the inner one
-                    // rejected the second arrangement outright.
+                    // output workspace can sit inside a read-only source, and
+                    // a read-only tree inside that same source. Requiring the
+                    // workspace to be the inner one rejects the second
+                    // arrangement outright.
                     if target.string.hasPrefix($0.path.string + "/") {
                         return !$0.isReadOnly
                     }

@@ -16,15 +16,15 @@ private func temporaryRoot() -> FilePath {
     let ledger = StorageAllocationLedger(root: root)
 
     #expect(ledger.load().isEmpty)
-    #expect(ledger.record(["skia": 100, "aosp": 200]))
+    #expect(ledger.record(["skia": 100, "chromium": 200]))
     #expect(ledger.load()["skia"]?.allocatedBytes == 100)
 
     // A prune measures the roots it collected from and nothing else. Replacing
     // the record with only those would erase every other root's last known
     // allocation and send the next report back to walking the store.
-    #expect(ledger.record(["aosp": 50]))
+    #expect(ledger.record(["chromium": 50]))
     let merged = ledger.load()
-    #expect(merged["aosp"]?.allocatedBytes == 50)
+    #expect(merged["chromium"]?.allocatedBytes == 50)
     #expect(merged["skia"]?.allocatedBytes == 100)
     #expect(merged.count == 2)
 }

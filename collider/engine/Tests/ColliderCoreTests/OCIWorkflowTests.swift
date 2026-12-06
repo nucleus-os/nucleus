@@ -158,10 +158,8 @@ import Testing
     }
 }
 
-/// A read-only tree laid inside a read-only workspace is how the Android
-/// device tree reaches the AOSP source it belongs to. Nothing writes the
-/// workspace through the region the tree hides, so the arrangement is safe,
-/// and rejecting it left that build unable to run at all.
+/// A read-only tree laid inside a read-only workspace is safe: nothing writes
+/// the workspace through the region the tree hides.
 @Test func ociExecutionAcceptsAReadOnlyMountInsideAReadOnlyWorkspace() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-readonly-workspace-overlay-\(UUID().uuidString)",

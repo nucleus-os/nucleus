@@ -86,6 +86,6 @@ hashing; the earlier approximately two-minute delay preceded that phase.
 
 [Run 34041675293](https://github.com/nucleus-os/nucleus/actions/runs/34041675293)
 replaced the crash with an explicit expanded-graph dependency-cycle diagnostic
-after scheduler validation was added. The cycle ties AOSP image production to
+after scheduler validation was added. The cycle tied an image's production to
 the compilation of its own signing tool through an unrelated packaging owner.
 This supplies actionable evidence without access to the host or a crash stack.

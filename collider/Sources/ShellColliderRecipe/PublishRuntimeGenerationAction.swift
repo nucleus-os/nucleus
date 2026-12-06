@@ -163,7 +163,6 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
             prefix: candidate,
             targetLibraryRoots: targetLibraryRoots,
             environment: environment,
-            productSet: .baseRuntime,
             targetArchitecture: targetArchitecture,
             context: context)
         try await stageHostIntegration(candidate: candidate, context: context)
@@ -178,7 +177,6 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
             report: report,
             targetLibraryRoots: targetLibraryRoots,
             environment: environment,
-            productSet: .baseRuntime,
             targetArchitecture: targetArchitecture,
             context: context)
         try await validateRelocation(candidate: candidate, context: context)
@@ -358,7 +356,6 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
                     "share/nucleus/runtime-elf-report.json"),
                 targetLibraryRoots: targetLibraryRoots,
                 environment: environment,
-                productSet: .baseRuntime,
                 targetArchitecture: targetArchitecture,
                 context: context)
             try context.files.move(from: relocated, to: candidate)

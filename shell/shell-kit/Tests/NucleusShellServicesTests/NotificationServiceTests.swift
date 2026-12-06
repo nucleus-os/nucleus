@@ -9,12 +9,12 @@ import Testing
         var snapshots: [[ShellNotification]] = []
         var commands: [ShellNotificationSourceCommand] = []
         service.onChanged = { snapshots.append($0) }
-        service.attachSource("android") { commands.append($0) }
+        service.attachSource("remote") { commands.append($0) }
 
         let first = notification(id: "first", summary: "First")
         let replacement = notification(id: "first", summary: "Replacement")
         let second = notification(id: "second", summary: "Second")
-        service.replace(sourceID: "android", with: [first])
+        service.replace(sourceID: "remote", with: [first])
         service.upsert(replacement)
         service.upsert(second)
 
@@ -34,7 +34,7 @@ import Testing
             ])
         #expect(service.notifications == [replacement])
 
-        service.withdrawSource("android")
+        service.withdrawSource("remote")
         #expect(service.notifications.isEmpty)
         #expect(snapshots.count == 5)
     }
@@ -56,7 +56,7 @@ import Testing
     ) -> ShellNotification {
         ShellNotification(
             id: ShellNotificationID(
-                sourceID: "android",
+                sourceID: "remote",
                 notificationID: id),
             applicationID: "org.example",
             applicationName: "Example",

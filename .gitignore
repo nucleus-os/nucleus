@@ -62,8 +62,6 @@ Desktop.ini
 /swift-sdk/source/build/
 
 # Android build and source state
-/android-runtime/.gfxstream-build/
-/android-runtime/.aosp-build/
 /core/android/.gradle/
 /core/android/.cxx/
 /core/android/local.properties

@@ -573,7 +573,7 @@ from the self-hosted CI plan while remaining a distinct unsigned artifact type
 with no qualification or publication authority. macOS composes it from
 cross-built Linux outputs without executing a target ELF binary. The task graph
 rebuilds only invalidated inputs: a compositor edit does not rebuild Chromium,
-AOSP, a target SDK, or an unchanged native dependency. `--no-build` republishes
+a target SDK, or an unchanged native dependency. `--no-build` republishes
 an already validated matching generation when only transfer must be repeated.
 
 The intended inner-loop command is:

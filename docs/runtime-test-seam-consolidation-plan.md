@@ -102,17 +102,15 @@ Gate evidence: `collider test runtime` succeeded with 0 failed tasks, including 
 
 Status: complete
 
-Move `NucleusAndroidGfxstreamAdaptersTestSupport` and `NucleusRenderServerTestSupport` out of production `Sources` directories into explicit `Tests/Support` directories while retaining ordinary SwiftPM targets where sanitizer executables or cross-package integration tests need to depend on them. Normal runtime, library, and application targets must not depend on either support target.
-
-Replace the gfxstream C++ `CHECK_OR_RETURN` integer-line protocol with a structured failure result containing the check name, source location, and concise diagnostic. Swift tests report that information directly on failure. Keep the native behavioral implementation in C++ so the tests continue exercising the actual adapter types rather than recreating their logic in Swift.
+Move `NucleusRenderServerTestSupport` out of production `Sources` directories into an explicit `Tests/Support` directory while retaining ordinary SwiftPM targets where sanitizer executables or cross-package integration tests need to depend on them. Normal runtime, library, and application targets must not depend on the support target.
 
 Audit every first-party target whose name contains `TestSupport`, every sanitizer harness dependency, and every product dependency closure. Test and harness support remains shareable where needed, but no support target enters a normal library or executable product graph.
 
-Gate this phase with the gfxstream adapter tests, render-server integration tests, both affected sanitizer harnesses, and `collider test all`. Inspect the final product dependency graph and confirm that test-support code is reachable only from tests, benchmarks, and sanitizer harness products.
+Gate this phase with the render-server integration tests, the affected sanitizer harness, and `collider test all`. Inspect the final product dependency graph and confirm that test-support code is reachable only from tests, benchmarks, and sanitizer harness products.
 
-Achieved state: gfxstream adapter behavior and the shared render-server wire fixture now live under explicit `Tests/Support` directories while remaining ordinary targets for cross-package tests and the render-server sanitizer harness. The C++ adapter checks return a structured result with the failed expression, source file, line, and diagnostic; Swift records that complete failure directly. The manifest's normal library and application targets do not depend on either moved support target, and no `TestSupport` target lives under a production `Sources` directory.
+Achieved state: the shared render-server wire fixture now lives under an explicit `Tests/Support` directory while remaining an ordinary target for cross-package tests and the render-server sanitizer harness. The manifest's normal library and application targets do not depend on the moved support target, and no `TestSupport` target lives under a production `Sources` directory.
 
-Gate evidence: `collider test all` succeeded with 0 failed tasks, including gfxstream adapter, render-server, integration, Android, and GPU selections. The subsequent sanitizer gate reached the configured instrumented Swift builds, but the installed Linux arm64 Swift SDK rejected both `-sanitize=thread` and `-sanitize=address` before compiling project sources. Manifest and product inspection confirms the moved targets are reachable only from their tests/integration tests and `NucleusRenderServerThreadSanitizerHarness`; neither appears in a normal library or application product closure.
+Gate evidence: `collider test all` succeeded with 0 failed tasks, including render-server, integration, Android, and GPU selections. The subsequent sanitizer gate reached the configured instrumented Swift builds, but the installed Linux arm64 Swift SDK rejected both `-sanitize=thread` and `-sanitize=address` before compiling project sources. Manifest and product inspection confirms the moved target is reachable only from its tests/integration tests and `NucleusRenderServerThreadSanitizerHarness`; it does not appear in a normal library or application product closure.
 
 ## Completion state
 

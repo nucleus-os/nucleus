@@ -105,18 +105,9 @@ import Testing
             targetLibraryRoots: [],
             environment: ["PATH": "/one"],
             executionPlatform: .linuxX86_64Native))
-    let androidPackage = try AnyColliderAction(
-        ValidateRuntimeELFAction(
-            root: FilePath("/products"),
-            report: FilePath("/products/report.json"),
-            targetLibraryRoots: [],
-            environment: ["PATH": "/one"],
-            productSet: .androidPackage,
-            executionPlatform: .linuxX86_64Native))
 
     #expect(first == sameDeclaration)
     #expect(first != differentOutput)
-    #expect(first != androidPackage)
     #expect(first.kind == "shell.validate-runtime-elf")
 }
 

@@ -28,14 +28,6 @@ package final class LauncherService {
         catalog.applications
     }
 
-    package func attach(_ provider: any ApplicationProvider) {
-        catalog.attach(provider)
-    }
-
-    package func detach(providerID: ApplicationProviderID) {
-        catalog.detach(providerID: providerID)
-    }
-
     package func launch(
         applicationID: ApplicationID,
         activationToken: String? = nil

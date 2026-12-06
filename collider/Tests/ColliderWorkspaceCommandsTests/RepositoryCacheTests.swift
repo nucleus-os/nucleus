@@ -1685,8 +1685,8 @@ private func identityContextFixture(
     #expect(remaining == [active.lastPathComponent])
 }
 
-/// Source is the one class whose cost is worth a decision, and the store held
-/// three copies of AOSP because nothing required one.
+/// Source is the one class whose cost is worth a decision, and without one a
+/// large tree accumulates copies nobody chose.
 ///
 /// The rule this replaces was that source storage must be protected, which made
 /// "this is source" and "this can never be collected" the same statement. They
@@ -1761,10 +1761,9 @@ private func identityContextFixture(
 /// result. Only a declared output covering that root makes the promise
 /// checkable.
 ///
-/// AOSP's host object store was written as scratch, so nothing validated it:
-/// deleting seventy-three gigabytes left its producing task clean, and the
-/// materialization that mounts it read-only would have run against an empty
-/// directory. Declaring the residency without this rule would have been a
+/// A store written as scratch is invisible to cleanliness: deleting it leaves
+/// its producing task clean, and whatever mounts it read-only runs against an
+/// empty directory. Declaring the residency without this rule would be a
 /// sentence nothing enforced.
 @Test func onDemandStorageMustBeObservableAsMissing() throws {
     let owner = ComponentID(rawValue: "example")
@@ -1799,9 +1798,8 @@ private func identityContextFixture(
     // Scratch: nothing declared at all.
     #expect(throws: (any Error).self) { try validate(try task()) }
 
-    // An output beside the root does not vouch for it. This is the shape that
-    // hid the defect: two small files under AOSP's source-input root, and the
-    // object store next to them unwatched.
+    // An output beside the root does not vouch for it: two small files under a
+    // source-input root would leave the object store next to them unwatched.
     #expect(throws: (any Error).self) {
         try validate(try task(outputPaths: [root.appending("locks/manifest.xml")]))
     }

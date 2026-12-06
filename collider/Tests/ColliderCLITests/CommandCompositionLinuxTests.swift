@@ -26,19 +26,6 @@ func runRemainsAControlFreeSessionLaunchOperation() {
     awaitRejectsTaskControls(["run"])
 }
 
-@Test
-func privilegedAndroidOperationsStayOutOfColliderRootHelp() {
-    let rootHelp = ColliderCommand.message(for: CleanExit.helpRequest())
-    for command in [
-        "android-apex-mount",
-        "android-bpf-broker",
-        "android-bpf-mount",
-        "android-cgroup-delegate",
-    ] {
-        #expect(!rootHelp.contains(command))
-    }
-}
-
 private func awaitRejectsTaskControls(_ path: [String]) {
     for option in [
         ["--dry-run"],

@@ -9,7 +9,7 @@ struct Generate: TaskControlledCommand {
         abstract: "Regenerate a component's generated sources into the build store.")
 
     @OptionGroup var taskOptions: TaskControlOptions
-    @Argument(help: "Generator target: android-runtime, vulkan, or wayland.")
+    @Argument(help: "Generator target: vulkan or wayland.")
     var target: String
 
     mutating func run(in context: WorkspaceContext) async throws {
@@ -29,7 +29,7 @@ struct Adopt: ColliderWorkspaceCommand {
         abstract: "Adopt generated sources from the build store into the checkout.")
 
     @OptionGroup var outputOptions: CommandOutputOptions
-    @Argument(help: "Generator target: android-runtime, vulkan, or wayland.")
+    @Argument(help: "Generator target: vulkan or wayland.")
     var target: String
 
     /// Reads the store and writes the checkout, so it needs no store write

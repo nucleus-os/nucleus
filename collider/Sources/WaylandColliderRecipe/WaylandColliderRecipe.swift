@@ -154,7 +154,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
             path: "/build/wayland",
             source: "/src",
             target: target,
-            nativeToolchain: .guestDefault,
             options: [
                 "--prefix=\(targetSDKMount)", "--libdir=lib",
                 "--buildtype=release",

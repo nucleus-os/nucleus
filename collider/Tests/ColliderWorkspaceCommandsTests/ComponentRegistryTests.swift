@@ -1,4 +1,3 @@
-import AndroidRuntimeColliderRecipe
 import ColliderCore
 import ColliderPlanning
 import ColliderRuntime
@@ -23,59 +22,6 @@ import WaylandColliderRecipe
 @testable import ColliderWorkspaceCommands
 
 private let fixtureSwiftPackageRoot = FilePath("/workspace")
-
-@Test(arguments: [false, true])
-func androidPackagingMountsPolicyInputsWithoutTheCheckout(separateDirectories: Bool) throws {
-    let root = FilePath("/workspace")
-    let placement = fixturePlacement(workspace: root)
-    var imageBuilder = TaskBuilder(
-        id: TaskID(rawValue: "fixture.image"), component: ComponentID(rawValue: "fixture"))
-    let image = try imageBuilder.output(
-        "image", path: FilePath("/cache/image"), validation: .regularFile)
-    func invocation(packageRoot: FilePath, scratch: String) -> SwiftPMInvocation {
-        SwiftPMInvocation(
-            context: SwiftBuildContext(
-                packageRoot: packageRoot, configuration: .release,
-                target: .host(identity: "aarch64-unknown-linux-gnu"),
-                toolchainIdentity: "fixture",
-                execution: .oci(
-                    SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI, artifactTarget: .linuxARM64,
-                        image: image, hostname: "fixture", hostWorkingDirectory: packageRoot,
-                        mounts: [
-                            OCIMount(
-                                source: FilePath("/cache/sdk"),
-                                target: SwiftPMInvocation.ociSwiftSDKDirectory.string,
-                                access: .readOnly)
-                        ],
-                        hostDependencyCache: FilePath("/cache/dependencies")))),
-            scratchPath: FilePath(scratch))
-    }
-    let appArmor = root.appending("android-runtime/container/policy.apparmor")
-    let seccomp = root.appending(
-        separateDirectories
-            ? "android-runtime/seccomp/policy" : "android-runtime/container/policy.seccomp")
-    let action = try PublishAndroidPackageInputAction(
-        runtimeSwiftPM: invocation(packageRoot: root, scratch: "/cache/runtime"),
-        assemblerSwiftPM: invocation(
-            packageRoot: root.appending("collider"), scratch: "/cache/assembler"),
-        architecture: .x86_64, targetLibraryRoots: [],
-        aospGeneration: FilePath("/cache/aosp/current"),
-        aospSigningKey: FilePath("/cache/signing/key.pem"),
-        runtimeScratch: FilePath("/cache/package-work"), output: FilePath("/cache/package/current"),
-        appArmorPolicy: appArmor, seccompPolicy: seccomp,
-        placement: placement, environment: [:])
-    let execution = action.identity.execution
-    for policy in [appArmor, seccomp] {
-        let directory = policy.removingLastComponent()
-        let mounts = execution.mounts.filter { $0.target == placement.executionPath(directory) }
-        #expect(mounts.count == 1)
-        #expect(mounts.first?.source == directory)
-        #expect(mounts.first?.isReadOnly == true)
-        #expect(execution.command.contains(placement.executionPath(policy)))
-    }
-    #expect(!execution.mounts.contains { $0.target == placement.executionPath(root) })
-}
 
 @Test func linuxRuntimePublicationUsesOnlyDeclaredFilesystemInputs() throws {
     let root = FilePath("/workspace")
@@ -253,44 +199,6 @@ func normalizedRootVerbsResolveTheRetiredDomainOperations() async throws {
     #expect(
         try selectedTasks(in: catalog, entrypoint: .testDefault, selection: "android")
             .contains(CoreTaskIDs.androidBuild))
-    #expect(
-        try selectedTasks(in: catalog, entrypoint: .bootstrap, selection: "android-source")
-            == selectedTasks(
-                in: catalog,
-                entrypoint: ComponentEntrypointID(rawValue: "aosp.source"),
-                selection: AndroidRuntimeColliderRecipe.descriptor.canonicalName))
-    #expect(
-        try selectedTasks(in: catalog, entrypoint: .build, selection: "android-image")
-            == selectedTasks(
-                in: catalog,
-                entrypoint: ComponentEntrypointID(rawValue: "aosp.image"),
-                selection: AndroidRuntimeColliderRecipe.descriptor.canonicalName))
-    let androidRuntimeBootstrap = try selectedTasks(
-        in: catalog,
-        entrypoint: .bootstrap,
-        selection: "android-runtime")
-    #expect(
-        androidRuntimeBootstrap.contains(
-            TaskID(rawValue: "android-runtime.gfxstream.linux-arm64")))
-    #expect(
-        androidRuntimeBootstrap.contains(
-            TaskID(rawValue: "android-runtime.gfxstream.linux-x86_64")))
-    #expect(
-        try selectedTasks(
-            in: catalog,
-            entrypoint: .generate,
-            selection: "android-runtime") == [
-                AndroidRuntimeTaskIDs.apexManifestGenerate
-            ])
-    #expect(
-        try selectedTasks(
-            in: catalog,
-            entrypoint: .testDefault,
-            selection: "android-runtime"
-        ).map(\.rawValue) == [
-            "android-runtime.apex-manifest.verify",
-            "linux.arm64.test",
-        ])
 }
 
 @Test func macOSCacheOwnershipIgnoresProcessWideXDGOverrides() async throws {
@@ -372,43 +280,6 @@ private func storageCoordinate(
 }
 
 @Test
-func everyLockedAndroidProductProducesItsOwnPackageInput() async throws {
-    let root = try #require(
-        discoverWorkspaceRoot(from: FileManager.default.currentDirectoryPath))
-    let catalog = try await ComponentRegistry(
-        context: WorkspaceContext(
-            root: root,
-            environment: [:],
-            runtime: ColliderRuntime())
-    ).componentCatalog(hostAugmentation: HostCatalogAugmentation.none)
-
-    for architecture in PlatformArchitecture.allCases {
-        let id = AndroidRuntimeTaskIDs.packageInput(architecture)
-        let task = try #require(catalog.tasks.first { $0.id == id })
-        let dependencies = Set(task.dependencies)
-        #expect(dependencies.contains(AndroidRuntimeTaskIDs.aospImage(architecture)))
-        for other in PlatformArchitecture.allCases where other != architecture {
-            #expect(!dependencies.contains(AndroidRuntimeTaskIDs.aospImage(other)))
-        }
-        #expect(
-            dependencies.contains(
-                TaskID(rawValue: "android-runtime.aosp-signing-identity")))
-        #expect(
-            task.action?.requirements.artifactTarget
-                == ArtifactTarget(
-                    operatingSystem: .linux,
-                    architecture: architecture,
-                    abi: "glibc"))
-
-        let payload = try #require(
-            catalog.tasks.first {
-                $0.id == LinuxTaskIDs.packagePayload(architecture, .androidPackage)
-            })
-        #expect(Set(payload.dependencies).contains(id))
-    }
-}
-
-@Test
 func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async throws {
     let root = try #require(
         discoverWorkspaceRoot(from: FileManager.default.currentDirectoryPath))
@@ -443,7 +314,6 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(storageOwners["swift-target-sdk-generations"] == "swift-sdk")
     #expect(storageOwners["core-skia-inputs"] == "core")
     #expect(storageOwners["rn-boost-inputs"] == "rn")
-    #expect(storageOwners["android-aosp-build-x86_64"] == "android-runtime")
     #expect(storageOwners["linux-arm64-runtime-generations"] == "linux")
     #expect(storageOwners["linux-x86_64-runtime-generations"] == "linux")
     #expect(storageOwners["linux-arm64-native-package-generations"] == "linux")
@@ -451,13 +321,6 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(storageOwners["linux-package-source-snapshot"] == "linux")
     #expect(storageOwners["browser-product-arm64-generations"] == "browser")
     #expect(storageOwners["browser-product-x86_64-generations"] == "browser")
-    let storageClasses = Dictionary(
-        uniqueKeysWithValues: withoutLinuxOperations.storage.map { ($0.id, $0.storageClass) })
-    // Source, not cache. It is a partial-clone Repo tree, and calling it a
-    // cache described how it is used rather than what it holds, which left
-    // seventy-three gigabytes outside every decision about materialized source.
-    #expect(storageClasses["android-aosp-source-inputs"] == .source)
-    #expect(storageClasses["android-aosp-signing-identity"] == .identity)
     let swiftBuildRegression = try #require(
         withoutLinuxOperations.tasks.first {
             $0.id == NativeBuilderTaskIDs.swiftBuildRegressionTest
@@ -536,14 +399,6 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         #expect(maximumBytes > 0)
         #expect(maximumBytes <= workspace.capacityBytes)
     }
-    #expect(
-        Set(withoutLinuxOperations.tasks.compactMap(\.action).map(\.kind))
-            .isDisjoint(with: [
-                "android-runtime.prepare-aosp-build-image",
-                "android-runtime.prepare-aosp-artifact-image",
-                "android-runtime.prepare-gfxstream-image",
-            ]))
-
     let shellInstall = ComponentEntrypointRequest(
         spelling: "shell",
         entrypoint: .install)
@@ -626,7 +481,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
             || kind == "linux.package-runtime-adapter"
             || kind == "linux.package-control-adapters"
     }
-    #expect(packageExecutionTasks.count == 28)
+    #expect(packageExecutionTasks.count == 20)
     for architecture in PlatformArchitecture.allCases {
         let packageNames = LinuxNativePackageName.allCases
         for package in packageNames where !package.isControlOnly {
@@ -1599,8 +1454,8 @@ private func artifactInput(
     let declared = Set(catalog.tasks.map(\.id))
     for selection in [
         "runtime", "tracy", "vulkan", "wayland", "core", "config", "ipc",
-        "linux", "rn", "compositor", "shell", "android-runtime", "browser",
-        "android", "macos", "loader", "gpu-headless",
+        "linux", "rn", "compositor", "shell", "browser", "android", "macos",
+        "loader", "gpu-headless",
     ] {
         #expect(
             declared.isSuperset(
@@ -1618,8 +1473,8 @@ private func artifactInput(
 
     for selection in [
         "all", "runtime", "tracy", "vulkan", "wayland", "core", "config",
-        "ipc", "linux", "rn", "compositor", "shell", "android-runtime",
-        "browser", "swift-sdk", "android",
+        "ipc", "linux", "rn", "compositor", "shell", "browser", "swift-sdk",
+        "android",
     ] {
         #expect(
             declared.isSuperset(
@@ -1636,90 +1491,6 @@ private func artifactInput(
                 selection: selection)
         }
     }
-}
-
-@Test func gfxstreamArchitectureBuildsHaveIndependentWritableState() async throws {
-    let repositoryRoot = FilePath("/workspace")
-    let runtimeRoot = repositoryRoot.appending("android-runtime")
-    let environment = ["PATH": "/usr/bin"]
-    let builder = try fixtureNativeBuilder(
-        imageID: repositoryRoot.appending(".nucleus/native-builder/image-id"),
-        ccache: repositoryRoot.appending(".nucleus/ccache"),
-        swiftSDKRoot: repositoryRoot.appending(".nucleus/swift-sdks"),
-        environment: environment)
-    var imageBuilder = TaskBuilder(
-        id: NativeBuilderTaskIDs.dependencies,
-        component: ComponentID(rawValue: "android-runtime"))
-    let image: ArtifactReference = try imageBuilder.output(
-        "image-id",
-        path: FilePath("/cache/gfxstream/image-id"),
-        validation: .regularFile)
-    let tool = fixtureMountedEntrypoint(
-        image: image,
-        role: "gfxstream")
-    let arm64 = try AndroidRuntimeColliderRecipe.buildGfxstream(
-        root: runtimeRoot,
-        repositoryRoot: repositoryRoot,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
-        environment: environment,
-        target: NativeLinuxTarget(architecture: .arm64),
-        tool: tool,
-        builder: builder
-    ).task
-    let x8664 = try AndroidRuntimeColliderRecipe.buildGfxstream(
-        root: runtimeRoot,
-        repositoryRoot: repositoryRoot,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
-        environment: environment,
-        target: NativeLinuxTarget(architecture: .x86_64),
-        tool: tool,
-        builder: builder
-    ).task
-
-    #expect(Set(arm64.locks).isDisjoint(with: Set(x8664.locks)))
-    #expect(
-        arm64.locks == [
-            .checkout("android-runtime-gfxstream-linux-arm64")
-        ])
-    #expect(
-        x8664.locks == [
-            .checkout("android-runtime-gfxstream-linux-x86_64")
-        ])
-
-    for task in [arm64, x8664] {
-        #expect(task.dependencies.contains(NativeBuilderTaskIDs.dependencies))
-        let executions = try await ociExecutions(in: task.action)
-        #expect(executions.count == 2)
-        #expect(
-            executions.allSatisfy { execution in
-                execution.imageID == image.path
-                    && execution.command.first == "bash"
-                    && !execution.command.contains("gfxstream")
-                    && execution.containerEnvironment["CC"] == "/usr/bin/clang"
-                    && execution.containerEnvironment["CXX"] == "/usr/bin/clang++"
-                    && execution.containerEnvironment["LD_LIBRARY_PATH"]
-                        == "/opt/swift/usr/lib/swift/linux:/opt/swift-compat/arm64"
-                    && execution.mounts.contains {
-                        $0.target == "/export" && $0.purpose == .boundedExport
-                    }
-                    && Set(execution.persistentWorkspaceMounts.map(\.target))
-                        == ["/build", "/ccache"]
-            })
-        #expect(
-            Set(
-                executions.flatMap(\.persistentWorkspaceMounts).map {
-                    $0.workspace.identity.key
-                }) == ["android-gfxstream-intermediates", "android-gfxstream-ccache"])
-    }
-    let armWorkspaces = Set(
-        try await ociExecutions(in: arm64.action).flatMap {
-            $0.persistentWorkspaceMounts.map(\.workspace.identity)
-        })
-    let x86Workspaces = Set(
-        try await ociExecutions(in: x8664.action).flatMap {
-            $0.persistentWorkspaceMounts.map(\.workspace.identity)
-        })
-    #expect(armWorkspaces.isDisjoint(with: x86Workspaces))
 }
 
 @Test func incompatibleSwiftBuildContextsUseDifferentScratchPaths() {
@@ -3022,44 +2793,31 @@ private func artifactInput(
 @Test func mesonBuildDirectoryDeliversTheToolchainItsTargetNeeds() {
     let cross = MesonBuildDirectory(
         path: "/build/host",
-        source: "/gfxstream",
+        source: "/src",
         target: NativeLinuxTarget(architecture: .x86_64),
-        nativeToolchain: .nucleusSysroot,
         options: ["-Dbuildtype=release"])
     let native = MesonBuildDirectory(
-        path: "/build/host",
-        source: "/gfxstream",
-        target: NativeLinuxTarget(architecture: .arm64),
-        nativeToolchain: .nucleusSysroot,
-        options: ["-Dbuildtype=release"])
-    let guestNative = MesonBuildDirectory(
         path: "/build",
         source: "/src",
         target: NativeLinuxTarget(architecture: .arm64),
-        nativeToolchain: .guestDefault,
         options: ["-Dbuildtype=release"])
 
     // A cross build takes the toolchain through the machine file, because a
     // cross build also needs `[binaries]`, which has no command-line form.
-    // Passing the same options on the command line as well would replace the
-    // machine file's `[built-in options]` rather than merge with them.
     #expect(
         cross.configureArguments.contains(
             "--cross-file=/build/host/nucleus-configuration.ini"))
-    #expect(!cross.configureArguments.contains { $0.hasPrefix("-Dcpp_args=") })
     #expect(cross.documentContent.contains("[binaries]"))
 
+    // A native build takes the builder guest's own toolchain.
     #expect(!native.configureArguments.contains { $0.hasPrefix("--cross-file") })
-    #expect(native.configureArguments.contains { $0.hasPrefix("-Dcpp_args=") })
     #expect(!native.documentContent.contains("[binaries]"))
-
-    #expect(!guestNative.configureArguments.contains { $0.hasPrefix("-Dcpp_args=") })
-    #expect(!guestNative.documentContent.contains(NucleusLinuxABI.sdkDirectoryName))
+    #expect(!native.documentContent.contains(NucleusLinuxABI.sdkDirectoryName))
 
     // The document records the whole configure command, so a build directory
     // set up from different options is discarded rather than reconfigured.
     #expect(cross.documentContent.contains("-Dbuildtype=release"))
-    #expect(guestNative.documentContent.contains("-Dbuildtype=release"))
+    #expect(native.documentContent.contains("-Dbuildtype=release"))
 }
 
 @Test func mesonSetupScriptDiscardsADirectoryConfiguredFromSomethingElse() {
@@ -3067,7 +2825,6 @@ private func artifactInput(
         path: "/build/wayland",
         source: "/src",
         target: NativeLinuxTarget(architecture: .x86_64),
-        nativeToolchain: .guestDefault,
         options: ["--prefix=/sdk"])
     let script = build.setupScript
 
@@ -3096,7 +2853,7 @@ private func artifactInput(
             root.appending("core/swift/Sources/NucleusLayers"),
             root.appending("shell/Sources/NucleusShellRuntime"),
         ],
-        exact: [root.appending("third-party/gfxstream/host/common/include")])
+        exact: [root.appending("third-party/skia/third_party/externals/icu/source/common")])
     let strings = roots.map { $0.string }
 
     // A manifest target sits in a first-party source directory whose siblings
@@ -3109,8 +2866,9 @@ private func artifactInput(
     // A vendored include root sits inside a third-party checkout, so widening
     // it to two components would mount the entire vendored tree and undo the
     // point of deriving the set at all.
-    #expect(strings.contains("/workspace/third-party/gfxstream/host/common/include"))
-    #expect(!strings.contains("/workspace/third-party/gfxstream"))
+    #expect(
+        strings.contains("/workspace/third-party/skia/third_party/externals/icu/source/common"))
+    #expect(!strings.contains("/workspace/third-party/skia"))
     #expect(!strings.contains("/workspace"))
 }
 
@@ -3286,177 +3044,6 @@ private func artifactInput(
         })
 }
 
-@Test func androidImageRecipeHasIndependentArtifactBoundaries() throws {
-    let workspace = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-    var buildImageBuilder = TaskBuilder(
-        id: NativeBuilderTaskIDs.dependencies,
-        component: ComponentID(rawValue: "fixture"))
-    let buildImage: ArtifactReference = try buildImageBuilder.output(
-        "image",
-        path: FilePath("/cache/aosp/build-image-id"),
-        validation: .regularFile)
-    let buildTool = fixtureMountedEntrypoint(
-        image: buildImage,
-        role: "aosp-build")
-    let artifactTool = fixtureMountedEntrypoint(
-        image: buildImage,
-        role: "aosp-artifact")
-    let tasks = try AndroidRuntimeColliderRecipe.aospImageTasks(
-        root: FilePath(
-            workspace.appendingPathComponent(
-                "android-runtime"
-            ).path),
-        sourceInputRoot: FilePath("/cache/aosp/source-inputs"),
-        toolsRoot: FilePath("/cache/aosp/tools"),
-        identityRoot: FilePath("/identity"),
-        artifactRoot: FilePath("/artifacts/aosp"),
-        buildTool: buildTool,
-        artifactTool: artifactTool,
-        assemblerSwiftPM: SwiftPMInvocation(
-            context: SwiftBuildContext(
-                packageRoot: fixtureSwiftPackageRoot,
-                configuration: .release,
-                target: .host(identity: "aarch64-unknown-linux-gnu"),
-                toolchainIdentity: "swiftc@fixture",
-                execution: .oci(
-                    SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64,
-                        image: buildImage,
-                        hostname: "assembler-fixture",
-                        hostWorkingDirectory: fixtureSwiftPackageRoot,
-                        mounts: [],
-                        hostDependencyCache: FilePath("/cache/swiftpm")))),
-            scratchPath: FilePath("/cache/swiftpm-tools/assembler")),
-        placement: fixturePlacement(workspace: FilePath(workspace.path)),
-        environment: [
-            "NUCLEUS_BUILD_ROOT": "/build-root",
-            "PATH": "/usr/bin",
-        ]
-    ).tasks
-    let pipelineIDs = tasks.map(\.id.rawValue).filter {
-        $0.hasPrefix("android-runtime.aosp-")
-    }
-    #expect(
-        Set(tasks.map(\.id)).isSuperset(of: [
-            AndroidRuntimeTaskIDs.aospSourceLock,
-            AndroidRuntimeTaskIDs.aospSource,
-            AndroidRuntimeTaskIDs.aospImage(.x86_64),
-        ]))
-    let sourceLock = try #require(
-        tasks.first { $0.id == AndroidRuntimeTaskIDs.aospSourceLock })
-    #expect(sourceLock.assessmentPolicy == .incremental)
-    // Generated Android state is declared storage, never the source checkout.
-    // The builder consumes the checkout read-only and cannot write into it, so
-    // an output rooted there is unbuildable for one of the two accounts.
-    let signingIdentity = try #require(
-        tasks.first { $0.id.rawValue == "android-runtime.aosp-signing-identity" })
-    #expect(
-        signingIdentity.outputs.allSatisfy {
-            $0.path.string.hasPrefix("/identity/android-runtime/aosp-signing/")
-        })
-    #expect(!signingIdentity.outputs.isEmpty)
-    let checkoutPrefix = workspace.appendingPathComponent("android-runtime").path + "/."
-    for task in tasks {
-        for output in task.outputs {
-            #expect(
-                !output.path.string.hasPrefix(checkoutPrefix),
-                "\(task.id.rawValue) writes generated state into the checkout: \(output.path)")
-        }
-    }
-    #expect(!pipelineIDs.contains("android-runtime.aosp-builder-image"))
-    #expect(
-        pipelineIDs.suffix(5) == [
-            "android-runtime.aosp-compile.x86_64",
-            "android-runtime.aosp-sign.x86_64",
-            "android-runtime.aosp-assemble-images.x86_64",
-            "android-runtime.aosp-validate.x86_64",
-            "android-runtime.aosp-image.x86_64",
-        ])
-    let productTasks = Array(tasks.suffix(5))
-    let operations = productTasks.map(\.action)
-    #expect(productTasks[0].assessmentPolicy == .incremental)
-    #expect(
-        productTasks[0].dependencies.contains(
-            NativeBuilderTaskIDs.dependencies))
-    #expect(
-        productTasks.dropFirst().dropLast().allSatisfy {
-            $0.dependencies.contains(NativeBuilderTaskIDs.dependencies)
-        })
-    let publication = try #require(tasks.last)
-    let publicationPaths = publication.outputs.map(\.path)
-    #expect(
-        publicationPaths.contains(
-            FilePath("/artifacts/aosp/x86_64/current")))
-    #expect(
-        publicationPaths.contains {
-            $0.string.contains("/artifacts/aosp/x86_64/generations/")
-                && $0.string.hasSuffix("/images/system.img")
-        })
-    #expect(
-        {
-            guard let action = operations[0] else {
-                return false
-            }
-            return action.kind == "android-runtime.compile-aosp-product"
-        }())
-    #expect(
-        {
-            guard let action = operations[1] else {
-                return false
-            }
-            return action.kind == "android-runtime.sign-aosp-product"
-        }())
-    #expect(
-        {
-            guard let action = operations[2] else {
-                return false
-            }
-            return action.kind == "android-runtime.assemble-aosp-product-images"
-        }())
-    #expect(
-        {
-            guard let action = operations[3] else {
-                return false
-            }
-            return action.kind == "android-runtime.validate-aosp-product"
-        }())
-    #expect(
-        {
-            guard let action = operations[4] else {
-                return false
-            }
-            return action.kind == "android-runtime.publish-aosp-product"
-        }())
-}
-
-/// Planning every declared task is what proves placement stayed out of
-/// identity. A lane nobody has planned since the placement roots existed can
-/// name this host's paths in its container targets, working directories, and
-/// command arguments and stay green, because only the lanes someone runs are
-/// ever encoded. The packaging and qualification lanes reached exactly that
-/// state.
-/// The prefix-mapping flags are placement, and their order must not be --
-/// and the order still has to reach each compiler the way that compiler reads
-/// it.
-///
-/// Declared roots overlap, so more than one mapping matches the same file.
-/// Swift applies the first match and Clang the last, measured against the
-/// pinned toolchain, which means one emitted sequence is wrong for one of
-/// them: in name order the build root reached the per-checkout SwiftPM scratch
-/// before the scratch's own root, and Swift recorded the scratch as
-/// `/nucleus-build/swiftpm/<digest of the checkout path>`. Every value
-/// canonicalized and the placement came back anyway.
-///
-/// Ranking by path length would put the most specific root first, but length
-/// is itself placement: one checkout's cache path outruns its workspace path,
-/// another's workspace path outruns both, and the same revision lowered to two
-/// identities in one shared store. Containment is the structural version of
-/// the same ranking.
 @Test func prefixMappingResolvesTheMostSpecificRootForEachCompiler() {
     func context(workspace: String, cache: String, build: String?) -> WorkspaceContext {
         WorkspaceContext(

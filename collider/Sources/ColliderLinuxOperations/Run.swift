@@ -33,7 +33,6 @@ struct RunOptions: ParsableArguments {
     @Option(name: .customLong("drm-device")) var drmDevice: String?
     @Option var wallpaper: String?
     @Flag(name: .customLong("no-build")) var noBuild = false
-    @Flag var android = false
     @Flag(name: .customLong("vk-validation")) var validation = false
     @Flag(name: .customLong("trace-diagnostics")) var diagnostics = false
     @Option(name: .customLong("optimize")) var optimization: OptimizationMode?
@@ -154,19 +153,11 @@ struct RunCommand {
 
         var environment = context.environment
         try configureRuntimeEnvironment(options, environment: &environment)
-        if options.android {
-            let capabilityRoot = FilePath(
-                "/usr/share/nucleus/session-capabilities")
-            try requireInstalledAndroidCapability(at: capabilityRoot)
-            environment["NUCLEUS_SESSION_CAPABILITY_ROOT"] =
-                capabilityRoot.string
-        }
 
         if options.tracy {
             if options.build {
                 try await ComponentRegistry(context: context).buildTracyReceivers()
             }
-            try await authenticateAndroidRuntimeIfNeeded(options)
             try await ProfileCapture(context: context).run(
                 options: options,
                 runtime: runtime,
@@ -199,14 +190,11 @@ struct RunCommand {
                 [runtime.compositor.path]
                 + options.compositorArguments
         }
-        try await authenticateAndroidRuntimeIfNeeded(options)
-        var sessionArguments = [
-            "--configuration", try options.sessionConfiguration.hexEncoded,
-        ]
-        if options.android {
-            sessionArguments += ["--capability", "android"]
-        }
-        sessionArguments += ["--"] + compositorCommand
+        let sessionArguments =
+            [
+                "--configuration", try options.sessionConfiguration.hexEncoded,
+                "--",
+            ] + compositorCommand
         try await runSession(
             options: options,
             runtime: runtime,
@@ -223,33 +211,6 @@ struct RunCommand {
                     + "desktop session; switch to a free virtual terminal or a "
                     + "display-manager session")
         }
-    }
-
-    private func requireInstalledAndroidCapability(at root: FilePath) throws {
-        let manifest = root.appending("android.json")
-        let values = try? URL(manifest).resourceValues(
-            forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard values?.isRegularFile == true,
-            values?.isSymbolicLink != true,
-            let declaration = try? JSONDecoder().decode(
-                SessionCapabilityDeclaration.self,
-                from: Data(contentsOf: URL(manifest))),
-            FileManager.default.isExecutableFile(atPath: declaration.executable)
-        else {
-            throw WorkspaceFailure.message(
-                "nucleus-android is not installed; install the native "
-                    + "package before requesting --android")
-        }
-    }
-
-    private func authenticateAndroidRuntimeIfNeeded(
-        _ options: RunOptions
-    ) async throws {
-        guard options.android else { return }
-        try await context.run(
-            "sudo",
-            ["--validate"],
-            terminal: true)
     }
 
     private func configureRuntimeEnvironment(
@@ -300,103 +261,12 @@ struct RunCommand {
                 "run duration: \(seconds) second"
                     + "\(seconds == 1 ? "" : "s")")
         }
-        guard options.android else {
-            try await context.run(
-                runtime.session.path,
-                arguments,
-                environmentOverrides: environment,
-                timeoutSeconds: options.seconds,
-                timeoutIsSuccess: options.seconds != nil,
-                terminal: true)
-            return
-        }
-        guard
-            let runDirectory = environment["NUCLEUS_RUN_DIR"].map({
-                URL(fileURLWithPath: $0, isDirectory: true)
-            })
-        else {
-            throw WorkspaceFailure.message(
-                "Android runtime logging requires NUCLEUS_RUN_DIR")
-        }
-        let diagnostics = runDirectory.appendingPathComponent(
-            "android-runtime",
-            isDirectory: true)
-        try FileManager.default.createDirectory(
-            at: diagnostics,
-            withIntermediateDirectories: true)
-        let kittyLog = diagnostics.appendingPathComponent("kitty.log")
-        try await context.withRunningCommand(
+        try await context.run(
             runtime.session.path,
             arguments,
             environmentOverrides: environment,
-            terminal: true,
-            timeoutSeconds: options.seconds
-        ) { session in
-            try await session.waitUntilReady()
-            let runtimeDirectory = try await waitForSessionWaylandSocket(
-                session,
-                environment: environment)
-            let invocation = AndroidRuntimeLogWindowInvocation(
-                diagnosticsDirectory: diagnostics)
-            try await context.withRunningCommand(
-                invocation.executable,
-                invocation.arguments,
-                environmentOverrides: [
-                    "XDG_RUNTIME_DIR": runtimeDirectory.path,
-                    "WAYLAND_DISPLAY": "wayland-0",
-                ],
-                output: .file(FilePath(kittyLog))
-            ) { kitty in
-                try await kitty.waitUntilReady()
-                let result = try await session.wait()
-                guard
-                    result.status == 0
-                        || result.timedOut && options.seconds != nil
-                else {
-                    throw WorkspaceFailure.process(
-                        [runtime.session.path] + arguments,
-                        result.status)
-                }
-            }
-        }
-    }
-
-    private func waitForSessionWaylandSocket(
-        _ session: RunningCommand,
-        environment: [String: String]
-    ) async throws -> URL {
-        let parentRuntimeDirectory =
-            environment["XDG_RUNTIME_DIR"]
-            ?? "/run/user/\(getuid())"
-        guard parentRuntimeDirectory.hasPrefix("/") else {
-            throw WorkspaceFailure.message(
-                "XDG_RUNTIME_DIR must be absolute")
-        }
-        guard let processIdentifier = await session.processIdentifier else {
-            throw WorkspaceFailure.message(
-                "session process identifier is unavailable")
-        }
-        let runtimeDirectory = URL(
-            fileURLWithPath: parentRuntimeDirectory,
-            isDirectory: true
-        ).appendingPathComponent(
-            "nucleus-\(processIdentifier)",
-            isDirectory: true)
-        let socket = runtimeDirectory.appendingPathComponent("wayland-0")
-        for _ in 0..<300 {
-            if FileManager.default.fileExists(atPath: socket.path) {
-                return runtimeDirectory
-            }
-            guard await session.isRunning else {
-                let result = try await session.wait()
-                throw WorkspaceFailure.process(
-                    ["nucleus-session"],
-                    result.status)
-            }
-            try await ContinuousClock().sleep(for: .milliseconds(100))
-        }
-        throw WorkspaceFailure.message(
-            "Nucleus Wayland socket was not published before the log-window "
-                + "deadline")
+            timeoutSeconds: options.seconds,
+            timeoutIsSuccess: options.seconds != nil,
+            terminal: true)
     }
 }

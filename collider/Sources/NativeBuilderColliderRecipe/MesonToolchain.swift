@@ -19,22 +19,6 @@ package enum MesonToolchain {
     /// from. For a cross build it is also the meson cross file.
     package static let documentName = "nucleus-configuration.ini"
 
-    /// The compiler and linker options a build for `target` needs, spelled as
-    /// meson command-line options.
-    ///
-    /// This is the delivery a native build uses. A cross build takes the same
-    /// options through the machine file instead, because a cross build also
-    /// needs `[binaries]` and `[properties]`, which have no command-line form.
-    package static func compilerOptionArguments(
-        for target: NativeLinuxTarget
-    ) -> [String] {
-        [
-            "-Dcpp_args=" + mesonArray(compilerArguments(for: target)),
-            "-Dc_link_args=" + mesonArray(cLinkArguments(for: target)),
-            "-Dcpp_link_args=" + mesonArray(cxxLinkArguments(for: target)),
-        ]
-    }
-
     /// The meson cross file for `target`, describing the toolchain that
     /// produces it from the ARM64 builder guest.
     package static func crossFile(for target: NativeLinuxTarget) -> String {
@@ -118,36 +102,20 @@ package enum MesonToolchain {
 /// one is discarded and set up again, and a directory whose configuration is
 /// unchanged is left alone for meson's own incremental machinery.
 package struct MesonBuildDirectory: Sendable {
-    /// Which toolchain a build that is not cross-compiling uses.
-    ///
-    /// A cross build has no choice and always targets the Nucleus sysroot,
-    /// because the builder guest's own toolchain cannot produce the target at
-    /// all. A native build does have a choice, and the two consumers make it
-    /// differently: gfxstream links into Nucleus binaries and must share their
-    /// libc++, while Wayland produces a build-time SDK for libraries Nucleus
-    /// never ships and takes the guest's own toolchain.
-    package enum NativeToolchain: Sendable {
-        case guestDefault
-        case nucleusSysroot
-    }
-
     package let path: String
     package let sourcePath: String
     package let target: NativeLinuxTarget
     package let options: [String]
-    package let nativeToolchain: NativeToolchain
 
     package init(
         path: String,
         source sourcePath: String,
         target: NativeLinuxTarget,
-        nativeToolchain: NativeToolchain,
         options: [String]
     ) {
         self.path = path
         self.sourcePath = sourcePath
         self.target = target
-        self.nativeToolchain = nativeToolchain
         self.options = options
     }
 
@@ -157,10 +125,12 @@ package struct MesonBuildDirectory: Sendable {
 
     package var configureArguments: [String] {
         var arguments = ["meson", "setup", path, sourcePath] + options
+        // A cross build targets the Nucleus sysroot, because the builder
+        // guest's own toolchain cannot produce the target at all. A native
+        // build takes the guest's toolchain: Wayland, the only consumer, is a
+        // build-time SDK for libraries Nucleus never ships.
         if target.isCrossCompiledInBuilder {
             arguments.append("--cross-file=" + documentPath)
-        } else if nativeToolchain == .nucleusSysroot {
-            arguments += MesonToolchain.compilerOptionArguments(for: target)
         }
         return arguments
     }

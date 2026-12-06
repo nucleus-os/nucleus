@@ -73,9 +73,8 @@ GitHub Release package-object store instead of becoming protected local build
 state.
 
 Host-loss recovery is a fresh authoritative clone and clean builder checkout
-followed by AOSP synchronization and rebuilding all SDKs, container images,
-compiler caches, and persistent workspaces. The accepted current recovery cost
-is roughly 900 GB of reconstructible state. No source snapshot or build-cache
+followed by rebuilding all SDKs, container images, compiler caches, and
+persistent workspaces from locked inputs. All of that state is reconstructible. No source snapshot or build-cache
 backup service exists.
 
 ## Current State

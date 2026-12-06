@@ -390,9 +390,6 @@ enum SanitizerColliderRecipe: ColliderComponent {
                     id: "linux-reactor", package: "platform-linux",
                     executable: "NucleusLinuxThreadSanitizerHarness"),
                 Invocation(
-                    id: "android-runtime-lifetimes", package: "android-runtime",
-                    executable: "NucleusAndroidThreadSanitizerHarness"),
-                Invocation(
                     id: "compositor-callbacks", package: "compositor",
                     executable: "NucleusRenderServerThreadSanitizerHarness"),
                 Invocation(

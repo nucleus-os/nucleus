@@ -160,9 +160,6 @@ package struct LinuxRuntimeArtifactLane: Sendable {
 package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
     package let lanes: [PlatformArchitecture: LinuxRuntimeArtifactLane]
     package let browserPackageInputs: [PlatformArchitecture: ChromiumColliderRecipe.PackageInput]
-    /// One produced package input per architecture. There is no default: an
-    /// architecture whose Android input no task produces is not packaged.
-    package let androidPackageInputs: [PlatformArchitecture: ArtifactReference]
     package let assemblerSwiftPM: SwiftPMInvocation
     package let packageSourceSnapshotRoot: FilePath
     package let productStoreRoot: FilePath
@@ -185,7 +182,6 @@ package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
         lanes: [PlatformArchitecture: LinuxRuntimeArtifactLane],
         browserPackageInputs:
             [PlatformArchitecture: ChromiumColliderRecipe.PackageInput],
-        androidPackageInputs: [PlatformArchitecture: ArtifactReference],
         assemblerSwiftPM: SwiftPMInvocation,
         packageSourceSnapshotRoot: FilePath,
         productStoreRoot: FilePath,
@@ -196,7 +192,6 @@ package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
     ) {
         self.lanes = lanes
         self.browserPackageInputs = browserPackageInputs
-        self.androidPackageInputs = androidPackageInputs
         self.assemblerSwiftPM = assemblerSwiftPM
         self.packageSourceSnapshotRoot = packageSourceSnapshotRoot
         self.productStoreRoot = productStoreRoot
@@ -264,13 +259,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
             else {
                 throw LinuxRuntimeArtifactFailure.missingBrowser(architecture)
             }
-            guard
-                let androidPackageInput =
-                    runtimeArtifact.androidPackageInputs[architecture]
-            else {
-                throw LinuxRuntimeArtifactFailure.missingAndroidPackageInput(
-                    architecture)
-            }
             var payloads: [PreparedNativePackagePayload] = []
             for package in LinuxNativePackageName.allCases
             where !package.isControlOnly {
@@ -280,7 +268,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     lane: lane,
                     runtime: artifact,
                     browser: browser,
-                    androidPackageInput: androidPackageInput,
                     configuration: runtimeArtifact)
                 tasks.append(payload.task)
                 payloads.append(payload)
@@ -847,7 +834,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         lane: LinuxRuntimeArtifactLane,
         runtime: PreparedRuntimeArtifact,
         browser: ChromiumColliderRecipe.PackageInput,
-        androidPackageInput: ArtifactReference,
         configuration: LinuxRuntimeArtifactConfiguration
     ) throws -> PreparedNativePackagePayload {
         let assembler = configuration.assemblerSwiftPM.product(
@@ -870,9 +856,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         builder.consume(runtime.packageManifests)
         builder.consume(browser.reference)
         builder.consume(browser.payloadReference)
-        if package == .androidPackage {
-            builder.consume(androidPackageInput)
-        }
         let payload: ArtifactReference = try builder.output(
             "payload",
             path: outputRoot.appending("current"),
@@ -888,9 +871,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     package: package,
                     runtimeArtifactRoot: lane.artifactRoot,
                     browser: browser,
-                    androidPackageInputRoot:
-                        package == .androidPackage
-                        ? androidPackageInput.path : nil,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     outputRoot: outputRoot,
                     placement: configuration.placement,
@@ -1337,7 +1317,6 @@ private enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
     case requiresOCI
     case missingArchitecture(PlatformArchitecture)
     case missingBrowser(PlatformArchitecture)
-    case missingAndroidPackageInput(PlatformArchitecture)
 
     var description: String {
         switch self {
@@ -1347,8 +1326,6 @@ private enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
             "Linux runtime artifact assembly has no \(architecture.rawValue) lane"
         case .missingBrowser(let architecture):
             "Linux package assembly has no \(architecture.rawValue) browser input"
-        case .missingAndroidPackageInput(let architecture):
-            "Linux package assembly has no \(architecture.rawValue) Android input"
         }
     }
 }

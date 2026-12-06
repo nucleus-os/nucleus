@@ -546,7 +546,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                 display.id == window.currentOutputID
             {
                 // An exact boundary tie retains affinity so tiny coordinate
-                // changes cannot oscillate an Android task between displays.
+                // changes cannot oscillate a window between displays.
                 dominantID = display.id
             }
         }

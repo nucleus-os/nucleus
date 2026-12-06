@@ -20,16 +20,6 @@ private func waitForFile(_ path: String) {
     while unsafe access(path, F_OK) != 0 { usleep(10_000) }
 }
 
-private func argumentValue(
-    following argument: String,
-    in arguments: [String]
-) -> String? {
-    guard let index = arguments.firstIndex(of: argument),
-        arguments.indices.contains(index + 1)
-    else { return nil }
-    return arguments[index + 1]
-}
-
 private func descriptor(
     following argument: String,
     in arguments: [String]
@@ -47,14 +37,6 @@ private func run() throws -> Int32 {
             "NUCLEUS_SESSION_FIXTURE_DIRECTORY")
     else { throw FixtureFailure.missingDirectory }
     let directory = unsafe String(cString: directoryValue)
-    if let capabilityID = argumentValue(
-        following: SessionCapabilityProcess.identifierArgument,
-        in: CommandLine.arguments)
-    {
-        return try runCapability(
-            identifier: capabilityID,
-            directory: directory)
-    }
     let role = try SessionProcessRole.inherited()
     let roleName = role == .compositor ? "compositor" : "shell"
     let waylandDisplay =
@@ -103,7 +85,7 @@ private func run() throws -> Int32 {
         try writeText(
             "valid",
             to: directory + "/shell-policy-endpoint-\(getpid())")
-    case .supervisor, .configService, .controlService, .capability:
+    case .supervisor, .configService, .controlService:
         throw ConfigurationChannelFailure.unexpectedPublication
     }
     defer {
@@ -134,7 +116,7 @@ private func run() throws -> Int32 {
         guard case .some = publication.shellConfiguration else {
             throw ConfigurationChannelFailure.unexpectedPublication
         }
-    case .supervisor, .configService, .controlService, .capability:
+    case .supervisor, .configService, .controlService:
         throw ConfigurationChannelFailure.unexpectedPublication
     }
     try configurationChannel.acknowledge(publication)
@@ -301,60 +283,6 @@ private func run() throws -> Int32 {
             return role == .compositor ? 72 : 73
         }
         try writeText("restarted", to: directory + "/\(roleName)-restarted")
-    }
-    while true { pause() }
-}
-
-private func runCapability(
-    identifier: String,
-    directory: String
-) throws -> Int32 {
-    let mode =
-        unsafe getenv(
-            "NUCLEUS_SESSION_FIXTURE_CAPABILITY_MODE"
-        ).map {
-            unsafe String(cString: $0)
-        } ?? "ready-wait"
-    let pidPath = directory + "/capability-pid"
-    let firstPIDPath = directory + "/capability-first-pid"
-    let exitedOncePath = directory + "/capability-exited-once"
-    try writeText(identifier, to: directory + "/capability-identifier")
-    try writeText(String(getpid()), to: pidPath)
-    if unsafe access(firstPIDPath, F_OK) != 0 {
-        try writeText(String(getpid()), to: firstPIDPath)
-    }
-    let shutdownSignal: DispatchSourceSignal?
-    if mode == "delayed-shutdown" {
-        signal(SIGTERM, SIG_IGN)
-        let source = DispatchSource.makeSignalSource(
-            signal: SIGTERM,
-            queue: .global(qos: .userInitiated))
-        source.setEventHandler {
-            usleep(1_200_000)
-            try? writeText(
-                "complete",
-                to: directory + "/capability-shutdown-complete")
-            exit(0)
-        }
-        source.resume()
-        shutdownSignal = source
-    } else {
-        shutdownSignal = nil
-    }
-    defer { _ = shutdownSignal }
-    try writeText("started", to: directory + "/capability-started")
-    if mode == "exit-once-nonzero",
-        unsafe access(exitedOncePath, F_OK) != 0
-    {
-        try writeText("exited", to: exitedOncePath)
-        return 79
-    }
-    if mode == "exit-zero" {
-        try writeText("exited", to: directory + "/capability-exited-zero")
-        return 0
-    }
-    if unsafe access(exitedOncePath, F_OK) == 0 {
-        try writeText("restarted", to: directory + "/capability-restarted")
     }
     while true { pause() }
 }

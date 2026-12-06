@@ -169,7 +169,7 @@ later by self-hosted `main`. There is no GitHub-hosted overlay workflow or
 separately published overlay release.
 
 The same graph no longer creates entrypoint-only variants of the native image
-for AOSP, gfxstream, Chromium, or Swift target-runtime work. Those actions mount
+for Chromium or Swift target-runtime work. Those actions mount
 their hashed operational entrypoint read-only and reuse the dependency image.
 Entrypoint changes therefore preserve the shared image layers and avoid repeated
 Apple Container import and unpack costs. Collider also verifies that every
@@ -327,7 +327,7 @@ or release gates.
 Collider defines and behaviorally validates a local filesystem artifact store.
 Production package publication adopts it in Phase 3 of the package plan, and
 the complete verification graph adopts it for product and qualification
-exchange in Phase 6 below. Reconstructible Chromium, AOSP, Swift, native-SDK,
+exchange in Phase 6 below. Reconstructible Chromium, Swift, native-SDK,
 compiler-cache, incremental-workspace, and pre-package artifact state do not
 enter GitHub Actions caches or release assets. The package plan alone defines
 the final release index and immutable package-object publication boundary.
@@ -1057,13 +1057,6 @@ resolver now uses the pinned closure, which is authoritative; changing a
 dependency is an explicit update to the pin rather than a side effect of
 describing a graph.
 
-Both Android products and their package inputs are now produced by the ordinary
-graph. Phases 1 through 5 of the
-[Android architecture parity plan](android-architecture-parity-plan.md) are
-complete, and protected-main run 33831059003 qualified both complete package
-cohorts. No Android input is supplied by path. Physical arm64 guest acceptance
-remains in that plan's Phase 6 and does not imply missing package production.
-
 The package qualifier now resolves exact artifact and provenance coordinates
 from the product-store receipt. Stored cohort manifests bind every member's
 manifest, archive digest, and provenance; archive validation reads the stored
@@ -1332,7 +1325,7 @@ revision-to-version mismatch.
 Run one declared cold reconstruction to prove reproducibility. Then run the
 complete graph warm through automated and manual paths in both orderings. Prove
 that the same configuration reuses downloads, images, SDKs, native build trees,
-SwiftPM intermediates, AOSP and Chromium source/output volumes, and compiler
+SwiftPM intermediates, Chromium source/output volumes, and compiler
 caches, while semantic changes invalidate only the expected task closure.
 Build a dirty tree, commit that identical tree, and prove the later `main` build
 reuses its compilation state while emitting new protected provenance. Alternate

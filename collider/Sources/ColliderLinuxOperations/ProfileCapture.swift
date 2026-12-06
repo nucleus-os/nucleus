@@ -63,9 +63,6 @@ struct ProfileCapture {
             "--status-file", sessionStatus.path,
             "--configuration", configuration.hexEncoded,
         ]
-        if options.android {
-            sessionArguments += ["--capability", "android"]
-        }
         sessionArguments +=
             [
                 "--", runtime.compositor.path,

@@ -68,14 +68,8 @@ boots, the builder shim every image build runs, and the digest-pinned base of
 all four Containerfiles. `unknown` is what currently protects them, and the
 runtime's own deletion path refuses them by name.
 
-AOSP occupies three roots: a host object store of 73.4 GiB, a guest source
-workspace of 106.5 GiB, and an output workspace of 142.7 GiB. It is not three
-copies. Materialization symlinks the guest's `.repo/project-objects` at the host
-store rather than copying it, so the objects exist once: the host root is
-essentially all objects, and the guest root is working trees and per-project git
-directories that reach through that link. The output workspace is build output
-and not source at all. What was missing is a residency decision stating which of
-them stays resident between builds.
+Materialized source had no residency decision stating which trees stay
+resident between builds.
 
 Reclamation cannot be previewed from the account that owns the checkout.
 `collider cache reclaim --dry-run` fails with `failed to list containers`
@@ -394,9 +388,8 @@ and traversable by the reading group.
 ## Phase 7: Declare Residency for Materialized Source
 
 Every materialized source tree states whether it stays resident between builds
-or is reconstructed on demand. AOSP's host source-input cache exists to
-materialize the guest workspace and is reconstructible from the locked manifest,
-so it is a residency decision rather than a permanent cost.
+or is reconstructed on demand. A tree reconstructible from locked inputs is a
+residency decision rather than a permanent cost.
 
 A tree declared on-demand is collectable when the store is under pressure and is
 rebuilt by the task that needs it. A tree declared resident states why, so the
@@ -410,66 +403,35 @@ definition, so a residency on one would be a decision about nothing.
 
 The rule this replaces is the load-bearing part. Source storage was required to
 be protected, which made "this is source" and "this can never be collected" the
-same statement. They are not, and that conflation is why AOSP existed three
-times with no decision behind any copy. Source now states which it is, and the
+same statement. They are not. Source now states which it is, and the
 two answers carry the obligations that distinguish them: a resident tree must be
 protected, and an on-demand tree must not be, or nothing may ever collect what
 it promises to rebuild. An on-demand tree also names a task that actually
 produces it, so "reconstructible" is checkable rather than asserted.
 
-The four materialized trees now say what they are. AOSP's host source-input
-cache is on demand, rebuilt by `android-runtime.aosp-source-inputs`; it was also
-classed as a cache, which described how it is used rather than what it holds,
-and left 73.4 GiB outside every decision about source. The AOSP guest workspace
-is resident because that cache is the collectable half of the pair and
-collecting both would start an Android build from a network hydration. The
-Chromium source workspaces are resident for the opposite reason: there is no
-second copy, so collecting one turns the next build into a full materialization.
-Skia's materialization is resident because it is a submodule of the
-authoritative checkout, which Collider materializes into but never owns.
+The materialized trees now say what they are. The Chromium source workspaces
+are resident because there is no second copy, so collecting one turns the next
+build into a full materialization. Skia's materialization is resident because it
+is a submodule of the authoritative checkout, which Collider materializes into
+but never owns.
 
-Declaring the residency was not enough on its own, and the gap is worth
-recording because the declaration read as true. AOSP's object store was declared
-as scratch, so nothing validated it: deleting it left `aosp-source-inputs` clean,
-and the materialization that mounts it read-only would have run against an empty
-directory. Running this phase's gate as written would have destroyed 73.4 GiB
-that nothing then rebuilt. The store is now a declared output of the task that
-hydrates it, validated as a non-empty directory -- what it contains is already
-established by the locked revisions, and digesting a tree that size to learn it
-exists would cost more than the hydration it guards.
+Declaring a residency is not enough on its own: a root declared as scratch is
+never validated, so deleting it leaves its producing task clean and a consumer
+mounting it would run against an empty directory.
 
 An on-demand root must therefore be covered by a declared output of its
 reconstructing task. Two weaker readings were tried and rejected by the
 codebase: checking only `outputs` made the rule vacuous, because a task states
 outputs as slots through the builder call that also returns an artifact
-reference; and accepting any output *under* the root let two small manifest
-files vouch for the object store beside them. That second reading is why the
-declaration is now rooted at the object store itself, with the lock and
-provenance state declared separately -- one root could carry only one residency,
-and these two answer differently.
-
-Two structural corrections came out of measuring the roots rather than reasoning
-about them. The host store held 5.3 GiB of Darwin toolchain objects -- Clang, Go,
-and Rust host prebuilts -- that no project in the locked manifest names and no
-project git directory points at. `repo init` stated no platform, and its default
-reads the machine running it: acquisition runs on this macOS host while every
-AOSP build runs in a Linux container, so the acquiring host's platform decided
-what was fetched for a Linux target. The platform is now stated, and hydration
-collects object stores the locked manifest does not name, checked twice --
-against manifest membership and against the absence of a project git directory
--- so a store still backing a checkout can never be taken with it.
-
-What remains is not reducible by collection. Hydration fetches each project at
-`--depth=1`, so the store holds one snapshot of each of 1,084 projects with no
-history to prune; the remaining roughly 68 GiB is a single copy of AOSP source
-as git objects, and it moves only by fetching fewer projects.
+reference; and accepting any output *under* the root lets small manifest files
+vouch for a large store beside them. The declaration is therefore rooted at the
+on-demand root itself, with lock and provenance state declared separately --
+one root carries only one residency.
 
 Gate: every materialized source root declares its residency, a resident root
 records why, and an on-demand root is observable as missing -- all enforced by
 the catalog rather than by review, and confirmed by removing the output
-declaration and watching catalog construction reject it. Outstanding: deleting
-the on-demand root and rebuilding it is a 73.4 GiB re-hydration over host
-networking and has not been run. It is now a safe thing to run.
+declaration and watching catalog construction reject it.
 
 ## Phase 8: Record Allocation Rather Than Walking For It
 
@@ -505,9 +467,8 @@ than of when a root was last measured.
 ## Phase 9: Declare and Enforce Workspace Capacity
 
 Every persistent workspace is a sparse image provisioned at a nominal size
-chosen once: 100 GiB for most build roots, 300 GiB for the AOSP source and
-output roots, 150 GiB for the Chromium outputs, 50 GiB for the SwiftPM overlay
-and the AOSP compiler cache. Nothing states why a workspace has the size it has,
+chosen once: 100 GiB for most build roots, 150 GiB for the Chromium outputs,
+and 50 GiB for the SwiftPM overlay and compiler caches. Nothing states why a workspace has the size it has,
 nothing reports how close it is to that size, and a workspace that reaches it
 fails the task inside it with ENOSPC rather than with a statement about
 capacity.

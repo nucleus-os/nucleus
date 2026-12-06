@@ -149,7 +149,7 @@ private actor FixtureAppleVolumeStore {
     let manager = ApplePersistentWorkspaceManager(
         configuration: fixtureVolumeConfiguration(),
         operations: store.operations())
-    let shared = fixtureVolumeDeclaration(key: "aosp-output-api37", target: nil)
+    let shared = fixtureVolumeDeclaration(key: "source-output", target: nil)
     let targeted = fixtureVolumeDeclaration()
     let mounts = [shared, targeted].map {
         OCIPersistentWorkspaceMount(

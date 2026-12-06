@@ -13,9 +13,9 @@ All first-party runtime code belongs to the single SwiftPM package rooted at `Pa
 - `config/`, `session/`, and `platform-linux/` own shared runtime services and platform contracts.
 - `swift-vulkan/`, `swift-wayland/`, and `swift-tracy/` are root-package targets, not separately selected build tiers.
 
-The compositor links no React runtime. The shell is an ordinary Wayland client and communicates with compositor policy through typed session channels. Android is an optional architecture-specific native package hosted in an LXC container. The base Nucleus OS contains only generic session-capability machinery; installing `nucleus-android` through APT, DNF, or pacman contributes the Android executables, images, policy, tools, and capability declaration. Native package signatures authenticate that payload and Android Verified Boot authenticates its image chain. Its surfaces enter the same compositor path through the Android graphics broker.
+The compositor links no React runtime. The shell is an ordinary Wayland client and communicates with compositor policy through typed session channels.
 
-The separate `collider/` package provides the checkout build, test, install, and run tool. Its `collider/engine/` package owns the reusable execution kernel. Collider consumes the runtime package only through `NucleusSessionProtocol` and `NucleusAndroidRuntimeCore`.
+The separate `collider/` package provides the checkout build, test, install, and run tool. Its `collider/engine/` package owns the reusable execution kernel. Collider consumes the runtime package only through `NucleusSessionProtocol`.
 
 Every Swift target enables C++ interoperability. Swift/C++ seams carry opaque handles and scalars, and throwing C++ entry points are contained behind `noexcept` bridges.
 
@@ -68,15 +68,7 @@ Focused workflows include:
 collider bootstrap core
 collider bootstrap rn
 collider build android
-collider build android-image
-collider package linux-runtime --android-arm64 <arm64-input> --android-x86-64 <x86_64-input>
-```
-
-On Nucleus OS, install the optional Android capability through the native package
-manager:
-
-```sh
-sudo apt install nucleus-android
+collider package linux-runtime
 ```
 
 `collider run` builds, installs, and starts the complete DRM-owning session. Run it only from a free virtual terminal or display-manager session; it is not a nested desktop application.

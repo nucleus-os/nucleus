@@ -92,10 +92,8 @@ of action-cache lookups. The allowlisted inputs are:
 
 - the x86_64 native-builder image;
 - the x86_64 slice of the Nucleus Linux Swift target SDK;
-- the x86_64 `render`, `rn`, `wayland`, and `android/gfxstream` native SDK
-  partitions;
-- the x86_64 Chromium/CEF product; and
-- the signed x86_64 AOSP generation.
+- the x86_64 `render`, `rn`, and `wayland` native SDK partitions; and
+- the x86_64 Chromium/CEF product.
 
 These inputs provide cold-start bootstrap, survive action-cache eviction, and
 cross a deliberate producer/consumer boundary. They are not end-user packages,
@@ -219,10 +217,10 @@ or connect it to a remote service. Collider has no cache proxy, REAPI service,
 remote CAS lifecycle, trust namespaces, or cross-host cache qualification.
 
 Most x86_64 C and C++ work on the M2 is a conventional cross-compile in an arm64
-guest. Chromium build/test and AOSP product operations execute x86_64 Linux host
-tools through translation. Those domains provide the strongest initial
+guest. Chromium build/test operations execute x86_64 Linux host tools through
+translation. That domain provides the strongest initial
 cross-host compatibility because Linux can run the same tools natively. Swift,
-Skia, Wayland, React Native, Hermes, and gfxstream require explicit producer-
+Skia, Wayland, React Native, and Hermes require explicit producer-
 tool equivalence analysis before their fine-grained caches can cross hosts.
 
 Persistent-workspace declarations also expose Apple-oriented EXT4 capacity and
@@ -253,15 +251,13 @@ independent. Actions declare exact foreign executables, and Apple Container
 enables Rosetta only when a declaration cannot run natively.
 
 Pure cross-build and artifact operations use arm64 host tools. The translated
-domains are Chromium commands naming checked-in x86_64 GN, Siso, and Clang
-tools, and AOSP commands naming x86_64 JDK, Soong, or `out/host/linux-x86`
+domain is Chromium commands naming checked-in x86_64 GN, Siso, and Clang
 tools.
 
 Gate evidence: the dual-architecture native/package graph succeeded in run
-`2026-08-16T16-22-13.643Z-8454`; the complete Android native package succeeded
-in run `2026-08-16T15-54-54.335Z-81451`; Collider tests assert empty executable
+`2026-08-16T16-22-13.643Z-8454`; Collider tests assert empty executable
 requirements for pure cross-build and artifact actions; and the source audit
-finds executable requirements only in the named Chromium and AOSP domains.
+finds executable requirements only in the named Chromium domain.
 
 ## Phase 3: Define Portable Action and Build-Input Identity
 
@@ -408,8 +404,8 @@ checks, normalized base directories, target/sysroot identity, and exact compiler
 inputs. Separate action mappings wherever the Mac and Linux compiler executable
 contents differ.
 
-Measure Skia, Wayland, React Native, Hermes, gfxstream, Swift target-runtime,
-and AOSP compile populations. For components where ccache misses substantial
+Measure Skia, Wayland, React Native, Hermes, and Swift target-runtime compile
+populations. For components where ccache misses substantial
 cacheable work such as archive, code-generation, or link actions, introduce an
 REAPI compiler/action wrapper under the native build system. Do not replace
 CMake or Ninja and do not wrap actions whose complete input and output closure
@@ -430,7 +426,7 @@ the official x86_64 Swift 6.4 toolchain, CMake, Node, Bun, and all other archive
 on the host with exact digests. Assemble the same pinned Ubuntu package-snapshot
 closure used by the arm64 image.
 
-The image contains no arm64 multiarch layer. Chromium, AOSP, Android NDK, Swift,
+The image contains no arm64 multiarch layer. Chromium, Android NDK, Swift,
 and generator tools execute natively. Publish it to `ghcr.io/nucleus-os` by
 immutable OCI digest. Tags remain discovery aliases and never enter identity.
 
@@ -490,8 +486,7 @@ leaked workspaces; and presentation commands appear only under their role.
 Run the x86_64 SwiftPM, native SDK, browser, and Android graphs through the
 native x86_64 builder. Materialize published inputs lazily and enable each
 qualified fine-grained cache integration. Preserve local source rebuilds for
-every owning component, including Chromium/CEF and AOSP when their identities
-change.
+every owning component, including Chromium/CEF when its identity changes.
 
 Execute the cross-host matrix in strict order:
 

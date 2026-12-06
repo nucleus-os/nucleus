@@ -9,7 +9,6 @@ enum CheckTarget: String, CaseIterable, ExpressibleByArgument {
     case addressSanitizer = "address-sanitizer"
     case undefinedBehaviorSanitizer = "undefined-behavior-sanitizer"
     case threadSanitizer = "thread-sanitizer"
-    case androidSourceLock = "android-source-lock"
     case protectedMainSource = "protected-main-source"
 }
 
@@ -33,9 +32,6 @@ struct Check: TaskControlledCommand {
         case .threadSanitizer:
             try await SanitizerCommand(context: context).run(
                 .thread, controls: taskOptions.controls)
-        case .androidSourceLock:
-            try await ComponentRegistry(context: context)
-                .verifyAndroidRuntimeSourceLock(controls: taskOptions.controls)
         case .protectedMainSource:
             try await ProtectedMainSourceAssertion(
                 environment: context.environment

@@ -1,4 +1,3 @@
-import AndroidRuntimeColliderRecipe
 import ChromiumColliderRecipe
 import ColliderCore
 import ColliderPersistence
@@ -77,9 +76,6 @@ package struct ComponentRegistry {
             swiftExecutable: try context.graphSwiftPath())
         let nucleusIncludeRoots = nativeSDKCompilerConfiguration(
             nativeSDK: context.nativeSDKRoot(for: NativeLinuxTarget(architecture: .arm64)),
-            gfxstreamSDKRoot: context.nativeSDKRoot(
-                for: NativeLinuxTarget(architecture: .arm64)
-            ).appending("android/gfxstream"),
             placement: context.identityPathMap
         ).checkoutIncludeRoots
         let nucleusPackageRoots = nucleusGraph.manifestPaths.map {
@@ -96,21 +92,17 @@ package struct ComponentRegistry {
         let nucleusExactRoots =
             nucleusIncludeRoots + nucleusGraph.headerSearchRoots
             // Not everything a container reads from the checkout is in
-            // the package graph. These directories hold data a product is
-            // assembled from rather than source it is compiled from: the
-            // session package's scripts, unit, and PAM template, and the
-            // Android container's AppArmor and seccomp policies. Every
-            // action reading them declares it, as file inputs and as a
-            // checkout read effect, so the gap was in what this consulted.
+            // the package graph. The session package's scripts, unit, and PAM
+            // template are data a product is assembled from rather than source
+            // it is compiled from. Every action reading them declares it, as
+            // file inputs and as a checkout read effect, so the gap was in
+            // what this consulted.
             //
-            // These two are the whole set. Of the actions across every
-            // recipe that declare a checkout read, the rest either run on
-            // the host, where nothing is mounted, or belong to a lane that
-            // mounts its own component root rather than a package view.
-            + [
-                context.layout.compositorSessionPackage,
-                context.layout.androidRuntime.appending("container"),
-            ]
+            // This is the whole set. Of the actions across every recipe that
+            // declare a checkout read, the rest either run on the host, where
+            // nothing is mounted, or belong to a lane that mounts its own
+            // component root rather than a package view.
+            + [context.layout.compositorSessionPackage]
         // What a Nucleus build reads. Collider's own source is not among it:
         // the assembler is the only product compiled from that package, and a
         // Nucleus product build that mounted it would be invalidated by every
@@ -295,14 +287,6 @@ package struct ComponentRegistry {
             targetArtifacts[target, default: ArtifactReferenceSet()]
                 .append(swiftTargetSDK.activeSDK)
         }
-        let androidRuntime = try AndroidRuntimeColliderRecipe.prepare(
-            in: baseRecipeContext, runtimeCompilationArtifacts: targetArtifacts)
-        for (target, gfxstream) in androidRuntime.artifacts.gfxstream {
-            targetArtifacts[target, default: ArtifactReferenceSet()]
-                .append(gfxstream.hostBackend)
-            targetArtifacts[target, default: ArtifactReferenceSet()]
-                .append(gfxstream.guestVulkanDriver)
-        }
         configurations[NativeBuilderColliderRecipe.descriptor.id] =
             NativeBuilderGraphConfiguration(
                 builder: nativeConfiguration,
@@ -362,7 +346,6 @@ package struct ComponentRegistry {
                     uniqueKeysWithValues: chromium.packageInputs.map {
                         ($0.key.architecture, $0.value)
                     }),
-                androidPackageInputs: androidRuntime.artifacts.packageInputs,
                 assemblerSwiftPM: runtimeAssembler,
                 packageSourceSnapshotRoot: context.hostBuildRoot.appending(
                     "product-source/linux-packages"),
@@ -399,7 +382,7 @@ package struct ComponentRegistry {
                 nativeBuilder.component, swiftTargetSDK.component,
                 chromium.component,
                 coreArtifacts.component,
-                androidRuntime.component, reactNativeArtifacts.component,
+                reactNativeArtifacts.component,
                 waylandArtifacts.component,
             ]
             + (try componentTypes.map {
@@ -413,7 +396,6 @@ package struct ComponentRegistry {
         let collider = ColliderSelfComponent.descriptor.id
         let runtime = Set([
             NativeBuilderColliderRecipe.descriptor.id,
-            AndroidRuntimeColliderRecipe.descriptor.id,
             core,
             reactNative,
             wayland,
@@ -424,7 +406,7 @@ package struct ComponentRegistry {
         ])
         let runtimeSpellings = [
             "tracy", "vulkan", "wayland", "core", "config", "ipc",
-            "rn", "compositor", "shell", "android-runtime",
+            "rn", "compositor", "shell",
         ]
         let linuxBuild = ComponentEntrypointReference(
             component: linux,
@@ -437,9 +419,6 @@ package struct ComponentRegistry {
         // than rewriting it. Each component that commits generated sources
         // verifies them in its own test lane.
         let generatedSourceVerifications: [String: ComponentEntrypointReference] = [
-            "android-runtime": ComponentEntrypointReference(
-                component: AndroidRuntimeColliderRecipe.descriptor.id,
-                entrypoint: ComponentEntrypointID.verifyGeneratedSources),
             "vulkan": ComponentEntrypointReference(
                 component: VulkanColliderRecipe.descriptor.id,
                 entrypoint: ComponentEntrypointID.verifyGeneratedSources),
@@ -513,20 +492,6 @@ package struct ComponentRegistry {
                         entrypoint: .bootstrap),
                 ]),
             ComponentEntrypointRoute(
-                spelling: "android-runtime",
-                requestedEntrypoint: .bootstrap,
-                destinations: [
-                    ComponentEntrypointReference(
-                        component: AndroidRuntimeColliderRecipe.descriptor.id,
-                        entrypoint: .bootstrap),
-                    ComponentEntrypointReference(
-                        component: core,
-                        entrypoint: .bootstrap),
-                    ComponentEntrypointReference(
-                        component: wayland,
-                        entrypoint: .bootstrap),
-                ]),
-            ComponentEntrypointRoute(
                 spelling: "compositor",
                 requestedEntrypoint: .bootstrap,
                 destinations: [
@@ -575,22 +540,6 @@ package struct ComponentRegistry {
                     ComponentEntrypointReference(
                         component: core,
                         entrypoint: CoreEntrypoints.androidNative)
-                ]),
-            ComponentEntrypointRoute(
-                spelling: "android-source",
-                requestedEntrypoint: .bootstrap,
-                destinations: [
-                    ComponentEntrypointReference(
-                        component: AndroidRuntimeColliderRecipe.descriptor.id,
-                        entrypoint: ComponentEntrypointID(rawValue: "aosp.source"))
-                ]),
-            ComponentEntrypointRoute(
-                spelling: "android-image",
-                requestedEntrypoint: .build,
-                destinations: [
-                    ComponentEntrypointReference(
-                        component: AndroidRuntimeColliderRecipe.descriptor.id,
-                        entrypoint: ComponentEntrypointID(rawValue: "aosp.image"))
                 ]),
             ComponentEntrypointRoute(
                 spelling: "gpu-headless",
@@ -669,14 +618,13 @@ package struct ComponentRegistry {
         let runtimeSpellings = [
             "all", "runtime", "linux", "tracy", "vulkan", "wayland",
             "core", "config", "ipc", "rn", "compositor", "shell",
-            "android-runtime",
         ]
         expose(
             .build,
             to: runtimeSpellings
                 + [
-                    "android", "android-native", "android-image", "browser",
-                    "chromium", "linux-runtime",
+                    "android", "android-native", "browser", "chromium",
+                    "linux-runtime",
                 ])
         expose(
             .testDefault,
@@ -688,12 +636,12 @@ package struct ComponentRegistry {
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [
             "all", "runtime", "linux", "native-builder", "core",
-            "react-native", "rn", "wayland", "android-runtime",
-            "android-source", "compositor", "shell", "browser", "chromium",
+            "react-native", "rn", "wayland", "compositor", "shell",
+            "browser", "chromium",
         ]
         if includeLinuxOperations { bootstrapSpellings.append("tracy") }
         expose(.bootstrap, to: bootstrapSpellings)
-        expose(.generate, to: ["android-runtime", "vulkan", "wayland"])
+        expose(.generate, to: ["vulkan", "wayland"])
         expose(LinuxEntrypoints.packageRuntime, to: ["linux-runtime"])
         if includeLinuxOperations { expose(.install, to: ["shell"]) }
         expose(BenchmarkEntrypoints.run, to: ["benchmark"])
@@ -705,17 +653,7 @@ package struct ComponentRegistry {
         expose(CoreEntrypoints.androidBuild, to: ["core"])
         expose(CoreEntrypoints.androidNative, to: ["core"])
         expose(CoreEntrypoints.androidVerify, to: ["core"])
-        expose(
-            ComponentEntrypointID(rawValue: "aosp.source-lock"),
-            to: ["android-runtime"])
-        expose(
-            ComponentEntrypointID(rawValue: "aosp.source"),
-            to: ["android-runtime"])
-        expose(
-            ComponentEntrypointID(rawValue: "aosp.image"),
-            to: ["android-runtime"])
         expose(.build, to: ["swift-sdk"])
-        expose(AndroidRuntimeEntrypoints.packageInput, to: ["android-runtime"])
         return requests
     }
 
@@ -953,18 +891,6 @@ package struct ComponentRegistry {
             current: current.map(\.string))
     }
 
-    func packageAndroidInputs(controls: TaskControls) async throws {
-        let catalog = try await componentCatalog()
-        try await context.execute(
-            catalog: catalog,
-            requests: [
-                ComponentEntrypointRequest(
-                    entrypoint: AndroidRuntimeEntrypoints.packageInput,
-                    selection: AndroidRuntimeColliderRecipe.descriptor.canonicalName)
-            ],
-            controls: controls)
-    }
-
     func packageLinuxRuntime(controls: TaskControls) async throws {
         try await checkBrowserPrerequisites(
             selection: "browser",
@@ -993,58 +919,6 @@ package struct ComponentRegistry {
                     selection: CoreColliderRecipe.descriptor.canonicalName)
             ],
             controls: controls)
-    }
-
-    func verifyAndroidRuntimeSourceLock(
-        controls: TaskControls
-    ) async throws {
-        let catalog = try await componentCatalog()
-        try await context.execute(
-            catalog: catalog,
-            requests: [
-                ComponentEntrypointRequest(
-                    entrypoint: ComponentEntrypointID(rawValue: "aosp.source-lock"),
-                    selection: AndroidRuntimeColliderRecipe.descriptor.canonicalName)
-            ],
-            controls: controls)
-    }
-
-    func prepareAndroidRuntimeSource(
-        controls: TaskControls
-    ) async throws {
-        let catalog = try await componentCatalog()
-        try await context.execute(
-            catalog: catalog,
-            requests: [
-                ComponentEntrypointRequest(
-                    entrypoint: ComponentEntrypointID(rawValue: "aosp.source"),
-                    selection: AndroidRuntimeColliderRecipe.descriptor.canonicalName)
-            ],
-            controls: controls)
-    }
-
-    func buildAndroidRuntimeImage(
-        controls: TaskControls
-    ) async throws {
-        let catalog = try await componentCatalog()
-        try await context.execute(
-            catalog: catalog,
-            requests: [
-                ComponentEntrypointRequest(
-                    entrypoint: ComponentEntrypointID(rawValue: "aosp.image"),
-                    selection: AndroidRuntimeColliderRecipe.descriptor.canonicalName)
-            ],
-            controls: controls)
-    }
-
-    func buildAndroidRuntimeHost() async throws {
-        let catalog = try await componentCatalog()
-        try await context.execute(
-            catalog: catalog,
-            requests: [
-                ComponentEntrypointRequest(entrypoint: .build, selection: "linux")
-            ],
-            controls: TaskControls())
     }
 
     private func checkBrowserPrerequisites(
@@ -1161,7 +1035,6 @@ package struct ComponentRegistry {
         let placement = context.identityPathMap
         let nativeCompiler = nativeSDKCompilerConfiguration(
             nativeSDK: nativeSDK,
-            gfxstreamSDKRoot: nativeSDK.appending("android/gfxstream"),
             placement: placement)
         let execution = SwiftPMExecution.oci(
             SwiftPMOCIExecution(
@@ -1258,10 +1131,6 @@ package struct ComponentRegistry {
                     "CCACHE_DIR": "/ccache",
                     "HOME": "/home/nucleus-build",
                     "NUCLEUS_NATIVE_SDK_ROOT": placement.executionPath(nativeSDK),
-                    "NUCLEUS_GFXSTREAM_GUEST_LIBRARY":
-                        placement.executionPath(
-                            nativeSDK.appending(
-                                "android/gfxstream/lib/libvulkan_gfxstream.so")),
                     "NUCLEUS_TARGET_LIBRARY_PATH": [
                         guestTargetSDK + "/usr/lib/swift/linux",
                         placement.executionPath(waylandSDK.appending("lib")),
@@ -1389,7 +1258,6 @@ package struct ComponentRegistry {
         let placement = context.identityPathMap
         let nativeCompiler = nativeSDKCompilerConfiguration(
             nativeSDK: nativeSDK,
-            gfxstreamSDKRoot: nativeSDK.appending("android/gfxstream"),
             placement: placement)
         let swiftCxxLibraries = swiftSDKRoot.appending(
             "\(inputs.androidBundleID).artifactbundle/swift-android/"
@@ -1415,7 +1283,6 @@ package struct ComponentRegistry {
     /// container sees them.
     private func nativeSDKCompilerConfiguration(
         nativeSDK: FilePath,
-        gfxstreamSDKRoot: FilePath,
         placement: IdentityPathMap
     ) -> NativeSDKCompilerConfiguration {
         let root = context.layout.root
@@ -1435,13 +1302,6 @@ package struct ComponentRegistry {
         let externals = skiaSources.appending("third_party/externals")
         let icu = externals.appending("icu/source")
         let includeDirectories = [
-            root.appending("third-party/mesa/src/gfxstream/guest/iostream/include"),
-            root.appending("third-party/mesa/src/gfxstream/guest/vulkan_enc"),
-            root.appending("third-party/gfxstream/host/common/include"),
-            root.appending("third-party/gfxstream/host/features/include"),
-            root.appending("third-party/gfxstream/host/include"),
-            root.appending("third-party/gfxstream/host/iostream/include"),
-            root.appending("third-party/gfxstream/host/library/include"),
             root.appending("react-native/swiftpm/cmodules/NucleusReactRuntimeCxxBridge"),
             root.appending("react-native/swift/Sources/NucleusReactRuntime/cxx/include"),
             root.appending("core/render-cxx/skia/include"),
@@ -1516,7 +1376,6 @@ package struct ComponentRegistry {
             rn.appending("lib/rn/runtime/glog"),
             rn.appending("lib/rn/support/fmt"),
             rn.appending("lib/rn/support/double-conversion/src"),
-            gfxstreamSDKRoot.appending("lib"),
         ]
         let icuRoots = [icu.appending("common"), icu.appending("i18n")]
         return NativeSDKCompilerConfiguration(
@@ -1691,8 +1550,8 @@ package struct ComponentRegistry {
 /// siblings are more of the same, so widening `core/swift/Sources/Foo` to
 /// `core/swift` costs 56 files across the whole package and removes four
 /// fifths of the mounts. A vendored include root sits inside a third-party
-/// checkout, so widening `third-party/gfxstream/host/common/include` would
-/// mount the entire vendored tree and undo the point of deriving the set.
+/// checkout, so widening it would mount the entire vendored tree and undo the
+/// point of deriving the set.
 ///
 /// A path covered by another in the set is dropped, so nothing is mounted
 /// twice and the result does not depend on the order the paths arrived in.

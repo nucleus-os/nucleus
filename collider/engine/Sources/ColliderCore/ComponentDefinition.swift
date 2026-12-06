@@ -126,8 +126,8 @@ public struct ComponentDefinition: Sendable {
                     declaration.identity)
             }
             // A source workspace is the one kind whose cost is worth a
-            // decision, and the store held three copies of AOSP because
-            // nothing required one.
+            // decision, and without one a large tree accumulates copies
+            // nobody chose.
             if declaration.identity.role == "source" {
                 guard declaration.residency != nil else {
                     throw ComponentDefinitionFailure.undeclaredWorkspaceResidency(

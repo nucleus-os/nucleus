@@ -24,8 +24,8 @@ remain separate tooling packages, so the runtime graph has no dependency back
 into orchestration.
 
 The supported external Swift source products are `Nucleus`, `NucleusDesktop`,
-`NucleusReactRuntime`, `NucleusFoundation`, `NucleusSessionProtocol`, and
-`NucleusAndroidRuntimeCore`. They are automatic SwiftPM libraries because a
+`NucleusReactRuntime`, `NucleusFoundation`, and `NucleusSessionProtocol`. They
+are automatic SwiftPM libraries because a
 source-consumer boundary does not imply a shared-object deployment boundary.
 `nucleus-android` remains explicitly dynamic because Android loads that JNI
 artifact as a shared object. Internal protocols, generated Wayland modules,

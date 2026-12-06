@@ -44,7 +44,6 @@ because later phases build on the image and toolchain earlier ones produce.
 | Chromium, CEF | 152.0.7977.54 | 158.0.8127.107 |
 | Skia (core) | M152 | M160 |
 | React Native, Hermes, React | 0.87.1, 250829098.0.17, 19.2.8 | 0.88.1, 260318099.0.5, 19.3.1 |
-| AOSP | android-17.0.0_r1 | android-17.0.0_r2 |
 | CMake, Android NDK, Node, Bun | 3.30.2, r30-beta3, 26.8.1, 1.3.14/1.4.0 | 4.5.1, r30, 26.14.0, 1.4.5 |
 | GitHub Actions runner, upload-artifact | 2.337.0, v7.0.1 | 2.338.2, v7.0.2 |
 
@@ -529,13 +528,13 @@ major is isolated from the framework move.
 
 Gate: lint, type-check, and the React Native lanes pass.
 
-## Phase 17: AOSP r2 and native graphics currency
+## Phase 17: Native graphics currency
 
-AOSP moves to `android-17.0.0_r2`; the gfxstream and Mesa forks rebase onto that
-release's revisions. Tracy moves to 0.15.0 and the vendored wayland-protocols to
-1.50.
+Tracy moves to 0.15.0 and the vendored wayland-protocols to 1.50. The AOSP r2,
+gfxstream, and Mesa moves this phase once carried left with the Android
+container runtime, which Nucleus no longer builds.
 
-Gate: both architectures' Android products and package inputs build, and
+Gate: the compositor and Tracy-instrumented lanes build and test, and
 protected-main verification passes.
 
 ## Warnings the sweep emits that are not defects

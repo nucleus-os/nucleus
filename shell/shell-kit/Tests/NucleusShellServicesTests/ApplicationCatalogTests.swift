@@ -11,31 +11,31 @@ struct ApplicationCatalogTests {
         let desktop = FakeApplicationProvider(
             id: .desktop,
             applications: [record(provider: .desktop, localID: "terminal", name: "Terminal")])
-        let androidID = ApplicationProviderID(rawValue: "android")
-        let android = FakeApplicationProvider(
-            id: androidID,
-            applications: [record(provider: androidID, localID: "maps", name: "Maps")])
+        let secondaryID = ApplicationProviderID(rawValue: "secondary")
+        let secondary = FakeApplicationProvider(
+            id: secondaryID,
+            applications: [record(provider: secondaryID, localID: "maps", name: "Maps")])
         var publishedNames: [[String]] = []
         catalog.onApplicationsChanged = { applications in
             publishedNames.append(applications.map(\.name))
         }
 
         catalog.attach(desktop)
-        catalog.attach(android)
+        catalog.attach(secondary)
         #expect(catalog.applications.map(\.name) == ["Maps", "Terminal"])
 
-        android.publish(
-            .upsert(record(provider: androidID, localID: "camera", name: "Camera")))
+        secondary.publish(
+            .upsert(record(provider: secondaryID, localID: "camera", name: "Camera")))
         #expect(catalog.applications.map(\.name) == ["Camera", "Maps", "Terminal"])
 
-        android.publish(.remove(ApplicationID(provider: androidID, localID: "maps")))
+        secondary.publish(.remove(ApplicationID(provider: secondaryID, localID: "maps")))
         #expect(catalog.applications.map(\.name) == ["Camera", "Terminal"])
 
-        catalog.detach(providerID: androidID)
+        catalog.detach(providerID: secondaryID)
         #expect(catalog.applications.map(\.name) == ["Terminal"])
         #expect(publishedNames.last == ["Terminal"])
         #expect(desktop.handlerIsInstalled)
-        #expect(!android.handlerIsInstalled)
+        #expect(!secondary.handlerIsInstalled)
     }
 
     @Test("launches route to the owning provider with activation identity")

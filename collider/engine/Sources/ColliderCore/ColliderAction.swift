@@ -893,9 +893,9 @@ public struct AnyColliderAction: Hashable, Sendable {
             }
             let isReadOnly = effect.access == .readOnly
             // One workspace may nest inside another when nothing writes the
-            // outer one through the region the inner one hides: the AOSP
-            // output workspace sits inside the read-only source it is built
-            // from. Equal targets are always a conflict.
+            // outer one through the region the inner one hides, such as an
+            // output workspace inside the read-only source it is built from.
+            // Equal targets are always a conflict.
             let overlapping = mountTargets.first { existing in
                 guard existing.path.overlaps(target) else { return false }
                 if existing.path == target { return true }

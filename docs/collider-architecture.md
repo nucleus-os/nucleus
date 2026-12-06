@@ -99,8 +99,7 @@ discovery links have been validated or repaired, so no consumer can bypass
 discovery repair by following an otherwise reusable generation marker.
 
 Operational specialization does not create entrypoint-only child images.
-AOSP build and artifact tools, gfxstream, Chromium build and artifact tools, and
-the Swift target-runtime builder select hashed, read-only mounted entrypoints
+Chromium build and artifact tools and the Swift target-runtime builder select hashed, read-only mounted entrypoints
 over their reusable dependency image. `OCIExecution` identity covers the mount
 and explicit entrypoint override. The task input covers the script bytes. This
 keeps an entrypoint edit out of the image store and prevents Apple Container
@@ -178,8 +177,8 @@ prunes superseded package generations and removes only known product/archive
 objects absent from the retained manifests. It runs even when package cohorts
 are clean because a separate cache-prune operation can change reachability.
 Unknown store paths survive. Generation stores declare their own naming pattern,
-so cache pruning does not confuse legacy 24-hex names, digest-prefixed names, or
-AOSP product names.
+so cache pruning does not confuse legacy 24-hex names with digest-prefixed
+names.
 
 The browser build graph publishes one validated payload for each Linux
 architecture under the payload's complete tree digest. A separate

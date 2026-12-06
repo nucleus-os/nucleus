@@ -51,14 +51,6 @@
 [submodule "third-party/swift-asn1"]
 	path = third-party/swift-asn1
 	url = https://github.com/apple/swift-asn1.git
-[submodule "third-party/gfxstream"]
-	path = third-party/gfxstream
-	url = git@github.com:nucleus-os/platform_hardware_google_gfxstream.git
-	branch = nucleus-android-17
-[submodule "third-party/mesa"]
-	path = third-party/mesa
-	url = git@github.com:nucleus-os/platform_external_mesa3d.git
-	branch = nucleus-android-17
 [submodule "third-party/swift-syntax"]
 	path = third-party/swift-syntax
 	url = https://github.com/swiftlang/swift-syntax.git

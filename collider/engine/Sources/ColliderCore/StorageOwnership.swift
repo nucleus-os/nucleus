@@ -97,11 +97,11 @@ public enum StorageRetentionPolicy: Codable, Hashable, Sendable {
 
 /// Whether a materialized tree stays between builds.
 ///
-/// Materialized source is the largest multiplier on this store's size -- AOSP
-/// alone exists three times, as a host input cache, a guest source workspace,
-/// and an output workspace -- and none of it was a decision. It was a
-/// consequence of what had been built last, which is the same thing as saying
-/// nobody had decided.
+/// Materialized source is the largest multiplier on this store's size -- one
+/// large tree can exist as a host input cache, a guest source workspace, and an
+/// output workspace -- and without a declaration none of it is a decision. It
+/// is a consequence of what had been built last, which is the same thing as
+/// saying nobody had decided.
 ///
 /// The two answers carry different obligations. A tree that stays states why it
 /// stays, so its cost is attributable. A tree that does not stay names the task
@@ -249,8 +249,8 @@ public enum StorageCatalog {
             // Source used to be required to be protected, which made "this is
             // source" and "this can never be collected" the same statement.
             // They are not: a tree materialized from a pinned input is source
-            // and is reconstructible, and the store held three copies of AOSP
-            // because nothing could say so. Source now states its residency,
+            // and is reconstructible, and a store that cannot say so keeps
+            // every copy. Source now states its residency,
             // and the two answers carry the obligations that distinguish them.
             if declaration.storageClass == .source {
                 switch declaration.residency {
@@ -463,9 +463,8 @@ public enum StorageCatalog {
             // promise checkable. A root its producer writes as scratch is
             // invisible to cleanliness: deleting it leaves the task clean, so
             // nothing rebuilds it and whatever consumes it runs against an
-            // empty directory. AOSP's seventy-three gigabyte object store was
-            // exactly that, and its residency would have been a sentence
-            // nothing enforced.
+            // empty directory, and its residency would be a sentence nothing
+            // enforced.
             guard case .onDemand(let reconstructor) = declaration.residency else {
                 continue
             }
@@ -485,10 +484,9 @@ public enum StorageCatalog {
                 declaredOutputs.contains(where: {
                     // The root itself, or something that contains it. An
                     // output merely sitting under the root is not enough: two
-                    // small files under AOSP's source-input root would
-                    // otherwise vouch for the seventy-three gigabyte object
-                    // store beside them, which is the exact gap this rule
-                    // exists to close.
+                    // small files under a source-input root would otherwise
+                    // vouch for a large object store beside them, which is
+                    // the exact gap this rule exists to close.
                     let output = $0.normalizedForComparison()
                     return output == root || root.isContained(in: output)
                 })

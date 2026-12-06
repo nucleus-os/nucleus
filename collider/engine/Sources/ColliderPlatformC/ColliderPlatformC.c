@@ -16,7 +16,6 @@
 #if defined(__linux__)
 #include <dirent.h>
 #include <limits.h>
-#include <linux/android/binderfs.h>
 #include <linux/loop.h>
 #include <linux/mount.h>
 #include <sys/mount.h>
@@ -380,45 +379,3 @@ int32_t collider_open_raw_pseudo_terminal(
 #endif
 }
 
-int32_t collider_binderfs_add_device(
-    const char *control_path,
-    const char *name,
-    uint32_t *major,
-    uint32_t *minor) {
-#if defined(__linux__)
-    if (control_path == NULL || name == NULL || major == NULL || minor == NULL) {
-        errno = EINVAL;
-        return -1;
-    }
-    struct binderfs_device device = {0};
-    size_t name_length = strnlen(name, BINDERFS_MAX_NAME + 1U);
-    if (name_length == 0U || name_length > BINDERFS_MAX_NAME) {
-        errno = EINVAL;
-        return -1;
-    }
-    memcpy(device.name, name, name_length);
-    int descriptor = open(control_path, O_RDONLY | O_CLOEXEC);
-    if (descriptor < 0) {
-        return -1;
-    }
-    int result = ioctl(descriptor, BINDER_CTL_ADD, &device);
-    int saved_errno = errno;
-    if (close(descriptor) != 0 && result == 0) {
-        return -1;
-    }
-    if (result != 0) {
-        errno = saved_errno;
-        return -1;
-    }
-    *major = device.major;
-    *minor = device.minor;
-    return 0;
-#else
-    (void)control_path;
-    (void)name;
-    (void)major;
-    (void)minor;
-    errno = ENOTSUP;
-    return -1;
-#endif
-}

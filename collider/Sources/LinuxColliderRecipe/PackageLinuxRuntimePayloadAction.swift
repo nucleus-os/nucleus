@@ -30,7 +30,6 @@ package struct PackageLinuxRuntimePayloadAction: ColliderAction {
         package: LinuxNativePackageName,
         runtimeArtifactRoot: FilePath,
         browser: ChromiumColliderRecipe.PackageInput,
-        androidPackageInputRoot: FilePath? = nil,
         assemblerSwiftPM: SwiftPMInvocation,
         outputRoot: FilePath,
         placement: IdentityPathMap,
@@ -69,14 +68,6 @@ package struct PackageLinuxRuntimePayloadAction: ColliderAction {
             OCIMount(boundedExport: outputRoot, target: containerPath(outputRoot)),
         ] {
             try appendMount(mount, to: &mounts)
-        }
-        if let androidPackageInputRoot {
-            try appendMount(
-                OCIMount(
-                    source: androidPackageInputRoot,
-                    target: containerPath(androidPackageInputRoot),
-                    access: .readOnly),
-                to: &mounts)
         }
         var containerEnvironment = assemblerOCI.containerEnvironment
         containerEnvironment["PATH"] =
@@ -117,7 +108,6 @@ package struct PackageLinuxRuntimePayloadAction: ColliderAction {
                 containerPath(outputRoot),
                 architecture.rawValue,
                 package.rawValue,
-                androidPackageInputRoot.map(containerPath) ?? "-",
                 containerPath(stageObservationReport),
             ],
             environment: environment,

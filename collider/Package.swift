@@ -16,12 +16,6 @@ let nucleusSessionDependencies: [Target.Dependency] = [
         package: "Nucleus",
         condition: .when(platforms: [.linux]))
 ]
-let nucleusAndroidRuntimeDependencies: [Target.Dependency] = [
-    .product(
-        name: "NucleusAndroidRuntimeCore",
-        package: "Nucleus",
-        condition: .when(platforms: [.linux]))
-]
 
 let package = Package(
     name: "collider-cli",
@@ -40,9 +34,6 @@ let package = Package(
         .executable(
             name: "nucleus-linux-package-qualifier",
             targets: ["NucleusLinuxPackageQualifier"]),
-        .executable(
-            name: "nucleus-android-assembler",
-            targets: ["NucleusAndroidAssembler"]),
     ],
     dependencies: packageDependencies,
     targets: [
@@ -82,13 +73,6 @@ let package = Package(
                 "ShellColliderRecipe",
             ]),
         .executableTarget(
-            name: "NucleusAndroidAssembler",
-            dependencies: [
-                .product(name: "ColliderCore", package: "engine"),
-                .product(name: "ColliderRuntime", package: "engine"),
-                "AndroidRuntimeColliderRecipe",
-            ]),
-        .executableTarget(
             name: "NucleusLinuxPackageQualifier",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
@@ -126,7 +110,6 @@ let package = Package(
                 .product(name: "ColliderPlanning", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
                 "ColliderSwiftPM",
-                "AndroidRuntimeColliderRecipe",
                 "ChromiumColliderRecipe",
                 "CompositorColliderRecipe",
                 "CoreColliderRecipe",
@@ -148,19 +131,11 @@ let package = Package(
                 .product(name: "ColliderCore", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
                 "ColliderWorkspaceCommands",
-                "AndroidRuntimeColliderRecipe",
                 "ShellColliderRecipe",
-            ] + nucleusSessionDependencies + nucleusAndroidRuntimeDependencies),
+            ] + nucleusSessionDependencies),
         .target(
             name: "ColliderSwiftPM",
             dependencies: [.product(name: "ColliderCore", package: "engine")]),
-        .target(
-            name: "AndroidRuntimeColliderRecipe",
-            dependencies: [
-                .product(name: "ColliderCore", package: "engine"),
-                "NativeBuilderColliderRecipe",
-                "ShellColliderRecipe",
-            ] + nucleusAndroidRuntimeDependencies),
         .target(
             name: "ChromiumColliderRecipe",
             dependencies: [
@@ -245,7 +220,7 @@ let package = Package(
                 .product(name: "ColliderCore", package: "engine"),
                 "LinuxPackageContracts",
                 "NativeBuilderColliderRecipe",
-            ] + nucleusAndroidRuntimeDependencies),
+            ]),
         .target(
             name: "SwiftTargetSDKColliderRecipe",
             dependencies: [
@@ -291,7 +266,6 @@ let package = Package(
             name: "ColliderWorkspaceCommandsTests",
             dependencies: [
                 "ColliderWorkspaceCommands",
-                "AndroidRuntimeColliderRecipe",
                 "ChromiumColliderRecipe",
                 "CompositorColliderRecipe",
                 .product(
@@ -321,11 +295,10 @@ let package = Package(
                     name: "ColliderLinuxOperations",
                     condition: .when(platforms: [.linux])),
                 "ColliderWorkspaceCommands",
-                "AndroidRuntimeColliderRecipe",
                 .product(name: "ColliderCore", package: "engine"),
                 .product(name: "ColliderPersistence", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
-            ] + nucleusSessionDependencies + nucleusAndroidRuntimeDependencies),
+            ] + nucleusSessionDependencies),
         .testTarget(
             name: "CoreColliderRecipeTests",
             dependencies: [

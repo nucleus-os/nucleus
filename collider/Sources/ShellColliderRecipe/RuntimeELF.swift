@@ -23,24 +23,17 @@ public struct RuntimeELFReport: Codable, Hashable, Sendable {
     public let executables: [Executable]
 }
 
-public enum RuntimeELFProductSet: String, Codable, Hashable, Sendable {
-    case baseRuntime
-    case androidPackage
-}
-
 public struct StageRuntimeELFAction: ColliderAction {
     public struct Identity: ColliderActionIdentity {
         public let products: FilePath
         public let prefix: FilePath
         public let targetLibraryRoots: [FilePath]
-        public let productSet: RuntimeELFProductSet
 
         public func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: products)
             encoder.append(path: prefix)
             // The sysroot a payload is assembled from decides what it ships.
             encoder.appendSequence(targetLibraryRoots) { $0.append(path: $1) }
-            encoder.append(productSet.rawValue)
         }
     }
 
@@ -50,15 +43,13 @@ public struct StageRuntimeELFAction: ColliderAction {
     public let prefix: FilePath
     public let targetLibraryRoots: [FilePath]
     public let environment: [String: String]
-    public let productSet: RuntimeELFProductSet
     public let executionPlatform: ExecutionPlatform
 
     public var identity: Identity {
         Identity(
             products: products,
             prefix: prefix,
-            targetLibraryRoots: targetLibraryRoots,
-            productSet: productSet)
+            targetLibraryRoots: targetLibraryRoots)
     }
 
     public var requirements: ActionRequirements {
@@ -85,14 +76,12 @@ public struct StageRuntimeELFAction: ColliderAction {
         prefix: FilePath,
         targetLibraryRoots: [FilePath],
         environment: [String: String],
-        productSet: RuntimeELFProductSet = .baseRuntime,
         executionPlatform: ExecutionPlatform
     ) {
         self.products = products
         self.prefix = prefix
         self.targetLibraryRoots = targetLibraryRoots
         self.environment = environment
-        self.productSet = productSet
         self.executionPlatform = executionPlatform
     }
 
@@ -102,7 +91,6 @@ public struct StageRuntimeELFAction: ColliderAction {
             prefix: prefix,
             targetLibraryRoots: targetLibraryRoots,
             environment: environment,
-            productSet: productSet,
             targetArchitecture: executionPlatform.architecture,
             context: context)
     }
@@ -121,7 +109,6 @@ package func stageRuntimeELF(
     prefix: FilePath,
     targetLibraryRoots: [FilePath],
     environment: [String: String],
-    productSet: RuntimeELFProductSet,
     targetArchitecture: PlatformArchitecture,
     context: ActionContext
 ) async throws {
@@ -130,7 +117,7 @@ package func stageRuntimeELF(
     }
 
     var queue: [FilePath] = []
-    let executables = RuntimeELFLayout.executables(productSet: productSet)
+    let executables = RuntimeELFLayout.coreExecutables
     for executable in executables {
         let source = products.appending(executable.name)
         let destination = RuntimeELFLayout.path(
@@ -255,14 +242,12 @@ public struct ValidateRuntimeELFAction: ColliderAction {
         public let root: FilePath
         public let report: FilePath
         public let targetLibraryRoots: [FilePath]
-        public let productSet: RuntimeELFProductSet
 
         public func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: root)
             encoder.append(path: report)
             // What a validation resolves against decides what it accepts.
             encoder.appendSequence(targetLibraryRoots) { $0.append(path: $1) }
-            encoder.append(productSet.rawValue)
         }
     }
 
@@ -272,15 +257,13 @@ public struct ValidateRuntimeELFAction: ColliderAction {
     public let report: FilePath
     public let targetLibraryRoots: [FilePath]
     public let environment: [String: String]
-    public let productSet: RuntimeELFProductSet
     public let executionPlatform: ExecutionPlatform
 
     public var identity: Identity {
         Identity(
             root: root,
             report: report,
-            targetLibraryRoots: targetLibraryRoots,
-            productSet: productSet)
+            targetLibraryRoots: targetLibraryRoots)
     }
 
     public var requirements: ActionRequirements {
@@ -302,14 +285,12 @@ public struct ValidateRuntimeELFAction: ColliderAction {
         report: FilePath,
         targetLibraryRoots: [FilePath],
         environment: [String: String],
-        productSet: RuntimeELFProductSet = .baseRuntime,
         executionPlatform: ExecutionPlatform
     ) {
         self.root = root
         self.report = report
         self.targetLibraryRoots = targetLibraryRoots
         self.environment = environment
-        self.productSet = productSet
         self.executionPlatform = executionPlatform
     }
 
@@ -319,7 +300,6 @@ public struct ValidateRuntimeELFAction: ColliderAction {
             report: report,
             targetLibraryRoots: targetLibraryRoots,
             environment: environment,
-            productSet: productSet,
             targetArchitecture: executionPlatform.architecture,
             context: context)
     }
@@ -344,7 +324,6 @@ func validateRuntimeELF(
     report: FilePath,
     targetLibraryRoots: [FilePath],
     environment: [String: String],
-    productSet: RuntimeELFProductSet,
     targetArchitecture: PlatformArchitecture,
     context: ActionContext
 ) async throws {
@@ -359,7 +338,7 @@ func validateRuntimeELF(
     var reportExecutables: [RuntimeELFReport.Executable] = []
     var staticMetadataCache: [FilePath: RuntimeELFStaticMetadata] = [:]
 
-    for executable in RuntimeELFLayout.executables(productSet: productSet) {
+    for executable in RuntimeELFLayout.coreExecutables {
         let path = RuntimeELFLayout.path(
             for: executable,
             under: root,
@@ -665,26 +644,6 @@ private enum RuntimeELFLayout {
         Executable(name: "NucleusShellPamHelper", location: .libexec),
         Executable(name: "nucleus", location: .bin),
     ]
-
-    static let androidExecutables = [
-        Executable(name: "nucleus-android-runtime", location: .libexec),
-        Executable(
-            name: "nucleus-android-runtime-privileged",
-            location: .libexec),
-        Executable(
-            name: "nucleus-android-gfxstream-broker",
-            location: .libexec),
-        Executable(
-            name: "nucleus-android-display-host",
-            location: .libexec),
-    ]
-
-    static func executables(productSet: RuntimeELFProductSet) -> [Executable] {
-        switch productSet {
-        case .baseRuntime: coreExecutables
-        case .androidPackage: androidExecutables
-        }
-    }
 
     static let requiredDependencies: [String: Set<String>] = [
         "NucleusCompositor": [

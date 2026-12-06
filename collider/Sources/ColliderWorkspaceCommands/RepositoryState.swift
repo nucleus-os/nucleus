@@ -303,7 +303,7 @@ struct RepositoryState {
         guard run.command.count > 1 else { return "runtime" }
         return switch run.command[1] {
         case "swift-sdk": "swift-sdk"
-        case "android", "android-runtime": "android"
+        case "android": "android"
         case "browser": "browser"
         default: "runtime"
         }

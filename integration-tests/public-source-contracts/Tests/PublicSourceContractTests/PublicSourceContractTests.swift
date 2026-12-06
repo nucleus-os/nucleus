@@ -1,4 +1,3 @@
-import AndroidRuntimeCoreClient
 import DesktopClient
 import FoundationClient
 import PortableAuthoringClient
@@ -16,7 +15,6 @@ func foundationFacadeConstructsCanonicalValues() {
 @Test
 @MainActor
 func deploymentProductsExposeTheirSupportedContracts() {
-    #expect(androidPackageArchitecture() == .arm64)
     #expect(makeSessionMilestone() == .compositorReady)
     _ = makeDesktopConfiguration()
     _ = makePortableViewHierarchy

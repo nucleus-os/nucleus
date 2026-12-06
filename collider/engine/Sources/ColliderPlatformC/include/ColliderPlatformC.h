@@ -35,11 +35,6 @@ int32_t collider_terminal_size(
     uint16_t *columns,
     uint16_t *rows);
 int32_t collider_terminal_scalar_width(uint32_t scalar);
-int32_t collider_binderfs_add_device(
-    const char *control_path,
-    const char *name,
-    uint32_t *major,
-    uint32_t *minor);
 int32_t collider_open_raw_pseudo_terminal(
     char *slave_path,
     size_t slave_path_capacity,

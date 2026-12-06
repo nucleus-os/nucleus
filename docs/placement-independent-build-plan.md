@@ -499,7 +499,7 @@ orderings. A protected-main sweep followed by a local verification of one
 revision reuses 130 of the selection's 160 tasks and executes 30; the reverse
 ordering reuses 130 and executes 30. Neither side executes a compilation the
 other performed -- no Swift package build, no Skia or native SDK, no React
-Native, no browser or AOSP compile appears on either list -- and the sweep that
+Native, no browser compile appears on either list -- and the sweep that
 follows the other falls from twenty-six minutes to five and a half.
 
 The thirty are the same thirty each way, and each belongs to a category this

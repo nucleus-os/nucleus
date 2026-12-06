@@ -41,15 +41,10 @@ let package = Package(
             dependencies: [.product(name: "NucleusSessionProtocol", package: "nucleus")],
             swiftSettings: swiftSettings
         ),
-        .target(
-            name: "AndroidRuntimeCoreClient",
-            dependencies: [.product(name: "NucleusAndroidRuntimeCore", package: "nucleus")],
-            swiftSettings: swiftSettings
-        ),
         .testTarget(
             name: "PublicSourceContractTests",
             dependencies: [
-                "AndroidRuntimeCoreClient", "DesktopClient", "FoundationClient",
+                "DesktopClient", "FoundationClient",
                 "PortableAuthoringClient", "ReactRuntimeClient", "SessionProtocolClient",
             ],
             swiftSettings: swiftSettings

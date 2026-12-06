@@ -435,10 +435,9 @@ path.
 
 ## Non-goals
 
-- The build does not read the source through the host mount. AOSP references
-  its git object store that way because the store is read during checkout and
-  rarely after. Chromium's source is read continuously by the compiler for
-  hours, so the copy into block-backed storage is what buys build throughput.
+- The build does not read the source through the host mount. Chromium's source
+  is read continuously by the compiler for hours, so the copy into
+  block-backed storage is what buys build throughput.
   The defect was never that the tree is copied; it was that an immutable tree
   was copied twice into mutable per-target volumes.
 

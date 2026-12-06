@@ -106,9 +106,9 @@ for are distinguishable in the record rather than merely present in it.
 Status: complete.
 
 Protected-main run `34041675293` reported the expanded dependency cycle instead
-of crashing: AOSP image assembly requires a signing identity, which requires
-the Android assembler compiler task, which incorrectly consumed the AOSP image
-from another owner of that same product. The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
+of crashing: an image assembly required a signing identity, which required the
+compiler task of its own assembler, which incorrectly consumed that image from
+another owner of the same product. The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 provides independent, bounded collection of run records and crash evidence.
 
 Execution startup now records separate durable phases for loading task state,

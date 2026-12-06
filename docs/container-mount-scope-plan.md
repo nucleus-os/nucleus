@@ -44,12 +44,11 @@ account and once for the builder, the latter peaking at 423,810. Those spikes
 are serial with the task graph rather than concurrent with it, but each alone
 is most of the table.
 
-The AOSP lane is the contrast that isolates the cause. Its containers mount
-source and output as persistent workspace volumes and reach the host only for a
-bounded Git object cache, and a seven-hour two-product build never approached
-the limit. A volume is a filesystem the guest kernel drives; a bind-mounted host
-directory is one the host shares file by file. Only the second kind is paid for
-in host descriptors.
+Lanes whose containers mount source and output as persistent workspace volumes
+are the contrast that isolates the cause: their long builds never approached
+the limit. A volume is a filesystem the guest kernel drives; a bind-mounted
+host directory is one the host shares file by file. Only the second kind is
+paid for in host descriptors.
 
 ## Phase 1: Establish What the Exposure Costs
 
@@ -102,8 +101,8 @@ naming it come from one list.
 
 Phase 1 measured a graph that failed early. The complete packaging graph is
 larger and runs heavier work concurrently, and it still reaches the ceiling: a
-full `collider package linux-runtime` exhausted the host file table once, in an
-AOSP compile running alongside Swift package builds, and a lighter incremental
+full `collider package linux-runtime` exhausted the host file table once, in a
+volume-backed compile running alongside Swift package builds, and a lighter incremental
 run of the same command peaked at 282,966 of 491,520. Fifty-seven percent is
 not headroom for a graph that grows, so this phase is required rather than
 merely worthwhile.
@@ -134,17 +133,17 @@ builder, and the build store belongs to the builder, so a planning-time
 materialization fails in one account and leaves state the other cannot remove.
 Both directions were observed.
 
-One view serves every lane rather than one view per lane, because the Android
-package-input assembly merges two lanes into a single container, where two
-views claiming the same package-root target cannot both mount.
+One view serves every lane rather than one view per lane, because an action
+that merges two lanes into a single container cannot mount two views claiming
+the same package-root target.
 
 ### Manifest target paths widen
 
 Target paths from a manifest widen to two components below the root; every
 other path is mounted as given. Widening a first-party source directory costs
 56 files across the package and removes four fifths of the mounts, while
-widening `third-party/gfxstream/host/common/include` would mount the whole
-vendored tree.
+widening a deep vendored include directory would mount the whole vendored
+tree.
 
 Coalescing also separates a working test suite from a hanging one. A first
 attempt mounting all 230 paths exactly spun for thirty minutes at 198% CPU
@@ -212,10 +211,10 @@ them. A view built from manifests alone omitted it and a container resolved the
 recorded location literally, reaching for the network.
 
 Two directories hold data a product is assembled from rather than source it is
-compiled from: the session package's scripts, unit, and PAM template, and the
-Android container's AppArmor and seccomp policies. Both were already declared
+compiled from: the session package's scripts, unit, and PAM template. It was
+already declared
 as file inputs and as checkout read effects; the derivation simply did not
-consult them. Of every action across the recipes declaring a checkout read, the
+consult it. Of every action across the recipes declaring a checkout read, the
 rest run on the host or belong to a lane mounting its own component root.
 
 ### Coalescing stops before a package root
@@ -293,8 +292,7 @@ the runtime and one mounting outside it does not, reading a tree is not writing
 it, and a workspace mounted read-only under a read-write declaration is within
 that declaration while the same workspace at another container path is not. A
 complete `collider package linux-runtime` run then executed 114 tasks with
-container executions across AOSP source materialization, compilation, signing,
-image assembly and validation, both Chromium builds and browser artifact
+container executions across both Chromium builds and browser artifact
 assemblies, the Chromium and native builder dependency images, Skia, and the
 whole Linux packaging lane, and no execution exceeded its declaration. The CEF
 artifact actions are not in that graph and were corrected by reading their
@@ -312,13 +310,11 @@ executions by hand has to name what it reaches.
 
 ### What a container reached that its action had not said
 
-Four kinds, each declared where it is caused rather than at every site that
+Three kinds, each declared where it is caused rather than at every site that
 inherits it.
 
 A mounted entrypoint exposes the directory its executable sits in, because a
-bind source must be a directory; eight actions declared the executable. Every
-AOSP product execution mounts the object store the materialized working tree's
-Git metadata points at, and none of the four actions that run one said so. A
+bind source must be a directory; eight actions declared the executable. A
 bounded export is mounted read-write rather than write-only. The two
 dependency-image actions mount their whole container context while declaring
 the several files they read out of it.
@@ -334,7 +330,7 @@ rejects, so composition uniques.
 ## Risk Surface
 
 The load-bearing unknown is whether host descriptor cost follows exposed files
-or accessed files. The ramp shape and the AOSP contrast both point at exposure,
+or accessed files. The ramp shape and the volume-backed contrast both point at exposure,
 and 400,000 descriptors is far more than two Swift builds plausibly open by
 hand, but neither is proof. Phase 1 is arranged so that the first change
 answers the question and banks the largest win at the same time, and so that a

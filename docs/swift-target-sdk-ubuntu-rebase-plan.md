@@ -122,7 +122,7 @@ closure is a property of two graphs rather than one.
 
 The sysroot had a second definition. Two checked-in meson cross files wrote it
 as a literal, so moving the baseline moved only the paths Collider derives and
-gfxstream compiled with `--sysroot` naming the old sysroot and `-isystem`
+meson builds compiled with `--sysroot` naming the old sysroot and `-isystem`
 naming the new one. A command-line `-D` option replaces a machine file's
 `[built-in options]` rather than merging with them, so the half naming the
 sysroot was the half that lost. Both files are now generated where they are

@@ -7,25 +7,22 @@ Status: deferred.
 Nucleus ships one Linux system on two hardware targets:
 
 - **Linux/amd64 bare metal.** The compositor renders with the native Vulkan
-  driver and presents through the physical DRM/KMS device. Android runs in LXC.
-  Its gfxstream host is a Linux process on the same kernel and physical GPU.
-- **Apple silicon virtualization.** The compositor and an arm64 Android 17
-  userspace run inside one arm64 Linux VM created by
-  `Virtualization.framework`. Both use one standard virtio-gpu device. One
+  driver and presents through the physical DRM/KMS device.
+- **Apple silicon virtualization.** The compositor and its arm64 clients run
+  inside one arm64 Linux VM created by
+  `Virtualization.framework`. They use one standard virtio-gpu device. One
   gfxstream renderer in the macOS host implements that device through MoltenVK
   and presents into a caller-owned `CAMetalLayer`. Selected third-party x86_64
   Linux applications run inside that same arm64 guest through macOS 27's
   integrated Intel binary translation facility.
 
-The compositor remains the only compositor of record on both targets. Android
-produces application surfaces and window metadata; it does not first compose a
-virtual Android display. The macOS process owns VM lifecycle, virtual devices,
-the AppKit window, the Metal layer, and host-side presentation. It owns no
-Wayland scene, window-management policy, Android window policy, or compositor
-state.
+The compositor remains the only compositor of record on both targets. The
+macOS process owns VM lifecycle, virtual devices, the AppKit window, the Metal
+layer, and host-side presentation. It owns no Wayland scene, window-management
+policy, or compositor state.
 
 The Apple target has exactly one virtio-gpu device and one host gfxstream
-renderer. The Linux compositor, Android, and translated application processes
+renderer. The Linux compositor, native clients, and translated application processes
 use separate gfxstream contexts in that renderer. They share an image by
 sharing the guest's virtio-gpu GEM object through PRIME/dma-buf and transfer
 readiness through `sync_file` or DRM syncobj semantics. They do not depend on
@@ -57,7 +54,7 @@ The target hard-requires the renderer's authoritative Vulkan contract, including
 Vulkan 1.4 and every extension and entry point declared by
 [`NucleusVulkanRequirements.swift`](../core/swift/Sources/NucleusRenderer/render/NucleusVulkanRequirements.swift).
 Missing requirements fail device creation and target qualification. There is no
-software renderer, streamed-display path, second gfxstream host, reduced
+software renderer, streamed-display path, second gfxstream renderer, reduced
 extension tier, or retained GBM output path.
 
 The Apple target also hard-requires the exact pinned Mesa Zink, DXVK, and
@@ -67,29 +64,24 @@ imply any client profile, and a profile exposed by Mesa but not implemented
 through gfxstream, MoltenVK, and Metal fails qualification.
 
 Every first-party process remains native to its operating-system target. The
-Apple guest boots an arm64 kernel and arm64 distribution; Nucleus and Android
-are arm64. macOS 27's Intel binary translation runs only the x86_64 Steam,
-Proton/Wine, game, and supporting Linux processes that require it. Nucleus does
-not boot an amd64 Linux distribution and does not translate the compositor or
-Android.
+Apple guest boots an arm64 kernel and arm64 distribution; Nucleus is arm64.
+macOS 27's Intel binary translation runs only the x86_64 Steam, Proton/Wine,
+game, and supporting Linux processes that require it. Nucleus does not boot an
+amd64 Linux distribution and does not translate the compositor.
 
 Translated games are ordinary clients of the arm64 compositor. Their x86_64
 Vulkan loader and Mesa gfxstream ICD use the same guest virtio-gpu render node
 as native arm64 clients. They exchange dma-bufs and synchronization with the
 arm64 compositor inside Linux and reach the same single macOS gfxstream
-renderer. Proton does not run inside Android's LXC container, a second VM, or a
-second graphics stack.
+renderer. Proton does not run inside a second VM or a second graphics stack.
 
 ## Target Architecture
 
 ### Linux/amd64 bare metal
 
 ```text
-Android application in LXC
-    │ gfxstream protocol
-    ▼
-local Linux gfxstream host ── native Vulkan driver
-    │ guest-local dma-buf + sync_file
+Wayland client ── native Vulkan driver
+    │ dma-buf + sync_file
     ▼
 Nucleus compositor ── native Vulkan/Graphite
     │ Vulkan-exported dma-buf
@@ -97,9 +89,8 @@ Nucleus compositor ── native Vulkan/Graphite
 physical DRM/KMS
 ```
 
-The compositor is not a gfxstream client on this target. Android and the
-compositor share buffers because the local gfxstream host, the compositor, and
-DRM operate on the same Linux kernel and physical GPU.
+Nothing on this target uses gfxstream. Clients, the compositor, and DRM share
+buffers on the same Linux kernel and physical GPU.
 
 ### macOS/arm64 host with Linux/arm64 guest
 
@@ -120,10 +111,7 @@ arm64 Linux VM
 │   ├── Mesa gfxstream Vulkan ICD
 │   ├── virtio-gpu DRM render node
 │   └── virtio-gpu KMS scanout
-├── Android 17 arm64 in LXC
-│   ├── the same virtio-gpu DRM render node
-│   ├── binderfs
-│   └── Mesa/gfxstream gralloc and Vulkan clients
+├── native arm64 Wayland clients on the same render node
 └── unprivileged x86_64 game runtime
     ├── macOS 27 Intel binary translation through registered binfmt
     ├── x86_64 Steam and Proton/Wine userspace
@@ -131,8 +119,8 @@ arm64 Linux VM
     └── x86_64 Mesa gfxstream Vulkan ICD on the same render node
 ```
 
-The VM is the operating-system and security boundary. LXC supplies the Android
-userspace boundary. Apple `container` remains a build executor; it is not the
+The VM is the operating-system and security boundary. Apple `container`
+remains a build executor; it is not the
 shipping runtime and does not wrap the compositor in another OCI namespace.
 
 ## Ownership and Contracts
@@ -152,7 +140,6 @@ shipping runtime and does not wrap the compositor in another OCI namespace.
 | VM control plane | `NucleusVMControlProtocol` | Bounded, typed, dedicated vsock framing |
 | Input | custom standard virtio-input devices | AppKit events → Linux evdev → existing libinput stack |
 | Audio | Virtualization.framework virtio-sound | Core Audio ↔ standard guest ALSA/PipeWire device |
-| Android containment | Linux guest | LXC, binderfs, cgroup v2, AppArmor, device policy |
 | Intel binary translation | macOS 27 plus guest init | `VZLinuxRosettaDirectoryShare`, AOT cache, VirtioFS mount, x86_64 ELF binfmt |
 | TSO optimization | owned guest kernel plus translation runtime | Per-thread `PR_SET_MEM_MODEL_TSO`; never global TSO |
 | Translated application runtime | Linux guest | Hermetic x86_64 userspace; no amd64 kernel or distribution |
@@ -160,28 +147,16 @@ shipping runtime and does not wrap the compositor in another OCI namespace.
 | Windows compatibility | pinned Proton stack | Wine/Proton, DXVK, and vkd3d-proton as Wayland clients |
 | Client Vulkan contracts | pinned compatibility profiles | Exact Zink, DXVK, and vkd3d-proton features, properties, limits, formats, and entry points |
 
-Two values describe the legitimate target differences:
+`ScanoutCapabilities` describes the legitimate target difference. It contains
+only optional KMS acceleration discovered from the opened DRM device: direct
+client scanout, a usable cursor plane, non-linear output modifiers, explicit
+out-fences, adaptive sync, and leases. Atomic modesetting, PRIME import/export,
+KMS framebuffer creation, and DRM syncobj support are baseline requirements and
+do not appear as optional capabilities.
 
-- `GfxstreamHostPlacement.local` selects the existing Linux gfxstream host for
-  the bare-metal artifact. `GfxstreamHostPlacement.paravirtual` selects the
-  virtio-gpu transport for the Apple guest artifact. Collider derives the value
-  immutably from the artifact target. It is not a user setting, environment
-  variable, runtime feature flag, or compatibility mode.
-- `ScanoutCapabilities` contains only optional KMS acceleration discovered from
-  the opened DRM device: direct client scanout, a usable cursor plane,
-  non-linear output modifiers, explicit out-fences, adaptive sync, and leases.
-  Atomic modesetting, PRIME import/export, KMS framebuffer creation, and DRM
-  syncobj support are baseline requirements and do not appear as optional
-  capabilities.
-
-The existing
-[`nucleus_android_gfxstream_host_dmabuf`](../android-runtime/Sources/NucleusAndroidGfxstreamHostC/include/NucleusAndroidGfxstreamHostC.h)
-is a local-host API, not a placement-independent host ABI. Its current producer
-allocates a Linux GBM object and imports that object into gfxstream. The
-paravirtual target cannot and does not reproduce that direction from macOS. The
-shared Linux-side contract is an owned dma-buf layout and synchronization
-handoff at the compositor boundary; each placement reaches that contract
-through its correct resource-creation path.
+The shared Linux-side contract is an owned dma-buf layout and synchronization
+handoff at the compositor boundary. Both targets reach it through guest-local
+resource creation; macOS never creates a Linux dma-buf.
 
 ## Required External Baseline
 
@@ -197,10 +172,8 @@ The target baseline is:
   `VZLinuxRosettaDirectoryShare`, and required AOT caching;
 - Virtio 1.4 virtio-gpu and virtio-input device contracts, VirtioFS, and
   Virtualization.framework virtio-sound;
-- a pinned Android Common Kernel `android17-6.18` revision configured for arm64
-  16 KiB pages, x86_64 ELF binfmt, VirtioFS, and Apple's per-thread TSO kernel
-  contract;
-- Android 17 arm64 userspace;
+- a pinned upstream Linux 6.18 LTS revision configured for arm64 16 KiB pages,
+  x86_64 ELF binfmt, VirtioFS, and Apple's per-thread TSO kernel contract;
 - a hermetic x86_64 Linux application runtime inside the arm64 guest;
 - pinned Mesa gfxstream guest builds for arm64 and x86_64, gfxstream host,
   MoltenVK, Vulkan-Headers, DXVK, vkd3d-proton, Wine/Proton, and Vulkan Profiles
@@ -224,8 +197,7 @@ Authoritative external references:
 - [VZVirtioSoundDeviceConfiguration](https://developer.apple.com/documentation/virtualization/vzvirtiosounddeviceconfiguration)
 - [Game Controller](https://developer.apple.com/documentation/gamecontroller)
 - [Virtio 1.4 specification](https://docs.oasis-open.org/virtio/virtio/v1.4/virtio-v1.4.html)
-- [Android common kernels](https://source.android.com/docs/core/architecture/kernel/android-common)
-- [Android 17 Linux 6.18 branch](https://android.googlesource.com/kernel/common/+/refs/heads/android17-6.18)
+- [Linux stable kernels](https://www.kernel.org/category/releases.html)
 - [MoltenVK](https://github.com/KhronosGroup/MoltenVK)
 - [MoltenVK release notes](https://github.com/KhronosGroup/MoltenVK/blob/main/Docs/Whats_New.md)
 - [DXVK driver requirements](https://github.com/doitsujin/dxvk/wiki/Driver-support)
@@ -249,29 +221,21 @@ retain its Mesa Gallium implementation without owning compositor scanout.
 The renderer requires Vulkan 1.4, external-memory fd, dma-buf, DRM format
 modifiers, physical DRM identity, external-semaphore fd, timeline semaphores,
 foreign queue-family ownership, and the remaining declared modern extensions.
-The pinned gfxstream guest currently caps its advertised API below that
-contract, and the guest stack does not yet synthesize the physical DRM identity
+The upstream gfxstream guest caps its advertised API below that contract, and
+the guest stack does not synthesize the physical DRM identity
 from the actual virtio-gpu render node. That compatibility work is mandatory.
 
 Virtio 1.4 defines `VIRTIO_GPU_F_BLOB_ALIGNMENT` and the `blob_alignment`
-device-configuration field. The current `android17-6.18` virtio-gpu UAPI stops
+device-configuration field. The Linux 6.18 virtio-gpu UAPI stops
 at `VIRTIO_GPU_F_CONTEXT_INIT` and does not expose that field. The owned kernel
 adds the standard feature, sets the negotiated alignment to 16 KiB, and tests
 its map/unmap behavior. Silent device-side rounding is not the contract.
-
-The current Android graphics flow in
-[`NucleusAndroidGfxstreamBroker`](../android-runtime/Sources/NucleusAndroidGfxstreamBroker/main.cpp)
-allocates a GBM object in Linux, exports its fd, imports it into gfxstream, and
-returns a Linux fd to Android. The arm64 VM product instead needs Android
-gralloc and Mesa to allocate a virtio-gpu GEM/blob resource through the guest
-render node. PRIME and `SCM_RIGHTS` then keep all fd exchange inside the guest.
 
 Collider's typed platform model now contains Linux/arm64 and Linux/x86_64
 artifact targets, native macOS/arm64 and Linux/arm64 OCI execution, exact SDK
 and triple selection, and complete dual-architecture runtime build/test graphs.
 It does not yet admit a macOS runtime artifact target or the distinct x86_64
-Apple-guest runtime assembly. The AOSP product remains rooted under
-`device/nucleus/nucleus_x86_64`. The existing
+Apple-guest runtime assembly. The existing
 [`SwiftTargetSDKColliderRecipe.swift`](../collider/Sources/SwiftTargetSDKColliderRecipe/SwiftTargetSDKColliderRecipe.swift)
 already establishes the correct target-SDK ownership: it uses signed Swift.org
 bootstrap inputs, builds only the Linux target runtime and SDK overlays in a
@@ -288,7 +252,7 @@ shared; the Linux transport does not compile unchanged into the macOS VM host.
 The existing seams still expose placement-specific resource production,
 presentation, and process lifecycle in types that later targets would otherwise
 copy. The Linux/amd64 behavior needs one canonical owned dma-buf and fence
-contract, an explicit output-allocation boundary, immutable host placement, and
+contract, an explicit output-allocation boundary, and
 transport-independent control models before another platform implementation is
 added.
 
@@ -320,8 +284,7 @@ First, capture one behavioral baseline on the physical Linux qualifier:
 - the renderer's exact Vulkan features, properties, limits, formats, modifiers,
   and entry points;
 - compositor output allocation and destruction order;
-- Android color-buffer creation, dma-buf transfer, acquire/release fencing, and
-  gfxstream lifetime order;
+- client dma-buf transfer and acquire/release fencing order;
 - direct-scanout and cursor-plane capability discovery;
 - exported products and symbols;
 - steady-state frame-copy counters, queue depth, frame-time percentiles, and
@@ -336,7 +299,7 @@ a baseline schema, a second capability model, or a baseline-specific Collider
 command. On physical Linux hardware, preserve one Collider run containing
 `collider test gpu-drm --verbose`, the existing Vulkan behavioral test output,
 `vulkaninfo` and `drm_info` output, the installed-product ELF and symbol
-inventory, and one bounded `collider run --tracy` capture with Android enabled.
+inventory, and one bounded `collider run --tracy` capture.
 The Collider run record, compositor log, Tracy event and plot exports, and
 trace summary are the evidence bundle. The current dual-architecture
 `collider build runtime` and `collider test runtime` run records establish the
@@ -346,11 +309,9 @@ physical DRM/KMS capture.
 Second, settle source and dependency ownership before adding platform code:
 
 - `core/` retains only portable rendering and UI policy and imports no
-  Virtualization.framework, AppKit, DRM, LXC, or host gfxstream implementation;
+  Virtualization.framework, AppKit, DRM, or host gfxstream implementation;
 - `compositor/` retains Linux DRM/KMS, libinput, Wayland, output allocation, and
   guest-local surface import;
-- `android-runtime/` retains Android lifecycle and its Linux-local gfxstream
-  placement, without becoming the owner of the paravirtual GPU device;
 - root-package `virtualization/` owns the macOS app and runtime targets,
   Swift/C/Objective-C++ custom-device bridge, guest kernel and image inputs,
   translated-runtime assembly, and VM qualification fixtures; it does not
@@ -358,7 +319,7 @@ Second, settle source and dependency ownership before adding platform code:
 - pure cross-boundary control models depend only on Foundation and sit above
   distinct Darwin-vsock and Linux-vsock transports;
 - third-party Mesa, gfxstream, MoltenVK, DXVK, vkd3d-proton, Wine/Proton,
-  Vulkan-Headers, and Vulkan-Profiles revisions remain root-owned locks or
+  Vulkan-Headers, and Vulkan-Profiles revisions become root-owned locks or
   submodules, with every required patch carried in the appropriate genuine
   upstream fork;
 - all Swift-to-C++ entry points use the repository's opaque-handle and scalar C
@@ -384,9 +345,6 @@ Third, normalize graphics ownership:
    or resized output.
 4. Centralize optional KMS behavior in `ScanoutCapabilities`; callers stop
    probing DRM properties independently or branching on host identity.
-5. Make `GfxstreamHostPlacement` an immutable artifact property. Delete runtime
-   toggles, environment inference, and placement-neutral APIs that actually
-   expose a Linux-local GBM producer.
 
 Fourth, split data contracts from transports:
 
@@ -408,11 +366,6 @@ never substitutes a Vulkan core-version comparison for a profile result.
 
 Sixth, remove architecture-specific source duplication before adding arm64:
 
-- move architecture-neutral AOSP device implementation and policy into
-  `device/nucleus/nucleus/` while the existing `nucleus_x86_64` product becomes
-  a thin product selection;
-- parameterize AOSP workflows, artifact locks, validation, and product
-  selection over an explicit product coordinate;
 - replace free-form architecture and platform strings in Collider recipes with
   the existing typed platform values;
 - inventory every native dependency, generated artifact, sysroot, loader path,
@@ -428,18 +381,16 @@ format conversion by workload and byte count.
 
 Phase gate:
 
-1. The physical Linux/amd64 build, tests, Android surface path, and graphics
+1. The physical Linux/amd64 build, tests, client surface path, and graphics
    qualifier pass after the structural moves.
 2. One owned dma-buf and synchronization contract crosses every current Linux
    producer/consumer boundary; duplicate layout and fence models are gone.
-3. Output allocation, presentation, gfxstream placement, control models, and
-   Linux transports have distinct owners and behavioral tests.
-4. The common AOSP source move leaves `nucleus_x86_64` behavior unchanged and
-   no shared implementation remains copied beneath the product directory.
-5. Nucleus, Zink, DXVK, and vkd3d-proton capability profiles can be evaluated
+3. Output allocation, presentation, control models, and Linux transports have
+   distinct owners and behavioral tests.
+4. Nucleus, Zink, DXVK, and vkd3d-proton capability profiles can be evaluated
    from one generated probe pipeline without claiming that one profile implies
    another.
-6. The Linux qualifier emits the copy, queue, lifetime, and latency telemetry
+5. The Linux qualifier emits the copy, queue, lifetime, and latency telemetry
    that later VM gates consume.
 
 ## Phase 2 — Complete the Target Coordinates
@@ -502,7 +453,7 @@ Phase gate:
 
 ## Phase 3 — Prove the Production-Shaped Architecture Slice
 
-This phase is a hard architectural gate. No full arm64 product, Android image,
+This phase is a hard architectural gate. No full arm64 product,
 production root filesystem, or Proton product lands until this slice proves the
 actual native and translated execution, resource, synchronization, scanout, and
 presentation paths.
@@ -513,11 +464,11 @@ The slice creates the permanent targets that later phases extend:
 - `virtualization/Sources/NucleusVirtioDeviceBridgeC`;
 - `virtualization/Sources/NucleusVirtioGPUDeviceModelCxx`;
 - a minimal `NucleusMacHost` AppKit harness;
-- the exact `third-party/android-common-kernel` source pin and initial 16 KiB
+- the exact `third-party/linux` source pin and initial 16 KiB
   qualification configuration, including the per-thread TSO delta required by
   the pinned kernel;
-- a minimal guest qualification initramfs built from the pinned
-  `android17-6.18` kernel revision;
+- a minimal guest qualification initramfs built from the pinned kernel
+  revision;
 - a guest boot unit that mounts the translation VirtioFS share and registers
   Apple's runtime for x86_64 ELF through `binfmt_misc`;
 - the macOS gfxstream/MoltenVK build and arm64 and x86_64 Mesa gfxstream guest
@@ -556,8 +507,7 @@ The slice proves all of the following in order:
    translated execution threads, preserves the per-thread state across context
    switches, and leaves native arm64 threads in the normal ARM memory model.
    The phase compares Apple's Linux 6.10 enhancement patch with the pinned
-   Android Common Kernel 6.18 tree and carries only the missing equivalent
-   behavior.
+   6.18 tree and carries only the missing equivalent behavior.
 4. A standard Linux `virtio_gpu` driver with the owned Virtio 1.4 alignment
    support binds to custom Virtio device ID 16, negotiates
    `VIRTIO_F_VERSION_1`, `VIRTIO_GPU_F_BLOB_ALIGNMENT`, and the remaining
@@ -635,7 +585,6 @@ The complete first-party Linux closure gains Linux/arm64 artifacts:
 - portable core and renderer;
 - compositor library and executable;
 - shell, window client, configuration, session, and IPC processes;
-- Android runtime host and LXC orchestration;
 - headless tools, test fixtures, and all test targets.
 
 Architecture defects are fixed at their source for both Linux targets. This
@@ -684,9 +633,7 @@ dma-buf fds, then destroys the Vulkan image and memory.
 
 [`RendererDevice.swift`](../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererDevice.swift)
 stops creating a GBM device. The compositor renderer deletes its GBM C wrapper,
-link dependency, allocation structs, and tests once no caller remains. Android's
-bare-metal local gfxstream broker keeps its own GBM dependency because it is a
-different resource producer.
+link dependency, allocation structs, and tests once no caller remains.
 
 The behavioral Vulkan tests replace the GBM round-trip with a
 Vulkan-export-to-DRM round-trip. It creates the image, exports the dma-buf,
@@ -708,19 +655,18 @@ Phase gate:
 4. Client dma-buf import and explicit synchronization behavior remain intact.
 5. No compositor-owned output allocation calls GBM.
 
-## Phase 6 — Own the 16 KiB Android-Capable Guest
+## Phase 6 — Own the 16 KiB Guest
 
 The VM kernel remains the first-party build component established by Phase 3
 and expands from its qualification configuration to the complete guest
-contract. It is rooted at the pinned `android17-6.18` Android Common Kernel
-revision. The source lives in a root-managed submodule; any Nucleus patch points
+contract. It is rooted at the pinned upstream Linux 6.18 LTS revision. The source lives in a root-managed submodule; any Nucleus patch points
 the submodule at a genuine `nucleus-os` fork. `virtualization/kernel/` owns the
 exact source revision, configuration, module manifest, build preset, and
 artifact lock.
 
 The arm64 configuration sets `CONFIG_ARM64_16K_PAGES=y`. This matches the
-Apple-silicon host page size, the target's 16 KiB-compatible Android 17
-userspace, and the VZ shared-aperture alignment used by Phase 3.
+Apple-silicon host page size and the VZ shared-aperture alignment used by
+Phase 3.
 
 Boot-critical support is built into the kernel:
 
@@ -729,10 +675,9 @@ Boot-critical support is built into the kernel:
 - VirtioFS, FUSE, ELF loading, and `binfmt_misc` built in so translation is
   available before application services start;
 - the Virtio 1.4 blob-alignment UAPI and driver behavior established by Phase 3;
-- binder IPC and binderfs;
 - namespaces, cgroup v2 controllers and delegation, seccomp filtering;
 - EROFS, overlayfs, loop, tmpfs, devtmpfs, and the BPF filesystem;
-- io_uring, PSI, and the device and memory accounting required by LXC;
+- io_uring, PSI, and device and memory accounting;
 - the synchronization and process primitives required by the pinned Proton
   runtime, including its selected `ntsync` or futex backend, `futex_waitv`,
   eventfd, epoll, pidfd, memfd, and required namespace behavior;
@@ -743,16 +688,14 @@ Boot-critical support is built into the kernel:
 - readable kernel configuration through `/proc/config.gz`.
 
 TSO remains a per-thread translated-workload property. The image never selects
-TSO globally, and native Nucleus and Android services never call the TSO
+TSO globally, and native Nucleus services never call the TSO
 `prctl`. A kernel behavior test switches repeatedly between native ARM and
 translated x86_64 threads and verifies both memory-model states after migration
 and preemption.
 
-The legacy xtables and related networking entries enumerated by
-[`AndroidRuntimeKernelRequirements.swift`](../android-runtime/Sources/NucleusAndroidRuntimeCore/AndroidRuntimeKernelRequirements.swift)
-remain loadable modules because Android `netd` probes that ABI. Collider derives
-the build-time validation directly from the runtime requirement list and fails
-on a missing built-in symbol, module, or required value.
+Collider derives the build-time kernel validation directly from the declared
+guest requirement list and fails on a missing built-in symbol, module, or
+required value.
 
 The guest image is a persistent VM system, not an Apple OCI container. Phase 6
 publishes two deterministic, content-verified RAW block artifacts: an immutable
@@ -776,9 +719,8 @@ The image contains:
   depends; it fails when the mount, runtime, binfmt registration, static probe,
   dynamic loader probe, or TSO probe fails;
 - compositor, shell, and Nucleus services at VM level;
-- Android 17 in LXC beneath that service graph;
-- binderfs mounts, cgroup delegation, mount propagation, render-node policy,
-  network setup, and AppArmor profiles declared as image inputs.
+- cgroup delegation, mount propagation, render-node policy, network setup, and
+  AppArmor profiles declared as image inputs.
 
 The image-owned units perform the equivalent of Apple's documented activation
 sequence after mounting `binfmt_misc`:
@@ -803,7 +745,7 @@ removes stale registration state before replacing it.
 Phase gate:
 
 1. The kernel and modules build reproducibly for arm64 from their locks.
-2. Collider validates the built artifact against every Android host and kernel
+2. Collider validates the built artifact against every declared kernel
    requirement and every VirtioFS, binfmt, and per-thread TSO requirement.
 3. The image boots, mounts the immutable and writable filesystems, reaches the
    service target, and shuts down cleanly.
@@ -813,9 +755,6 @@ Phase gate:
 5. With the Phase 3 host fixture, the translation readiness target succeeds on
    every boot and after a controlled service restart without duplicate binfmt
    state.
-6. The LXC host-requirements probe passes without suppressed checks.
-7. The Android AppArmor profile loads and a minimal LXC payload reaches binderfs,
-   cgroup v2, networking, and the shared render node.
 
 ## Phase 7 — Build the Shipping macOS Host and Control Plane
 
@@ -1041,7 +980,7 @@ The locked compatibility contract established in Phase 3 remains mandatory as
 the device expands to the full production command surface. It includes:
 
 - guest Vulkan 1.4 capset and command support for the Nucleus renderer profile;
-- Mesa Zink's pinned profile for Android and translated Windows OpenGL clients;
+- Mesa Zink's pinned profile for translated Windows OpenGL clients;
 - DXVK's pinned required profile, including its depth-clip, maintenance,
   robustness, transform-feedback, descriptor-indexing, and push-constant
   contracts;
@@ -1085,7 +1024,7 @@ Phase gate:
 3. The Nucleus, Zink, DXVK, and vkd3d-proton Vulkan profiles pass through both
    the arm64 and translated x86_64 guest ICDs on every VM boot.
 4. Resource sharing and real fence round trips pass under sustained concurrent
-   native compositor, Android, and translated-client load.
+   native compositor, native-client, and translated-client load.
 5. Presentation uses the supplied layer and all frame-sized CPU-copy counters
    remain zero.
 
@@ -1184,81 +1123,11 @@ Phase gate:
    one ordered topology transition with no stale input transform.
 6. Cursor behavior passes in both advertised cursor capability states.
 
-## Phase 11 — Build Android 17 arm64 on the Native virtio-gpu Path
-
-The AOSP device tree organization established by Phase 1 supplies:
-
-- `device/nucleus/nucleus/` owns shared init, permissions, SELinux policy,
-  composer, gralloc interfaces, display-control protocol, presentation
-  protocol, and other shared implementation;
-- `device/nucleus/nucleus_x86_64/` owns the bare-metal product selection;
-- `device/nucleus/nucleus_arm64/` owns the paravirtual product selection.
-
-The exact Repo manifest continues to own the AOSP source graph. Shared source is
-not copied between product directories. The parameterized
-[`AndroidRuntimeColliderRecipe.swift`](../collider/Sources/AndroidRuntimeColliderRecipe/AndroidRuntimeColliderRecipe.swift),
-artifact validation, product locks, and
-[`AndroidRuntimeColliderRecipe.swift`](../collider/Sources/AndroidRuntimeColliderRecipe/AndroidRuntimeColliderRecipe.swift)
-consume the declared product and architecture.
-
-The arm64 product replaces the local host-broker resource flow:
-
-1. Android Mesa/gfxstream uses the native Linux VirtGpu transport on the render
-   node resolved from the virtio-gpu DRM device.
-2. Gralloc creates virtio-gpu GEM/blob resources in the guest and exports guest
-   PRIME dma-bufs.
-3. CPU-lockable allocations use the qualified host-visible blob mapping; GPU
-   device-local allocations remain unmapped.
-4. GEM, dma-buf, Android native-handle, and gfxstream resource lifetimes agree;
-   there is no paravirtual lifetime socket to a guest gfxstream host.
-5. Android surfaces cross from the LXC container to the compositor through the
-   existing guest-local fd-capable channel with their exact plane layout and
-   acquire fence. Release synchronization returns through that same guest-local
-   contract.
-
-The LXC configuration bind-mounts the same render node used by the compositor,
-mounts an isolated binderfs instance, grants only the required device
-major/minor pairs, installs the correct render group, delegates the required
-cgroup subtree, and aligns SELinux and AppArmor policy with those resources.
-The card node enters the container only when a behaviorally proven Android
-operation requires modesetting ioctls; ordinary rendering uses the render node.
-
-The bare-metal product retains one local Linux gfxstream host. Its socket and
-shared-ring transport remain the correct placement implementation behind the
-Phase 1 normalized same-build contracts.
-
-`GfxstreamHostPlacement` is bound by the built product:
-
-- `nucleus_x86_64` → `local`;
-- `nucleus_arm64` → `paravirtual`.
-
-No gfxstream host process runs inside the Apple guest. Android and the
-compositor receive separate contexts from the one macOS renderer and share
-resources only through standard virtio-gpu GEM/PRIME and synchronization
-mechanisms.
-
-The Nucleus composer continues to expose Android applications as individual
-surfaces and window metadata to the Wayland compositor. SurfaceFlinger does not
-compose a full virtual display in the normal path.
-
-Phase gate:
-
-1. The arm64 Android 17 image boots in LXC and passes binder, cgroup, AppArmor,
-   SELinux, networking, storage, and render-node probes.
-2. A Vulkan Android application and a GL-through-Zink application render through
-   the macOS gfxstream renderer.
-3. An Android surface arrives as a guest dma-buf in the compositor, completes a
-   real acquire/release fence cycle, and remains GPU-resident through final
-   composition.
-4. No gfxstream host process or second renderer exists inside the VM.
-5. The amd64 product passes its existing local-host behavior tests after the
-   common-source move.
-
-## Phase 12 — Build the Hermetic x86_64 Application Runtime
+## Phase 11 — Build the Hermetic x86_64 Application Runtime
 
 The Apple guest gains one unprivileged x86_64 application runtime. It is a
 userspace payload inside the arm64 distribution, not an amd64 distribution,
-kernel, VM, Nucleus build, or Android product. An arm64 supervisor owns its
+kernel, VM, or Nucleus build. An arm64 supervisor owns its
 installation, namespaces, lifecycle, health, storage, and connection to native
 guest services.
 
@@ -1340,7 +1209,7 @@ Phase gate:
 7. No amd64 kernel, translated first-party process, second GPU device, second
    gfxstream renderer, or framebuffer streaming path exists.
 
-## Phase 13 — Bring Up 64-bit D3D9–11 and OpenGL Games
+## Phase 12 — Bring Up 64-bit D3D9–11 and OpenGL Games
 
 The translated runtime brings up the pinned 64-bit Steam and Proton/Wine path
 with DXVK as the only Direct3D 9, 10, and 11 renderer. Wine's Vulkan bridge
@@ -1394,12 +1263,12 @@ Phase gate:
    focus behavior pass through both native Wayland and rootless Xwayland paths
    where applicable.
 4. Warmed representative titles meet their declared frame-time, pacing, audio,
-   input, memory, and cache targets from Phase 15.
+   input, memory, and cache targets from Phase 14.
 5. A title is never marked compatible from launcher or menu success alone; the
    qualification workload reaches sustained interactive rendering and clean
    shutdown.
 
-## Phase 14 — Bring Up 64-bit D3D12 and Windows Vulkan Games
+## Phase 13 — Bring Up 64-bit D3D12 and Windows Vulkan Games
 
 The pinned vkd3d-proton build becomes the Direct3D 12 implementation. Its exact
 Vulkan profile is a hard device contract, including descriptor indexing,
@@ -1410,7 +1279,7 @@ reduce them to extension names or a Vulkan version.
 
 The same phase qualifies 64-bit Windows Vulkan applications through Wine's
 Vulkan bridge. Both paths use the x86_64 Mesa gfxstream ICD and the same resource
-and fence namespace as DXVK, Android, and the compositor. D3D12 does not receive
+and fence namespace as DXVK and the compositor. D3D12 does not receive
 a separate renderer or Metal interop shortcut.
 
 Bring-up covers the pinned supported D3D12 feature baseline, root signatures,
@@ -1429,22 +1298,22 @@ Phase gate:
 3. Representative D3D12 games complete sustained interactive workloads without
    a CPU graphics fallback, full-frame CPU transfer, unbounded descriptor or
    resource growth, or an additional queued frame.
-4. Warmed workloads meet their declared Phase 15 performance targets; cold
+4. Warmed workloads meet their declared Phase 14 performance targets; cold
    shader and pipeline work is reported separately and populates persistent
    caches for the next run.
 5. Missing Metal, MoltenVK, gfxstream, or Mesa functionality is attributed to
    the exact failed profile field and never reported as generic Proton
    incompatibility.
 
-## Phase 15 — Qualify Frame Pacing, Copies, Latency, and Compatibility
+## Phase 14 — Qualify Frame Pacing, Copies, Latency, and Compatibility
 
-The host, device model, guest compositor, Android runtime, translated runtime,
+The host, device model, guest compositor, translated runtime,
 and graphics compatibility layers emit one correlated trace with these stages:
 
 1. AppKit event receipt;
 2. virtio-input enqueue;
 3. guest evdev receipt;
-4. compositor, Android, or Wine/Proton dispatch;
+4. compositor or Wine/Proton dispatch;
 5. Zink, DXVK, or vkd3d-proton submission when applicable;
 6. guest Vulkan submission;
 7. host gfxstream decode and dispatch;
@@ -1479,7 +1348,7 @@ counts. The qualification lane fails on any steady-state frame-sized CPU
 readback, CPU copy, or CPU upload. GPU conversions and blits remain visible in
 the report and require a named workload reason.
 
-The hard desktop and Android 120 Hz steady-state targets are:
+The hard desktop 120 Hz steady-state targets are:
 
 - host AppKit event to guest evdev p99 no greater than 1 ms;
 - gfxstream decode and dispatch p99 no greater than 1 ms for the deterministic
@@ -1531,8 +1400,8 @@ input-to-photon without an external optical measurement rig.
 
 Phase gate:
 
-1. Deterministic shell animation, scrolling, Android UI, video, and mixed
-   Wayland/Android workloads satisfy the hard targets.
+1. Deterministic shell animation, scrolling, video, and mixed Wayland
+   workloads satisfy the hard targets.
 2. The D3D9–11, Windows OpenGL, D3D12, and Windows Vulkan behavioral suites
    satisfy their absolute copy, buffering, resource, synchronization, input,
    audio, and cache contracts.
@@ -1540,19 +1409,19 @@ Phase gate:
    complete metric set for every title; every qualified title meets its 60 Hz
    or 120 Hz target.
 4. Heavy Vulkan, GL, DXVK, and vkd3d-proton workloads never weaken the desktop
-   and Android target.
+   target.
 5. Reset, resize, focus transition, display migration, translated-process
    failure, controller or audio-device loss, and application churn do
    not add an unbounded queue or a latent extra frame.
 6. The physical Linux and Apple virtualization qualifiers each pass their
    absolute contracts; neither is treated as the timing oracle for the other.
 
-## Phase 16 — Settle Qualification Roles and Documentation
+## Phase 15 — Settle Qualification Roles and Documentation
 
 Collider adds an Apple-native-guest qualifier and an Apple-translated-gaming
 qualifier hosted by the M2 Ultra. The existing physical GPU/DRM qualifier
 continues to own Linux/amd64 behavior on real DRM hardware. The Apple native
-role owns VM, compositor, Android, standard device, and desktop performance
+role owns VM, compositor, standard device, and desktop performance
 contracts. The translated role owns x86_64 ELF, TSO, AOT, x86_64 gfxstream,
 Proton, Zink, DXVK, vkd3d-proton, game input/audio, and compatibility-matrix
 contracts. Each role builds and qualifies its own declared artifacts from the
@@ -1575,8 +1444,7 @@ documentation state:
 - Vulkan-first output allocation;
 - guest-owned GEM/dma-buf identity;
 - one macOS gfxstream renderer with separate client contexts;
-- immutable gfxstream host placement;
-- the 16 KiB Android 17 guest contract;
+- the 16 KiB guest contract;
 - the arm64-guest/x86_64-application translation boundary;
 - unconditional macOS 27 translation-share and AOT-cache configuration;
 - guest VirtioFS, binfmt, dynamic-library, and per-thread TSO ownership;
@@ -1598,8 +1466,7 @@ Phase gate:
    prefixes, and game storage; and explains every qualification result without
    undocumented state.
 4. Documentation contains no CPU display fallback, nested gfxstream design,
-   macOS-created dma-buf, global-fence-timeline claim, Rosetta-in-Android claim,
-   amd64-guest claim, global-TSO instruction, or implication that Vulkan 1.4
+   macOS-created dma-buf, global-fence-timeline claim, amd64-guest claim, global-TSO instruction, or implication that Vulkan 1.4
    alone qualifies Proton.
 
 ## Final Verification Gates
@@ -1607,8 +1474,8 @@ Phase gate:
 The target is complete only when every gate passes in this order:
 
 1. The existing Linux architecture is normalized, its baseline behavior is
-   preserved, and its resource, presentation, placement, protocol, AOSP, Vulkan
-   profile, and telemetry contracts have one owner each.
+   preserved, and its resource, presentation, protocol, Vulkan profile, and
+   telemetry contracts have one owner each.
 2. Collider admits and isolates the Linux/arm64 and macOS/arm64 coordinates and
    distinguishes the x86_64 Apple-guest runtime from Linux/amd64 Nucleus.
 3. The production-shaped slice proves macOS 27 translation-share and AOT setup,
@@ -1620,8 +1487,8 @@ The target is complete only when every gate passes in this order:
    lanes.
 5. Vulkan-first output allocation passes on physical DRM and VZ virtio-gpu, and
    the compositor-owned GBM allocator is gone.
-6. The pinned Android Common Kernel and persistent guest satisfy every declared
-   Android/LXC, VirtioFS, binfmt, TSO, and Proton process-primitive requirement.
+6. The pinned kernel and persistent guest satisfy every declared VirtioFS,
+   binfmt, TSO, and Proton process-primitive requirement.
 7. The signed macOS app validates and attaches the read-only RAW root plus the
    DiskImageKit RAW-base/ASIF data stack, configures the required translation
    share and AOT cache, boots the guest, and controls it through the bounded
@@ -1634,31 +1501,26 @@ The target is complete only when every gate passes in this order:
    VM.
 10. Standard virtio-input and virtio-sound provide correct keyboard, pointer,
     gamepad, force-feedback, audio, cursor, seat, and output-topology behavior.
-11. Android 17 arm64 runs in LXC, exports individual application surfaces through
-    guest PRIME dma-bufs, and has no guest gfxstream host.
-12. The hermetic x86_64 runtime passes architecture, loader, sandbox, Vulkan,
+11. The hermetic x86_64 runtime passes architecture, loader, sandbox, Vulkan,
     Wayland/Xwayland, audio, input, cache, lifecycle, and cross-architecture
     sharing gates without an amd64 guest.
-13. The 64-bit D3D9–11 DXVK and Windows OpenGL/Zink paths pass their behavioral
+12. The 64-bit D3D9–11 DXVK and Windows OpenGL/Zink paths pass their behavioral
     and representative-game gates without a software or copy fallback.
-14. The 64-bit D3D12 vkd3d-proton and Windows Vulkan paths pass their profile,
+13. The 64-bit D3D12 vkd3d-proton and Windows Vulkan paths pass their profile,
     behavioral, representative-game, and bounded-resource gates.
-15. Desktop, Android, and every declared game workload pass the applicable
+14. Desktop and every declared game workload pass the applicable
     pacing, copy, latency, audio, cache, and compatibility targets.
-16. All three qualification roles and the documented complete-checkout and
+15. All three qualification roles and the documented complete-checkout and
     operator workflows pass.
 
 ## Out of Scope
 
 Running the compositor natively on macOS is not a target. The compositor
-requires Linux DRM/KMS, libinput, io_uring, namespaces, cgroups, binderfs, and
-LXC.
+requires Linux DRM/KMS, libinput, io_uring, namespaces, and cgroups.
 
-Translated Nucleus or Android userspace is unsupported. The supported
-translation boundary contains selected third-party x86_64 Linux applications,
-Steam, Proton/Wine, and 64-bit Windows game code only. An arm64 Android process
-cannot load an x86_64 application library without an Android native bridge;
-x86-only APK native libraries are outside this plan.
+Translated Nucleus userspace is unsupported. The supported translation boundary
+contains selected third-party x86_64 Linux applications, Steam, Proton/Wine, and
+64-bit Windows game code only.
 
 An amd64 Linux kernel or bootable distribution, i386 Linux ELF runtime, 32-bit
 Windows game contract, translated first-party plug-in, second VM, second
@@ -1680,5 +1542,5 @@ online disk checkpoints, ASIF layer merge or compaction, live migration, macOS
 `VZVirtualMachineView` framebuffer presentation, software rendering, and
 streamed-display fallbacks are outside this plan.
 
-The AOSP Repo-manifest ownership exception, first-party C/C++ bridge rules,
-Swift visibility contract, and root-package product boundaries remain in force.
+First-party C/C++ bridge rules, the Swift visibility contract, and
+root-package product boundaries remain in force.

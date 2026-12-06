@@ -14,16 +14,12 @@ contains all archives and packages, so every image build runs with no network
 or DNS attachment.
 
 `Dependencies.Containerfile` defines the stable, content-addressed dependency
-image shared by native SDK and AOSP work. Collider adds component-owned thin
-entrypoint images above that exact local dependency-image digest. The native
-SDK entrypoint remains here; AOSP build and artifact entrypoints live under
-`android-runtime/build-container`, and the gfxstream entrypoint lives under
-`android-runtime/gfxstream-build-container`. Entrypoint-only changes never
-repeat package extraction or toolchain assembly and do not invalidate unrelated
-components.
+image shared by native SDK work. Collider adds component-owned thin entrypoint
+images above that exact local dependency-image digest; the native SDK
+entrypoint lives here. Entrypoint-only changes never repeat package extraction
+or toolchain assembly and do not invalidate unrelated components.
 
-`apt-install-packages.txt` and `apt-extract-packages.txt` are the small,
-human-maintained package requests. The expanded package closure is generated
+`apt-install-packages.txt` is the small, human-maintained package request. The expanded package closure is generated
 from the pinned indexes and is never maintained by hand or checked into the
 repository. Ubuntu's packaged Vulkan 1.4 loader is the build and test loader;
 Nucleus does not compile or stage a private loader.

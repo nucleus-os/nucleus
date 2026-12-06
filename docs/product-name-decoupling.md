@@ -20,7 +20,7 @@ Every name belongs to one of these classes before it changes.
 
 | Class | Treatment | Current examples |
 |---|---|---|
-| Supported Swift source API | Keep intentional branding and Swift naming | `Nucleus`, `NucleusDesktop`, `NucleusReactRuntime`, `NucleusFoundation`, `NucleusSessionProtocol`, `NucleusAndroidRuntimeCore` |
+| Supported Swift source API | Keep intentional branding and Swift naming | `Nucleus`, `NucleusDesktop`, `NucleusReactRuntime`, `NucleusFoundation`, `NucleusSessionProtocol` |
 | Other source or binary contract | Keep or rename only through an explicit API/ABI migration | `NucleusConfig`, `NucleusControlProtocol`, `dev.nucleus.android`, `libnucleus-android.so` |
 | User-facing product identity | Keep the branded spelling, but obtain it from the identity catalog | `Nucleus`, the `nucleus` control command, desktop and accessibility application names |
 | Installed component identity | Centralize exact basenames and relative install locations | `NucleusCompositor`, `NucleusShell`, `NucleusSessionSupervisor`, `nucleus-session`, systemd units, `share/nucleus` |
@@ -164,7 +164,7 @@ product name:
   distribution migration is undertaken;
 - environment variables, command-line flags, D-Bus names, desktop IDs, service
   names, metrics, and persisted keys that are already external contracts;
-- source paths required by AOSP, upstream repositories, generated code, or other
+- source paths required by upstream repositories, generated code, or other
   build systems;
 - the Collider command and its Swift package/module family.
 

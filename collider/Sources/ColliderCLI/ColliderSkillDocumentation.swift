@@ -32,7 +32,7 @@ enum ColliderSkillDocumentation {
     private static let skill = """
         ---
         name: collider
-        description: Build, test, inspect, and operate the Nucleus repository with its Collider CLI. Use for Nucleus bootstrap, component builds and tests, task-graph inspection, run logs, cache maintenance, SDK generation, and Android-image work.
+        description: Build, test, inspect, and operate the Nucleus repository with its Collider CLI. Use for Nucleus bootstrap, component builds and tests, task-graph inspection, run logs, cache maintenance, and SDK generation.
         ---
 
         # Use Collider

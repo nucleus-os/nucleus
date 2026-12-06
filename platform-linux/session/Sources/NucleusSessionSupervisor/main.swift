@@ -42,7 +42,6 @@ private struct SupervisorArguments {
     var controlService: String
     var shell: String
     var compositor: [String]
-    var capabilities: [SessionCapabilityDeclaration]
     var startupTimeoutMilliseconds: Int32 = 30_000
 
     static func parse(_ arguments: [String]) throws -> SupervisorArguments {
@@ -51,7 +50,6 @@ private struct SupervisorArguments {
         var configService: String?
         var controlService: String?
         var shell: String?
-        var capabilities: [SessionCapabilityDeclaration] = []
         var startupTimeoutMilliseconds: Int32 = 30_000
         var index = 1
         while index < arguments.count {
@@ -92,25 +90,6 @@ private struct SupervisorArguments {
                     throw SupervisorFailure.usage(
                         "invalid session configuration: \(error)")
                 }
-            case "--capability-manifest":
-                guard index + 1 < arguments.count else {
-                    throw SupervisorFailure.usage(Self.usage)
-                }
-                index += 1
-                do {
-                    let data = try Data(
-                        contentsOf: URL(fileURLWithPath: arguments[index]))
-                    let decoder = JSONDecoder()
-                    decoder.keyDecodingStrategy = .convertFromSnakeCase
-                    capabilities.append(
-                        try decoder.decode(
-                            SessionCapabilityDeclaration.self,
-                            from: data))
-                } catch {
-                    throw SupervisorFailure.usage(
-                        "invalid session capability manifest "
-                            + "\(arguments[index]): \(error)")
-                }
             case "--startup-timeout-seconds":
                 guard index + 1 < arguments.count,
                     let seconds = Int32(arguments[index + 1]),
@@ -126,9 +105,7 @@ private struct SupervisorArguments {
                 let compositor = Array(arguments.dropFirst(index + 1))
                 guard let configService, !configService.isEmpty,
                     let controlService, !controlService.isEmpty,
-                    let shell, !shell.isEmpty, !compositor.isEmpty,
-                    Set(capabilities.map(\.identifier)).count
-                        == capabilities.count
+                    let shell, !shell.isEmpty, !compositor.isEmpty
                 else {
                     throw SupervisorFailure.usage(Self.usage)
                 }
@@ -139,7 +116,6 @@ private struct SupervisorArguments {
                     controlService: controlService,
                     shell: shell,
                     compositor: compositor,
-                    capabilities: capabilities,
                     startupTimeoutMilliseconds: startupTimeoutMilliseconds)
             case "-h", "--help":
                 throw SupervisorFailure.usage(Self.usage)
@@ -152,7 +128,7 @@ private struct SupervisorArguments {
     }
 
     static let usage = """
-        usage: nucleus-session-supervisor [--status-file PATH] [--configuration HEX] [--startup-timeout-seconds N] [--capability-manifest PATH]... --config-service PATH --control-service PATH --shell PATH -- COMMAND [ARGS...]
+        usage: nucleus-session-supervisor [--status-file PATH] [--configuration HEX] [--startup-timeout-seconds N] --config-service PATH --control-service PATH --shell PATH -- COMMAND [ARGS...]
         """
 }
 
@@ -165,17 +141,6 @@ private struct SupervisedChild {
 private struct UnexpectedSessionExit {
     let role: SessionProcessRole
     let status: Int32
-}
-
-private struct SupervisedCapability {
-    let declaration: SessionCapabilityDeclaration
-    let processID: pid_t
-    let restartCount: UInt8
-}
-
-private enum UnexpectedProcessExit {
-    case session(UnexpectedSessionExit)
-    case capability(identifier: String, status: Int32)
 }
 
 private struct SessionStatusPublisher {
@@ -279,7 +244,6 @@ private final class SessionSupervisor {
 
     func run() -> Int32 {
         var children: [SupervisedChild] = []
-        var capabilities: [SupervisedCapability] = []
         do {
             let sessionRuntime = try SupervisorSessionRuntime.prepare()
             defer { sessionRuntime.removeOwnedDirectory() }
@@ -422,62 +386,9 @@ private final class SessionSupervisor {
                 monitoring: children)
             try statusPublisher.publish(shellReady)
             log("shell ready pid=\(shell.processID)")
-            for declaration in arguments.capabilities {
-                do {
-                    capabilities.append(
-                        try spawnCapability(
-                            declaration,
-                            restartCount: 0))
-                } catch {
-                    log(
-                        "capability \(declaration.identifier) failed to "
-                            + "start: \(error)")
-                }
-            }
-
             while true {
                 children = [configService, controlService, compositor, shell]
-                let processExit = try waitForSessionExit(
-                    children,
-                    capabilities: capabilities)
-                if case .capability(let identifier, let status) = processExit {
-                    guard
-                        let index = capabilities.firstIndex(where: {
-                            $0.declaration.identifier == identifier
-                        })
-                    else {
-                        throw SupervisorFailure.channel(
-                            "unknown capability process exited: \(identifier)")
-                    }
-                    let exited = capabilities.remove(at: index)
-                    let shouldRestart =
-                        exited.restartCount
-                        < exited.declaration.maximumRestarts
-                        && (exited.declaration.restartPolicy == .always
-                            || exited.declaration.restartPolicy == .onFailure
-                                && status != 0)
-                    if shouldRestart {
-                        do {
-                            capabilities.append(
-                                try spawnCapability(
-                                    exited.declaration,
-                                    restartCount: exited.restartCount + 1))
-                        } catch {
-                            log(
-                                "capability \(identifier) failed to restart: "
-                                    + "\(error)")
-                        }
-                    } else {
-                        log(
-                            "capability \(identifier) exited status=\(status) "
-                                + "restarts=\(exited.restartCount)")
-                    }
-                    continue
-                }
-                guard case .session(let unexpectedExit) = processExit else {
-                    throw SupervisorFailure.channel(
-                        "invalid supervised process exit")
-                }
+                let unexpectedExit = try waitForSessionExit(children)
                 switch unexpectedExit.role {
                 case .controlService:
                     try statusPublisher.publish(
@@ -487,8 +398,6 @@ private final class SessionSupervisor {
                             detail: SessionFailureReason
                                 .controlServiceExitedAfterReady.rawValue))
                     revokePublicControlAccess()
-                    terminateCapabilities(capabilities)
-                    capabilities.removeAll()
                     terminate([configService, compositor, shell])
                     return unexpectedExit.status == 0
                         ? 1 : unexpectedExit.status
@@ -703,7 +612,7 @@ private final class SessionSupervisor {
                             configService, controlService, compositor, shell,
                         ])
                     try statusPublisher.publish(shellReady)
-                case .supervisor, .capability:
+                case .supervisor:
                     throw SupervisorFailure.childExited(
                         unexpectedExit.role, unexpectedExit.status)
                 }
@@ -714,7 +623,6 @@ private final class SessionSupervisor {
                     role: .supervisor,
                     milestone: .terminating,
                     detail: signal))
-            terminateCapabilities(capabilities)
             terminateSession(children)
             return 128 + signal
         } catch {
@@ -724,7 +632,6 @@ private final class SessionSupervisor {
                     role: .supervisor,
                     milestone: .failed,
                     detail: failureReason(error).rawValue))
-            terminateCapabilities(capabilities)
             terminateSession(children)
             return 1
         }
@@ -769,13 +676,9 @@ private final class SessionSupervisor {
             return .controlServiceStartupTimedOut
         case .usage, .system, .channel, .interrupted,
             .childExited(.supervisor, _),
-            .childExited(.capability, _),
             .readinessClosed(.supervisor),
-            .readinessClosed(.capability),
             .invalidReadiness(.supervisor),
-            .invalidReadiness(.capability),
-            .startupTimedOut(.supervisor),
-            .startupTimedOut(.capability):
+            .startupTimedOut(.supervisor):
             return .internalFailure
         }
     }
@@ -897,56 +800,26 @@ private final class SessionSupervisor {
         let argument: String
     }
 
-    private func spawnCapability(
-        _ declaration: SessionCapabilityDeclaration,
-        restartCount: UInt8
-    ) throws -> SupervisedCapability {
-        let child = try spawn(
-            role: .capability,
-            command: [
-                declaration.executable,
-                SessionCapabilityProcess.identifierArgument,
-                declaration.identifier,
-            ] + declaration.arguments,
-            sendsSessionConfiguration: false,
-            reportsReadiness: false)
-        log(
-            "spawned capability \(declaration.identifier) "
-                + "pid=\(child.processID) "
-                + "restart=\(restartCount)")
-        return SupervisedCapability(
-            declaration: declaration,
-            processID: child.processID,
-            restartCount: restartCount)
-    }
-
     private func spawn(
         role: SessionProcessRole,
         command: [String],
         inheritedDescriptors: [InheritedDescriptor] = [],
-        sendsSessionConfiguration: Bool = true,
-        reportsReadiness: Bool = true
+        sendsSessionConfiguration: Bool = true
     ) throws -> SupervisedChild {
-        let pipeDescriptors: (Int32, Int32)?
-        if reportsReadiness {
-            do {
-                pipeDescriptors = try SessionChannel.socketPair()
-            } catch {
-                throw SupervisorFailure.channel("\(error)")
-            }
-        } else {
-            pipeDescriptors = nil
+        let pipeDescriptors: (Int32, Int32)
+        do {
+            pipeDescriptors = try SessionChannel.socketPair()
+        } catch {
+            throw SupervisorFailure.channel("\(error)")
         }
-        let readDescriptor = pipeDescriptors?.0 ?? -1
+        let readDescriptor = pipeDescriptors.0
         let configurationPair: (Int32, Int32)?
         if sendsSessionConfiguration {
             do {
                 configurationPair = try SessionChannel.socketPair()
             } catch {
-                if let pipeDescriptors {
-                    _ = close(pipeDescriptors.0)
-                    _ = close(pipeDescriptors.1)
-                }
+                _ = close(pipeDescriptors.0)
+                _ = close(pipeDescriptors.1)
                 inheritedDescriptors.forEach { _ = close($0.source) }
                 throw SupervisorFailure.channel("\(error)")
             }
@@ -959,10 +832,8 @@ private final class SessionSupervisor {
         guard unsafe posix_spawn_file_actions_init(&actions) == 0,
             unsafe posix_spawnattr_init(&attributes) == 0
         else {
-            if let pipeDescriptors {
-                _ = close(pipeDescriptors.0)
-                _ = close(pipeDescriptors.1)
-            }
+            _ = close(pipeDescriptors.0)
+            _ = close(pipeDescriptors.1)
             if let configurationPair {
                 _ = close(configurationPair.0)
                 _ = close(configurationPair.1)
@@ -974,25 +845,20 @@ private final class SessionSupervisor {
             unsafe posix_spawn_file_actions_destroy(&actions)
             unsafe posix_spawnattr_destroy(&attributes)
         }
-        let readinessActionsAdded: Bool
-        if let pipeDescriptors {
-            let duplicateResult = unsafe posix_spawn_file_actions_adddup2(
-                &actions,
-                pipeDescriptors.1,
-                Self.childReadinessDescriptor)
-            let closeReadResult = unsafe posix_spawn_file_actions_addclose(
-                &actions,
-                pipeDescriptors.0)
-            let closeWriteResult = unsafe posix_spawn_file_actions_addclose(
-                &actions,
-                pipeDescriptors.1)
-            readinessActionsAdded =
-                duplicateResult == 0
-                && closeReadResult == 0
-                && closeWriteResult == 0
-        } else {
-            readinessActionsAdded = true
-        }
+        let duplicateResult = unsafe posix_spawn_file_actions_adddup2(
+            &actions,
+            pipeDescriptors.1,
+            Self.childReadinessDescriptor)
+        let closeReadResult = unsafe posix_spawn_file_actions_addclose(
+            &actions,
+            pipeDescriptors.0)
+        let closeWriteResult = unsafe posix_spawn_file_actions_addclose(
+            &actions,
+            pipeDescriptors.1)
+        let readinessActionsAdded =
+            duplicateResult == 0
+            && closeReadResult == 0
+            && closeWriteResult == 0
         guard readinessActionsAdded,
             unsafe addDescriptorActions(
                 &actions,
@@ -1008,10 +874,8 @@ private final class SessionSupervisor {
                     &actions, $0, closingPeer: nil)
             })
         else {
-            if let pipeDescriptors {
-                _ = close(pipeDescriptors.0)
-                _ = close(pipeDescriptors.1)
-            }
+            _ = close(pipeDescriptors.0)
+            _ = close(pipeDescriptors.1)
             if let configurationPair {
                 _ = close(configurationPair.0)
                 _ = close(configurationPair.1)
@@ -1040,10 +904,8 @@ private final class SessionSupervisor {
                         | POSIX_SPAWN_SETPGROUP)) == 0,
             unsafe posix_spawnattr_setpgroup(&attributes, 0) == 0
         else {
-            if let pipeDescriptors {
-                _ = close(pipeDescriptors.0)
-                _ = close(pipeDescriptors.1)
-            }
+            _ = close(pipeDescriptors.0)
+            _ = close(pipeDescriptors.1)
             if let configurationPair {
                 _ = close(configurationPair.0)
                 _ = close(configurationPair.1)
@@ -1057,12 +919,10 @@ private final class SessionSupervisor {
             SessionProcessRole.argument,
             String(role.rawValue),
         ]
-        if reportsReadiness {
-            childArguments += [
-                SessionReadinessReporter.descriptorArgument,
-                String(Self.childReadinessDescriptor),
-            ]
-        }
+        childArguments += [
+            SessionReadinessReporter.descriptorArgument,
+            String(Self.childReadinessDescriptor),
+        ]
         if configurationPair != nil {
             childArguments += [
                 SessionConfiguration.descriptorArgument,
@@ -1089,15 +949,11 @@ private final class SessionSupervisor {
                 UnsafeMutablePointer(mutating: buffer.baseAddress!),
                 environ)
         }
-        if let pipeDescriptors {
-            _ = close(pipeDescriptors.1)
-        }
+        _ = close(pipeDescriptors.1)
         if let configurationPair { _ = close(configurationPair.0) }
         inheritedDescriptors.forEach { _ = close($0.source) }
         guard result == 0 else {
-            if let pipeDescriptors {
-                _ = close(pipeDescriptors.0)
-            }
+            _ = close(pipeDescriptors.0)
             if let configurationPair { _ = close(configurationPair.1) }
             throw SupervisorFailure.system(
                 "launching \(command[0])",
@@ -1110,9 +966,7 @@ private final class SessionSupervisor {
                     to: configurationPair.1)
             } catch {
                 _ = close(configurationPair.1)
-                if let pipeDescriptors {
-                    _ = close(pipeDescriptors.0)
-                }
+                _ = close(pipeDescriptors.0)
                 _ = kill(-processID, SIGKILL)
                 while waitpid(processID, nil, 0) < 0, errno == EINTR {}
                 throw error
@@ -1218,14 +1072,10 @@ private final class SessionSupervisor {
     }
 
     private func waitForSessionExit(
-        _ children: [SupervisedChild],
-        capabilities: [SupervisedCapability]
-    ) throws -> UnexpectedProcessExit {
+        _ children: [SupervisedChild]
+    ) throws -> UnexpectedSessionExit {
         while true {
-            if let exit = reapExitedProcess(
-                children,
-                capabilities: capabilities)
-            {
+            if let exit = reapExitedProcess(children) {
                 return exit
             }
             var descriptor = pollfd(
@@ -1248,26 +1098,15 @@ private final class SessionSupervisor {
     }
 
     private func reapExitedProcess(
-        _ children: [SupervisedChild],
-        capabilities: [SupervisedCapability]
-    ) -> UnexpectedProcessExit? {
+        _ children: [SupervisedChild]
+    ) -> UnexpectedSessionExit? {
         for child in children {
             var waitStatus: Int32 = 0
             let waited = unsafe waitpid(
                 child.processID, &waitStatus, WNOHANG)
             guard waited == child.processID else { continue }
-            return .session(
-                UnexpectedSessionExit(
-                    role: child.role,
-                    status: Self.exitStatus(waitStatus)))
-        }
-        for capability in capabilities {
-            var waitStatus: Int32 = 0
-            let waited = unsafe waitpid(
-                capability.processID, &waitStatus, WNOHANG)
-            guard waited == capability.processID else { continue }
-            return .capability(
-                identifier: capability.declaration.identifier,
+            return UnexpectedSessionExit(
+                role: child.role,
                 status: Self.exitStatus(waitStatus))
         }
         return nil
@@ -1304,21 +1143,17 @@ private final class SessionSupervisor {
     }
 
     private func terminate(
-        _ children: [SupervisedChild],
-        graceMilliseconds: UInt64 = 1_000,
-        gracefulRootOnly: Bool = false
+        _ children: [SupervisedChild]
     ) {
         let processGroups = Set(children.map(\.processID))
         var remaining = processGroups
         for processGroup in processGroups {
-            _ = kill(
-                gracefulRootOnly ? processGroup : -processGroup,
-                SIGTERM)
+            _ = kill(-processGroup, SIGTERM)
         }
 
         let deadline =
             Self.monotonicNanoseconds()
-            + graceMilliseconds * 1_000_000
+            + 1_000_000_000
         while !remaining.isEmpty,
             Self.monotonicNanoseconds() < deadline
         {
@@ -1347,25 +1182,6 @@ private final class SessionSupervisor {
         for processID in remaining {
             while waitpid(processID, nil, 0) < 0, errno == EINTR {}
         }
-    }
-
-    private func terminateCapabilities(
-        _ capabilities: [SupervisedCapability]
-    ) {
-        let graceMilliseconds =
-            UInt64(
-                capabilities.map {
-                    $0.declaration.shutdownTimeoutSeconds
-                }.max() ?? 1) * 1_000
-        terminate(
-            capabilities.map {
-                SupervisedChild(
-                    role: .capability,
-                    processID: $0.processID,
-                    readinessDescriptor: -1)
-            },
-            graceMilliseconds: graceMilliseconds,
-            gracefulRootOnly: true)
     }
 
     private func terminateSession(_ children: [SupervisedChild]) {
