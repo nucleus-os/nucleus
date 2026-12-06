@@ -150,22 +150,24 @@ path in its committed sources.
 Status: active. `sdk.release.macos-arm64` assembles the release bundle: the
 generated tree with a manifest naming Skia by URL and checksum, the
 XCFramework zip, and `release.json`. `collider package macos-sdk --output`
-copies it out of the build store. On every protected-main push, the verify job
-hands the bundle to a `publish-sdk` job on a GitHub-hosted runner, which
-`tools/publish-nucleus-sdk.py` drives. Host tests cover the bundle, and a local
-bare repository exercised the publisher's first, unchanged, changed, and
-mismatched-checksum runs. `nucleus-os/nucleus-sdk` exists empty, and the
-`nucleus-sdk` environment admits only `main`. Assembly and publication are
-skipped until the publisher GitHub App exists: its client ID as the
-repository variable `NUCLEUS_SDK_PUBLISHER_CLIENT_ID` and its private key as
-the `nucleus-sdk` environment's secret `NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY`.
-The repository's selected-actions allowlist gained
-`actions/download-artifact` and `actions/create-github-app-token` at the
-commits the workflow pins, a settings change outside the tree; pinning them
-first produced a jobless `startup_failure`.
-The consumer test resolves with its own SwiftPM security and cache
-directories, because every local snapshot reuses one version tag that the
-account's fingerprint store would otherwise reject.
+copies it out of the build store. After every protected-main verification, the
+verify job hands the bundle to a `publish-sdk` job on a GitHub-hosted runner,
+which `tools/publish-nucleus-sdk.py` drives. Host tests cover the bundle, and
+a local bare repository exercised the publisher's first, unchanged, changed,
+and mismatched-checksum runs. `nucleus-os/nucleus-sdk` exists empty, and the
+`nucleus-sdk` environment admits only `main`. The publisher is the GitHub App
+`nucleus-sdk-publish`, installed only on `nucleus-os/nucleus-sdk` with
+contents write: its client ID is the repository variable
+`NUCLEUS_SDK_PUBLISHER_CLIENT_ID`, whose absence skips assembly and
+publication, and its private key is the `nucleus-sdk` environment's secret
+`NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY`. The repository's selected-actions
+allowlist gained `actions/download-artifact` and
+`actions/create-github-app-token` at the commits the workflow pins, a settings
+change outside the tree; pinning them first produced a jobless
+`startup_failure`. The consumer test resolves with its own SwiftPM security
+and cache directories, because every local snapshot reuses one version tag
+that the account's fingerprint store would otherwise reject. The first
+publication is pending.
 
 Protected-main CI publishes each verified revision whose generated tree
 differs from the latest published version.
@@ -182,16 +184,18 @@ differs from the latest published version.
   in-tree XCFramework path appears only in local snapshots.
 - The version tag is pushed last, after the asset is downloaded through its
   public URL and its checksum matches, so no tag names an unreachable binary.
-- Publication runs only on protected-main pushes, in a job separate from
-  verification, on a GitHub-hosted runner, so the builder never holds the
+- Only the revision at main's tip publishes, whether a push or a dispatch
+  verified it, so re-verifying a tip whose push run never finished publishes
+  it and nothing behind the tip ever does. The publish job reads the tip after
+  taking the serialized publication slot. Publication runs in a job separate
+  from verification, on a GitHub-hosted runner, so the builder never holds the
   credential. The credential is a GitHub App installed only on
   `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
   from a private key available only through the main-only `nucleus-sdk`
-  environment. The
-  job receives the verified bundle as a run artifact rather than building it.
-  It does not depend on the Linux package release authority, version
-  reservation, or signing identities, so the engine never waits on Linux
-  product delivery.
+  environment. The job receives the verified bundle as a run artifact rather
+  than building it. It does not depend on the Linux package release authority,
+  version reservation, or signing identities, so the engine never waits on
+  Linux product delivery.
 
 Gate: on a machine with no Nucleus checkout and no mirror, the Phase 3 consumer
 and Homo Infinitus resolve and build against the published tag.

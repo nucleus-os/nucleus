@@ -151,14 +151,14 @@ jobs:
         run: collider check protected-main-source
       - name: Verify the catalog
         run: collider verify all
-      # Publication receives the verified export; it never builds one. A
-      # dispatch verifies an older ancestor after the fact, which must not
-      # publish an SDK behind the one the tip already published.
+      # Publication receives the verified export; it never builds one. Every
+      # verified revision hands one over, and publication itself decides
+      # whether that revision is still main's tip.
       - name: Assemble the macOS SDK release
-        if: ${{ github.event_name == 'push' && vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
+        if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
         run: collider package macos-sdk --output "${RUNNER_TEMP}/nucleus-sdk-release"
       - name: Hand the macOS SDK release to publication
-        if: ${{ github.event_name == 'push' && vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
+        if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: nucleus-sdk-release-${{ github.run_id }}
@@ -193,9 +193,15 @@ jobs:
   # main-only `nucleus-sdk` environment. It shares nothing with the Linux
   # package release authority. The App's client ID is a repository variable,
   # so the job is skipped rather than failed until the App exists.
+  #
+  # Only main's tip publishes, whether a push or a dispatch verified it, so a
+  # dispatch that re-verifies a tip whose push run never finished publishes it,
+  # and nothing behind the tip ever publishes. The tip is read inside the
+  # serialized job: a push landing after the check waits for this job and then
+  # publishes its newer tree on top.
   publish-sdk:
     needs: [admission, verify]
-    if: ${{ github.event_name == 'push' && vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
+    if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
     runs-on: ubuntu-24.04
     environment: nucleus-sdk
     # Versions are numbered from the repository's tags, so two publications
@@ -207,7 +213,22 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 30
     steps:
+      - name: Confirm the revision is still main's tip
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.admission.outputs.revision }}
+        run: |
+          set -euo pipefail
+          tip="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if [ "${tip}" = "${REVISION}" ]; then
+            echo "current=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "current=false" >> "${GITHUB_OUTPUT}"
+            echo "main moved to ${tip}; ${REVISION} does not publish" >> "${GITHUB_STEP_SUMMARY}"
+          fi
       - name: Check out the publisher
+        if: ${{ steps.tip.outputs.current == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ needs.admission.outputs.revision }}
@@ -215,12 +236,14 @@ jobs:
           sparse-checkout: tools/publish-nucleus-sdk.py
           sparse-checkout-cone-mode: false
       - name: Receive the verified macOS SDK release
+        if: ${{ steps.tip.outputs.current == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: nucleus-sdk-release-${{ github.run_id }}
           path: ${{ runner.temp }}/nucleus-sdk-release
       - name: Mint a token for the SDK repository
         id: token
+        if: ${{ steps.tip.outputs.current == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
         with:
           client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
@@ -229,6 +252,7 @@ jobs:
           repositories: nucleus-sdk
           permission-contents: write
       - name: Publish the macOS SDK
+        if: ${{ steps.tip.outputs.current == 'true' }}
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           REVISION: ${{ needs.admission.outputs.revision }}
