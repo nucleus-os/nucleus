@@ -56,7 +56,8 @@ libxml2-utils
 libzstd-dev
 lz4
 lld
-llvm-dev
+llvm
+llvm-21-dev
 mesa-vulkan-drivers
 meson
 ninja-build
