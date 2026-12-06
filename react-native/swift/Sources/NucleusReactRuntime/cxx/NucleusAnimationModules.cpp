@@ -9,37 +9,62 @@
 #include <worklets/Tools/RNRuntimeStatus.h>
 #include <worklets/Tools/UIScheduler.h>
 #include <worklets/WorkletRuntime/BundleModeConfig.h>
+#include <worklets/Tools/JSScheduler.h>
 #include <worklets/WorkletRuntime/RuntimeBindings.h>
 
 #include <cstdio>
+#include <optional>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace {
 
+// Worklets' "UI thread" is the React JS thread in Nucleus: the host renders
+// from the mounting layer, so worklet UI jobs drain through the JS call
+// invoker. The scheduling contract follows worklets' own Apple scheduler: a job
+// submitted on that thread with nothing queued and no drain active runs
+// inline, everything else queues behind one requested drain.
 class NucleusUIScheduler final
     : public worklets::UIScheduler,
       public std::enable_shared_from_this<NucleusUIScheduler> {
 public:
-  explicit NucleusUIScheduler(
-      std::shared_ptr<facebook::react::CallInvoker> jsInvoker)
-      : jsInvoker_(std::move(jsInvoker)) {}
+  NucleusUIScheduler(std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
+                     std::thread::id jsThreadId)
+      : jsInvoker_(std::move(jsInvoker)), jsThreadId_(jsThreadId) {}
 
   void scheduleOnUI(std::function<void()> job) override {
+    if (canInvokeSync()) {
+      invokeSync(job, [this] { requestTrigger(); });
+      return;
+    }
     worklets::UIScheduler::scheduleOnUI(std::move(job));
+    if (isOnUIThread() && drainingUI_) {
+      return;
+    }
+    requestTrigger();
+  }
+
+protected:
+  bool queryIsOnUIThread() const override {
+    return std::this_thread::get_id() == jsThreadId_;
+  }
+
+private:
+  void requestTrigger() {
     if (scheduledOnUI_.exchange(true)) {
       return;
     }
     jsInvoker_->invokeAsync(
         [weakSelf = weak_from_this()](facebook::jsi::Runtime &) {
           if (auto self = weakSelf.lock()) {
-            self->triggerUI();
+            self->triggerUI([self] { self->requestTrigger(); });
           }
         });
   }
 
-private:
   std::shared_ptr<facebook::react::CallInvoker> jsInvoker_;
+  std::thread::id jsThreadId_;
 };
 
 facebook::jsi::Value booleanResult(bool value) {
@@ -180,7 +205,8 @@ private:
     if (workletsProxy_ != nullptr) {
       return;
     }
-    uiScheduler_ = std::make_shared<NucleusUIScheduler>(jsInvoker_);
+    uiScheduler_ =
+        std::make_shared<NucleusUIScheduler>(jsInvoker_, jsThreadId_);
     runtimeStatus_ = std::make_shared<worklets::RNRuntimeStatus>();
     std::weak_ptr<NucleusAnimationFrameClock> weakClock = frameClock_;
     auto runtimeBindings =
@@ -193,18 +219,20 @@ private:
                 },
             .nativeLoggingHook = {},
         });
-    workletsProxy_ = std::make_shared<worklets::WorkletsModuleProxy>(
-        runtime_, jsInvoker_, uiScheduler_,
-        [thread = jsThreadId_]() {
+    auto jsScheduler = std::make_shared<worklets::JSScheduler>(
+        runtime_, jsInvoker_, [thread = jsThreadId_]() {
           return std::this_thread::get_id() == thread;
-        },
-        runtimeBindings,
-        worklets::BundleModeConfig{
-            .enabled = false,
-            .script = nullptr,
-            .sourceURL = "",
-        },
-        runtimeStatus_);
+        });
+    auto proxy = std::make_shared<worklets::WorkletsModuleProxy>(
+        jsScheduler, uiScheduler_, runtimeBindings, runtimeStatus_);
+    // Legacy mode: the UI Worklet Runtime starts from the unpacker the bundle
+    // hands over, so attaching supplies the disabled Bundle Mode config.
+    proxy->attachToRNRuntime(runtime_, worklets::BundleModeConfig{
+                                           .enabled = false,
+                                           .script = nullptr,
+                                           .sourceURL = "",
+                                       });
+    workletsProxy_ = std::move(proxy);
   }
 
   void startWorklets() {
@@ -250,6 +278,7 @@ private:
               }
               return 0.0;
             },
+        .isSensorAvailable = [](int) { return false; },
         .registerSensor = [](int, int, int,
                              std::function<void(double[], int)>) { return -1; },
         .unregisterSensor = [](int) {},
@@ -263,17 +292,16 @@ private:
                                    std::function<void(bool)>) {},
         .detachPseudoSelector = [](facebook::react::Tag,
                                    reanimated::PseudoSelector) {},
-        .cssCanRouteProperty =
-            [](const std::string &, const reanimated::css::EasingConfig &) {
-              return false;
+        // Mounted-view read-back serves reanimated's runtime tests; Nucleus
+        // has no platform view to read, which reanimated reports as null.
+        .obtainMountedViewProps =
+            [](facebook::react::Tag, bool)
+                -> std::optional<reanimated::MountedViewProps> {
+              return std::nullopt;
             },
-        .cssApplyTransition =
-            [](facebook::react::Tag, const std::string &,
-               const reanimated::css::PlatformValue &,
-               const reanimated::css::PlatformValue &,
-               const reanimated::CSSTransitionPropertySettings *,
-               double) { return false; },
-        .cssRemoveTransition = [](facebook::react::Tag, const std::string &) {},
+        // No platform backends: CSS transitions and animations run on
+        // reanimated's C++ loop and commit through the animation backend.
+        .platformTransitionBackend = nullptr,
         .platformAnimationFactory = nullptr,
     };
 

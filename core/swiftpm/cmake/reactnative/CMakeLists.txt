@@ -163,7 +163,8 @@ rn_glob(RC_SRC "${RC}" "${RN_EXCLUDE_PATTERNS}"
     react/nativemodule/defaults react/nativemodule/devtoolsruntimesettings react/nativemodule/dom
     react/nativemodule/featureflags react/nativemodule/idlecallbacks
     react/nativemodule/intersectionobserver react/nativemodule/microtasks
-    react/nativemodule/mutationobserver react/nativemodule/webperformance react/networking
+    react/nativemodule/mutationobserver react/nativemodule/resizeobserver
+    react/nativemodule/webperformance react/networking
     react/performance/cdpmetrics react/performance/timeline react/renderer/animated
     react/renderer/animated/drivers react/renderer/animated/event_drivers
     react/renderer/animated/internal react/renderer/animated/nodes react/renderer/animationbackend
@@ -182,7 +183,8 @@ rn_glob(RC_SRC "${RC}" "${RN_EXCLUDE_PATTERNS}"
     react/renderer/imagemanager/platform/cxx/react/renderer/imagemanager react/renderer/leakchecker
     react/renderer/mapbuffer react/renderer/mounting react/renderer/mounting/internal
     react/renderer/mounting/stubs react/renderer/observers/events react/renderer/observers/intersection
-    react/renderer/observers/mutation react/renderer/runtimescheduler react/renderer/scheduler
+    react/renderer/observers/mutation react/renderer/observers/resize
+    react/renderer/runtimescheduler react/renderer/scheduler
     react/renderer/telemetry react/renderer/textlayoutmanager
     react/renderer/textlayoutmanager/platform/cxx/react/renderer/textlayoutmanager
     react/renderer/uimanager react/renderer/uimanager/consistency react/renderer/viewtransition
@@ -194,8 +196,7 @@ target_include_directories(react_native PUBLIC ${RN_INCLUDES} ${DEP_INCLUDES})
 
 # ── react_cxx_platform ────────────────────────────────────────────────────────
 rn_glob(RCXXP_SRC "${RCXXP}" "${RCXXP_EXCLUDE_PATTERNS}"
-    react/coremodules react/devsupport react/http react/io react/logging
-    react/runtime/platform/cxx/react/runtime react/threading)
+    react/coremodules react/devsupport react/http react/io react/logging react/threading)
 add_library(react_cxx_platform STATIC ${RCXXP_SRC})
 target_compile_options(react_cxx_platform PRIVATE -fexceptions -frtti ${RN_DEFS} ${RN_WARN})
 target_include_directories(react_cxx_platform PUBLIC ${RN_INCLUDES} ${DEP_INCLUDES})
@@ -213,7 +214,7 @@ file(GLOB_RECURSE WORKLETS_SRC CONFIGURE_DEPENDS
 add_library(worklets STATIC ${WORKLETS_SRC})
 target_compile_options(worklets PRIVATE
     -fexceptions -frtti ${RN_DEFS} ${RN_WARN}
-    -DNUCLEUS=1 -DWORKLETS_VERSION=0.13.0)
+    -DNUCLEUS=1 -DWORKLETS_VERSION=0.14.1)
 target_include_directories(worklets PUBLIC
     ${WORKLETS_ROOT}/Common/cpp ${RN_INCLUDES} ${DEP_INCLUDES})
 target_link_libraries(worklets PUBLIC react_native)
@@ -231,8 +232,8 @@ add_library(reanimated STATIC
     ${REANIMATED_NATIVE_VIEW_SRC})
 target_compile_options(reanimated PRIVATE
     -fexceptions -frtti ${RN_DEFS} ${RN_WARN}
-    -DNUCLEUS=1 -DREANIMATED_VERSION=4.6.0
-    "-DREANIMATED_FEATURE_FLAGS=[RUNTIME_TEST_FLAG:false][DISABLE_COMMIT_PAUSING_MECHANISM:false][ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS:false][IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS:false][EXPERIMENTAL_CSS_ANIMATIONS_FOR_SVG_COMPONENTS:true][IOS_CSS_CORE_ANIMATION:false][ANDROID_CSS_PLATFORM_TRANSITIONS:false][USE_SYNCHRONIZABLE_FOR_MUTABLES:true][USE_COMMIT_HOOK_ONLY_FOR_REACT_COMMITS:true][ENABLE_SHARED_ELEMENT_TRANSITIONS:false][FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS:false][USE_ANIMATION_BACKEND:true]")
+    -DNUCLEUS=1 -DREANIMATED_VERSION=4.8.1
+    "-DREANIMATED_FEATURE_FLAGS=[RUNTIME_TEST_FLAG:false][DISABLE_COMMIT_PAUSING_MECHANISM:false][ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS:false][IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS:false][EXPERIMENTAL_CSS_ANIMATIONS_FOR_SVG_COMPONENTS:true][IOS_CSS_CORE_ANIMATION:false][ANDROID_CSS_PLATFORM_TRANSITIONS:false][USE_COMMIT_HOOK_ONLY_FOR_REACT_COMMITS:true][ENABLE_SHARED_ELEMENT_TRANSITIONS:true][USE_LEGACY_LAYOUT_ANIMATIONS_PROXY:false][FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS:false][USE_ANIMATION_BACKEND:true]")
 target_include_directories(reanimated PUBLIC
     ${REANIMATED_ROOT}/Common/cpp
     ${REANIMATED_ROOT}/Common/NativeView

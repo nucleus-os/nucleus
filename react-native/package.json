@@ -8,7 +8,7 @@
     "packages/*/js"
   ],
   "scripts": {
-    "lint": "eslint . --ext .js,.ts,.tsx",
+    "lint": "eslint .",
     "lint:fix": "bun run lint -- --fix",
     "fmt": "prettier -w .",
     "fmt:check": "prettier -c .",
@@ -20,47 +20,41 @@
   "license": "MIT",
   "dependencies": {
     "@nucleus-os/metro-resolver": "workspace:*",
-    "@shopify/react-native-skia": "2.6.3-next.1",
-    "react-native-gesture-handler": "3.0.0-nightly-20260410-9a6c6096e",
-    "react-native-reanimated": "4.6.0-nightly-20260812-0f8cf6dcc",
-    "react-native-svg": "15.15.5",
-    "react-native-wgpu": "0.5.8",
-    "react-native-worklets": "0.13.0-nightly-20260812-0f8cf6dcc",
-    "zustand": "^5.0.15"
+    "react-native-gesture-handler": "3.5.1",
+    "react-native-reanimated": "4.8.1",
+    "react-native-svg": "15.16.2",
+    "react-native-worklets": "0.14.1",
+    "zustand": "^5.1.0"
   },
   "overrides": {
-    "hermes-compiler": "250829098.0.17",
-    "react": "19.2.8"
+    "hermes-compiler": "260318099.0.5",
+    "react": "19.3.1"
   },
   "patchedDependencies": {
-    "react-native-wgpu@0.5.8": "patches/react-native-wgpu.patch",
-    "react-native-reanimated@4.6.0-nightly-20260812-0f8cf6dcc": "patches/react-native-reanimated@4.6.0-nightly-20260812-0f8cf6dcc.patch",
-    "react-native-worklets@0.13.0-nightly-20260812-0f8cf6dcc": "patches/react-native-worklets@0.13.0-nightly-20260812-0f8cf6dcc.patch"
+    "react-native-reanimated@4.8.1": "patches/react-native-reanimated@4.8.1.patch",
+    "react-native-worklets@0.14.1": "patches/react-native-worklets@0.14.1.patch"
   },
   "devDependencies": {
-    "@babel/core": "^7.28.5",
-    "@babel/eslint-parser": "^7.28.5",
-    "@babel/plugin-syntax-flow": "^7.27.1",
-    "@babel/plugin-transform-flow-strip-types": "^7.27.1",
-    "@react-native/babel-preset": "0.87.1",
-    "@react-native/metro-config": "0.87.1",
-    "@rnx-kit/metro-config": "^2.2.1",
-    "@rnx-kit/metro-resolver-symlinks": "^0.2.8",
-    "@types/node": "^26.2.0",
-    "@types/react": "^19.1.1",
-    "@typescript-eslint/eslint-plugin": "^8.67.0",
-    "@typescript-eslint/parser": "^8.67.0",
+    "@babel/core": "^8.1.5",
+    "@babel/eslint-parser": "^8.1.5",
+    "@babel/plugin-syntax-flow": "^8.1.5",
+    "@babel/plugin-transform-flow-strip-types": "^8.1.5",
+    "@react-native/babel-preset": "0.88.1",
+    "@react-native/metro-config": "0.88.1",
+    "@rnx-kit/metro-config": "^2.2.6",
+    "@rnx-kit/metro-resolver-symlinks": "^0.3.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "babel-plugin-react-compiler": "^1.0.0",
-    "eslint": "^9.39.0",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.4",
-    "eslint-plugin-react": "^7.37.5",
-    "eslint-plugin-react-hooks": "^7.0.1",
-    "metro": "^0.87.0",
-    "prettier": "^3.7.4",
-    "react": "19.2.8",
-    "react-native": "0.87.1",
-    "tsx": "^4.23.12",
-    "typescript": "^5.9.0"
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-prettier": "^5.5.7",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "metro": "^0.87.3",
+    "prettier": "^3.10.2",
+    "react": "19.3.1",
+    "react-native": "0.88.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
   }
 }

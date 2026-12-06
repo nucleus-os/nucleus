@@ -1,10 +1,10 @@
 diff --git a/Common/cpp/reanimated/CSS/core/transition/CSSPlatformTransitionProxy.cpp b/Common/cpp/reanimated/CSS/core/transition/CSSPlatformTransitionProxy.cpp
-index 05a2889597609f56529896a3d9332842d25fcd14..fd0b9a09169ef57da694e06d1a2210a61f2ff9ba 100644
+index eebb1a5c80a55cb2464fe7fbc7691883f5e15fa6..d66341f2a33baae7322160964a3f9ec1f3e8a2be 100644
 --- a/Common/cpp/reanimated/CSS/core/transition/CSSPlatformTransitionProxy.cpp
 +++ b/Common/cpp/reanimated/CSS/core/transition/CSSPlatformTransitionProxy.cpp
-@@ -41,18 +41,14 @@ CSSTransitionConfig CSSPlatformTransitionProxy::processConfig(
-     CSSTransitionRouting &routing,
-     const double timestamp) const {
+@@ -110,18 +110,14 @@ CSSTransitionConfig CSSPlatformTransitionProxy::processConfig(
+     const bool allowPlatform,
+     const double timestamp) {
    CSSTransitionConfig loopConfig;
 -#ifndef NDEBUG
    size_t matchedValues = 0;
@@ -19,13 +19,13 @@ index 05a2889597609f56529896a3d9332842d25fcd14..fd0b9a09169ef57da694e06d1a2210a6
      }
 -#endif // NDEBUG
  
-     bool routable = canRoute(propertyName, settings.easingConfig);
+     bool routable = allowPlatform && canRoute(propertyName, settings.easingConfig);
      if (routable && hasValue) {
 diff --git a/Common/cpp/reanimated/Tools/PlatformDepMethodsHolder.h b/Common/cpp/reanimated/Tools/PlatformDepMethodsHolder.h
-index 262c495f18351f6d98e12651438fd5f2a08a187e..21b7e042638fb3d97da37c4d438f568f7b27780d 100644
+index 0dd062cce36ee06ce86ffeea7ee14c4aee4ac085..0172475a80f925fc5ba2dba4e0af095f6e1c424f 100644
 --- a/Common/cpp/reanimated/Tools/PlatformDepMethodsHolder.h
 +++ b/Common/cpp/reanimated/Tools/PlatformDepMethodsHolder.h
-@@ -31,7 +31,7 @@ using MeasureFunction = std::function<jsi::Value(jsi::Runtime &rt, const jsi::Va
+@@ -33,7 +33,7 @@ using MeasureFunction = std::function<jsi::Value(jsi::Runtime &rt, const jsi::Va
  using RequestRenderFunction = std::function<void(std::function<void(const double)>)>;
  #ifdef ANDROID
  using SynchronouslyUpdateUIPropsFunction = std::function<void(const std::vector<int> &, const std::vector<double> &)>;
