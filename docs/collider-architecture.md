@@ -288,8 +288,74 @@ only with a supported host that requires it; the interface does not justify an
 unused Podman or Docker pipeline. Login-session service bootstrap remains host
 provisioning rather than normal OCI workload management.
 
-Containers compile, test, assemble, and package only mounted inputs. Network
-acquisition occurs on the host before container execution.
+Containers compile, test, assemble, and package only mounted inputs. External
+networks belong to host-side acquisition actions alone: every dependency lookup,
+resolution, download, and source acquisition runs on the host and produces a
+pinned local input before any container runs. Host SwiftPM resolution
+materializes the exact `Package.resolved` closure into the mounted scratch and
+cache, and host Bun installs the exact `bun.lock` closure for Linux multiarch.
+Apple-container executions use the host-only network with DNS disabled, and the
+planned rootless Linux backend enforces the same isolation. An action that
+declares the cache capability of the
+[Linux x86_64 development host plan](linux-x86-64-development-host-plan.md)
+receives only a mounted Unix-domain socket to the host cache proxy, never a
+route, endpoint, or credential. Container work that attempts network access
+moves that acquisition into a host action; enabling networking, adding retries,
+or changing package-manager behavior is never the fix.
+
+## Hosts, Accounts, and Protected-Main CI
+
+The authoritative development checkout lives on the macOS host. Remote clients
+reach it through private SSH and editor integration and invoke the installed
+`collider` command there; no client owns a second checkout that must be
+uploaded before the Mac can build it. There is no source-snapshot service,
+Collider worker daemon or endpoint, or remote execution service: the M2 builds
+only its own checkout, and no Linux machine acts as its runner, gateway, or
+build worker. The [Linux x86_64 development host](linux-x86-64-development-host-plan.md)
+is a separate contributor workflow: an independent x86_64 clone that builds,
+tests, and runs the x86_64 graph locally, consumes signed published build
+inputs, and shares immutable action results with the M2 through a cache-only
+service. It never builds arm64 products and is never a trusted runner,
+qualification authority, or publisher.
+
+`./collider-setup.sh` validates Xcode, builds the optimized Collider, and
+installs the `collider` shim on a fresh macOS clone; Linux setup fails until the
+rootless backend exists. Setup never provisions workspace artifacts. The shim
+delegates to `tools/collider-launcher.sh` in the clone, which derives the host
+environment and refreshes the release executable whenever the Git and
+toolchain source fingerprint changes. The executable rejects direct invocation
+and refuses to run outside a clone. Every operation materializes its own
+prerequisite graph.
+
+On a host with a machine build store, a command that executes a task graph
+re-runs itself as the dedicated non-admin `nucleus-builder` account through the
+root launcher and says so on standard error; inspection and dry runs stay in the
+invoking account. Collider alone decides what crosses: `nucleus-builder-run`'s
+grammar carries no operation added to reach the builder by hand. Automated
+`main` builds and every locally initiated clean, branch, dirty, debug, and
+release build reuse the builder's one persistent Collider store,
+Apple-container application root, images, SDKs, compiler caches, and
+workspaces. The builder receives read-only access to the authoritative
+checkout; the interactive account runs no Actions service and shares no home,
+credentials, checkout write access, signing, or publication state with it.
+Locally dirty or non-`main` artifacts never qualify for delivery. Routine builds
+never wipe valid incremental state or force a clean rebuild. The shared physical
+host remains a declared residual boundary against kernel, firmware, hypervisor,
+and privileged-service escapes.
+
+Remote CI runs only exact revisions on protected `main`. Branch pushes, pull
+requests, forks, and pull-request-associated dispatches schedule no Nucleus
+compute, and an unsupported context that reaches a shared entrypoint fails
+before checkout or repository-controlled execution. Protected-main CI is the
+verification sweep: it runs the full build and test graph on the newest pushed
+revision containing a non-documentation change. The host has one execution
+admission, so a newer admitted push cancels the run in flight for an older one,
+and a superseded revision's result is discarded; a manual dispatch naming a
+revision re-verifies it without cancelling the tip's run. A push changing only
+documentation bypasses the M2 workflow and runs the GitHub-hosted documentation
+check, so it neither cancels nor queues behind a build. Local runs take the
+same admission, so they exist to shorten the feedback loop on uncommitted work,
+not to reproduce the sweep.
 
 ## CLI and Observation Contract
 

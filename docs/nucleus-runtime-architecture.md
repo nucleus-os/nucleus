@@ -33,11 +33,23 @@ The supervisor starts the compositor first, waits for typed physical-presentatio
 
 ## Package graph
 
-`core/` owns portable render/UI code and the Android application host. `react-native/` owns Hermes, Fabric, and RN bridges. `compositor/` owns Wayland/DRM policy and presentation. `shell/` owns first-party desktop product UI. `config/`, `session/`, and `platform-linux/` own shared service and platform contracts.
+`core/` owns portable render/UI code and the Android application host. `react-native/` owns Hermes, Fabric, and RN bridges. `compositor/` owns Wayland/DRM policy and presentation. `shell/` owns first-party desktop product UI. `engine/` owns the real-time 3D engine behind `NucleusEngine`. `config/`, `session/`, and `platform-linux/` own shared service and platform contracts. Collider consumes the root package only through `NucleusSessionProtocol`.
+
+There is one opinionated build: every integration compiles, with no profiles or feature flags.
+
+Third-party source lives in submodules the monorepo root manages; first-party package directories are never submodules. A submodule that needs first-party patches points at a genuine upstream fork under `nucleus-os`, and Collider validates submodules but never mutates them.
 
 Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusReactRuntime`, `NucleusFoundation`, and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
 
-Every Swift target enables C++ interoperability. C and C++ shims remain narrow; Swift domain models carry opaque handles and scalars, not imported implementation types. Throwing C++ code is contained behind `noexcept` entry points.
+### Swift and C++ boundary
+
+Every Swift target sets `.interoperabilityMode(.Cxx)`; there is no non-C++ tier, so which module may import which is never a build question. First-party C and C++ shims are SwiftPM C targets with module maps, and C++ libraries (Skia Graphite, ReactCommon, Hermes, folly) are reached through C++ interop. Keeping C++ types out of Swift domain models is held by review rather than by the module graph: the boundary carries opaque handles, scalars, and value structs of those.
+
+- **Callbacks into Swift.** A Swift→C++ callback seam is a `std::function` typedef in the public header, which Swift satisfies with `.init { … }` over a thick closure (`MountingObserver.hpp`, `ReactRuntimeHostFacade.hpp`, `TextLayoutManager.hpp`, `TurboModuleRegistry.hpp`). Swift implements a C++ virtual interface through an abstract base in the header and a bridge subclass holding those closures, either file-local behind a `noexcept` factory returning `shared_ptr` (`SwiftMountingObserverBridge.cpp`) or constructed directly (`NucleusPlatformTimerRegistry`).
+- **No manual context.** A first-party seam carries no `void *` context, no paired release callback, and no `@convention(c)` trampoline: `std::function` owns its captures and destroys them. That destruction can run arbitrary Swift deinitializers, so a replaced or cleared callable drops outside any lock the seam holds.
+- **C function pointers** are correct only where an external C library demands a function-pointer table (libwayland listeners, libdrm event handlers, PAM conversations). Seams Swift owns end to end stay Swift protocols (`RenderUploadSink`). Genuine Swift→C entry points (the JNI and headless-test harnesses) use `@c` / `@c @implementation`.
+- **C headers parse as C++.** A first-party C header declaring a non-inline function wraps it in `extern "C"`, or callers emit mangled references the C implementation never defines, which fails at link time. `static inline` façades (`NucleusLinuxDBusC.h`) need no guards.
+- **Exceptions stop at the boundary.** Swift cannot catch C++ exceptions, so an entry point into a throwing C++ library is `noexcept` with an internal catch-all.
 
 ## Rendering and presentation
 
@@ -79,6 +91,12 @@ the Linux target standard library and overlays natively for arm64 and by
 cross-compilation for amd64, assembles them into one Linux Swift SDK, installs
 the Android Swift SDK artifact, and provisions the render/RN native SDKs under
 the user cache.
+
+The React Native JavaScript workspace under `react-native/` uses Bun and `bun.lock`; no other package manager reads or rewrites it. Its exact published `react-native` package supplies the JavaScript runtime, generated TypeScript declarations, codegen scripts, ReactCommon, and the generated FBReactNativeSpec sources. The matching unmodified React Native gitlink supplies only `ReactCxxPlatform`, which the npm package omits, and the separate Hermes checkout supplies the engine Nucleus compiles. Dependency fixes are Bun patches (`patchedDependencies`, created with `bun patch`), never edits to the vendored tree.
+
+The native C++ stack is staged into per-target SDK roots such as `nucleus-native-sdk/linux-arm64`, split into `render` (owned by `core/`), `rn` (owned by `react-native/`), and `wayland` (owned by `swift-wayland/`). Skia, Wayland, Hermes, React Native C++, and their compiler caches build in component- and target-specific Collider workspaces; only finished libraries, generated public headers, pkg-config metadata, and required host tools enter the staged SDK.
+
+The Swift source closure under `swift-sdk/source/` points modified repositories at genuine `nucleus-os` forks and unmodified ones at canonical upstreams. Collider validates that source but never selects, fetches, resets, cleans, patches, or materializes it.
 
 Collider owns declared task graphs, planning, execution, artifact identity, locks, and records. Underlying build systems retain their own incremental state. Source submodules are validated pinned inputs and are never mutated by Collider.
 
