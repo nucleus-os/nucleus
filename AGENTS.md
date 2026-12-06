@@ -16,6 +16,11 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 - `collider/`, `collider/engine/`: the build tool, two Swift packages.
 - `swift-sdk/`: the Swift toolchain source closure and target SDK inputs.
 - `integration-tests/`: fixtures that consume Nucleus as a third party would.
+- `sdk-package/`: what the published `nucleus-sdk` package carries at its
+  root, including its agent skill.
+- Samples live in the separate public `nucleus-os/samples` repository and use
+  Nucleus only through the published SDK; CI builds them against each new
+  version.
 - `docs/`: every architecture, contract, plan, and research document.
 
 ## Engineering posture
@@ -38,7 +43,8 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   Facades re-export with `@_exported import`. No SPI for tests or first-party
   code.
 - New or changed `public` API carries a doc comment in the same change: it is
-  the SDK's published documentation.
+  the SDK's published documentation. Update the SDK skill in the same change
+  when it alters what the skill teaches.
 - React 19 with the React Compiler: no `useMemo`, `useCallback`, or similar.
   Never patch vendored React Native; patch dependencies with `bun patch`.
 - Scope work by files, dependencies, and risk. Never give wall-clock estimates.
