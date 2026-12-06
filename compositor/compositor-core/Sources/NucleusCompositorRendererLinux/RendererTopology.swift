@@ -2,6 +2,7 @@ import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
 internal import NucleusRenderer
+internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
 
@@ -103,7 +104,7 @@ extension DRMScanoutPresenter {
             drm: drm,
             slots: slots,
             format: vulkanFormatForDrm(drmFourcc),
-            queueFamily: core.graphicsFamily,
+            queueFamily: core.gpu.graphicsFamily,
             width: Int32(pixelWidth),
             height: Int32(pixelHeight),
             logicalRect: OutputRect(
@@ -141,8 +142,8 @@ extension DRMScanoutPresenter {
                 height: height,
                 modifiers: [],
                 usage: .scanout,
-                device: core.deviceHandle,
-                dispatch: core.deviceDispatch
+                device: core.gpu.deviceHandle,
+                dispatch: core.gpu.deviceDispatch
             )
         else {
             logRendererDrm(

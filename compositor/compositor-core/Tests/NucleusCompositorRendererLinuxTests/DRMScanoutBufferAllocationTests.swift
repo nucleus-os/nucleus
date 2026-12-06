@@ -8,6 +8,7 @@ import VulkanC
 
 @testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
+@testable import NucleusRendererVulkan
 
 // scanout-usage constraint is wired into the descriptor and that the plane-layout
 // packing behaves. The mandatory GPU+GBM lane opens a DRM render node, creates

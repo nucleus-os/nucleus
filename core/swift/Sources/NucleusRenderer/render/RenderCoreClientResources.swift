@@ -2,14 +2,7 @@ import NucleusDiagnostics
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
-import Vulkan
-import VulkanC
 
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Android)
-import Android
-#endif
 @MainActor
 extension RenderCore {
     /// Allocate a fresh non-zero IOSurface id for a new client surface.
@@ -25,110 +18,40 @@ extension RenderCore {
         nextContentGeneration &+= 1
         return g
     }
-    package func registerSurfaceTexture(
-        iosurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
-        drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
-        contentGeneration: UInt64, acquireFenceFd: Int32 = -1
+    /// Display `image`, a GPU-imported client image, as the content of
+    /// `iosurfaceID`. The GPU owns the import; the client's previous content
+    /// retires at the last submission that may sample it.
+    package func registerClientSurfaceImage(
+        iosurfaceID: UInt64, image: GPU.ClientImage, width: UInt32, height: UInt32,
+        contentGeneration: UInt64
     ) -> Bool {
         let commitInstant = telemetryClock.now
         func fail(_ stage: String) -> Bool {
             NucleusLogger(subsystem: "surface-texture").error(
-                "failed stage=\(stage) id=\(iosurfaceID) size=\(width)x\(height) "
-                    + "format=\(drmFormat) modifier=\(modifier) planes=\(planes.count)")
+                "failed stage=\(stage) id=\(iosurfaceID) size=\(width)x\(height)")
             return false
         }
-        guard iosurfaceID != 0 else {
-            if acquireFenceFd >= 0 { close(acquireFenceFd) }
-            return fail("invalid-id")
-        }
-        let acquireSemaphore: ClientAcquireSemaphore?
-        if acquireFenceFd >= 0 {
-            guard
-                let importedSemaphore = unsafe ClientAcquireSemaphore(
-                    device: deviceHandle, dispatch: deviceDispatch,
-                    consumingSyncFd: acquireFenceFd)
-            else { return fail("acquire-semaphore-import") }
-            acquireSemaphore = importedSemaphore
-        } else {
-            acquireSemaphore = nil
-        }
+        guard iosurfaceID != 0 else { return fail("invalid-id") }
         guard let driver = frameDriver else { return fail("missing-frame-driver") }
-        guard !planes.isEmpty else { return fail("missing-planes") }
-        var importedFdBySource: [Int32: Int32] = [:]
-        var importPlanes: [DmaBufPlane] = []
-        importPlanes.reserveCapacity(planes.count)
-        for plane in planes {
-            let sourceFd = plane.fd >= 0 ? plane.fd : fd
-            if importedFdBySource[sourceFd] == nil {
-                let imported = dup(sourceFd)
-                guard imported >= 0 else {
-                    for imported in importedFdBySource.values { close(imported) }
-                    return fail("dup-fd")
-                }
-                importedFdBySource[sourceFd] = imported
-            }
-            importPlanes.append(
-                DmaBufPlane(
-                    fd: importedFdBySource[sourceFd] ?? -1,
-                    offset: plane.offset, rowPitch: plane.rowPitch))
-        }
-        guard let importFd = importPlanes.first?.fd, importFd >= 0 else {
-            for imported in importedFdBySource.values { close(imported) }
-            return fail("missing-import-fd")
-        }
-
-        let descriptor = DmaBufImageDescriptor(
-            fd: importFd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
-            planes: importPlanes, usage: DmaBufImageDescriptor.sampledUsage)
-        guard
-            let imported = unsafe importDmaBufImage(
-                device: deviceHandle, dispatch: deviceDispatch, descriptor: descriptor
-            )
-        else {
-            return fail("vulkan-import")
-        }
-
-        let params = unsafe ScanoutImageParams(
-            image: imported.handle, memory: nil, allocSize: 0,
-            width: Int32(width), height: Int32(height), format: vulkanFormatForDrm(drmFormat),
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageDescriptor.sampledUsage, queueFamilyIndex: graphicsFamily,
-            hasAlpha: true)
-        guard
-            let image = unsafe driver.registry.wrapBackendImage(
-                recorder: driver.recorder, descriptor: ScanoutSurface.descriptor(params)
-            )
-        else {
-            // The imported VkImage drops here (VkOwned deinit) — wrap failed.
-            return fail("graphite-wrap")
-        }
-
         // Client commits, frame recording, and submission are all MainActor
         // serialized. The old backing's last possible use is therefore the most
         // recent submission, not a hypothetical future frame. Retiring at
         // lastSubmittedSerial also guarantees release when replacement is the last
         // commit and no later frame is submitted.
-        if let old = importedSurfaceImages[iosurfaceID], let image = unsafe old.take() {
-            let retirement = ClientResourceRetirement.atMutation(
-                lastSubmittedSerial: lastSubmittedSerial)
-            unsafe retiredSurfaceImages.append(
-                RetiredSurfaceImage(
-                    serial: retirement.submissionSerial,
-                    image: image,
-                    releaseID: iosurfaceID))
-        }
-        importedSurfaceImages[iosurfaceID] = unsafe VkOwnedImageBox(consuming: imported)
+        let retirement = ClientResourceRetirement.atMutation(
+            lastSubmittedSerial: lastSubmittedSerial)
+        guard
+            let wrapped = unsafe gpu.importClientImage(
+                image, forClientSurface: iosurfaceID, recorder: driver.recorder,
+                retiringPreviousAt: retirement.submissionSerial)
+        else { return fail("gpu-import") }
         unsafe driver.registry.register(
-            key: .clientSurface(iosurfaceID), image: image,
+            key: .clientSurface(iosurfaceID), image: wrapped,
             width: Int32(width), height: Int32(height), contentRevision: contentGeneration)
-        pendingClientAcquireSemaphores[iosurfaceID] = acquireSemaphore
         _ = pendingShmUploads.remove(iosurfaceID)
         stagedShmUploads[iosurfaceID] = nil
         clientUploadStats.pendingBytes = pendingShmUploads.byteCount
         if let old = unsafe clientUploadTextures.removeValue(forKey: iosurfaceID) {
-            let retirement = ClientResourceRetirement.atMutation(
-                lastSubmittedSerial: lastSubmittedSerial)
             unsafe retiredClientUploadTextures.append(
                 (
                     retirement.submissionSerial,
@@ -141,63 +64,6 @@ extension RenderCore {
 
     /// The content generation for a fresh client upload.
     package func freshContentGeneration() -> UInt64 { nextGeneration() }
-
-    /// The renderer device's importable sampled dmabuf format/modifier table.
-    package func dmabufSupportedFormats() -> [DmaBufFormatModifier] {
-        sampleableDmaBufFormats
-    }
-
-    /// Probe the complete Vulkan external-memory path without registering client
-    /// content. The caller retains its fds; duplicates are consumed by the probe.
-    package func canImportSurfaceDmaBuf(
-        fd: Int32,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        modifier: UInt64,
-        planes: [DmaBufPlane]
-    ) -> Bool {
-        guard width > 0, height > 0, !planes.isEmpty,
-            sampleableDmaBufFormats.contains(
-                DmaBufFormatModifier(format: drmFormat, modifier: modifier))
-        else { return false }
-
-        var importedFdBySource: [Int32: Int32] = [:]
-        var importPlanes: [DmaBufPlane] = []
-        importPlanes.reserveCapacity(planes.count)
-        for plane in planes {
-            let sourceFd = plane.fd >= 0 ? plane.fd : fd
-            if importedFdBySource[sourceFd] == nil {
-                let imported = dup(sourceFd)
-                guard imported >= 0 else {
-                    for duplicate in importedFdBySource.values { close(duplicate) }
-                    return false
-                }
-                importedFdBySource[sourceFd] = imported
-            }
-            importPlanes.append(
-                DmaBufPlane(
-                    fd: importedFdBySource[sourceFd] ?? -1,
-                    offset: plane.offset,
-                    rowPitch: plane.rowPitch))
-        }
-        guard let importFd = importPlanes.first?.fd, importFd >= 0 else {
-            for duplicate in importedFdBySource.values { close(duplicate) }
-            return false
-        }
-        let descriptor = DmaBufImageDescriptor(
-            fd: importFd,
-            width: width,
-            height: height,
-            drmFormat: drmFormat,
-            modifier: modifier,
-            planes: importPlanes,
-            usage: DmaBufImageDescriptor.sampledUsage)
-        return unsafe importDmaBufImage(
-            device: deviceHandle,
-            dispatch: deviceDispatch,
-            descriptor: descriptor) != nil
-    }
 
     /// Copy and coalesce a client SHM update. GPU allocation/upload is deliberately
     /// deferred to `renderReady`, outside Wayland dispatch.
@@ -286,16 +152,9 @@ extension RenderCore {
 
     func commitStagedShmUploads(submissionSerial: UInt64) {
         for (iosurfaceID, staged) in stagedShmUploads {
-            // Switching from DMA-BUF to SHM retires the borrowed image only
+            // Switching from an imported image to SHM retires the import only
             // after the recording containing the upload was accepted.
-            if let old = importedSurfaceImages[iosurfaceID], let image = unsafe old.take() {
-                unsafe retiredSurfaceImages.append(
-                    RetiredSurfaceImage(
-                        serial: submissionSerial,
-                        image: image,
-                        releaseID: iosurfaceID))
-            }
-            importedSurfaceImages[iosurfaceID] = nil
+            gpu.retireClientImage(forClientSurface: iosurfaceID, at: submissionSerial)
             if let old = unsafe clientUploadTextures.updateValue(
                 staged.texture,
                 forKey: iosurfaceID)
@@ -330,10 +189,9 @@ extension RenderCore {
         clientUploadStats.pendingBytes = pendingShmUploads.byteCount
     }
     /// Drop a client surface's imported texture (surface destroyed / content
-    /// detached). Evicts the registry entry + releases the backing VkImage.
+    /// detached). Evicts the registry entry and retires the GPU import.
     package func releaseSurfaceTexture(iosurfaceID: UInt64) {
         clientCommitInstants[iosurfaceID] = nil
-        pendingClientAcquireSemaphores[iosurfaceID] = nil
         _ = frameDriver?.registry.release(.clientSurface(iosurfaceID))
         _ = pendingShmUploads.remove(iosurfaceID)
         stagedShmUploads[iosurfaceID] = nil
@@ -347,22 +205,10 @@ extension RenderCore {
                     old
                 ))
         }
-        if let old = importedSurfaceImages[iosurfaceID], let image = unsafe old.take() {
-            let retirement = ClientResourceRetirement.atMutation(
-                lastSubmittedSerial: lastSubmittedSerial)
-            unsafe retiredSurfaceImages.append(
-                RetiredSurfaceImage(
-                    serial: retirement.submissionSerial,
-                    image: image,
-                    releaseID: iosurfaceID))
-        }
-        importedSurfaceImages[iosurfaceID] = nil
-    }
-
-    /// Drop an acquire semaphore that the DRM direct-scanout path consumed through
-    /// its duplicate sync_file. It was never submitted to Vulkan and is safe to
-    /// destroy immediately after the atomic commit accepts the buffer.
-    package func discardPendingSurfaceAcquire(iosurfaceID: UInt64) {
-        pendingClientAcquireSemaphores[iosurfaceID] = nil
+        gpu.releaseClientSurface(
+            iosurfaceID,
+            at: ClientResourceRetirement.atMutation(
+                lastSubmittedSerial: lastSubmittedSerial
+            ).submissionSerial)
     }
 }

@@ -278,8 +278,56 @@ package final class ImageDecodeQueue {
         }
     }
 
+    /// A joinable decode worker thread. Darwin spells `pthread_t` as a pointer
+    /// and Glibc/Bionic as an integer; the handle is only ever joined.
+    @safe private struct WorkerThread {
+        private let handle: pthread_t
+
+        /// Start a worker that runs the decode loop of the `WorkerState`
+        /// retained at `retainedState`, taking over that retain. Returns nil,
+        /// leaving the retain with the caller, when no thread starts.
+        static func start(retainedState: UnsafeMutableRawPointer) -> WorkerThread? {
+            #if canImport(Darwin)
+            var thread: pthread_t?
+            let created = unsafe pthread_create(
+                &thread, nil,
+                { pointer in
+                    unsafe ImageDecodeQueue.WorkerThread.run(retainedState: pointer)
+                    return nil
+                }, unsafe retainedState)
+            guard created == 0, let thread = unsafe thread else { return nil }
+            return unsafe WorkerThread(handle: thread)
+            #else
+            var thread = pthread_t()
+            let created = unsafe pthread_create(
+                &thread, nil,
+                { pointer in
+                    unsafe ImageDecodeQueue.WorkerThread.run(retainedState: pointer)
+                    return nil
+                }, unsafe retainedState)
+            guard created == 0 else { return nil }
+            return WorkerThread(handle: thread)
+            #endif
+        }
+
+        private static func run(retainedState pointer: UnsafeMutableRawPointer?) {
+            let state = unsafe Unmanaged<WorkerState>
+                .fromOpaque(pointer!)
+                .takeRetainedValue()
+            state.workerLoop()
+        }
+
+        func join() {
+            #if canImport(Darwin)
+            unsafe pthread_join(handle, nil)
+            #else
+            pthread_join(handle, nil)
+            #endif
+        }
+    }
+
     private var state: WorkerState?
-    private var workers: [pthread_t] = []
+    private var workers: [WorkerThread] = []
 
     package init(
         wakeSink: any AsyncRenderWakeSink,
@@ -293,18 +341,8 @@ package final class ImageDecodeQueue {
         for _ in 0..<max(0, workerCount) {
             let retainedState =
                 unsafe Unmanaged.passRetained(state).toOpaque()
-            var thread = pthread_t()
-            let created = unsafe pthread_create(
-                &thread, nil,
-                { pointer in
-                    let state = unsafe Unmanaged<WorkerState>
-                        .fromOpaque(pointer!)
-                        .takeRetainedValue()
-                    state.workerLoop()
-                    return nil
-                }, unsafe retainedState)
-            if created == 0 {
-                workers.append(thread)
+            if let worker = unsafe WorkerThread.start(retainedState: retainedState) {
+                workers.append(worker)
             } else {
                 unsafe Unmanaged<WorkerState>
                     .fromOpaque(retainedState)
@@ -351,8 +389,8 @@ package final class ImageDecodeQueue {
     @discardableResult
     package func shutdown() -> [ImageDecodeCompletion] {
         guard let state, state.stop() else { return [] }
-        for thread in workers {
-            pthread_join(thread, nil)
+        for worker in workers {
+            worker.join()
         }
         workers.removeAll()
         let terminalCompletions = state.drain(maxCount: .max)

@@ -3,6 +3,7 @@ package import NucleusAppHostProtocols
 import NucleusDiagnostics
 package import NucleusRenderModel
 internal import NucleusRenderer
+internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
 
@@ -139,7 +140,7 @@ extension DRMScanoutPresenter {
             return nil
         }
         guard
-            let core = RenderCore.create(
+            let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
                 qualification: .platformProbe {
                     instance, physicalDevice, _ in

@@ -155,49 +155,72 @@ Status: complete for macOS; Linux and Android are checked by protected main.
 
 ## Phase 3 — Split the render core into a neutral core and GPU backends
 
+Status: active. Re-audited against the code after Phase 2: the C++ façade
+already selects its Metal or Vulkan seam per platform, and `RenderCore` itself
+owns the Vulkan instance, device, and per-client Vulkan state.
+
 This phase moves code that the
 [render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
 and [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
-plans change. Both plans are re-audited against the split before they continue.
+plans change. Neither has started a phase; both are re-audited against the
+split before they continue.
 
-`NucleusRenderer` keeps the backend-neutral pipeline:
+`NucleusRenderer` is the neutral core and builds on every platform. It keeps:
 
-- the presentation walk, `PresentationScene`, `FramePlan`, damage, and footprint;
-- `RenderTransactionLowering` consumption and Graphite recording;
-- texture identity in `TextureRegistry`, the output presentation ledger, and
-  frame demand.
+- the presentation walk, `PresentationScene`, `FramePlan`, damage, footprint,
+  and frame demand;
+- `RenderTransactionLowering` consumption, `FrameDriver`, accumulators, and
+  Graphite recording;
+- `TextureRegistry`, image decoding, shared-memory client uploads, the output
+  presentation ledger, telemetry, and snapshot capture over Graphite readback.
 
-A GPU backend protocol owns everything else:
+`RenderCore` becomes `RenderCore<GPU: RenderGPU>`. The `RenderGPU` protocol is
+the backend boundary. A conforming backend:
 
-- Graphite context creation;
-- frame-target acquisition, with a backend-associated target type;
-- recording submission with a completion signal;
-- external image import;
-- snapshot readback and capture;
-- teardown ordering.
+- creates the device and the Graphite context, and tears both down after the
+  core releases every Graphite object;
+- names its frame target as an associated type and wraps it as a Graphite
+  surface for one frame;
+- submits one recording against that target, including whatever wait and
+  signal objects the target carries;
+- imports external images and wraps them as Graphite images;
+- owns every backend-specific resource the core used to hold, and releases
+  each one when the core reports the submission serial that last used it.
 
-`AcquiredFrameTarget` and `FrameTargetKind` move into `NucleusRendererVulkan`
-with:
+Completion stays neutral: the core polls Graphite's submission serial on every
+backend. `PresentationBackend` gains `associatedtype GPU: RenderGPU`;
+`acquireTarget` returns `GPU.FrameTarget`, and `renderReady` is generic over
+the backend instead of taking an existential.
 
-- `NucleusVulkanResources`, `NucleusVulkanRequirements`, `NucleusVulkanDmaBuf`;
-- `VulkanPresentation`, `SwapchainPresenter`, `ScanoutSurface`;
-- the Vulkan half of client-surface resource state.
+`NucleusRendererVulkan` (Linux and Android) holds `VulkanRenderGPU`:
 
-`NucleusRendererMetal` implements the same protocol over `MTLDevice`,
-`MTLCommandQueue`, `MTLTexture`, and `MTLSharedEvent`.
+- the Vulkan instance and device owners, `NucleusVulkanResources`,
+  `NucleusVulkanRequirements`, and `VulkanPresentation`;
+- `VulkanFrameTarget` (formerly `AcquiredFrameTarget`) and `FrameTargetKind`;
+- `NucleusVulkanDmaBuf`, the imported client-surface images, client acquire
+  semaphores, and DMA-BUF capture;
+- `SwapchainPresenter` and `ScanoutSurface`.
 
-`Graphite.hpp` splits into a neutral header (context, recorder, recording,
-surface, image, and text) plus Vulkan and Metal headers for their context and
-texture descriptors. The compositor renderer, the window-client render engine,
-and the Android renderer move to the new targets in the same change. There is
-no compatibility alias.
+`NucleusRendererMetal` (Apple) holds `MetalRenderGPU` over `MTLDevice` and
+`MTLCommandQueue`. Its `MetalFrameTarget` is an `MTLTexture`, optionally with
+the `CAMetalDrawable` it came from; a drawable presents through a command buffer
+committed on the same queue after Graphite's submission.
+
+`Graphite.hpp` stays one header with per-platform seams, as Phase 2 left it.
+The compositor's `RendererDevice`, the window-client render engine, and the
+Android render engine and presenter move to `RenderCore<VulkanRenderGPU>` and
+`NucleusRendererVulkan` in the same change. There is no compatibility alias.
 
 Gate:
 
 - The Linux renderer, compositor renderer, window-client, and Android renderer
   tests pass, including the `gpu-headless` lane.
-- The Metal backend passes the presentation-backend contract test support on
-  the `macos-arm64` lane.
+- On the `macos-arm64` lane, `NucleusRendererTests` pass, and
+  `NucleusRendererMetalTests` render a retained tree through
+  `RenderCore<MetalRenderGPU>` into an offscreen Metal target and read back the
+  expected pixels.
+- A Metal presentation backend over offscreen targets passes the
+  presentation-backend contract test support on the `macos-arm64` lane.
 
 ## Phase 4 — Implement the AppKit window, input, and frame host
 

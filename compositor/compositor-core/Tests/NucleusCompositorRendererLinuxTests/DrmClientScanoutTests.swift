@@ -1,7 +1,8 @@
-import Testing
 import Glibc
+import NucleusRendererVulkan  // DmaBufPlane
+import Testing
+
 @testable import NucleusCompositorRendererLinux
-import NucleusRenderer  // DmaBufPlane
 
 // (drmPrimeFDToHandle → DrmFramebuffer) needs a real DRM device and is validated on
 // hardware; what is testable headlessly is the fd bookkeeping, whose failure mode —
@@ -13,7 +14,10 @@ import NucleusRenderer  // DmaBufPlane
         #expect(pipeResult == 0)
         let clientFd = fds[0]
         let otherEnd = fds[1]
-        defer { close(clientFd); close(otherEnd) }
+        defer {
+            close(clientFd)
+            close(otherEnd)
+        }
 
         let device = DrmDeviceLifetime(fileDescriptor: -1)
         let buffer = ClientScanoutBuffer.retain(
@@ -39,7 +43,10 @@ import NucleusRenderer  // DmaBufPlane
         #expect(pipeResult == 0)
         let clientFd = fds[0]
         let otherEnd = fds[1]
-        defer { close(clientFd); close(otherEnd) }
+        defer {
+            close(clientFd)
+            close(otherEnd)
+        }
 
         // Two planes sharing the descriptor's primary fd (fd == -1 → primary). Retain
         // must succeed and, on destroy, leave the client's fd open.
@@ -61,7 +68,10 @@ import NucleusRenderer  // DmaBufPlane
         var fds: [Int32] = [0, 0]
         let pipeResult = unsafe pipe(&fds)
         #expect(pipeResult == 0)
-        defer { close(fds[0]); close(fds[1]) }
+        defer {
+            close(fds[0])
+            close(fds[1])
+        }
         let ownedFence = dup(fds[0])
         let device = DrmDeviceLifetime(fileDescriptor: -1)
         let buffer = ClientScanoutBuffer.retain(

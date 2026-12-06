@@ -1,17 +1,10 @@
 package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
-import Vulkan
-import VulkanC
 
 internal import struct NucleusTypes.OutputPixelSize
 internal import struct NucleusTypes.Rect
 
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Android)
-import Android
-#endif
 @MainActor
 extension RenderCore {
     /// Observe whether an image handle has crossed the renderer's typed

@@ -267,7 +267,7 @@ let targets: [Target] = [
         dependencies: [
             "NucleusAppHostProtocols", "NucleusFoundation", "Nucleus", "NucleusApp",
             "NucleusAppHostBundle", "NucleusLayers",
-            "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
+            "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer", "NucleusRendererVulkan",
             "NucleusSkiaGraphiteBridge",
             "NucleusTextBackend", "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
             "VulkanC", "Vulkan", "Tracy", "NucleusCompositorDrmC",
@@ -278,8 +278,8 @@ let targets: [Target] = [
         dependencies: [
             "NucleusAppHostProtocols", "Nucleus", "NucleusApp", "NucleusAppHostBundle",
             "NucleusLayers", "NucleusRenderHost",
-            "NucleusRenderModel", "NucleusRenderer", "NucleusSkiaGraphiteBridge",
-            "NucleusTextBackend",
+            "NucleusRenderModel", "NucleusRenderer", "NucleusRendererVulkan",
+            "NucleusSkiaGraphiteBridge", "NucleusTextBackend",
             "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
             "NucleusCompositorRendererLinux", "VulkanC", "NucleusCompositorDrmC", "Tracy",
             "NucleusCompositorServer",
@@ -333,6 +333,7 @@ let targets: [Target] = [
             "NucleusAppHostProtocols", "NucleusCompositorRendererLinux", "Nucleus", "NucleusApp",
             "NucleusAppHostBundle",
             "NucleusLayers", "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
+            "NucleusRendererVulkan",
             "NucleusSkiaGraphiteBridge", "NucleusTextBackend", "NucleusTextRenderingBridge",
             "NucleusUI",
             "NucleusUIEmbedder", "NucleusPresentationBackendContractTestSupport",
@@ -605,10 +606,30 @@ let targets: [Target] = [
         dependencies: [
             "NucleusAppHostProtocols", "NucleusRenderModel", "NucleusTypes",
             "NucleusBlockingSynchronizationC",
-            "NucleusFoundation", "VulkanC", "Vulkan", "NucleusSkiaGraphiteBridge", "Tracy",
+            "NucleusFoundation", "NucleusSkiaGraphiteBridge", "Tracy",
         ], path: "core/swift/Sources/NucleusRenderer",
         swiftSettings: [
             .enableUpcomingFeature("InternalImportsByDefault")
+        ]),
+    .target(
+        name: "NucleusRendererVulkan",
+        dependencies: [
+            "NucleusAppHostProtocols", "NucleusRenderModel", "NucleusRenderer",
+            "NucleusFoundation", "VulkanC", "Vulkan", "NucleusSkiaGraphiteBridge",
+        ], path: "core/swift/Sources/NucleusRendererVulkan",
+        swiftSettings: [
+            .enableUpcomingFeature("InternalImportsByDefault")
+        ]),
+    .target(
+        name: "NucleusRendererMetal",
+        dependencies: ["NucleusRenderer", "NucleusSkiaGraphiteBridge"],
+        path: "core/swift/Sources/NucleusRendererMetal",
+        swiftSettings: [
+            .enableUpcomingFeature("InternalImportsByDefault")
+        ],
+        linkerSettings: [
+            .linkedFramework("Metal", .when(platforms: [.macOS])),
+            .linkedFramework("QuartzCore", .when(platforms: [.macOS])),
         ]),
     .testTarget(
         name: "NucleusRendererTests",
@@ -631,6 +652,42 @@ let targets: [Target] = [
                     "-lpthread", "-lm",
                 ], .when(platforms: [.linux, .android]))
         ]),
+    .testTarget(
+        name: "NucleusRendererVulkanTests",
+        dependencies: ["NucleusRenderer", "NucleusRendererVulkan", "Vulkan", "VulkanC"],
+        path: "core/swift/Tests/NucleusRendererVulkanTests",
+        linkerSettings: [
+            .unsafeFlags(
+                [
+                    "-Xlinker", "--start-group", "-lskia",
+                    "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
+                    "-lskcms",
+                    "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
+                    "-ljpeg12",
+                    "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
+                    "-ldng_sdk",
+                    "-lpiex",
+                    "-Xlinker", "--end-group", "-ldl",
+                    "-lpthread", "-lm",
+                ], .when(platforms: [.linux, .android]))
+        ]),
+    .target(
+        name: "NucleusRendererMetalTestSupport",
+        dependencies: [
+            "NucleusRenderer",
+            .target(name: "NucleusRendererMetal", condition: .when(platforms: [.macOS])),
+        ],
+        path: "core/swift/Tests/Support/RendererMetal"),
+    .testTarget(
+        name: "NucleusRendererMetalTests",
+        dependencies: [
+            "NucleusAppHostProtocols", "NucleusPresentationBackendContractTestSupport",
+            "NucleusRenderModel", "NucleusRenderer", "NucleusTypes",
+            .target(name: "NucleusRendererMetal", condition: .when(platforms: [.macOS])),
+            .target(
+                name: "NucleusRendererMetalTestSupport", condition: .when(platforms: [.macOS])),
+        ],
+        path: "core/swift/Tests/NucleusRendererMetalTests"),
     .testTarget(
         name: "NucleusDiagnosticsTests", dependencies: ["NucleusFoundation"],
         path: "core/swift/Tests/NucleusDiagnosticsTests"),
@@ -1362,7 +1419,7 @@ let targets: [Target] = [
             "NucleusWindowClientWayland",
             "WaylandClientDispatch", "Nucleus", "NucleusApp", "NucleusAppHostBundle",
             "NucleusLayers",
-            "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
+            "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer", "NucleusRendererVulkan",
             "NucleusSkiaGraphiteBridge",
             "NucleusTextBackend", "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
             "Vulkan", "VulkanC", "Tracy", "NucleusWindowClientVulkanWaylandC",
@@ -1401,8 +1458,8 @@ let targets: [Target] = [
             "NucleusAppHostProtocols", "NucleusAndroidHostLifecycle", "NucleusAndroidC", "Vulkan",
             "VulkanC", "Nucleus",
             "NucleusApp", "NucleusAppHostBundle", "NucleusLayers", "NucleusRenderHost",
-            "NucleusRenderModel", "NucleusRenderer", "NucleusSkiaGraphiteBridge",
-            "NucleusTextBackend",
+            "NucleusRenderModel", "NucleusRenderer", "NucleusRendererVulkan",
+            "NucleusSkiaGraphiteBridge", "NucleusTextBackend",
             "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
         ], path: "core/platform-android/swift-core"),
     .target(

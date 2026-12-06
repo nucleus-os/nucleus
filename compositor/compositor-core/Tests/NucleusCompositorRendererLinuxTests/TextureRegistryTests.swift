@@ -1,7 +1,8 @@
-import Testing
-import VulkanC
-import Vulkan
 import NucleusSkiaGraphiteBridge
+import Testing
+import Vulkan
+import VulkanC
+
 @testable import NucleusRenderer
 
 // allocator + atlas + texture registry (handle/refcount/content-revision), all
@@ -12,10 +13,16 @@ import NucleusSkiaGraphiteBridge
     @Test func guillotineAllocator() {
         // GuillotineAllocator (mirrors the Zig allocate/free test).
         var ga = GuillotineAllocator(width: 64, height: 64)
-        guard let a = ga.allocate(w: 32, h: 32) else { #expect(Bool(false), "ga-alloc-a"); return }
+        guard let a = ga.allocate(w: 32, h: 32) else {
+            #expect(Bool(false), "ga-alloc-a")
+            return
+        }
         #expect(a.x == 0 && a.y == 0, "ga-alloc-a-origin")
         #expect(ga.usedArea == 32 * 32, "ga-used-after-a")
-        guard let b = ga.allocate(w: 32, h: 32) else { #expect(Bool(false), "ga-alloc-b"); return }
+        guard let b = ga.allocate(w: 32, h: 32) else {
+            #expect(Bool(false), "ga-alloc-b")
+            return
+        }
         #expect(b.x != a.x || b.y != a.y, "ga-alloc-b-distinct")
         #expect(ga.usedArea == 2 * 32 * 32, "ga-used-after-b")
         // Free reclaims area; a same-size alloc fits again.
@@ -107,7 +114,6 @@ import NucleusSkiaGraphiteBridge
     }
 
     @Test func gpuHeadless_backendImageWrapFailsClosed() throws {
-        let registry = TextureRegistry()
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "TextureRegistryTests"
@@ -116,10 +122,8 @@ import NucleusSkiaGraphiteBridge
             var nullDesc = unsafe nucleus.skia.VulkanImageDescriptor()
             unsafe nullDesc.width = 64
             unsafe nullDesc.height = 64
-            let wrapFailed = unsafe registry.wrapBackendImage(
-                recorder: recorder, descriptor: nullDesc) == nil
+            let wrapFailed = unsafe !recorder.wrapBackendImage(nullDesc).isValid()
             #expect(wrapFailed)
-            #expect(registry.count == 0)
         }
     }
 }

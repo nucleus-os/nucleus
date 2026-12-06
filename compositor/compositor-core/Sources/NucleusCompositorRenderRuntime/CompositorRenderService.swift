@@ -1,6 +1,7 @@
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
 internal import NucleusRenderer
+internal import NucleusRendererVulkan
 
 extension DRMScanoutPresenter: CompositorRenderService {
     package func importShm(

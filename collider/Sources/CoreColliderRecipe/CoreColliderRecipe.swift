@@ -315,8 +315,9 @@ public enum CoreColliderRecipe: ColliderComponent {
     /// which is why the run names its bundles rather than testing the package.
     package static let macOSTestProducts = [
         "NucleusAppTests", "NucleusDiagnosticsTests", "NucleusRenderHostTests",
-        "NucleusRenderModelTests", "NucleusRuntimeGraphTests", "NucleusSkiaGraphiteTests",
-        "NucleusUIEmbedderTests", "NucleusUITests",
+        "NucleusRenderModelTests", "NucleusRendererMetalTests", "NucleusRendererTests",
+        "NucleusRuntimeGraphTests", "NucleusSkiaGraphiteTests", "NucleusUIEmbedderTests",
+        "NucleusUITests",
     ]
 
     package static func testMacOS(

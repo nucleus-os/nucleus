@@ -1,7 +1,8 @@
-import NucleusDiagnostics
 package import NucleusAppHostProtocols
+import NucleusDiagnostics
 package import NucleusRenderModel
 package import NucleusRenderer
+package import NucleusRendererVulkan
 import NucleusWindowClientRuntime
 import NucleusWindowClientVulkanWaylandC
 package import NucleusWindowClientWayland
@@ -130,7 +131,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
 
 @MainActor
 @safe package final class NucleusWindowClientRenderEngine {
-    package let core: RenderCore
+    package let core: RenderCore<VulkanRenderGPU>
     private var presenters: [UInt64: SwapchainPresenter] = [:]
     private var refreshMillihertzByOutput: [UInt64: Int32] = [:]
     private var presentationContextIDByOutput: [UInt64: UInt32] = [:]
@@ -153,7 +154,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                 applicationName: "Nucleus Window Client",
                 presentation: .waylandSwapchain,
                 enableValidation: enableValidation),
-            let core = RenderCore.create(
+            let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
                 qualification: .platformProbe {
                     instance, physicalDevice, queueFamily in
@@ -216,7 +217,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         }
         guard let vulkanSurface,
             let presenter = SwapchainPresenter(
-                core: core,
+                gpu: core.gpu,
                 outputID: id,
                 surface: vulkanSurface)
         else {

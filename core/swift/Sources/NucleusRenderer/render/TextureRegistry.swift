@@ -3,16 +3,14 @@
 // re-upload of unchanged content) and a refcount (governing eviction). Small
 // paint/decoration nodes pack into a
 // guillotine atlas; live client SHM content uses Graphite-owned mutable backend
-// textures staged by FrameDriver; client DMA-BUFs wrap borrowed backend textures.
+// textures staged by FrameDriver; imported client images wrap borrowed backend
+// textures.
 //
 // The allocator, atlas, and registry bookkeeping are pure and tested
-// hardware-independently (raster images need no GPU). The façade backend-texture
-// wrap (`wrapBackendImage`) compiles here; the live DMA-BUF import and Vulkan
-// ownership remain in the renderer.
+// hardware-independently (raster images need no GPU). Wrapping GPU-API images
+// belongs to the `RenderGPU` backend; the registry only holds the result.
 
 import NucleusSkiaGraphiteBridge
-import Vulkan
-import VulkanC
 
 /// Reclaimable 2D rect allocator with free-list coalescing: best-fit on the
 /// short axis, split along the axis that leaves the larger leftover strip
@@ -257,15 +255,5 @@ enum TextureRegistryKey: Equatable, Hashable {
         }
         entries[key] = e
         return false
-    }
-
-    /// Wrap a borrowed Vulkan image (an imported DMA-BUF / compositor render
-    /// texture) as a Graphite-sampleable image. The caller owns the underlying
-    /// `VkImage`'s lifetime and must keep it alive while the registry entry lives
-    func wrapBackendImage(
-        recorder: nucleus.skia.Recorder, descriptor: nucleus.skia.VulkanImageDescriptor
-    ) -> nucleus.skia.Image? {
-        let image = unsafe recorder.wrapBackendImage(descriptor)
-        return unsafe image.isValid() ? image : nil
     }
 }

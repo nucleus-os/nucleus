@@ -1,8 +1,10 @@
-import Testing
-import VulkanC
-import Vulkan
 import NucleusSkiaGraphiteBridge
+import Testing
+import Vulkan
+import VulkanC
+
 @testable import NucleusRenderer
+@testable import NucleusRendererVulkan
 
 // scanout-surface bridge. The descriptor marshaling is hardware-independent and
 // asserted field-by-field; the live wrap creates a borrowed color-attachment
@@ -49,7 +51,9 @@ import NucleusSkiaGraphiteBridge
         #expect(imageTiling == VK_IMAGE_TILING_OPTIMAL.rawValue, "desc-tiling")
         #expect(imageLayout == VK_IMAGE_LAYOUT_UNDEFINED.rawValue, "desc-layout")
         #expect(imageUsageFlags == usage.rawValue, "desc-usage")
-        #expect(imageUsageFlags & VK.ImageUsageFlags.colorAttachmentBit.rawValue != 0, "desc-usage-color-attachment")
+        #expect(
+            imageUsageFlags & VK.ImageUsageFlags.colorAttachmentBit.rawValue != 0,
+            "desc-usage-color-attachment")
         #expect(sampleCount == 1, "desc-samplecount")
         #expect(queueFamilyIndex == 3, "desc-queuefamily")
         #expect(hasAlpha == false, "desc-hasalpha")
@@ -114,13 +118,16 @@ import NucleusSkiaGraphiteBridge
         // A color-renderable Graphite Vulkan texture must carry both
         // COLOR_ATTACHMENT and INPUT_ATTACHMENT (Skia binds the dst as an input
         // attachment for blending); TRANSFER_SRC makes the readback path valid.
-        let renderUsage: VK.ImageUsageFlags = [.colorAttachmentBit, .inputAttachmentBit, .transferSrcBit]
+        let renderUsage: VK.ImageUsageFlags = [
+            .colorAttachmentBit, .inputAttachmentBit, .transferSrcBit,
+        ]
         unsafe imageInfo.usage = renderUsage.rawValue
         unsafe imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE
         unsafe imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
 
-        guard let imageOwned = unsafe dispatch.createImage(
-            device.handle, info: imageInfo)
+        guard
+            let imageOwned = unsafe dispatch.createImage(
+                device.handle, info: imageInfo)
         else {
             throw VulkanLaneTestFailure.requirement(
                 "could not create the borrowed scanout test image")
@@ -145,13 +152,15 @@ import NucleusSkiaGraphiteBridge
         var allocInfo = unsafe VkMemoryAllocateInfo()
         unsafe allocInfo.allocationSize = requirements.size
         unsafe allocInfo.memoryTypeIndex = memoryTypeIndex
-        guard let memoryOwned = unsafe dispatch.allocateMemory(
-            device.handle, info: allocInfo)
+        guard
+            let memoryOwned = unsafe dispatch.allocateMemory(
+                device.handle, info: allocInfo)
         else {
             throw VulkanLaneTestFailure.requirement(
                 "could not allocate scanout test image memory")
         }
-        let bindSucceeded = unsafe bindImage(
+        let bindSucceeded =
+            unsafe bindImage(
                 device.handle, imageOwned.handle,
                 memoryOwned.handle, 0) == VK_SUCCESS
         try requireTrue(
@@ -185,7 +194,10 @@ import NucleusSkiaGraphiteBridge
             // over a sub-region (exercises the Paint/drawRect path on a wrapped RT).
             let canvas = unsafe surface.getCanvas()
             var color = nucleus.skia.Color()
-            color.r = 0.25; color.g = 0.5; color.b = 0.75; color.a = 1
+            color.r = 0.25
+            color.g = 0.5
+            color.b = 0.75
+            color.a = 1
             unsafe canvas.clear(color)
             var paint = nucleus.skia.Paint()
             paint.color = color

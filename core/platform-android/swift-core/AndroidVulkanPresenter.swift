@@ -1,8 +1,9 @@
 internal import NucleusRenderer
+internal import NucleusRendererVulkan
 internal import VulkanC
 
 // The Android presentation backend — a thin adapter over the shared `SwapchainPresenter`
-// (in NucleusRenderer). Android surface creation and physical-device qualification happen
+// (in NucleusRendererVulkan). Android surface creation and physical-device qualification happen
 // during render-engine bootstrap; this adapter supplies only opaque composite alpha. All the
 // swapchain machinery (create/acquire/present/recreate and teardown) lives
 // once in `SwapchainPresenter`, shared with the Nucleus shell's Wayland client. It conforms to
@@ -13,18 +14,20 @@ internal import VulkanC
 // build-verified (compiles, links, WSI + render-core symbols resolve).
 @MainActor
 final class AndroidVulkanPresenter: PresentationBackend {
+    typealias GPU = VulkanRenderGPU
+
     // The single Android output id (one ANativeWindow surface).
     static let outputID: UInt64 = 1
 
     private let swapchain: SwapchainPresenter
-    /// Build over the render core's device. The core's instance must enable
+    /// Build over the render GPU's device. Its instance must enable
     /// `VK_KHR_surface` + `VK_KHR_android_surface` and its device `VK_KHR_swapchain`
     /// + `VK_KHR_swapchain_maintenance1`
     /// (`VkRequirements` `#if os(Android)`).
-    init?(core: RenderCore, surface: VulkanSurface) {
+    init?(gpu: VulkanRenderGPU, surface: VulkanSurface) {
         guard
             let swapchain = SwapchainPresenter(
-                core: core, outputID: Self.outputID, surface: surface)
+                gpu: gpu, outputID: Self.outputID, surface: surface)
         else {
             return nil
         }
@@ -48,7 +51,7 @@ final class AndroidVulkanPresenter: PresentationBackend {
     // MARK: PresentationBackend — forwarded to the shared presenter.
     func presentableOutputIDs() -> [UInt64] { swapchain.presentableOutputIDs() }
     func isReadyToPresent(_ outputID: UInt64) -> Bool { swapchain.isReadyToPresent(outputID) }
-    func acquireTarget(_ outputID: UInt64) -> AcquiredFrameTarget? {
+    func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         swapchain.acquireTarget(outputID)
     }
     func didSubmitTarget(_ outputID: UInt64) -> Bool { swapchain.didSubmitTarget(outputID) }

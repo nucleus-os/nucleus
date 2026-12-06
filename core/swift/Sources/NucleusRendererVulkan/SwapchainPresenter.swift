@@ -1,3 +1,4 @@
+package import NucleusRenderer
 import Vulkan
 import VulkanC
 
@@ -19,6 +20,8 @@ package enum SwapchainStatus: Sendable {
 /// Main-actor isolation serializes every handle access. The presenter owns all
 /// synchronization objects and generations until their completion fences signal.
 @safe package final class SwapchainPresenter: PresentationBackend {
+    package typealias GPU = VulkanRenderGPU
+
     package let outputID: UInt64
 
     /// Graphite requires input-attachment usage on every Vulkan color render
@@ -95,18 +98,18 @@ package enum SwapchainStatus: Sendable {
     package private(set) var lastExtentHeight: Int32 = 0
 
     package init?(
-        core: RenderCore, outputID: UInt64 = 1,
+        gpu: VulkanRenderGPU, outputID: UInt64 = 1,
         surface: VulkanSurface
     ) {
         self.outputID = outputID
-        unsafe self.instance = core.instanceHandle
-        self.instanceDispatch = core.instanceDispatch
-        unsafe self.physicalDevice = core.physicalDevice
-        self.queueFamily = core.graphicsFamily
-        unsafe self.device = core.deviceHandle
-        self.deviceDispatch = core.deviceDispatch
-        unsafe self.queue = core.graphicsQueue
-        guard unsafe surface.instance == core.instanceHandle else { return nil }
+        unsafe self.instance = gpu.instanceHandle
+        self.instanceDispatch = gpu.instanceDispatch
+        unsafe self.physicalDevice = gpu.physicalDevice
+        self.queueFamily = gpu.graphicsFamily
+        unsafe self.device = gpu.deviceHandle
+        self.deviceDispatch = gpu.deviceDispatch
+        unsafe self.queue = gpu.graphicsQueue
+        guard unsafe surface.instance == gpu.instanceHandle else { return nil }
         unsafe self.surface = surface.handle
         self.surfaceOwner = surface
         guard createFrameSlots(count: 2) else {
@@ -358,7 +361,7 @@ package enum SwapchainStatus: Sendable {
         return unsafe !slot.inFlight || getFenceStatus(device, slot.completionFence) == VK_SUCCESS
     }
 
-    package func acquireTarget(_ outputID: UInt64) -> AcquiredFrameTarget? {
+    package func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         guard outputID == self.outputID, acquired == nil,
             let generation = activeGeneration,
             let acquireNextImage = unsafe deviceDispatch.vkAcquireNextImageKHR,
@@ -407,7 +410,7 @@ package enum SwapchainStatus: Sendable {
             slotIndex: slotIndex, rendererSubmitted: false, completionEnqueued: false)
         nextFrameSlot = (slotIndex + 1) % frameSlots.count
 
-        return unsafe AcquiredFrameTarget(
+        return unsafe VulkanFrameTarget(
             image: image, width: lastExtentWidth, height: lastExtentHeight,
             format: surfaceFormat.format, tiling: VK_IMAGE_TILING_OPTIMAL,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,

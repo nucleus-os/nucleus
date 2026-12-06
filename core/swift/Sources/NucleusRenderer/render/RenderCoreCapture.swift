@@ -1,14 +1,7 @@
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
-import Vulkan
-import VulkanC
 
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Android)
-import Android
-#endif
 @MainActor
 extension RenderCore {
     // MARK: - Screencopy / screenshot readback
@@ -22,7 +15,7 @@ extension RenderCore {
         sourceY: Int32 = 0,
         sourceWidth: Int32 = 0,
         sourceHeight: Int32 = 0,
-        completion: @escaping @MainActor (PixelCapture?) -> Void
+        completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
     ) -> UInt64? {
         guard !captureWorkStalled else { return nil }
         guard let driver = frameDriver,
@@ -60,15 +53,15 @@ extension RenderCore {
             pixelCaptureJobByRequest[requestID] = jobID
             coalescedPixelCaptureCount &+= 1
             capturePollDelayNanoseconds =
-                Self.capturePollMinimumNanoseconds
+                RenderCaptureLimits.pollMinimumNanoseconds
             publishCaptureQueueTelemetry()
             return requestID
         }
         guard
             pendingPixelCaptureJobs.count
-                < Self.maximumPendingPixelCaptureJobs,
+                < RenderCaptureLimits.maximumPendingPixelJobs,
             pendingPixelCaptureBytes
-                <= Self.maximumPendingPixelCaptureBytes - byteCount
+                <= RenderCaptureLimits.maximumPendingPixelBytes - byteCount
         else {
             rejectCapture()
             return nil
@@ -96,7 +89,7 @@ extension RenderCore {
         pixelCaptureJobByKey[key] = requestID
         pixelCaptureJobByRequest[requestID] = requestID
         pendingPixelCaptureBytes += byteCount
-        capturePollDelayNanoseconds = Self.capturePollMinimumNanoseconds
+        capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
         publishCaptureQueueTelemetry()
         return requestID
     }
@@ -106,11 +99,11 @@ extension RenderCore {
     @discardableResult
     package func beginReadSurfaceTextureBGRA(
         iosurfaceID: UInt64,
-        completion: @escaping @MainActor (PixelCapture?) -> Void
+        completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
     ) -> UInt64? {
         guard !captureWorkStalled,
             pendingPixelCaptureJobs.count
-                < Self.maximumPendingPixelCaptureJobs
+                < RenderCaptureLimits.maximumPendingPixelJobs
         else {
             rejectCapture()
             return nil
@@ -125,7 +118,7 @@ extension RenderCore {
             let byteCount = Self.captureByteCount(
                 width: Int(width), height: Int(height)),
             pendingPixelCaptureBytes
-                <= Self.maximumPendingPixelCaptureBytes - byteCount
+                <= RenderCaptureLimits.maximumPendingPixelBytes - byteCount
         else {
             rejectCapture()
             return nil
@@ -165,82 +158,72 @@ extension RenderCore {
                 completion: completion))
         pixelCaptureJobByRequest[requestID] = requestID
         pendingPixelCaptureBytes += byteCount
-        capturePollDelayNanoseconds = Self.capturePollMinimumNanoseconds
+        capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
         publishCaptureQueueTelemetry()
         return requestID
     }
 
-    /// Queue a compositor-accumulator blit into a client dmabuf without waiting on
-    /// the CPU. The imported image and Graphite surface are retained until the GPU
-    /// completion serial advances past this capture.
-    @discardableResult
-    package func beginCaptureOutputToDmabuf(
-        outputID: UInt64,
-        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane], sourceX: Int32 = 0, sourceY: Int32 = 0,
-        sourceWidth: Int32 = 0, sourceHeight: Int32 = 0,
-        overlay: CaptureOverlay? = nil,
-        completion: @escaping @MainActor (Bool) -> Void
-    ) -> UInt64? {
+    /// Whether a blit of `outputID`'s accumulator into an external target of
+    /// `width`×`height` would be admitted now. A GPU backend checks this before
+    /// importing the target so a refused capture costs no import.
+    package func admitsTargetCapture(outputID: UInt64, width: UInt32, height: UInt32) -> Bool {
         guard !captureWorkStalled,
-            pendingDmabufCaptures.count
-                < Self.maximumPendingDmabufCaptureJobs,
+            pendingTargetCaptures.count
+                < RenderCaptureLimits.maximumPendingTargetJobs,
             let checkedWidth = Int32(exactly: width),
             let checkedHeight = Int32(exactly: height),
             checkedWidth > 0, checkedHeight > 0
         else {
             rejectCapture()
-            return nil
+            return false
         }
+        return frameDriver?.accumulator(for: outputID) != nil
+    }
+
+    /// Queue a blit of `outputID`'s composited accumulator into `target`, an
+    /// external image the GPU imported, without waiting on the CPU. `backing`
+    /// owns the import; it and the Graphite surface over it stay alive until the
+    /// GPU completion serial advances past this capture, and the surface is
+    /// released first.
+    @discardableResult
+    package func beginCaptureOutput(
+        outputID: UInt64,
+        into target: GPU.FrameTarget,
+        retaining backing: AnyObject,
+        sourceX: Int32 = 0, sourceY: Int32 = 0,
+        sourceWidth: Int32 = 0, sourceHeight: Int32 = 0,
+        overlay: CaptureOverlay? = nil,
+        completion: @escaping @MainActor (Bool) -> Void
+    ) -> UInt64? {
         guard let driver = frameDriver,
             let accumulator = driver.accumulator(for: outputID)
         else { return nil }
         let startedAt = telemetryClock.now
-        let descriptor = DmaBufImageDescriptor(
-            fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
-            planes: planes, usage: DmaBufImageDescriptor.scanoutUsage)
         guard
-            let imported = unsafe importDmaBufImage(
-                device: deviceHandle, dispatch: deviceDispatch, descriptor: descriptor
-            )
-        else { return nil }
-        guard
+            let surface = unsafe gpu.makeSurface(for: target, recorder: driver.recorder),
             let submitted = unsafe submitAccumulatorBlit(
-                accumulator, image: imported.handle, recorder: driver.recorder,
-                width: checkedWidth, height: checkedHeight,
-                format: vulkanFormatForDrm(drmFormat),
+                accumulator, onto: surface, recorder: driver.recorder,
                 sourceX: sourceX, sourceY: sourceY,
                 sourceWidth: sourceWidth, sourceHeight: sourceHeight, overlay: overlay)
-        else {
-            _ = unsafe consume imported
-            return nil
-        }
+        else { return nil }
         let requestID = allocateCaptureRequestID()
-        pendingDmabufCaptures[requestID] = unsafe PendingDmabufCapture(
-            submissionSerial: submitted.serial,
-            surface: submitted.surface,
-            image: VkOwnedImageBox(consuming: imported),
+        pendingTargetCaptures[requestID] = unsafe PendingTargetCapture(
+            submissionSerial: submitted,
+            surface: surface,
+            backing: backing,
             startedAt: startedAt,
             completion: completion)
-        capturePollDelayNanoseconds = Self.capturePollMinimumNanoseconds
+        capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
         publishCaptureQueueTelemetry()
         return requestID
     }
 
     func submitAccumulatorBlit(
-        _ accumulator: OutputAccumulator, image: VkImage, recorder: nucleus.skia.Recorder,
-        width: Int32, height: Int32, format: VkFormat,
+        _ accumulator: OutputAccumulator, onto surface: nucleus.skia.Surface,
+        recorder: nucleus.skia.Recorder,
         sourceX: Int32, sourceY: Int32, sourceWidth: Int32, sourceHeight: Int32,
         overlay: CaptureOverlay?
-    ) -> (surface: nucleus.skia.Surface, serial: UInt64)? {
-        let params = unsafe ScanoutImageParams(
-            image: image, memory: nil, allocSize: 0,
-            width: width, height: height, format: format,
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageDescriptor.scanoutUsage, queueFamilyIndex: graphicsFamily,
-            hasAlpha: false)
-        let surface = unsafe ScanoutSurface.wrap(recorder: recorder, params: params)
+    ) -> UInt64? {
         var source: nucleus.skia.RectF?
         if sourceWidth > 0, sourceHeight > 0 {
             var rect = nucleus.skia.RectF()
@@ -279,12 +262,12 @@ extension RenderCore {
                 context.submitAsync(recording, serial))
         else { return nil }
         lastSubmittedSerial = serial
-        return unsafe (surface, serial)
+        return serial
     }
 
     package var hasPendingCaptureWork: Bool {
         !pendingPixelCaptureJobs.isEmpty
-            || !pendingDmabufCaptures.isEmpty
+            || !pendingTargetCaptures.isEmpty
     }
 
     /// The host folds this relative delay into its single reactor timer. Fast
@@ -337,9 +320,9 @@ extension RenderCore {
                     elapsedNanoseconds(
                         copyStartedAt, telemetryClock.now)) / 1_000_000.0)
             unsafe pending.retainedSurface = nil
-            let capture: PixelCapture? =
+            let capture: RenderCorePixelCapture? =
                 status == nucleus.skia.Status.ok
-                ? PixelCapture(
+                ? RenderCorePixelCapture(
                     pixels: pixels,
                     width: pending.width,
                     height: pending.height,
@@ -358,12 +341,12 @@ extension RenderCore {
             }
         }
 
-        let completedDmabufIDs = pendingDmabufCaptures.compactMap {
+        let completedTargetIDs = pendingTargetCaptures.compactMap {
             $0.value.submissionSerial <= completedSerial ? $0.key : nil
         }
-        for requestID in completedDmabufIDs {
+        for requestID in completedTargetIDs {
             guard
-                let pending = pendingDmabufCaptures.removeValue(
+                let pending = pendingTargetCaptures.removeValue(
                     forKey: requestID)
             else { continue }
             madeProgress = true
@@ -386,14 +369,14 @@ extension RenderCore {
 
         detectCaptureStall()
         if madeProgress {
-            capturePollDelayNanoseconds = Self.capturePollMinimumNanoseconds
+            capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
         } else {
             let doubled =
                 capturePollDelayNanoseconds
                 .multipliedReportingOverflow(by: 2)
             capturePollDelayNanoseconds = min(
                 doubled.overflow ? UInt64.max : doubled.partialValue,
-                Self.capturePollMaximumNanoseconds)
+                RenderCaptureLimits.pollMaximumNanoseconds)
         }
         publishCaptureQueueTelemetry()
     }
@@ -410,7 +393,7 @@ extension RenderCore {
             publishCaptureQueueTelemetry()
             return
         }
-        if let pending = pendingDmabufCaptures[requestID] {
+        if let pending = pendingTargetCaptures[requestID] {
             pending.completion = nil
             publishCaptureQueueTelemetry()
         }
@@ -443,17 +426,17 @@ extension RenderCore {
             pendingPixelCaptureJobs.values.map {
                 elapsedNanoseconds($0.startedAt, now)
             }.max() ?? 0
-        let oldestDmabuf =
-            pendingDmabufCaptures.values.map {
+        let oldestTarget =
+            pendingTargetCaptures.values.map {
                 elapsedNanoseconds($0.startedAt, now)
             }.max() ?? 0
         guard
-            max(oldestPixel, oldestDmabuf)
-                >= Self.captureStallNanoseconds
+            max(oldestPixel, oldestTarget)
+                >= RenderCaptureLimits.stallNanoseconds
         else { return }
 
         captureWorkStalled = true
-        var pixelFailures: [@MainActor (PixelCapture?) -> Void] = []
+        var pixelFailures: [@MainActor (RenderCorePixelCapture?) -> Void] = []
         for pending in pendingPixelCaptureJobs.values {
             for index in pending.subscribers.indices {
                 pixelCaptureJobByRequest[
@@ -464,16 +447,16 @@ extension RenderCore {
                 }
             }
         }
-        var dmabufFailures: [@MainActor (Bool) -> Void] = []
-        for pending in pendingDmabufCaptures.values {
+        var targetFailures: [@MainActor (Bool) -> Void] = []
+        for pending in pendingTargetCaptures.values {
             if let completion = pending.completion {
-                dmabufFailures.append(completion)
+                targetFailures.append(completion)
                 pending.completion = nil
             }
         }
         Trace.plot("swift.nucleus.renderer.capture.stalled", UInt64(1))
         for completion in pixelFailures { completion(nil) }
-        for completion in dmabufFailures { completion(false) }
+        for completion in targetFailures { completion(false) }
     }
 
     func publishCaptureQueueTelemetry() {
@@ -488,7 +471,7 @@ extension RenderCore {
             coalescedPixelCaptureCount)
         Trace.plot(
             "swift.nucleus.renderer.capture.pending_dmabufs",
-            UInt64(pendingDmabufCaptures.count))
+            UInt64(pendingTargetCaptures.count))
         Trace.plot(
             "swift.nucleus.renderer.capture.cancelled_pixel_jobs",
             UInt64(
@@ -498,7 +481,7 @@ extension RenderCore {
         Trace.plot(
             "swift.nucleus.renderer.capture.cancelled_dmabufs",
             UInt64(
-                pendingDmabufCaptures.values.filter {
+                pendingTargetCaptures.values.filter {
                     $0.completion == nil
                 }.count))
     }

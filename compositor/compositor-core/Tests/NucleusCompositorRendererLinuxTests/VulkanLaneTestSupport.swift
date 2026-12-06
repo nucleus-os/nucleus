@@ -7,6 +7,7 @@ import Vulkan
 import VulkanC
 
 @testable import NucleusRenderer
+@testable import NucleusRendererVulkan
 
 /// The process Vulkan loader and installed ICDs are shared by every suite in this
 /// test product. Swift Testing runs suites concurrently, but concurrent loader

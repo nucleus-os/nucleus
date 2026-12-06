@@ -1,9 +1,11 @@
 import Glibc
+import NucleusRenderer
 import Synchronization
 import Testing
 import Vulkan
 import VulkanC
-@testable import NucleusRenderer
+
+@testable import NucleusRendererVulkan
 
 private enum DmaBufImportFailure: Sendable {
     case none
@@ -67,8 +69,9 @@ private enum FakeDmaBufImporter {
                 guard failure != .allocateMemory else {
                     return VK_ERROR_OUT_OF_DEVICE_MEMORY
                 }
-                guard let importInfo = unsafe info?.pointee.pNext?
-                    .assumingMemoryBound(to: VkImportMemoryFdInfoKHR.self)
+                guard
+                    let importInfo = unsafe info?.pointee.pNext?
+                        .assumingMemoryBound(to: VkImportMemoryFdInfoKHR.self)
                 else { return VK_ERROR_INVALID_EXTERNAL_HANDLE }
                 // A successful Vulkan fd import consumes ownership.
                 _ = close(unsafe importInfo.pointee.fd)
@@ -116,123 +119,6 @@ private enum FakeDmaBufImporter {
 }
 
 @Suite(.serialized) struct NucleusVulkanDmaBufTests {
-    private func convert(
-        _ pixels: [UInt8],
-        width: UInt32,
-        height: UInt32,
-        format: UInt32,
-        stride: UInt32
-    ) -> [UInt8]? {
-        convertClientShmToRGBA(
-            pixels: pixels.span,
-            width: width,
-            height: height,
-            drmFormat: format,
-            stride: stride)
-    }
-
-    @Test func convertsPaddedARGBRowsToTightRGBA() {
-        let pixels: [UInt8] = [
-            0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0xee, 0xee, 0xee, 0xee,
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xee, 0xee, 0xee, 0xee,
-        ]
-        #expect(
-            convert(
-                pixels,
-                width: 2,
-                height: 2,
-                format: DrmFourcc.argb8888,
-                stride: 12
-            ) == [
-                0x30, 0x20, 0x10, 0x40, 0x70, 0x60, 0x50, 0x80,
-                0x03, 0x02, 0x01, 0x04, 0x07, 0x06, 0x05, 0x08,
-            ])
-    }
-
-    @Test func convertsTightXRGBToOpaqueRGBA() {
-        #expect(
-            convert(
-                [0x10, 0x20, 0x30, 0x00],
-                width: 1,
-                height: 1,
-                format: DrmFourcc.xrgb8888,
-                stride: 4
-            ) == [0x30, 0x20, 0x10, 0xff])
-    }
-
-    @Test func rejectsInvalidLayoutsBeforeReading() {
-        #expect(
-            convert(
-                [],
-                width: 0,
-                height: 1,
-                format: DrmFourcc.argb8888,
-                stride: 4
-            ) == nil)
-        #expect(
-            convert(
-                [0, 0, 0, 0],
-                width: 2,
-                height: 1,
-                format: DrmFourcc.argb8888,
-                stride: 4
-            ) == nil)
-        #expect(
-            convert(
-                [0, 0, 0],
-                width: 1,
-                height: 1,
-                format: DrmFourcc.argb8888,
-                stride: 4
-            ) == nil)
-        #expect(
-            convert(
-                [0, 0, 0, 0],
-                width: 1,
-                height: 1,
-                format: 0xffff_ffff,
-                stride: 4
-            ) == nil)
-        #expect(
-            convert(
-                [],
-                width: .max,
-                height: .max,
-                format: DrmFourcc.argb8888,
-                stride: .max
-            ) == nil)
-    }
-
-    @Test func returnedPixelsDoNotBorrowSourceStorage() {
-        var source = [UInt8]([0x10, 0x20, 0x30, 0x40])
-        let converted = convertClientShmToRGBA(
-            pixels: source.span,
-            width: 1,
-            height: 1,
-            drmFormat: DrmFourcc.argb8888,
-            stride: 4)
-        source = [0xff, 0xff, 0xff, 0xff]
-        #expect(converted == [0x30, 0x20, 0x10, 0x40])
-    }
-
-    @Test func fullResolutionDestinationSizesAreTightlyPacked() {
-        for (width, height) in [(UInt32(1_920), UInt32(1_080)), (UInt32(3_840), UInt32(2_160))] {
-            let byteCount = Int(width) * Int(height) * 4
-            let source = [UInt8](repeating: 0, count: byteCount)
-            let converted = convertClientShmToRGBAWithMetrics(
-                pixels: source.span,
-                width: width,
-                height: height,
-                drmFormat: DrmFourcc.xrgb8888,
-                stride: width * 4)
-            #expect(converted?.pixels.count == byteCount)
-            #expect(converted?.metrics == ClientShmConversionMetrics(
-                fullSizeOwnedAllocations: 1,
-                ownedAllocationBytes: UInt64(byteCount),
-                bytesCopied: UInt64(byteCount)))
-        }
-    }
-
     @Test func importFailureClosesDescriptorsBeforeAnyVulkanCall() {
         let descriptor = descriptorWithPipe()
         defer { _ = close(descriptor.writeFD) }
@@ -272,19 +158,28 @@ private enum FakeDmaBufImporter {
     @Test func eachVulkanFailureRollsBackAcquiredResources() throws {
         let cases: [(DmaBufImportFailure, [String])] = [
             (.createImage, ["create-image"]),
-            (.memoryProperties, [
-                "create-image", "memory-requirements", "memory-properties",
-                "destroy-image",
-            ]),
-            (.allocateMemory, [
-                "create-image", "memory-requirements", "memory-properties",
-                "allocate-memory", "destroy-image",
-            ]),
-            (.bindMemory, [
-                "create-image", "memory-requirements", "memory-properties",
-                "allocate-memory", "bind-memory", "free-memory",
-                "destroy-image",
-            ]),
+            (
+                .memoryProperties,
+                [
+                    "create-image", "memory-requirements", "memory-properties",
+                    "destroy-image",
+                ]
+            ),
+            (
+                .allocateMemory,
+                [
+                    "create-image", "memory-requirements", "memory-properties",
+                    "allocate-memory", "destroy-image",
+                ]
+            ),
+            (
+                .bindMemory,
+                [
+                    "create-image", "memory-requirements", "memory-properties",
+                    "allocate-memory", "bind-memory", "free-memory",
+                    "destroy-image",
+                ]
+            ),
         ]
 
         for (failure, expectedEvents) in cases {
@@ -310,10 +205,11 @@ private enum FakeDmaBufImporter {
         defer { _ = close(descriptor.writeFD) }
         FakeDmaBufImporter.reset(failure: .none)
         do {
-            guard let image = unsafe importDmaBufImage(
-                device: fakeDevice,
-                operations: FakeDmaBufImporter.operations,
-                descriptor: descriptor.value)
+            guard
+                let image = unsafe importDmaBufImage(
+                    device: fakeDevice,
+                    operations: FakeDmaBufImporter.operations,
+                    descriptor: descriptor.value)
             else {
                 Issue.record("valid injected Vulkan import failed")
                 return
@@ -324,15 +220,18 @@ private enum FakeDmaBufImporter {
             #expect(fcntl(descriptor.readFD, F_GETFD) == -1)
             #expect(errno == EBADF)
         }
-        #expect(FakeDmaBufImporter.events == [
-            "create-image", "memory-requirements", "memory-properties",
-            "allocate-memory", "bind-memory", "destroy-image", "free-memory",
-        ])
+        #expect(
+            FakeDmaBufImporter.events == [
+                "create-image", "memory-requirements", "memory-properties",
+                "allocate-memory", "bind-memory", "destroy-image", "free-memory",
+            ])
     }
 
     @Test func invalidAndPartiallyAliasedPlaneLayoutsCloseEveryUniqueFd() {
-        var pipes = [[Int32](repeating: -1, count: 2),
-                     [Int32](repeating: -1, count: 2)]
+        var pipes = [
+            [Int32](repeating: -1, count: 2),
+            [Int32](repeating: -1, count: 2),
+        ]
         let firstPipeCreated = unsafe pipe(&pipes[0]) == 0
         let secondPipeCreated = unsafe pipe(&pipes[1]) == 0
         #expect(firstPipeCreated)
@@ -386,9 +285,10 @@ private enum FakeDmaBufImporter {
                 drmFormat: DrmFourcc.xrgb8888,
                 modifier: 0,
                 planes: [
-                    DmaBufPlane(offset: 0, rowPitch: 64),
+                    DmaBufPlane(offset: 0, rowPitch: 64)
                 ]),
             descriptors[0],
-            descriptors[1])
+            descriptors[1]
+        )
     }
 }

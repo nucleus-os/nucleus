@@ -2,6 +2,7 @@ internal import NucleusAndroidC
 internal import NucleusAppHostProtocols
 internal import NucleusRenderModel
 internal import NucleusRenderer
+internal import NucleusRendererVulkan
 internal import NucleusTextRenderingBridge
 internal import VulkanC
 
@@ -23,7 +24,7 @@ internal import VulkanC
 
 @MainActor
 final class AndroidRenderEngine {
-    private let core: RenderCore
+    private let core: RenderCore<VulkanRenderGPU>
     private let presenter: AndroidVulkanPresenter
     /// Surface generation the swapchain was last configured for; .max = unconfigured.
     private var configuredGeneration: UInt64 = .max
@@ -74,14 +75,14 @@ final class AndroidRenderEngine {
                 }
                 return unsafe VulkanSurfaceHandle(OpaquePointer(surface))
             }),
-            let core = RenderCore.create(
+            let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
                 qualification: .surface(surface),
                 store: store,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else { return nil }
-        guard let presenter = AndroidVulkanPresenter(core: core, surface: surface) else {
+        guard let presenter = AndroidVulkanPresenter(gpu: core.gpu, surface: surface) else {
             core.shutdownRenderResources()
             core.teardownDevice()
             return nil

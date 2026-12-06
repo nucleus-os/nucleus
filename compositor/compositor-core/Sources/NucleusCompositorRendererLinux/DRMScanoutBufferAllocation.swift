@@ -19,7 +19,7 @@
 // `OutputBufferOwner` via `makeOwner`, which captures the three destroy verbs.
 
 import NucleusCompositorDrmC
-internal import NucleusRenderer
+internal import NucleusRendererVulkan
 package import Vulkan
 package import VulkanC
 

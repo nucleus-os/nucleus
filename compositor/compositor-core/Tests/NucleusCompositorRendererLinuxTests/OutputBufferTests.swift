@@ -1,7 +1,9 @@
 import Testing
-import VulkanC
 import Vulkan
+import VulkanC
+
 @testable import NucleusRenderer
+@testable import NucleusRendererVulkan
 
 // owner's three-lifetime destroy-once/ordering contract, the mailbox ring, the
 // SHM→RGBA conversion, and the DMA-BUF import VkImageCreateInfo chain
@@ -29,7 +31,9 @@ import Vulkan
         #expect(ring.acquireSlot() == 2, "mailbox-slot-2")
         #expect(ring.acquireSlot() == 0, "mailbox-wrap")
 
-        #expect(ScanoutCopy(sourceGeneration: 4, targetGeneration: 7) == ScanoutCopy(sourceGeneration: 4, targetGeneration: 7), "scanout-copy-eq")
+        #expect(
+            ScanoutCopy(sourceGeneration: 4, targetGeneration: 7)
+                == ScanoutCopy(sourceGeneration: 4, targetGeneration: 7), "scanout-copy-eq")
         #expect(vulkanFormatForDrm(DrmFourcc.xrgb8888) == VK_FORMAT_B8G8R8A8_UNORM)
         #expect(vulkanFormatForDrm(DrmFourcc.argb8888) == VK_FORMAT_B8G8R8A8_UNORM)
         #expect(vulkanFormatForDrm(DrmFourcc.xbgr8888) == VK_FORMAT_R8G8B8A8_UNORM)
@@ -67,8 +71,9 @@ import Vulkan
             #expect(headFormat == VK_FORMAT_B8G8R8A8_UNORM, "chain-format")
             #expect(headWidth == 256 && headHeight == 128, "chain-extent")
             #expect(
-                headUsage == (VK.ImageUsageFlags.sampledBit.rawValue
-                    | VK.ImageUsageFlags.colorAttachmentBit.rawValue),
+                headUsage
+                    == (VK.ImageUsageFlags.sampledBit.rawValue
+                        | VK.ImageUsageFlags.colorAttachmentBit.rawValue),
                 "chain-usage")
 
             guard let raw1 = unsafe head.pointee.pNext else {
@@ -128,8 +133,9 @@ import Vulkan
             ])
         unsafe withDmaBufImportImageInfo(separateFdDescriptor) { head in
             let flags = unsafe head.pointee.flags
-            #expect(flags == VK.ImageCreateFlags.disjointBit.rawValue,
-                    "chain-separate-fd-disjoint")
+            #expect(
+                flags == VK.ImageCreateFlags.disjointBit.rawValue,
+                "chain-separate-fd-disjoint")
         }
     }
 }

@@ -1,36 +1,17 @@
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
-import Vulkan
-import VulkanC
 
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Android)
-import Android
-#endif
 @MainActor
 extension RenderCore {
     // MARK: - Snapshots
-
-    package struct CapturedSnapshot: Sendable, Equatable {
-        package let handle: UInt64
-        package let width: UInt32
-        package let height: UInt32
-
-        package init(handle: UInt64, width: UInt32, height: UInt32) {
-            self.handle = handle
-            self.width = width
-            self.height = height
-        }
-    }
 
     /// Copy the current client-surface image into a renderer-owned immutable
     /// texture and register it as a retained snapshot. The copy is queued on the
     /// renderer's graphics queue under its own submission serial. Callers may
     /// retire the client's surface reference immediately: normal serial-based GPU
     /// retirement keeps the source backing alive until the copy completes.
-    package func captureSurfaceSnapshot(iosurfaceID: UInt64) -> CapturedSnapshot? {
+    package func captureSurfaceSnapshot(iosurfaceID: UInt64) -> RenderCoreCapturedSnapshot? {
         Trace.zone("renderer.snapshot_capture", color: Trace.Color.blue) {
             snapshotTelemetry.captureAttempts &+= 1
             Trace.plot(
@@ -87,7 +68,6 @@ extension RenderCore {
             // its surface immediately after capture while serial retirement keeps
             // the source backing alive until this copy finishes.
             let recording = unsafe driver.recorder.snapRecording()
-            let acquire = pendingClientAcquireSemaphores[iosurfaceID]
             frameSerial &+= 1
             let captureSerial = frameSerial
             guard unsafe recording.isValid()
@@ -95,9 +75,9 @@ extension RenderCore {
                 _ = driver.registry.release(.renderer(textureHandle))
                 return nil
             }
-            let submission = unsafe driver.submitImmediate(
+            let submission = unsafe gpu.submitOffscreen(
                 recording,
-                waitSemaphores: acquire.map { unsafe [$0.semaphore] } ?? [],
+                waitingOnClientSurfaces: [iosurfaceID],
                 submissionSerial: captureSerial)
             guard acceptGraphiteSubmission(submission) else {
                 _ = driver.registry.release(.renderer(textureHandle))
@@ -105,15 +85,6 @@ extension RenderCore {
             }
             commitStagedShmUploads(submissionSerial: captureSerial)
             lastSubmittedSerial = captureSerial
-            if let acquire = pendingClientAcquireSemaphores.removeValue(
-                forKey: iosurfaceID)
-            {
-                retiredClientAcquireSemaphores.append(
-                    (
-                        captureSerial,
-                        acquire
-                    ))
-            }
 
             let snapshotHandle = snapshots.registerTextureHandle(
                 NucleusRenderModel.TextureHandle(raw: textureHandle),
@@ -128,7 +99,7 @@ extension RenderCore {
             Trace.plot(
                 "swift.nucleus.renderer.snapshot_captures",
                 snapshotTelemetry.capturesSucceeded)
-            return CapturedSnapshot(
+            return RenderCoreCapturedSnapshot(
                 handle: snapshotHandle,
                 width: registeredWidth,
                 height: registeredHeight)
@@ -166,5 +137,18 @@ extension RenderCore {
         Trace.plot(
             "swift.nucleus.renderer.live_snapshots",
             UInt64(snapshots.liveCount))
+    }
+}
+
+/// A client surface copied into a retained snapshot texture.
+package struct RenderCoreCapturedSnapshot: Sendable, Equatable {
+    package let handle: UInt64
+    package let width: UInt32
+    package let height: UInt32
+
+    package init(handle: UInt64, width: UInt32, height: UInt32) {
+        self.handle = handle
+        self.width = width
+        self.height = height
     }
 }

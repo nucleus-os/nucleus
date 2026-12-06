@@ -1,6 +1,7 @@
 import Glibc
 import NucleusCompositorDrmC
 package import NucleusRenderer
+package import NucleusRendererVulkan
 
 @MainActor
 extension DRMScanoutPresenter {
@@ -217,7 +218,7 @@ extension DRMScanoutPresenter {
         sourceY: Int32 = 0,
         sourceWidth: Int32 = 0,
         sourceHeight: Int32 = 0,
-        completion: @escaping @MainActor (RenderCore.PixelCapture?) -> Void
+        completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
     ) -> UInt64? {
         core.beginCaptureOutputBGRA(
             outputID: outputID,
@@ -231,7 +232,7 @@ extension DRMScanoutPresenter {
     @discardableResult
     package func beginReadSurfaceTextureBGRA(
         iosurfaceID: UInt32,
-        completion: @escaping @MainActor (RenderCore.PixelCapture?) -> Void
+        completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
     ) -> UInt64? {
         core.beginReadSurfaceTextureBGRA(
             iosurfaceID: UInt64(iosurfaceID),
@@ -343,7 +344,7 @@ extension DRMScanoutPresenter {
 
     package func captureSurfaceSnapshot(
         iosurfaceID: UInt64
-    ) -> RenderCore.CapturedSnapshot? {
+    ) -> RenderCoreCapturedSnapshot? {
         core.captureSurfaceSnapshot(iosurfaceID: iosurfaceID)
     }
 

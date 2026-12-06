@@ -16,6 +16,7 @@
 
 import NucleusCompositorDrmC
 internal import NucleusRenderer
+internal import NucleusRendererVulkan
 
 /// Per-device GEM-handle refcount. `drmPrimeFDToHandle` returns the SAME handle for the
 /// same underlying dmabuf on one device fd, and handles are not refcounted across

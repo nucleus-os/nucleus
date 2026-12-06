@@ -12,6 +12,15 @@ struct OutputPresentationInvalidation: Sendable, Equatable {
 }
 
 struct OutputPresentationLedger {
+    /// The per-output render gate: an output records a frame when its tree
+    /// revision changed, a composition-time transition forces it, the backend
+    /// wants a present, or it has never presented.
+    static func shouldRenderOutput(
+        hasPendingDamage: Bool, forced: Bool, wantsPresent: Bool, needsInitialFrame: Bool
+    ) -> Bool {
+        hasPendingDamage || forced || wantsPresent || needsInitialFrame
+    }
+
     struct Entry: Equatable {
         var treeRevision: UInt64 = 0
         var lockGeneration: UInt64 = 0

@@ -1,7 +1,9 @@
 import Testing
-@testable import NucleusRenderer
-import VulkanC
 import Vulkan
+import VulkanC
+
+@testable import NucleusRenderer
+@testable import NucleusRendererVulkan
 
 // Converted from NucleusVulkanResourcesFixture: version packing, the
 // requirements source of truth, the feature-chain builder (walked via pNext),
@@ -135,10 +137,12 @@ import Vulkan
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan semaphore")
             }
-            guard let pool = unsafe device.dispatch.createCommandPool(
-                device.handle,
-                queueFamily: selection.graphicsQueueFamily
-            ) else {
+            guard
+                let pool = unsafe device.dispatch.createCommandPool(
+                    device.handle,
+                    queueFamily: selection.graphicsQueueFamily
+                )
+            else {
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan command pool")
             }

@@ -1,23 +1,20 @@
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-import VulkanC
 
 /// The single resource-resolution owner installed by `RenderCore`.
 ///
 /// It borrows the core so the core remains the lifetime root. Every lookup runs
 /// on the render actor before `FrameDriver` begins recording.
 @MainActor
-final class RenderCoreFrameResourceResolver: FrameResourceResolver {
-    unowned let owner: RenderCore
+final class RenderCoreFrameResourceResolver<GPU: RenderGPU>: FrameResourceResolver {
+    unowned let owner: RenderCore<GPU>
 
-    init(owner: RenderCore) {
+    init(owner: RenderCore<GPU>) {
         self.owner = owner
     }
 
-    func acquireWaitSemaphore(
-        forClientSurfaceID surfaceID: UInt64
-    ) -> VkSemaphore? {
-        unsafe owner.pendingClientAcquireSemaphores[surfaceID]?.semaphore
+    func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool {
+        owner.gpu.hasPendingAcquire(forClientSurface: surfaceID)
     }
 
     func paintContent(

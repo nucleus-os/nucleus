@@ -2,6 +2,7 @@ import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
 package import NucleusRenderer
+package import NucleusRendererVulkan
 import Tracy
 internal import Vulkan
 internal import VulkanC
@@ -229,15 +230,15 @@ extension DRMScanoutPresenter {
 
     package func acquireTarget(
         _ outputID: UInt64
-    ) -> AcquiredFrameTarget? {
+    ) -> VulkanFrameTarget? {
         guard backendState.admitsPresentation,
             let binding = bindings[outputID],
             binding.drm.lifecycleState.admitsScanoutCommit
         else { return nil }
         guard
             let renderSync = unsafe DrmRenderSync(
-                device: core.deviceHandle,
-                dispatch: core.deviceDispatch)
+                device: core.gpu.deviceHandle,
+                dispatch: core.gpu.deviceDispatch)
         else {
             logScanout(
                 "output \(outputID): failed to allocate required explicit render fence")
@@ -246,7 +247,7 @@ extension DRMScanoutPresenter {
         let slot = binding.nextSlot()
         binding.currentSlot = slot
         binding.currentRenderSync = renderSync
-        return unsafe AcquiredFrameTarget(
+        return unsafe VulkanFrameTarget(
             image: slot.imageHandle,
             width: binding.width,
             height: binding.height,

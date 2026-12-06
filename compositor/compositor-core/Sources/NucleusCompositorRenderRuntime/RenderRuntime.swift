@@ -228,7 +228,7 @@ package final class RenderRuntime {
     }
 
     private func publishAcceptedFrame(
-        _ accepted: AcceptedCompositeFrame, uploadStats: RenderCore.ClientUploadStats
+        _ accepted: AcceptedCompositeFrame, uploadStats: RenderCoreClientUploadStats
     ) {
         let frame = accepted.frame
         let timing = frame.timings

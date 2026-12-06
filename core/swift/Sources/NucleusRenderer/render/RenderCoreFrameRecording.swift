@@ -2,19 +2,12 @@ import NucleusDiagnostics
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
-import Vulkan
-import VulkanC
 
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Android)
-import Android
-#endif
 @MainActor
 extension RenderCore {
     package func recordFrame(
         outputID: UInt64,
-        target: AcquiredFrameTarget,
+        target: GPU.FrameTarget,
         forceFullDamage: Bool = false
     ) -> Bool {
         let renderStarted = telemetryClock.now
@@ -37,43 +30,24 @@ extension RenderCore {
             driver.evictCompiledEffect(handle)
         }
         frameSerial &+= 1
-        let frame = FrameInfo(
-            outputId: outputID, width: UInt32(target.width), height: UInt32(target.height),
-            scale: renderTarget.scale, frameSerial: frameSerial,
-            fullDamage: forceFullDamage
-                || outputsNeedingInitialFrame.contains(outputID))
 
         // Wrap a TRANSIENT surface over the borrowed image, render into it, and let
         // it drop at the end of this scope. No long-lived surface outlives the image.
         var phaseStarted = telemetryClock.now
-        let params = unsafe ScanoutImageParams(
-            image: target.image, memory: nil, allocSize: 0,
-            width: target.width, height: target.height, format: target.format,
-            tiling: target.tiling, initialLayout: target.initialLayout,
-            usageFlags: target.usageFlags, queueFamilyIndex: target.queueFamily,
-            hasAlpha: target.hasAlpha)
-        let surface = unsafe ScanoutSurface.wrap(recorder: driver.recorder, params: params)
-        guard unsafe surface.isValid() else { return false }
+        // The GPU refuses a target that cannot honour its submission contract
+        // before anything is recorded, so a DRM target without its exportable
+        // signal never degrades into an ordinary or CPU-synchronous submit.
+        guard let surface = unsafe gpu.makeSurface(for: target, recorder: driver.recorder),
+            unsafe surface.isValid()
+        else { return false }
         let targetWrapNs = elapsedNanoseconds(phaseStarted, telemetryClock.now)
-        // Select the platform completion contract before recording. A DRM target
-        // without its required exportable signal semaphore is invalid; it must
-        // never degrade into an ordinary or CPU-synchronous submit.
-        let submissionMode: FrameDriver.SubmissionMode
-        switch target.kind {
-        case .clientBackingStore:
-            submissionMode = .offscreen
-        case .swapchainColor:
-            submissionMode = unsafe .swapchain(
-                FrameDriver.PresentSubmit(
-                    waitSemaphore: target.waitSemaphore,
-                    signalSemaphore: target.signalSemaphore,
-                    queueFamily: target.queueFamily))
-        case .drmScanout:
-            guard let signalSemaphore = unsafe target.signalSemaphore else { return false }
-            submissionMode = unsafe .drm(
-                FrameDriver.DrmSubmit(
-                    signalSemaphore: signalSemaphore))
-        }
+        let frame = FrameInfo(
+            outputId: outputID,
+            width: UInt32(clamping: unsafe surface.width()),
+            height: UInt32(clamping: unsafe surface.height()),
+            scale: renderTarget.scale, frameSerial: frameSerial,
+            fullDamage: forceFullDamage
+                || outputsNeedingInitialFrame.contains(outputID))
 
         // Materialize the latest coalesced SHM generations only after the target
         // and its submission contract are both valid. Uploads and frame work share
@@ -94,13 +68,19 @@ extension RenderCore {
             target: renderTarget,
             frame: frame,
             scanout: surface,
-            submissionMode: submissionMode,
             rootContexts: rootContexts,
             rootLayerIDs: rootLayerIDs,
             lockContexts: lockContexts)
-        let result = driver.renderFrame(
+        let submissionSerial = frameSerial
+        let result = unsafe driver.renderFrame(
             request,
-            resolver: frameResourceResolver)
+            resolver: RenderCoreFrameResourceResolver(owner: self)
+        ) { recording, acquiredSurfaceIDs in
+            unsafe gpu.submit(
+                recording, into: target, surface: surface,
+                waitingOnClientSurfaces: acquiredSurfaceIDs,
+                submissionSerial: submissionSerial)
+        }
         guard let result else {
             rollbackStagedShmUploads()
             driver.abandonSubmissionScope()
@@ -181,11 +161,6 @@ extension RenderCore {
         }
         guard result.presented, result.submitted else { return false }
         lastSubmittedSerial = frameSerial
-        for id in result.acquiredSurfaceIDs {
-            if let semaphore = pendingClientAcquireSemaphores.removeValue(forKey: id) {
-                retiredClientAcquireSemaphores.append((frameSerial, semaphore))
-            }
-        }
         return true
     }
 
@@ -203,7 +178,9 @@ extension RenderCore {
     /// ready and has pending damage, acquire the image to record into, record the
     /// retained tree, and present. Returns true if any output presented this pass.
     @discardableResult
-    package func renderReady(backend: any PresentationBackend) -> Bool {
+    package func renderReady<Backend: PresentationBackend>(
+        backend: Backend
+    ) -> Bool where Backend.GPU == GPU {
         guard frameDriver != nil else { return false }
         // Client request dispatch only copies/converts SHM. `recordFrame`
         // materializes the latest generation after a composited target exists;
@@ -236,7 +213,7 @@ extension RenderCore {
                 lockComposition != nil
                 || invalidation.forceFullDamage
             guard
-                Self.shouldRenderOutput(
+                OutputPresentationLedger.shouldRenderOutput(
                     hasPendingDamage: invalidation.treeRevisionChanged,
                     forced: forced,
                     wantsPresent: backend.wantsPresent(outputID),

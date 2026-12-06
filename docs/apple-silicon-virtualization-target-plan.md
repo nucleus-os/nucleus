@@ -52,7 +52,7 @@ These are measured contracts, not uses of the phrase “zero-copy.”
 
 The target hard-requires the renderer's authoritative Vulkan contract, including
 Vulkan 1.4 and every extension and entry point declared by
-[`NucleusVulkanRequirements.swift`](../core/swift/Sources/NucleusRenderer/render/NucleusVulkanRequirements.swift).
+[`NucleusVulkanRequirements.swift`](../core/swift/Sources/NucleusRendererVulkan/NucleusVulkanRequirements.swift).
 Missing requirements fail device creation and target qualification. There is no
 software renderer, streamed-display path, second gfxstream renderer, reduced
 extension tier, or retained GBM output path.

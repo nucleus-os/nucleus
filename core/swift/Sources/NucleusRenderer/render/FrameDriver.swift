@@ -2,7 +2,6 @@ internal import NucleusAppHostProtocols
 import NucleusDiagnostics
 package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-package import VulkanC
 
 internal import struct NucleusTypes.OutputPixelRect
 
@@ -118,7 +117,9 @@ struct FrameRenderResult {
 /// recording and submission phases from retaining arbitrary Swift callbacks.
 @MainActor
 package protocol FrameResourceResolver: AnyObject {
-    func acquireWaitSemaphore(forClientSurfaceID surfaceID: UInt64) -> VkSemaphore?
+    /// Whether a submission sampling the client surface must wait for its
+    /// producer's acquire.
+    func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool
     func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content?
     func paintImage(
         for handle: UInt64,
@@ -187,25 +188,6 @@ package protocol FrameResourceResolver: AnyObject {
         let updated = unsafe texture.updateRGBA(pixels.span)
         guard updated else { return nil }
         return unsafe texture
-    }
-
-    /// Submit a standalone renderer-owned copy outside the presentation loop.
-    /// Pending SHM upload work is ordered before it. An explicit-sync client
-    /// acquire semaphore, when present, is consumed by this submission.
-    func submitImmediate(
-        _ recording: nucleus.skia.Recording,
-        waitSemaphores: [VkSemaphore],
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult {
-        let waits: [UInt] = unsafe waitSemaphores.map {
-            unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
-        }
-        return unsafe context.submitWithSemaphores(
-            recording,
-            waits.span,
-            0,
-            submissionSerial,
-            false)
     }
 
     /// Drop GPU-backed images before the context tears down (lifetime invariant).
@@ -316,7 +298,7 @@ package protocol FrameResourceResolver: AnyObject {
         producer.drainStats()
     }
 
-    /// Poll Graphite's internal Vulkan submission fences and return the newest
+    /// Poll Graphite's internal submission completion and return the newest
     /// frame serial whose GPU-finished callback has run. This never waits.
     func pollCompletedSubmissionSerial() -> UInt64 {
         unsafe context.pollCompletedSubmissionSerial()
@@ -491,39 +473,13 @@ package protocol FrameResourceResolver: AnyObject {
         return Int32(rounded)
     }
 
-    /// Per-frame WSI present parameters for the Vulkan swapchain path: the submit
-    /// waits on `waitSemaphore`, signals `signalSemaphore`, and transitions the
-    /// scanout image to `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` on `queueFamily`.
-    /// Borrows semaphores for one submission; their Vulkan owners outlive
-    /// `renderFrame` and retain them through GPU completion.
-    @safe struct PresentSubmit {
-        var waitSemaphore: VkSemaphore?
-        var signalSemaphore: VkSemaphore?
-        var queueFamily: UInt32
-    }
-
-    /// Borrows the exportable signal semaphore for one DRM submission.
-    @safe struct DrmSubmit {
-        var signalSemaphore: VkSemaphore
-    }
-
-    /// Every frame chooses one explicit asynchronous submission contract. Keeping
-    /// offscreen work as a real case prevents a missing platform presenter from
-    /// silently falling back to a CPU-synchronous Graphite submit.
-    enum SubmissionMode {
-        case swapchain(PresentSubmit)
-        case drm(DrmSubmit)
-        case offscreen
-    }
-
-    /// The scanout surface and submission handles are borrowed only for the
-    /// synchronous recording/submission performed by `renderFrame`.
+    /// The scanout surface is borrowed only for the synchronous recording and
+    /// submission performed by `renderFrame`.
     @safe struct FrameRenderRequest {
         var tree: LayerTree
         var target: RenderTarget
         var frame: FrameInfo
         var scanout: nucleus.skia.Surface
-        var submissionMode: SubmissionMode
         var rootContexts: [ContextID]
         var rootLayerIDs: [UInt64]?
         var lockContexts: Set<ContextID>?
@@ -533,7 +489,6 @@ package protocol FrameResourceResolver: AnyObject {
             target: RenderTarget,
             frame: FrameInfo,
             scanout: nucleus.skia.Surface,
-            submissionMode: SubmissionMode,
             rootContexts: [ContextID] = [compositorContextId],
             rootLayerIDs: [UInt64]? = nil,
             lockContexts: Set<ContextID>? = nil
@@ -542,7 +497,6 @@ package protocol FrameResourceResolver: AnyObject {
             self.target = target
             self.frame = frame
             unsafe self.scanout = unsafe scanout
-            self.submissionMode = submissionMode
             self.rootContexts = rootContexts
             self.rootLayerIDs = rootLayerIDs
             self.lockContexts = lockContexts
@@ -550,13 +504,19 @@ package protocol FrameResourceResolver: AnyObject {
     }
 
     /// Render one frame into the requested scanout. The stable resolver is
-    /// consulted only before recording; recording and submission consume the
-    /// resolved snapshot without calling back into Swift ownership.
+    /// consulted only before recording; recording consumes the resolved snapshot
+    /// without calling back into Swift ownership. `submit` receives the snapped
+    /// recording and the client surfaces whose pending acquires it must wait on,
+    /// and submits it under the target's contract.
     /// Returns nil if the accumulator could not be prepared.
     @MainActor
     func renderFrame(
         _ request: FrameRenderRequest,
-        resolver: any FrameResourceResolver
+        resolver: any FrameResourceResolver,
+        submit: (
+            _ recording: nucleus.skia.Recording,
+            _ acquiredSurfaceIDs: [UInt64]
+        ) -> nucleus.skia.SubmissionResult
     ) -> FrameRenderResult? {
         let clock = ContinuousClock()
         let totalStart = clock.now
@@ -576,19 +536,8 @@ package protocol FrameResourceResolver: AnyObject {
         phaseStart = clock.now
         let summary = plan.resourceSummary
         let referencedSurfaceIDs = summary.clientSurfaceIDs
-        var acquiredSurfaceIDs: [UInt64] = []
-        var frameAcquireWaits: [VkSemaphore] = unsafe []
-        acquiredSurfaceIDs.reserveCapacity(referencedSurfaceIDs.count)
-        unsafe frameAcquireWaits.reserveCapacity(referencedSurfaceIDs.count)
-        for surfaceID in referencedSurfaceIDs {
-            guard
-                let semaphore = unsafe resolver.acquireWaitSemaphore(
-                    forClientSurfaceID: surfaceID)
-            else {
-                continue
-            }
-            acquiredSurfaceIDs.append(surfaceID)
-            unsafe frameAcquireWaits.append(semaphore)
+        let acquiredSurfaceIDs = referencedSurfaceIDs.filter {
+            resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
 
         // Resolve the complete summary before recording. Ordered unique
@@ -680,7 +629,7 @@ package protocol FrameResourceResolver: AnyObject {
                 damagePixelCount: damage.bounds.map {
                     UInt64($0.width) * UInt64($0.height)
                 } ?? 0,
-                acquireWaitCount: unsafe frameAcquireWaits.count,
+                acquireWaitCount: acquiredSurfaceIDs.count,
                 acquiredSurfaceIDs: acquiredSurfaceIDs,
                 referencedSurfaceIDs: referencedSurfaceIDs,
                 uniqueTextureCount: summary.textureReferences.count,
@@ -692,40 +641,15 @@ package protocol FrameResourceResolver: AnyObject {
                 timings: timings)
         }
 
-        // Submit is pure C++ — no Swift callback fires. The swapchain path submits
-        // for presentation (acquire/present semaphores + PRESENT_SRC transition);
-        // DRM signals an exportable semaphore that KMS waits on via IN_FENCE_FD.
+        // Submission is pure C++ beneath the backend — no Swift callback fires
+        // from Graphite. The backend submits under the target's contract: a
+        // swapchain presents, DRM signals the fence KMS waits on, and an
+        // offscreen target signals nothing.
         phaseStart = clock.now
         let recordingHandle = unsafe recorder.snapRecording()
         timings.frameSnapNs = elapsedNanoseconds(phaseStart, clock.now)
-        let submissionResult: nucleus.skia.SubmissionResult
         phaseStart = clock.now
-        var waits: [UInt] = unsafe frameAcquireWaits.map {
-            unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
-        }
-        switch request.submissionMode {
-        case .swapchain(let present):
-            if let wait = unsafe present.waitSemaphore {
-                unsafe waits.append(UInt(bitPattern: UnsafeMutableRawPointer(wait)))
-            }
-            let signal =
-                unsafe present.signalSemaphore.map {
-                    unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
-                } ?? 0
-            submissionResult = unsafe context.submitForPresent(
-                request.scanout, recordingHandle, waits.span,
-                signal, present.queueFamily, request.frame.frameSerial, true)
-        case .drm(let drmSubmit):
-            let signal = unsafe UInt(
-                bitPattern: UnsafeMutableRawPointer(drmSubmit.signalSemaphore))
-            submissionResult = unsafe context.submitWithSemaphores(
-                recordingHandle, waits.span,
-                signal, request.frame.frameSerial, true)
-        case .offscreen:
-            submissionResult = unsafe context.submitWithSemaphores(
-                recordingHandle, waits.span,
-                0, request.frame.frameSerial, false)
-        }
+        let submissionResult = unsafe submit(recordingHandle, acquiredSurfaceIDs)
         timings.submitNs = elapsedNanoseconds(phaseStart, clock.now)
 
         let submitted = submissionResult.isOk()
@@ -741,7 +665,7 @@ package protocol FrameResourceResolver: AnyObject {
             damagePixelCount: damage.bounds.map {
                 UInt64($0.width) * UInt64($0.height)
             } ?? 0,
-            acquireWaitCount: unsafe frameAcquireWaits.count,
+            acquireWaitCount: acquiredSurfaceIDs.count,
             acquiredSurfaceIDs: acquiredSurfaceIDs,
             referencedSurfaceIDs: referencedSurfaceIDs,
             uniqueTextureCount: summary.textureReferences.count,

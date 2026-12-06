@@ -3,8 +3,6 @@ import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import NucleusTypes
 import Testing
-import Vulkan
-import VulkanC
 
 @testable import NucleusRenderer
 
@@ -20,10 +18,8 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
     var paintImageCalls: [UInt64] = []
     var textureCalls: [PlanTextureReference] = []
 
-    func acquireWaitSemaphore(
-        forClientSurfaceID surfaceID: UInt64
-    ) -> VkSemaphore? {
-        nil
+    func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool {
+        false
     }
 
     func paintContent(
@@ -61,15 +57,15 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
 
     @Test func outputRenderGateTreatsCursorAndInitialFrameAsIndependentDemand() {
         #expect(
-            !RenderCore.shouldRenderOutput(
+            !OutputPresentationLedger.shouldRenderOutput(
                 hasPendingDamage: false, forced: false,
                 wantsPresent: false, needsInitialFrame: false))
         #expect(
-            RenderCore.shouldRenderOutput(
+            OutputPresentationLedger.shouldRenderOutput(
                 hasPendingDamage: false, forced: false,
                 wantsPresent: true, needsInitialFrame: false))
         #expect(
-            RenderCore.shouldRenderOutput(
+            OutputPresentationLedger.shouldRenderOutput(
                 hasPendingDamage: false, forced: false,
                 wantsPresent: false, needsInitialFrame: true))
     }
@@ -360,12 +356,11 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 tree: tree,
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 1),
-                scanout: scanout,
-                submissionMode: .offscreen)
+                scanout: scanout)
             let result = try requireValue(
-                driver.renderFrame(
-                    firstRequest,
-                    resolver: resolver),
+                driver.renderFrame(firstRequest, resolver: resolver) { recording, _ in
+                    unsafe context.submitAsync(recording, firstRequest.frame.frameSerial)
+                },
                 "first end-to-end frame failed")
             resolveCalls += resolver.textureCalls.count
             #expect(result.presented)
@@ -378,12 +373,11 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 tree: tree,
                 target: target,
                 frame: FrameInfo(outputId: 1, frameSerial: 2),
-                scanout: scanout,
-                submissionMode: .offscreen)
+                scanout: scanout)
             let second = try requireValue(
-                driver.renderFrame(
-                    secondRequest,
-                    resolver: resolver),
+                driver.renderFrame(secondRequest, resolver: resolver) { recording, _ in
+                    unsafe context.submitAsync(recording, secondRequest.frame.frameSerial)
+                },
                 "second end-to-end frame failed")
             resolveCalls += resolver.textureCalls.count
             _ = driver.producer.drainStats()
@@ -433,10 +427,8 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             rect.width = 2
             rect.height = 2
             unsafe initialTarget.getCanvas().drawImage(image, rect, 1)
-            let initialResult = unsafe driver.submitImmediate(
-                driver.recorder.snapRecording(),
-                waitSemaphores: [],
-                submissionSerial: 1)
+            let initialResult = unsafe context.submitAsync(
+                driver.recorder.snapRecording(), 1)
             try requireTrue(initialResult.isOk(), "initial upload submission failed")
             let initialUploadCompleted =
                 unsafe waitForGraphiteSerial(context: context, serial: 1)
@@ -461,10 +453,8 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             let verificationTarget =
                 unsafe driver.recorder.makeOffscreenSurface(2, 2)
             unsafe verificationTarget.getCanvas().drawImage(image, rect, 1)
-            let verificationResult = unsafe driver.submitImmediate(
-                driver.recorder.snapRecording(),
-                waitSemaphores: [],
-                submissionSerial: 2)
+            let verificationResult = unsafe context.submitAsync(
+                driver.recorder.snapRecording(), 2)
             try requireTrue(
                 verificationResult.isOk(),
                 "verification submission failed")

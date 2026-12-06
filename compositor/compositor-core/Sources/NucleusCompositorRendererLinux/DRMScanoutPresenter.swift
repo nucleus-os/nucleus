@@ -18,6 +18,7 @@ import Glibc
 import NucleusCompositorDrmC
 package import NucleusRenderModel
 package import NucleusRenderer
+package import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
 
@@ -27,14 +28,16 @@ internal import VulkanC
 /// executor alongside Wayland and DRM ownership.
 @MainActor
 @safe package final class DRMScanoutPresenter: PresentationBackend {
+    package typealias GPU = VulkanRenderGPU
+
     package var defersGpuResourceRetirement: Bool { true }
-    let core: RenderCore
+    let core: RenderCore<VulkanRenderGPU>
     package var onSurfaceBufferRetired: (@MainActor (UInt64) -> Void)?
 
     /// The authoritative retained tree (the core owns it; exposed for the runtime
     /// owner's tick + animation reads).
     package var store: RetainedTreeStore { core.store }
-    package var clientUploadStats: RenderCore.ClientUploadStats { core.clientUploadStats }
+    package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
 
     var gbmBox: GbmDevice?
     let gbmHandle: OpaquePointer
@@ -176,7 +179,7 @@ internal import VulkanC
     /// driver), then a GBM device over the fd. Returns nil when the GPU/GBM stack
     /// is unavailable (a fatal bring-up failure).
     init(
-        core: RenderCore,
+        core: RenderCore<VulkanRenderGPU>,
         gbm: consuming GbmDevice,
         gbmHandle: OpaquePointer,
         drmDevice: DrmDeviceLifetime,

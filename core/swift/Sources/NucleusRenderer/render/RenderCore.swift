@@ -1,72 +1,45 @@
-import NucleusAppHostProtocols
+package import NucleusAppHostProtocols
 package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
-package import Vulkan
-package import VulkanC
 
-// The platform-agnostic render core: the Vulkan instance/device, the Graphite
-// context + `FrameDriver`, the authoritative `RetainedTreeStore`, client
-// surface/texture registration, and per-output frame recording into a borrowed
-// GPU image. It owns nothing platform-specific — no DRM/KMS, no GBM, no swapchain.
-// Presentation is a `PresentationBackend` (Linux DRM/KMS scanout, Android Vulkan
-// swapchain); `renderReady(backend:)` drives the loop by asking the backend to
-// acquire the image to record into and to present what was recorded.
+// The platform-agnostic render core: the Graphite frame driver, the
+// authoritative `RetainedTreeStore`, client surface/texture registration, and
+// per-output frame recording into a borrowed GPU image. It owns nothing
+// platform-specific — no GPU API, no DRM/KMS, no swapchain. The device, queue,
+// Graphite context, and every GPU-API resource belong to its `RenderGPU`.
+// Presentation is a `PresentationBackend` over the same GPU;
+// `renderReady(backend:)` drives the loop by asking the backend to acquire the
+// image to record into and to present what was recorded.
 //
 // LIFETIME INVARIANT (mirrors the GPU teardown contract): scanout/swapchain
 // surfaces are transient — the backend hands a borrowed image to `recordFrame`,
 // which wraps a Graphite surface over it for exactly one frame and drops it before
 // returning, so no long-lived Skia surface outlives its backing image. The only
 // long-lived GPU objects the core owns are the frame driver's accumulators/
-// registry and the imported client-surface images. `shutdownRenderResources()`
-// drops those before device teardown, and `teardownDevice()` explicitly releases
-// Graphite before dropping the borrowed Vulkan device/instance.
+// registry; imported client images belong to the GPU. `shutdownRenderResources()`
+// drops those before device teardown, and `teardownDevice()` has the GPU release
+// Graphite before its device.
 
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Android)
-import Android
-#endif
-
-/// The agnostic render core. Constructed once at bring-up (no platform fd); a
-/// `PresentationBackend` is supplied per render pass. `store` is the shared
+/// The agnostic render core. Constructed once at bring-up over its GPU (no
+/// platform fd); a `PresentationBackend` is supplied per render pass. `store` is the shared
 /// retained tree the layers commit sink writes into. `@MainActor`: the render
 /// path runs on the main-loop thread (the layers commit sink and retained store
 /// are already main-actor-isolated).
 @MainActor
-/// Main-actor isolation serializes every raw handle and C++ RAII value; teardown
-/// releases child resources before the Graphite context and Vulkan owners.
-@safe package final class RenderCore {
-    nonisolated static func shouldRenderOutput(
-        hasPendingDamage: Bool, forced: Bool, wantsPresent: Bool, needsInitialFrame: Bool
-    ) -> Bool {
-        hasPendingDamage || forced || wantsPresent || needsInitialFrame
-    }
-
+/// Main-actor isolation serializes every C++ RAII value; teardown releases child
+/// resources before the GPU releases the Graphite context and its device.
+@safe package final class RenderCore<GPU: RenderGPU> {
     /// The authoritative retained tree; the commit sink folds transactions in.
     package let store: RetainedTreeStore
     package let resourceHost: SwiftResourceHost
 
-    // Vulkan ownership (boxed noncopyable owners kept alive; their Copyable
-    // handles/dispatch are copied out for per-frame use).
-    var instanceLifetime: VulkanInstanceLifetime?
-    var deviceBox: DeviceOwner?
-    package let instanceHandle: VkInstance
-    package let physicalDevice: VkPhysicalDevice
-    package let instanceDispatch: VK.InstanceDispatch
-    package let deviceHandle: VkDevice
-    package let deviceDispatch: VK.DeviceDispatch
-    package let graphicsFamily: UInt32
-    /// The graphics+present queue (borrowed from the device). A presentation backend
-    /// that shares this device (the Android swapchain presenter) submits + presents
-    /// on it.
-    package let graphicsQueue: VkQueue
-    let vulkanContract: VkRequirements.Contract
+    /// The device, queue, and Graphite context, and every GPU-API resource.
+    package let gpu: GPU
     let asyncRenderWakeSink: any AsyncRenderWakeSink
 
-    var context: nucleus.skia.GraphiteContext
+    var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
     var frameDriver: FrameDriver?
-    lazy var frameResourceResolver = RenderCoreFrameResourceResolver(owner: self)
 
     // Per-output presentation geometry (the agnostic `RenderTarget` the FramePlan
     // walk is parameterized by), keyed by output id. The backend registers each
@@ -85,25 +58,6 @@ import Android
     var lastFrameReferencedCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
     var presentedCommitsAwaitingRevisionAck: [UInt64: ContinuousClock.Instant] = [:]
 
-    // Imported client-surface dmabuf images, keyed by IOSurface id. The texture
-    // registry wraps these as sampleable Graphite images but does NOT own the
-    // backing `VkImage` — the box keeps it alive while the registry entry lives,
-    // released on content swap / surface destroy / shutdown (before the Graphite
-    // context, per the GPU-lifetime invariant).
-    var importedSurfaceImages: [UInt64: VkOwnedImageBox] = [:]
-
-    /// One client-surface image whose replacement was recorded but whose GPU work
-    /// may still be in flight. The entry owns the `VkOwned<VkImage>` outright, so
-    /// the image is destroyed exactly once — when the entry is consumed — instead
-    /// of relying on a shared box being released exactly once by convention.
-    @safe struct RetiredSurfaceImage: ~Copyable {
-        var serial: UInt64
-        var image: VkOwned<VkImage>
-        var releaseID: UInt64
-    }
-    var retiredSurfaceImages = UniqueArray<RetiredSurfaceImage>()
-    var pendingClientAcquireSemaphores: [UInt64: ClientAcquireSemaphore] = [:]
-    var retiredClientAcquireSemaphores: [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
     var pendingShmUploads = PendingShmUploadQueue()
     /// Owns upload/image values only until the enclosing frame commits or rolls
     /// back on the main render actor.
@@ -117,50 +71,12 @@ import Android
     var retiredClientUploadTextures: [(serial: UInt64, texture: nucleus.skia.UploadTexture)] =
         unsafe []
     var nextSnapshotContentRevision: UInt64 = 1
-    package struct SnapshotTelemetry: Sendable, Equatable {
-        package var captureAttempts: UInt64 = 0
-        package var capturesSucceeded: UInt64 = 0
-        package var capturesFailed: UInt64 = 0
-        package var retirements: UInt64 = 0
-
-        package init() {}
-    }
-    package internal(set) var snapshotTelemetry = SnapshotTelemetry()
+    package internal(set) var snapshotTelemetry = RenderCoreSnapshotTelemetry()
     package internal(set) var outputAcquisitionCount: UInt64 = 0
-    package struct ClientUploadStats: Sendable, Equatable {
-        package var enqueued: UInt64 = 0
-        package var coalesced: UInt64 = 0
-        package var uploaded: UInt64 = 0
-        package var failed: UInt64 = 0
-        package var pendingBytes: UInt64 = 0
-        package var fullSizeOwnedAllocations: UInt64 = 0
-        package var ownedAllocationBytes: UInt64 = 0
-        package var bytesCopied: UInt64 = 0
-    }
-    package internal(set) var clientUploadStats = ClientUploadStats()
-    let sampleableDmaBufFormats: [DmaBufFormatModifier]
+    package internal(set) var clientUploadStats = RenderCoreClientUploadStats()
     var nextSurfaceId: UInt32 = 1
     var nextContentGeneration: UInt64 = 1
     var nextCaptureRequestID: UInt64 = 1
-
-    package struct PixelCapture: Sendable, Equatable {
-        package var pixels: [UInt8]
-        package let width: Int
-        package let height: Int
-        package let originX: Int
-        package let originY: Int
-
-        package init(
-            pixels: [UInt8], width: Int, height: Int,
-            originX: Int = 0, originY: Int = 0
-        ) {
-            self.pixels = pixels
-            self.width = width
-            self.height = height
-            self.originX = originX
-            self.originY = originY
-        }
-    }
 
     struct PixelCaptureKey: Hashable {
         let outputID: UInt64
@@ -173,7 +89,7 @@ import Android
 
     struct PixelCaptureSubscriber {
         let requestID: UInt64
-        var completion: (@MainActor (PixelCapture?) -> Void)?
+        var completion: (@MainActor (RenderCorePixelCapture?) -> Void)?
     }
 
     /// Keeps readback and optional backing surface alive until completion on the
@@ -215,32 +131,32 @@ import Android
         }
     }
 
-    /// Keeps the surface and image owner paired until completion, then releases
-    /// the surface before the Vulkan backing image.
-    @safe final class PendingDmabufCapture {
+    /// Keeps the surface and the GPU backing it wraps paired until completion,
+    /// then releases the surface before the backing.
+    @safe final class PendingTargetCapture {
         let submissionSerial: UInt64
         var surface: nucleus.skia.Surface?
-        let image: VkOwnedImageBox
+        var backing: AnyObject?
         let startedAt: ContinuousClock.Instant
         var completion: (@MainActor (Bool) -> Void)?
 
         init(
             submissionSerial: UInt64,
             surface: nucleus.skia.Surface,
-            image: VkOwnedImageBox,
+            backing: AnyObject,
             startedAt: ContinuousClock.Instant,
             completion: @escaping @MainActor (Bool) -> Void
         ) {
             self.submissionSerial = submissionSerial
             unsafe self.surface = unsafe surface
-            self.image = image
+            self.backing = backing
             self.startedAt = startedAt
             self.completion = completion
         }
 
         func releaseBacking() {
             unsafe surface = nil
-            image.release()
+            backing = nil
         }
 
         deinit {
@@ -248,20 +164,12 @@ import Android
         }
     }
 
-    static let maximumPendingPixelCaptureJobs = 8
-    static let maximumPendingDmabufCaptureJobs = 16
-    static let maximumPendingPixelCaptureBytes = 256 * 1024 * 1024
-    static let capturePollMinimumNanoseconds: UInt64 = 250_000
-    static let capturePollMaximumNanoseconds: UInt64 = 16_000_000
-    static let captureStallNanoseconds: UInt64 = 10_000_000_000
-
     var pendingPixelCaptureJobs: [UInt64: PendingPixelCaptureJob] = [:]
     var pixelCaptureJobByKey: [PixelCaptureKey: UInt64] = [:]
     var pixelCaptureJobByRequest: [UInt64: UInt64] = [:]
     var pendingPixelCaptureBytes = 0
-    var pendingDmabufCaptures: [UInt64: PendingDmabufCapture] = [:]
-    var capturePollDelayNanoseconds =
-        RenderCore.capturePollMinimumNanoseconds
+    var pendingTargetCaptures: [UInt64: PendingTargetCapture] = [:]
+    var capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
     var coalescedPixelCaptureCount: UInt64 = 0
     var rejectedCaptureCount: UInt64 = 0
     package internal(set) var captureWorkStalled = false
@@ -302,38 +210,77 @@ import Android
     /// would leave stale unlocked content on screen. This forces the transition frame.
     var lockCompositionGeneration: UInt64 = 0
 
-    init(
-        instanceLifetime: VulkanInstanceLifetime, device: consuming DeviceOwner, queue: VkQueue,
-        physicalDevice: VkPhysicalDevice, graphicsFamily: UInt32,
-        context: nucleus.skia.GraphiteContext, driver: FrameDriver,
-        store: RetainedTreeStore, resourceHost: SwiftResourceHost,
-        vulkanContract: VkRequirements.Contract,
+    /// Bring the core up over `gpu`'s Graphite context. Returns nil when
+    /// Graphite cannot record on it.
+    package init?(
+        gpu: GPU,
+        store: RetainedTreeStore,
+        resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
-        // Copy the Copyable handles/dispatch out (borrow) before boxing the owners.
-        guard let ownedInstanceHandle = unsafe instanceLifetime.owner?.handle,
-            let ownedInstanceDispatch = instanceLifetime.owner?.dispatch
-        else {
-            preconditionFailure("finalized Vulkan bootstrap lost its instance")
-        }
-        unsafe self.instanceHandle = unsafe ownedInstanceHandle
-        unsafe self.physicalDevice = unsafe physicalDevice
-        self.instanceDispatch = ownedInstanceDispatch
-        unsafe self.deviceHandle = unsafe device.handle
-        self.deviceDispatch = device.dispatch
-        self.graphicsFamily = graphicsFamily
-        unsafe self.graphicsQueue = unsafe queue
-        self.vulkanContract = vulkanContract
+        guard
+            let driver = unsafe FrameDriver(
+                context: gpu.graphiteContext,
+                resourceHost: resourceHost,
+                wakeSink: asyncRenderWakeSink)
+        else { return nil }
+        self.gpu = gpu
         self.asyncRenderWakeSink = asyncRenderWakeSink
-        unsafe self.context = unsafe context
         self.frameDriver = driver
         self.store = store
         self.resourceHost = resourceHost
         self.snapshots = resourceHost.snapshots
-        self.sampleableDmaBufFormats = unsafe querySampleableDmaBufFormats(
-            physicalDevice: physicalDevice, instanceDispatch: ownedInstanceDispatch)
-        self.instanceLifetime = instanceLifetime
-        self.deviceBox = consume device
     }
+}
 
+/// Snapshot capture and retirement counters.
+package struct RenderCoreSnapshotTelemetry: Sendable, Equatable {
+    package var captureAttempts: UInt64 = 0
+    package var capturesSucceeded: UInt64 = 0
+    package var capturesFailed: UInt64 = 0
+    package var retirements: UInt64 = 0
+
+    package init() {}
+}
+
+/// Client SHM upload counters.
+package struct RenderCoreClientUploadStats: Sendable, Equatable {
+    package var enqueued: UInt64 = 0
+    package var coalesced: UInt64 = 0
+    package var uploaded: UInt64 = 0
+    package var failed: UInt64 = 0
+    package var pendingBytes: UInt64 = 0
+    package var fullSizeOwnedAllocations: UInt64 = 0
+    package var ownedAllocationBytes: UInt64 = 0
+    package var bytesCopied: UInt64 = 0
+}
+
+/// Pixels read back from an output or a client texture.
+package struct RenderCorePixelCapture: Sendable, Equatable {
+    package var pixels: [UInt8]
+    package let width: Int
+    package let height: Int
+    package let originX: Int
+    package let originY: Int
+
+    package init(
+        pixels: [UInt8], width: Int, height: Int,
+        originX: Int = 0, originY: Int = 0
+    ) {
+        self.pixels = pixels
+        self.width = width
+        self.height = height
+        self.originX = originX
+        self.originY = originY
+    }
+}
+
+/// Bounds on outstanding capture work and the adaptive poll interval.
+enum RenderCaptureLimits {
+    static let maximumPendingPixelJobs = 8
+    static let maximumPendingTargetJobs = 16
+    static let maximumPendingPixelBytes = 256 * 1024 * 1024
+    static let pollMinimumNanoseconds: UInt64 = 250_000
+    static let pollMaximumNanoseconds: UInt64 = 16_000_000
+    static let stallNanoseconds: UInt64 = 10_000_000_000
 }
