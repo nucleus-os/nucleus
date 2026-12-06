@@ -276,6 +276,18 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
 }
 
 extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
+    // set_sampling_device(device) — since version 6. The compositor imports
+    // every buffer on its one render device, which the protocol allows when
+    // the client's target is not honored, so only the dev_t size is checked.
+    func setSamplingDevice(
+        _ request: WaylandRequest<ZwpLinuxBufferParamsV1Server>, device: WaylandArrayView
+    ) {
+        guard device.byteCount == MemoryLayout<dev_t>.size else {
+            request.postError(.invalidDevTSize, message: "device is not a dev_t")
+            return
+        }
+    }
+
     // add(fd, plane_idx, offset, stride, modifier_hi, modifier_lo)
     func add(
         _ request: WaylandRequest<ZwpLinuxBufferParamsV1Server>,

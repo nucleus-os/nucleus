@@ -342,7 +342,43 @@ enum wp_presentation_feedback_kind {
 	 * and a surface on a hardware overlay.
 	 */
 	WP_PRESENTATION_FEEDBACK_KIND_ZERO_COPY = 0x8,
+	/**
+	 * presentation is at a fixed refresh rate
+	 *
+	 * The display hardware is operating at a fixed refresh rate. The
+	 * presentation was aligned to a multiple of this event's 'refresh'
+	 * argument. If this is set, the refresh argument must not be 0.
+	 * @since 3
+	 */
+	WP_PRESENTATION_FEEDBACK_KIND_FIXED_RATE = 0x10,
+	/**
+	 * presentation is at a variable refresh rate
+	 *
+	 * The display hardware is operating at a variable refresh rate,
+	 * with updates to this surface consistently determining the
+	 * display refresh timing. The definition of 'consistent' is
+	 * compositor policy.
+	 *
+	 * The content update was displayed as soon as possible after it
+	 * became ready, but no sooner than 'refresh' nanoseconds after the
+	 * previous presentation on this surface. In other words, the
+	 * presentation time was determined by when this surface's content
+	 * became ready, not by a periodic display refresh or by updates to
+	 * other surfaces.
+	 *
+	 * If this is set, the refresh argument must not be 0.
+	 * @since 3
+	 */
+	WP_PRESENTATION_FEEDBACK_KIND_VARIABLE_RATE = 0x20,
 };
+/**
+ * @ingroup iface_wp_presentation_feedback
+ */
+#define WP_PRESENTATION_FEEDBACK_KIND_FIXED_RATE_SINCE_VERSION 3
+/**
+ * @ingroup iface_wp_presentation_feedback
+ */
+#define WP_PRESENTATION_FEEDBACK_KIND_VARIABLE_RATE_SINCE_VERSION 3
 #endif /* WP_PRESENTATION_FEEDBACK_KIND_ENUM */
 
 /**
@@ -400,6 +436,11 @@ struct wp_presentation_feedback_listener {
 	 * the compositor (e.g. fastest rate), or 0 if no such rate exists.
 	 * For version 1, if the output does not have a constant refresh
 	 * rate, the refresh argument must be zero.
+	 *
+	 * If the 'fixed_rate' flag is set, then the refresh argument is
+	 * the output's constant refresh rate. If the 'variable_rate' flag
+	 * is set, then the refresh argument is the output's fastest
+	 * refresh rate.
 	 *
 	 * The 64-bit value combined from seq_hi and seq_lo is the value of
 	 * the output's vertical retrace counter when the content update

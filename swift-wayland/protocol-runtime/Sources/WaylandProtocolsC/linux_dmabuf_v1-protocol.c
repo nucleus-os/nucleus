@@ -65,7 +65,7 @@ static const struct wl_message zwp_linux_dmabuf_v1_events[] = {
 };
 
 WL_EXPORT const struct wl_interface zwp_linux_dmabuf_v1_interface = {
-	"zwp_linux_dmabuf_v1", 5,
+	"zwp_linux_dmabuf_v1", 6,
 	4, zwp_linux_dmabuf_v1_requests,
 	2, zwp_linux_dmabuf_v1_events,
 };
@@ -75,6 +75,7 @@ static const struct wl_message zwp_linux_buffer_params_v1_requests[] = {
 	{ "add", "huuuuu", linux_dmabuf_v1_types + 0 },
 	{ "create", "iiuu", linux_dmabuf_v1_types + 0 },
 	{ "create_immed", "2niiuu", linux_dmabuf_v1_types + 10 },
+	{ "set_sampling_device", "6a", linux_dmabuf_v1_types + 0 },
 };
 
 static const struct wl_message zwp_linux_buffer_params_v1_events[] = {
@@ -83,8 +84,8 @@ static const struct wl_message zwp_linux_buffer_params_v1_events[] = {
 };
 
 WL_EXPORT const struct wl_interface zwp_linux_buffer_params_v1_interface = {
-	"zwp_linux_buffer_params_v1", 5,
-	4, zwp_linux_buffer_params_v1_requests,
+	"zwp_linux_buffer_params_v1", 6,
+	5, zwp_linux_buffer_params_v1_requests,
 	2, zwp_linux_buffer_params_v1_events,
 };
 
@@ -103,7 +104,7 @@ static const struct wl_message zwp_linux_dmabuf_feedback_v1_events[] = {
 };
 
 WL_EXPORT const struct wl_interface zwp_linux_dmabuf_feedback_v1_interface = {
-	"zwp_linux_dmabuf_feedback_v1", 5,
+	"zwp_linux_dmabuf_feedback_v1", 6,
 	1, zwp_linux_dmabuf_feedback_v1_requests,
 	7, zwp_linux_dmabuf_feedback_v1_events,
 };

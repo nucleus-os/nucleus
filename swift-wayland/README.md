@@ -27,7 +27,7 @@ build/link time but nothing else.
 
 ## Protocol set
 
-The full vendored set (62 protocols): core `wayland.xml`, upstream `wayland-protocols` @ v1.48+2
+The full vendored set (62 protocols): core `wayland.xml`, upstream `wayland-protocols` @ v1.50
 (stable + staging + unstable), and curated kde/wlr extras (`wlr-layer-shell`, `kde-blur`,
 `kde-kwin-appmenu`, …). Deprecated/duplicate versions whose stable successors are present
 (`tablet-unstable-v2`, `xdg-shell-unstable-v5`, `linux-dmabuf-unstable-v1`, the duplicate
@@ -37,6 +37,7 @@ The generated modules are committed. Regenerate after a protocol bump:
 
 ```sh
 collider generate wayland
+collider adopt wayland
 ```
 
 `SwiftWaylandGen` is a repository generator target.

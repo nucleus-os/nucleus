@@ -1613,6 +1613,15 @@ swift_wayland_client_request_zwp_linux_buffer_params_v1_create_immed(
 }
 
 static inline void
+swift_wayland_client_request_zwp_linux_buffer_params_v1_set_sampling_device(
+    struct wl_proxy *swift_wayland_proxy, struct wl_array * swift_wayland_arg_device
+) {
+    wl_proxy_marshal_flags(
+        swift_wayland_proxy, 4, NULL,
+        wl_proxy_get_version(swift_wayland_proxy), 0, swift_wayland_arg_device);
+}
+
+static inline void
 swift_wayland_client_request_zwp_linux_dmabuf_feedback_v1_destroy(
     struct wl_proxy *swift_wayland_proxy
 ) {
@@ -2249,6 +2258,15 @@ swift_wayland_client_request_wp_color_manager_v1_get_image_description(
     return wl_proxy_marshal_flags(
         swift_wayland_proxy, 7, &wp_image_description_v1_interface,
         wl_proxy_get_version(swift_wayland_proxy), 0, NULL, swift_wayland_arg_reference);
+}
+
+static inline struct wl_proxy *
+swift_wayland_client_request_wp_color_manager_v1_create_windows_bt2100(
+    struct wl_proxy *swift_wayland_proxy
+) {
+    return wl_proxy_marshal_flags(
+        swift_wayland_proxy, 8, &wp_image_description_v1_interface,
+        wl_proxy_get_version(swift_wayland_proxy), 0, NULL);
 }
 
 static inline void

@@ -89,7 +89,7 @@ struct zwp_linux_dmabuf_v1;
  * import later fails.
  *
  * To create a wl_buffer from one or more dmabufs, a client creates a
- * zwp_linux_dmabuf_params_v1 object with a zwp_linux_dmabuf_v1.create_params
+ * zwp_linux_buffer_params_v1 object with a zwp_linux_dmabuf_v1.create_params
  * request. All planes required by the intended format are added with
  * the 'add' request. Finally, a 'create' or 'create_immed' request is
  * issued, which has the following outcome depending on the import success.
@@ -157,7 +157,7 @@ struct zwp_linux_dmabuf_v1;
  * import later fails.
  *
  * To create a wl_buffer from one or more dmabufs, a client creates a
- * zwp_linux_dmabuf_params_v1 object with a zwp_linux_dmabuf_v1.create_params
+ * zwp_linux_buffer_params_v1 object with a zwp_linux_dmabuf_v1.create_params
  * request. All planes required by the intended format are added with
  * the 'add' request. Finally, a 'create' or 'create_immed' request is
  * issued, which has the following outcome depending on the import success.
@@ -261,10 +261,18 @@ extern const struct wl_interface zwp_linux_buffer_params_v1_interface;
  * descending order of preference. All formats and modifiers in the same
  * tranche have the same preference.
  *
- * To send parameters, the compositor sends one main_device event, tranches
- * (each consisting of one tranche_target_device event, one tranche_flags
- * event, tranche_formats events and then a tranche_done event), then one
- * done event.
+ * To send parameters, the compositor sends one main_device event (unless
+ * the client bound version 6 or above), tranches (each consisting of one
+ * tranche_target_device event, one tranche_flags event, tranche_formats
+ * events and then a tranche_done event), then one done event.
+ *
+ * With version 6 and above, the compositor must always advertise at least
+ * one tranche with the sampling flag set.
+ *
+ * The compositor sends a format_table event at least once for each dmabuf
+ * parameters feedback object, before any tranche events. Unless the format
+ * table contents change later, the compositor is free not to send another
+ * format_table event for the same dmabuf parameters feedback object.
  * @section page_iface_zwp_linux_dmabuf_feedback_v1_api API
  * See @ref iface_zwp_linux_dmabuf_feedback_v1.
  */
@@ -292,10 +300,18 @@ extern const struct wl_interface zwp_linux_buffer_params_v1_interface;
  * descending order of preference. All formats and modifiers in the same
  * tranche have the same preference.
  *
- * To send parameters, the compositor sends one main_device event, tranches
- * (each consisting of one tranche_target_device event, one tranche_flags
- * event, tranche_formats events and then a tranche_done event), then one
- * done event.
+ * To send parameters, the compositor sends one main_device event (unless
+ * the client bound version 6 or above), tranches (each consisting of one
+ * tranche_target_device event, one tranche_flags event, tranche_formats
+ * events and then a tranche_done event), then one done event.
+ *
+ * With version 6 and above, the compositor must always advertise at least
+ * one tranche with the sampling flag set.
+ *
+ * The compositor sends a format_table event at least once for each dmabuf
+ * parameters feedback object, before any tranche events. Unless the format
+ * table contents change later, the compositor is free not to send another
+ * format_table event for the same dmabuf parameters feedback object.
  */
 extern const struct wl_interface zwp_linux_dmabuf_feedback_v1_interface;
 #endif
@@ -463,7 +479,7 @@ zwp_linux_dmabuf_v1_create_params(struct zwp_linux_dmabuf_v1 *zwp_linux_dmabuf_v
 /**
  * @ingroup iface_zwp_linux_dmabuf_v1
  *
- * This request creates a new wp_linux_dmabuf_feedback object not bound
+ * This request creates a new zwp_linux_dmabuf_feedback_v1 object not bound
  * to a particular surface. This object will deliver feedback about dmabuf
  * parameters to use if the client doesn't support per-surface feedback
  * (see get_surface_feedback).
@@ -482,11 +498,11 @@ zwp_linux_dmabuf_v1_get_default_feedback(struct zwp_linux_dmabuf_v1 *zwp_linux_d
 /**
  * @ingroup iface_zwp_linux_dmabuf_v1
  *
- * This request creates a new wp_linux_dmabuf_feedback object for the
+ * This request creates a new zwp_linux_dmabuf_feedback_v1 object for the
  * specified wl_surface. This object will deliver feedback about dmabuf
  * parameters to use for buffers attached to this surface.
  *
- * If the surface is destroyed before the wp_linux_dmabuf_feedback object,
+ * If the surface is destroyed before the zwp_linux_dmabuf_feedback_v1 object,
  * the feedback object becomes inert.
  */
 static inline struct zwp_linux_dmabuf_feedback_v1 *
@@ -504,7 +520,7 @@ zwp_linux_dmabuf_v1_get_surface_feedback(struct zwp_linux_dmabuf_v1 *zwp_linux_d
 #define ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_ENUM
 enum zwp_linux_buffer_params_v1_error {
 	/**
-	 * the dmabuf_batch object has already been used to create a wl_buffer
+	 * the zwp_linux_buffer_params_v1 object has already been used to create a wl_buffer
 	 */
 	ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_ALREADY_USED = 0,
 	/**
@@ -535,6 +551,10 @@ enum zwp_linux_buffer_params_v1_error {
 	 * invalid wl_buffer resulted from importing dmabufs via                the create_immed request on given buffer_params
 	 */
 	ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INVALID_WL_BUFFER = 7,
+	/**
+	 * an array with mismatching size for a dev_t was used
+	 */
+	ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INVALID_DEV_T_SIZE = 8,
 };
 #endif /* ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_ENUM */
 
@@ -570,7 +590,7 @@ struct zwp_linux_buffer_params_v1_listener {
 	 *
 	 * Upon receiving this event, the client should destroy the
 	 * zwp_linux_buffer_params_v1 object.
-	 * @param buffer the newly created wl_buffer
+	 * @param buffer id for the newly created wl_buffer
 	 */
 	void (*created)(void *data,
 			struct zwp_linux_buffer_params_v1 *zwp_linux_buffer_params_v1,
@@ -604,6 +624,7 @@ zwp_linux_buffer_params_v1_add_listener(struct zwp_linux_buffer_params_v1 *zwp_l
 #define ZWP_LINUX_BUFFER_PARAMS_V1_ADD 1
 #define ZWP_LINUX_BUFFER_PARAMS_V1_CREATE 2
 #define ZWP_LINUX_BUFFER_PARAMS_V1_CREATE_IMMED 3
+#define ZWP_LINUX_BUFFER_PARAMS_V1_SET_SAMPLING_DEVICE 4
 
 /**
  * @ingroup iface_zwp_linux_buffer_params_v1
@@ -630,6 +651,10 @@ zwp_linux_buffer_params_v1_add_listener(struct zwp_linux_buffer_params_v1 *zwp_l
  * @ingroup iface_zwp_linux_buffer_params_v1
  */
 #define ZWP_LINUX_BUFFER_PARAMS_V1_CREATE_IMMED_SINCE_VERSION 2
+/**
+ * @ingroup iface_zwp_linux_buffer_params_v1
+ */
+#define ZWP_LINUX_BUFFER_PARAMS_V1_SET_SAMPLING_DEVICE_SINCE_VERSION 6
 
 /** @ingroup iface_zwp_linux_buffer_params_v1 */
 static inline void
@@ -708,7 +733,7 @@ zwp_linux_buffer_params_v1_add(struct zwp_linux_buffer_params_v1 *zwp_linux_buff
  * authoritative source on how the format codes should work.
  *
  * The 'flags' is a bitfield of the flags defined in enum "flags".
- * 'y_invert' means the that the image needs to be y-flipped.
+ * 'y_invert' means that the image needs to be y-flipped.
  *
  * Flag 'interlaced' means that the frame in the buffer is not
  * progressive as usual, but interlaced. An interlaced buffer as
@@ -752,7 +777,7 @@ zwp_linux_buffer_params_v1_add(struct zwp_linux_buffer_params_v1 *zwp_linux_buff
  * This request can be sent only once in the object's lifetime, after
  * which the only legal request is destroy. This object should be
  * destroyed after issuing a 'create' request. Attempting to use this
- * object after issuing 'create' raises ALREADY_USED protocol error.
+ * object after issuing 'create' raises the ALREADY_USED protocol error.
  *
  * It is not mandatory to issue 'create'. If a client wants to
  * cancel the buffer creation, it can just destroy this object.
@@ -802,14 +827,64 @@ zwp_linux_buffer_params_v1_create_immed(struct zwp_linux_buffer_params_v1 *zwp_l
 	return (struct wl_buffer *) buffer_id;
 }
 
+/**
+ * @ingroup iface_zwp_linux_buffer_params_v1
+ *
+ * Set the device the compositor should import the dmabufs to for sampling
+ * in the next create or create_immed request.
+ *
+ * To avoid race conditions when the compositor removes a device from the
+ * tranches, it is not a protocol error if the device hasn't been advertised
+ * by the compositor in a tranche with the sampling flag, but the import is
+ * likely to fail in that case.
+ *
+ * If the client doesn't know a suitable target device, it shouldn't set one,
+ * and the compositor should attempt import on all devices it supports.
+ *
+ * If the array is too small to contain a dev_t or larger than required, the
+ * invalid_dev_t_size error will be emitted.
+ */
+static inline void
+zwp_linux_buffer_params_v1_set_sampling_device(struct zwp_linux_buffer_params_v1 *zwp_linux_buffer_params_v1, struct wl_array *device)
+{
+	wl_proxy_marshal_flags((struct wl_proxy *) zwp_linux_buffer_params_v1,
+			 ZWP_LINUX_BUFFER_PARAMS_V1_SET_SAMPLING_DEVICE, NULL, wl_proxy_get_version((struct wl_proxy *) zwp_linux_buffer_params_v1), 0, device);
+}
+
 #ifndef ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_ENUM
 #define ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_ENUM
 enum zwp_linux_dmabuf_feedback_v1_tranche_flags {
 	/**
 	 * direct scan-out tranche
+	 *
+	 * The scanout flag is a hint that direct scan-out may be
+	 * attempted by the compositor on the target device if the client
+	 * appropriately allocates a buffer. How to allocate a buffer that
+	 * can be scanned out on the target device is
+	 * implementation-defined.
+	 * @since 4
 	 */
 	ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SCANOUT = 1,
+	/**
+	 * sampling tranche
+	 *
+	 * The sampling flag describes that the compositor is able to
+	 * efficiently sample from buffers imported to the target device if
+	 * the client appropriately allocates a buffer. How to allocate a
+	 * buffer that can be efficiently sampled on the target device is
+	 * implementation defined.
+	 * @since 6
+	 */
+	ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SAMPLING = 2,
 };
+/**
+ * @ingroup iface_zwp_linux_dmabuf_feedback_v1
+ */
+#define ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SCANOUT_SINCE_VERSION 4
+/**
+ * @ingroup iface_zwp_linux_dmabuf_feedback_v1
+ */
+#define ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SAMPLING_SINCE_VERSION 6
 #endif /* ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_ENUM */
 
 /**
@@ -821,10 +896,11 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 	 * all feedback has been sent
 	 *
 	 * This event is sent after all parameters of a
-	 * wp_linux_dmabuf_feedback object have been sent.
+	 * zwp_linux_dmabuf_feedback_v1 object have been sent.
 	 *
-	 * This allows changes to the wp_linux_dmabuf_feedback parameters
-	 * to be seen as atomic, even if they happen via multiple events.
+	 * This allows changes to the zwp_linux_dmabuf_feedback_v1
+	 * parameters to be seen as atomic, even if they happen via
+	 * multiple events.
 	 */
 	void (*done)(void *data,
 		     struct zwp_linux_dmabuf_feedback_v1 *zwp_linux_dmabuf_feedback_v1);
@@ -861,7 +937,7 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 	 * This event advertises the main device that the server prefers
 	 * to use when direct scan-out to the target device isn't possible.
 	 * The advertised main device may be different for each
-	 * wp_linux_dmabuf_feedback object, and may change over time.
+	 * zwp_linux_dmabuf_feedback_v1 object, and may change over time.
 	 *
 	 * There is exactly one main device. The compositor must send at
 	 * least one preference tranche with tranche_target_device equal to
@@ -869,10 +945,10 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 	 *
 	 * Clients need to create buffers that the main device can import
 	 * and read from, otherwise creating the dmabuf wl_buffer will fail
-	 * (see the wp_linux_buffer_params.create and create_immed requests
-	 * for details). The main device will also likely be kept active by
-	 * the compositor, so clients can use it instead of waking up
-	 * another device for power savings.
+	 * (see the zwp_linux_buffer_params_v1.create and create_immed
+	 * requests for details). The main device will also likely be kept
+	 * active by the compositor, so clients can use it instead of
+	 * waking up another device for power savings.
 	 *
 	 * In general the device is a DRM node. The DRM node type (primary
 	 * vs. render) is unspecified. Clients must not rely on the
@@ -882,7 +958,12 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 	 * If explicit modifiers are not supported and the client performs
 	 * buffer allocations on a different device than the main device,
 	 * then the client must force the buffer to have a linear layout.
+	 *
+	 * With version 6 and above, this event is no longer sent. Clients
+	 * should use a device with the sampling flag in the tranches
+	 * instead.
 	 * @param device device dev_t value
+	 * @deprecated Deprecated since version 6
 	 */
 	void (*main_device)(void *data,
 			    struct zwp_linux_dmabuf_feedback_v1 *zwp_linux_dmabuf_feedback_v1,
@@ -891,7 +972,7 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 	 * a preference tranche has been sent
 	 *
 	 * This event splits tranche_target_device and tranche_formats
-	 * events in preference tranches. It is sent after a set of
+	 * events into preference tranches. It is sent after a set of
 	 * tranche_target_device and tranche_formats events; it represents
 	 * the end of a tranche. The next tranche will have a lower
 	 * preference.
@@ -915,12 +996,12 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 	 *
 	 * The client can use this hint to allocate the buffer in a way
 	 * that makes it accessible from the target device, ideally
-	 * directly. The buffer must still be accessible from the main
-	 * device, either through direct import or through a potentially
+	 * directly. The buffer must still be accessible from a device with
+	 * the sampling flag, either through direct import or a potentially
 	 * more expensive fallback path. If the buffer can't be directly
-	 * imported from the main device then clients must be prepared for
-	 * the compositor changing the tranche priority or making wl_buffer
-	 * creation fail (see the wp_linux_buffer_params.create and
+	 * imported for sampling, then clients must be prepared for the
+	 * compositor changing the tranche priority or making wl_buffer
+	 * creation fail (see the zwp_linux_buffer_params_v1.create and
 	 * create_immed requests for details).
 	 *
 	 * If the device is a DRM node, the DRM node type (primary vs.
@@ -936,7 +1017,7 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 				      struct zwp_linux_dmabuf_feedback_v1 *zwp_linux_dmabuf_feedback_v1,
 				      struct wl_array *device);
 	/**
-	 * supported buffer format modifier
+	 * supported buffer format modifiers
 	 *
 	 * This event advertises the format + modifier combinations that
 	 * the compositor supports.
@@ -965,7 +1046,7 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 	 * event.
 	 *
 	 * For the definition of the format and modifier codes, see the
-	 * wp_linux_buffer_params.create request.
+	 * zwp_linux_buffer_params_v1.create request.
 	 * @param indices array of 16-bit indexes
 	 */
 	void (*tranche_formats)(void *data,
@@ -974,16 +1055,10 @@ struct zwp_linux_dmabuf_feedback_v1_listener {
 	/**
 	 * tranche flags
 	 *
-	 * This event sets tranche-specific flags.
-	 *
-	 * The scanout flag is a hint that direct scan-out may be attempted
-	 * by the compositor on the target device if the client
-	 * appropriately allocates a buffer. How to allocate a buffer that
-	 * can be scanned out on the target device is
-	 * implementation-defined.
-	 *
-	 * This event is tied to a preference tranche, see the tranche_done
-	 * event.
+	 * This event sets tranche-specific flags. This event is tied to
+	 * a preference tranche, see the tranche_done event. With version 6
+	 * and above, the compositor must set at least one flag in each
+	 * tranche.
 	 * @param flags tranche flags
 	 */
 	void (*tranche_flags)(void *data,
@@ -1062,7 +1137,7 @@ zwp_linux_dmabuf_feedback_v1_get_version(struct zwp_linux_dmabuf_feedback_v1 *zw
  * @ingroup iface_zwp_linux_dmabuf_feedback_v1
  *
  * Using this request a client can tell the server that it is not going to
- * use the wp_linux_dmabuf_feedback object anymore.
+ * use the zwp_linux_dmabuf_feedback_v1 object anymore.
  */
 static inline void
 zwp_linux_dmabuf_feedback_v1_destroy(struct zwp_linux_dmabuf_feedback_v1 *zwp_linux_dmabuf_feedback_v1)

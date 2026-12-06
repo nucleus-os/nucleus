@@ -677,6 +677,7 @@ typedef struct swift_wayland_zwp_linux_buffer_params_v1_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *add)(struct wl_client *, struct wl_resource *, int32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *create)(struct wl_client *, struct wl_resource *, int32_t, int32_t, uint32_t, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *create_immed)(struct wl_client *, struct wl_resource *, uint32_t, int32_t, int32_t, uint32_t, uint32_t);
+    void (NUCLEUS_WL_MAIN_ACTOR *set_sampling_device)(struct wl_client *, struct wl_resource *, struct wl_array *);
 } swift_wayland_zwp_linux_buffer_params_v1_requests;
 _Static_assert(sizeof(swift_wayland_zwp_linux_buffer_params_v1_requests) == sizeof(struct zwp_linux_buffer_params_v1_interface), "zwp_linux_buffer_params_v1 request layout mismatch");
 typedef struct swift_wayland_zwp_linux_dmabuf_feedback_v1_requests {
@@ -811,6 +812,7 @@ typedef struct swift_wayland_wp_color_manager_v1_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *create_parametric_creator)(struct wl_client *, struct wl_resource *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *create_windows_scrgb)(struct wl_client *, struct wl_resource *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *get_image_description)(struct wl_client *, struct wl_resource *, uint32_t, struct wl_resource *);
+    void (NUCLEUS_WL_MAIN_ACTOR *create_windows_bt2100)(struct wl_client *, struct wl_resource *, uint32_t);
 } swift_wayland_wp_color_manager_v1_requests;
 _Static_assert(sizeof(swift_wayland_wp_color_manager_v1_requests) == sizeof(struct wp_color_manager_v1_interface), "wp_color_manager_v1 request layout mismatch");
 typedef struct swift_wayland_wp_color_management_output_v1_requests {

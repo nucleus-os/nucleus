@@ -29,7 +29,7 @@ struct wl_resource;
  * look like.
  *
  * For an introduction, see the section "Color management" in the Wayland
- * documentation at https://wayland.freedesktop.org/docs/html/ .
+ * documentation at https://wayland.freedesktop.org/docs/book/ .
  *
  * The color properties are represented as an image description object which
  * is immutable after it has been created. A wl_output always has an
@@ -687,6 +687,10 @@ enum wp_color_manager_v1_feature {
 	 * create_windows_scrgb request
 	 */
 	WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_SCRGB = 7,
+	/**
+	 * create_windows_bt2100 request
+	 */
+	WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_BT2100 = 8,
 };
 #endif /* WP_COLOR_MANAGER_V1_FEATURE_ENUM */
 
@@ -717,6 +721,8 @@ wp_color_manager_v1_feature_is_valid(uint32_t value, uint32_t version) {
 	case WP_COLOR_MANAGER_V1_FEATURE_EXTENDED_TARGET_VOLUME:
 		return version >= 1;
 	case WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_SCRGB:
+		return version >= 1;
+	case WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_BT2100:
 		return version >= 1;
 	default:
 		return false;
@@ -1216,6 +1222,39 @@ struct wp_color_manager_v1_interface {
 				      struct wl_resource *resource,
 				      uint32_t image_description,
 				      struct wl_resource *reference);
+	/**
+	 * create Windows-BT.2100 image description object
+	 *
+	 * This creates a pre-defined image description for the so-called
+	 * Windows-BT.2100 stimulus encoding. This comes from the Windows
+	 * 10 handling of its own definition of a BT.2100 color space for
+	 * an HDR screen driven in BT.2100/PQ signalling mode.
+	 *
+	 * Windows-BT.2100 uses BT.2020 color primaries and white point.
+	 * The transfer characteristic is st2084_pq.
+	 *
+	 * Windows-BT.2100 is generally displayed by Windows 10 without any
+	 * adjustments to the signal to account for viewing conditions.
+	 *
+	 * The reference white level of Windows-BT.2100 is unknown. If a
+	 * reference white level must be assumed for compositor processing,
+	 * it should be 203 cd/m² of Report ITU-R BT.2408-7.
+	 *
+	 * The target color volume of Windows-BT.2100 is unknown. The color
+	 * gamut may be anything up to BT.2100.
+	 *
+	 * This request can be used when the compositor advertises
+	 * wp_color_manager_v1.feature.windows_bt2100. Otherwise this
+	 * request raises the protocol error unsupported_feature.
+	 *
+	 * The resulting image description object does not allow
+	 * get_information request. The wp_image_description_v1.ready event
+	 * shall be sent.
+	 * @since 3
+	 */
+	void (*create_windows_bt2100)(struct wl_client *client,
+				      struct wl_resource *resource,
+				      uint32_t image_description);
 };
 
 #define WP_COLOR_MANAGER_V1_SUPPORTED_INTENT 0
@@ -1277,6 +1316,10 @@ struct wp_color_manager_v1_interface {
  * @ingroup iface_wp_color_manager_v1
  */
 #define WP_COLOR_MANAGER_V1_GET_IMAGE_DESCRIPTION_SINCE_VERSION 2
+/**
+ * @ingroup iface_wp_color_manager_v1
+ */
+#define WP_COLOR_MANAGER_V1_CREATE_WINDOWS_BT2100_SINCE_VERSION 3
 
 /**
  * @ingroup iface_wp_color_manager_v1
@@ -1642,7 +1685,7 @@ struct wp_color_management_surface_feedback_v1_interface {
 	 * on its wl_surface only if the image description is an exact
 	 * match with the client content. Particularly if everything else
 	 * matches, but the target color volume is greater than what the
-	 * client needs, the client should create its own parameric image
+	 * client needs, the client should create its own parametric image
 	 * description with its exact parameters.
 	 *
 	 * If the interface version is inadequate for the preferred image

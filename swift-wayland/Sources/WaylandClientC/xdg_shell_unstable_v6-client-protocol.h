@@ -1134,7 +1134,7 @@ enum zxdg_toplevel_v6_state {
 	 *
 	 * The surface is maximized. The window geometry specified in the
 	 * configure event must be obeyed by the client. If the window
-	 * geometry is not obyed, the zxdg_shell_v6.invalid_surface_state
+	 * geometry is not obeyed, the zxdg_shell_v6.invalid_surface_state
 	 * error is raised.
 	 */
 	ZXDG_TOPLEVEL_V6_STATE_MAXIMIZED = 1,

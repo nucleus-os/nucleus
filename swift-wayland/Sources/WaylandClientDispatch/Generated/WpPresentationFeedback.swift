@@ -3,64 +3,91 @@
 
 package import WaylandClientC
 package import WaylandProtocolTypes
+
 package enum WpPresentationFeedbackClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_presentation_feedback())
-    package nonisolated static let maximumVersion: UInt32 = 2
+    package nonisolated static let maximumVersion: UInt32 = 3
 }
 @MainActor
 package protocol WpPresentationFeedbackEvents: AnyObject {
-    func syncOutput(_ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>, output: WaylandBorrowedProxy<WlOutputClient>)
-    func presented(_ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32, refresh: UInt32, seq_hi: UInt32, seq_lo: UInt32, flags: WpPresentationFeedbackKind)
+    func syncOutput(
+        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>,
+        output: WaylandBorrowedProxy<WlOutputClient>)
+    func presented(
+        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>, tv_sec_hi: UInt32,
+        tv_sec_lo: UInt32, tv_nsec: UInt32, refresh: UInt32, seq_hi: UInt32, seq_lo: UInt32,
+        flags: WpPresentationFeedbackKind)
     func discarded(_ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>)
 }
-package extension WpPresentationFeedbackClient {
-    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wp_presentation_feedback_events> = {
-        let p = UnsafeMutablePointer<swift_wayland_wp_presentation_feedback_events>.allocate(capacity: 1)
-        unsafe p.initialize(to: swift_wayland_wp_presentation_feedback_events())
-        unsafe p.pointee.sync_output = syncOutput_impl
-        unsafe p.pointee.presented = presented_impl
-        unsafe p.pointee.discarded = discarded_impl
-        return unsafe p
-    }()
-    private static func handler(_ context: WaylandClientListenerContext) -> any WpPresentationFeedbackEvents? {
+extension WpPresentationFeedbackClient {
+    @MainActor package static let listener:
+        UnsafeMutablePointer<swift_wayland_wp_presentation_feedback_events> = {
+            let p = UnsafeMutablePointer<swift_wayland_wp_presentation_feedback_events>.allocate(
+                capacity: 1)
+            unsafe p.initialize(to: swift_wayland_wp_presentation_feedback_events())
+            unsafe p.pointee.sync_output = syncOutput_impl
+            unsafe p.pointee.presented = presented_impl
+            unsafe p.pointee.discarded = discarded_impl
+            return unsafe p
+        }()
+    private static func handler(_ context: WaylandClientListenerContext)
+        -> any WpPresentationFeedbackEvents?
+    {
         context.owner as? any WpPresentationFeedbackEvents
     }
-    private static let syncOutput_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, output in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let syncOutput_impl:
+        @MainActor @Sendable @convention(c) (
+            UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?
+        ) -> Void = { data, proxy, output in
+            guard let data = unsafe data, let proxy = unsafe proxy else {
+                return
+            }
+            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+            guard let h = handler(listenerContext) else {
+                return
+            }
+            unsafe h.syncOutput(
+                WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy),
+                output: WaylandBorrowedProxy<WlOutputClient>(output!))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
+    private static let presented_impl:
+        @MainActor @Sendable @convention(c) (
+            UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32, UInt32,
+            UInt32, UInt32
+        ) -> Void = { data, proxy, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags in
+            guard let data = unsafe data, let proxy = unsafe proxy else {
+                return
+            }
+            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+            guard let h = handler(listenerContext) else {
+                return
+            }
+            unsafe h.presented(
+                WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy), tv_sec_hi: tv_sec_hi,
+                tv_sec_lo: tv_sec_lo, tv_nsec: tv_nsec, refresh: refresh, seq_hi: seq_hi,
+                seq_lo: seq_lo, flags: WpPresentationFeedbackKind(rawValue: flags))
         }
-        unsafe h.syncOutput(WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy), output: WaylandBorrowedProxy<WlOutputClient>(output!))
-    }
-    private static let presented_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32) -> Void = { data, proxy, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
+    private static let discarded_impl:
+        @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = {
+            data, proxy in
+            guard let data = unsafe data, let proxy = unsafe proxy else {
+                return
+            }
+            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+            guard let h = handler(listenerContext) else {
+                return
+            }
+            unsafe h.discarded(WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy))
         }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.presented(WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy), tv_sec_hi: tv_sec_hi, tv_sec_lo: tv_sec_lo, tv_nsec: tv_nsec, refresh: refresh, seq_hi: seq_hi, seq_lo: seq_lo, flags: WpPresentationFeedbackKind(rawValue: flags))
-    }
-    private static let discarded_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
-        guard let data = unsafe data, let proxy = unsafe proxy else {
-            return
-        }
-        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-        guard let h = handler(listenerContext) else {
-            return
-        }
-        unsafe h.discarded(WaylandBorrowedProxy<WpPresentationFeedbackClient>(proxy))
-    }
 }
-package extension WaylandProxy where Interface == WpPresentationFeedbackClient {
-    func installListener(_ owner: any WpPresentationFeedbackEvents) throws(WaylandProxyError) {
+extension WaylandProxy where Interface == WpPresentationFeedbackClient {
+    package func installListener(_ owner: any WpPresentationFeedbackEvents)
+        throws(WaylandProxyError)
+    {
         try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(proxy, WpPresentationFeedbackClient.listener, data)
+            unsafe swift_wayland_client_install_listener(
+                proxy, WpPresentationFeedbackClient.listener, data)
         }
     }
 }

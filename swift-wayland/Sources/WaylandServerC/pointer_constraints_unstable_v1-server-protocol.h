@@ -363,7 +363,7 @@ struct zwp_pointer_constraints_v1_interface {
 	 *
 	 * The request creates a new object wp_locked_pointer which is used
 	 * to interact with the lock as well as receive updates about its
-	 * state. See the the description of wp_locked_pointer for further
+	 * state. See the description of wp_locked_pointer for further
 	 * information.
 	 *
 	 * Note that while a pointer is locked, the wl_pointer objects of
@@ -402,7 +402,7 @@ struct zwp_pointer_constraints_v1_interface {
 	 *
 	 * The request will create a new object wp_confined_pointer which
 	 * is used to interact with the confinement as well as receive
-	 * updates about its state. See the the description of
+	 * updates about its state. See the description of
 	 * wp_confined_pointer for further information.
 	 * @param surface surface to lock pointer to
 	 * @param pointer the pointer that should be confined

@@ -162,7 +162,7 @@ extern const struct wl_interface zwp_text_input_manager_v3_interface;
  * @ingroup iface_zwp_text_input_v3
  * text change reason
  *
- * Reason for the change of surrounding text or cursor posision.
+ * Reason for the change of surrounding text or cursor position.
  */
 enum zwp_text_input_v3_change_cause {
 	/**
@@ -866,7 +866,7 @@ zwp_text_input_v3_set_surrounding_text(struct zwp_text_input_v3 *zwp_text_input_
  * Tells the compositor why the text surrounding the cursor changed.
  *
  * Whenever the client detects an external change in text, cursor, or
- * anchor posision, it must issue this request to the compositor. This
+ * anchor position, it must issue this request to the compositor. This
  * request is intended to give the input method a chance to update the
  * preedit text in an appropriate way, e.g. by removing it when the user
  * starts typing with a keyboard.

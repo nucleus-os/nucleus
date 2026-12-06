@@ -212,14 +212,14 @@ enum xdg_session_manager_v1_reason {
 	/**
 	 * an app recovered
 	 *
-	 * A app instance is recovering from for example a compositor or
+	 * An app instance is recovering from for example a compositor or
 	 * app crash.
 	 */
 	XDG_SESSION_MANAGER_V1_REASON_RECOVER = 2,
 	/**
 	 * an app restored
 	 *
-	 * A app instance is restored, for example part of a restored
+	 * An app instance is restored, for example part of a restored
 	 * session, or restored from having been temporarily terminated due
 	 * to resource constraints.
 	 */
@@ -282,7 +282,7 @@ xdg_session_manager_v1_destroy(struct xdg_session_manager_v1 *xdg_session_manage
  * use".
  *
  * If an identifier string represents a session that is currently actively
- * in use by the the same client, an 'in_use' error is raised. If some
+ * in use by the same client, an 'in_use' error is raised. If some
  * other client is currently using the same session, the new session will
  * replace managing the associated state.
  *

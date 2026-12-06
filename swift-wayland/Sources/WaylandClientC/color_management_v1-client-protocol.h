@@ -26,7 +26,7 @@ extern "C" {
  * look like.
  *
  * For an introduction, see the section "Color management" in the Wayland
- * documentation at https://wayland.freedesktop.org/docs/html/ .
+ * documentation at https://wayland.freedesktop.org/docs/book/ .
  *
  * The color properties are represented as an image description object which
  * is immutable after it has been created. A wl_output always has an
@@ -632,6 +632,10 @@ enum wp_color_manager_v1_feature {
 	 * create_windows_scrgb request
 	 */
 	WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_SCRGB = 7,
+	/**
+	 * create_windows_bt2100 request
+	 */
+	WP_COLOR_MANAGER_V1_FEATURE_WINDOWS_BT2100 = 8,
 };
 #endif /* WP_COLOR_MANAGER_V1_FEATURE_ENUM */
 
@@ -974,6 +978,7 @@ wp_color_manager_v1_add_listener(struct wp_color_manager_v1 *wp_color_manager_v1
 #define WP_COLOR_MANAGER_V1_CREATE_PARAMETRIC_CREATOR 5
 #define WP_COLOR_MANAGER_V1_CREATE_WINDOWS_SCRGB 6
 #define WP_COLOR_MANAGER_V1_GET_IMAGE_DESCRIPTION 7
+#define WP_COLOR_MANAGER_V1_CREATE_WINDOWS_BT2100 8
 
 /**
  * @ingroup iface_wp_color_manager_v1
@@ -1028,6 +1033,10 @@ wp_color_manager_v1_add_listener(struct wp_color_manager_v1 *wp_color_manager_v1
  * @ingroup iface_wp_color_manager_v1
  */
 #define WP_COLOR_MANAGER_V1_GET_IMAGE_DESCRIPTION_SINCE_VERSION 2
+/**
+ * @ingroup iface_wp_color_manager_v1
+ */
+#define WP_COLOR_MANAGER_V1_CREATE_WINDOWS_BT2100_SINCE_VERSION 3
 
 /** @ingroup iface_wp_color_manager_v1 */
 static inline void
@@ -1243,6 +1252,45 @@ wp_color_manager_v1_get_image_description(struct wp_color_manager_v1 *wp_color_m
 
 	image_description = wl_proxy_marshal_flags((struct wl_proxy *) wp_color_manager_v1,
 			 WP_COLOR_MANAGER_V1_GET_IMAGE_DESCRIPTION, &wp_image_description_v1_interface, wl_proxy_get_version((struct wl_proxy *) wp_color_manager_v1), 0, NULL, reference);
+
+	return (struct wp_image_description_v1 *) image_description;
+}
+
+/**
+ * @ingroup iface_wp_color_manager_v1
+ *
+ * This creates a pre-defined image description for the so-called
+ * Windows-BT.2100 stimulus encoding. This comes from the Windows 10
+ * handling of its own definition of a BT.2100 color space for an HDR
+ * screen driven in BT.2100/PQ signalling mode.
+ *
+ * Windows-BT.2100 uses BT.2020 color primaries and white point.
+ * The transfer characteristic is st2084_pq.
+ *
+ * Windows-BT.2100 is generally displayed by Windows 10 without any
+ * adjustments to the signal to account for viewing conditions.
+ *
+ * The reference white level of Windows-BT.2100 is unknown. If a
+ * reference white level must be assumed for compositor processing, it
+ * should be 203 cd/m² of Report ITU-R BT.2408-7.
+ *
+ * The target color volume of Windows-BT.2100 is unknown. The color gamut
+ * may be anything up to BT.2100.
+ *
+ * This request can be used when the compositor advertises
+ * wp_color_manager_v1.feature.windows_bt2100.
+ * Otherwise this request raises the protocol error unsupported_feature.
+ *
+ * The resulting image description object does not allow get_information
+ * request. The wp_image_description_v1.ready event shall be sent.
+ */
+static inline struct wp_image_description_v1 *
+wp_color_manager_v1_create_windows_bt2100(struct wp_color_manager_v1 *wp_color_manager_v1)
+{
+	struct wl_proxy *image_description;
+
+	image_description = wl_proxy_marshal_flags((struct wl_proxy *) wp_color_manager_v1,
+			 WP_COLOR_MANAGER_V1_CREATE_WINDOWS_BT2100, &wp_image_description_v1_interface, wl_proxy_get_version((struct wl_proxy *) wp_color_manager_v1), 0, NULL);
 
 	return (struct wp_image_description_v1 *) image_description;
 }
@@ -1560,8 +1608,8 @@ struct wp_color_management_surface_feedback_v1_listener {
 	 *
 	 * This event sends the identity of the new preferred state as the
 	 * argument, so clients who are aware of the image description
-	 * already can reuse it. Otherwise, if the client client wants to
-	 * know what the preferred image description is, it shall use the
+	 * already can reuse it. Otherwise, if the client wants to know
+	 * what the preferred image description is, it shall use the
 	 * get_preferred request.
 	 *
 	 * The preferred image description is not automatically used for
@@ -1678,7 +1726,7 @@ wp_color_management_surface_feedback_v1_destroy(struct wp_color_management_surfa
  * wl_surface only if the image description is an exact match with the
  * client content. Particularly if everything else matches, but the target
  * color volume is greater than what the client needs, the client should
- * create its own parameric image description with its exact parameters.
+ * create its own parametric image description with its exact parameters.
  *
  * If the interface version is inadequate for the preferred image
  * description, meaning that the client does not support all the

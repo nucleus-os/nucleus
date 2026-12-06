@@ -55,7 +55,7 @@ static const struct wl_message wp_presentation_events[] = {
 };
 
 WL_EXPORT const struct wl_interface wp_presentation_interface = {
-	"wp_presentation", 2,
+	"wp_presentation", 3,
 	2, wp_presentation_requests,
 	1, wp_presentation_events,
 };
@@ -67,7 +67,7 @@ static const struct wl_message wp_presentation_feedback_events[] = {
 };
 
 WL_EXPORT const struct wl_interface wp_presentation_feedback_interface = {
-	"wp_presentation_feedback", 2,
+	"wp_presentation_feedback", 3,
 	0, NULL,
 	3, wp_presentation_feedback_events,
 };
