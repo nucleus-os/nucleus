@@ -115,7 +115,6 @@ package struct PackageLinuxRuntimeAdapterAction: ColliderAction {
                 processCount: 2_048),
             containerEnvironment: containerEnvironment,
             command: assemblerOCI.commandPrefix + [
-                "fakeroot",
                 containerPath(assembler),
                 "adapter",
                 containerPath(runtimeArtifactRoot),

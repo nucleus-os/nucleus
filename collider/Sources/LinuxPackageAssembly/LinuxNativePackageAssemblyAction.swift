@@ -2150,21 +2150,6 @@ private let reproducibleEnvironment = [
 
 private let rpmSourceDateEpoch = "1"
 
-package func nativePackageSubprocessEnvironment(
-    _ overrides: [String: String],
-    inheriting parent: [String: String] = ProcessInfo.processInfo.environment
-) -> [String: String] {
-    let fakerootNames = [
-        "FAKED_MODE",
-        "FAKEROOTKEY",
-        "LD_LIBRARY_PATH",
-        "LD_PRELOAD",
-    ]
-    var environment = parent.filter { fakerootNames.contains($0.key) }
-    environment.merge(overrides) { _, override in override }
-    return environment
-}
-
 @discardableResult
 private func requireSuccess(
     _ executable: CommandSpec.Executable,
@@ -2178,7 +2163,7 @@ private func requireSuccess(
             executable: executable,
             arguments: arguments,
             workingDirectory: workingDirectory ?? FilePath("/"),
-            environment: nativePackageSubprocessEnvironment(environment),
+            environment: environment,
             output: .captured(limit: 4 * 1_024 * 1_024)))
     guard result.succeeded else {
         throw result.executionFailure(

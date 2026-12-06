@@ -8,31 +8,6 @@ import Testing
 @testable import LinuxPackageAssembly
 @testable import LinuxPackageContracts
 
-@Test func nativePackageSubprocessesPreserveOnlyTheFakerootSession() {
-    let environment = nativePackageSubprocessEnvironment(
-        [
-            "LANG": "C.UTF-8",
-            "LD_PRELOAD": "explicit-fakeroot.so",
-        ],
-        inheriting: [
-            "FAKED_MODE": "unknown-is-root",
-            "FAKEROOTKEY": "42",
-            "LD_LIBRARY_PATH": "/fakeroot",
-            "LD_PRELOAD": "libfakeroot-sysv.so",
-            "NUCLEUS_SECRET": "must-not-leak",
-            "PATH": "/host/path",
-        ])
-
-    #expect(
-        environment == [
-            "FAKED_MODE": "unknown-is-root",
-            "FAKEROOTKEY": "42",
-            "LANG": "C.UTF-8",
-            "LD_LIBRARY_PATH": "/fakeroot",
-            "LD_PRELOAD": "explicit-fakeroot.so",
-        ])
-}
-
 @Test func payloadPublicationRejectsAnotherLogicalPackage() throws {
     struct Manifest: Encodable {
         let package: LinuxNativePackageName

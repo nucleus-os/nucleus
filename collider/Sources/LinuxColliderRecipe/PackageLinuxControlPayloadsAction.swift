@@ -94,7 +94,6 @@ package struct PackageLinuxControlPayloadsAction: ColliderAction {
                 processCount: 2_048),
             containerEnvironment: containerEnvironment,
             command: assemblerOCI.commandPrefix + [
-                "fakeroot",
                 containerPath(assembler),
                 "control-payloads",
                 containerPath(runtimeArtifactRoot),

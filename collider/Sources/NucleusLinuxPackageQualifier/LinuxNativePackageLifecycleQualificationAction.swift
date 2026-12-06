@@ -759,7 +759,7 @@ private func requireLifecycleCommand(
             executable: .named(executable),
             arguments: arguments,
             workingDirectory: FilePath("/"),
-            environment: nativePackageSubprocessEnvironment(environment),
+            environment: environment,
             output: .captured(limit: 4 * 1_024 * 1_024)))
     guard result.succeeded else {
         throw result.executionFailure(

@@ -112,7 +112,6 @@ package struct PackageLinuxRuntimeCohortAction: ColliderAction {
             resourceLimits: .build,
             containerEnvironment: containerEnvironment,
             command: assemblerOCI.commandPrefix + [
-                "fakeroot",
                 containerPath(assembler),
                 "packages",
                 containerPath(sourceSnapshot),
