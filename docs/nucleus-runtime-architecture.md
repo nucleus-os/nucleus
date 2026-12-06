@@ -35,7 +35,7 @@ The supervisor starts the compositor first, waits for typed physical-presentatio
 
 `core/` owns portable render/UI code and the Android application host. `react-native/` owns Hermes, Fabric, and RN bridges. `compositor/` owns Wayland/DRM policy and presentation. `shell/` owns first-party desktop product UI. `config/`, `session/`, and `platform-linux/` own shared service and platform contracts.
 
-Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusReactRuntime`, `NucleusFoundation`, and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
+Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusReactRuntime`, `NucleusFoundation`, and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
 
 Every Swift target enables C++ interoperability. C and C++ shims remain narrow; Swift domain models carry opaque handles and scalars, not imported implementation types. Throwing C++ code is contained behind `noexcept` entry points.
 

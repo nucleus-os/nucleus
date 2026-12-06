@@ -20,7 +20,7 @@ Every name belongs to one of these classes before it changes.
 
 | Class | Treatment | Current examples |
 |---|---|---|
-| Supported Swift source API | Keep intentional branding and Swift naming | `Nucleus`, `NucleusDesktop`, `NucleusReactRuntime`, `NucleusFoundation`, `NucleusSessionProtocol` |
+| Supported Swift source API | Keep intentional branding and Swift naming | `Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusReactRuntime`, `NucleusFoundation`, `NucleusSessionProtocol` |
 | Other source or binary contract | Keep or rename only through an explicit API/ABI migration | `NucleusConfig`, `NucleusControlProtocol`, `dev.nucleus.android`, `libnucleus-android.so` |
 | User-facing product identity | Keep the branded spelling, but obtain it from the identity catalog | `Nucleus`, the `nucleus` control command, desktop and accessibility application names |
 | Installed component identity | Centralize exact basenames and relative install locations | `NucleusCompositor`, `NucleusShell`, `NucleusSessionSupervisor`, `nucleus-session`, systemd units, `share/nucleus` |

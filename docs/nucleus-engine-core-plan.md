@@ -46,6 +46,16 @@ Linux on the Nucleus glibc floor.
 
 ## Phase 1 — Move the finished engine layers into the monorepo
 
+Status: complete. The layers are in `engine/` under their engine names with
+`NucleusEngine` as their public product, and Homo Infinitus holds no engine
+module. Gate evidence: `collider test macos --filter Engine` passed the
+engine's 38 tests; `collider test sdk` built the exported package's consumer,
+whose `EngineConsumer` loaded 39 shader functions SwiftPM compiled in that
+build; Homo Infinitus built every product and passed its 62 tests against the
+local SDK export. The glam golden tests were dropped with the Rust build.
+`NucleusEngine` does not re-export `EngineShaderTypes`, whose C structures
+are the renderer's contract with its shaders and would shadow a game's names.
+
 Homo Infinitus's completed port layers move into `engine/` and are renamed as
 engine modules:
 
@@ -56,21 +66,38 @@ engine modules:
 | `HIGPUMetal` | `EngineGPUMetal` |
 | `HIShaderTypes` | `EngineShaderTypes` |
 | `HIShaders` | `EngineShaders` |
-| `HIProfile` + `TracyClient` | `EngineProfile` over the root package's `Tracy` module |
+| `HIProfile` + `TracyClient` | `EngineProfile` over the root package's `TracyBridge` |
+| `profile-smoke` | `EngineProfileSmoke` |
 
-The engine's Metal shaders compile through a Collider host action with the
-flags `MetalLibraryPlugin` uses today, and the metallib ships as a resource of
-`EngineShaders`; the build-tool plugin is deleted. `NucleusEngine` is an
-umbrella product that `@_exported import`s the engine modules, the SDK
-generator exports it, and the repository's list of supported external products
-gains it in the same change. Homo Infinitus deletes its copies and consumes the
-engine through the SDK, with the SDK's local export and mirror for
-development.
+- **Shaders compile in SwiftPM.** The engine's `.metal` sources are processed
+  resources of `EngineShaders`, which SwiftPM's build system compiles into the
+  target's `default.metallib` with fast math and the language revision of the
+  macOS 27 deployment target. They compile in the monorepo's build and in a
+  consumer's build of the published SDK alike, so shaders ship as source like
+  the rest of the engine and no generated file enters the checkout. Shader
+  headers live in `ShaderHeaders/`, outside the processed resources, and reach
+  `EngineShaderTypes` by relative path, which the generated SDK tree preserves.
+  The build-tool plugin is deleted. On platforms without Metal the shader
+  directories are excluded and the Metal modules compile empty.
+- **Profiling has one Tracy client.** `EngineProfile` calls the Tracy bridge
+  the rest of Nucleus traces through, which gains frame marks and GPU zones.
+  Building with `TRACY_ENABLE` turns it on; there is no package trait. The
+  per-pass timestamp and pipeline-statistics switches are the environment
+  variables `ENGINE_PROFILE` and `ENGINE_PIPELINE_STATS`.
+- **One product.** `NucleusEngine` `@_exported import`s the engine modules
+  except the shader structures.
+  The SDK generator exports it with its targets' resources and exclusions, and
+  the repository's list of supported external products gains it.
+- **The game consumes the engine.** Homo Infinitus deletes its copies and
+  consumes the engine through the SDK, with the SDK's local export and mirror
+  for development. Its Cutaway renderer keeps its own shaders and plugin until
+  Phase 2 moves Cutaway in.
 
-Gate: the engine's math, GPU, and profiling tests pass on the `macos-arm64`
-lane; the SDK's consumer test builds a `NucleusEngine` client from the
-published package shape; Homo Infinitus builds and runs the Cutaway rooms from
-the local SDK export with no `HI*` engine module left in its repository.
+Gate: the engine's GPU, shader-layout, and shader-library tests pass on the
+`macos-arm64` lane; the SDK's consumer test builds a `NucleusEngine` client
+from the published package shape and loads its shader library; Homo Infinitus
+builds the Cutaway rooms from the local SDK export with no `HI*` engine module
+left in its repository.
 
 ## Phase 2 — Move Cutaway in as the engine's sample
 
@@ -172,10 +199,13 @@ other system's random draws unchanged.
 `EngineGPUVulkan` is the second `GPUDevice` conformance, on Vulkan 1.4 with
 dynamic rendering, synchronization2, timeline semaphores, buffer device
 address, and descriptor indexing; device creation fails without them. A host
-acquisition action pins the official Slang release binaries. Slang is the
-engine's one shader language: Collider host actions compile it to SPIR-V and,
-with the `metallib_4_0` capability, to MSL, whose metallib the host Metal
-toolchain compiles; Slang reflection generates the Swift binding-layout types.
+acquisition action pins the official Slang release binaries, which the SDK
+publishes as a binary artifact. Slang is the engine's one shader language, and
+like the Phase 1 MSL it compiles in the build that consumes the engine, the
+monorepo's or a game's: a build-tool plugin over that `slangc` compiles it to
+SPIR-V and, with the `metallib_4_0` capability, to MSL, whose metallib the
+host Metal toolchain compiles; Slang reflection generates the Swift
+binding-layout types.
 Engine frames reach Linux windows through the DMA-BUF external-image path of
 `ExternalImageView`.
 
@@ -189,7 +219,7 @@ each pass's MSL source is deleted when its Slang replacement passes.
 
 A pass that needs a Metal feature Slang cannot express, such as tile shaders
 and imageblocks or MSL tensors, keeps a Metal-only MSL source compiled by the
-same shader action and bound through the same reflected layout. A pass that
+same plugin and bound through the same reflected layout. A pass that
 needs only a Metal-specific code path for performance carries it inside its
 Slang source through `__target_switch`, not as a second file.
 

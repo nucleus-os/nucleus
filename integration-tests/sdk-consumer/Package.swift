@@ -11,6 +11,10 @@ let package = Package(
         .executableTarget(
             name: "SDKConsumer",
             dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")],
-            swiftSettings: [.interoperabilityMode(.Cxx)])
+            swiftSettings: [.interoperabilityMode(.Cxx)]),
+        .executableTarget(
+            name: "EngineConsumer",
+            dependencies: [.product(name: "NucleusEngine", package: "nucleus-sdk")],
+            swiftSettings: [.interoperabilityMode(.Cxx)]),
     ],
     cxxLanguageStandard: .cxx20)

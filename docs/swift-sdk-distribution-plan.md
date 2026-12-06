@@ -18,8 +18,8 @@ on the command line.
 - Swift and first-party C++ bridge code ship as source and compile in the
   consumer's build. Native libraries (Skia and its dependencies) ship as binary
   targets downloaded by URL and checksum from the SDK repository's GitHub
-  Release assets: an XCFramework on macOS, static-library artifact bundles on
-  Linux.
+  Release assets, one release per binary checksum: an XCFramework on macOS,
+  static-library artifact bundles on Linux.
 
 ## Decisions
 
@@ -147,20 +147,47 @@ path in its committed sources.
 
 ## Phase 5 — Publish from protected main
 
-Protected-main CI publishes each verified revision's export.
+Status: active. `sdk.release.macos-arm64` assembles the release bundle: the
+generated tree with a manifest naming Skia by URL and checksum, the
+XCFramework zip, and `release.json`. `collider package macos-sdk --output`
+copies it out of the build store. On every protected-main push, the verify job
+hands the bundle to a `publish-sdk` job on a GitHub-hosted runner, which
+`tools/publish-nucleus-sdk.py` drives. Host tests cover the bundle, and a local
+bare repository exercised the publisher's first, unchanged, changed, and
+mismatched-checksum runs. `nucleus-os/nucleus-sdk` exists empty, and the
+`nucleus-sdk` environment admits only `main`. Assembly and publication are
+skipped until the publisher GitHub App exists: its client ID as the
+repository variable `NUCLEUS_SDK_PUBLISHER_CLIENT_ID` and its private key as
+the `nucleus-sdk` environment's secret `NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY`.
+The consumer test resolves with its own SwiftPM security and cache
+directories, because every local snapshot reuses one version tag that the
+account's fingerprint store would otherwise reject.
 
-- The generated tree is pushed to `nucleus-os/nucleus-sdk` as one commit with
-  tag `0.N.0`, where `N` increases by one per published revision. Until 1.0
-  every release may break source compatibility.
-- The XCFramework zip is uploaded to that tag's GitHub Release. The published
+Protected-main CI publishes each verified revision whose generated tree
+differs from the latest published version.
+
+- The generated tree is pushed to `nucleus-os/nucleus-sdk` as one commit on
+  `main` and an annotated tag `0.N.0` naming the monorepo revision, where `N`
+  is one more than the highest published. Until 1.0 every release may break
+  source compatibility. A tree identical to the latest version's publishes
+  nothing.
+- Skia is published once per XCFramework checksum, as the GitHub Release
+  `nucleus-skia-<first 16 hex digits>` of the SDK repository, and every
+  version built from the same Skia names that one asset. The published
   manifest's binary target names the asset URL and the Phase 2 checksum; the
   in-tree XCFramework path appears only in local snapshots.
-- Publication runs only on protected-main artifacts, in a job separate from
-  verification. It holds the one credential it needs, write access to
-  `nucleus-os/nucleus-sdk` contents and releases, and receives the verified
-  export rather than building it. It does not depend on the Linux package
-  release authority, version reservation, or signing identities, so the
-  engine never waits on Linux product delivery.
+- The version tag is pushed last, after the asset is downloaded through its
+  public URL and its checksum matches, so no tag names an unreachable binary.
+- Publication runs only on protected-main pushes, in a job separate from
+  verification, on a GitHub-hosted runner, so the builder never holds the
+  credential. The credential is a GitHub App installed only on
+  `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
+  from a private key available only through the main-only `nucleus-sdk`
+  environment. The
+  job receives the verified bundle as a run artifact rather than building it.
+  It does not depend on the Linux package release authority, version
+  reservation, or signing identities, so the engine never waits on Linux
+  product delivery.
 
 Gate: on a machine with no Nucleus checkout and no mirror, the Phase 3 consumer
 and Homo Infinitus resolve and build against the published tag.

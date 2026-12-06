@@ -62,8 +62,18 @@ struct BuildMacOSSDKConsumerAction: ColliderAction, ColliderActionIdentity {
                 mirror.absoluteString,
             ],
             context: context)
-        try await swift(
-            ["build", "--disable-dependency-cache", "--product", "SDKConsumer"], context: context)
+        // A fresh machine has never seen an SDK version. Every export tags its
+        // snapshot with the same version, so the account's own fingerprint
+        // store and repository cache would reject or reuse the previous one.
+        let state = workspace.appending(".swiftpm-state")
+        let isolation = [
+            "--security-path", state.appending("security").string,
+            "--cache-path", state.appending("cache").string,
+        ]
+        try await swift(["build", "--disable-dependency-cache"] + isolation, context: context)
+        // The engine client loads the shader library SwiftPM compiled from the
+        // SDK's Metal sources in this build, which only running it shows.
+        try await swift(["run", "--skip-build"] + isolation + ["EngineConsumer"], context: context)
     }
 
     private func swift(_ arguments: [String], context: ActionContext) async throws {

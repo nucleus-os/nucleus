@@ -308,3 +308,76 @@ private func runGit(_ arguments: [String]) throws -> String {
                 downloads: ActionDownloader { _, _ in }))
     }
 }
+
+/// A release names Skia by URL and checksum, so SwiftPM resolves the published
+/// tag with nothing but the network; the tree and zip are what the publisher
+/// uploads unchanged.
+@Test func macOSSDKReleaseNamesTheSkiaAssetByURLAndChecksum() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "collider-sdk-release-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    func write(_ text: String, _ relative: String) throws {
+        let url = directory.appendingPathComponent(relative)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+    try write("public struct Nucleus {}\n", "src/Nucleus/Nucleus.swift")
+    try write("// tracy\n", "tracy/Tracy.hpp")
+    try write("zip", "build/NucleusSkia.xcframework.zip")
+    let digest = String(repeating: "ab", count: 32)
+    try write(digest + "\n", "build/NucleusSkia.xcframework.zip.sha256")
+
+    let root = FilePath(directory.path)
+    let output = root.appending("release")
+    let action = AssembleMacOSSDKReleaseAction(
+        tree: MacOSSDKPackageTree(
+            sources: [.init(name: "Nucleus", path: root.appending("src/Nucleus"))],
+            tracyHeaders: root.appending("tracy")),
+        targetDeclarations: [".target(name: \"Nucleus\", dependencies: [])"],
+        zip: root.appending("build/NucleusSkia.xcframework.zip"),
+        checksum: root.appending("build/NucleusSkia.xcframework.zip.sha256"),
+        output: output)
+    let files = ColliderRuntime().actionFileSystem()
+    let context = ActionContext(
+        files: files,
+        cancellation: ActionCancellation {},
+        logger: ActionLogger { _ in },
+        commands: ActionCommandExecutor { _ in CommandResult(status: 1) },
+        downloads: ActionDownloader { _, _ in })
+    try await action.execute(in: context)
+    try action.validateOutputs(using: files)
+
+    let manifest = try String(
+        contentsOfFile: output.appending("package/Package.swift").string, encoding: .utf8)
+    let url =
+        "https://github.com/nucleus-os/nucleus-sdk/releases/download/"
+        + "nucleus-skia-abababababababab/NucleusSkia.xcframework.zip"
+    #expect(
+        manifest.contains(
+            ".binaryTarget(name: \"NucleusSkia\", url: \"\(url)\", checksum: \"\(digest)\")"))
+    #expect(!manifest.contains("path: \"NucleusSkia.xcframework\""))
+    #expect(manifest.contains(".target(name: \"Nucleus\", dependencies: [])"))
+    #expect(
+        FileManager.default.fileExists(
+            atPath: output.appending("package/Sources/Nucleus/Nucleus.swift").string))
+    #expect(
+        FileManager.default.fileExists(
+            atPath: output.appending("package/Sources/TracyBridge/tracy-public/Tracy.hpp").string))
+    #expect(
+        try Data(
+            contentsOf: URL(fileURLWithPath: output.appending("NucleusSkia.xcframework.zip").string)
+        )
+            == Data("zip".utf8))
+    let record = try JSONDecoder().decode(
+        AssembleMacOSSDKReleaseAction.Record.self,
+        from: Data(contentsOf: URL(fileURLWithPath: output.appending("release.json").string)))
+    #expect(record.binaryTag == "nucleus-skia-abababababababab")
+    #expect(record.checksum == digest)
+    #expect(record.repository == "nucleus-os/nucleus-sdk")
+
+    // Re-running replaces the bundle rather than merging into it.
+    try await action.execute(in: context)
+    try write("not a digest\n", "build/NucleusSkia.xcframework.zip.sha256")
+    await #expect(throws: (any Error).self) { try await action.execute(in: context) }
+}

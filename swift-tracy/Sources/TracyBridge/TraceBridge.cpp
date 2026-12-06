@@ -12,6 +12,7 @@
 
 #if SWIFT_TRACY_ENABLED
 
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -55,6 +56,41 @@ extern "C" void ___tracy_emit_plot_int(const char *name, int64_t val);
 extern "C" void ___tracy_emit_frame_mark_start(const char *name);
 extern "C" void ___tracy_emit_frame_mark_end(const char *name);
 extern "C" int32_t ___tracy_connected(void);
+extern "C" void ___tracy_emit_frame_mark(const char *name);
+// Tracy's GPU zone records, declared by hand like the CPU ones. The serial
+// variants carry the data in submission order, which a backend that resolves
+// timestamps after the frame provides.
+struct ___tracy_gpu_time_data {
+  int64_t gpuTime;
+  uint16_t queryId;
+  uint8_t context;
+};
+struct ___tracy_gpu_zone_begin_data {
+  uint64_t srcloc;
+  uint16_t queryId;
+  uint8_t context;
+};
+struct ___tracy_gpu_zone_end_data {
+  uint16_t queryId;
+  uint8_t context;
+};
+struct ___tracy_gpu_new_context_data {
+  int64_t gpuTime;
+  float period;
+  uint8_t context;
+  uint8_t flags;
+  uint8_t type;
+};
+struct ___tracy_gpu_context_name_data {
+  uint8_t context;
+  const char *name;
+  uint16_t len;
+};
+extern "C" void ___tracy_emit_gpu_zone_begin_serial(const ___tracy_gpu_zone_begin_data);
+extern "C" void ___tracy_emit_gpu_zone_end_serial(const ___tracy_gpu_zone_end_data);
+extern "C" void ___tracy_emit_gpu_time_serial(const ___tracy_gpu_time_data);
+extern "C" void ___tracy_emit_gpu_new_context_serial(const ___tracy_gpu_new_context_data);
+extern "C" void ___tracy_emit_gpu_context_name_serial(const ___tracy_gpu_context_name_data);
 
 namespace {
 
@@ -328,5 +364,73 @@ extern "C" void swift_tracy_frame_mark_end(const char *name)
   if (stableName != nullptr) ___tracy_emit_frame_mark_end(stableName);
 #else
   (void)name;
+#endif
+}
+
+extern "C" void swift_tracy_frame_mark(void)
+{
+#if SWIFT_TRACY_ENABLED
+  ___tracy_emit_frame_mark(nullptr);
+#endif
+}
+
+extern "C" void swift_tracy_gpu_new_context(
+    uint8_t context,
+    int64_t gpuTime,
+    float period,
+    const char *name,
+    size_t nameLength)
+{
+#if SWIFT_TRACY_ENABLED
+  // Type 0 is Tracy's unspecified GPU API: the engine's backends report
+  // through one path regardless of the API they drive.
+  ___tracy_emit_gpu_new_context_serial(___tracy_gpu_new_context_data{
+      .gpuTime = gpuTime, .period = period, .context = context, .flags = 0, .type = 0});
+  // Tracy keeps the name pointer, so it must outlive the process's capture.
+  const char *interned = internString(name, nameLength);
+  ___tracy_emit_gpu_context_name_serial(___tracy_gpu_context_name_data{
+      .context = context,
+      .name = interned,
+      .len = static_cast<uint16_t>(std::min<size_t>(nameLength, UINT16_MAX))});
+#else
+  (void)context;
+  (void)gpuTime;
+  (void)period;
+  (void)name;
+  (void)nameLength;
+#endif
+}
+
+extern "C" void swift_tracy_gpu_zone(
+    uint8_t context,
+    uint16_t startQuery,
+    uint16_t endQuery,
+    int64_t start,
+    int64_t end,
+    const char *name,
+    size_t nameLength)
+{
+#if SWIFT_TRACY_ENABLED
+  static constexpr char file[] = "gpu";
+  const auto *loc = sourceLocation(name, nameLength, nullptr, 0, file, sizeof file - 1, 0, 0);
+  if (loc == nullptr) {
+    return;
+  }
+  ___tracy_emit_gpu_zone_begin_serial(___tracy_gpu_zone_begin_data{
+      .srcloc = reinterpret_cast<uint64_t>(loc), .queryId = startQuery, .context = context});
+  ___tracy_emit_gpu_zone_end_serial(
+      ___tracy_gpu_zone_end_data{.queryId = endQuery, .context = context});
+  ___tracy_emit_gpu_time_serial(
+      ___tracy_gpu_time_data{.gpuTime = start, .queryId = startQuery, .context = context});
+  ___tracy_emit_gpu_time_serial(
+      ___tracy_gpu_time_data{.gpuTime = end, .queryId = endQuery, .context = context});
+#else
+  (void)context;
+  (void)startQuery;
+  (void)endQuery;
+  (void)start;
+  (void)end;
+  (void)name;
+  (void)nameLength;
 #endif
 }

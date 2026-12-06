@@ -90,100 +90,22 @@ private final class ReleaseLog {
                 throw VulkanLaneTestFailure.requirement(
                     "GBM allocation or DMA-BUF import failed")
             }
-            defer {
-                core.waitForGpuIdle()
-                _ = unsafe firstBuffer.makeOwner()
-                _ = unsafe secondBuffer.makeOwner()
-                _ = unsafe outputBuffer.makeOwner()
+            // A noncopyable buffer cannot be consumed in a `defer`, so the
+            // frames are checked while borrowing the buffers, which are
+            // released afterwards on every path.
+            var failure: (any Error)?
+            do {
+                try unsafe checkFrames(
+                    first: firstBuffer, second: secondBuffer, output: outputBuffer,
+                    images: images, core: core, log: log)
+            } catch {
+                failure = error
             }
-            var green = nucleus.skia.Color()
-            green.g = 1
-            green.a = 1
-            let firstReady = try unsafe paint(firstBuffer, size: 48, color: green, core: core)
-            defer {
-                core.waitForGpuIdle()
-                withExtendedLifetime(firstReady) {}
-            }
-            var magenta = nucleus.skia.Color()
-            magenta.r = 1
-            magenta.b = 1
-            magenta.a = 1
-            let secondReady = try unsafe paint(secondBuffer, size: 32, color: magenta, core: core)
-            defer {
-                core.waitForGpuIdle()
-                withExtendedLifetime(secondReady) {}
-            }
-
-            let first = unsafe DmaBufImageFrame.Parts(
-                fd: firstBuffer.keptDmaBufFd,
-                format: DmaBufFormat(
-                    fourcc: firstBuffer.drmFormat, modifier: firstBuffer.modifier),
-                planes: firstBuffer.planes.map { ($0.offset, $0.stride) }, width: 48, height: 48)
-            let second = unsafe DmaBufImageFrame.Parts(
-                fd: secondBuffer.keptDmaBufFd,
-                format: DmaBufFormat(
-                    fourcc: secondBuffer.drmFormat, modifier: secondBuffer.modifier),
-                planes: secondBuffer.planes.map { ($0.offset, $0.stride) }, width: 32, height: 32)
-            try requireTrue(
-                images.dmaBufTarget.formats.contains(first.format),
-                "the allocated format is not in the renderer's sampled table")
-
-            let surface = images.makeSurface()
-            #expect(
-                images.present(
-                    first.frame(acquireFence: firstReady.syncFd, log.handler("first")), on: surface)
-            )
-            #expect(!images.awaitingRelease, "a first frame retires nothing")
-            let target = unsafe VulkanFrameTarget(
-                image: outputBuffer.image.handle, width: 64, height: 64,
-                format: vulkanFormatForDrm(outputBuffer.drmFormat),
-                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageDescriptor.scanoutUsage,
-                queueFamily: core.gpu.graphicsFamily, hasAlpha: true, kind: .clientBackingStore)
-            #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
-            try checkComposition(core: core, surface: surface, target: target)
-            #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
-            #expect(
-                images.present(
-                    second.frame(acquireFence: secondReady.syncFd, log.handler("second")),
-                    on: surface))
-            #expect(images.awaitingRelease)
-            var resize = Transaction(contextId: compositorContextId)
-            var resizedLayer = LayerPropertyUpdate(nodeId: 2)
-            resizedLayer.bounds = Bounds(w: 16, h: 16)
-            resizedLayer.content = .external(IOSurfaceID(raw: UInt32(surface)))
-            resize.propertyUpdates = [resizedLayer]
-            guard case .success = core.store.ingest(resize) else {
-                throw VulkanLaneTestFailure.requirement("resized external image tree was rejected")
-            }
-            #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
-            let resized = try captureComposition(core: core, target: target)
-            #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
-            #expect(pixel(resized, x: 12, y: 12) == [255, 0, 255, 255])
-            #expect(pixel(resized, x: 42, y: 12) == [255, 0, 0, 255])
-            #expect(pixel(resized, x: 30, y: 30) == [0, 0, 255, 255])
-
             core.waitForGpuIdle()
-            core.releaseRetiredGpuResources()
-            #expect(log.released == ["first"])
-            #expect(!images.awaitingRelease)
-
-            let unsampled = DmaBufImageFrame.Parts(
-                fd: first.fd,
-                format: DmaBufFormat(fourcc: 0x2020_2020, modifier: first.format.modifier),
-                planes: first.planes)
-            #expect(!images.present(unsampled.frame(log.handler("unsampled")), on: surface))
-
-            images.releaseSurface(surface)
-            #expect(images.awaitingRelease)
-            core.waitForGpuIdle()
-            core.releaseRetiredGpuResources()
-            #expect(log.released == ["first", "second"])
-
-            let held = images.makeSurface()
-            #expect(images.present(first.frame(log.handler("held")), on: held))
-
+            _ = unsafe firstBuffer.makeOwner()
+            _ = unsafe secondBuffer.makeOwner()
+            _ = unsafe outputBuffer.makeOwner()
+            if let failure { throw failure }
         }
         core.waitForGpuIdle()
         core.shutdownRenderResources()
@@ -191,6 +113,103 @@ private final class ReleaseLog {
         #expect(log.released == ["first", "second", "held"], "shutdown releases held frames")
         core.teardownDevice()
     }
+
+    private func checkFrames(
+        first firstBuffer: borrowing DRMScanoutBufferAllocation,
+        second secondBuffer: borrowing DRMScanoutBufferAllocation,
+        output outputBuffer: borrowing DRMScanoutBufferAllocation,
+        images: WindowClientExternalImages,
+        core: RenderCore<VulkanRenderGPU>, log: ReleaseLog
+    ) throws {
+        var green = nucleus.skia.Color()
+        green.g = 1
+        green.a = 1
+        let firstReady = try unsafe paint(firstBuffer, size: 48, color: green, core: core)
+        defer {
+            core.waitForGpuIdle()
+            withExtendedLifetime(firstReady) {}
+        }
+        var magenta = nucleus.skia.Color()
+        magenta.r = 1
+        magenta.b = 1
+        magenta.a = 1
+        let secondReady = try unsafe paint(secondBuffer, size: 32, color: magenta, core: core)
+        defer {
+            core.waitForGpuIdle()
+            withExtendedLifetime(secondReady) {}
+        }
+
+        let first = unsafe DmaBufImageFrame.Parts(
+            fd: firstBuffer.keptDmaBufFd,
+            format: DmaBufFormat(
+                fourcc: firstBuffer.drmFormat, modifier: firstBuffer.modifier),
+            planes: firstBuffer.planes.map { ($0.offset, $0.stride) }, width: 48, height: 48)
+        let second = unsafe DmaBufImageFrame.Parts(
+            fd: secondBuffer.keptDmaBufFd,
+            format: DmaBufFormat(
+                fourcc: secondBuffer.drmFormat, modifier: secondBuffer.modifier),
+            planes: secondBuffer.planes.map { ($0.offset, $0.stride) }, width: 32, height: 32)
+        try requireTrue(
+            images.dmaBufTarget.formats.contains(first.format),
+            "the allocated format is not in the renderer's sampled table")
+
+        let surface = images.makeSurface()
+        #expect(
+            images.present(
+                first.frame(acquireFence: firstReady.syncFd, log.handler("first")), on: surface)
+        )
+        #expect(!images.awaitingRelease, "a first frame retires nothing")
+        let target = unsafe VulkanFrameTarget(
+            image: outputBuffer.image.handle, width: 64, height: 64,
+            format: vulkanFormatForDrm(outputBuffer.drmFormat),
+            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            usageFlags: DmaBufImageDescriptor.scanoutUsage,
+            queueFamily: core.gpu.graphicsFamily, hasAlpha: true, kind: .clientBackingStore)
+        #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
+        try checkComposition(core: core, surface: surface, target: target)
+        #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
+        #expect(
+            images.present(
+                second.frame(acquireFence: secondReady.syncFd, log.handler("second")),
+                on: surface))
+        #expect(images.awaitingRelease)
+        var resize = Transaction(contextId: compositorContextId)
+        var resizedLayer = LayerPropertyUpdate(nodeId: 2)
+        resizedLayer.bounds = Bounds(w: 16, h: 16)
+        resizedLayer.content = .external(IOSurfaceID(raw: UInt32(surface)))
+        resize.propertyUpdates = [resizedLayer]
+        guard case .success = core.store.ingest(resize) else {
+            throw VulkanLaneTestFailure.requirement("resized external image tree was rejected")
+        }
+        #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
+        let resized = try captureComposition(core: core, target: target)
+        #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
+        #expect(pixel(resized, x: 12, y: 12) == [255, 0, 255, 255])
+        #expect(pixel(resized, x: 42, y: 12) == [255, 0, 0, 255])
+        #expect(pixel(resized, x: 30, y: 30) == [0, 0, 255, 255])
+
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        #expect(log.released == ["first"])
+        #expect(!images.awaitingRelease)
+
+        let unsampled = DmaBufImageFrame.Parts(
+            fd: first.fd,
+            format: DmaBufFormat(fourcc: 0x2020_2020, modifier: first.format.modifier),
+            planes: first.planes)
+        #expect(!images.present(unsampled.frame(log.handler("unsampled")), on: surface))
+
+        images.releaseSurface(surface)
+        #expect(images.awaitingRelease)
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        #expect(log.released == ["first", "second"])
+
+        let held = images.makeSurface()
+        #expect(images.present(first.frame(log.handler("held")), on: held))
+    }
+
     private func paint(
         _ buffer: borrowing DRMScanoutBufferAllocation, size: Int32,
         color: nucleus.skia.Color, core: RenderCore<VulkanRenderGPU>

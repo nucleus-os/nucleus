@@ -5,13 +5,7 @@ struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
     static let kind: ActionKind = "core.publish-macos-sdk-snapshot"
     private static let git = CommandSpec.Executable.path("/usr/bin/git")
 
-    struct Source: Hashable, Sendable {
-        let name: String
-        let path: FilePath
-    }
-
-    let sources: [Source]
-    let tracyHeaders: FilePath
+    let tree: MacOSSDKPackageTree
     let framework: FilePath
     let output: FilePath
     let manifest: String
@@ -20,11 +14,7 @@ struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
     var identity: Self { self }
 
     func encode(into encoder: inout IdentityEncoder) {
-        encoder.appendSequence(sources) { encoder, source in
-            encoder.append(source.name)
-            encoder.append(path: source.path)
-        }
-        encoder.append(path: tracyHeaders)
+        tree.encode(into: &encoder)
         encoder.append(path: framework)
         encoder.append(path: output)
         encoder.append(manifest)
@@ -34,8 +24,7 @@ struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
     var requirements: ActionRequirements {
         ActionRequirements(
             tools: [ActionToolRequirement("git", executable: Self.git, role: .semantic)],
-            effects: sources.map { ActionEffect(.read, scope: .input($0.path)) } + [
-                ActionEffect(.read, scope: .input(tracyHeaders)),
+            effects: tree.inputs.map { ActionEffect(.read, scope: .input($0)) } + [
                 ActionEffect(.read, scope: .input(framework)),
                 ActionEffect(.readWrite, scope: .output(output)),
             ],
@@ -48,15 +37,8 @@ struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
         }
         let work = output.appending("package")
         let repository = output.appending("nucleus-sdk.git")
-        let targetRoot = work.appending("Sources")
-        try context.files.createDirectory(targetRoot)
-        for source in sources {
-            try context.files.copyTree(from: source.path, to: targetRoot.appending(source.name))
-        }
-        try context.files.copyTree(
-            from: tracyHeaders, to: targetRoot.appending("TracyBridge/tracy-public"))
+        try tree.write(manifest: manifest, to: work, files: context.files)
         try context.files.copyTree(from: framework, to: work.appending("NucleusSkia.xcframework"))
-        try context.files.write(Array(manifest.utf8), to: work.appending("Package.swift"))
 
         try await git(
             ["init", "--bare", "--initial-branch=main", repository.string], in: output,

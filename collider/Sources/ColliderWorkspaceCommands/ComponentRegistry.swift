@@ -656,6 +656,7 @@ package struct ComponentRegistry {
         expose(CoreEntrypoints.androidBuild, to: ["core"])
         expose(CoreEntrypoints.androidNative, to: ["core"])
         expose(CoreEntrypoints.androidVerify, to: ["core"])
+        expose(CoreEntrypoints.macSDKRelease, to: ["core"])
         expose(.build, to: ["swift-sdk"])
         return requests
     }
@@ -908,6 +909,35 @@ package struct ComponentRegistry {
                     selection: "linux-runtime")
             ],
             controls: controls)
+    }
+
+    /// Builds the macOS SDK release bundle and copies it to `output`, which
+    /// protected main uploads for the publication job. The bundle stays in the
+    /// build store; the copy is the only thing that leaves it.
+    func packageMacOSSDK(output: FilePath, controls: TaskControls) async throws {
+        let catalog = try await componentCatalog()
+        guard
+            let release = catalog.tasks.first(where: { $0.id == CoreTaskIDs.macOSSDKRelease }),
+            release.outputs.count == 1
+        else {
+            throw WorkspaceFailure.message("the macOS SDK release is not in this catalog")
+        }
+        try await context.execute(
+            catalog: catalog,
+            requests: [
+                ComponentEntrypointRequest(
+                    entrypoint: CoreEntrypoints.macSDKRelease,
+                    selection: CoreColliderRecipe.descriptor.canonicalName)
+            ],
+            controls: controls)
+        guard !controls.dryRun else { return }
+        let files = context.runtime.actionFileSystem()
+        if try files.metadataWithoutFollowingSymlinks(for: output) != nil {
+            throw WorkspaceFailure.message("the SDK release destination exists: \(output)")
+        }
+        try files.copyTree(from: release.outputs[0].path, to: output)
+        try context.console.diagnostic(
+            "macOS SDK release → \(CommandConsole.render(path: output.string))")
     }
 
     func runAndroid(

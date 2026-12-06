@@ -43,6 +43,28 @@ void swift_tracy_plot(const char *name, double value);
 void swift_tracy_plot_int(const char *name, int64_t value);
 void swift_tracy_frame_mark_start(const char *name);
 void swift_tracy_frame_mark_end(const char *name);
+/// Marks the end of one continuous frame.
+void swift_tracy_frame_mark(void);
+
+/// Creates GPU context `context`, calibrated so `gpu_time` is now, with one
+/// tick lasting `period` nanoseconds. Tracy numbers GPU contexts 0 to 254 per
+/// process; the caller allocates them.
+void swift_tracy_gpu_new_context(
+    uint8_t context,
+    int64_t gpu_time,
+    float period,
+    const char *name,
+    size_t name_length);
+/// Emits one finished GPU zone named `name`, spanning `start` to `end` ticks,
+/// recorded under two query ids unique within the context.
+void swift_tracy_gpu_zone(
+    uint8_t context,
+    uint16_t start_query,
+    uint16_t end_query,
+    int64_t start,
+    int64_t end,
+    const char *name,
+    size_t name_length);
 
 #ifdef __cplusplus
 }

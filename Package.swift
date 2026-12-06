@@ -24,6 +24,7 @@ let products: [Product] = [
         name: "NucleusCoreThreadSanitizerHarness", targets: ["NucleusCoreThreadSanitizerHarness"]),
     .library(name: "NucleusDesktop", targets: ["NucleusDesktop"]),
     .library(name: "NucleusFoundation", targets: ["NucleusFoundation"]),
+    .library(name: "NucleusEngine", targets: ["NucleusEngine"]),
     .executable(name: "nucleus", targets: ["NucleusControlCLI"]),
     .executable(name: "NucleusControlService", targets: ["NucleusControlServiceExecutable"]),
     .executable(
@@ -163,6 +164,85 @@ let reactNativeRuntimeLinkerSettings: [LinkerSetting] = [
             "-Xlinker", "--end-group", "-ldl",
             "-lpthread", "-lm",
         ], .when(platforms: [.linux, .android]))
+]
+
+/// The engine's own language settings, on top of the uniform ones every
+/// target takes: `~Escapable` encoders need lifetime dependencies, and the
+/// engine keeps its imports internal and its existentials spelled out.
+let engineSwiftSettings: [SwiftSetting] = [
+    .enableExperimentalFeature("Lifetimes"),
+    .enableUpcomingFeature("InternalImportsByDefault"),
+    .enableUpcomingFeature("ExistentialAny"),
+    .enableUpcomingFeature("MemberImportVisibility"),
+]
+
+/// SwiftPM compiles the engine's Metal shaders into `EngineShaders`'
+/// `default.metallib`. The headers they include stay outside the processed
+/// resources. Elsewhere the engine has no Metal backend yet, so the shader
+/// directories are not part of the target.
+#if os(macOS)
+let engineShaderResources: [Resource]? = [.process("Shaders")]
+let engineShaderExclusions = ["ShaderHeaders"]
+#else
+let engineShaderResources: [Resource]? = nil
+let engineShaderExclusions = ["Shaders", "ShaderHeaders"]
+#endif
+
+/// The Nucleus engine (`engine/`). Every module builds on every platform; the
+/// Metal backend and its shaders compile to empty modules where Metal is
+/// absent.
+let engineTargets: [Target] = [
+    .target(
+        name: "NucleusEngine",
+        dependencies: [
+            "EngineGPU", "EngineMath", "EngineProfile",
+            .target(name: "EngineGPUMetal", condition: .when(platforms: [.macOS])),
+            .target(name: "EngineShaders", condition: .when(platforms: [.macOS])),
+        ],
+        path: "engine/Sources/NucleusEngine", swiftSettings: engineSwiftSettings),
+    .target(
+        name: "EngineMath", path: "engine/Sources/EngineMath",
+        swiftSettings: engineSwiftSettings),
+    .target(
+        name: "EngineGPU", dependencies: ["EngineMath"], path: "engine/Sources/EngineGPU",
+        swiftSettings: engineSwiftSettings),
+    .target(
+        name: "EngineGPUMetal",
+        dependencies: [
+            "EngineGPU", "EngineMath",
+            .target(name: "EngineShaders", condition: .when(platforms: [.macOS])),
+        ],
+        path: "engine/Sources/EngineGPUMetal", swiftSettings: engineSwiftSettings),
+    .target(name: "EngineShaderTypes", path: "engine/Sources/EngineShaderTypes"),
+    .target(
+        // Its Metal sources include the shared structure header by relative path.
+        name: "EngineShaders", dependencies: ["EngineShaderTypes"],
+        path: "engine/Sources/EngineShaders",
+        exclude: engineShaderExclusions, resources: engineShaderResources,
+        swiftSettings: engineSwiftSettings),
+    .target(
+        name: "EngineProfile", dependencies: ["TracyBridge"],
+        path: "engine/Sources/EngineProfile", swiftSettings: engineSwiftSettings),
+    .executableTarget(
+        name: "EngineProfileSmoke", dependencies: ["EngineProfile"],
+        path: "engine/Sources/EngineProfileSmoke", swiftSettings: engineSwiftSettings),
+    .testTarget(
+        name: "EngineShaderTypesTests", dependencies: ["EngineShaderTypes"],
+        path: "engine/Tests/EngineShaderTypesTests", swiftSettings: engineSwiftSettings),
+    .testTarget(
+        name: "EngineShadersTests",
+        dependencies: [.target(name: "EngineShaders", condition: .when(platforms: [.macOS]))],
+        path: "engine/Tests/EngineShadersTests", swiftSettings: engineSwiftSettings),
+    .testTarget(
+        name: "EngineGPUTests", dependencies: ["EngineGPU"],
+        path: "engine/Tests/EngineGPUTests", swiftSettings: engineSwiftSettings),
+    .testTarget(
+        name: "EngineGPUMetalTests",
+        dependencies: [
+            "EngineGPU", "EngineMath",
+            .target(name: "EngineGPUMetal", condition: .when(platforms: [.macOS])),
+        ],
+        path: "engine/Tests/EngineGPUMetalTests", swiftSettings: engineSwiftSettings),
 ]
 
 let targets: [Target] = [
@@ -1548,7 +1628,7 @@ let targets: [Target] = [
                     "max-page-size=16384",
                 ], .when(platforms: [.android])),
         ]),
-]
+] + engineTargets
 
 let uniformSwiftSettings: [SwiftSetting] = [
     .interoperabilityMode(.Cxx),

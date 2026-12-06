@@ -36,9 +36,9 @@ Package qualification now resolves exact artifacts and provenance from the
 read-only product store without producer workspaces; both architectures pass
 all three package-family qualifiers. Linux product delivery -- signed,
 versioned repositories and their publication -- waits until Nucleus is
-distributed to Linux users (see Deferred product plans). The next milestone is
-the engine: Homo Infinitus building against the Nucleus Swift SDK, then the
-engine core.
+distributed to Linux users (see Deferred product plans). The engine's first
+layers are in `engine/` as `NucleusEngine`, and Homo Infinitus builds against
+them through the local SDK export; the engine core continues with Cutaway.
 
 The [placement-independent build plan](placement-independent-build-plan.md)
 records reuse in both local/automated orderings, product-store byte agreement,
@@ -61,15 +61,15 @@ verification below.
 2. Close Phase 3 of the
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): run the
    consumer's `--verify-presentation` mode on the Mac. Phase 4 is complete.
-3. Complete Phase 5 of the Swift SDK distribution plan: protected main
-   publishes the macOS SDK to `nucleus-os/nucleus-sdk` through its own
-   publication job, independent of Linux product delivery.
+3. Complete Phase 5 of the Swift SDK distribution plan: create the publisher
+   GitHub App, after which protected main publishes the macOS SDK to
+   `nucleus-os/nucleus-sdk` through its own publication job.
 
 ### Engine
 
-1. Complete the [engine core](nucleus-engine-core-plan.md): the Homo Infinitus
-   engine layers and the Cutaway sample move into `engine/` as the public
-   `NucleusEngine` product, then the scene, asset, bake, and renderer port,
+1. Complete the [engine core](nucleus-engine-core-plan.md): the Cutaway sample
+   moves into `engine/` beside the `NucleusEngine` layers, then the scene,
+   asset, bake, and renderer port,
    the world runtime, the Vulkan backend with Slang, and physics and audio.
 2. Complete [engine scripting](nucleus-engine-scripting-plan.md): the Swift
    binding macros, first-party React Native modules on them, the deterministic

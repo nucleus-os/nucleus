@@ -5,10 +5,51 @@ import Foundation
 /// export. The catalog's dependency edges include every platform, so use the
 /// original declarations to evaluate the platform conditions here.
 struct MacOSSDKSourceClosure {
-    static let productNames = ["Nucleus", "NucleusFoundation"]
+    static let productNames = ["Nucleus", "NucleusEngine", "NucleusFoundation"]
 
     let targets: [SwiftPackageSourceGraph.Target]
-    let manifest: String
+    /// The source declarations of the selected targets, in target order.
+    let targetDeclarations: [String]
+
+    /// The manifest of a local snapshot, whose binary target is the
+    /// XCFramework committed beside the sources.
+    var manifest: String {
+        Self.manifest(
+            targetDeclarations: targetDeclarations,
+            binaryTarget: ".binaryTarget(name: \"NucleusSkia\", path: \"NucleusSkia.xcframework\")")
+    }
+
+    /// The manifest of a published release, whose binary target is the
+    /// XCFramework zip SwiftPM downloads and verifies by checksum.
+    static func releaseManifest(
+        targetDeclarations: [String], url: String, checksum: String
+    ) -> String {
+        manifest(
+            targetDeclarations: targetDeclarations,
+            binaryTarget:
+                ".binaryTarget(name: \"NucleusSkia\", url: \(url.debugDescription), "
+                + "checksum: \(checksum.debugDescription))")
+    }
+
+    private static func manifest(targetDeclarations: [String], binaryTarget: String) -> String {
+        let products = productNames.map {
+            ".library(name: \($0.debugDescription), targets: [\($0.debugDescription)])"
+        }
+        let entries = targetDeclarations + [binaryTarget]
+        return """
+            // swift-tools-version: 6.4
+            import PackageDescription
+            let package = Package(
+                name: "NucleusSDK",
+                platforms: [.macOS("27")],
+                products: [\(products.joined(separator: ", "))],
+                targets: [
+                    \(entries.joined(separator: ",\n        "))
+                ],
+                swiftLanguageModes: [.v6],
+                cxxLanguageStandard: .cxx20)
+            """ + "\n"
+    }
 
     init(graph: SwiftPackageSourceGraph) throws {
         guard let package = graph.rootPackage else { throw Failure.missingManifest }
@@ -39,30 +80,31 @@ struct MacOSSDKSourceClosure {
             selected.append(target)
         }
         targets = selected.sorted { $0.name < $1.name }
-        let products = Self.productNames.map {
-            ".library(name: \($0.debugDescription), targets: [\($0.debugDescription)])"
-        }
-        let entries =
-            targets.compactMap { declarations[$0.name] }
-            + [".binaryTarget(name: \"NucleusSkia\", path: \"NucleusSkia.xcframework\")"]
-        manifest = """
-            // swift-tools-version: 6.4
-            import PackageDescription
-            let package = Package(
-                name: "NucleusSDK",
-                platforms: [.macOS("27")],
-                products: [\(products.joined(separator: ", "))],
-                targets: [
-                    \(entries.joined(separator: ",\n        "))
-                ],
-                swiftLanguageModes: [.v6],
-                cxxLanguageStandard: .cxx20)
-            """ + "\n"
+        targetDeclarations = targets.compactMap { declarations[$0.name] }
     }
 
     private struct TargetDeclaration: Decodable {
         let dependencies: [Dependency]
         let settings: [Setting]
+        let exclude: [String]
+        let resources: [Resource]
+
+        /// A resource the target declares, relative to its directory.
+        struct Resource: Decodable {
+            let path: String
+            let rule: [String: Rule]
+
+            /// Neither rule the SDK carries has parameters it relies on.
+            struct Rule: Decodable {}
+
+            func swiftSource(owner: String) throws -> String {
+                switch rule.keys.first {
+                case "process": return ".process(\(path.debugDescription))"
+                case "copy": return ".copy(\(path.debugDescription))"
+                default: throw Failure.unsupportedDeclaration("\(owner): resource \(path)")
+                }
+            }
+        }
 
         func swiftSource(name: String, dependencies: [String]) throws -> String {
             let skiaTargets = ["NucleusSkiaGraphiteBridge", "NucleusTextBackendNative"]
@@ -77,7 +119,15 @@ struct MacOSSDKSourceClosure {
             // libbacktrace's ELF reader that only builds on Linux. The bridge
             // compiles Tracy through TracyClientShim.cpp and reaches the tree
             // only as a header search path, as the root package does.
-            if name == "TracyBridge" { arguments.append("exclude: [\"tracy-public\"]") }
+            let exclude = name == "TracyBridge" ? exclude + ["tracy-public"] : exclude
+            if !exclude.isEmpty {
+                arguments.append(
+                    "exclude: [\(exclude.map(\.debugDescription).joined(separator: ", "))]")
+            }
+            if !resources.isEmpty {
+                let entries = try resources.map { try $0.swiftSource(owner: name) }
+                arguments.append("resources: [\(entries.joined(separator: ", "))]")
+            }
             var grouped: [String: [String]] = [:]
             for setting in settings where setting.condition?.includesMacOS != false {
                 // The SDK's Skia targets reach Skia through the xcframework,
