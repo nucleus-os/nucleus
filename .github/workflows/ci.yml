@@ -172,6 +172,9 @@ jobs:
           name: nucleus-sdk-release-${{ github.run_id }}
           path: ${{ runner.temp }}/nucleus-sdk-release
           if-no-files-found: error
+          # The package carries `.claude-plugin/`, which the upload otherwise
+          # leaves out.
+          include-hidden-files: true
           retention-days: 1
           # The XCFramework is already a zip.
           compression-level: 0

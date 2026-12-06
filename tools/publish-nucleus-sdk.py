@@ -264,6 +264,11 @@ def main():
         raise SystemExit("--revision must be a full commit hash")
     record = json.loads((options.bundle / "release.json").read_text())
     package = options.bundle / "package"
+    # Artifact transport has dropped hidden files before; the assembler
+    # recorded what the package root holds, so a lost entry stops publication.
+    missing = [name for name in record["packageEntries"] if not (package / name).exists()]
+    if missing:
+        raise SystemExit(f"the release bundle lost {', '.join(missing)} on the way here")
     zip_path = options.bundle / record["asset"]
     docs_archive = options.bundle / "docs.tar.gz"
     if hashlib.sha256(zip_path.read_bytes()).hexdigest() != record["checksum"]:

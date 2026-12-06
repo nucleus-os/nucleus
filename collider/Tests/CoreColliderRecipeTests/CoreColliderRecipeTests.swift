@@ -374,6 +374,7 @@ private func runGit(_ arguments: [String]) throws -> String {
     try write("// tracy\n", "tracy/Tracy.hpp")
     try write("# SDK\n", "package-files/README.md")
     try write("guide\n", "package-files/skills/nucleus-sdk/SKILL.md")
+    try write("{}\n", "package-files/.claude-plugin/plugin.json")
     try write("zip", "build/NucleusSkia.xcframework.zip")
     let digest = String(repeating: "ab", count: 32)
     try write(digest + "\n", "build/NucleusSkia.xcframework.zip.sha256")
@@ -432,6 +433,10 @@ private func runGit(_ arguments: [String]) throws -> String {
         AssembleMacOSSDKReleaseAction.Record.self,
         from: Data(contentsOf: URL(fileURLWithPath: output.appending("release.json").string)))
     #expect(record.binaryTag == "nucleus-skia-abababababababab")
+    #expect(
+        record.packageEntries == [
+            ".claude-plugin", "Package.swift", "README.md", "Sources", "skills",
+        ])
     #expect(record.docsVersionPlaceholder == "NUCLEUS-SDK-VERSION")
     #expect(
         try String(contentsOfFile: output.appending("docs.tar.gz").string, encoding: .utf8)

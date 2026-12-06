@@ -90,7 +90,9 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
         let record = Record(
             repository: Self.repository, binaryTag: Self.binaryTag(checksum: checksum),
             asset: Self.assetName, checksum: checksum,
-            docsVersionPlaceholder: BuildMacOSSDKDocsAction.versionPlaceholder)
+            docsVersionPlaceholder: BuildMacOSSDKDocsAction.versionPlaceholder,
+            packageEntries: try context.files.listDirectory(output.appending("package"))
+                .map(\.relativePath).sorted())
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try context.files.write(
@@ -105,6 +107,9 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
         package let checksum: String
         /// The text standing for the version in the site's HTML pages.
         package let docsVersionPlaceholder: String
+        /// Every entry at the package root, hidden ones included, so the
+        /// publisher can refuse a bundle that lost one on the way to it.
+        package let packageEntries: [String]
     }
 
     enum Failure: Error, CustomStringConvertible {
