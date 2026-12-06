@@ -9,7 +9,8 @@ import Testing
 func macOSCommandCompositionContainsOnlyWorkspaceOperations() {
     let expectedRoot: [ParsableCommand.Type] = [
         Doctor.self, Bootstrap.self, Build.self, Test.self, Verify.self, Check.self,
-        Generate.self, Adopt.self, PackageArtifacts.self, Provision.self, Skill.self,
+        Generate.self, Adopt.self, PackageArtifacts.self, Provision.self, MacOSRun.self,
+        Skill.self,
         Benchmark.self, Clean.self, Cache.self, Tasks.self, Graph.self, Runs.self,
         Logs.self, Status.self,
     ]

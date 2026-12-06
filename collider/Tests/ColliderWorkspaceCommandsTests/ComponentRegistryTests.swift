@@ -1317,6 +1317,15 @@ private func fixtureReactNativeNodeModules(
         #expect(requirement.invocation.context.execution == .host)
     }
     #expect(
+        try selectedTasks(in: catalog, entrypoint: .build, selection: "mac-sample") == [
+            CoreTaskIDs.macSample
+        ])
+    let macSample = try #require(catalog.tasks.first { $0.id == CoreTaskIDs.macSample })
+    #expect(macSample.swiftProducts.map(\.product) == [CoreColliderRecipe.macSampleProduct])
+    #expect(
+        macSample.outputSlots.first { $0.id == CoreColliderRecipe.macSampleExecutable }?.path
+            .lastComponent?.string == CoreColliderRecipe.macSampleProduct)
+    #expect(
         try selectedTestTasks(in: catalog, selection: "config").map(\.rawValue) == [
             "linux.arm64.test"
         ])

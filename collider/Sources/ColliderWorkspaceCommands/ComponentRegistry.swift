@@ -518,6 +518,14 @@ package struct ComponentRegistry {
                         entrypoint: .testDefault)
                 ]),
             ComponentEntrypointRoute(
+                spelling: "mac-sample",
+                requestedEntrypoint: .build,
+                destinations: [
+                    ComponentEntrypointReference(
+                        component: core,
+                        entrypoint: CoreEntrypoints.macSampleBuild)
+                ]),
+            ComponentEntrypointRoute(
                 spelling: "android-native",
                 requestedEntrypoint: .build,
                 destinations: [
@@ -608,7 +616,7 @@ package struct ComponentRegistry {
             to: runtimeSpellings
                 + [
                     "android", "android-native", "browser", "chromium",
-                    "linux-runtime",
+                    "linux-runtime", "mac-sample",
                 ])
         expose(
             .testDefault,

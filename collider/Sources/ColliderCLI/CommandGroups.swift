@@ -11,6 +11,9 @@ func colliderCommandSubcommands() -> [ParsableCommand.Type] {
     #if os(Linux)
     commands.append(contentsOf: LinuxOperationCommandSet.root)
     #endif
+    #if os(macOS)
+    commands.append(MacOSRun.self)
+    #endif
     #if os(Linux)
     commands.append(Install.self)
     #endif
