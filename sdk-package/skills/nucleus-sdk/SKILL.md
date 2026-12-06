@@ -1,0 +1,140 @@
+---
+name: nucleus-sdk
+description: Build apps and games on the Nucleus SDK (the nucleus-sdk Swift package): NucleusUI windows and views, the NucleusEngine GPU layer, and engine frames shown in a Nucleus window. Use when a package depends on nucleus-sdk, imports Nucleus, NucleusEngine, or NucleusFoundation, or hits build errors from them.
+---
+
+# Nucleus SDK
+
+The `nucleus-sdk` package publishes three products:
+
+- `Nucleus`: NucleusUI (views, controls, text, layout, events) and the app model (`App`, scenes,
+  windows), with each platform's host chosen at runtime.
+- `NucleusEngine`: the real-time 3D engine's layers: `EngineMath`, `EngineGPU` (a device-generic
+  GPU API), `EngineGPUMetal` (its Metal 4 backend), `EngineShaders` (a prebuilt shader library),
+  and `EngineProfile`.
+- `NucleusFoundation`: shared low-level utilities.
+
+The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
+version. Complete apps are in <https://github.com/nucleus-os/samples>: `ui-basics` for NucleusUI
+and `cutaway` for an engine renderer inside a Nucleus window. When the reference is thin, read
+the package's sources under `.build/checkouts/nucleus-sdk/Sources/`: the SDK ships as source,
+except Skia, which arrives as a binary target.
+
+## Depending on the SDK
+
+Every target that imports a Nucleus product needs C++ interoperability, and the package needs
+C++20. Without them the build fails in clang dependency scanning with errors such as
+`'cstdint' file not found` or `module 'NucleusTextBackendNative' requires feature 'cplusplus'`.
+
+```swift
+// swift-tools-version: 6.4
+import PackageDescription
+
+let package = Package(
+    name: "MyApp",
+    platforms: [.macOS("27")],
+    dependencies: [
+        .package(url: "https://github.com/nucleus-os/nucleus-sdk", from: "0.1.0")
+    ],
+    targets: [
+        .executableTarget(
+            name: "MyApp",
+            dependencies: [
+                .product(name: "Nucleus", package: "nucleus-sdk"),
+                .product(name: "NucleusEngine", package: "nucleus-sdk"),  // for 3D work
+            ],
+            swiftSettings: [.swiftLanguageMode(.v6), .interoperabilityMode(.Cxx)])
+    ],
+    cxxLanguageStandard: .cxx20
+)
+```
+
+- Published for macOS 27 on Apple silicon with Swift 6.4 (Xcode). Linux follows once the SDK is
+  published for it; keep app code to Nucleus's API so it carries over.
+- Depend with `from:`, not `exact:`. Versions are `0.N.0` tags, one per protected-main revision
+  that changed the SDK.
+- Developing against a local Nucleus checkout: its local SDK exports are versioned `0.9999.<n>`,
+  above every published version, and a SwiftPM mirror points the package URL at the export.
+  `swift package update` picks up a new export.
+
+## An app
+
+```swift
+import Nucleus
+
+@main
+struct MyApp: App {
+    var body: some Scene {
+        WindowGroup("My App") { RootView() }
+    }
+}
+
+@MainActor
+final class RootView: View {
+    private let title = Label("Hello")
+    private let button = Button(title: "Press me")
+
+    override init() {
+        super.init()
+        addSubview(title)
+        addSubview(button)
+        button.onPress { [weak self] _ in self?.title.text = "Pressed" }
+    }
+
+    override func layout() {
+        title.frame = Rect(x: 24, y: 24, width: bounds.size.width - 48, height: 32)
+        button.frame = Rect(x: 24, y: 68, width: 160, height: 32)
+    }
+}
+```
+
+- Views are main-actor classes. Override `layout()` to place subviews by `frame`; colours come
+  from `effectivePalette`, which follows the system appearance.
+- `requestFrames { time in … }` calls back once per display frame; time animation from
+  `time.predictedPresentationNanoseconds`, not wall-clock time.
+- Override `handleEvent(_:)` and return `.handled`, or defer to `super.handleEvent(_:)`. Events
+  cover pointer, scroll, magnify, rotate, and keys. A view that takes keys overrides
+  `acceptsFirstResponder` to return `true`.
+
+## Engine frames in a window
+
+`ExternalImageView` composites a Metal texture rendered outside NucleusUI. The producer:
+
+1. Waits for `viewport.metalDevice` and `viewport.pixelSize`; both are nil until the view is in
+   a window with a size and backing scale.
+2. Creates the engine on that same device so the UI renderer can sample its textures:
+   `try MetalDevice(device: metalDevice)` with the bundled shader library, or
+   `shaders: .library(url)` for the app's own metallib.
+3. Renders into a texture exactly `pixelSize`, with usage including `.sampled`, submits the
+   frame, and then calls `device.signalPresentationReady(event, value: ready)`; signalling
+   inside an open frame traps.
+4. Presents `MetalImageFrame(texture: device.presentationTexture(texture), event:,
+   readyValue:, releaseValue:)`, with the event from `device.device.makeSharedEvent()`.
+   Composition waits for
+   `readyValue` on the shared event before sampling, and signals `releaseValue` once nothing
+   will sample the texture again. Reuse a texture only after
+   `event.signaledValue >= releaseValue`.
+
+Keep a small ring of textures (two or three) per size, drop the ones whose size no longer
+matches after a resize, and drive rendering from `requestFrames`. `present` throws
+`ExternalImageError` when the view has no host, no pixels yet, a size mismatch, or a texture
+from another device. `cutaway`'s `Sources/Cutaway/Cutaway.swift` is the complete pattern.
+
+## Engine basics
+
+- `EngineMath` supplies `Matrix4x4<Float>` and friends (`lookAt`, projections) over `SIMD`.
+- `EngineGPU` is generic over a device type; write renderers as
+  `struct MyRenderer<Device: GPUDevice>` and specialize with `MetalDevice`. Resources are
+  created with descriptors (`TextureDescriptor`, `RenderPassDescriptor`, …) and passed by
+  handle.
+- `MetalDevice` is noncopyable: pass it `inout` and keep one per renderer.
+- `ShaderLibrary.url` names the engine's compiled metallib, built from the package's Metal
+  sources as part of your own build.
+
+## When something fails
+
+- Clang errors about `cstdint` or a module requiring `cplusplus`: add
+  `.interoperabilityMode(.Cxx)` to every importing target and `cxxLanguageStandard: .cxx20`.
+- A frame never appears: check that the texture's size equals `pixelSize`, that it was created
+  on `viewport.metalDevice`, and that the ready value is signalled after the render is
+  submitted.

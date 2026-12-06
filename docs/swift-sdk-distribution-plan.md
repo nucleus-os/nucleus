@@ -199,6 +199,13 @@ differs from the latest published version.
   than building it. It does not depend on the Linux package release authority,
   version reservation, or signing identities, so the engine never waits on
   Linux product delivery.
+- Every new version is built into every sample in `nucleus-os/samples`, after
+  publication, on the M2: `tools/check-samples.sh <version>` clones the samples,
+  resolves each one's `nucleus-sdk` at that version with fresh SwiftPM state,
+  builds it, and runs its tests. A change that breaks a sample fails the
+  revision that made it. The samples pin the SDK through their committed
+  `Package.resolved`; moving a pin is a samples commit, so the check only reads
+  that repository.
 
 Gate: on a machine with no Nucleus checkout and no mirror, the Phase 3 consumer
 and Homo Infinitus resolve and build against the published tag.
@@ -245,6 +252,16 @@ site root redirecting to the newest version.
   changed public API is documented in the same change, and a dedicated pass
   over the engine and app basics, with a getting-started article, follows
   Phase 3 of the [engine core plan](nucleus-engine-core-plan.md).
+- **The package carries an agent skill.** `sdk-package/` holds the files the
+  generated package carries at its root: its README, a hand-written
+  `nucleus-sdk` skill for agents building on the SDK, and the Claude Code
+  plugin manifests that make the SDK repository a marketplace. Each published
+  version carries the skill matching its API, so a project pins both with
+  `nucleus-os/nucleus-sdk#0.N.0`. The plugin has no version field: Claude Code
+  identifies it by commit, and a stamped version would make every publication
+  differ from the last. A generated API index joins the skill with the
+  documentation pass that follows engine core Phase 3, when coverage makes it
+  worth reading.
 
 Gate: the newest published version's site loads from GitHub Pages, a
 declaration in one module links to a type in another, and the previous

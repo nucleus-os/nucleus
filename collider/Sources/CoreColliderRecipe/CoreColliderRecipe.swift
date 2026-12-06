@@ -242,7 +242,8 @@ public enum CoreColliderRecipe: ColliderComponent {
                 MacOSSDKPackageTree.Source(name: $0.name, path: $0.path)
             },
             tracyHeaders: macOSSwiftPM.context.packageRoot.appending(
-                "swift-tracy/third-party/tracy/public"))
+                "swift-tracy/third-party/tracy/public"),
+            packageFiles: macOSSwiftPM.context.packageRoot.appending("sdk-package"))
         let snapshotPath = archivePath.removingLastComponent().appending("snapshot")
         var sdkSnapshot = TaskBuilder(
             id: TaskID(rawValue: "sdk.export.macos-arm64"), component: descriptor.id)

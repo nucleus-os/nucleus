@@ -1,0 +1,12 @@
+{
+  "name": "nucleus-os",
+  "owner": { "name": "Nucleus" },
+  "description": "Agent skills for building on the Nucleus SDK.",
+  "plugins": [
+    {
+      "name": "nucleus-sdk",
+      "source": ".",
+      "description": "Building apps and games on the Nucleus SDK: setup, NucleusUI, and engine frames in a window."
+    }
+  ]
+}

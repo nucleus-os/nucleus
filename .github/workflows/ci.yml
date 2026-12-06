@@ -243,6 +243,9 @@ jobs:
     if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
     runs-on: ubuntu-26.04
     environment: nucleus-sdk
+    outputs:
+      # Set only when this run published a new version.
+      version: ${{ steps.publish.outputs.version }}
     # Versions are numbered from the repository's tags, so two publications
     # must never interleave. A superseded run's cancellation can stop one
     # between its commit and its tag; the next publication commits on top and
@@ -291,6 +294,7 @@ jobs:
           repositories: nucleus-sdk
           permission-contents: write
       - name: Publish the macOS SDK
+        id: publish
         if: ${{ steps.tip.outputs.current == 'true' }}
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -298,3 +302,27 @@ jobs:
         run: >-
           python3 -I tools/publish-nucleus-sdk.py
           "${RUNNER_TEMP}/nucleus-sdk-release" --revision "${REVISION}"
+
+  # The samples consume the SDK the way any app does, so each new version is
+  # built into every one of them, and a change that breaks a sample fails the
+  # revision that made it. The samples need macOS 27 and Swift 6.4, so this runs
+  # on the M2, without a checkout: the job reads its one script at the revision.
+  check-samples:
+    needs: [admission, publish-sdk]
+    if: ${{ needs.publish-sdk.outputs.version != '' }}
+    runs-on:
+      group: nucleus
+      labels: nucleus-m2-ultra
+    timeout-minutes: 120
+    steps:
+      - name: Build the samples against the published SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.admission.outputs.revision }}
+          VERSION: ${{ needs.publish-sdk.outputs.version }}
+        run: |
+          set -euo pipefail
+          script="${RUNNER_TEMP}/check-samples.sh"
+          gh api "repos/${GITHUB_REPOSITORY}/contents/tools/check-samples.sh?ref=${REVISION}" \
+            -H "Accept: application/vnd.github.raw" > "${script}"
+          bash "${script}" "${VERSION}"

@@ -372,6 +372,8 @@ private func runGit(_ arguments: [String]) throws -> String {
     }
     try write("public struct Nucleus {}\n", "src/Nucleus/Nucleus.swift")
     try write("// tracy\n", "tracy/Tracy.hpp")
+    try write("# SDK\n", "package-files/README.md")
+    try write("guide\n", "package-files/skills/nucleus-sdk/SKILL.md")
     try write("zip", "build/NucleusSkia.xcframework.zip")
     let digest = String(repeating: "ab", count: 32)
     try write(digest + "\n", "build/NucleusSkia.xcframework.zip.sha256")
@@ -382,7 +384,8 @@ private func runGit(_ arguments: [String]) throws -> String {
     let action = AssembleMacOSSDKReleaseAction(
         tree: MacOSSDKPackageTree(
             sources: [.init(name: "Nucleus", path: root.appending("src/Nucleus"))],
-            tracyHeaders: root.appending("tracy")),
+            tracyHeaders: root.appending("tracy"),
+            packageFiles: root.appending("package-files")),
         targetDeclarations: [".target(name: \"Nucleus\", dependencies: [])"],
         zip: root.appending("build/NucleusSkia.xcframework.zip"),
         checksum: root.appending("build/NucleusSkia.xcframework.zip.sha256"),
@@ -413,6 +416,13 @@ private func runGit(_ arguments: [String]) throws -> String {
     #expect(
         FileManager.default.fileExists(
             atPath: output.appending("package/Sources/TracyBridge/tracy-public/Tracy.hpp").string))
+    #expect(
+        try String(contentsOfFile: output.appending("package/README.md").string, encoding: .utf8)
+            == "# SDK\n")
+    #expect(
+        try String(
+            contentsOfFile: output.appending("package/skills/nucleus-sdk/SKILL.md").string,
+            encoding: .utf8) == "guide\n")
     #expect(
         try Data(
             contentsOf: URL(fileURLWithPath: output.appending("NucleusSkia.xcframework.zip").string)

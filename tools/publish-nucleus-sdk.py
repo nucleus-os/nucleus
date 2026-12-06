@@ -298,6 +298,9 @@ def main():
         repository.git("tag", "--annotate", version, "-m", f"Nucleus SDK {version}\n\nGenerated from {source}.")
         repository.git("push", "--quiet", "origin", f"refs/tags/{version}")
         print(f"published {version} at {commit} from {source}")
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with open(output, "a") as handle:
+                handle.write(f"version={version}\n")
         publish_docs(record, docs, version, remote, token)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a") as handle:
