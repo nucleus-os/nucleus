@@ -37,8 +37,9 @@ read-only product store without producer workspaces; both architectures pass
 all three package-family qualifiers. Linux product delivery -- signed,
 versioned repositories and their publication -- waits until Nucleus is
 distributed to Linux users (see Deferred product plans). The engine's first
-layers are in `engine/` as `NucleusEngine`, and Homo Infinitus builds against
-them through the local SDK export; the engine core continues with Cutaway.
+layers are in `engine/` as `NucleusEngine`, protected main publishes the macOS
+SDK to `nucleus-os/nucleus-sdk`, and Homo Infinitus builds against the
+published SDK; the engine core continues with Cutaway.
 
 The [placement-independent build plan](placement-independent-build-plan.md)
 records reuse in both local/automated orderings, product-store byte agreement,
@@ -61,9 +62,6 @@ verification below.
 2. Close Phase 3 of the
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): run the
    consumer's `--verify-presentation` mode on the Mac. Phase 4 is complete.
-3. Complete Phase 5 of the Swift SDK distribution plan: create the publisher
-   GitHub App, after which protected main publishes the macOS SDK to
-   `nucleus-os/nucleus-sdk` through its own publication job.
 
 ### Engine
 

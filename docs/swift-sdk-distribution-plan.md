@@ -147,15 +147,13 @@ path in its committed sources.
 
 ## Phase 5 — Publish from protected main
 
-Status: active. `sdk.release.macos-arm64` assembles the release bundle: the
-generated tree with a manifest naming Skia by URL and checksum, the
-XCFramework zip, and `release.json`. `collider package macos-sdk --output`
-copies it out of the build store. After every protected-main verification, the
-verify job hands the bundle to a `publish-sdk` job on a GitHub-hosted runner,
-which `tools/publish-nucleus-sdk.py` drives. Host tests cover the bundle, and
-a local bare repository exercised the publisher's first, unchanged, changed,
-and mismatched-checksum runs. `nucleus-os/nucleus-sdk` exists empty, and the
-`nucleus-sdk` environment admits only `main`. The publisher is the GitHub App
+Status: complete. Protected-main run 47703404228 verified `a8dce04b` and its
+`publish-sdk` job published `nucleus-os/nucleus-sdk` `0.1.0` with the Skia
+release `nucleus-skia-970d2a0ed873d177`. The release bundle is
+`sdk.release.macos-arm64`: the generated tree with a manifest naming Skia by
+URL and checksum, the XCFramework zip, and `release.json`, which `collider
+package macos-sdk --output` copies out of the build store and
+`tools/publish-nucleus-sdk.py` publishes. The publisher is the GitHub App
 `nucleus-sdk-publish`, installed only on `nucleus-os/nucleus-sdk` with
 contents write: its client ID is the repository variable
 `NUCLEUS_SDK_PUBLISHER_CLIENT_ID`, whose absence skips assembly and
@@ -163,11 +161,12 @@ publication, and its private key is the `nucleus-sdk` environment's secret
 `NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY`. The repository's selected-actions
 allowlist gained `actions/download-artifact` and
 `actions/create-github-app-token` at the commits the workflow pins, a settings
-change outside the tree; pinning them first produced a jobless
-`startup_failure`. The consumer test resolves with its own SwiftPM security
-and cache directories, because every local snapshot reuses one version tag
-that the account's fingerprint store would otherwise reject. The first
-publication is pending.
+change outside the tree. The consumer test resolves with its own SwiftPM
+security and cache directories, because every local snapshot reuses one
+version tag. Gate evidence: with SwiftPM configuration, security, and cache
+directories of their own and no mirror, the consumer fixture resolved `0.1.0`
+from GitHub, built, and `EngineConsumer` loaded 39 shader functions, and a
+fresh clone of Homo Infinitus built every product and passed its 62 tests.
 
 Protected-main CI publishes each verified revision whose generated tree
 differs from the latest published version.
