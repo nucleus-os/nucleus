@@ -39,7 +39,8 @@ versioned repositories and their publication -- waits until Nucleus is
 distributed to Linux users (see Deferred product plans). The engine's first
 layers are in `engine/` as `NucleusEngine`, protected main publishes the macOS
 SDK to `nucleus-os/nucleus-sdk`, and Homo Infinitus builds against the
-published SDK; the engine core continues with Cutaway.
+published SDK; Cutaway is the first sample in `nucleus-os/samples`, and the
+engine core continues with the scene, asset, and bake port.
 
 The [placement-independent build plan](placement-independent-build-plan.md)
 records reuse in both local/automated orderings, product-store byte agreement,
@@ -62,8 +63,7 @@ verification below.
 
 ### Engine
 
-1. Complete the [engine core](nucleus-engine-core-plan.md): the Cutaway sample
-   moves into `engine/` beside the `NucleusEngine` layers, then the scene,
+1. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
    asset, bake, and renderer port,
    the world runtime, the Vulkan backend with Slang, and physics and audio.
 2. Complete [engine scripting](nucleus-engine-scripting-plan.md): the Swift

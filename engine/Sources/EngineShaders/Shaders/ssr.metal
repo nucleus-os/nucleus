@@ -1,4 +1,4 @@
-// Screen-space reflections for the mesh-only path (Homo Infinitus Homo Infinitus docs/RENDERER_V3.md, milestone C step 4).
+// Screen-space reflections for the mesh-only path (Homo Infinitus docs/RENDERER_V3.md, milestone C step 4).
 //
 //   (pyramid)                     depth_pyramid in v3.metal: closest depth (reverse Z: max),
 //                                 level 0 = the device depth, padded to whole 128-px tiles

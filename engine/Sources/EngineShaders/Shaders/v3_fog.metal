@@ -1,4 +1,4 @@
-// Height fog for the mesh-only path (Homo Infinitus Homo Infinitus docs/RENDERER_V3.md, milestone C step 6): a froxel volume
+// Height fog for the mesh-only path (Homo Infinitus docs/RENDERER_V3.md, milestone C step 6): a froxel volume
 // (Wronski 2014, Hillaire 2015) aligned with the view, 16-px tiles × 64 slices exponential in
 // view depth.
 //

@@ -251,9 +251,9 @@ exports the template project.
 
 ## Phase 12 — Move Cutaway and Homo Infinitus onto projects
 
-The Cutaway sample becomes an engine project under `engine/samples/cutaway`,
-built by `nucleus` and verified by Collider through it. Homo Infinitus becomes
+The Cutaway sample becomes an engine project in `nucleus-os/samples`, built
+by `nucleus`. Homo Infinitus becomes
 an engine project in its own repository, built with the published tool.
 
-Gate: Cutaway's parity gates pass when it is built as a project, and Homo
+Gate: Cutaway's tests pass and it runs when built as a project, and Homo
 Infinitus builds, runs, and exports with the published tool and SDK.

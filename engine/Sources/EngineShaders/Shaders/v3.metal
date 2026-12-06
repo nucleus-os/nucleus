@@ -1,4 +1,4 @@
-// Renderer v3 mesh-only frame (Homo Infinitus Homo Infinitus docs/RENDERER_V3.md, milestone C): metres, camera-relative.
+// Renderer v3 mesh-only frame (Homo Infinitus docs/RENDERER_V3.md, milestone C): metres, camera-relative.
 //
 // Coordinates: the GPU works relative to the camera (the camera sits at the origin). Instances
 // are stored relative to their zone's origin; `View.origin` = zone origin − camera (computed in

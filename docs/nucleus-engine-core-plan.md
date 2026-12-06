@@ -90,8 +90,7 @@ engine modules:
   the repository's list of supported external products gains it.
 - **The game consumes the engine.** Homo Infinitus deletes its copies and
   consumes the engine through the SDK, with the SDK's local export and mirror
-  for development. Its Cutaway renderer keeps its own shaders and plugin until
-  Phase 2 moves Cutaway in.
+  for development. Its Cutaway renderer keeps its own shaders and plugin.
 
 Gate: the engine's GPU, shader-layout, and shader-library tests pass on the
 `macos-arm64` lane; the SDK's consumer test builds a `NucleusEngine` client
@@ -99,18 +98,20 @@ from the published package shape and loads its shader library; Homo Infinitus
 builds the Cutaway rooms from the local SDK export with no `HI*` engine module
 left in its repository.
 
-## Phase 2 — Move Cutaway in as the engine's sample
+## Phase 2 — Publish Cutaway as the engine's first sample
 
-`Cutaway` and its targets (`CutawayScene`, `CutawayShaderTypes`,
-`CutawayRenderer`) move to `engine/samples/cutaway` as executable and library
-targets of the root package, built and launched with `collider run`. Its
-milestone document moves to `docs/engine-cutaway-sample-plan.md` with its
-remaining phases, and its reference-capture and comparison scripts move with
-it as Collider operations. The OpenGL reference build stays an external input
-named by an exact commit.
+Engine samples live in the public `nucleus-os/samples` repository, one Swift
+package each, and consume Nucleus the way any app does: through the published
+SDK package. Cutaway (`CutawayScene`, `CutawayShaderTypes`, `CutawayRenderer`,
+and the `Cutaway` app) is the first, with its textures and model as resources
+of `CutawayScene` and its roadmap in the sample's README. The OpenGL reference
+build and its dumps are not carried: the scene model's own tests and the
+rendered result are the sample's gates.
 
-Gate: the Cutaway scene parity gate and the light bake pass from the monorepo
-on the `macos-arm64` lane.
+Status: complete. `nucleus-os/samples` `a361d70` holds the sample; with fresh
+SwiftPM state it resolves `nucleus-sdk` `0.1.0`, builds, and passes its 36
+scene tests, including the bathroom's, which now run without a reference
+checkout. Homo Infinitus no longer carries Cutaway.
 
 ## Phase 3 — Port scene, assets, and bake into the engine
 
@@ -154,7 +155,7 @@ unchanged in development builds, the editor's viewport, and exported games.
 Gate: the port's per-pass and whole-renderer parity, reference-comparison, and
 timing gates hold, run from the Homo Infinitus repository against the local
 SDK export; and the Cutaway sample renders through its own registered classic
-forward pipeline within its reference parity thresholds.
+forward pipeline, its frames matching its built-in path's.
 
 ## Phase 5 — Build the world runtime
 

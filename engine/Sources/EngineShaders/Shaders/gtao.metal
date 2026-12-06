@@ -1,4 +1,4 @@
-// Ground-truth ambient occlusion for the mesh-only path (Homo Infinitus Homo Infinitus docs/RENDERER_V3.md, milestone C step 5;
+// Ground-truth ambient occlusion for the mesh-only path (Homo Infinitus docs/RENDERER_V3.md, milestone C step 5;
 // Jimenez et al. 2016, "Practical Real-Time Strategies for Accurate Indirect Occlusion", with
 // XeGTAO's depth pyramid, falloff and thin-occluder heuristics).
 //

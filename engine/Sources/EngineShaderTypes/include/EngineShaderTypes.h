@@ -1,7 +1,7 @@
 // Every structure that both the CPU and the shaders read: uniforms, instances, vertices,
 // clusters, materials, lights, probes and cull parameters. The MSL sources include this header
 // (through common.h and v3.h); Swift imports it as the EngineShaderTypes module, so both sides share
-// one definition and one layout by construction (Homo Infinitus Homo Infinitus docs/SWIFT_PORT.md, decision 8).
+// one definition and one layout by construction (Homo Infinitus docs/SWIFT_PORT.md, decision 8).
 //
 // The "mirror of hi_…" notes name the Rust structs that still copy these layouts by hand until
 // the cutover (phase 6). Every size is asserted here, under both the Metal and the Clang

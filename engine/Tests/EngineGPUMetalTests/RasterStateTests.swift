@@ -1,4 +1,4 @@
-// The classic forward renderer's raster state (Homo Infinitus Homo Infinitus docs/CUTAWAY.md, phase 8): multisampled targets
+// The classic forward renderer's raster state (added for the Cutaway sample): multisampled targets
 // and their resolve, stencil, scissor, winding, lines, cube faces as render targets, mip
 // generation, separate colour and alpha blending, level copies, texture readback into a buffer,
 // direct indexed draws, and a device over an existing MTLDevice.
