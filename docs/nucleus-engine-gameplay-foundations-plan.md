@@ -64,10 +64,19 @@ itself and composited over the world, lit by the world's lights and probes, and
 casting no shadow into the scene. A tool's readout (charge, mode, warnings) is a
 React Native surface rendered into a texture on the tool's mesh.
 
+A piloted machine is the same model at a larger scale. Its cockpit renders as an
+interior view model around the camera, its instruments are React Native
+surfaces on the cockpit's meshes, and its canopy takes the same rain and
+condensation as a helmet visor. A walking machine's legs place their feet with
+IK against the ground, and its gait follows the simulation's body, which Jolt
+moves; the presentation never moves the body.
+
 Gate: a character walks, runs, turns, and climbs slopes with grounded feet; a
 recorded input stream produces identical event ticks on macOS arm64, Linux
 arm64, and Linux x86_64; a first-person view model never clips into walls at
-any field of view, and its readout updates with the tool's state.
+any field of view, and its readout updates with the tool's state; a walking
+machine crosses broken ground with planted feet while its cockpit instruments
+track its simulated state.
 
 ## Phase 3 — Navigation and crowds
 
@@ -128,12 +137,19 @@ a piece breaks, and the presentation swaps in its fragments with physics and
 particles. Growth is a material parameter the simulation drives, so crystal
 spreads over a mesh without new geometry.
 
+Every object can carry a temperature the simulation owns. A thermal view is a
+post effect that renders those temperatures, blended over the ambient
+temperature, through a palette with a scale, so a scanner sees what is hotter
+than its surroundings without any second scene.
+
 Gate: a biosphere scene with a waterfall, a lit river, volumetric fog, swaying
 foliage, and a night sky matches its look-development reference within the
 parity thresholds, at 60 fps on the development machine; a station deck in
 cloud and lightning, seen through a rain-streaked visor, with amber membranes
 grown over it, matches its look-development reference, and a frozen membrane
-shatters into its cooked fragments and regrows through its growth parameter.
+shatters into its cooked fragments and regrows through its growth parameter;
+the same scene's thermal view shows a creature hotter than the ground around it,
+with the temperatures the simulation set.
 
 ## Phase 7 — Spatial audio and dialogue
 
