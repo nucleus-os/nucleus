@@ -114,12 +114,15 @@ development machine and on a base M-series laptop at the laptop tier.
 
 The renderer gains planar and screen-space water with flow maps for rivers and
 waterfalls, froxel volumetric fog lit by the scene's lights, a physically based
-sky and atmosphere with time of day, and wind-driven foliage animation, each as
-frame-graph passes with quality tiers.
+sky and atmosphere with time of day, volumetric clouds the camera flies through
+and above and below, lightning that lights the clouds and the scene, rain and
+condensation on a helmet visor, heat haze, and wind-driven foliage animation,
+each as frame-graph passes with quality tiers.
 
-Translucent crystal is a material model: refraction through the scene behind
-it, thin-film iridescence, internal emission, and absorption by thickness,
-rendered in the transparency pass with sorted layers. Breakable meshes carry
+Translucent growth (crystal, amber membrane, glassy web) is one material model:
+refraction through the scene behind it, thin-film iridescence, internal
+emission from glowing nodes, and absorption by thickness, rendered in the
+transparency pass with sorted layers. Breakable meshes carry
 pre-fractured pieces cooked by the asset pipeline; the simulation decides that
 a piece breaks, and the presentation swaps in its fragments with physics and
 particles. Growth is a material parameter the simulation drives, so crystal
@@ -127,9 +130,10 @@ spreads over a mesh without new geometry.
 
 Gate: a biosphere scene with a waterfall, a lit river, volumetric fog, swaying
 foliage, and a night sky matches its look-development reference within the
-parity thresholds, at 60 fps on the development machine; a crystal-covered
-character in a wet, fogged corridor matches its look-development reference,
-shatters into its cooked fragments, and regrows through its growth parameter.
+parity thresholds, at 60 fps on the development machine; a station deck in
+cloud and lightning, seen through a rain-streaked visor, with amber membranes
+grown over it, matches its look-development reference, and a frozen membrane
+shatters into its cooked fragments and regrows through its growth parameter.
 
 ## Phase 7 — Spatial audio and dialogue
 
