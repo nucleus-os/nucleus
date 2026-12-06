@@ -58,9 +58,16 @@ the same on the server and every client. The simulation owns character
 position; the presentation follows it, with two-bone foot IK against the
 ground and look-at aiming.
 
+A first-person camera renders the player's arms and held tools as a view model:
+a separate pass with its own field of view and near plane, depth-tested against
+itself and composited over the world, lit by the world's lights and probes, and
+casting no shadow into the scene. A tool's readout (charge, mode, warnings) is a
+React Native surface rendered into a texture on the tool's mesh.
+
 Gate: a character walks, runs, turns, and climbs slopes with grounded feet; a
 recorded input stream produces identical event ticks on macOS arm64, Linux
-arm64, and Linux x86_64.
+arm64, and Linux x86_64; a first-person view model never clips into walls at
+any field of view, and its readout updates with the tool's state.
 
 ## Phase 3 — Navigation and crowds
 
@@ -103,16 +110,26 @@ Gate: a dead-industrial scene with rain, sparks, smoke, muzzle flashes, and
 impact decals stays within its declared effect budget at 60 fps on the
 development machine and on a base M-series laptop at the laptop tier.
 
-## Phase 6 — Environment rendering
+## Phase 6 — Environment and material rendering
 
 The renderer gains planar and screen-space water with flow maps for rivers and
 waterfalls, froxel volumetric fog lit by the scene's lights, a physically based
 sky and atmosphere with time of day, and wind-driven foliage animation, each as
 frame-graph passes with quality tiers.
 
+Translucent crystal is a material model: refraction through the scene behind
+it, thin-film iridescence, internal emission, and absorption by thickness,
+rendered in the transparency pass with sorted layers. Breakable meshes carry
+pre-fractured pieces cooked by the asset pipeline; the simulation decides that
+a piece breaks, and the presentation swaps in its fragments with physics and
+particles. Growth is a material parameter the simulation drives, so crystal
+spreads over a mesh without new geometry.
+
 Gate: a biosphere scene with a waterfall, a lit river, volumetric fog, swaying
 foliage, and a night sky matches its look-development reference within the
-parity thresholds, at 60 fps on the development machine.
+parity thresholds, at 60 fps on the development machine; a crystal-covered
+character in a wet, fogged corridor matches its look-development reference,
+shatters into its cooked fragments, and regrows through its growth parameter.
 
 ## Phase 7 — Spatial audio and dialogue
 

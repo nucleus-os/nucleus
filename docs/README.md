@@ -137,8 +137,9 @@ verification below.
    editor with agent change review, addons, export, and published tools, with
    Cutaway and Homo Infinitus as projects.
 5. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
-   skeletal animation and its control, navigation and crowds, combat queries
-   and abilities, visual effects, environment rendering, and spatial audio
+   skeletal animation and its control with a first-person view model,
+   navigation and crowds, combat queries and abilities, visual effects,
+   environment and crystal material rendering, and spatial audio
    with dialogue, proven in a playable Archive district slice.
 6. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
    procedural modeling in TypeScript, look-development captures and metrics,
