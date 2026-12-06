@@ -159,6 +159,10 @@ mismatched-checksum runs. `nucleus-os/nucleus-sdk` exists empty, and the
 skipped until the publisher GitHub App exists: its client ID as the
 repository variable `NUCLEUS_SDK_PUBLISHER_CLIENT_ID` and its private key as
 the `nucleus-sdk` environment's secret `NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY`.
+The repository's selected-actions allowlist gained
+`actions/download-artifact` and `actions/create-github-app-token` at the
+commits the workflow pins, a settings change outside the tree; pinning them
+first produced a jobless `startup_failure`.
 The consumer test resolves with its own SwiftPM security and cache
 directories, because every local snapshot reuses one version tag that the
 account's fingerprint store would otherwise reject.
