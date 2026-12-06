@@ -434,3 +434,26 @@ private func runGit(_ arguments: [String]) throws -> String {
     try write("not a digest\n", "build/NucleusSkia.xcframework.zip.sha256")
     await #expect(throws: (any Error).self) { try await action.execute(in: context) }
 }
+
+@Test func macOSSDKDocsCountDocumentedPublicSymbols() throws {
+    let graph = """
+        {"symbols": [
+          {"accessLevel": "public", "identifier": {"precise": "s:A"}, "docComment": {"lines": []}},
+          {"accessLevel": "open", "identifier": {"precise": "s:B"}},
+          {"accessLevel": "public", "identifier": {"precise": "s:C::SYNTHESIZED::s:D"}},
+          {"accessLevel": "internal", "identifier": {"precise": "s:E"}, "docComment": {"lines": []}}
+        ]}
+        """
+    let coverage = try BuildMacOSSDKDocsAction.coverage(ofSymbolGraph: Array(graph.utf8))
+    #expect(coverage == BuildMacOSSDKDocsAction.Coverage(documented: 1, total: 2))
+    #expect(
+        BuildMacOSSDKDocsAction.coverageReport([
+            "NucleusUI": coverage,
+            "EngineMath": BuildMacOSSDKDocsAction.Coverage(documented: 3, total: 4),
+        ]) == """
+            documented public symbols:
+              EngineMath  3/4  75%
+              NucleusUI  1/2  50%
+              all modules  4/6  66%
+            """)
+}

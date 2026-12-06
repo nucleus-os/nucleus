@@ -239,9 +239,12 @@ site root redirecting to the newest version.
   the repository does not grow with every publication. The App's contents
   permission covers the push; Pages serves the branch.
 - **Articles live beside the code.** A module's `<Module>.docc` catalog in the
-  monorepo carries its articles and overview into the site. Undocumented
-  public symbols are reported, not rejected, so coverage grows without
-  blocking publication.
+  monorepo carries its articles and overview into the site. Every docs build
+  logs each module's documented and total public symbols, leaving out
+  compiler-synthesized members; coverage is reported, never a gate. New or
+  changed public API is documented in the same change, and a dedicated pass
+  over the engine and app basics, with a getting-started article, follows
+  Phase 3 of the [engine core plan](nucleus-engine-core-plan.md).
 
 Gate: the newest published version's site loads from GitHub Pages, a
 declaration in one module links to a type in another, and the previous

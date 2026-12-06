@@ -37,6 +37,8 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   `package` for first-party cross-module API, `internal` or narrower otherwise.
   Facades re-export with `@_exported import`. No SPI for tests or first-party
   code.
+- New or changed `public` API carries a doc comment in the same change: it is
+  the SDK's published documentation.
 - React 19 with the React Compiler: no `useMemo`, `useCallback`, or similar.
   Never patch vendored React Native; patch dependencies with `bun patch`.
 - Scope work by files, dependencies, and risk. Never give wall-clock estimates.

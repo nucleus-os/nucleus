@@ -122,6 +122,7 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
 
         let modules = try documentedModules(files: context.files)
         let graphFiles = try context.files.listDirectory(graphs).map(\.relativePath)
+        var coverage: [String: Coverage] = [:]
         for module in try conversionOrder(of: modules) {
             let moduleGraphs = workspace.appending("module-graphs/\(module)")
             try context.files.createDirectory(moduleGraphs)
@@ -132,6 +133,8 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
             for name in owned {
                 try context.files.copy(
                     from: graphs.appending(name), to: moduleGraphs.appending(name))
+                coverage[module, default: Coverage()].add(
+                    try Self.coverage(ofSymbolGraph: context.files.read(graphs.appending(name))))
             }
             var arguments = ["docc", "convert"]
             if let catalog = try catalog(of: module, files: context.files) {
@@ -168,6 +171,7 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
                 "--output-path", site.string, "--hosting-base-path", Self.hostingBasePath,
             ], in: workspace, context: context)
         try validateSite(modules: modules, files: context.files)
+        try await context.logger.log(Self.coverageReport(coverage))
         try await run(
             Self.tar,
             [
@@ -287,6 +291,59 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
                 throw Failure.placeholderOutsideHTML(entry.relativePath)
             }
         }
+    }
+
+    /// Public symbols with and without a doc comment. Reported with every
+    /// build so coverage can be watched as it grows; it never fails the build.
+    package struct Coverage: Equatable, Sendable {
+        package var documented = 0
+        package var total = 0
+
+        package init(documented: Int = 0, total: Int = 0) {
+            self.documented = documented
+            self.total = total
+        }
+
+        mutating func add(_ other: Coverage) {
+            documented += other.documented
+            total += other.total
+        }
+    }
+
+    /// Counts a symbol graph's public declarations. Members the compiler
+    /// synthesizes, such as protocol default implementations, have no source
+    /// to document and are left out.
+    package static func coverage(ofSymbolGraph bytes: [UInt8]) throws -> Coverage {
+        guard
+            let graph = try JSONSerialization.jsonObject(with: Data(bytes)) as? [String: Any],
+            let symbols = graph["symbols"] as? [[String: Any]]
+        else { return Coverage() }
+        var coverage = Coverage()
+        for symbol in symbols {
+            guard ["public", "open"].contains(symbol["accessLevel"] as? String),
+                let identifier = symbol["identifier"] as? [String: Any],
+                let precise = identifier["precise"] as? String,
+                !precise.contains("::SYNTHESIZED::")
+            else { continue }
+            coverage.total += 1
+            if symbol["docComment"] != nil { coverage.documented += 1 }
+        }
+        return coverage
+    }
+
+    package static func coverageReport(_ coverage: [String: Coverage]) -> String {
+        func line(_ name: String, _ value: Coverage) -> String {
+            let percent = value.total == 0 ? 100 : value.documented * 100 / value.total
+            return "\(name)  \(value.documented)/\(value.total)  \(percent)%"
+        }
+        var total = Coverage()
+        var lines = ["documented public symbols:"]
+        for (module, value) in coverage.sorted(by: { $0.key < $1.key }) {
+            total.add(value)
+            lines.append("  " + line(module, value))
+        }
+        lines.append("  " + line("all modules", total))
+        return lines.joined(separator: "\n")
     }
 
     private func run(
