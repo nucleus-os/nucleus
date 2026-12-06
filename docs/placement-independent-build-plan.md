@@ -573,7 +573,8 @@ trusting the run that produced it. A product cohort admitted for signing
 carries the digest a rebuild reproduces, and a cohort that fails to reproduce
 is refused regardless of which run produced it.
 
-Status: active
+Status: deferred until Nucleus is distributed to Linux users. It lands with signing admission in Phase 5 of
+the [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
 
 Deliberate reassembly reproduced both architectures' retained package cohorts.
 The remaining gate is digest-bound reproduction evidence required by signing

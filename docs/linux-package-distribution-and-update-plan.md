@@ -306,7 +306,11 @@ architecture with zero interrupted candidates.
 
 ## Phase 5: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
-Status: active
+Status: deferred until Nucleus is distributed to Linux users. The native packages are built and pass their
+lifecycle qualification on every protected-main sweep, so this phase resumes
+from the state recorded here. Until then nobody installs Nucleus from a
+repository, and signing, version authority, and repository assembly protect no
+one.
 
 The first increment implements the offline reservation contract and authority
 store in `NightlyReleaseContracts` and `NightlyReleaseReservations`, with the
@@ -383,6 +387,8 @@ finalization performs no compilation, network access, or publication.
 
 ## Phase 6: Remove Collider Product Installation
 
+Status: active
+
 Move every remaining caller to development staging, native packaging, or the
 installed native-package boundary. Then delete, in one cutover:
 
@@ -400,6 +406,8 @@ models product installation, and the macOS and Linux Collider command trees
 share that invariant.
 
 ## Phase 7: Publish Qualified Repository Cohorts
+
+Status: deferred until Nucleus is distributed to Linux users, after Phase 5.
 
 Protected publication consumes only trusted-`main` package bundles and
 digest-bound qualification records accepted by the self-hosted CI contract. It
@@ -437,6 +445,8 @@ package object; and the Worker origin serves the exact qualified cohort named by
 the trusted release index.
 
 ## Phase 8: Publish and Qualify the Nightly Update Lifecycle
+
+Status: deferred until Nucleus is distributed to Linux users, after Phase 7.
 
 Publish only nightly repository snapshots. Enroll clean Debian/Ubuntu,
 Fedora/RHEL-family, and Arch-family systems through the nightly repository

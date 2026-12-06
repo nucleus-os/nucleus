@@ -240,6 +240,10 @@ update plan.
 
 ## Phase 6: Qualify One Artifact Across Distributions
 
+Status: deferred until Nucleus is distributed to Linux users, with the signed repository snapshots Phase 5 of
+the [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
+produces.
+
 Activation gate: the Linux package distribution and update plan has emitted the
 native packages and local repository snapshots consumed by this phase.
 
@@ -288,6 +292,8 @@ Gate: the same artifact digest passes the complete runtime matrix for its
 architecture.
 
 ## Phase 7: Complete Hardware Qualification
+
+Status: deferred until Nucleus is distributed to Linux users, after Phase 6.
 
 Run the already-qualified artifacts on physical arm64 and x86_64 Linux hardware.
 Validate DRM master acquisition and release, input discovery, seat pause and

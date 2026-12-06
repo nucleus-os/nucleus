@@ -134,14 +134,19 @@ Protected-main CI publishes each verified revision's export.
 - The XCFramework zip is uploaded to that tag's GitHub Release. The published
   manifest's binary target names the asset URL and the Phase 2 checksum; the
   in-tree XCFramework path appears only in local snapshots.
-- Publication uses the GitHub Release authority Phase 7 of the
-  [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
-  establishes, and runs only on protected-main artifacts.
+- Publication runs only on protected-main artifacts, in a job separate from
+  verification. It holds the one credential it needs, write access to
+  `nucleus-os/nucleus-sdk` contents and releases, and receives the verified
+  export rather than building it. It does not depend on the Linux package
+  release authority, version reservation, or signing identities, so the
+  engine never waits on Linux product delivery.
 
 Gate: on a machine with no Nucleus checkout and no mirror, the Phase 3 consumer
 and Homo Infinitus resolve and build against the published tag.
 
 ## Phase 6 — Linux SDK
+
+Status: deferred until the engine's Vulkan backend builds a Linux consumer.
 
 The export gains `linux-arm64` and `linux-x86_64`: the render SDK's archives
 as static-library artifact bundles, `NucleusDesktop` as a product, and Linux

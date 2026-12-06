@@ -34,9 +34,11 @@ Execute these phases in the declared order. Content-based build identity,
 immutable Chromium source images, and two-checkout reuse are established.
 Package qualification now resolves exact artifacts and provenance from the
 read-only product store without producer workspaces; both architectures pass
-all three package-family qualifiers. The next delivery milestone is a clean
-Linux machine installing an exact, signed, versioned cohort from a locally
-assembled repository.
+all three package-family qualifiers. Linux product delivery -- signed,
+versioned repositories and their publication -- waits until Nucleus is
+distributed to Linux users (see Deferred product plans). The next milestone is
+the engine: Homo Infinitus building against the Nucleus Swift SDK, then the
+engine core.
 
 The [placement-independent build plan](placement-independent-build-plan.md)
 records reuse in both local/automated orderings, product-store byte agreement,
@@ -52,60 +54,22 @@ verification below.
 
 ### macOS application host
 
-1. Close the remaining gates in Phases 1 through 5 of the
+1. Complete Phase 6 of the
+   [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md):
+   delete `collider install` and every product-installation surface, so
+   Collider only builds, tests, stages development generations, and packages.
+2. Close the remaining gates in Phases 1 through 5 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md). Qualify the
    AppKit sample on the Mac and Linux DMA-BUF composition, and verify the
    shared changes on the protected-main Linux and Android lanes. Restore
    protected-main verification as soon as a gate depends on it.
-2. Complete Phases 1 through 4 of the
+3. Complete Phases 1 through 4 of the
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the public
    closure without unsafe flags, the generated macOS SDK export, a third-party
-   consumer on the `macos-arm64` lane, and Homo Infinitus on the SDK. Phase 5
-   publishes from protected main after delivery step 6 establishes the GitHub
-   Release authority; Phase 6 adds the Linux SDK after it.
-
-### Delivery
-1. Complete Phases 5 and 6 of the
-   [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
-   Authenticate protected-main inputs at the reservation authority, finalize
-   the exact payloads under reserved `YYYY.MM.DD.N` versions, qualify those
-   final bytes, assemble signed repository snapshots and enrollment packages
-   offline, and remove Collider's product-installation commands. Complete the
-   reproduction-evidence admission in Phase 5 of the
-   [placement-independent build plan](placement-independent-build-plan.md)
-   as part of signing admission. The allocator and deliberate package
-   reproduction already exist; signing must require digest-bound evidence.
-2. Complete Phase 6 of the
-   [Linux distribution portability plan](linux-distribution-portability-plan.md)
-   using the signed local repository snapshots. Qualify each unchanged artifact
-   digest across the declared distribution matrix without rebuilding it.
-3. Complete the remaining control-plane gates in Phases 4, 5, and 7 of the
-   [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md).
-   Two-ordering warm reuse and protected-main supersession are accepted.
-   Exercise a real host restart and complete container-network denial,
-   quarantine, and recovery qualification before external publication.
-4. Complete the qualification plans in the sequence listed below. Bind their
-   native, security, and product evidence to the exact package cohorts and
-   complete the qualification portion of CI Phase 6.
-5. Complete Phase 7 of the
-   [Linux distribution portability plan](linux-distribution-portability-plan.md)
-   on physical arm64 and x86_64 hardware.
-6. Complete Phase 7 of the
-   [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
-   Publish qualified cohorts through the separated GitHub Release and R2
-   authorities. Complete the delivery portion of CI Phase 6 against these
-   exact signed artifacts, without compilation or artifact substitution.
-7. Complete Phase 8 of the
-   [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
-   against the package, repository, and qualification pipeline, including its
-   declared cold reconstruction and publication acceptance.
-8. Complete Phase 8 of the
-   [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
-   to qualify public nightly enrollment, installation, ordinary native updates,
-   interruption recovery, downgrade, key transition, removal, and reinstallation.
-9. Finish [Swift SDK distribution](swift-sdk-distribution-plan.md) Phases 5
-    and 6. Publish the macOS SDK through the release authority established
-    in step 8 and qualify the Linux SDK export on both architectures.
+   consumer on the `macos-arm64` lane, and Homo Infinitus on the SDK.
+4. Complete Phase 5 of the Swift SDK distribution plan: protected main
+   publishes the macOS SDK to `nucleus-os/nucleus-sdk` through its own
+   publication job, independent of Linux product delivery.
 
 ### Engine
 
@@ -203,8 +167,9 @@ verification below.
 
 ### Qualification sequence
 
-The delivery qualification stage executes these plans after their corresponding
-implementation inputs are available:
+These qualification plans execute after their corresponding implementation
+inputs are available; binding their evidence to package cohorts is part of the
+deferred Linux product delivery:
 
 1. [Swift target SDK and Skia](swift-sdk-and-skia-qualification-plan.md)
 2. [Visibility and native linking](visibility-and-native-link-qualification-plan.md)
@@ -285,6 +250,40 @@ implementation inputs are available:
   [Collider UI](collider-ui-plan.md).
 
 ## Deferred product plans
+
+- Linux product delivery waits until Nucleus is distributed to Linux users.
+  Protected-main verification keeps building the native packages and
+  qualifying their install, upgrade, downgrade, and removal lifecycle
+  meanwhile. It then resumes in this order:
+  1. Phase 5 of the
+     [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md):
+     authenticate protected-main inputs at the reservation authority, finalize
+     the exact payloads under reserved `YYYY.MM.DD.N` versions, qualify those
+     final bytes, and assemble signed repository snapshots and enrollment
+     packages offline. Phase 5 of the
+     [placement-independent build plan](placement-independent-build-plan.md)
+     lands with it as signing admission's reproduction evidence.
+  2. Phase 6 of the
+     [Linux distribution portability plan](linux-distribution-portability-plan.md):
+     qualify each unchanged artifact digest across the declared distribution
+     matrix from the signed snapshots.
+  3. The remaining control-plane gates in Phases 4, 5, and 7 of the
+     [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md):
+     a real host restart, container-network denial, quarantine, and recovery.
+  4. The qualification sequence below, with its evidence bound to the exact
+     package cohorts, completing the qualification portion of CI Phase 6.
+  5. Phase 7 of the Linux distribution portability plan on physical arm64 and
+     x86_64 hardware.
+  6. Phase 7 of the Linux package distribution and update plan: publish
+     qualified cohorts through the GitHub Release and R2 authorities, completing
+     the delivery portion of CI Phase 6.
+  7. Phase 8 of the GitHub Actions self-hosted CI plan: complete acceptance.
+  8. Phase 8 of the Linux package distribution and update plan: qualify public
+     nightly enrollment, updates, recovery, downgrade, key transition, removal,
+     and reinstallation.
+- Phase 6 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md),
+  the Linux SDK export, waits until the engine's Vulkan backend builds a Linux
+  consumer.
 
 - CEF work waits until the Nucleus engine adopts CEF; until then protected-main
   verification keeps building and testing the pinned milestone 152

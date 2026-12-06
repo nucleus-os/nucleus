@@ -65,9 +65,7 @@ and `NucleusRuntimeGraphTests`.
 Gate: the `macos-arm64` core lane passes those tests. The Linux and Android core
 lanes are unchanged.
 
-Status: active. The macOS gate passed; the Linux and Android gate is the
-protected-main run of the revision carrying this phase, which has not been
-pushed.
+Status: complete.
 
 - Every GNU-linker flag and `-DSK_VULKAN` in `Package.swift` is conditioned on
   `.linux` or `.android`. The closure needed one source change: the logger test
@@ -78,7 +76,9 @@ pushed.
   `swift test --test-product` per named bundle, because the rest of the package
   does not build for Darwin.
 - Evidence: `collider test macos` ran all six bundles as `nucleus-builder`,
-  85 tests passing. Both Collider host packages pass `swift test`.
+  85 tests passing. Both Collider host packages pass `swift test`. The Linux
+  and Android core lanes pass in protected-main verification of `6b3a6d4b`
+  and `12f31781`.
 
 ## Phase 2 — Build Skia with Metal and render offscreen
 
@@ -115,7 +115,8 @@ Gate: `NucleusSkiaGraphiteTests` and `NucleusUITests` pass on the `macos-arm64`
 lane against offscreen Metal render targets. Geometry golden images are shared
 with Linux and text golden images are recorded per platform.
 
-Status: complete for macOS; Linux and Android are checked by protected main.
+Status: complete. Linux and Android pass in protected-main verification of
+`6b3a6d4b` and `12f31781`.
 
 - `core.skia.macos-arm64` builds Skia on the host with the launcher's Xcode
   `clang` and a pinned mac-arm64 GN and ninja (`core.gn-install.macos-arm64`,
@@ -152,8 +153,8 @@ Status: complete for macOS; Linux and Android are checked by protected main.
 
 ## Phase 3 — Split the render core into a neutral core and GPU backends
 
-Status: implemented; the Linux and Android lanes are checked by protected main.
-Re-audited against the code after Phase 2: the C++ façade
+Status: complete. The Linux and Android lanes pass in protected-main
+verification of `6b3a6d4b` and `12f31781`. Re-audited against the code after Phase 2: the C++ façade
 already selects its Metal or Vulkan seam per platform, and `RenderCore` itself
 owns the Vulkan instance, device, and per-client Vulkan state.
 
@@ -222,7 +223,7 @@ Gate:
 
 ## Phase 4 — Implement the AppKit window, input, and frame host
 
-Status: implemented; the user's `NucleusMacSample` run qualifies it.
+Status: complete. The user qualified `NucleusMacSample` on the Mac.
 `NucleusMacHost` is the first production `PlatformAppHost` and presents
 through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
 `App.main()` and passes the AppKit host as the default on macOS; an installed
@@ -283,8 +284,12 @@ resize, and trackpad scrolling and magnification.
 
 ## Phase 5 — Composite external GPU content
 
-Status: active. The macOS half is implemented and passes its gate locally.
-The Linux DMA-BUF frame is implemented; its compositing tests are pending.
+Status: active. The macOS half is complete: it passes its gate on the
+`macos-arm64` lane, and the SDK consumer presents a Metal frame through the
+exported SDK. The Linux DMA-BUF frame is implemented and `DmaBufImageFrameTests`
+passes in protected-main verification. Two Linux gates remain: the `gpu-drm`
+lane has not yet run `gpuDRM_externalFramesImportAndReleaseInOrder`, and the
+Linux compositing tests are not yet written.
 
 Achieved on macOS:
 
