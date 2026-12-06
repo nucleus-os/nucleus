@@ -354,6 +354,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 run.font.slant.cValue,
                 run.style.underline,
                 run.style.strikethrough,
+                run.font.tabularDigits,
                 color.r,
                 color.g,
                 color.b,

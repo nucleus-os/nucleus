@@ -285,9 +285,19 @@ open class ScrollView: View {
     }
 
     private func handleScrollWheel(_ event: Event) -> EventHandling {
-        if event.scrollPhase == .ended {
-            let started = startKineticScrollingIfNeeded()
+        if event.scrollMomentumPhase != .none {
+            return handleScrollMomentum(event)
+        }
+        if event.scrollPhase == .ended || event.scrollPhase == .cancelled {
             continuousTimestampNanoseconds = nil
+            // The platform's own momentum, if any, arrives as momentum-phase
+            // events; a cancelled gesture carries no fling at all.
+            guard !event.deliversScrollMomentum, event.scrollPhase == .ended else {
+                scrollVelocity = .zero
+                finishInteraction()
+                return .notHandled
+            }
+            let started = startKineticScrollingIfNeeded()
             return started ? .handled : .notHandled
         }
 
@@ -316,6 +326,28 @@ open class ScrollView: View {
 
         // At a bound the event remains available to an ancestor scroll view.
         return actualDelta == .zero ? .notHandled : .handled
+    }
+
+    /// Platform momentum: the platform owns the deceleration curve, so its
+    /// deltas apply directly and nothing is synthesized on top.
+    private func handleScrollMomentum(_ event: Event) -> EventHandling {
+        cancelKineticScrolling()
+        continuousTimestampNanoseconds = nil
+        scrollVelocity = .zero
+        if event.scrollMomentumPhase == .ended || event.scrollMomentumPhase == .cancelled {
+            finishInteraction()
+            return .handled
+        }
+        interactionPhase = .decelerating
+        showIndicators()
+        let distance = event.scrollDistance(lineHeight: lineScrollDistance)
+        let before = contentOffset
+        contentOffset = Point(
+            x: before.x + distance.x,
+            y: before.y + distance.y)
+        // Momentum that reaches a bound stays here: an ancestor scroll view
+        // should not inherit the tail of a fling it never received.
+        return .handled
     }
 
     private func beginDrag(at location: Point, timestampNanoseconds: UInt64) {

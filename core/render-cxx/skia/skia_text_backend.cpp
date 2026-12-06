@@ -217,6 +217,9 @@ static skia::textlayout::TextStyle skiaTextStyle(const nucleus::text::TextStyle&
     if (text_style.underline) decoration |= TextDecoration::kUnderline;
     if (text_style.strikeThrough) decoration |= TextDecoration::kLineThrough;
     style.setDecoration(static_cast<TextDecoration>(decoration));
+    if (text_style.tabularDigits) {
+        style.addFontFeature(SkString("tnum"), 1);
+    }
     // Match macOS: leave outlines untouched. The surface props supply the
     // grayscale geometry and gamma; hinting off keeps stem widths from
     // snapping to the pixel grid.
@@ -319,7 +322,8 @@ static bool sameTextStyle(const nucleus::text::TextStyle& lhs, const nucleus::te
         && lhs.baselineShift == rhs.baselineShift
         && lhs.fontWeight == rhs.fontWeight
         && lhs.italic == rhs.italic && lhs.underline == rhs.underline
-        && lhs.strikeThrough == rhs.strikeThrough && lhs.red == rhs.red
+        && lhs.strikeThrough == rhs.strikeThrough
+        && lhs.tabularDigits == rhs.tabularDigits && lhs.red == rhs.red
         && lhs.green == rhs.green && lhs.blue == rhs.blue && lhs.alpha == rhs.alpha;
 }
 
@@ -544,6 +548,7 @@ bool TextRunList::append(
     uint32_t slant,
     bool underline,
     bool strikeThrough,
+    bool tabularDigits,
     float red,
     float green,
     float blue,
@@ -578,6 +583,7 @@ bool TextRunList::append(
         run.style.italic = slant == FontSlantItalic || slant == FontSlantOblique;
         run.style.underline = underline;
         run.style.strikeThrough = strikeThrough;
+        run.style.tabularDigits = tabularDigits;
         run.style.red = red;
         run.style.green = green;
         run.style.blue = blue;

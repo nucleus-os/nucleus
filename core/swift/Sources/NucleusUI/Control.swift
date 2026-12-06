@@ -201,7 +201,7 @@ open class Control: View, ~Sendable {
         case .action:
             return performPrimaryAction(event: event)
 
-        case .pointerMoved, .scrollWheel, .flagsChanged:
+        case .pointerMoved, .scrollWheel, .flagsChanged, .magnify, .rotate:
             return .notHandled
         }
     }

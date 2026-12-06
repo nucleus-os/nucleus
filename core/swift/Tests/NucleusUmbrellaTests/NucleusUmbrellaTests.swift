@@ -18,3 +18,23 @@ private struct PortableUmbrellaFixtureApp: App {
     #expect(frame.size == Size(width: 5, height: 7))
     #expect(color.a == 1)
 }
+
+@MainActor
+private struct WindowedUmbrellaFixtureApp: App {
+    var body: some Scene {
+        WindowGroup("Fixture") { View() }
+    }
+}
+
+/// `App.main()` comes from the umbrella. An installed host always wins over the
+/// platform default, so tests and tools present through their own host.
+@MainActor
+@Test func mainPresentsThroughTheInstalledHost() {
+    let host = InMemoryAppHost()
+    NucleusAppRuntime.installHost(host)
+
+    WindowedUmbrellaFixtureApp.main()
+
+    #expect(host.presentedScenes.count == 1)
+    #expect(host.presentedScenes.first?.request.title == "Fixture")
+}

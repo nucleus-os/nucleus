@@ -180,6 +180,7 @@ open class View: Responder, Accessible, ~Sendable {
         cancelOwnedObservations()
         uiContext.unregisterEnvironmentConsumer(id)
         uiContext.cancelAnimations(owner: self)
+        uiContext.cancelFrameCallbacks(owner: self)
         cancelOwnedAnimationHandles()
     }
 

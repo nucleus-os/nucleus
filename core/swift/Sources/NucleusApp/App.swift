@@ -18,22 +18,13 @@ import NucleusUI
 ///         }
 ///     }
 ///
-/// `@main` calls `main()`, which builds `body` into the installed `PlatformAppHost`'s
-/// rendering context and hands off to the backend's frame loop. `NucleusApp` never spins a
-/// loop of its own — see `PlatformAppHost`.
+/// `@main` calls `main()`, which the `Nucleus` umbrella provides: it resolves the
+/// platform host, builds `body` into that host's rendering context, and hands off to
+/// the host's run loop. `NucleusApp` never spins a loop of its own and names no
+/// platform host — see `PlatformAppHost`.
 @MainActor
 public protocol App {
     associatedtype Body: Scene
     init()
     @SceneBuilder var body: Body { get }
-}
-
-extension App {
-    /// The `@main` entry: construct the app, materialize its scenes into the platform
-    /// host, and hand off. Does not return until the host's `run()` does (which, for a
-    /// host whose loop runs elsewhere, is immediately).
-    @MainActor
-    public static func main() {
-        NucleusAppRuntime.launch(Self.self)
-    }
 }

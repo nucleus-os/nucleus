@@ -314,10 +314,10 @@ public enum CoreColliderRecipe: ColliderComponent {
     /// The rest of the package (Wayland, Vulkan) does not build for Darwin,
     /// which is why the run names its bundles rather than testing the package.
     package static let macOSTestProducts = [
-        "NucleusAppTests", "NucleusDiagnosticsTests", "NucleusRenderHostTests",
-        "NucleusRenderModelTests", "NucleusRendererMetalTests", "NucleusRendererTests",
-        "NucleusRuntimeGraphTests", "NucleusSkiaGraphiteTests", "NucleusUIEmbedderTests",
-        "NucleusUITests",
+        "NucleusAppTests", "NucleusDiagnosticsTests", "NucleusMacHostTests",
+        "NucleusRenderHostTests", "NucleusRenderModelTests", "NucleusRendererMetalTests",
+        "NucleusRendererTests", "NucleusRuntimeGraphTests", "NucleusSkiaGraphiteTests",
+        "NucleusUIEmbedderTests", "NucleusUITests", "NucleusUmbrellaTests",
     ]
 
     package static func testMacOS(

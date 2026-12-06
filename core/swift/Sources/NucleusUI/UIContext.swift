@@ -107,6 +107,7 @@ public final class UIContext: ~Sendable {
     package var valueAnimationFrameRequest: (@MainActor () -> Void)?
     package var valueAnimationFrameRequestPending = false
     package var valueAnimationLastPresentationNanoseconds: UInt64?
+    var frameCallbackRecords: [UInt64: FrameCallbackRecord] = [:]
 
     package var pendingAccessibilityNotifications: [AccessibilityNotification] = []
 

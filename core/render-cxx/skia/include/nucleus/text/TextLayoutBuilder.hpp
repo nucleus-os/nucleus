@@ -67,6 +67,8 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextStyle final {
   bool italic{false};
   bool underline{false};
   bool strikeThrough{false};
+  /// Applies the OpenType `tnum` feature: every digit takes one advance.
+  bool tabularDigits{false};
   float red{1.0f};
   float green{1.0f};
   float blue{1.0f};
@@ -187,6 +189,7 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextRunList final {
       uint32_t slant,
       bool underline,
       bool strikeThrough,
+      bool tabularDigits,
       float red,
       float green,
       float blue,

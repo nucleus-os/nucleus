@@ -23,7 +23,7 @@ import Testing
         let host = InMemoryAppHost()
         NucleusAppRuntime.installHost(host)
 
-        TwoSceneApp.main()
+        NucleusAppRuntime.launch(TwoSceneApp.self)
 
         #expect(host.presentedScenes.count == 2)
         let primary = host.presentedScenes[0]
@@ -42,7 +42,7 @@ import Testing
     {
         let host = InMemoryAppHost()
         NucleusAppRuntime.installHost(host)
-        TwoSceneApp.main()
+        NucleusAppRuntime.launch(TwoSceneApp.self)
         let scene = host.presentedScenes[0].scene
         var observed: [SceneActivationState] = []
         scene.onActivationChange = { observed.append($0) }

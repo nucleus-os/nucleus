@@ -463,6 +463,7 @@ let targets: [Target] = [
         dependencies: [
             "NucleusApp", "NucleusUI", "NucleusFoundation",
             .target(name: "NucleusRenderSystemC", condition: .when(platforms: [.linux])),
+            .target(name: "NucleusMacHost", condition: .when(platforms: [.macOS])),
         ],
         path: "core/swift/Sources/Nucleus",
         linkerSettings: [
@@ -625,6 +626,31 @@ let targets: [Target] = [
             .linkedFramework("Metal", .when(platforms: [.macOS])),
             .linkedFramework("QuartzCore", .when(platforms: [.macOS])),
         ]),
+    .target(
+        name: "NucleusMacHost",
+        dependencies: [
+            "NucleusApp", "NucleusAppHostBundle", "NucleusAppHostProtocols", "NucleusFoundation",
+            "NucleusLayers", "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
+            "NucleusTextBackend", "NucleusUI",
+            .target(name: "NucleusRendererMetal", condition: .when(platforms: [.macOS])),
+        ],
+        path: "core/platform-macos/Sources/NucleusMacHost",
+        swiftSettings: [.enableUpcomingFeature("InternalImportsByDefault")],
+        linkerSettings: [
+            .linkedFramework("AppKit", .when(platforms: [.macOS])),
+            .linkedFramework("Metal", .when(platforms: [.macOS])),
+            .linkedFramework("QuartzCore", .when(platforms: [.macOS])),
+        ]),
+    .testTarget(
+        name: "NucleusMacHostTests",
+        dependencies: [
+            "NucleusApp", "NucleusUI",
+            .target(name: "NucleusMacHost", condition: .when(platforms: [.macOS])),
+        ],
+        path: "core/platform-macos/Tests/NucleusMacHostTests"),
+    .executableTarget(
+        name: "NucleusMacSample", dependencies: ["Nucleus"],
+        path: "core/platform-macos/Samples/NucleusMacSample"),
     .testTarget(
         name: "NucleusRendererTests",
         dependencies: [

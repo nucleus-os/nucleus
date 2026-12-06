@@ -272,4 +272,36 @@ import NucleusUI
         #expect(handled == .handled)
         #expect(target.received.contains(.scrollWheel))
     }
+
+    @Test func magnifyAndRotateReachTheViewUnderThePointerAndClimb() {
+        let root = RecordingView()
+        root.handles = [.rotate]
+        let target = RecordingView()
+        target.handles = [.magnify]
+        target.frame = Rect(x: 0, y: 0, width: 50, height: 50)
+        root.addSubview(target)
+        let (scene, _) = makeScene(root: root)
+
+        let magnify = scene.dispatchEvent(
+            Event(
+                type: .magnify, location: Point(x: 10, y: 10),
+                pointerTool: .finger, scrollPhase: .changed, magnification: 0.2))
+        let rotate = scene.dispatchEvent(
+            Event(
+                type: .rotate, location: Point(x: 10, y: 10),
+                pointerTool: .finger, scrollPhase: .changed, rotation: 15))
+
+        #expect(magnify == .handled)
+        #expect(rotate == .handled)
+        let gestures: Set<EventType> = [.magnify, .rotate]
+        #expect(target.received.filter(gestures.contains) == [.magnify, .rotate])
+        #expect(root.received.filter(gestures.contains) == [.rotate])
+    }
+
+    @Test func gestureValuesAreFinite() {
+        let event = Event(
+            type: .magnify, magnification: .infinity, rotation: .nan)
+        #expect(event.magnification == 0)
+        #expect(event.rotation == 0)
+    }
 }

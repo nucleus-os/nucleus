@@ -227,6 +227,43 @@ extension KeyCode {
         59: .f1, 60: .f2, 61: .f3, 62: .f4, 63: .f5, 64: .f6,
         65: .f7, 66: .f8, 67: .f9, 68: .f10, 87: .f11, 88: .f12,
     ]
+
+    /// Map a macOS virtual key code (`NSEvent.keyCode`, the Carbon `kVK_`
+    /// constants) to a framework key.
+    ///
+    /// Virtual key codes name positions on the ANSI keyboard, independent of the
+    /// active layout, which is the same promise the evdev table makes. Unmapped
+    /// codes are `.unknown`.
+    public init(macVirtualKeyCode code: UInt16) {
+        self = KeyCode.macVirtualKeyTable[code] ?? .unknown
+    }
+
+    /// Like evdev, the virtual key space follows the original ADB keyboard
+    /// matrix rather than the alphabet, so this is a table too.
+    private static let macVirtualKeyTable: [UInt16: KeyCode] = [
+        0x35: .escape, 0x33: .delete, 0x30: .tab, 0x24: .return, 0x4C: .return,
+        0x31: .space, 0x72: .insert, 0x75: .forwardDelete,
+
+        0x73: .home, 0x7E: .upArrow, 0x74: .pageUp, 0x7B: .leftArrow,
+        0x7C: .rightArrow, 0x77: .end, 0x7D: .downArrow, 0x79: .pageDown,
+
+        0x12: .digit1, 0x13: .digit2, 0x14: .digit3, 0x15: .digit4, 0x17: .digit5,
+        0x16: .digit6, 0x1A: .digit7, 0x1C: .digit8, 0x19: .digit9, 0x1D: .digit0,
+
+        0x1B: .minus, 0x18: .equal, 0x21: .leftBracket, 0x1E: .rightBracket,
+        0x2A: .backslash, 0x29: .semicolon, 0x27: .quote, 0x32: .grave,
+        0x2B: .comma, 0x2F: .period, 0x2C: .slash,
+
+        0x0C: .letterQ, 0x0D: .letterW, 0x0E: .letterE, 0x0F: .letterR, 0x11: .letterT,
+        0x10: .letterY, 0x20: .letterU, 0x22: .letterI, 0x1F: .letterO, 0x23: .letterP,
+        0x00: .letterA, 0x01: .letterS, 0x02: .letterD, 0x03: .letterF, 0x05: .letterG,
+        0x04: .letterH, 0x26: .letterJ, 0x28: .letterK, 0x25: .letterL,
+        0x06: .letterZ, 0x07: .letterX, 0x08: .letterC, 0x09: .letterV, 0x0B: .letterB,
+        0x2D: .letterN, 0x2E: .letterM,
+
+        0x7A: .f1, 0x78: .f2, 0x63: .f3, 0x76: .f4, 0x60: .f5, 0x61: .f6,
+        0x62: .f7, 0x64: .f8, 0x65: .f9, 0x6D: .f10, 0x67: .f11, 0x6F: .f12,
+    ]
 }
 
 public enum EventType: Int32, Sendable {
@@ -254,6 +291,11 @@ public enum EventType: Int32, Sendable {
     case touchUp = 14
     case touchCancelled = 15
     case pointerCancelled = 16
+
+    /// A pinch: `magnification` carries this event's change in scale.
+    case magnify = 17
+    /// A two-finger twist: `rotation` carries this event's change in angle.
+    case rotate = 18
 }
 
 /// An input event, shaped after `NSEvent`: one record carrying whichever
@@ -320,8 +362,25 @@ public struct Event: Sendable, Equatable {
     /// the device reports no detents at all, which is the touchpad case.
     public var scrollDetentsX: Double
     public var scrollDetentsY: Double
-    /// Gesture phase. Wayland `axis_stop` maps to `.ended`.
+    /// Phase of the scroll, magnify, or rotate gesture. Wayland `axis_stop`
+    /// maps to `.ended`.
     public var scrollPhase: ScrollPhase
+    /// Phase of platform-generated momentum after a scroll gesture ends.
+    /// `.none` for direct input, and always `.none` on platforms that deliver
+    /// no momentum.
+    public var scrollMomentumPhase: ScrollPhase
+    /// Whether the platform follows this scroll gesture with momentum events of
+    /// its own. A scroll view synthesizes deceleration only when it does not,
+    /// so the platform's inertia setting is honored where one exists.
+    public var deliversScrollMomentum: Bool
+
+    // Gestures
+    /// The change in scale this `magnify` event contributes: the content's
+    /// scale multiplies by `1 + magnification`.
+    public var magnification: Double
+    /// The change in angle this `rotate` event contributes, in degrees,
+    /// counterclockwise positive.
+    public var rotation: Double
 
     /// Whether the scroll came from a device with continuous deltas rather than
     /// discrete detents. Derived from the source, which is the thing the
@@ -357,6 +416,10 @@ public struct Event: Sendable, Equatable {
         scrollDetentsX: Double = 0,
         scrollDetentsY: Double = 0,
         scrollPhase: ScrollPhase = .none,
+        scrollMomentumPhase: ScrollPhase = .none,
+        deliversScrollMomentum: Bool = false,
+        magnification: Double = 0,
+        rotation: Double = 0,
         keyCode: KeyCode = .unknown,
         characters: String? = nil,
         isARepeat: Bool = false
@@ -378,6 +441,10 @@ public struct Event: Sendable, Equatable {
         self.scrollDetentsX = scrollDetentsX
         self.scrollDetentsY = scrollDetentsY
         self.scrollPhase = scrollPhase
+        self.scrollMomentumPhase = scrollMomentumPhase
+        self.deliversScrollMomentum = deliversScrollMomentum
+        self.magnification = magnification.isFinite ? magnification : 0
+        self.rotation = rotation.isFinite ? rotation : 0
         self.keyCode = keyCode
         self.characters = characters
         self.isARepeat = isARepeat
@@ -389,7 +456,7 @@ public struct Event: Sendable, Equatable {
         switch type {
         case .pointerDown, .pointerUp, .pointerMoved, .pointerDragged,
             .pointerEntered, .pointerExited, .scrollWheel,
-            .pointerCancelled,
+            .pointerCancelled, .magnify, .rotate,
             .touchDown, .touchMoved, .touchUp, .touchCancelled:
             true
         case .action, .keyDown, .keyUp, .flagsChanged:

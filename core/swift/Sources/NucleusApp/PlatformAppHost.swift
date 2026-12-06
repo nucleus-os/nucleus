@@ -93,25 +93,31 @@ public protocol PlatformAppHost: AnyObject {
 }
 
 /// Process-wide registration for the installed `PlatformAppHost` and the `App.main()`
-/// launch sequence. The backend installs its host at bring-up; `App.main()` reads it.
+/// launch sequence. A backend whose loop runs elsewhere installs its host at bring-up;
+/// a platform whose host owns the process supplies it as the launch default.
 @MainActor
 public enum NucleusAppRuntime {
     static var installedHost: (any PlatformAppHost)?
 
     /// Install the platform backend's host. Call once, before the app's `main()` runs
-    /// (at the backend's bring-up). Replacing an existing host is allowed but unusual.
+    /// (at the backend's bring-up). An installed host takes precedence over the
+    /// platform's default host. Replacing an existing host is allowed but unusual.
     public static func installHost(_ host: any PlatformAppHost) {
         installedHost = host
     }
 
-    /// The `App.main()` launch sequence. A production launch requires an
-    /// installed host; tests and tools opt into `InMemoryAppHost` explicitly.
-    @MainActor
-    static func launch<A: App>(_ appType: A.Type) {
-        guard let host = installedHost else {
+    /// The `App.main()` launch sequence: the installed host if there is one,
+    /// otherwise the platform default the entry point supplies. With neither the
+    /// launch refuses to build an unpresented scene; tests and tools opt into
+    /// `InMemoryAppHost` explicitly.
+    package static func launch<A: App>(
+        _ appType: A.Type,
+        defaultHost: () -> (any PlatformAppHost)? = { nil }
+    ) {
+        guard let host = installedHost ?? defaultHost() else {
             writeStderr(
-                "NucleusApp: no PlatformAppHost installed; refusing to build "
-                + "an unpresented application scene.\n")
+                "NucleusApp: no PlatformAppHost available; refusing to build "
+                    + "an unpresented application scene.\n")
             return
         }
         let app = A()

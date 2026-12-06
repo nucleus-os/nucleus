@@ -1,0 +1,143 @@
+// The presentation backend for one window: a `CAMetalLayer` whose drawables the
+// render core records into. Each frame acquires the layer's next drawable;
+// Metal's render GPU presents it through a command buffer committed after the
+// frame's Graphite work, or, while the window is live-resizing, inside the Core
+// Animation transaction that carries the new window size. A completion marker
+// committed behind each frame bounds the frames in flight, so acquiring a
+// drawable never stalls the main thread on a saturated layer.
+
+#if os(macOS)
+import CoreGraphics
+import Metal
+import NucleusRenderer
+import NucleusRendererMetal
+import QuartzCore
+
+@MainActor
+final class MetalLayerPresenter: PresentationBackend {
+    typealias GPU = MetalRenderGPU
+
+    /// One frame records while the previous one may still execute.
+    private static let maximumFramesInFlight = 2
+
+    let outputID: UInt64
+    let layer: CAMetalLayer
+    private let gpu: MetalRenderGPU
+    private var acquired: (any CAMetalDrawable)?
+    private var inFlight: [any MTLCommandBuffer] = []
+    private(set) var isVisible = true
+    /// Set when the layer could not supply a drawable, so the frame must be
+    /// retried rather than treated as presented.
+    private(set) var acquisitionFailed = false
+
+    init(gpu: MetalRenderGPU, outputID: UInt64, layer: CAMetalLayer) {
+        self.gpu = gpu
+        self.outputID = outputID
+        self.layer = layer
+        layer.device = gpu.device
+        layer.pixelFormat = .bgra8Unorm
+        layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        // Graphite reads its own target back for snapshots and captures.
+        layer.framebufferOnly = false
+        layer.isOpaque = true
+        layer.maximumDrawableCount = 3
+        layer.allowsNextDrawableTimeout = true
+    }
+
+    /// Resize the drawables. The layer keeps presenting its last drawable,
+    /// scaled, until a frame at the new size presents.
+    func resize(pixelWidth: Int, pixelHeight: Int, scale: Double) {
+        layer.contentsScale = scale
+        let size = CGSize(width: max(1, pixelWidth), height: max(1, pixelHeight))
+        if layer.drawableSize != size {
+            layer.drawableSize = size
+        }
+    }
+
+    /// During live resize every frame presents with the window's transaction.
+    var presentsWithTransaction: Bool {
+        get { layer.presentsWithTransaction }
+        set { layer.presentsWithTransaction = newValue }
+    }
+
+    var hasFrameSlot: Bool {
+        retireCompletedFrames()
+        return inFlight.count < Self.maximumFramesInFlight
+    }
+
+    /// Block until a frame slot is free. Live resize renders synchronously with
+    /// the window change, so it waits here rather than skip the size.
+    func waitForFrameSlot() {
+        while !hasFrameSlot, let oldest = inFlight.first {
+            oldest.waitUntilCompleted()
+        }
+    }
+
+    /// Block until every submitted frame has completed.
+    func waitForIdle() {
+        for frame in inFlight { frame.waitUntilCompleted() }
+        inFlight.removeAll()
+    }
+
+    private func retireCompletedFrames() {
+        inFlight.removeAll {
+            $0.status == .completed || $0.status == .error
+        }
+    }
+
+    // MARK: PresentationBackend
+
+    func presentableOutputIDs() -> [UInt64] {
+        isVisible && layer.drawableSize.width > 0 && layer.drawableSize.height > 0
+            ? [outputID] : []
+    }
+
+    func isReadyToPresent(_ outputID: UInt64) -> Bool {
+        outputID == self.outputID && isVisible && acquired == nil && hasFrameSlot
+    }
+
+    func acquireTarget(_ outputID: UInt64) -> MetalFrameTarget? {
+        guard isReadyToPresent(outputID) else { return nil }
+        guard let drawable = layer.nextDrawable() else {
+            acquisitionFailed = true
+            return nil
+        }
+        acquisitionFailed = false
+        acquired = drawable
+        return MetalFrameTarget(
+            texture: drawable.texture,
+            drawable: drawable,
+            presentsWithTransaction: layer.presentsWithTransaction)
+    }
+
+    func didSubmitTarget(_ outputID: UInt64) -> Bool {
+        guard outputID == self.outputID, acquired != nil,
+            let marker = gpu.queue.makeCommandBuffer()
+        else { return false }
+        marker.commit()
+        inFlight.append(marker)
+        return true
+    }
+
+    /// The render GPU already presented the drawable behind the frame's work;
+    /// presenting here only closes the frame.
+    func present(_ outputID: UInt64) -> Bool {
+        guard outputID == self.outputID, acquired != nil else { return false }
+        acquired = nil
+        return true
+    }
+
+    /// An unsubmitted drawable returns to the layer's pool when released.
+    func discardAcquiredTarget(_ outputID: UInt64) {
+        guard outputID == self.outputID else { return }
+        acquired = nil
+    }
+
+    func didPresentFrame() {}
+
+    /// The window left the screen (occluded or minimized).
+    func pauseSession() { isVisible = false }
+
+    func resumeSession() { isVisible = true }
+}
+#endif

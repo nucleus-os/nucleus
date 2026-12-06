@@ -155,7 +155,8 @@ Status: complete for macOS; Linux and Android are checked by protected main.
 
 ## Phase 3 — Split the render core into a neutral core and GPU backends
 
-Status: active. Re-audited against the code after Phase 2: the C++ façade
+Status: implemented; the Linux and Android lanes are checked by protected main.
+Re-audited against the code after Phase 2: the C++ façade
 already selects its Metal or Vulkan seam per platform, and `RenderCore` itself
 owns the Vulkan instance, device, and per-client Vulkan state.
 
@@ -224,6 +225,17 @@ Gate:
 
 ## Phase 4 — Implement the AppKit window, input, and frame host
 
+Status: implemented; the user's `NucleusMacSample` run qualifies it.
+`NucleusMacHost` is the first production `PlatformAppHost` and presents
+through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
+`App.main()` and passes the AppKit host as the default on macOS; an installed
+host wins. Wayland does not yet produce `magnify` or `rotate`, because the
+window client receives no pointer-gesture events, and the compositor drives no
+frame callbacks because it never calls `advanceAnimations`. Gate evidence: the
+twelve macOS-lane bundles pass under plain SwiftPM, including 19
+`NucleusMacHostTests`, the `FrameCallbackTests`, and a tabular-digits layout
+test on the Skia text stack.
+
 `core/platform-macos/` owns `NucleusMacHost`, which conforms to
 `PlatformAppHost`.
 
@@ -247,7 +259,7 @@ Gate:
 - **Keyboard.** A macOS virtual-key table maps key codes to `KeyCode`, beside
   the evdev table.
 - **Cursor and appearance.**
-  - NucleusUI cursor shapes map to `NSCursor`.
+  - NucleusUI `Cursor` values map to `NSCursor`.
   - The effective appearance and accent color feed the color scheme.
 - **Per-frame callback.** `View` gains a public per-frame callback. A view
   registers with `requestFrames(_:)`, and every presented frame calls it with

@@ -1,3 +1,30 @@
 @_exported import NucleusApp
 @_exported import NucleusDiagnostics
 @_exported import NucleusUI
+
+#if os(macOS)
+internal import NucleusMacHost
+#endif
+
+// The application entry point lives here rather than in `NucleusApp` because
+// choosing a platform host is the umbrella's job: `NucleusApp` owns the `App`
+// vocabulary and the launch sequence and depends on no platform host, while this
+// module links the host its platform runs on. On macOS that is the AppKit host,
+// so `@main struct MyApp: App` launches with no host-installation code. Elsewhere
+// the host whose loop owns the process installs itself through
+// `NucleusAppRuntime.installHost` before the app's `main()` runs. On every
+// platform an installed host takes precedence over the default.
+
+extension App {
+    /// The `@main` entry: construct the app, materialize its scenes into the
+    /// platform host, and hand off. Does not return until the host's `run()`
+    /// does — on macOS, until the application terminates.
+    @MainActor
+    public static func main() {
+        #if os(macOS)
+        NucleusAppRuntime.launch(Self.self, defaultHost: { NucleusMacHost() })
+        #else
+        NucleusAppRuntime.launch(Self.self)
+        #endif
+    }
+}

@@ -16,10 +16,20 @@ package import QuartzCore
 package struct MetalFrameTarget {
     package var texture: any MTLTexture
     package var drawable: (any CAMetalDrawable)?
+    /// Whether the drawable's layer presents with the Core Animation
+    /// transaction (`presentsWithTransaction`). Such a drawable presents from
+    /// the calling thread once the frame's work is scheduled, so it appears in
+    /// the same transaction as the window change that caused it.
+    package var presentsWithTransaction: Bool
 
-    package init(texture: any MTLTexture, drawable: (any CAMetalDrawable)? = nil) {
+    package init(
+        texture: any MTLTexture,
+        drawable: (any CAMetalDrawable)? = nil,
+        presentsWithTransaction: Bool = false
+    ) {
         self.texture = texture
         self.drawable = drawable
+        self.presentsWithTransaction = presentsWithTransaction
     }
 }
 
@@ -120,8 +130,17 @@ package struct MetalFrameTarget {
         if result.isOk(), let drawable = target.drawable,
             let presentation = queue.makeCommandBuffer()
         {
-            presentation.present(drawable)
-            presentation.commit()
+            if target.presentsWithTransaction {
+                // The queue schedules in order, so this buffer being scheduled
+                // means the frame's work is too; the drawable then presents in
+                // the caller's Core Animation transaction.
+                presentation.commit()
+                presentation.waitUntilScheduled()
+                drawable.present()
+            } else {
+                presentation.present(drawable)
+                presentation.commit()
+            }
         }
         return result
     }

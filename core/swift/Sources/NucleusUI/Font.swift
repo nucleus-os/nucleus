@@ -4,19 +4,25 @@ public struct FontDescriptor: Sendable, Equatable {
     public var weight: Font.Weight
     public var width: Font.Width
     public var slant: Font.Slant
+    /// Give every digit the same advance (the OpenType `tnum` feature), so
+    /// changing numbers — counters, clocks, tables — do not shift their
+    /// neighbours. A font without tabular figures ignores it.
+    public var tabularDigits: Bool
 
     public init(
         familyName: String? = nil,
         pointSize: Float,
         weight: Font.Weight = .regular,
         width: Font.Width = .standard,
-        slant: Font.Slant = .upright
+        slant: Font.Slant = .upright,
+        tabularDigits: Bool = false
     ) {
         self.familyName = familyName
         self.pointSize = max(1, pointSize)
         self.weight = weight
         self.width = width
         self.slant = slant
+        self.tabularDigits = tabularDigits
     }
 
     @MainActor
@@ -95,13 +101,21 @@ public struct Font: Sendable, Equatable {
         set { descriptor.slant = newValue }
     }
 
+    public var tabularDigits: Bool {
+        get { descriptor.tabularDigits }
+        set { descriptor.tabularDigits = newValue }
+    }
+
     public init(
         pointSize: Float,
         weight: Weight = .regular,
         width: Width = .standard,
-        slant: Slant = .upright
+        slant: Slant = .upright,
+        tabularDigits: Bool = false
     ) {
-        self.descriptor = FontDescriptor(pointSize: pointSize, weight: weight, width: width, slant: slant)
+        self.descriptor = FontDescriptor(
+            pointSize: pointSize, weight: weight, width: width, slant: slant,
+            tabularDigits: tabularDigits)
     }
 
     public init(descriptor: FontDescriptor) {

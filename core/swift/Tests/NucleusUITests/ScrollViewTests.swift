@@ -286,6 +286,109 @@ import Testing
         #expect(scroll.scrollVelocity == .zero)
     }
 
+    @Test func platformMomentumReplacesSynthesizedKineticScrolling() {
+        let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 100_000_000,
+                scrollDeltaY: 10,
+                scrollSource: .finger,
+                scrollPhase: .began,
+                deliversScrollMomentum: true))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 200_000_000,
+                scrollDeltaY: 20,
+                scrollSource: .finger,
+                scrollPhase: .changed,
+                deliversScrollMomentum: true))
+        #expect(scroll.contentOffset.y == 30)
+
+        // Lifting the fingers starts nothing: the platform's momentum follows.
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 210_000_000,
+                scrollSource: .finger,
+                scrollPhase: .ended,
+                deliversScrollMomentum: true))
+        #expect(scroll.interactionPhase == .idle)
+        _ = scroll.uiContext.advanceAnimations(
+            predictedPresentationNanoseconds: 1_200_000_000)
+        #expect(scroll.contentOffset.y == 30)
+
+        #expect(
+            scroll.handleEvent(
+                Event(
+                    type: .scrollWheel,
+                    timestampNanoseconds: 220_000_000,
+                    scrollDeltaY: 15,
+                    scrollSource: .finger,
+                    scrollMomentumPhase: .began,
+                    deliversScrollMomentum: true)) == .handled)
+        #expect(scroll.interactionPhase == .decelerating)
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 230_000_000,
+                scrollDeltaY: 5,
+                scrollSource: .finger,
+                scrollMomentumPhase: .changed,
+                deliversScrollMomentum: true))
+        #expect(scroll.contentOffset.y == 50)
+
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 240_000_000,
+                scrollSource: .finger,
+                scrollMomentumPhase: .ended,
+                deliversScrollMomentum: true))
+        #expect(scroll.interactionPhase == .idle)
+        #expect(scroll.contentOffset.y == 50)
+    }
+
+    @Test func momentumAtTheEndStaysWithTheScrollView() {
+        let scroll = makeScrollView()
+        scroll.contentOffset = scroll.maximumOffset
+        #expect(
+            scroll.handleEvent(
+                Event(
+                    type: .scrollWheel,
+                    scrollDeltaY: 40,
+                    scrollSource: .finger,
+                    scrollMomentumPhase: .changed,
+                    deliversScrollMomentum: true)) == .handled)
+        #expect(scroll.contentOffset == scroll.maximumOffset)
+    }
+
+    @Test func aCancelledGestureDoesNotFling() {
+        let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 100_000_000,
+                scrollDeltaY: 10,
+                scrollSource: .finger))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 200_000_000,
+                scrollDeltaY: 20,
+                scrollSource: .finger))
+        #expect(
+            scroll.handleEvent(
+                Event(
+                    type: .scrollWheel,
+                    timestampNanoseconds: 200_000_000,
+                    scrollSource: .finger,
+                    scrollPhase: .cancelled)) == .notHandled)
+        #expect(scroll.interactionPhase == .idle)
+        #expect(scroll.scrollVelocity == .zero)
+    }
+
     @Test func pointerDraggingScrollsOppositeThePointer() {
         let scroll = makeScrollView()
         scroll.contentOffset.y = 100
