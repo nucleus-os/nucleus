@@ -220,10 +220,15 @@ package final class CommandConsole: @unchecked Sendable {
             lines.append("  directory: \(Self.render(path: directory))")
         }
         if let task = failure.task {
-            let tail = state.withLock { $0.taskOutputTails[task] ?? [] }
+            let tail = Array(state.withLock { $0.taskOutputTails[task] ?? [] }.suffix(8))
+            let errors = failure.logPath.map { FailureLogExcerpt.lines(inLogAt: $0) } ?? []
+            if !errors.isEmpty, !errors.allSatisfy(tail.contains) {
+                lines.append("  errors:")
+                lines += errors.map { "    \($0)" }
+            }
             if !tail.isEmpty {
                 lines.append("  output:")
-                lines += tail.suffix(8).map { "    \($0)" }
+                lines += tail.map { "    \($0)" }
             }
         }
         if let logPath = failure.logPath {

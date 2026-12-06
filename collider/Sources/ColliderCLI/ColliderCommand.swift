@@ -237,6 +237,11 @@ public struct ColliderCommand: AsyncParsableCommand {
                         suppressHumanSummary: suppressHumanSummary)
                 }
             }
+        } catch let exit as ExitCode where application.run == nil {
+            // A command that records no run and exits with a status has
+            // already said why; the status is the whole of what remains.
+            await application.runtime.shutdown()
+            throw exit
         } catch let cleanExit as CleanExit {
             await application.runtime.shutdown()
             if let run = application.run {

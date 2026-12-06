@@ -2847,6 +2847,21 @@ private func artifactInput(
     // machinery rather than reconfigured.
     #expect(script.contains("if [ ! -f '/build/wayland/meson-private/coredata.dat' ]; then"))
     #expect(!script.contains("--reconfigure"))
+    // Meson pins dependency libraries to absolute paths at setup, so the
+    // recorded configuration also fingerprints where they come from: the
+    // guest's installed packages, and for a cross build the sysroot's tree.
+    // A new builder image or sysroot then discards the directory.
+    #expect(script.contains("# nucleus-environment: "))
+    #expect(script.contains("dpkg-query -W"))
+    #expect(
+        script.contains("find '\(NativeLinuxTarget(architecture: .x86_64).containerSwiftSDKRoot)'"))
+    let native = MesonBuildDirectory(
+        path: "/build/wayland",
+        source: "/src",
+        target: NativeLinuxTarget(architecture: .arm64),
+        options: ["--prefix=/sdk"])
+    #expect(native.setupScript.contains("dpkg-query -W"))
+    #expect(!native.setupScript.contains("find '"))
     // The heredoc terminator must start its own line for the shell to see it.
     #expect(script.contains("\nNUCLEUS_MESON_CONFIGURATION\n"))
 }

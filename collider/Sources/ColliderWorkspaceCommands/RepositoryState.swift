@@ -51,7 +51,7 @@ struct RunLogPathReport: Codable, Equatable, Sendable {
 struct RepositoryState {
     let context: WorkspaceContext
 
-    private var registry: RunRegistry {
+    var registry: RunRegistry {
         RunRegistry(root: context.logRoot.appending("runs"))
     }
 
@@ -212,6 +212,31 @@ struct RepositoryState {
             "tail",
             arguments,
             acceptedExitStatuses: [0, interruptedProcessExitStatus])
+    }
+
+    /// Follows a run to its end; with no run named, the active run, else the
+    /// newest. Returns the run's final status.
+    func watchRun(_ requested: String?) async throws -> RunStatus {
+        let id = requested.flatMap { $0 == "latest" ? nil : RunID(rawValue: $0) }
+        let snapshot = try await registry.recordedRun(id, preferRunning: true)
+        let console = context.console
+        let format = console.format
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let cancellation = await context.runtime.cancellation
+        let watcher = RunWatcher(
+            registry: registry,
+            isInterrupted: { await cancellation.wasInterrupted() }
+        ) { record in
+            switch format {
+            case .json:
+                try console.rawReport(
+                    String(decoding: try encoder.encode(record), as: UTF8.self) + "\n")
+            case .text:
+                try console.rawReport(RunWatcher.text(record) + "\n")
+            }
+        }
+        return try await watcher.watch(snapshot)
     }
 
     private func resolve(_ requested: String?) async throws -> RecordedRunSnapshot {

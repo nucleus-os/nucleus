@@ -211,6 +211,9 @@ if [[ ! -x "$bin" || "$fingerprint" != "$recorded_fingerprint" ]]; then
     echo "$refresh_notice" >&2
   fi
   refresh_status=0
+  # Collider is never delivered and rebuilds on every source change, so it
+  # compiles optimized per file rather than whole-module: a one-file edit
+  # rebuilds in seconds, and warm planning measured the same either way.
   swift build \
     --package-path "$pkg" \
     --cache-path "$swiftpm_cache_root" \
@@ -218,6 +221,7 @@ if [[ ! -x "$bin" || "$fingerprint" != "$recorded_fingerprint" ]]; then
     --scratch-path "$scratch_root" \
     --only-use-versions-from-resolved-file \
     -c release \
+    -Xswiftc -no-whole-module-optimization \
     --product collider >&2 || refresh_status=$?
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     echo "::endgroup::" >&2

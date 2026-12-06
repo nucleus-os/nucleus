@@ -149,6 +149,15 @@ package struct MesonBuildDirectory: Sendable {
     /// directory set up from a different one, and configures the directory
     /// when it is not configured yet.
     ///
+    /// The configure command is not the whole configuration. Meson resolves
+    /// dependencies to absolute library paths when it sets a directory up and
+    /// never re-resolves them, and those libraries come from the builder guest
+    /// (natively, and as the cross build's fallback) and from the sysroot. The
+    /// document therefore also records a fingerprint of the guest's installed
+    /// packages and, for a cross build, of the sysroot's file tree, so a new
+    /// builder image or sysroot discards the directory instead of leaving Ninja
+    /// naming a library the new environment does not have.
+    ///
     /// The document is written beside meson's own state inside the build
     /// directory, so the two are discarded together and can never disagree.
     ///
@@ -164,6 +173,9 @@ package struct MesonBuildDirectory: Sendable {
             cat > \(shellQuoted(pending)) <<'NUCLEUS_MESON_CONFIGURATION'
             \(documentContent)
             NUCLEUS_MESON_CONFIGURATION
+            printf '# nucleus-environment: %s\\n' "$( {
+                dpkg-query -W -f='${Package} ${Version} ${Architecture}\\n'\(environmentSysrootListing)
+            } | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" >> \(shellQuoted(pending))
             if ! cmp -s \(shellQuoted(pending)) \(shellQuoted(documentPath)); then
                 rm -rf \(shellQuoted(path))
                 mkdir -p \(shellQuoted(path))
@@ -174,6 +186,11 @@ package struct MesonBuildDirectory: Sendable {
                     || { status=$?; cat \(shellQuoted(path + "/meson-logs/meson-log.txt")); exit $status; }
             fi
             """
+    }
+
+    private var environmentSysrootListing: String {
+        guard target.isCrossCompiledInBuilder else { return "" }
+        return "\n    find " + shellQuoted(target.containerSwiftSDKRoot) + " -printf '%P %s %l\\n'"
     }
 
     private func shellQuoted(_ argument: String) -> String {

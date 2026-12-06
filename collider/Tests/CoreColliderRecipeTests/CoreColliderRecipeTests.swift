@@ -247,19 +247,22 @@ private func runGit(_ arguments: [String]) throws -> String {
         "collider-skia-view-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
     let skia = directory.appendingPathComponent("skia")
-    for path in ["src/core", "include", "third_party/libpng", ".git"] {
+    for path in ["src/core", "include", "third_party/libpng", "agents/skills", ".git"] {
         try FileManager.default.createDirectory(
             at: skia.appendingPathComponent(path),
             withIntermediateDirectories: true)
     }
-    for path in ["BUILD.gn", "DEPS", "src/core/SkCanvas.cpp", "third_party/libpng/BUILD.gn"] {
+    for path in [
+        "BUILD.gn", "DEPS", "src/core/SkCanvas.cpp", "third_party/libpng/BUILD.gn",
+        "agents/skills/SKILL.md",
+    ] {
         try Data("x".utf8).write(to: skia.appendingPathComponent(path))
     }
     let view = FilePath(directory.appendingPathComponent("view").path)
     let action = AssembleSkiaSourceViewAction(
         skia: FilePath(skia.path),
         view: view,
-        dependencyRoots: ["third_party/externals", "buildtools"])
+        dependencyRoots: ["third_party/externals", "buildtools", "agents/shared"])
     let files = ColliderRuntime().actionFileSystem()
     try await action.execute(
         in: ActionContext(
@@ -286,13 +289,15 @@ private func runGit(_ arguments: [String]) throws -> String {
         try FileManager.default.attributesOfItem(
             atPath: view.appending("third_party/libpng").string)[.type] as? FileAttributeType
             == .typeDirectory)
+    #expect(try link("agents/shared") == "/skia-dependencies/agents/shared")
+    #expect(try link("agents/skills/SKILL.md") == "/skia/agents/skills/SKILL.md")
     #expect(
         !FileManager.default.fileExists(atPath: view.appending(".git").string))
 
     let nested = AssembleSkiaSourceViewAction(
         skia: FilePath(skia.path),
         view: view,
-        dependencyRoots: ["third_party/externals", "src/core/vendored"])
+        dependencyRoots: ["buildtools", "buildtools/vendored"])
     await #expect(throws: (any Error).self) {
         try await nested.execute(
             in: ActionContext(

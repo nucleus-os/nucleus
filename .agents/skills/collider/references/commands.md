@@ -484,6 +484,7 @@ Subcommands:
 
 - `list`
 - `show`
+- `watch`: Follow a run until it finishes, one line per task event.
 
 ## `collider runs list`
 
@@ -511,6 +512,24 @@ Arguments and options:
 - `--progress-format` `<progress-format>` — Progress stream format.; values: `human`, `json`
 - `<run-id>` — Run identifier, or latest.
 - `--explain-identity` `<explain-identity>` — Print the recorded identity components of tasks whose name contains this text. Only tasks a lowering produced carry them, because those are the identities no later planning reconstructs.
+- `--version` — Show the version.
+- `-h`, `--help` — Show help information.
+
+## `collider runs watch`
+
+Follow a run until it finishes, one line per task event.
+
+Prints where the run stands, then a line for each task that starts, succeeds, fails, or is cancelled, and a final line with the run's result. A failed task's line carries the first errors from its log. With --format json every line is one JSON object. Exits zero only when the run succeeded.
+
+Usage: `collider runs watch [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [<run-id>] [--version] [--help]`
+
+Arguments and options:
+
+- `--format` `<format>` — Output format.; values: `text`, `json`; default: `text`
+- `--color` `<color>` — Color policy for human output.; values: `auto`, `always`, `never`; default: `auto`
+- `--progress` `<progress>` — Progress rendering policy.; values: `auto`, `always`, `never`; default: `auto`
+- `--progress-format` `<progress-format>` — Progress stream format.; values: `human`, `json`
+- `<run-id>` — Run identifier, or latest. Defaults to the active run, else the newest.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 

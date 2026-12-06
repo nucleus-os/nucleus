@@ -1378,9 +1378,20 @@ package struct ComponentRegistry {
             rn.appending("lib/rn/support/double-conversion/src"),
         ]
         let icuRoots = [icu.appending("common"), icu.appending("i18n")]
+        // These trees are read through host storage, which compares names
+        // without case. A header probing a differently cased spelling, such as
+        // reanimated's `__has_include(<React/RendererCore.h>)` against
+        // `ReactCommon`, makes the guest cache the `react` directory under the
+        // probed name, and the case warning then fires on correctly spelled
+        // includes depending only on lookup order. The macOS build reports
+        // genuine case mismatches deterministically, so the warning carries
+        // no information here and is not left to `-Werror`. Phase 3 of
+        // docs/case-sensitive-build-inputs-plan.md deletes this once the
+        // storage is case-sensitive.
+        let caseInsensitiveStorageFlags = ["-Wno-nonportable-include-path"]
         return NativeSDKCompilerConfiguration(
-            cFlags: icuIncludeFlags + includeFlags,
-            cxxFlags: icuIncludeFlags + includeFlags,
+            cFlags: caseInsensitiveStorageFlags + icuIncludeFlags + includeFlags,
+            cxxFlags: caseInsensitiveStorageFlags + icuIncludeFlags + includeFlags,
             linkerFlags: libraryDirectories.map { "-L\(executionPath($0))" },
             checkoutIncludeRoots: checkoutIncludeRoots(
                 of: icuRoots + includeDirectories,

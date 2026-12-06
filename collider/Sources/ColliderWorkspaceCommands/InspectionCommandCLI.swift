@@ -7,7 +7,7 @@ import ReleaseGateColliderRecipe
 struct Runs: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Inspect active and historical Collider runs.",
-        subcommands: [List.self, Show.self])
+        subcommands: [List.self, Show.self, Watch.self])
 
     struct List: ColliderInspectionCommand {
         @OptionGroup var outputOptions: CommandOutputOptions
@@ -40,6 +40,27 @@ struct Runs: AsyncParsableCommand {
             try await RepositoryState(context: context).showRun(
                 runID,
                 explainIdentity: explainIdentity)
+        }
+    }
+
+    struct Watch: ColliderInspectionCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Follow a run until it finishes, one line per task event.",
+            discussion: """
+                Prints where the run stands, then a line for each task that \
+                starts, succeeds, fails, or is cancelled, and a final line with \
+                the run's result. A failed task's line carries the first errors \
+                from its log. With --format json every line is one JSON object. \
+                Exits zero only when the run succeeded.
+                """)
+
+        @OptionGroup var outputOptions: CommandOutputOptions
+        @Argument(help: "Run identifier, or latest. Defaults to the active run, else the newest.")
+        var runID: String?
+
+        mutating func run(in context: WorkspaceContext) async throws {
+            let status = try await RepositoryState(context: context).watchRun(runID)
+            guard status == .succeeded else { throw ExitCode.failure }
         }
     }
 }

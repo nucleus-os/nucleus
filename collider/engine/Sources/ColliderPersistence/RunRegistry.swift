@@ -539,6 +539,49 @@ public actor RunRegistry {
         return reducer
     }
 
+    /// The complete events appended to a run's log since `offset`, and the
+    /// offset after the last of them. A line the owner is still writing has no
+    /// newline yet, so it stays unread until a later call sees it whole.
+    public func events(
+        in snapshot: RecordedRunSnapshot,
+        after offset: UInt64,
+        maximumEventBytes: Int = 1_048_576
+    ) throws -> (events: [RunEvent], offset: UInt64) {
+        let path = snapshot.run.directory.appending("events.jsonl")
+        guard let handle = FileHandle(forReadingAtPath: path.string) else {
+            return ([], offset)
+        }
+        defer { try? handle.close() }
+        try handle.seek(toOffset: offset)
+        let data = try handle.readToEnd() ?? Data()
+        guard let lastNewline = data.lastIndex(of: 0x0a) else { return ([], offset) }
+        var events: [RunEvent] = []
+        for line in data[...lastNewline].split(separator: 0x0a) where !line.isEmpty {
+            guard line.count <= maximumEventBytes else {
+                throw RunRegistryFailure.eventTooLarge(snapshot.run.id)
+            }
+            do {
+                events.append(try JSONDecoder().decode(RunEvent.self, from: Data(line)))
+            } catch {
+                throw RunRegistryFailure.invalidEvent(snapshot.run.id, String(describing: error))
+            }
+        }
+        return (events, offset + UInt64(lastNewline - data.startIndex + 1))
+    }
+
+    /// Whether the process that owns a running record still holds its lease.
+    /// The kernel releases the lease when that process exits, so a lease this
+    /// registry can take means the owner is gone; it is released at once, and
+    /// the record is left for reconciliation rather than rewritten here.
+    public func ownerHoldsLease(_ snapshot: RecordedRunSnapshot) throws -> Bool {
+        if leases[snapshot.run.id] != nil { return true }
+        guard let lease = try RunLease.tryAcquire(in: snapshot.run.directory) else {
+            return true
+        }
+        withExtendedLifetime(lease) {}
+        return false
+    }
+
     /// Terminal run history the registry may reclaim, oldest first. The newest
     /// `keeping` terminal runs and the newest failed run are preserved. Every
     /// running record is excluded because another process may still own it.

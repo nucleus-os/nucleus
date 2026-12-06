@@ -2252,8 +2252,9 @@ private struct RunHostSkiaBuildAction: ColliderAction {
 /// guest to create the mountpoints inside a read-only share, which fails, and
 /// it only ever worked where an older checkout had left the directories behind.
 /// The view is built where Collider writes instead: links to the checkout's
-/// top-level entries and to the dependency roots, and `third_party` rebuilt as
-/// real directories of per-file links, so Skia's `../externals/...` references
+/// top-level entries and to the dependency roots, and every top-level directory
+/// that holds a nested dependency root (`third_party`, `agents`) rebuilt as real
+/// directories of per-file links, so Skia's `../externals/...` references
 /// resolve beneath the view rather than the checkout. Every link names a
 /// container path, so one view serves every target and never names the host.
 package struct AssembleSkiaSourceViewAction: ColliderAction {
@@ -2302,37 +2303,42 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
         let files = context.files
         let topLevel = Set(dependencyRoots.filter { !$0.contains("/") })
         let nested = dependencyRoots.filter { $0.contains("/") }
-        for root in nested where !root.hasPrefix("third_party/") {
+        for root in nested
+        where topLevel.contains(where: { root.hasPrefix($0 + "/") }) {
             throw SkiaSourceViewFailure.unsupportedDependencyRoot(root)
         }
+        let expanded = Set(nested.map { String($0.prefix { $0 != "/" }) })
         if try files.metadataWithoutFollowingSymlinks(for: view) != nil {
             try files.remove(view)
         }
         try files.createDirectory(view)
-        let replaced = topLevel.union([".git", "third_party"])
+        let replaced = topLevel.union(expanded).union([".git"])
         for entry in try files.listDirectory(skia)
         where !replaced.contains(entry.relativePath) {
             try files.replaceSymlink(
                 at: view.appending(entry.relativePath),
                 target: Self.checkoutMount.appending(entry.relativePath).string)
         }
-        let thirdParty = view.appending("third_party")
-        try files.createDirectory(thirdParty)
-        for entry in try files.listRecursively(skia.appending("third_party")) {
-            let relative = "third_party/" + entry.relativePath
-            guard
-                !nested.contains(where: {
-                    relative == $0 || relative.hasPrefix($0 + "/")
-                })
+        for directory in expanded.sorted() {
+            try files.createDirectory(view.appending(directory))
+            guard try files.metadataWithoutFollowingSymlinks(for: skia.appending(directory)) != nil
             else { continue }
-            let destination = view.appending(relative)
-            switch entry.metadata.type {
-            case .directory:
-                try files.createDirectory(destination)
-            default:
-                try files.replaceSymlink(
-                    at: destination,
-                    target: Self.checkoutMount.appending(relative).string)
+            for entry in try files.listRecursively(skia.appending(directory)) {
+                let relative = directory + "/" + entry.relativePath
+                guard
+                    !nested.contains(where: {
+                        relative == $0 || relative.hasPrefix($0 + "/")
+                    })
+                else { continue }
+                let destination = view.appending(relative)
+                switch entry.metadata.type {
+                case .directory:
+                    try files.createDirectory(destination)
+                default:
+                    try files.replaceSymlink(
+                        at: destination,
+                        target: Self.checkoutMount.appending(relative).string)
+                }
             }
         }
         for root in topLevel.sorted() + nested {
@@ -2351,7 +2357,7 @@ private enum SkiaSourceViewFailure: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .unsupportedDependencyRoot(let root):
-            "Skia DEPS names \(root), which lies beneath a checkout directory the source view links whole"
+            "Skia DEPS names \(root), which lies beneath another dependency root"
         }
     }
 }

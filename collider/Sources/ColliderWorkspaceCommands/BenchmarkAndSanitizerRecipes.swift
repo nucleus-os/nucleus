@@ -165,7 +165,9 @@ private struct RunBenchmarkAction: ColliderAction {
         if !effects.contains(outputEffect) { effects.append(outputEffect) }
         return ActionRequirements(
             effects: effects,
+            persistentWorkspaceEffects: executionRequirements.persistentWorkspaceEffects,
             lane: executionRequirements.lane,
+            networkAccess: executionRequirements.networkAccess,
             executionPlatform: executionRequirements.executionPlatform,
             artifactTarget: executionRequirements.artifactTarget)
     }
