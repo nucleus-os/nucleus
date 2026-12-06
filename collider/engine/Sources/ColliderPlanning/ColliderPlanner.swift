@@ -65,7 +65,7 @@ public struct ColliderPlanner {
         var identityComponents: [TaskID: [UInt8]] = [:]
 
         for task in ordered {
-            let snapshot: TaskIdentitySnapshot
+            var snapshot: TaskIdentitySnapshot
             if let cached = identityCache[task.id] {
                 snapshot = cached
                 services.observeIdentity?(task.id, .assessment, cached.bytes)
@@ -74,6 +74,17 @@ public struct ColliderPlanner {
                     of: task,
                     services: services)
                 identityCache[task.id] = snapshot
+            }
+            // A lowering that changes what the task executes, such as a test
+            // filter, changes what the task is: a filtered pass must never
+            // stand in for an unfiltered one.
+            let additions = lowerings.flatMap { $0.identityAdditions(for: task) }
+            if !additions.isEmpty {
+                var encoder = IdentityEncoder()
+                encoder.append(bytes: snapshot.bytes)
+                encoder.appendSequence(additions) { $0.append($1) }
+                snapshot = TaskIdentitySnapshot(
+                    digest: .sha256(encoder.bytes), bytes: encoder.bytes)
             }
             let recipeIdentity = snapshot.digest
             identityComponents[task.id] = snapshot.bytes
@@ -95,7 +106,7 @@ public struct ColliderPlanner {
             identities[task.id] = identity
             let forced =
                 rebuildSelected && explicitlySelected.contains(task.id)
-                || task.assessmentPolicy == .always || ownsHostSwiftRequirement(task)
+                || task.assessmentPolicy == .always
             let assessment =
                 rebuildSelected && explicitlySelected.contains(task.id)
                 ? TaskAssessment(
@@ -258,11 +269,6 @@ public struct ColliderPlanner {
         components: [UInt8],
         services: TaskPlanningServices
     ) -> TaskAssessment {
-        if ownsHostSwiftRequirement(task) {
-            return TaskAssessment(
-                isClean: false,
-                explanation: "SwiftPM owns host build incrementality")
-        }
         if task.assessmentPolicy == .always {
             return TaskAssessment(
                 isClean: false,
@@ -321,17 +327,6 @@ public struct ColliderPlanner {
                 isClean: false,
                 explanation: "output validation failed: \(error)")
         }
-    }
-
-    private func ownsHostSwiftRequirement(_ task: TaskDeclaration) -> Bool {
-        task.swiftProducts.contains {
-            if case .host = $0.invocation.context.execution { return true }
-            return false
-        }
-            || task.swiftTests.contains {
-                if case .host = $0.invocation.context.execution { return true }
-                return false
-            }
     }
 
     private func executionCoordinates(

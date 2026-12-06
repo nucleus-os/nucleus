@@ -1,3 +1,4 @@
+import Foundation
 import SystemPackage
 
 public enum SwiftBuildConfiguration: String, Codable, Hashable, Sendable {
@@ -428,7 +429,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     ) -> SwiftProductRequirement {
         // Resolution configuration belongs to host materialization. The
         // resolved product closure, not every pin in the lock, is consumed.
-        let inputs = sourceGraph.inputs(forProduct: product)
+        let inputs = sourceGraph.inputs(forProduct: product) + hostToolchainInputs
         return SwiftProductRequirement(
             package: package,
             product: product,
@@ -441,6 +442,15 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             expectedOutputs: expectedOutputs)
     }
 
+    /// The compiler a host build runs, which nothing else names: a container
+    /// build's compiler is its image, and a typed compiler artifact is
+    /// identified by its producer.
+    private var hostToolchainInputs: [ArtifactInput] {
+        guard case .host = context.execution else { return [] }
+        if case .artifact = swiftExecutable { return [] }
+        return [.tool(swiftExecutable)]
+    }
+
     public func testProduct(
         package: String,
         testProduct: String,
@@ -450,7 +460,16 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         options: SwiftTestOptions = .init(),
         expectedBuildOutputs: [PathPostcondition] = []
     ) -> SwiftTestRequirement {
-        let inputs = sourceGraph.testInputs
+        var inputs = sourceGraph.testInputs + hostToolchainInputs
+        if case .host = context.execution {
+            // A host test exercises the system's frameworks, so an operating
+            // system update is a reason to run it again. A container test
+            // sees only its image, which the context already names.
+            inputs.append(
+                .string(
+                    name: "host-operating-system",
+                    value: ProcessInfo.processInfo.operatingSystemVersionString))
+        }
         return SwiftTestRequirement(
             package: package,
             testProduct: testProduct,

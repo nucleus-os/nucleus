@@ -36,7 +36,11 @@ enum ColliderSelfComponent {
                 // them, producing hundreds of missing-PCM diagnostics without
                 // making the test binaries more useful.
                 debugInformationFormat: SwiftDebugInformationFormat.none),
-            environment: context.taskEnvironment)
+            environment: context.taskEnvironment,
+            // The suite builds the real catalog over this repository and
+            // reads recipe inputs, session files, and skills beside it, so the
+            // whole checkout is what it reads.
+            repositoryInputs: [.sourceCheckout(context.root)])
         let engine = testTask(
             id: ColliderSelfTaskIDs.engineTests,
             package: "engine",
@@ -45,7 +49,8 @@ enum ColliderSelfComponent {
                 packageRoot: engineRoot,
                 configuration: .release,
                 debugInformationFormat: SwiftDebugInformationFormat.none),
-            environment: context.taskEnvironment)
+            environment: context.taskEnvironment,
+            repositoryInputs: [])
         return try ComponentDefinition(
             descriptor: descriptor,
             tasks: [cli, engine],
@@ -61,7 +66,8 @@ enum ColliderSelfComponent {
         package: String,
         testProduct: String,
         invocation: SwiftPMInvocation,
-        environment: [String: String]
+        environment: [String: String],
+        repositoryInputs: [ArtifactInput]
     ) -> TaskDeclaration {
         let requirement = invocation.testProduct(
             package: package,
@@ -70,7 +76,6 @@ enum ColliderSelfComponent {
             environment: environment)
         return TaskBuilder(id: id, component: descriptor.id).build(
             swiftTests: [requirement],
-            inputs: [invocation.identityInput],
-            assessmentPolicy: .always)
+            inputs: [invocation.identityInput] + repositoryInputs)
     }
 }

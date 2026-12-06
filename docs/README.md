@@ -54,6 +54,15 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
+### Sweep latency
+
+Every other plan lands through the sweep, so its latency comes first.
+
+1. Complete the [sweep latency plan](sweep-latency-plan.md): identify host
+   Swift work and tests by what they read, size and admit container work
+   concurrently within the machine, retire the remaining forced tasks, and
+   shrink the fixed cost of a CI run.
+
 ### macOS application host
 
 1. Complete Phase 6 of the

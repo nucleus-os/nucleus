@@ -156,6 +156,7 @@ struct TaskIdentityBuilder {
             case .tool(let executable):
                 let environment =
                     task.swiftProducts.first?.environment
+                    ?? task.swiftTests.first?.environment
                     ?? task.action?.environment ?? [:]
                 let tool = try resolutions.semanticToolIdentity(
                     executable,

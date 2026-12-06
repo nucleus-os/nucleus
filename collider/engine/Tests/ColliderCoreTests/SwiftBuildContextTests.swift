@@ -1,3 +1,4 @@
+import Foundation
 import ColliderCore
 import SystemPackage
 import Testing
@@ -231,6 +232,8 @@ private let fixturePackageRoot = FilePath("/workspace")
     #expect(amd64Invocation.productsDirectory == scratch.appending(".collider/products"))
 }
 
+/// A host requirement reads its sources and the compiler that builds it, and a
+/// host test also reads the operating system whose frameworks it exercises.
 @Test func hostProductsUseColliderOwnedPathsAndDeclaredSourceInputs() {
     let scratch = FilePath("/workspace/.nucleus/swiftpm/host")
     let invocation = SwiftPMInvocation(
@@ -247,9 +250,10 @@ private let fixturePackageRoot = FilePath("/workspace")
     #expect(
         invocation.executable("Fixture")
             == scratch.appending(".collider/products/Fixture"))
-    let expectedSourceInputs: [ArtifactInput] = [
+    let expectedBuildInputs: [ArtifactInput] = [
         .file(fixturePackageRoot.appending("Package.swift")),
         .sourceCheckout(fixturePackageRoot),
+        .tool(.named("swift")),
     ]
     #expect(
         invocation.product(
@@ -257,14 +261,19 @@ private let fixturePackageRoot = FilePath("/workspace")
             product: "Fixture",
             packageRoot: fixturePackageRoot,
             environment: [:]
-        ).inputs == expectedSourceInputs)
+        ).inputs == expectedBuildInputs)
     #expect(
         invocation.testProduct(
             package: "fixture",
             testProduct: "FixtureTests",
             packageRoot: fixturePackageRoot,
             environment: [:]
-        ).inputs == expectedSourceInputs)
+        ).inputs
+            == expectedBuildInputs + [
+                .string(
+                    name: "host-operating-system",
+                    value: ProcessInfo.processInfo.operatingSystemVersionString)
+            ])
 }
 
 @Test func swiftPMOCIExecutionKeepsGuestArchitectureSeparateFromArtifactArchitecture() throws {

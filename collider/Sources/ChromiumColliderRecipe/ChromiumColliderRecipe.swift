@@ -677,7 +677,6 @@ public enum ChromiumColliderRecipe: ColliderComponent {
             testTasks.append(
                 testBuilder.build(
                     inputs: [testRuntimeTool.input],
-                    assessmentPolicy: .always,
                     action:
                         try AnyColliderAction(
                             RunChromiumTestsAction(

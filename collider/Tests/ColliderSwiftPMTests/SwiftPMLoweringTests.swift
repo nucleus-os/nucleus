@@ -555,7 +555,9 @@ private func executeWithSwiftPM(
             == "unset")
 }
 
-@Test func warmHostBuildStillDelegatesToSwiftPM() async throws {
+/// A host build is identified like a container build: an unchanged one is
+/// reused, and a different toolchain hands it back to SwiftPM.
+@Test func unchangedHostBuildIsReusedUntilItsToolchainChanges() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-warm-host-swift-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -603,19 +605,27 @@ private func executeWithSwiftPM(
     let graph = try TaskGraph([task])
     let stateRoot = FilePath(directory.appendingPathComponent("state").path)
 
-    _ = try await executeWithSwiftPM(
-        graph: graph,
-        selected: [task.id],
-        stateRoot: stateRoot)
-    _ = try await executeWithSwiftPM(
-        graph: graph,
-        selected: [task.id],
-        stateRoot: stateRoot)
-
-    #expect(
+    func recordedCommands() throws -> [String] {
         try String(contentsOf: commands, encoding: .utf8)
             .split(whereSeparator: \.isNewline)
-            .map(String.init) == ["build", "build"])
+            .map(String.init)
+    }
+    _ = try await executeWithSwiftPM(
+        graph: graph,
+        selected: [task.id],
+        stateRoot: stateRoot)
+    _ = try await executeWithSwiftPM(
+        graph: graph,
+        selected: [task.id],
+        stateRoot: stateRoot)
+    #expect(try recordedCommands() == ["build"])
+
+    try Data((script + "\n# a different toolchain\n").utf8).write(to: swift)
+    _ = try await executeWithSwiftPM(
+        graph: graph,
+        selected: [task.id],
+        stateRoot: stateRoot)
+    #expect(try recordedCommands() == ["build", "build"])
 }
 
 @Test func synthesizedSwiftBuildNamesEveryProductItBuilds() async throws {

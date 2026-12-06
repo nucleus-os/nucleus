@@ -237,6 +237,9 @@ public enum CoreColliderRecipe: ColliderComponent {
                     ],
                     archives: skiaArchives(for: .macOS))))
         let sdkClosure = try MacOSSDKSourceClosure(graph: macOSSwiftPM.sourceGraph)
+        // The SDK's documentation and consumer build with the host's Xcode,
+        // which planning identifies through the `/usr/bin` shim.
+        let hostSwift = ArtifactInput.tool(.path("/usr/bin/swift"))
         let sdkTree = MacOSSDKPackageTree(
             sources: sdkClosure.targets.map {
                 MacOSSDKPackageTree.Source(name: $0.name, path: $0.path)
@@ -267,7 +270,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         let docs: ArtifactReference = try sdkDocs.output(
             "workspace", path: docsWorkspace, validation: .nonEmptyDirectory)
         let sdkDocsTask = sdkDocs.build(
-            inputs: sdkTree.inputs.map { .sourceCheckout($0) },
+            inputs: sdkTree.inputs.map { .sourceCheckout($0) } + [hostSwift],
             locks: [.checkout("core-macos-sdk")],
             action: try AnyColliderAction(docsAction))
         let releasePath = archivePath.removingLastComponent().appending("release")
@@ -293,10 +296,16 @@ public enum CoreColliderRecipe: ColliderComponent {
         sdkConsumer.consume(snapshot)
         let _: ArtifactReference = try sdkConsumer.output(
             "workspace", path: consumerWorkspace, validation: .nonEmptyDirectory)
+        // The consumer builds and runs on the host, so the host toolchain and
+        // operating system are what it reads besides the snapshot and itself.
         let sdkConsumerTask = sdkConsumer.build(
-            inputs: [.sourceCheckout(consumerFixture)],
+            inputs: [
+                .sourceCheckout(consumerFixture), hostSwift,
+                .string(
+                    name: "host-operating-system",
+                    value: ProcessInfo.processInfo.operatingSystemVersionString),
+            ],
             locks: [.checkout("core-macos-sdk")],
-            assessmentPolicy: .always,
             action: try AnyColliderAction(
                 BuildMacOSSDKConsumerAction(
                     fixture: consumerFixture, snapshot: snapshot.path, workspace: consumerWorkspace)
@@ -476,8 +485,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         return builder.build(
             swiftTests: requirements,
             inputs: [swiftPM.identityInput],
-            postconditions: [swiftPM.postcondition],
-            assessmentPolicy: .always)
+            postconditions: [swiftPM.postcondition])
     }
 
     package struct MacOSBuildTools: Sendable {

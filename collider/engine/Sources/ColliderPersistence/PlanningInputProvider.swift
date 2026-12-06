@@ -98,9 +98,52 @@ package final class PlanningInputProvider: @unchecked Sendable {
         }
         let snapshot = ToolIdentitySnapshot(
             path: path,
-            digest: try digests.digest(file: path))
+            digest: try appleDeveloperToolDigest(path, environment: environment)
+                ?? digests.digest(file: path))
         tools[cacheKey] = snapshot
         return snapshot
+    }
+
+    /// The identity of a tool reached through one of Xcode's `/usr/bin` shims.
+    ///
+    /// A shim is a few kilobytes of `xcrun` that forwards to the tool in the
+    /// selected developer directory, and its bytes do not change when Xcode
+    /// does, so digesting it would let a host build or test survive a
+    /// toolchain update. The digest is the forwarded tool's content and, for a
+    /// full Xcode, its `version.plist`, which names the build that ships the
+    /// compiler, Clang, and the SDKs together. The path in the identity stays
+    /// the shim's, so two machines with Xcode in different places agree.
+    private func appleDeveloperToolDigest(
+        _ path: FilePath,
+        environment: [String: String]
+    ) throws -> ArtifactDigest? {
+        #if os(macOS)
+        guard path.removingLastComponent() == FilePath("/usr/bin"),
+            let name = path.lastComponent?.string,
+            let developer = selectedDeveloperDirectory(environment: environment)
+        else { return nil }
+        let candidates = [
+            developer.appending("Toolchains/XcodeDefault.xctoolchain/usr/bin").appending(name),
+            developer.appending("usr/bin").appending(name),
+        ]
+        guard
+            let tool = candidates.first(where: {
+                FileManager.default.isExecutableFile(atPath: $0.string)
+            })
+        else { return nil }
+        var encoder = IdentityEncoder()
+        encoder.append("apple-developer-tool")
+        encoder.append(
+            digest: try digests.digest(
+                file: FilePath(URL(fileURLWithPath: tool.string).resolvingSymlinksInPath().path)))
+        let version = developer.removingLastComponent().appending("version.plist")
+        if FileManager.default.fileExists(atPath: version.string) {
+            encoder.append(digest: try digests.digest(file: version))
+        }
+        return .sha256(encoder.bytes)
+        #else
+        return nil
+        #endif
     }
 
     package func persistDigestIndex() throws {
@@ -118,3 +161,18 @@ private func resolveExecutable(_ name: String, path: String?) -> FilePath? {
     }
     return nil
 }
+
+#if os(macOS)
+/// The developer directory `xcrun` forwards to: `DEVELOPER_DIR` when set,
+/// otherwise the one `xcode-select` recorded.
+private func selectedDeveloperDirectory(environment: [String: String]) -> FilePath? {
+    if let value = environment["DEVELOPER_DIR"], !value.isEmpty {
+        return FilePath(value)
+    }
+    guard
+        let target = try? FileManager.default.destinationOfSymbolicLink(
+            atPath: "/var/db/xcode_select_link")
+    else { return nil }
+    return FilePath(target)
+}
+#endif

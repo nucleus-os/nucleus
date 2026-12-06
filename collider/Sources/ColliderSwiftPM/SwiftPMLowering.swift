@@ -19,6 +19,11 @@ public struct SwiftPMLowering: TaskPlanLowering {
         self.testFilter = testFilter
     }
 
+    public func identityAdditions(for task: TaskDeclaration) -> [String] {
+        guard let testFilter, !task.swiftTests.isEmpty else { return [] }
+        return ["swift-test-filter", testFilter]
+    }
+
     public func lower(
         _ assessed: [AssessedTaskDeclaration]
     ) throws -> [LoweredExecutionTask] {
@@ -294,13 +299,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
         let products = Array(Set(requirements.map(\.qualifiedProduct))).sorted()
         var inputs = [first.invocation.identityInput]
         inputs += first.invocation.context.toolsets.map(ArtifactInput.file)
-        if case .host = first.invocation.context.execution,
-            case .artifact = first.invocation.swiftExecutable
-        {
-            // The typed producer dependency carries the compiler identity.
-        } else if case .host = first.invocation.context.execution {
-            inputs.append(.tool(first.invocation.swiftExecutable))
-        }
         for requirement in requirements.sorted(by: {
             $0.qualifiedProduct < $1.qualifiedProduct
         }) {
@@ -340,7 +338,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 postconditions: [first.invocation.postcondition]
                     + uniqued(requirements.flatMap(\.expectedOutputs)),
                 locks: [first.invocation.lock] + logicalOwnerLocks(owners: owners),
-                assessmentPolicy: assessmentPolicy(for: first.invocation),
                 durationEstimationMode: first.invocation.context.configuration.rawValue,
                 action: try swiftPMAction(
                     invocation: first.invocation,
@@ -372,13 +369,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
         ).sorted()
         var inputs = [first.invocation.identityInput]
         inputs += first.invocation.context.toolsets.map(ArtifactInput.file)
-        if case .host = first.invocation.context.execution,
-            case .artifact = first.invocation.swiftExecutable
-        {
-            // The typed producer dependency carries the compiler identity.
-        } else if case .host = first.invocation.context.execution {
-            inputs.append(.tool(first.invocation.swiftExecutable))
-        }
         for requirement in requirements.sorted(by: {
             $0.qualifiedProduct < $1.qualifiedProduct
         }) {
@@ -417,7 +407,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 postconditions: [first.invocation.postcondition]
                     + uniqued(requirements.flatMap(\.expectedBuildOutputs)),
                 locks: [first.invocation.lock] + logicalOwnerLocks(owners: owners),
-                assessmentPolicy: assessmentPolicy(for: first.invocation),
                 durationEstimationMode: first.invocation.context.configuration.rawValue,
                 action: try swiftPMAction(
                     invocation: first.invocation,
@@ -615,15 +604,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 packageRoot: invocation.context.packageRoot,
                 scratchPath: invocation.scratchPath,
                 productsDirectory: invocation.productsDirectory))
-    }
-
-    private func assessmentPolicy(
-        for invocation: SwiftPMInvocation
-    ) -> TaskAssessmentPolicy {
-        switch invocation.context.execution {
-        case .host: .always
-        case .oci: .incremental
-        }
     }
 
     /// The task name a SwiftPM invocation gets.

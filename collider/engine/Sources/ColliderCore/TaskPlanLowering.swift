@@ -51,4 +51,13 @@ public protocol TaskPlanLowering: Sendable {
     func lower(
         _ tasks: [AssessedTaskDeclaration]
     ) throws -> [LoweredExecutionTask]
+
+    /// What this lowering changes about `task` beyond its declaration, such as
+    /// a test filter, so the task's identity changes with it. A lowering that
+    /// executes a declaration as written adds nothing.
+    func identityAdditions(for task: TaskDeclaration) -> [String]
+}
+
+extension TaskPlanLowering {
+    public func identityAdditions(for task: TaskDeclaration) -> [String] { [] }
 }

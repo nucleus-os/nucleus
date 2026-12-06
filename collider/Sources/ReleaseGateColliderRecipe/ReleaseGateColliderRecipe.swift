@@ -59,8 +59,7 @@ public enum ReleaseGateColliderRecipe: ColliderComponent {
             return builder.build(
                 swiftTests: [requirement],
                 inputs: [swiftPM.identityInput],
-                locks: [.checkout("test-release-gate")],
-                assessmentPolicy: .always)
+                locks: [.checkout("test-release-gate")])
         }
         return try ComponentDefinition(
             descriptor: descriptor,
