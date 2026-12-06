@@ -289,7 +289,7 @@ public enum CoreColliderRecipe: ColliderComponent {
             action: try AnyColliderAction(
                 AssembleMacOSSDKReleaseAction(
                     tree: sdkTree, targetDeclarations: sdkClosure.targetDeclarations,
-                    zip: zip.path, checksum: checksum.path, docs: docsAction.site,
+                    zip: zip.path, checksum: checksum.path, docs: docsAction.archive,
                     output: releasePath)))
         let consumerFixture = packageRoot.appending("integration-tests/sdk-consumer")
         let consumerWorkspace = context.buildRoot.appending("sdk/consumer-macos-arm64")

@@ -19,6 +19,7 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
     package static let kind: ActionKind = "core.build-macos-sdk-docs"
     private static let swift = CommandSpec.Executable.path("/usr/bin/swift")
     private static let xcrun = CommandSpec.Executable.path("/usr/bin/xcrun")
+    private static let tar = CommandSpec.Executable.path("/usr/bin/tar")
     private static let sdkURL = "https://github.com/nucleus-os/nucleus-sdk"
     /// The site's base path. The repository name is the Pages path; the
     /// version segment is filled in by the publisher.
@@ -47,6 +48,10 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
 
     package var site: FilePath { workspace.appending("site") }
 
+    /// The site as one archive. DocC names operator pages with characters
+    /// such as `:` that artifact transports reject, so the site travels packed.
+    package var archive: FilePath { workspace.appending("site.tar.gz") }
+
     package func encode(into encoder: inout IdentityEncoder) {
         encoder.append(path: snapshot)
         encoder.appendSequence(sources) { encoder, source in
@@ -72,6 +77,7 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
             tools: [
                 ActionToolRequirement("swift", executable: Self.swift, role: .semantic),
                 ActionToolRequirement("xcrun", executable: Self.xcrun, role: .semantic),
+                ActionToolRequirement("tar", executable: Self.tar, role: .semantic),
             ],
             effects: [ActionEffect(.read, scope: .input(snapshot))]
                 + sources.map { ActionEffect(.read, scope: .input($0.path)) } + [
@@ -162,6 +168,12 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
                 "--output-path", site.string, "--hosting-base-path", Self.hostingBasePath,
             ], in: workspace, context: context)
         try validateSite(modules: modules, files: context.files)
+        try await run(
+            Self.tar,
+            [
+                "--no-xattrs", "--no-mac-metadata", "--no-acls", "--uid", "0", "--gid", "0",
+                "--options", "gzip:!timestamp", "-czf", archive.string, "-C", site.string, ".",
+            ], in: workspace, context: context)
     }
 
     private var hostManifest: String {

@@ -375,7 +375,7 @@ private func runGit(_ arguments: [String]) throws -> String {
     try write("zip", "build/NucleusSkia.xcframework.zip")
     let digest = String(repeating: "ab", count: 32)
     try write(digest + "\n", "build/NucleusSkia.xcframework.zip.sha256")
-    try write("<html>site</html>\n", "docs/site/documentation/index.html")
+    try write("site", "docs/site.tar.gz")
 
     let root = FilePath(directory.path)
     let output = root.appending("release")
@@ -386,7 +386,7 @@ private func runGit(_ arguments: [String]) throws -> String {
         targetDeclarations: [".target(name: \"Nucleus\", dependencies: [])"],
         zip: root.appending("build/NucleusSkia.xcframework.zip"),
         checksum: root.appending("build/NucleusSkia.xcframework.zip.sha256"),
-        docs: root.appending("docs/site"), output: output)
+        docs: root.appending("docs/site.tar.gz"), output: output)
     let files = ColliderRuntime().actionFileSystem()
     let context = ActionContext(
         files: files,
@@ -424,9 +424,8 @@ private func runGit(_ arguments: [String]) throws -> String {
     #expect(record.binaryTag == "nucleus-skia-abababababababab")
     #expect(record.docsVersionPlaceholder == "NUCLEUS-SDK-VERSION")
     #expect(
-        try String(
-            contentsOfFile: output.appending("docs/documentation/index.html").string,
-            encoding: .utf8) == "<html>site</html>\n")
+        try String(contentsOfFile: output.appending("docs.tar.gz").string, encoding: .utf8)
+            == "site")
     #expect(record.checksum == digest)
     #expect(record.repository == "nucleus-os/nucleus-sdk")
 

@@ -15,12 +15,13 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
     package static let kind: ActionKind = "core.assemble-macos-sdk-release"
     static let repository = "nucleus-os/nucleus-sdk"
     static let assetName = "NucleusSkia.xcframework.zip"
+    static let docsArchiveName = "docs.tar.gz"
 
     let tree: MacOSSDKPackageTree
     let targetDeclarations: [String]
     let zip: FilePath
     let checksum: FilePath
-    /// The static site whose base path carries the version placeholder.
+    /// The packed static site whose base path carries the version placeholder.
     let docs: FilePath
     let output: FilePath
 
@@ -85,7 +86,7 @@ package struct AssembleMacOSSDKReleaseAction: ColliderAction, ColliderActionIden
                 url: Self.assetURL(checksum: checksum), checksum: checksum),
             to: output.appending("package"), files: context.files)
         try context.files.copy(from: zip, to: output.appending(Self.assetName))
-        try context.files.copyTree(from: docs, to: output.appending("docs"))
+        try context.files.copy(from: docs, to: output.appending(Self.docsArchiveName))
         let record = Record(
             repository: Self.repository, binaryTag: Self.binaryTag(checksum: checksum),
             asset: Self.assetName, checksum: checksum,

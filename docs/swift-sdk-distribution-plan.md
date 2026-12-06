@@ -230,8 +230,10 @@ site root redirecting to the newest version.
   placeholder appears in any file but an HTML page, so the publisher's
   substitution in HTML pages alone is complete; the publisher fills it in
   once it has chosen the version.
-- **The release bundle carries the site** as `docs/`, and the publisher
-  pushes it after the version tag: an orphan commit on the SDK repository's
+- **The release bundle carries the site** packed as `docs.tar.gz`, because
+  DocC names operator pages with characters such as `:` that artifact
+  transports reject. The publisher unpacks it, accepting only plain files and
+  directories, and pushes it after the version tag: an orphan commit on the SDK repository's
   `gh-pages` branch holding the newest five versions' sites, a root page
   redirecting to the newest, and `.nojekyll`. The branch holds no history, so
   the repository does not grow with every publication. The App's contents

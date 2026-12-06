@@ -5,7 +5,7 @@ The bundle is what `collider package macos-sdk` copies out of the build store:
 
     package/                      the generated SwiftPM package tree
     NucleusSkia.xcframework.zip   the Skia binary the manifest downloads
-    docs/                         the DocC site, its base path's version a placeholder
+    docs.tar.gz                   the DocC site, its base path's version a placeholder
     release.json                  repository, binary release tag, asset, checksum,
                                   docs version placeholder
 
@@ -40,6 +40,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -168,6 +169,17 @@ def version_key(name):
     return int(match.group(1)) if match else -1
 
 
+def unpack_site(archive_path, destination):
+    """Unpacks the site, accepting only plain files and directories inside it."""
+    with tarfile.open(archive_path, "r:gz") as archive:
+        members = archive.getmembers()
+        for member in members:
+            path = Path(member.name)
+            if path.is_absolute() or ".." in path.parts or not (member.isfile() or member.isdir()):
+                raise SystemExit(f"{archive_path} holds an unexpected entry: {member.name}")
+        archive.extractall(destination, members=members)
+
+
 def stamp_site(site, destination, placeholder, version):
     """Copies a site, filling the version into its HTML pages' base path."""
     shutil.copytree(site, destination, symlinks=True)
@@ -253,9 +265,7 @@ def main():
     record = json.loads((options.bundle / "release.json").read_text())
     package = options.bundle / "package"
     zip_path = options.bundle / record["asset"]
-    docs = options.bundle / "docs"
-    if not (docs / "documentation").is_dir():
-        raise SystemExit(f"{docs} holds no documentation site")
+    docs_archive = options.bundle / "docs.tar.gz"
     if hashlib.sha256(zip_path.read_bytes()).hexdigest() != record["checksum"]:
         raise SystemExit(f"{zip_path} does not match release.json")
     token = os.environ.get("GH_TOKEN", "")
@@ -263,7 +273,12 @@ def main():
         raise SystemExit("GH_TOKEN is required")
     remote = options.remote or f"https://github.com/{record['repository']}.git"
 
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
+        docs = Path(unpacked) / "site"
+        docs.mkdir()
+        unpack_site(docs_archive, docs)
+        if not (docs / "documentation").is_dir():
+            raise SystemExit(f"{docs_archive} holds no documentation site")
         repository = Repository(Path(work), remote, token)
         tags = repository.fetch()
         repository.replace_tree(package)
