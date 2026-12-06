@@ -1,5 +1,7 @@
 import Testing
+
 @testable import NucleusShellAuthWire
+
 #if canImport(Glibc)
 import Glibc
 #endif
@@ -96,7 +98,8 @@ import Glibc
         PamHelperWire.encodeField(Array("no".utf8), into: &frame)
         for split in 0...frame.count {
             var parser = PamHelperWire.ResponseParser()
-            #expect(parser.append(Array(frame[..<split])) == .incomplete
+            #expect(
+                parser.append(Array(frame[..<split])) == .incomplete
                     || split == frame.count)
             let state = parser.append(Array(frame[split...]))
             #expect(state == .complete(.rejected, "no"))
@@ -105,9 +108,10 @@ import Glibc
 
     @Test func responseParserFailsClosedOnTruncationAndOverflow() {
         var parser = PamHelperWire.ResponseParser()
-        #expect(parser.append([
-            PamHelperWire.Outcome.accepted.rawValue, 1, 0, 0, 0,
-        ]) == .incomplete)
+        #expect(
+            parser.append([
+                PamHelperWire.Outcome.accepted.rawValue, 1, 0, 0, 0,
+            ]) == .incomplete)
         #expect(parser.state(eof: true) == .malformed)
 
         var oversized = PamHelperWire.ResponseParser()
@@ -181,8 +185,9 @@ import Glibc
         #expect(header?.first == PamHelperWire.Outcome.unavailable.rawValue)
         let exited = status & 0x7f == 0
         #expect(exited, "exited normally rather than crashing")
-        #expect((status >> 8) & 0xff != PamHelperWire.exitAccepted,
-                "and never reports success")
+        #expect(
+            (status >> 8) & 0xff != PamHelperWire.exitAccepted,
+            "and never reports success")
     }
 
     /// The helper sits beside the test bundle in the build directory.

@@ -21,9 +21,11 @@ enum SpawnedCommand {
 
         var descriptors = [Int32](repeating: -1, count: 2)
         if captureOutput {
-            guard descriptors.withUnsafeMutableBufferPointer({
-                unsafe pipe($0.baseAddress!)
-            }) == 0 else {
+            guard
+                descriptors.withUnsafeMutableBufferPointer({
+                    unsafe pipe($0.baseAddress!)
+                }) == 0
+            else {
                 throw commandError("could not create process output pipe")
             }
             guard
@@ -40,10 +42,12 @@ enum SpawnedCommand {
             }
         }
 
-        let argv = unsafe ([executable] + arguments).map {
-            $0.withCString { unsafe strdup($0) }
-        } + [nil]
-        let environmentPointers = unsafe environment
+        let argv =
+            unsafe ([executable] + arguments).map {
+                $0.withCString { unsafe strdup($0) }
+            } + [nil]
+        let environmentPointers =
+            unsafe environment
             .map { "\($0.key)=\($0.value)" }
             .sorted()
             .map { value in
@@ -107,7 +111,8 @@ enum SpawnedCommand {
             }
         }
         let signal = waitStatus & 0x7f
-        let status = signal == 0
+        let status =
+            signal == 0
             ? (waitStatus >> 8) & 0xff
             : 128 + signal
         return SpawnedCommandResult(status: status, output: output)

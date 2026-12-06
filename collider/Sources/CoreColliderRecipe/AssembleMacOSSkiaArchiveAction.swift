@@ -62,9 +62,9 @@ struct AssembleMacOSSkiaArchiveAction: ColliderAction {
                     if !roots.contains(root) { roots.append(root) }
                 }
                 .map { ActionEffect(.read, scope: .input($0)) } + [
-                ActionEffect(.read, scope: .input(source)),
-                ActionEffect(.readWrite, scope: .output(destination.removingLastComponent())),
-            ],
+                    ActionEffect(.read, scope: .input(source)),
+                    ActionEffect(.readWrite, scope: .output(destination.removingLastComponent())),
+                ],
             executionPlatform: .macOSARM64Native)
     }
 

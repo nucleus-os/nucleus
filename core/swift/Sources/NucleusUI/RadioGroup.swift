@@ -23,7 +23,7 @@ public final class RadioGroup: Control, ~Sendable {
                 Set(options.map(\.id)).count == options.count,
                 "radio option identities must be unique")
             if let selectedID,
-               !options.contains(where: { $0.id == selectedID })
+                !options.contains(where: { $0.id == selectedID })
             {
                 self.selectedID = nil
             }
@@ -56,8 +56,7 @@ public final class RadioGroup: Control, ~Sendable {
 
     private var pressedIndex: Int?
     private var onSelectionChange: ((CollectionItemID?) -> Void)?
-    private var accessibilityIDs:
-        [CollectionItemID: AccessibilityID] = [:]
+    private var accessibilityIDs: [CollectionItemID: AccessibilityID] = [:]
     private static let rowHeight = 28.0
 
     public init(options: [RadioOption] = []) {
@@ -80,14 +79,15 @@ public final class RadioGroup: Control, ~Sendable {
     }
 
     public override var intrinsicContentSize: Size {
-        let width = options.map { option in
-            TextLayout(
-                text: option.title,
-                font: Font.systemFont(ofSize: 14)
-                    .scaled(by: uiContext.environment.textScale),
-                textSystem: uiContext.services.textSystem
-            ).intrinsicSize.width + 32
-        }.max() ?? 0
+        let width =
+            options.map { option in
+                TextLayout(
+                    text: option.title,
+                    font: Font.systemFont(ofSize: 14)
+                        .scaled(by: uiContext.environment.textScale),
+                    textSystem: uiContext.services.textSystem
+                ).intrinsicSize.width + 32
+            }.max() ?? 0
         return Size(
             width: width,
             height: Double(options.count) * RadioGroup.rowHeight)
@@ -147,21 +147,23 @@ public final class RadioGroup: Control, ~Sendable {
                 y: Double(index) * RadioGroup.rowHeight
                     + RadioGroup.rowHeight / 2)
             var ring = Path()
-            ring.addEllipse(in: Rect(
-                x: center.x - 7,
-                y: center.y - 7,
-                width: 14,
-                height: 14))
+            ring.addEllipse(
+                in: Rect(
+                    x: center.x - 7,
+                    y: center.y - 7,
+                    width: 14,
+                    height: 14))
             context.strokeColor = resolve(.role(.outline))
             context.lineWidth = 1.5
             context.stroke(ring)
             if selectedID == options[index].id {
                 var dot = Path()
-                dot.addEllipse(in: Rect(
-                    x: center.x - 4,
-                    y: center.y - 4,
-                    width: 8,
-                    height: 8))
+                dot.addEllipse(
+                    in: Rect(
+                        x: center.x - 4,
+                        y: center.y - 4,
+                        width: 8,
+                        height: 8))
                 context.fillColor = resolve(.role(.primary))
                 context.fill(dot)
             }
@@ -171,12 +173,14 @@ public final class RadioGroup: Control, ~Sendable {
                     .scaled(by: uiContext.environment.textScale),
                 textSystem: uiContext.services.textSystem)
             context.alpha = options[index].isEnabled ? 1 : 0.45
-            context.draw(layout, in: Rect(
-                x: 24,
-                y: Double(index) * RadioGroup.rowHeight
-                    + (RadioGroup.rowHeight - layout.intrinsicSize.height) / 2,
-                width: max(0, bounds.size.width - 24),
-                height: layout.intrinsicSize.height))
+            context.draw(
+                layout,
+                in: Rect(
+                    x: 24,
+                    y: Double(index) * RadioGroup.rowHeight
+                        + (RadioGroup.rowHeight - layout.intrinsicSize.height) / 2,
+                    width: max(0, bounds.size.width - 24),
+                    height: layout.intrinsicSize.height))
             context.alpha = 1
         }
     }
@@ -244,9 +248,9 @@ public final class RadioGroup: Control, ~Sendable {
                 actions: option.isEnabled ? [.focus, .select, .press] : []
             ) { [weak self] request in
                 guard let self,
-                      let current = self.options.firstIndex(
+                    let current = self.options.firstIndex(
                         where: { $0.id == option.id }),
-                      self.options[current].isEnabled
+                    self.options[current].isEnabled
                 else { return false }
                 switch request.action {
                 case .focus:

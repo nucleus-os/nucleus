@@ -182,7 +182,7 @@ open class Control: View, ~Sendable {
 
         case .keyDown:
             guard isFocused,
-                  keyboardActivationKeys.contains(event.keyCode)
+                keyboardActivationKeys.contains(event.keyCode)
             else { return .notHandled }
             if keyboardActivationKey == nil {
                 keyboardActivationKey = event.keyCode
@@ -207,8 +207,9 @@ open class Control: View, ~Sendable {
     }
 
     private func setTrackingState(pressed: Bool, highlighted: Bool) {
-        guard pressed != storedIsPressed
-            || highlighted != storedIsHighlighted
+        guard
+            pressed != storedIsPressed
+                || highlighted != storedIsHighlighted
         else { return }
         storedIsPressed = pressed
         storedIsHighlighted = highlighted

@@ -22,8 +22,7 @@ open class VirtualGridView: ScrollView {
     public var updateCellState: ((View, CollectionItemState) -> Void)?
     public var onSelectionChange: ((Set<CollectionItemID>) -> Void)?
     public var onActivateItem: ((CollectionItem, Int) -> Void)?
-    public var accessibilityItemProperties:
-        ((CollectionItem, Int) -> AccessibilityProperties)?
+    public var accessibilityItemProperties: ((CollectionItem, Int) -> AccessibilityProperties)?
     {
         didSet { recordMutation(.accessibility) }
     }
@@ -48,8 +47,7 @@ open class VirtualGridView: ScrollView {
 
     /// Measures each cell's height at the resolved equal-column width. A row
     /// advances by its tallest cell; shorter cells keep their own frame.
-    public var measureCellHeight:
-        ((CollectionItem, Double) -> Double)?
+    public var measureCellHeight: ((CollectionItem, Double) -> Double)?
     {
         didSet { invalidateGridGeometry() }
     }
@@ -148,8 +146,7 @@ open class VirtualGridView: ScrollView {
     private var activeCells: [Int: CellBinding] = [:]
     private var reusePool: [View] = []
     private var materializedRange: Range<Int> = 0..<0
-    private var accessibilityIDs:
-        [CollectionItemID: AccessibilityID] = [:]
+    private var accessibilityIDs: [CollectionItemID: AccessibilityID] = [:]
     private var measurementCache =
         CollectionMeasurementCache(capacity: 4_096)
     private var lastMeasurementContext: MeasurementContext?
@@ -279,13 +276,15 @@ open class VirtualGridView: ScrollView {
         case .fixed(let proposed):
             count = max(1, proposed)
         case .adaptive(let proposedMinimum, let proposedMaximum):
-            let minimum = proposedMinimum.isFinite
+            let minimum =
+                proposedMinimum.isFinite
                 ? max(1, proposedMinimum)
                 : 1
             let fitting = max(
                 1,
-                Int(((width + columnGap) / (minimum + columnGap))
-                    .rounded(.down)))
+                Int(
+                    ((width + columnGap) / (minimum + columnGap))
+                        .rounded(.down)))
             count = min(fitting, max(1, proposedMaximum ?? fitting))
         }
 
@@ -315,17 +314,18 @@ open class VirtualGridView: ScrollView {
         let context = MeasurementContext(
             width: nextGeometry.cellWidth,
             environmentGeneration: uiContext.environmentGeneration,
-            backingScaleBits:
-                (window?.surfaceAssociation?.transform.backingScaleFactor.value
-                    ?? 1).bitPattern,
+            backingScaleBits: (window?.surfaceAssociation?.transform.backingScaleFactor.value
+                ?? 1).bitPattern,
             columns: nextGeometry.columnCount)
-        let contextChanged = lastMeasurementContext != context
+        let contextChanged =
+            lastMeasurementContext != context
             || geometry.columnCount != nextGeometry.columnCount
         geometry = nextGeometry
 
         if let measureCellHeight, itemCount > 0 {
             let proposedRow = proposedStart / geometry.columnCount
-            let startRow = contextChanged
+            let startRow =
+                contextChanged
                 ? 0
                 : min(max(0, proposedRow), geometry.rowCount)
             let startItem = min(
@@ -348,10 +348,10 @@ open class VirtualGridView: ScrollView {
                 }
             }
             if startRow > 0,
-               let oldRowOffsets,
-               let oldRowHeights,
-               oldRowOffsets.count > startRow,
-               oldRowHeights.count >= startRow
+                let oldRowOffsets,
+                let oldRowHeights,
+                oldRowOffsets.count > startRow,
+                oldRowHeights.count >= startRow
             {
                 for row in 0..<startRow {
                     offsets[row] = oldRowOffsets[row]
@@ -485,8 +485,8 @@ open class VirtualGridView: ScrollView {
 
     public func visibleItemRange() -> Range<Int> {
         guard itemCount > 0,
-              clipView.frame.size.height > 0,
-              contentHeight > 0
+            clipView.frame.size.height > 0,
+            contentHeight > 0
         else { return 0..<0 }
         let top = max(0, contentOffset.y)
         let bottom = min(
@@ -519,9 +519,10 @@ open class VirtualGridView: ScrollView {
             clampScrollPosition()
             return
         }
-        let index = snapshot.items.firstIndex {
-            $0.id == anchor.itemID
-        } ?? min(anchor.previousIndex, snapshot.items.count - 1)
+        let index =
+            snapshot.items.firstIndex {
+                $0.id == anchor.itemID
+            } ?? min(anchor.previousIndex, snapshot.items.count - 1)
         guard let frame = frameForItem(at: index) else {
             clampScrollPosition()
             return
@@ -536,7 +537,8 @@ open class VirtualGridView: ScrollView {
 
     private func reconcileVisibleCells(forceGeometry: Bool) {
         let wanted = visibleItemRange()
-        let identitiesMatch = wanted == materializedRange
+        let identitiesMatch =
+            wanted == materializedRange
             && wanted.allSatisfy { index in
                 activeCells[index]?.item == snapshot.items[index]
             }
@@ -622,7 +624,7 @@ open class VirtualGridView: ScrollView {
             x: point.x + contentOffset.x,
             y: point.y + contentOffset.y)
         guard documentPoint.x >= 0, documentPoint.y >= 0,
-              let row = rowIndex(atDocumentY: documentPoint.y)
+            let row = rowIndex(atDocumentY: documentPoint.y)
         else { return nil }
         let columnStride = geometry.cellWidth + columnGap
         let column = Int((documentPoint.x / columnStride).rounded(.down))
@@ -631,8 +633,8 @@ open class VirtualGridView: ScrollView {
         guard localX < geometry.cellWidth else { return nil }
         let index = row * geometry.columnCount + column
         guard index < itemCount,
-              let frame = frameForItem(at: index),
-              documentPoint.y < frame.origin.y + frame.size.height
+            let frame = frameForItem(at: index),
+            documentPoint.y < frame.origin.y + frame.size.height
         else { return nil }
         return index
     }
@@ -650,9 +652,10 @@ open class VirtualGridView: ScrollView {
             if let focusedItemID, requested.contains(focusedItemID) {
                 normalized = [focusedItemID]
             } else {
-                normalized = snapshot.items.first(where: {
-                    requested.contains($0.id)
-                }).map { [$0.id] } ?? []
+                normalized =
+                    snapshot.items.first(where: {
+                        requested.contains($0.id)
+                    }).map { [$0.id] } ?? []
             }
         case .multiple:
             normalized = requested
@@ -711,10 +714,10 @@ open class VirtualGridView: ScrollView {
             setSelection([id])
         case .multiple:
             if extending,
-               let anchor = selectionAnchorID,
-               let anchorIndex = snapshot.items.firstIndex(where: {
-                   $0.id == anchor
-               })
+                let anchor = selectionAnchorID,
+                let anchorIndex = snapshot.items.firstIndex(where: {
+                    $0.id == anchor
+                })
             {
                 let range = min(anchorIndex, index)...max(anchorIndex, index)
                 setSelection(Set(range.map { snapshot.items[$0].id }))
@@ -757,15 +760,15 @@ open class VirtualGridView: ScrollView {
         extending: Bool
     ) {
         guard !snapshot.items.isEmpty else { return }
-        let current = focusedItemID.flatMap { id in
-            snapshot.items.firstIndex { $0.id == id }
-        } ?? 0
+        let current =
+            focusedItemID.flatMap { id in
+                snapshot.items.firstIndex { $0.id == id }
+            } ?? 0
         guard let source = frameForItem(at: current) else { return }
         let sourceCenter = Point(
             x: source.origin.x + source.size.width / 2,
             y: source.origin.y + source.size.height / 2)
-        var best:
-            (index: Int, beamPenalty: Int, primary: Double, secondary: Double)?
+        var best: (index: Int, beamPenalty: Int, primary: Double, secondary: Double)?
 
         for index in snapshot.items.indices where index != current {
             guard let frame = frameForItem(at: index) else { continue }
@@ -779,25 +782,29 @@ open class VirtualGridView: ScrollView {
             case .left:
                 primary = sourceCenter.x - center.x
                 secondary = abs(sourceCenter.y - center.y)
-                isInBeam = frame.origin.y
+                isInBeam =
+                    frame.origin.y
                     < source.origin.y + source.size.height
                     && frame.origin.y + frame.size.height > source.origin.y
             case .right:
                 primary = center.x - sourceCenter.x
                 secondary = abs(sourceCenter.y - center.y)
-                isInBeam = frame.origin.y
+                isInBeam =
+                    frame.origin.y
                     < source.origin.y + source.size.height
                     && frame.origin.y + frame.size.height > source.origin.y
             case .up:
                 primary = sourceCenter.y - center.y
                 secondary = abs(sourceCenter.x - center.x)
-                isInBeam = frame.origin.x
+                isInBeam =
+                    frame.origin.x
                     < source.origin.x + source.size.width
                     && frame.origin.x + frame.size.width > source.origin.x
             case .down:
                 primary = center.y - sourceCenter.y
                 secondary = abs(sourceCenter.x - center.x)
-                isInBeam = frame.origin.x
+                isInBeam =
+                    frame.origin.x
                     < source.origin.x + source.size.width
                     && frame.origin.x + frame.size.width > source.origin.x
             }
@@ -808,9 +815,9 @@ open class VirtualGridView: ScrollView {
                     continue
                 }
                 if candidate.beamPenalty == beamPenalty,
-                   candidate.primary < primary
-                    || (candidate.primary == primary
-                        && candidate.secondary <= secondary)
+                    candidate.primary < primary
+                        || (candidate.primary == primary
+                            && candidate.secondary <= secondary)
                 {
                     continue
                 }
@@ -824,13 +831,13 @@ open class VirtualGridView: ScrollView {
 
     private func handleTypeAhead(_ event: Event) -> Bool {
         guard let itemSearchText,
-              let characters = event.characters,
-              !characters.isEmpty,
-              !characters.allSatisfy(\.isWhitespace),
-              !event.modifierFlags.contains(.command),
-              !event.modifierFlags.contains(.control),
-              !event.modifierFlags.contains(.option),
-              !snapshot.items.isEmpty
+            let characters = event.characters,
+            !characters.isEmpty,
+            !characters.allSatisfy(\.isWhitespace),
+            !event.modifierFlags.contains(.command),
+            !event.modifierFlags.contains(.control),
+            !event.modifierFlags.contains(.option),
+            !snapshot.items.isEmpty
         else { return false }
         typeAhead += characters.lowercased()
         if !selectTypeAheadMatch(
@@ -838,9 +845,10 @@ open class VirtualGridView: ScrollView {
             text: itemSearchText)
         {
             typeAhead = characters.lowercased()
-            guard selectTypeAheadMatch(
-                prefix: typeAhead,
-                text: itemSearchText)
+            guard
+                selectTypeAheadMatch(
+                    prefix: typeAhead,
+                    text: itemSearchText)
             else { return false }
         }
         typeAheadTask?.cancel()
@@ -857,13 +865,15 @@ open class VirtualGridView: ScrollView {
         prefix: String,
         text: (CollectionItem) -> String?
     ) -> Bool {
-        let start = focusedItemID.flatMap { id in
-            snapshot.items.firstIndex { $0.id == id }
-        }.map { ($0 + 1) % snapshot.items.count } ?? 0
+        let start =
+            focusedItemID.flatMap { id in
+                snapshot.items.firstIndex { $0.id == id }
+            }.map { ($0 + 1) % snapshot.items.count } ?? 0
         for offset in snapshot.items.indices {
             let index = (start + offset) % snapshot.items.count
-            guard text(snapshot.items[index])?
-                .lowercased().hasPrefix(prefix) == true
+            guard
+                text(snapshot.items[index])?
+                    .lowercased().hasPrefix(prefix) == true
             else { continue }
             select(index: index, extending: false, toggling: false)
             scrollItemToVisible(index)
@@ -889,9 +899,10 @@ open class VirtualGridView: ScrollView {
     {
         snapshot.items.enumerated().compactMap { index, item in
             guard let id = accessibilityIDs[item.id],
-                  let itemFrame = frameForItem(at: index)
+                let itemFrame = frameForItem(at: index)
             else { return nil }
-            var properties = accessibilityItemProperties?(item, index)
+            var properties =
+                accessibilityItemProperties?(item, index)
                 ?? AccessibilityProperties(
                     isElement: true,
                     label: "Item \(index + 1)",
@@ -919,7 +930,7 @@ open class VirtualGridView: ScrollView {
                 actions: actions
             ) { [weak self] request in
                 guard let self,
-                      let current = self.snapshot.items.firstIndex(
+                    let current = self.snapshot.items.firstIndex(
                         where: { $0.id == item.id })
                 else { return false }
                 switch request.action {
@@ -1029,9 +1040,9 @@ open class VirtualGridView: ScrollView {
                 return .handled
             case .return, .space:
                 guard let focusedItemID,
-                      let index = snapshot.items.firstIndex(where: {
-                          $0.id == focusedItemID
-                      })
+                    let index = snapshot.items.firstIndex(where: {
+                        $0.id == focusedItemID
+                    })
                 else { return .handled }
                 onActivateItem?(snapshot.items[index], index)
                 return .handled
@@ -1051,9 +1062,9 @@ open class VirtualGridView: ScrollView {
 
     public func scrollSelectionToVisible() {
         guard let focusedItemID,
-              let index = snapshot.items.firstIndex(where: {
-                  $0.id == focusedItemID
-              })
+            let index = snapshot.items.firstIndex(where: {
+                $0.id == focusedItemID
+            })
         else { return }
         scrollItemToVisible(index)
     }
@@ -1092,33 +1103,34 @@ open class VirtualGridView: ScrollView {
             recordMutation(.accessibility)
             return
         }
-        setDropDestination(DropDestinationConfiguration(
-            acceptedContentTypes: [collectionReorderContentType],
-            proposal: { [weak self] info in
-                self?.reorderProposal(for: info)
-            },
-            entered: { [weak self] info in
-                self?.updateReorderTarget(info)
-            },
-            updated: { [weak self] info in
-                self?.updateReorderTarget(info)
-            },
-            exited: { [weak self] _ in
-                self?.hideInsertionPreview()
-            },
-            perform: { [weak self] info, payload in
-                self?.performReorder(info: info, payload: payload) ?? false
-            }))
+        setDropDestination(
+            DropDestinationConfiguration(
+                acceptedContentTypes: [collectionReorderContentType],
+                proposal: { [weak self] info in
+                    self?.reorderProposal(for: info)
+                },
+                entered: { [weak self] info in
+                    self?.updateReorderTarget(info)
+                },
+                updated: { [weak self] info in
+                    self?.updateReorderTarget(info)
+                },
+                exited: { [weak self] _ in
+                    self?.hideInsertionPreview()
+                },
+                perform: { [weak self] info, payload in
+                    self?.performReorder(info: info, payload: payload) ?? false
+                }))
         refreshAccessibleDragSource()
         recordMutation(.accessibility)
     }
 
     private func refreshAccessibleDragSource() {
         guard reordering != nil,
-              let focusedItemID,
-              let index = snapshot.items.firstIndex(where: {
-                  $0.id == focusedItemID
-              })
+            let focusedItemID,
+            let index = snapshot.items.firstIndex(where: {
+                $0.id == focusedItemID
+            })
         else {
             setDragSource(nil)
             return
@@ -1128,8 +1140,8 @@ open class VirtualGridView: ScrollView {
 
     private func installDragSource(for index: Int) {
         guard let reordering,
-              snapshot.items.indices.contains(index),
-              let token = itemTokens[snapshot.items[index].id]
+            snapshot.items.indices.contains(index),
+            let token = itemTokens[snapshot.items[index].id]
         else {
             setDragSource(nil)
             return
@@ -1138,27 +1150,29 @@ open class VirtualGridView: ScrollView {
             collectionID: id.rawValue,
             snapshotGeneration: snapshotGeneration,
             itemToken: token,
-            sourceIndex: index).data
-        setDragSource(DragSourceConfiguration(
-            payloadProviders: [
-                collectionReorderContentType: { payload }
-            ],
-            allowedOperations: reordering.allowedOperations,
-            maximumPayloadBytes: 32,
-            completion: { [weak self] _ in
-                guard let self else { return }
-                self.hideInsertionPreview()
-                self.refreshAccessibleDragSource()
-            }))
+            sourceIndex: index
+        ).data
+        setDragSource(
+            DragSourceConfiguration(
+                payloadProviders: [
+                    collectionReorderContentType: { payload }
+                ],
+                allowedOperations: reordering.allowedOperations,
+                maximumPayloadBytes: 32,
+                completion: { [weak self] _ in
+                    guard let self else { return }
+                    self.hideInsertionPreview()
+                    self.refreshAccessibleDragSource()
+                }))
     }
 
     private func reorderProposal(
         for info: DragDropInfo
     ) -> DragDropProposal? {
         guard let reordering,
-              info.offer.contentTypes.contains(
+            info.offer.contentTypes.contains(
                 collectionReorderContentType),
-              info.offer.allowedOperations.contains(
+            info.offer.allowedOperations.contains(
                 reordering.preferredOperation)
         else { return nil }
         acceptedDropGeneration = snapshotGeneration
@@ -1218,14 +1232,16 @@ open class VirtualGridView: ScrollView {
             insertionPreview = preview
             document.addSubview(preview)
         }
-        let reference = insertion < itemCount
+        let reference =
+            insertion < itemCount
             ? insertion
             : max(0, itemCount - 1)
         guard let frame = frameForItem(at: reference) else {
             preview.isHidden = true
             return
         }
-        let x = insertion < itemCount
+        let x =
+            insertion < itemCount
             ? frame.origin.x - 1
             : frame.origin.x + frame.size.width - 1
         let row = reference / geometry.columnCount
@@ -1248,20 +1264,20 @@ open class VirtualGridView: ScrollView {
         payload: DragPayload
     ) -> Bool {
         guard let reordering,
-              payload.contentType == collectionReorderContentType,
-              let record = CollectionReorderPayload(data: payload.data),
-              record.collectionID == id.rawValue,
-              record.snapshotGeneration == snapshotGeneration,
-              acceptedDropGeneration == snapshotGeneration,
-              record.sourceIndex <= UInt64(Int.max),
-              let itemID = itemIDsByToken[record.itemToken],
-              let sourceIndex = snapshot.items.firstIndex(where: {
-                  $0.id == itemID
-              }),
-              sourceIndex == Int(record.sourceIndex),
-              let insertionIndex = proposedInsertionIndex,
-              let operation = info.proposal?.operation,
-              reordering.allowedOperations.contains(operation)
+            payload.contentType == collectionReorderContentType,
+            let record = CollectionReorderPayload(data: payload.data),
+            record.collectionID == id.rawValue,
+            record.snapshotGeneration == snapshotGeneration,
+            acceptedDropGeneration == snapshotGeneration,
+            record.sourceIndex <= UInt64(Int.max),
+            let itemID = itemIDsByToken[record.itemToken],
+            let sourceIndex = snapshot.items.firstIndex(where: {
+                $0.id == itemID
+            }),
+            sourceIndex == Int(record.sourceIndex),
+            let insertionIndex = proposedInsertionIndex,
+            let operation = info.proposal?.operation,
+            reordering.allowedOperations.contains(operation)
         else {
             hideInsertionPreview()
             return false
@@ -1271,7 +1287,8 @@ open class VirtualGridView: ScrollView {
         switch operation {
         case .move:
             let item = items.remove(at: sourceIndex)
-            let destination = insertionIndex > sourceIndex
+            let destination =
+                insertionIndex > sourceIndex
                 ? insertionIndex - 1
                 : insertionIndex
             items.insert(item, at: min(max(0, destination), items.count))

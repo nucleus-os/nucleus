@@ -9,8 +9,7 @@ package import WaylandClientDispatch
 package final class NucleusDesktopIdleNotification:
     ExtIdleNotificationV1Events
 {
-    private let proxy:
-        WaylandProxy<ExtIdleNotificationV1Client>
+    private let proxy: WaylandProxy<ExtIdleNotificationV1Client>
     package var onIdled: (() -> Void)?
     package var onResumed: (() -> Void)?
 
@@ -19,9 +18,9 @@ package final class NucleusDesktopIdleNotification:
         timeoutMilliseconds: UInt32
     ) {
         guard timeoutMilliseconds > 0,
-              let notifier = client.idleNotifier,
-              let seat = client.seat,
-              let proxy = try? notifier.getIdleNotification(
+            let notifier = client.idleNotifier,
+            let seat = client.seat,
+            let proxy = try? notifier.getIdleNotification(
                 timeout: timeoutMilliseconds,
                 seat: seat)
         else { return nil }

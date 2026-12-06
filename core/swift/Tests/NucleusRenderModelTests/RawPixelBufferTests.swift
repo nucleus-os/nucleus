@@ -1,6 +1,7 @@
 import Foundation
-import Testing
 import NucleusAppHostProtocols
+import Testing
+
 @testable import NucleusRenderModel
 
 /// Raw pixel buffers, as notifications deliver them over D-Bus: an arbitrary
@@ -141,7 +142,8 @@ import NucleusAppHostProtocols
             let rowStride = minimumStride + random.index(17)
             let exactCount = (height - 1) * rowStride + minimumStride
             let truncate = random.index(5) == 0
-            let byteCount = truncate && exactCount > 0
+            let byteCount =
+                truncate && exactCount > 0
                 ? exactCount - 1
                 : exactCount
             let pixels = (0..<byteCount).map { _ in random.byte() }
@@ -172,13 +174,15 @@ import NucleusAppHostProtocols
     }
 
     @Test func differingPixelsHashApart() {
-        #expect(single(.rgba, [1, 2, 3, 4]).contentHash()
+        #expect(
+            single(.rgba, [1, 2, 3, 4]).contentHash()
                 != single(.rgba, [1, 2, 3, 5]).contentHash())
     }
 
     /// The same bytes read as a different layout are a different image.
     @Test func theLayoutIsPartOfTheIdentity() {
-        #expect(single(.rgba, [1, 2, 3, 4]).contentHash()
+        #expect(
+            single(.rgba, [1, 2, 3, 4]).contentHash()
                 != single(.bgra, [1, 2, 3, 4]).contentHash())
     }
 }
@@ -199,7 +203,8 @@ private struct RawPixelRandom {
 
     mutating func index(_ upperBound: Int) -> Int {
         precondition(upperBound > 0)
-        state = state &* 6_364_136_223_846_793_005
+        state =
+            state &* 6_364_136_223_846_793_005
             &+ 1_442_695_040_888_963_407
         return Int(state % UInt64(upperBound))
     }

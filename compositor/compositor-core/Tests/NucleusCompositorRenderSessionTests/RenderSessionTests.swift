@@ -1,5 +1,5 @@
-import Testing
 import NucleusCompositorRenderSession
+import Testing
 
 @MainActor
 @Test func drmSessionOwnsOneSeatDeviceAndClosesItExactlyOnce() {

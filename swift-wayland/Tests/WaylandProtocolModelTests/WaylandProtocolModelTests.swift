@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import WaylandProtocolModel
 
 @Suite
@@ -41,26 +42,31 @@ struct WaylandProtocolModelTests {
 
         #expect(document.name == "fixture")
         #expect(document.xmlPath == "fixture.xml")
-        #expect(document.definedInterfaces == [
-            "fixture_manager_v1", "fixture_child_v1",
-        ])
+        #expect(
+            document.definedInterfaces == [
+                "fixture_manager_v1", "fixture_child_v1",
+            ])
         #expect(document.referencedInterfaces == ["fixture_child_v1"])
         #expect(document.interfaces.count == 2)
 
         let manager = try #require(document.interfaces.first)
         #expect(manager.name == "fixture_manager_v1")
         #expect(manager.version == 3)
-        #expect(manager.description == WaylandDescription(
-            summary: "manager",
-            body: "Creates fixture objects."))
+        #expect(
+            manager.description
+                == WaylandDescription(
+                    summary: "manager",
+                    body: "Creates fixture objects."))
 
         let request = try #require(manager.requests.first)
         #expect(request.name == "create")
         #expect(request.since == 2)
         #expect(!request.isDestructor)
-        #expect(request.description == WaylandDescription(
-            summary: "create one",
-            body: "Creates a child."))
+        #expect(
+            request.description
+                == WaylandDescription(
+                    summary: "create one",
+                    body: "Creates a child."))
         #expect(request.arguments.count == 3)
         #expect(request.arguments[0].interface == "fixture_child_v1")
         #expect(request.arguments[1].enumName == "mode")

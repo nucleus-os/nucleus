@@ -8,8 +8,7 @@ package import WaylandClientDispatch
 
 @MainActor
 @safe public final class NucleusDesktopSessionLock {
-    private let manager:
-        WaylandProxy<ExtSessionLockManagerV1Client>
+    private let manager: WaylandProxy<ExtSessionLockManagerV1Client>
     private weak var client: NucleusDesktopConnection?
     private var lock: WaylandProxy<ExtSessionLockV1Client>?
     private var lockConfirmed = false
@@ -37,7 +36,8 @@ package import WaylandClientDispatch
 
     /// Create the lock surface for one output. Returns nil before the lock is
     /// confirmed — the protocol only permits lock surfaces on a held lock.
-    package func lockSurface(for output: NucleusDesktopOutput) -> NucleusDesktopSessionLockSurface? {
+    package func lockSurface(for output: NucleusDesktopOutput) -> NucleusDesktopSessionLockSurface?
+    {
         guard let lock, let client else { return nil }
         return NucleusDesktopSessionLockSurface(
             lock: lock, client: client, output: output)

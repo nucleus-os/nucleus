@@ -1,18 +1,21 @@
 import Testing
-@testable import NucleusRenderer
+
 @testable import NucleusCompositorRendererLinux
+@testable import NucleusRenderer
 
 // machines (VRR, recovery backoff, telemetry) against the behavior of the Zig
 // VrrState / RecoveryState / FrameTelemetry. Fully hardware-independent.
 @Suite struct DrmOutputPolicyTests {
     @Test func vrr() {
         #expect(VrrState(capable: false).policy == .disabled, "vrr-incapable-disabled")
-        #expect(VrrState(capable: true).policy == .fullscreenDirectScanoutOnly, "vrr-capable-default")
+        #expect(
+            VrrState(capable: true).policy == .fullscreenDirectScanoutOnly, "vrr-capable-default")
 
         // Incapable hardware never requests VRR, even under fullscreen policy.
         var vrrIncapable = VrrState(capable: false)
         vrrIncapable.policy = .fullscreen
-        #expect(!vrrIncapable.requestedFor(directScanoutEligible: true), "vrr-incapable-never-requests")
+        #expect(
+            !vrrIncapable.requestedFor(directScanoutEligible: true), "vrr-incapable-never-requests")
 
         // fullscreen_direct_scanout_only honors the per-frame eligibility.
         var vrr = VrrState(capable: true)
@@ -54,35 +57,43 @@ import Testing
         #expect(rec.isRecoveryDue(nowNs: 10_300_000_000), "rec-due-after-delay")
         // Second entry uses the next backoff bracket (500ms).
         rec.enterDegraded(nowNs: 20_000_000_000)
-        #expect(rec.recoveryAttemptCount == 2 && rec.nextRecoveryNs == 20_000_000_000 + 500 * 1_000_000,
-                "rec-second-bracket")
+        #expect(
+            rec.recoveryAttemptCount == 2 && rec.nextRecoveryNs == 20_000_000_000 + 500 * 1_000_000,
+            "rec-second-bracket")
         rec.clear()
         #expect(rec.isClear, "rec-clear")
     }
 
     @Test func telemetry() {
         var tel = FrameTelemetry()
-        tel.noteRenderedFrame(); tel.noteRenderedFrame()
+        tel.noteRenderedFrame()
+        tel.noteRenderedFrame()
         tel.noteGpuCompletedFrame()
         tel.noteDroppedRenderedFrame()
         tel.noteComposedFrameFailure(.atomicCommitRejected)
         tel.noteComposedFrameFailure(.queueOverflow)
-        #expect(tel.renderedFrameCount == 2 && tel.gpuCompletedFrameCount == 1 &&
-                tel.droppedRenderedFrameCount == 1 && tel.composedFrameFailureCount == 2,
-                "tel-counters")
+        #expect(
+            tel.renderedFrameCount == 2 && tel.gpuCompletedFrameCount == 1
+                && tel.droppedRenderedFrameCount == 1 && tel.composedFrameFailureCount == 2,
+            "tel-counters")
 
         // Timing aggregate: count/sum/max/mean.
         #expect(tel.meanComposedFrameNs == nil, "tel-mean-empty")
         tel.recordComposedFrameTiming(totalNs: 1000)
         tel.recordComposedFrameTiming(totalNs: 3000)
-        #expect(tel.composedFrameTimingCount == 2 && tel.composedFrameTimingTotalNs == 4000 &&
-                tel.composedFrameTimingMaxNs == 3000 && tel.meanComposedFrameNs == 2000,
-                "tel-timing-aggregate")
+        #expect(
+            tel.composedFrameTimingCount == 2 && tel.composedFrameTimingTotalNs == 4000
+                && tel.composedFrameTimingMaxNs == 3000 && tel.meanComposedFrameNs == 2000,
+            "tel-timing-aggregate")
 
         // One-shot color-diag gates, independent per kind.
-        #expect(tel.shouldLogColorDiag(.composed) && tel.shouldLogColorDiag(.direct), "tel-diag-initial")
+        #expect(
+            tel.shouldLogColorDiag(.composed) && tel.shouldLogColorDiag(.direct), "tel-diag-initial"
+        )
         tel.markColorDiagLogged(.composed)
-        #expect(!tel.shouldLogColorDiag(.composed) && tel.shouldLogColorDiag(.direct), "tel-diag-one-shot")
+        #expect(
+            !tel.shouldLogColorDiag(.composed) && tel.shouldLogColorDiag(.direct),
+            "tel-diag-one-shot")
 
         // First-page-flip fires exactly once. shouldLogFirstPageFlip mutates, so
         // hoist out of #expect (which binds immutably).

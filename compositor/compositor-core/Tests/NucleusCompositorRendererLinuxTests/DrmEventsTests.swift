@@ -1,7 +1,8 @@
-import Testing
-@testable import NucleusRenderer
-@testable import NucleusCompositorRendererLinux
 import NucleusCompositorDrmC
+import Testing
+
+@testable import NucleusCompositorRendererLinux
+@testable import NucleusRenderer
 
 // The token → user_data → trampoline → handler round-trip and the
 // timestamp/field delivery are hardware-independent. The fixture's best-effort
@@ -18,8 +19,9 @@ import NucleusCompositorDrmC
         let firstUserData = unsafe token.commitUserData()
         unsafe drmPageFlipTrampoline(firstUserData, 123_456_789, 42, 7)
         #expect(received.count == 1, "trampoline-dispatches-once")
-        #expect(received.first == DrmPageFlipEvent(timestampNs: 123_456_789, sequence: 42, crtcId: 7),
-                "trampoline-delivers-fields")
+        #expect(
+            received.first == DrmPageFlipEvent(timestampNs: 123_456_789, sequence: 42, crtcId: 7),
+            "trampoline-delivers-fields")
 
         // A second armed flip reuses the stable token pointer.
         let secondUserData = unsafe token.commitUserData()

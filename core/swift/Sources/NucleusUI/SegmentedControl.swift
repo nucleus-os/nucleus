@@ -40,8 +40,7 @@ public final class SegmentedControl: Control, ~Sendable {
     public private(set) var selectedIDs: Set<CollectionItemID> = []
     private var pressedIndex: Int?
     private var onSelectionChange: ((Set<CollectionItemID>) -> Void)?
-    private var accessibilityIDs:
-        [CollectionItemID: AccessibilityID] = [:]
+    private var accessibilityIDs: [CollectionItemID: AccessibilityID] = [:]
 
     public init(segments: [SegmentOption] = []) {
         self.segments = segments
@@ -70,16 +69,18 @@ public final class SegmentedControl: Control, ~Sendable {
         case .none:
             next = []
         case .single:
-            next = segments.first(where: {
-                requested.contains($0.id)
-            }).map { [$0.id] } ?? []
+            next =
+                segments.first(where: {
+                    requested.contains($0.id)
+                }).map { [$0.id] } ?? []
         case .multiple:
             next = requested
         }
         guard next != selectedIDs else { return }
         selectedIDs = next
         isSelected = !next.isEmpty
-        accessibilityValue = segments
+        accessibilityValue =
+            segments
             .filter { next.contains($0.id) }
             .map(\.title)
             .joined(separator: ", ")
@@ -140,7 +141,7 @@ public final class SegmentedControl: Control, ~Sendable {
         event: Event
     ) -> EventHandling {
         guard let index = pressedIndex ?? selectedIndex,
-              segments[index].isEnabled
+            segments[index].isEnabled
         else {
             pressedIndex = nil
             return .handled
@@ -183,12 +184,14 @@ public final class SegmentedControl: Control, ~Sendable {
                     .scaled(by: uiContext.environment.textScale),
                 textSystem: uiContext.services.textSystem)
             context.alpha = segments[index].isEnabled ? 1 : 0.45
-            context.draw(text, in: Rect(
-                x: rect.origin.x
-                    + max(0, (rect.size.width - text.intrinsicSize.width) / 2),
-                y: max(0, (rect.size.height - text.intrinsicSize.height) / 2),
-                width: min(rect.size.width, text.intrinsicSize.width),
-                height: text.intrinsicSize.height))
+            context.draw(
+                text,
+                in: Rect(
+                    x: rect.origin.x
+                        + max(0, (rect.size.width - text.intrinsicSize.width) / 2),
+                    y: max(0, (rect.size.height - text.intrinsicSize.height) / 2),
+                    width: min(rect.size.width, text.intrinsicSize.width),
+                    height: text.intrinsicSize.height))
             context.alpha = 1
         }
     }
@@ -260,9 +263,9 @@ public final class SegmentedControl: Control, ~Sendable {
                     : []
             ) { [weak self] request in
                 guard let self,
-                      self.segments.contains(where: {
+                    self.segments.contains(where: {
                         $0.id == segment.id && $0.isEnabled
-                      })
+                    })
                 else { return false }
                 switch request.action {
                 case .focus:

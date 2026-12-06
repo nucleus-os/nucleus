@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 import Testing
+
 @testable import NucleusLinuxReactor
 
 @Suite @MainActor struct LinuxFileWatcherTests {
@@ -36,8 +37,9 @@ import Testing
     @Test func rejectsADirectoryThatDoesNotExist() {
         // A user who has never written a configuration has nothing to reload;
         // synthesizing a watch on a missing tree would buy nothing.
-        #expect(LinuxFileWatcher(
-            path: "/nonexistent-nucleus-tree/nucleus/config.json") == nil)
+        #expect(
+            LinuxFileWatcher(
+                path: "/nonexistent-nucleus-tree/nucleus/config.json") == nil)
     }
 
     @Test func watchesAFileThatDoesNotExistYet() throws {

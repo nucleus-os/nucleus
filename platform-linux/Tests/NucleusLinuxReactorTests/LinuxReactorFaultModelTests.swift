@@ -1,5 +1,6 @@
 import Glibc
 import Testing
+
 @testable import NucleusLinuxReactor
 
 @Suite(.serialized)
@@ -59,10 +60,12 @@ struct LinuxReactorFaultModelTests {
 
         await expectFailure(expected) {
             try await reactor.wait(
-                interests: [.init(
-                    token: 1,
-                    fileDescriptor: STDIN_FILENO,
-                    events: Int16(POLLIN))],
+                interests: [
+                    .init(
+                        token: 1,
+                        fileDescriptor: STDIN_FILENO,
+                        events: Int16(POLLIN))
+                ],
                 timeoutNanoseconds: nil)
         }
         #expect(reactor.metrics.activeContexts == 0)
@@ -99,19 +102,23 @@ struct LinuxReactorFaultModelTests {
             queueDepth: 16,
             completionBudget: 16,
             faultPlan: LinuxReactorFaultPlan(failures: [
-                .prepareCancellation: [1: -ENOSPC, 2: -ENOSPC],
+                .prepareCancellation: [1: -ENOSPC, 2: -ENOSPC]
             ]))
         reactor.wake()
         _ = try await reactor.wait(
-            interests: [.init(
-                token: 9,
-                fileDescriptor: descriptors[0],
-                events: Int16(POLLIN))],
+            interests: [
+                .init(
+                    token: 9,
+                    fileDescriptor: descriptors[0],
+                    events: Int16(POLLIN))
+            ],
             timeoutNanoseconds: nil)
 
-        await expectFailure(.system(
-            operation: "preparing io_uring poll cancellation",
-            code: -ENOSPC)) {
+        await expectFailure(
+            .system(
+                operation: "preparing io_uring poll cancellation",
+                code: -ENOSPC)
+        ) {
             try await reactor.wait(
                 interests: [], timeoutNanoseconds: nil)
         }
@@ -152,8 +159,9 @@ struct LinuxReactorFaultModelTests {
                 if selection == 0 {
                     context = 0
                 } else if selection <= 2, !knownContexts.isEmpty {
-                    context = knownContexts[
-                        Int(generator.next() % UInt64(knownContexts.count))]
+                    context =
+                        knownContexts[
+                            Int(generator.next() % UInt64(knownContexts.count))]
                 } else {
                     context = nextContext + 10_000 + generator.next() % 1_000
                 }

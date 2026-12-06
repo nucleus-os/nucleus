@@ -1,6 +1,7 @@
 import Glibc
 import Testing
 import WaylandServerC
+
 @testable import NucleusCompositorWaylandRuntime
 
 @MainActor
@@ -47,15 +48,16 @@ struct GammaControlTests {
     @Test func rampReadCompletesOffActorAndAppliesOnActor() async throws {
         let router = try #require(NucleusWaylandRouter())
         let delegate = GammaControlTestDelegate()
-        let output = WlOutput(info: OutputInfo(
-            physicalWidthMm: 600,
-            physicalHeightMm: 340,
-            pixelWidth: 1920,
-            pixelHeight: 1080,
-            refreshMhz: 60_000,
-            scale: 1,
-            name: "GAMMA-TEST",
-            description: "Gamma Test Output"))
+        let output = WlOutput(
+            info: OutputInfo(
+                physicalWidthMm: 600,
+                physicalHeightMm: 340,
+                pixelWidth: 1920,
+                pixelHeight: 1080,
+                refreshMhz: 60_000,
+                scale: 1,
+                name: "GAMMA-TEST",
+                description: "Gamma Test Output"))
         output.register(in: router)
         let manager = ZwlrGammaControlManager()
         manager.delegate = delegate
@@ -114,15 +116,16 @@ struct GammaControlTests {
     @Test func malformedRampFailsAndClearsTheActiveControl() async throws {
         let router = try #require(NucleusWaylandRouter())
         let delegate = GammaControlTestDelegate()
-        let output = WlOutput(info: OutputInfo(
-            physicalWidthMm: 600,
-            physicalHeightMm: 340,
-            pixelWidth: 1920,
-            pixelHeight: 1080,
-            refreshMhz: 60_000,
-            scale: 1,
-            name: "GAMMA-INVALID",
-            description: "Gamma Invalid Output"))
+        let output = WlOutput(
+            info: OutputInfo(
+                physicalWidthMm: 600,
+                physicalHeightMm: 340,
+                pixelWidth: 1920,
+                pixelHeight: 1080,
+                refreshMhz: 60_000,
+                scale: 1,
+                name: "GAMMA-INVALID",
+                description: "Gamma Invalid Output"))
         output.register(in: router)
         let manager = ZwlrGammaControlManager()
         manager.delegate = delegate
@@ -168,10 +171,11 @@ struct GammaControlTests {
             client.pump()
             events = client.drainEvents()
         }
-        #expect(WireMessage.first(
-            events,
-            object: controlID,
-            opcode: 1) != nil)
+        #expect(
+            WireMessage.first(
+                events,
+                object: controlID,
+                opcode: 1) != nil)
         #expect(delegate.clearCount == 1)
     }
 }

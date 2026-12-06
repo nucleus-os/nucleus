@@ -5,8 +5,8 @@
 // rendered by this backend, so they are not modeled.
 
 enum EnumValue {
-    case bitpos(Int)        // 1 << bitpos
-    case bitVector(Int32)   // combined flags & some vendor IDs (from value="0x..")
+    case bitpos(Int)  // 1 << bitpos
+    case bitVector(Int32)  // combined flags & some vendor IDs (from value="0x..")
     case int(Int32)
     case alias(name: String)
 }
@@ -27,8 +27,8 @@ enum DeclType {
     case bitmask(bitsEnum: String?, bitwidth: Int)
     case handle(isDispatchable: Bool)
     case command(firstParamTypeName: String?)
-    case aliasType(name: String)      // alias → other_type
-    case aliasCommand(name: String)   // alias → other_command
+    case aliasType(name: String)  // alias → other_type
+    case aliasCommand(name: String)  // alias → other_command
 }
 
 struct Decl {

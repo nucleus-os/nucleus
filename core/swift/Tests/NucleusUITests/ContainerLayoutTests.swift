@@ -1,6 +1,6 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 @MainActor
 @Suite(.uiContext) struct ContainerLayoutTests {
@@ -97,9 +97,10 @@ import NucleusUI
         final class WrappingView: View {
             override func measure(_ constraints: LayoutConstraints) -> Size {
                 let width = constraints.proposedWidth ?? 100
-                return constraints.constrain(Size(
-                    width: width,
-                    height: width < 50 ? 40 : 20))
+                return constraints.constrain(
+                    Size(
+                        width: width,
+                        height: width < 50 ? 40 : 20))
             }
         }
 

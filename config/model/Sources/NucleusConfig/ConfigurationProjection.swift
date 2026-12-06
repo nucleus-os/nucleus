@@ -40,15 +40,15 @@ public struct ShellConfiguration: Codable, Equatable, Sendable {
     }
 }
 
-public extension NucleusConfiguration {
-    var renderServerProjection: RenderServerConfiguration {
+extension NucleusConfiguration {
+    public var renderServerProjection: RenderServerConfiguration {
         RenderServerConfiguration(
             input: input,
             binds: binds,
             outputs: outputs)
     }
 
-    var shellProjection: ShellConfiguration {
+    public var shellProjection: ShellConfiguration {
         ShellConfiguration(
             displayedBinds: binds,
             cursorTheme: shell.cursorTheme,

@@ -21,13 +21,15 @@ public struct DataURI: Equatable, Sendable {
         let payload = String(body[body.index(after: comma)...])
 
         let isBase64 = header.hasSuffix(";base64")
-        let mediaType = isBase64
+        let mediaType =
+            isBase64
             ? String(header.dropLast(";base64".count))
             : header
 
-        guard let bytes = isBase64
-            ? decodeBase64(payload)
-            : decodePercentEncoding(payload)
+        guard
+            let bytes = isBase64
+                ? decodeBase64(payload)
+                : decodePercentEncoding(payload)
         else { return nil }
 
         return DataURI(mediaType: mediaType, bytes: bytes)
@@ -79,8 +81,8 @@ public struct DataURI: Equatable, Sendable {
         while index < pending.count {
             if pending[index] == UInt8(ascii: "%") {
                 guard index + 2 < pending.count,
-                      let high = hexValue(pending[index + 1]),
-                      let low = hexValue(pending[index + 2])
+                    let high = hexValue(pending[index + 1]),
+                    let low = hexValue(pending[index + 2])
                 else { return nil }
                 out.append(high << 4 | low)
                 index += 3

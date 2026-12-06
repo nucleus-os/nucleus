@@ -35,7 +35,8 @@ public struct UIEnvironment: Sendable, Equatable {
         self.reducesTransparency = reducesTransparency
         self.increasesContrast = increasesContrast
         self.appearance = appearance
-        self.textScale = textScale.isFinite && textScale > 0
+        self.textScale =
+            textScale.isFinite && textScale > 0
             ? min(max(0.5, textScale), 4)
             : 1
     }

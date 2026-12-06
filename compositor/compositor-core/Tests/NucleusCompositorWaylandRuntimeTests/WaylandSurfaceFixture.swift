@@ -39,25 +39,37 @@ enum WaylandSurfaceFixture {
 
         // Sequential ids after the registry (2): compositor 3, surface 4, region 5,
         // frame callback 6.
-        let compId: UInt32 = 3, surfId: UInt32 = 4, regId: UInt32 = 5, cbId: UInt32 = 6
+        let compId: UInt32 = 3
+        let surfId: UInt32 = 4
+        let regId: UInt32 = 5
+        let cbId: UInt32 = 6
         let frameTime: UInt32 = 12_345
 
         var req = WireBuilder()
         req.message(object: 2, opcode: 0) {  // wl_registry.bind(wl_compositor)
-            $0.uint(comp.name); $0.string("wl_compositor"); $0.uint(comp.version); $0.newId(compId)
+            $0.uint(comp.name)
+            $0.string("wl_compositor")
+            $0.uint(comp.version)
+            $0.newId(compId)
         }
         req.message(object: compId, opcode: 0) { $0.newId(surfId) }  // create_surface
-        req.message(object: compId, opcode: 1) { $0.newId(regId) }   // create_region
-        req.message(object: regId, opcode: 1) {                       // wl_region.add
-            $0.int(0); $0.int(0); $0.int(100); $0.int(50)
+        req.message(object: compId, opcode: 1) { $0.newId(regId) }  // create_region
+        req.message(object: regId, opcode: 1) {  // wl_region.add
+            $0.int(0)
+            $0.int(0)
+            $0.int(100)
+            $0.int(50)
         }
-        req.message(object: surfId, opcode: 4) { $0.object(regId) }   // set_opaque_region
-        req.message(object: surfId, opcode: 8) { $0.int(2) }          // set_buffer_scale
-        req.message(object: surfId, opcode: 2) {                       // damage
-            $0.int(0); $0.int(0); $0.int(640); $0.int(480)
+        req.message(object: surfId, opcode: 4) { $0.object(regId) }  // set_opaque_region
+        req.message(object: surfId, opcode: 8) { $0.int(2) }  // set_buffer_scale
+        req.message(object: surfId, opcode: 2) {  // damage
+            $0.int(0)
+            $0.int(0)
+            $0.int(640)
+            $0.int(480)
         }
-        req.message(object: surfId, opcode: 3) { $0.newId(cbId) }     // frame
-        req.message(object: surfId, opcode: 6) { _ in }               // commit
+        req.message(object: surfId, opcode: 3) { $0.newId(cbId) }  // frame
+        req.message(object: surfId, opcode: 6) { _ in }  // commit
         guard client.send(req) else { fail("send") }
         client.pump()
 
@@ -87,7 +99,9 @@ enum WaylandSurfaceFixture {
         }
         guard done.u32(0) == frameTime else { fail("frame done time=\(done.u32(0))") }
 
-        print("OK wayland surface commits=\(scene.commits.count) scale=\(c.bufferScale) "
-            + "damage=\(c.surfaceDamage.count) opaque_ops=\(opaqueOps) frame_done=\(done.u32(0))")
+        print(
+            "OK wayland surface commits=\(scene.commits.count) scale=\(c.bufferScale) "
+                + "damage=\(c.surfaceDamage.count) opaque_ops=\(opaqueOps) frame_done=\(done.u32(0))"
+        )
     }
 }

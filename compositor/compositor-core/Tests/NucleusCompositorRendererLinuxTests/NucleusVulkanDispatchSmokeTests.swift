@@ -1,7 +1,8 @@
 import Testing
-@testable import NucleusRenderer
-import VulkanC
 import Vulkan
+import VulkanC
+
+@testable import NucleusRenderer
 
 // Converted from NucleusVulkanDispatchSmoke: bootstrap the base dispatch table
 // from the linked loader, call typed global commands, drive the checked
@@ -64,9 +65,12 @@ import Vulkan
     @Test func inventoriesAndDispatchTypes() {
         // Extension + feature inventories.
         #expect(VK.Ext.khrSwapchain == "VK_KHR_swapchain", "inventory-ext-swapchain")
-        #expect(VK.Ext.khrExternalMemoryFd == "VK_KHR_external_memory_fd", "inventory-ext-extmem-fd")
-        #expect(VK.featureLevels.contains { $0.major == 1 && $0.minor == 0 }, "inventory-feature-1-0")
-        #expect(VK.featureLevels.contains { $0.major == 1 && $0.minor == 3 }, "inventory-feature-1-3")
+        #expect(
+            VK.Ext.khrExternalMemoryFd == "VK_KHR_external_memory_fd", "inventory-ext-extmem-fd")
+        #expect(
+            VK.featureLevels.contains { $0.major == 1 && $0.minor == 0 }, "inventory-feature-1-0")
+        #expect(
+            VK.featureLevels.contains { $0.major == 1 && $0.minor == 3 }, "inventory-feature-1-3")
         #expect(VK.featureLevels.count >= 4, "inventory-feature-count")
 
         // Instance/device dispatch tables are well-formed Swift types.

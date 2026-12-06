@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusRenderModel
 
 @Suite("Region algebra")

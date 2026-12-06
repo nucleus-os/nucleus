@@ -6,7 +6,8 @@ package enum FlexibleLayoutResolver {
     ) -> [Double] {
         precondition(proposed.count == views.count)
         var sizes = proposed
-        let available = available.isFinite
+        let available =
+            available.isFinite
             ? max(0, available)
             : sizes.enumerated().reduce(0) {
                 $0 + clamp($1.element, for: views[$1.offset])
@@ -19,10 +20,10 @@ package enum FlexibleLayoutResolver {
 
         if free > 0 {
             var remaining = free
-            var active = Set(sizes.indices.filter {
-                views[$0].growFactor > 0 &&
-                    sizes[$0] < views[$0].maximumLayoutExtent
-            })
+            var active = Set(
+                sizes.indices.filter {
+                    views[$0].growFactor > 0 && sizes[$0] < views[$0].maximumLayoutExtent
+                })
             while remaining > 0.0001, !active.isEmpty {
                 let totalGrow = active.reduce(0) {
                     $0 + views[$1].growFactor
@@ -34,7 +35,8 @@ package enum FlexibleLayoutResolver {
                 }
                 if frozen.isEmpty {
                     for index in active {
-                        sizes[index] += remaining
+                        sizes[index] +=
+                            remaining
                             * views[index].growFactor / totalGrow
                     }
                     remaining = 0
@@ -50,10 +52,10 @@ package enum FlexibleLayoutResolver {
             }
         } else {
             var remainingDeficit = -free
-            var active = Set(sizes.indices.filter {
-                views[$0].shrinkFactor > 0 &&
-                    sizes[$0] > views[$0].minimumLayoutExtent
-            })
+            var active = Set(
+                sizes.indices.filter {
+                    views[$0].shrinkFactor > 0 && sizes[$0] > views[$0].minimumLayoutExtent
+                })
             while remainingDeficit > 0.0001, !active.isEmpty {
                 let totalWeight = active.reduce(0) {
                     $0 + views[$1].shrinkFactor * sizes[$1]

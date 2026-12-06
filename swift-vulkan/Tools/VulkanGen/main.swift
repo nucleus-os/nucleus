@@ -1,4 +1,5 @@
-import Foundation // FileHandle supplies generator diagnostics.
+import Foundation  // FileHandle supplies generator diagnostics.
+
 #if canImport(FoundationXML)
 import FoundationXML
 #endif
@@ -15,11 +16,15 @@ func fail(_ msg: String) -> Never {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 3 else { fail("usage: VulkanGen <vk.xml path> <output Vulkan.swift> <format-version>") }
+guard args.count >= 3 else {
+    fail("usage: VulkanGen <vk.xml path> <output Vulkan.swift> <format-version>")
+}
 let xmlPath = args[1]
 let outPath = args[2]
 
-guard let data = FileManager.default.contents(atPath: xmlPath) else { fail("failed to read '\(xmlPath)'") }
+guard let data = FileManager.default.contents(atPath: xmlPath) else {
+    fail("failed to read '\(xmlPath)'")
+}
 let doc: XMLDocument
 do {
     doc = try XMLDocument(data: data)
@@ -45,7 +50,8 @@ let idr = IdRenderer(tags: registry.tags)
 let output = Emitter(idr: idr, vulkanExts: vulkanExts).render(registry)
 
 let outURL = URL(fileURLWithPath: outPath)
-try? FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+try? FileManager.default.createDirectory(
+    at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 do {
     try output.write(to: outURL, atomically: true, encoding: .utf8)
 } catch {

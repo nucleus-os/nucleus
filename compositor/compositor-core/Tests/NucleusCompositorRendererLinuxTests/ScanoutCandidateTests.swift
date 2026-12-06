@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusCompositorRendererLinux
 
 // block-reason gate first, then the per-surface eligibility check, against the
@@ -61,19 +62,22 @@ import Testing
     @Test func layerShellBlocksOutput() {
         var inputs = ScanoutInputs()
         inputs.layerShellActiveOnOutput = true
-        let decision = Self.candidate(inputs: inputs).evaluate(primaryPlaneFormats: Self.planeFormats())
+        let decision = Self.candidate(inputs: inputs).evaluate(
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedOutput(.layerShell))
     }
 
     @Test func missingDmabufBlocksSurface() {
-        let decision = Self.candidate(surface: nil).evaluate(primaryPlaneFormats: Self.planeFormats())
+        let decision = Self.candidate(surface: nil).evaluate(
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedSurface(.missingDmabuf))
     }
 
     @Test func viewportTransformBlocksSurface() {
         var surface = Self.defaultSurface()
         surface.hasViewportTransform = true
-        let decision = Self.candidate(surface: surface).evaluate(primaryPlaneFormats: Self.planeFormats())
+        let decision = Self.candidate(surface: surface).evaluate(
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedSurface(.viewportTransform))
     }
 
@@ -89,7 +93,8 @@ import Testing
         var surface = Self.defaultSurface()
         surface.currentWidth = 1280
         surface.currentHeight = 720
-        let decision = Self.candidate(surface: surface).evaluate(primaryPlaneFormats: Self.planeFormats())
+        let decision = Self.candidate(surface: surface).evaluate(
+            primaryPlaneFormats: Self.planeFormats())
         #expect(decision == .blockedSurface(.surfaceSizeMismatch))
     }
 }

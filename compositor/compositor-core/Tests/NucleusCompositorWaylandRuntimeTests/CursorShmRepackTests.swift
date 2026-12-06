@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusCompositorWaylandRuntime
 
 // wl_pointer.set_cursor SHM path — the format gate + stride repack that turn a client
@@ -8,8 +9,8 @@ import Testing
 // client buffer.
 @Suite struct CursorShmRepackTests {
     @Test func acceptsArgbAndXrgbFormatsOnly() {
-        #expect(PointerCursorSurface.isReadableCursorShmFormat(0))   // WL_SHM_FORMAT_ARGB8888
-        #expect(PointerCursorSurface.isReadableCursorShmFormat(1))   // WL_SHM_FORMAT_XRGB8888
+        #expect(PointerCursorSurface.isReadableCursorShmFormat(0))  // WL_SHM_FORMAT_ARGB8888
+        #expect(PointerCursorSurface.isReadableCursorShmFormat(1))  // WL_SHM_FORMAT_XRGB8888
         #expect(!PointerCursorSurface.isReadableCursorShmFormat(2))
         #expect(!PointerCursorSurface.isReadableCursorShmFormat(0x3432_5258))  // 'XR24' fourcc
         #expect(!PointerCursorSurface.isReadableCursorShmFormat(.max))
@@ -17,10 +18,12 @@ import Testing
 
     @Test func stripsStridePadding() {
         // 2×2, stride 12 (8 bytes of pixels + 4 bytes padding per row).
-        let w = 2, h = 2, stride = 12
+        let w = 2
+        let h = 2
+        let stride = 12
         var src = [UInt8](repeating: 0, count: stride * h)
-        for i in 0..<8 { src[i] = UInt8(i + 1) }               // row 0 pixels
-        for i in 0..<8 { src[stride + i] = UInt8(i + 100) }    // row 1 pixels (after padding)
+        for i in 0..<8 { src[i] = UInt8(i + 1) }  // row 0 pixels
+        for i in 0..<8 { src[stride + i] = UInt8(i + 100) }  // row 1 pixels (after padding)
         let out = PointerCursorSurface.repackTightARGB(
             source: src, width: w, height: h, sourceStride: stride)
         #expect(out.count == w * h * 4)  // 16 — tight, no padding
@@ -29,7 +32,9 @@ import Testing
     }
 
     @Test func tightSourceIsCopiedVerbatim() {
-        let w = 3, h = 1, stride = 12  // 3*4 == 12, already tight
+        let w = 3
+        let h = 1
+        let stride = 12  // 3*4 == 12, already tight
         let src = (0..<12).map { UInt8($0) }
         let out = PointerCursorSurface.repackTightARGB(
             source: src, width: w, height: h, sourceStride: stride)
@@ -47,12 +52,14 @@ import Testing
 
     @Test func shortSourceStopsPerRowWithoutOverread() {
         // 2 rows requested, source holds only 1.5 rows: row 0 copied, row 1 left zero.
-        let w = 2, h = 2, stride = 8  // tight
+        let w = 2
+        let h = 2
+        let stride = 8  // tight
         let src = [UInt8](repeating: 7, count: 8 + 4)  // one full row + a partial second
         let out = PointerCursorSurface.repackTightARGB(
             source: src, width: w, height: h, sourceStride: stride)
         #expect(out.count == 16)
-        #expect(Array(out[0..<8]).allSatisfy { $0 == 7 })   // row 0 copied
+        #expect(Array(out[0..<8]).allSatisfy { $0 == 7 })  // row 0 copied
         #expect(Array(out[8..<16]).allSatisfy { $0 == 0 })  // row 1 source absent → zero
     }
 

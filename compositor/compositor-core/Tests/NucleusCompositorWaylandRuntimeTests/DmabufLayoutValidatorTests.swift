@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import NucleusCompositorWaylandRuntime
 
 @Suite struct DmabufLayoutValidatorTests {
@@ -74,7 +75,8 @@ import Testing
             let stride = random.next()
             let height = random.next()
             let product = stride.multipliedReportingOverflow(by: height)
-            let expected = product.overflow
+            let expected =
+                product.overflow
                 ? nil
                 : offset.addingReportingOverflow(product.partialValue)
             let shouldOverflow = product.overflow || expected?.overflow == true

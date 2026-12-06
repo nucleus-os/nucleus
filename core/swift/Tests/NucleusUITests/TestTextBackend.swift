@@ -1,5 +1,5 @@
-import NucleusUITestSupport
 import NucleusTextBackend
+import NucleusUITestSupport
 
 @MainActor
 func installTestTextBackend() {

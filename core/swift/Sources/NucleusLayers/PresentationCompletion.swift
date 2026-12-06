@@ -26,9 +26,8 @@ public struct PresentationCompletionToken: RawRepresentable, Hashable, Sendable,
 @MainActor
 public final class PresentationCompletionRegistry: ~Sendable {
     private var nextToken: UInt64 = 1
-    private var callbacks: [
-        PresentationCompletionToken: @MainActor (PresentationCompletionResult) -> Void
-    ] = [:]
+    private var callbacks:
+        [PresentationCompletionToken: @MainActor (PresentationCompletionResult) -> Void] = [:]
     private var isLive = true
 
     public init() {}

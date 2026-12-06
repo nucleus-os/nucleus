@@ -204,21 +204,21 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                     interruptedCandidateNaming: nil))
         }
         return try ComponentDefinition(
-                descriptor: descriptor,
-                tasks: tasks,
-                entrypoints: [
-                    ComponentEntrypoint(
-                        id: .bootstrap,
-                        roots: [ChromiumTaskIDs.source]),
-                    ComponentEntrypoint(
-                        id: .build,
-                        roots: [ChromiumTaskIDs.retention]),
-                    ComponentEntrypoint(
-                        id: .testDefault,
-                        roots: Set(
-                            chromiumLinuxTargets.map(ChromiumTaskIDs.test))),
-                ],
-                storage: storage)
+            descriptor: descriptor,
+            tasks: tasks,
+            entrypoints: [
+                ComponentEntrypoint(
+                    id: .bootstrap,
+                    roots: [ChromiumTaskIDs.source]),
+                ComponentEntrypoint(
+                    id: .build,
+                    roots: [ChromiumTaskIDs.retention]),
+                ComponentEntrypoint(
+                    id: .testDefault,
+                    roots: Set(
+                        chromiumLinuxTargets.map(ChromiumTaskIDs.test))),
+            ],
+            storage: storage)
     }
 
     public static func tasks(
@@ -705,10 +705,10 @@ public enum ChromiumColliderRecipe: ColliderComponent {
                                 ]))))
         }
         return [
-                depotToolsTask, depotBootstrap,
-                sourceTask, sourceImageTask, builderDependencyTask,
-                testRuntimeTask,
-            ] + buildTasks + artifactTasks + [retention] + testTasks
+            depotToolsTask, depotBootstrap,
+            sourceTask, sourceImageTask, builderDependencyTask,
+            testRuntimeTask,
+        ] + buildTasks + artifactTasks + [retention] + testTasks
     }
 
     private static func validateSourceLock(

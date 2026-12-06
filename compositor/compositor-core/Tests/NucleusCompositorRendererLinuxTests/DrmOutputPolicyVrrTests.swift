@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusCompositorRendererLinux
 
 // Adaptive sync is a user-facing setting, not just a KMS property. The value
@@ -20,8 +21,9 @@ import Testing
     }
 
     @Test func anExplicitEnableMatchesTheDefaultOnCapableHardware() {
-        #expect(VrrState(capable: true, adaptiveSync: true).policy
-            == VrrState(capable: true, adaptiveSync: nil).policy)
+        #expect(
+            VrrState(capable: true, adaptiveSync: true).policy
+                == VrrState(capable: true, adaptiveSync: nil).policy)
     }
 
     @Test func anIncapableOutputStaysOffHoweverItIsConfigured() {

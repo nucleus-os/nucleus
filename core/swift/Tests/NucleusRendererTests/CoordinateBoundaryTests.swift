@@ -1,5 +1,6 @@
 import NucleusTypes
 import Testing
+
 @testable import NucleusRenderer
 
 @Suite
@@ -10,30 +11,38 @@ struct CoordinateBoundaryTests {
             outputLogicalOriginY: 0,
             scale: 2)
 
-        #expect(transform.rect(GlobalLogicalRect(
-            x: .nan,
-            y: 0,
-            width: 10,
-            height: 10)) == OutputPixelRect())
-        #expect(GlobalToOutputTransform(
-            outputLogicalOriginX: 0,
-            outputLogicalOriginY: 0,
-            scale: .infinity).rect(GlobalLogicalRect(
-                x: 1,
-                y: 2,
-                width: 3,
-                height: 4)) == OutputPixelRect())
+        #expect(
+            transform.rect(
+                GlobalLogicalRect(
+                    x: .nan,
+                    y: 0,
+                    width: 10,
+                    height: 10)) == OutputPixelRect())
+        #expect(
+            GlobalToOutputTransform(
+                outputLogicalOriginX: 0,
+                outputLogicalOriginY: 0,
+                scale: .infinity
+            ).rect(
+                GlobalLogicalRect(
+                    x: 1,
+                    y: 2,
+                    width: 3,
+                    height: 4)) == OutputPixelRect())
 
-        let saturated = transform.rect(GlobalLogicalRect(
-            x: .greatestFiniteMagnitude,
-            y: -.greatestFiniteMagnitude,
-            width: .greatestFiniteMagnitude,
-            height: -1))
-        #expect(saturated == OutputPixelRect(
-            x: .max,
-            y: .min,
-            width: .max,
-            height: 0))
+        let saturated = transform.rect(
+            GlobalLogicalRect(
+                x: .greatestFiniteMagnitude,
+                y: -.greatestFiniteMagnitude,
+                width: .greatestFiniteMagnitude,
+                height: -1))
+        #expect(
+            saturated
+                == OutputPixelRect(
+                    x: .max,
+                    y: .min,
+                    width: .max,
+                    height: 0))
     }
 
     @Test func physicalRectEndpointsUseWideArithmetic() {
@@ -66,14 +75,15 @@ struct CoordinateBoundaryTests {
             height: 1)
         #expect(regionOverlapsRect([inner], crossing))
 
-        let clamped = try #require(clampDamageRectToTarget(
-            PhysicalRect(
-                x: .max,
-                y: .max,
-                width: .max,
-                height: .max),
-            .max,
-            .max))
+        let clamped = try #require(
+            clampDamageRectToTarget(
+                PhysicalRect(
+                    x: .max,
+                    y: .max,
+                    width: .max,
+                    height: .max),
+                .max,
+                .max))
         #expect(clamped.x == .max)
         #expect(clamped.y == .max)
         #expect(clamped.width == UInt32(Int32.max) + 1)

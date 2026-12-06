@@ -1,10 +1,11 @@
 import Glibc
 import NucleusCompositorWaylandRuntime
 import NucleusRenderServerTestSupport
+import NucleusUI
 import NucleusWindowClientRuntime
 import NucleusWindowClientWayland
-import NucleusUI
 import Testing
+
 @testable import NucleusWindowClientPasteboard
 
 @MainActor
@@ -35,27 +36,30 @@ struct DataControlClientServerTests {
                 throw PasteboardFailure.transport(
                     "server could not adopt fixture client")
             }
-            client = try #require(NucleusDesktopConnection(
-                connectedFileDescriptor: sockets[1]))
+            client = try #require(
+                NucleusDesktopConnection(
+                    connectedFileDescriptor: sockets[1]))
             for _ in 0..<16 {
                 _ = pumpWaylandFixtureClient(client)
                 runtime.dispatchClientsNonBlocking()
             }
             seat = try #require(NucleusDesktopSeat(client: client))
-            pasteboard = try #require(NucleusDesktopPasteboardAdapter(
-                client: client,
-                seat: seat,
-                limits: limits))
+            pasteboard = try #require(
+                NucleusDesktopPasteboardAdapter(
+                    client: client,
+                    seat: seat,
+                    limits: limits))
         }
 
         func rebindPasteboard(
             limits: NucleusDesktopTransferLimits = NucleusDesktopTransferLimits()
         ) throws {
             pasteboard.shutdown()
-            pasteboard = try #require(NucleusDesktopPasteboardAdapter(
-                client: client,
-                seat: seat,
-                limits: limits))
+            pasteboard = try #require(
+                NucleusDesktopPasteboardAdapter(
+                    client: client,
+                    seat: seat,
+                    limits: limits))
         }
     }
 
@@ -93,12 +97,14 @@ struct DataControlClientServerTests {
 
         source.pasteboard.shutdown()
         destination.pasteboard.shutdown()
-        #expect(source.pasteboard.resourceCounts
-            == NucleusDesktopPasteboardResourceCounts(
-                offers: 0, sources: 0, devices: 0, transfers: 0))
-        #expect(destination.pasteboard.resourceCounts
-            == NucleusDesktopPasteboardResourceCounts(
-                offers: 0, sources: 0, devices: 0, transfers: 0))
+        #expect(
+            source.pasteboard.resourceCounts
+                == NucleusDesktopPasteboardResourceCounts(
+                    offers: 0, sources: 0, devices: 0, transfers: 0))
+        #expect(
+            destination.pasteboard.resourceCounts
+                == NucleusDesktopPasteboardResourceCounts(
+                    offers: 0, sources: 0, devices: 0, transfers: 0))
     }
 
     @Test func productionEndpointsRejectOversizedTransferAndRecover() async throws {
@@ -120,17 +126,20 @@ struct DataControlClientServerTests {
                 runtime: runtime)
             Issue.record("oversized production transfer unexpectedly succeeded")
         } catch let failure {
-            #expect(failure == .transport(
-                "transfer exceeded 32 byte limit"))
+            #expect(
+                failure
+                    == .transport(
+                        "transfer exceeded 32 byte limit"))
         }
         #expect(destination.pasteboard.activeTransferCount == 0)
 
         try await source.pasteboard.writeString("small")
         pump(runtime, peers: [source, destination])
-        #expect(try await transferRead(
-            from: destination,
-            serving: [source, destination],
-            runtime: runtime) == "small")
+        #expect(
+            try await transferRead(
+                from: destination,
+                serving: [source, destination],
+                runtime: runtime) == "small")
 
         source.pasteboard.shutdown()
         destination.pasteboard.shutdown()
@@ -154,10 +163,11 @@ struct DataControlClientServerTests {
 
         try await source.pasteboard.writeString("text")
         pump(runtime, peers: [source, destination])
-        #expect(try await transferRead(
-            from: destination,
-            serving: [source, destination],
-            runtime: runtime) == "text")
+        #expect(
+            try await transferRead(
+                from: destination,
+                serving: [source, destination],
+                runtime: runtime) == "text")
 
         source.pasteboard.shutdown()
         destination.pasteboard.shutdown()
@@ -177,10 +187,11 @@ struct DataControlClientServerTests {
             pump(runtime, peers: [initialSource, destination])
             try destination.rebindPasteboard()
             pump(runtime, peers: [initialSource, destination])
-            #expect(try await transferRead(
-                from: destination,
-                serving: [initialSource, destination],
-                runtime: runtime) == "before-rebind")
+            #expect(
+                try await transferRead(
+                    from: destination,
+                    serving: [initialSource, destination],
+                    runtime: runtime) == "before-rebind")
 
             initialSource.pasteboard.shutdown()
         }
@@ -192,10 +203,11 @@ struct DataControlClientServerTests {
         pump(runtime, peers: [reconnectedSource, destination])
         try await reconnectedSource.pasteboard.writeString("after-reconnect")
         pump(runtime, peers: [reconnectedSource, destination])
-        #expect(try await transferRead(
-            from: destination,
-            serving: [reconnectedSource, destination],
-            runtime: runtime) == "after-reconnect")
+        #expect(
+            try await transferRead(
+                from: destination,
+                serving: [reconnectedSource, destination],
+                runtime: runtime) == "after-reconnect")
 
         reconnectedSource.pasteboard.shutdown()
         destination.pasteboard.shutdown()

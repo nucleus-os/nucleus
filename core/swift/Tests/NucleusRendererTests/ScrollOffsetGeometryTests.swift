@@ -1,6 +1,7 @@
-import Testing
-@testable import NucleusRenderer
 import NucleusRenderModel
+import Testing
+
+@testable import NucleusRenderer
 
 /// The renderer half of the bounds-origin model: a layer's scroll offset shifts
 /// its children and nothing else.
@@ -51,9 +52,11 @@ import NucleusRenderModel
         let world = M44.translate(0, 100, 0)
         let layer = makeLayer(scroll: Point2D(x: 0, y: 40))
         let child = layerContentMatrix(world, layer)
-        #expect(mappedOrigin(child) != mappedOrigin(world),
-                "children move")
-        #expect(mappedOrigin(world) == (0, 100),
-                "and the layer's own matrix is untouched")
+        #expect(
+            mappedOrigin(child) != mappedOrigin(world),
+            "children move")
+        #expect(
+            mappedOrigin(world) == (0, 100),
+            "and the layer's own matrix is untouched")
     }
 }

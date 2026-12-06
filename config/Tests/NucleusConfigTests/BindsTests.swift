@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusConfig
 @testable import NucleusConfigIO
 
@@ -44,12 +45,15 @@ import Testing
     }
 
     @Test func acceptsKeyAliases() throws {
-        #expect(try KeyChord.parse("Enter").keyCode
-            == KeyChord.parse("Return").keyCode)
-        #expect(try KeyChord.parse("Esc").keyCode
-            == KeyChord.parse("Escape").keyCode)
-        #expect(try KeyChord.parse("PgUp").keyCode
-            == KeyChord.parse("PageUp").keyCode)
+        #expect(
+            try KeyChord.parse("Enter").keyCode
+                == KeyChord.parse("Return").keyCode)
+        #expect(
+            try KeyChord.parse("Esc").keyCode
+                == KeyChord.parse("Escape").keyCode)
+        #expect(
+            try KeyChord.parse("PgUp").keyCode
+                == KeyChord.parse("PageUp").keyCode)
     }
 
     // MARK: the evdev mapping
@@ -157,9 +161,10 @@ import Testing
     @Test func aBindsArrayReplacesTheTableOutright() throws {
         // Replacement, not merge: a binding you cannot see in your own file
         // should not still be live.
-        let table = try binds(#"""
-        { "binds": [ { "keys": "Super+Q", "action": "close-window" } ] }
-        """#)
+        let table = try binds(
+            #"""
+            { "binds": [ { "keys": "Super+Q", "action": "close-window" } ] }
+            """#)
         #expect(table.count == 1)
         #expect(table.first?.action == .closeWindow)
     }
@@ -171,62 +176,70 @@ import Testing
     // MARK: each action shape
 
     @Test func decodesParameterlessActions() throws {
-        let table = try binds(#"""
-        { "binds": [
-            { "keys": "Super+Q", "action": "close-window" },
-            { "keys": "Super+Shift+M", "action": "show-window-menu" },
-            { "keys": "Super+Slash", "action": "toggle-hotkey-overlay" },
-            { "keys": "Escape", "action": "dismiss-hotkey-overlay" }
-        ] }
-        """#)
-        #expect(table.map(\.action) == [
-            .closeWindow, .showWindowMenu,
-            .toggleHotkeyOverlay, .dismissHotkeyOverlay,
-        ])
+        let table = try binds(
+            #"""
+            { "binds": [
+                { "keys": "Super+Q", "action": "close-window" },
+                { "keys": "Super+Shift+M", "action": "show-window-menu" },
+                { "keys": "Super+Slash", "action": "toggle-hotkey-overlay" },
+                { "keys": "Escape", "action": "dismiss-hotkey-overlay" }
+            ] }
+            """#)
+        #expect(
+            table.map(\.action) == [
+                .closeWindow, .showWindowMenu,
+                .toggleHotkeyOverlay, .dismissHotkeyOverlay,
+            ])
     }
 
     @Test func decodesParameterizedActions() throws {
-        let table = try binds(#"""
-        { "binds": [
-            { "keys": "Ctrl+Alt+Left", "action": "tile", "direction": "left" },
-            { "keys": "Ctrl+Alt+U", "action": "tile", "direction": "top-left" },
-            { "keys": "Super+3", "action": "activate-workspace", "index": 3 },
-            { "keys": "Super+Shift+3", "action": "move-window-to-workspace", "index": 3 },
-            { "keys": "Super+Alt+Minus", "action": "adjust-backdrop-intensity", "delta": -0.2 }
-        ] }
-        """#)
-        #expect(table.map(\.action) == [
-            .tile(.left), .tile(.topLeft),
-            .activateWorkspace(3), .moveWindowToWorkspace(3),
-            .adjustBackdropIntensity(-0.2),
-        ])
+        let table = try binds(
+            #"""
+            { "binds": [
+                { "keys": "Ctrl+Alt+Left", "action": "tile", "direction": "left" },
+                { "keys": "Ctrl+Alt+U", "action": "tile", "direction": "top-left" },
+                { "keys": "Super+3", "action": "activate-workspace", "index": 3 },
+                { "keys": "Super+Shift+3", "action": "move-window-to-workspace", "index": 3 },
+                { "keys": "Super+Alt+Minus", "action": "adjust-backdrop-intensity", "delta": -0.2 }
+            ] }
+            """#)
+        #expect(
+            table.map(\.action) == [
+                .tile(.left), .tile(.topLeft),
+                .activateWorkspace(3), .moveWindowToWorkspace(3),
+                .adjustBackdropIntensity(-0.2),
+            ])
     }
 
     @Test func decodesLaunchWithEitherAppIDsOrACommand() throws {
-        let table = try binds(#"""
-        { "binds": [
-            { "keys": "Super+T", "action": "launch",
-              "app_ids": ["kitty.desktop"], "command": ["kitty"] },
-            { "keys": "Super+E", "action": "launch", "command": ["nautilus"] },
-            { "keys": "Super+B", "action": "launch", "app_ids": ["firefox.desktop"] }
-        ] }
-        """#)
-        #expect(table[0].action
-            == .launch(appIDs: ["kitty.desktop"], command: ["kitty"]))
+        let table = try binds(
+            #"""
+            { "binds": [
+                { "keys": "Super+T", "action": "launch",
+                  "app_ids": ["kitty.desktop"], "command": ["kitty"] },
+                { "keys": "Super+E", "action": "launch", "command": ["nautilus"] },
+                { "keys": "Super+B", "action": "launch", "app_ids": ["firefox.desktop"] }
+            ] }
+            """#)
+        #expect(
+            table[0].action
+                == .launch(appIDs: ["kitty.desktop"], command: ["kitty"]))
         #expect(table[1].action == .launch(appIDs: [], command: ["nautilus"]))
-        #expect(table[2].action
-            == .launch(appIDs: ["firefox.desktop"], command: []))
+        #expect(
+            table[2].action
+                == .launch(appIDs: ["firefox.desktop"], command: []))
     }
 
     // MARK: diagnostics
 
     @Test func anUnparseableChordNamesTheBindThatIsWrong() throws {
-        let diagnostic = try failure(#"""
-        { "binds": [
-            { "keys": "Super+Q", "action": "close-window" },
-            { "keys": "Hyper+Q", "action": "close-window" }
-        ] }
-        """#)
+        let diagnostic = try failure(
+            #"""
+            { "binds": [
+                { "keys": "Super+Q", "action": "close-window" },
+                { "keys": "Hyper+Q", "action": "close-window" }
+            ] }
+            """#)
         #expect(diagnostic.severity == .error)
         // The index is what makes this actionable in a long table.
         #expect(diagnostic.keyPath == ["binds", "[1]", "keys"])
@@ -234,34 +247,38 @@ import Testing
     }
 
     @Test func anUnknownActionListsWhatIsAvailable() throws {
-        let diagnostic = try failure(#"""
-        { "binds": [ { "keys": "Super+Q", "action": "destroy-everything" } ] }
-        """#)
+        let diagnostic = try failure(
+            #"""
+            { "binds": [ { "keys": "Super+Q", "action": "destroy-everything" } ] }
+            """#)
         #expect(diagnostic.keyPath == ["binds", "[0]", "action"])
         #expect(diagnostic.message.contains("close-window"))
     }
 
     @Test func aMissingActionParameterNamesTheParameter() throws {
-        let diagnostic = try failure(#"""
-        { "binds": [ { "keys": "Ctrl+Alt+Left", "action": "tile" } ] }
-        """#)
+        let diagnostic = try failure(
+            #"""
+            { "binds": [ { "keys": "Ctrl+Alt+Left", "action": "tile" } ] }
+            """#)
         #expect(diagnostic.keyPath == ["binds", "[0]", "direction"])
     }
 
     @Test func aZeroWorkspaceIndexIsRejectedAsAMistake() throws {
         // Indices are 1-based everywhere a user sees them, so 0 is far more
         // likely a mistake than a request for the first workspace.
-        let diagnostic = try failure(#"""
-        { "binds": [ { "keys": "Super+1", "action": "activate-workspace", "index": 0 } ] }
-        """#)
+        let diagnostic = try failure(
+            #"""
+            { "binds": [ { "keys": "Super+1", "action": "activate-workspace", "index": 0 } ] }
+            """#)
         #expect(diagnostic.keyPath == ["binds", "[0]", "index"])
         #expect(diagnostic.message.contains("1-based"))
     }
 
     @Test func launchWithNeitherAppIDsNorCommandIsRejected() throws {
-        let diagnostic = try failure(#"""
-        { "binds": [ { "keys": "Super+T", "action": "launch" } ] }
-        """#)
+        let diagnostic = try failure(
+            #"""
+            { "binds": [ { "keys": "Super+T", "action": "launch" } ] }
+            """#)
         #expect(diagnostic.keyPath == ["binds", "[0]"])
         #expect(diagnostic.message.contains("app_ids"))
     }
@@ -272,14 +289,16 @@ import Testing
         // The auditor compares against the union of the default table's
         // elements, not the first one. A single exemplar would flag
         // `direction` as unknown merely because the first default is a launch.
-        switch ConfigLoader.load(text: #"""
-        { "binds": [
-            { "keys": "Ctrl+Alt+Left", "action": "tile", "direction": "left" },
-            { "keys": "Super+2", "action": "activate-workspace", "index": 2 },
-            { "keys": "Super+T", "action": "launch", "command": ["kitty"] },
-            { "keys": "Super+Alt+Minus", "action": "adjust-backdrop-intensity", "delta": 0.2 }
-        ] }
-        """#) {
+        switch ConfigLoader.load(
+            text: #"""
+                { "binds": [
+                    { "keys": "Ctrl+Alt+Left", "action": "tile", "direction": "left" },
+                    { "keys": "Super+2", "action": "activate-workspace", "index": 2 },
+                    { "keys": "Super+T", "action": "launch", "command": ["kitty"] },
+                    { "keys": "Super+Alt+Minus", "action": "adjust-backdrop-intensity", "delta": 0.2 }
+                ] }
+                """#)
+        {
         case .loaded(_, let warnings):
             #expect(warnings.isEmpty, "\(warnings.map(\.summary))")
         case .failed(let diagnostics):
@@ -288,12 +307,14 @@ import Testing
     }
 
     @Test func aMisspelledBindParameterStillWarns() throws {
-        switch ConfigLoader.load(text: #"""
-        { "binds": [
-            { "keys": "Ctrl+Alt+Left", "action": "tile", "direction": "left",
-              "durection": "left" }
-        ] }
-        """#) {
+        switch ConfigLoader.load(
+            text: #"""
+                { "binds": [
+                    { "keys": "Ctrl+Alt+Left", "action": "tile", "direction": "left",
+                      "durection": "left" }
+                ] }
+                """#)
+        {
         case .loaded(_, let warnings):
             #expect(warnings.count == 1)
             #expect(warnings.first?.keyPath == ["binds", "[0]", "durection"])
@@ -325,14 +346,15 @@ import Testing
     }
 
     @Test func anEntryCarriesScaleAndPosition() throws {
-        let table = try outputs(#"""
-        { "outputs": [
-            { "name": "DP-1", "scale": 1.5,
-              "position": { "x": 0, "y": 0 } },
-            { "name": "HDMI-A-1", "scale": 1.0,
-              "position": { "x": 2560, "y": 0 } }
-        ] }
-        """#)
+        let table = try outputs(
+            #"""
+            { "outputs": [
+                { "name": "DP-1", "scale": 1.5,
+                  "position": { "x": 0, "y": 0 } },
+                { "name": "HDMI-A-1", "scale": 1.0,
+                  "position": { "x": 2560, "y": 0 } }
+            ] }
+            """#)
         #expect(table.count == 2)
         #expect(table.entry(named: "DP-1")?.scale == 1.5)
         #expect(table.entry(named: "HDMI-A-1")?.position?.x == 2560)
@@ -347,9 +369,10 @@ import Testing
     }
 
     @Test func lookupIsByConnectorName() throws {
-        let table = try outputs(#"""
-        { "outputs": [ { "name": "DP-2", "scale": 2.0 } ] }
-        """#)
+        let table = try outputs(
+            #"""
+            { "outputs": [ { "name": "DP-2", "scale": 2.0 } ] }
+            """#)
         #expect(table.entry(named: "DP-2")?.scale == 2.0)
         #expect(table.entry(named: "DP-1") == nil)
     }
@@ -357,9 +380,11 @@ import Testing
     @Test func aMisspelledOutputKeyWarnsDespiteTheEmptyDefault() throws {
         // The audit reference carries one exemplar output precisely so an
         // array that ships empty still has its element keys checked.
-        switch ConfigLoader.load(text: #"""
-        { "outputs": [ { "name": "DP-1", "scail": 1.5 } ] }
-        """#) {
+        switch ConfigLoader.load(
+            text: #"""
+                { "outputs": [ { "name": "DP-1", "scail": 1.5 } ] }
+                """#)
+        {
         case .loaded(_, let warnings):
             #expect(warnings.count == 1)
             #expect(warnings.first?.keyPath == ["outputs", "[0]", "scail"])
@@ -369,9 +394,11 @@ import Testing
     }
 
     @Test func aWronglyTypedScaleNamesTheOutputEntry() {
-        switch ConfigLoader.load(text: #"""
-        { "outputs": [ { "name": "DP-1", "scale": "big" } ] }
-        """#) {
+        switch ConfigLoader.load(
+            text: #"""
+                { "outputs": [ { "name": "DP-1", "scale": "big" } ] }
+                """#)
+        {
         case .loaded:
             Issue.record("expected a failure")
         case .failed(let diagnostics):
@@ -393,9 +420,10 @@ import Testing
     @Test func adaptiveSyncCanBeTurnedOffPerOutput() throws {
         // The setting exists for the panel that flickers under VRR; a capable
         // connector drives it by default, so `false` is the meaningful value.
-        let table = try outputs(#"""
-        { "outputs": [ { "name": "DP-1", "adaptive_sync": false } ] }
-        """#)
+        let table = try outputs(
+            #"""
+            { "outputs": [ { "name": "DP-1", "adaptive_sync": false } ] }
+            """#)
         #expect(table.entry(named: "DP-1")?.adaptiveSync == false)
     }
 
@@ -407,12 +435,15 @@ import Testing
     }
 
     @Test func aMisspelledAdaptiveSyncKeyWarns() {
-        switch ConfigLoader.load(text: #"""
-        { "outputs": [ { "name": "DP-1", "adaptive_synk": false } ] }
-        """#) {
+        switch ConfigLoader.load(
+            text: #"""
+                { "outputs": [ { "name": "DP-1", "adaptive_synk": false } ] }
+                """#)
+        {
         case .loaded(_, let warnings):
-            #expect(warnings.first?.keyPath
-                == ["outputs", "[0]", "adaptive_synk"])
+            #expect(
+                warnings.first?.keyPath
+                    == ["outputs", "[0]", "adaptive_synk"])
         case .failed(let diagnostics):
             Issue.record("load failed: \(diagnostics.map(\.summary))")
         }
@@ -421,9 +452,11 @@ import Testing
     @Test func theAuditReferenceCoversAdaptiveSync() {
         // The unknown-key audit derives valid keys from a reference whose
         // arrays carry one element; a field missing there goes unchecked.
-        switch ConfigLoader.load(text: #"""
-        { "outputs": [ { "name": "DP-1", "adaptive_sync": true } ] }
-        """#) {
+        switch ConfigLoader.load(
+            text: #"""
+                { "outputs": [ { "name": "DP-1", "adaptive_sync": true } ] }
+                """#)
+        {
         case .loaded(_, let warnings): #expect(warnings.isEmpty)
         case .failed(let d): Issue.record("\(d.map(\.summary))")
         }

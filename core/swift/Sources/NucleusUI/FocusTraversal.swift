@@ -81,7 +81,7 @@ extension Window {
         guard let root = activeFocusScopeRoot ?? root else { return false }
         let current = firstResponder as? View
         guard let next = root.tabStop(after: current, reverse: reverse),
-              next !== current
+            next !== current
         else { return false }
         return makeFirstResponder(next)
     }
@@ -89,17 +89,18 @@ extension Window {
     /// Enter a modal focus scope, preserving the prior responder for restoration.
     public func beginFocusScope(_ scope: View) {
         guard let windowRoot = root,
-              scope === windowRoot || scope.isDescendant(of: windowRoot)
+            scope === windowRoot || scope.isDescendant(of: windowRoot)
         else {
             preconditionFailure("focus scope must belong to this window")
         }
         scope.focusScopeBehavior = .modal
-        focusScopeRecords.append(FocusScopeRecord(
-            root: scope,
-            previousResponder: firstResponder,
-            previousFocusKey: focusedKey))
+        focusScopeRecords.append(
+            FocusScopeRecord(
+                root: scope,
+                previousResponder: firstResponder,
+                previousFocusKey: focusedKey))
         if let current = firstResponder as? View,
-           current === scope || current.isDescendant(of: scope)
+            current === scope || current.isDescendant(of: scope)
         {
             return
         }
@@ -108,15 +109,17 @@ extension Window {
 
     /// Leave this scope and any nested scopes, restoring stable focus.
     public func endFocusScope(_ scope: View) {
-        guard let index = focusScopeRecords.lastIndex(where: {
-            $0.root === scope
-        }) else { return }
+        guard
+            let index = focusScopeRecords.lastIndex(where: {
+                $0.root === scope
+            })
+        else { return }
         let record = focusScopeRecords[index]
         focusScopeRecords.removeSubrange(index...)
         scope.focusScopeBehavior = .none
 
         if let responder = record.previousResponder,
-           responderBelongsToWindow(responder)
+            responderBelongsToWindow(responder)
         {
             _ = makeFirstResponder(responder)
         } else if let key = record.previousFocusKey {
@@ -226,10 +229,10 @@ public final class RovingFocus {
         let back: Bool
         switch event.keyCode {
         case .upArrow where axis != .horizontal,
-             .leftArrow where axis != .vertical:
+            .leftArrow where axis != .vertical:
             back = true
         case .downArrow where axis != .horizontal,
-             .rightArrow where axis != .vertical:
+            .rightArrow where axis != .vertical:
             back = false
         case .home:
             setIndex(0)

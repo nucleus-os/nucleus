@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusUI
 
 /// Transforms in hit testing and coordinate conversion.
@@ -20,8 +21,9 @@ import Testing
         _ point: Point, _ x: Double, _ y: Double,
         _ comment: Comment? = nil, tolerance: Double = 0.001
     ) {
-        #expect(abs(point.x - x) < tolerance && abs(point.y - y) < tolerance,
-                comment ?? "expected (\(x), \(y)), got (\(point.x), \(point.y))")
+        #expect(
+            abs(point.x - x) < tolerance && abs(point.y - y) < tolerance,
+            comment ?? "expected (\(x), \(y)), got (\(point.x), \(point.y))")
     }
 
     // MARK: - The untransformed case is unchanged
@@ -72,8 +74,9 @@ import Testing
         // Scaled 2x about its centre (100, 100), the child now covers
         // (0, 0)...(200, 200) in the parent. A point at (10, 10) is inside the
         // drawn view and outside its untransformed frame.
-        #expect(parent.hitTest(Point(x: 10, y: 10)) === child,
-                "hit where it is drawn, not where its frame was")
+        #expect(
+            parent.hitTest(Point(x: 10, y: 10)) === child,
+            "hit where it is drawn, not where its frame was")
     }
 
     /// And the converse: scaled down, it stops being hittable outside itself.
@@ -85,8 +88,9 @@ import Testing
 
         // Half size about the centre (100, 100) covers (75, 75)...(125, 125).
         #expect(parent.hitTest(Point(x: 100, y: 100)) === child, "the centre still hits")
-        #expect(parent.hitTest(Point(x: 60, y: 60)) === parent,
-                "inside the old frame, outside the drawn view")
+        #expect(
+            parent.hitTest(Point(x: 60, y: 60)) === parent,
+            "inside the old frame, outside the drawn view")
     }
 
     // MARK: - Rotation
@@ -114,8 +118,9 @@ import Testing
 
         #expect(parent.hitTest(Point(x: 100, y: 100)) === child, "the centre hits")
         // The frame's corner is outside a 45°-rotated square inscribed in it.
-        #expect(parent.hitTest(Point(x: 52, y: 52)) === parent,
-                "the frame corner is outside the rotated view")
+        #expect(
+            parent.hitTest(Point(x: 52, y: 52)) === parent,
+            "the frame corner is outside the rotated view")
     }
 
     // MARK: - Degenerate transforms
@@ -202,8 +207,9 @@ import Testing
 
         // The child covers (-50, -50)...(150, 150); (25, 25) in the parent is
         // 25 out from the centre, so 12.5 out in the child's own space.
-        var event = Event(type: .pointerDown, location: Point(x: 25, y: 25),
-                          timestampNanoseconds: 0)
+        var event = Event(
+            type: .pointerDown, location: Point(x: 25, y: 25),
+            timestampNanoseconds: 0)
         event.button = .left
         _ = parent.dispatchEvent(event)
 

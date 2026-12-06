@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusUI
 
 @MainActor
@@ -44,10 +45,12 @@ import Testing
         for iteration in 0..<10_000 {
             let minWidth = random.double(in: -1_000...1_000)
             let minHeight = random.double(in: -1_000...1_000)
-            let maxWidth = random.bool
+            let maxWidth =
+                random.bool
                 ? random.double(in: -1_000...2_000)
                 : .infinity
-            let maxHeight = random.bool
+            let maxHeight =
+                random.bool
                 ? random.double(in: -1_000...2_000)
                 : .infinity
             let constraints = LayoutConstraints(
@@ -131,10 +134,14 @@ import Testing
                     forUTF8: model.utf8Offset(forUTF16: alignedProbe)
                 ) == alignedProbe,
                 "UTF-16/UTF-8 boundary round trip failed at iteration \(iteration)")
-            #expect(model.selection.anchor == model.alignedOffset(
-                model.selection.anchor))
-            #expect(model.selection.head == model.alignedOffset(
-                model.selection.head))
+            #expect(
+                model.selection.anchor
+                    == model.alignedOffset(
+                        model.selection.anchor))
+            #expect(
+                model.selection.head
+                    == model.alignedOffset(
+                        model.selection.head))
             #expect(model.selection.lowerBound >= 0)
             #expect(model.selection.upperBound <= model.utf16Count)
             if let marked = model.markedRange {

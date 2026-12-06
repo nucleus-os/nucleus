@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusUI
 
 /// Scrolling, on the bounds-origin model. The scroll position *is* the clip
@@ -107,17 +108,19 @@ import Testing
         let scroll = makeScrollView()
         scroll.lineScrollDistance = 40
 
-        scroll.dispatchEvent(Event(
-            type: .scrollWheel, location: Point(x: 10, y: 10), scrollDeltaY: 2))
+        scroll.dispatchEvent(
+            Event(
+                type: .scrollWheel, location: Point(x: 10, y: 10), scrollDeltaY: 2))
         #expect(scroll.contentOffset.y == 80)
     }
 
     /// A trackpad already reports a distance, and must not be multiplied again.
     @Test func aPreciseDeviceScrollsByItsOwnDelta() {
         let scroll = makeScrollView()
-        scroll.dispatchEvent(Event(
-            type: .scrollWheel, location: Point(x: 10, y: 10),
-            scrollDeltaY: 17, scrollSource: .finger))
+        scroll.dispatchEvent(
+            Event(
+                type: .scrollWheel, location: Point(x: 10, y: 10),
+                scrollDeltaY: 17, scrollSource: .finger))
         #expect(scroll.contentOffset.y == 17)
     }
 
@@ -127,12 +130,14 @@ import Testing
         let scroll = makeScrollView()
         scroll.contentOffset = Point(x: 0, y: 300)
 
-        let handled = scroll.dispatchEvent(Event(
-            type: .scrollWheel, location: Point(x: 10, y: 10), scrollDeltaY: 5))
+        let handled = scroll.dispatchEvent(
+            Event(
+                type: .scrollWheel, location: Point(x: 10, y: 10), scrollDeltaY: 5))
         #expect(handled == .notHandled)
 
-        let backwards = scroll.dispatchEvent(Event(
-            type: .scrollWheel, location: Point(x: 10, y: 10), scrollDeltaY: -5))
+        let backwards = scroll.dispatchEvent(
+            Event(
+                type: .scrollWheel, location: Point(x: 10, y: 10), scrollDeltaY: -5))
         #expect(backwards == .handled)
     }
 
@@ -204,23 +209,27 @@ import Testing
 
     @Test func continuousScrollStartsAndSamplesKineticMotionAtFrameTime() {
         let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
-        _ = scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 100_000_000,
-            scrollDeltaY: 10,
-            scrollSource: .finger))
-        _ = scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 200_000_000,
-            scrollDeltaY: 20,
-            scrollSource: .finger))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 100_000_000,
+                scrollDeltaY: 10,
+                scrollSource: .finger))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 200_000_000,
+                scrollDeltaY: 20,
+                scrollSource: .finger))
         let atLift = scroll.contentOffset.y
 
-        #expect(scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 200_000_000,
-            scrollSource: .finger,
-            scrollPhase: .ended)) == .handled)
+        #expect(
+            scroll.handleEvent(
+                Event(
+                    type: .scrollWheel,
+                    timestampNanoseconds: 200_000_000,
+                    scrollSource: .finger,
+                    scrollPhase: .ended)) == .handled)
         #expect(scroll.interactionPhase == .decelerating)
 
         _ = scroll.uiContext.advanceAnimations(
@@ -239,49 +248,57 @@ import Testing
             oldEnvironment.replacing(reducesMotion: true))
         defer { scroll.uiContext.updateEnvironment(oldEnvironment) }
 
-        _ = scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 100_000_000,
-            scrollDeltaY: 10,
-            scrollSource: .finger))
-        _ = scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 200_000_000,
-            scrollDeltaY: 20,
-            scrollSource: .finger))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 100_000_000,
+                scrollDeltaY: 10,
+                scrollSource: .finger))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 200_000_000,
+                scrollDeltaY: 20,
+                scrollSource: .finger))
         let atLift = scroll.contentOffset
-        #expect(scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 200_000_000,
-            scrollSource: .finger,
-            scrollPhase: .ended)) == .notHandled)
+        #expect(
+            scroll.handleEvent(
+                Event(
+                    type: .scrollWheel,
+                    timestampNanoseconds: 200_000_000,
+                    scrollSource: .finger,
+                    scrollPhase: .ended)) == .notHandled)
         #expect(scroll.contentOffset == atLift)
         #expect(scroll.interactionPhase == .idle)
     }
 
     @Test func aNewInteractionCancelsKineticScrolling() {
         let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
-        _ = scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 100_000_000,
-            scrollDeltaY: 10,
-            scrollSource: .finger))
-        _ = scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 200_000_000,
-            scrollDeltaY: 20,
-            scrollSource: .finger))
-        _ = scroll.handleEvent(Event(
-            type: .scrollWheel,
-            timestampNanoseconds: 200_000_000,
-            scrollSource: .finger,
-            scrollPhase: .ended))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 100_000_000,
+                scrollDeltaY: 10,
+                scrollSource: .finger))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 200_000_000,
+                scrollDeltaY: 20,
+                scrollSource: .finger))
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel,
+                timestampNanoseconds: 200_000_000,
+                scrollSource: .finger,
+                scrollPhase: .ended))
         #expect(scroll.interactionPhase == .decelerating)
 
-        _ = scroll.handleEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 20, y: 20),
-            timestampNanoseconds: 210_000_000))
+        _ = scroll.handleEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 20, y: 20),
+                timestampNanoseconds: 210_000_000))
         #expect(scroll.interactionPhase == .dragging)
         #expect(scroll.scrollVelocity == .zero)
     }
@@ -392,14 +409,17 @@ import Testing
     @Test func pointerDraggingScrollsOppositeThePointer() {
         let scroll = makeScrollView()
         scroll.contentOffset.y = 100
-        _ = scroll.handleEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 20, y: 50),
-            timestampNanoseconds: 100_000_000))
-        #expect(scroll.handleEvent(Event(
-            type: .pointerDragged,
-            location: Point(x: 20, y: 30),
-            timestampNanoseconds: 200_000_000)) == .handled)
+        _ = scroll.handleEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 20, y: 50),
+                timestampNanoseconds: 100_000_000))
+        #expect(
+            scroll.handleEvent(
+                Event(
+                    type: .pointerDragged,
+                    location: Point(x: 20, y: 30),
+                    timestampNanoseconds: 200_000_000)) == .handled)
         #expect(scroll.contentOffset.y == 120)
     }
 
@@ -411,22 +431,26 @@ import Testing
         let start = Point(
             x: thumb.origin.x + thumb.size.width / 2,
             y: thumb.origin.y + thumb.size.height / 2)
-        _ = scroll.verticalScrollIndicator.handleEvent(Event(
-            type: .pointerDown, location: start))
-        _ = scroll.verticalScrollIndicator.handleEvent(Event(
-            type: .pointerDragged,
-            location: Point(x: start.x, y: 90)))
-        _ = scroll.verticalScrollIndicator.handleEvent(Event(
-            type: .pointerUp,
-            location: Point(x: start.x, y: 90)))
+        _ = scroll.verticalScrollIndicator.handleEvent(
+            Event(
+                type: .pointerDown, location: start))
+        _ = scroll.verticalScrollIndicator.handleEvent(
+            Event(
+                type: .pointerDragged,
+                location: Point(x: start.x, y: 90)))
+        _ = scroll.verticalScrollIndicator.handleEvent(
+            Event(
+                type: .pointerUp,
+                location: Point(x: start.x, y: 90)))
         #expect(scroll.contentOffset.y > 0)
 
         scroll.contentOffset = .zero
         let belowThumb = Point(
             x: start.x,
             y: thumb.origin.y + thumb.size.height + 10)
-        _ = scroll.verticalScrollIndicator.handleEvent(Event(
-            type: .pointerDown, location: belowThumb))
+        _ = scroll.verticalScrollIndicator.handleEvent(
+            Event(
+                type: .pointerDown, location: belowThumb))
         #expect(scroll.contentOffset.y == 90)
     }
 
@@ -535,8 +559,9 @@ import Testing
         #expect(list.rowIndex(at: Point(x: 5, y: 10)) == 0)
 
         list.contentOffset = Point(x: 0, y: 400)
-        #expect(list.rowIndex(at: Point(x: 5, y: 10)) == 20,
-                "the row now under that point")
+        #expect(
+            list.rowIndex(at: Point(x: 5, y: 10)) == 20,
+            "the row now under that point")
     }
 
     @Test func selectingReportsTheRowUnderThePointer() {

@@ -1,6 +1,6 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 /// The view builder describes *construction*. The property these tests exist to
 /// pin is that it never becomes an update mechanism: a view written into a body
@@ -117,7 +117,7 @@ import NucleusUI
         root.setBody { Label("gone") }
         #expect(root.subviews.count == 1)
 
-        root.setBody { }
+        root.setBody {}
         #expect(root.subviews.isEmpty)
     }
 

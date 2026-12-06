@@ -10,8 +10,7 @@ open class ListView: ScrollView {
     public var updateRowState: ((View, CollectionItemState) -> Void)?
     public var onSelectionChange: ((Set<CollectionItemID>) -> Void)?
     public var onActivateItem: ((CollectionItem, Int) -> Void)?
-    public var accessibilityItemProperties:
-        ((CollectionItem, Int) -> AccessibilityProperties)?
+    public var accessibilityItemProperties: ((CollectionItem, Int) -> AccessibilityProperties)?
     {
         didSet { recordMutation(.accessibility) }
     }
@@ -93,8 +92,7 @@ open class ListView: ScrollView {
     /// and recreates their visual layers.
     private var reusePool: [View] = []
     private var materializedRange: Range<Int> = 0..<0
-    private var accessibilityIDs:
-        [CollectionItemID: AccessibilityID] = [:]
+    private var accessibilityIDs: [CollectionItemID: AccessibilityID] = [:]
     private var measurementCache =
         CollectionMeasurementCache(capacity: 2_048)
     private var lastMeasurementContext: MeasurementContext?
@@ -214,9 +212,8 @@ open class ListView: ScrollView {
         MeasurementContext(
             width: max(0, clipView.frame.size.width),
             environmentGeneration: uiContext.environmentGeneration,
-            backingScaleBits:
-                (window?.surfaceAssociation?.transform.backingScaleFactor.value
-                    ?? 1).bitPattern)
+            backingScaleBits: (window?.surfaceAssociation?.transform.backingScaleFactor.value
+                ?? 1).bitPattern)
     }
 
     private func firstLayoutChange(
@@ -244,8 +241,8 @@ open class ListView: ScrollView {
         let oldOffsets = rowOffsets
         var offsets = [Double](repeating: 0, count: rowCount + 1)
         if start > 0,
-           let oldOffsets,
-           oldOffsets.count > start
+            let oldOffsets,
+            oldOffsets.count > start
         {
             for index in 0...start {
                 offsets[index] = oldOffsets[index]
@@ -345,8 +342,9 @@ open class ListView: ScrollView {
         if rowOffsets == nil {
             let first =
                 Int((contentOffset.y / rowHeight).rounded(.down)) - overscan
-            let visibleCount = Int(
-                (clipView.frame.size.height / rowHeight).rounded(.up))
+            let visibleCount =
+                Int(
+                    (clipView.frame.size.height / rowHeight).rounded(.up))
                 + overscan * 2 + 1
             let start = max(0, first)
             let end = min(rowCount, start + visibleCount)
@@ -366,7 +364,7 @@ open class ListView: ScrollView {
 
     private func captureScrollAnchor() -> ScrollAnchor? {
         guard let index = rowIndex(atDocumentY: contentOffset.y),
-              snapshot.items.indices.contains(index)
+            snapshot.items.indices.contains(index)
         else { return nil }
         return ScrollAnchor(
             itemID: snapshot.items[index].id,
@@ -379,9 +377,10 @@ open class ListView: ScrollView {
             clampScrollPosition()
             return
         }
-        let index = snapshot.items.firstIndex {
-            $0.id == anchor.itemID
-        } ?? min(anchor.previousIndex, snapshot.items.count - 1)
+        let index =
+            snapshot.items.firstIndex {
+                $0.id == anchor.itemID
+            } ?? min(anchor.previousIndex, snapshot.items.count - 1)
         let inside = min(
             max(0, anchor.offsetInsideItem),
             max(0, height(forRow: index).nextDown))
@@ -395,7 +394,8 @@ open class ListView: ScrollView {
 
     private func reconcileVisibleRows(forceGeometry: Bool) {
         let wanted = visibleRowRange()
-        let identitiesMatch = wanted == materializedRange
+        let identitiesMatch =
+            wanted == materializedRange
             && wanted.allSatisfy { index in
                 activeRows[index]?.item == snapshot.items[index]
             }
@@ -513,9 +513,9 @@ open class ListView: ScrollView {
 
     public func scrollSelectionToVisible() {
         guard let focusedItemID,
-              let index = snapshot.items.firstIndex(where: {
-                  $0.id == focusedItemID
-              })
+            let index = snapshot.items.firstIndex(where: {
+                $0.id == focusedItemID
+            })
         else { return }
         scrollRowToVisible(index)
     }
@@ -569,10 +569,10 @@ open class ListView: ScrollView {
             setSelection([id])
         case .multiple:
             if extending,
-               let anchor = selectionAnchorID,
-               let anchorIndex = snapshot.items.firstIndex(where: {
-                   $0.id == anchor
-               })
+                let anchor = selectionAnchorID,
+                let anchorIndex = snapshot.items.firstIndex(where: {
+                    $0.id == anchor
+                })
             {
                 let range = min(anchorIndex, index)...max(anchorIndex, index)
                 setSelection(Set(range.map { snapshot.items[$0].id }))
@@ -616,9 +616,10 @@ open class ListView: ScrollView {
 
     private func moveFocus(by delta: Int, extending: Bool) {
         guard !snapshot.items.isEmpty else { return }
-        let current = focusedItemID.flatMap { id in
-            snapshot.items.firstIndex { $0.id == id }
-        } ?? (delta > 0 ? -1 : snapshot.items.count)
+        let current =
+            focusedItemID.flatMap { id in
+                snapshot.items.firstIndex { $0.id == id }
+            } ?? (delta > 0 ? -1 : snapshot.items.count)
         let target = min(max(0, current + delta), snapshot.items.count - 1)
         select(index: target, extending: extending, toggling: false)
         scrollRowToVisible(target)
@@ -626,13 +627,13 @@ open class ListView: ScrollView {
 
     private func handleTypeAhead(_ event: Event) -> Bool {
         guard let itemSearchText,
-              let characters = event.characters,
-              !characters.isEmpty,
-              !characters.allSatisfy(\.isWhitespace),
-              !event.modifierFlags.contains(.command),
-              !event.modifierFlags.contains(.control),
-              !event.modifierFlags.contains(.option),
-              !snapshot.items.isEmpty
+            let characters = event.characters,
+            !characters.isEmpty,
+            !characters.allSatisfy(\.isWhitespace),
+            !event.modifierFlags.contains(.command),
+            !event.modifierFlags.contains(.control),
+            !event.modifierFlags.contains(.option),
+            !snapshot.items.isEmpty
         else { return false }
 
         typeAhead += characters.lowercased()
@@ -641,9 +642,10 @@ open class ListView: ScrollView {
             text: itemSearchText)
         {
             typeAhead = characters.lowercased()
-            guard selectTypeAheadMatch(
-                prefix: typeAhead,
-                text: itemSearchText)
+            guard
+                selectTypeAheadMatch(
+                    prefix: typeAhead,
+                    text: itemSearchText)
             else { return false }
         }
         typeAheadTask?.cancel()
@@ -660,13 +662,15 @@ open class ListView: ScrollView {
         prefix: String,
         text: (CollectionItem) -> String?
     ) -> Bool {
-        let start = focusedItemID.flatMap { id in
-            snapshot.items.firstIndex { $0.id == id }
-        }.map { ($0 + 1) % snapshot.items.count } ?? 0
+        let start =
+            focusedItemID.flatMap { id in
+                snapshot.items.firstIndex { $0.id == id }
+            }.map { ($0 + 1) % snapshot.items.count } ?? 0
         for offset in snapshot.items.indices {
             let index = (start + offset) % snapshot.items.count
-            guard text(snapshot.items[index])?
-                .lowercased().hasPrefix(prefix) == true
+            guard
+                text(snapshot.items[index])?
+                    .lowercased().hasPrefix(prefix) == true
             else { continue }
             select(index: index, extending: false, toggling: false)
             scrollRowToVisible(index)
@@ -692,7 +696,8 @@ open class ListView: ScrollView {
     {
         snapshot.items.enumerated().compactMap { index, item in
             guard let id = accessibilityIDs[item.id] else { return nil }
-            var properties = accessibilityItemProperties?(item, index)
+            var properties =
+                accessibilityItemProperties?(item, index)
                 ?? AccessibilityProperties(
                     isElement: true,
                     label: "Item \(index + 1)",
@@ -720,7 +725,7 @@ open class ListView: ScrollView {
                 actions: actions
             ) { [weak self] request in
                 guard let self,
-                      let current = self.snapshot.items.firstIndex(
+                    let current = self.snapshot.items.firstIndex(
                         where: { $0.id == item.id })
                 else { return false }
                 switch request.action {
@@ -827,9 +832,9 @@ open class ListView: ScrollView {
                 return .handled
             case .return, .space:
                 guard let focusedItemID,
-                      let index = snapshot.items.firstIndex(where: {
-                          $0.id == focusedItemID
-                      })
+                    let index = snapshot.items.firstIndex(where: {
+                        $0.id == focusedItemID
+                    })
                 else { return .handled }
                 onActivateItem?(snapshot.items[index], index)
                 return .handled
@@ -844,11 +849,12 @@ open class ListView: ScrollView {
 
     public func scrollRowToVisible(_ index: Int) {
         guard snapshot.items.indices.contains(index) else { return }
-        scrollToVisible(Rect(
-            x: 0,
-            y: offset(forRow: index),
-            width: document.frame.size.width,
-            height: height(forRow: index)))
+        scrollToVisible(
+            Rect(
+                x: 0,
+                y: offset(forRow: index),
+                width: document.frame.size.width,
+                height: height(forRow: index)))
     }
 
     // MARK: - Reordering
@@ -886,33 +892,34 @@ open class ListView: ScrollView {
             return
         }
 
-        setDropDestination(DropDestinationConfiguration(
-            acceptedContentTypes: [collectionReorderContentType],
-            proposal: { [weak self] info in
-                self?.reorderProposal(for: info)
-            },
-            entered: { [weak self] info in
-                self?.updateReorderTarget(info)
-            },
-            updated: { [weak self] info in
-                self?.updateReorderTarget(info)
-            },
-            exited: { [weak self] _ in
-                self?.hideInsertionPreview()
-            },
-            perform: { [weak self] info, payload in
-                self?.performReorder(info: info, payload: payload) ?? false
-            }))
+        setDropDestination(
+            DropDestinationConfiguration(
+                acceptedContentTypes: [collectionReorderContentType],
+                proposal: { [weak self] info in
+                    self?.reorderProposal(for: info)
+                },
+                entered: { [weak self] info in
+                    self?.updateReorderTarget(info)
+                },
+                updated: { [weak self] info in
+                    self?.updateReorderTarget(info)
+                },
+                exited: { [weak self] _ in
+                    self?.hideInsertionPreview()
+                },
+                perform: { [weak self] info, payload in
+                    self?.performReorder(info: info, payload: payload) ?? false
+                }))
         refreshAccessibleDragSource()
         recordMutation(.accessibility)
     }
 
     private func refreshAccessibleDragSource() {
         guard reordering != nil,
-              let focusedItemID,
-              let index = snapshot.items.firstIndex(where: {
-                  $0.id == focusedItemID
-              })
+            let focusedItemID,
+            let index = snapshot.items.firstIndex(where: {
+                $0.id == focusedItemID
+            })
         else {
             setDragSource(nil)
             return
@@ -922,8 +929,8 @@ open class ListView: ScrollView {
 
     private func installDragSource(for index: Int) {
         guard let reordering,
-              snapshot.items.indices.contains(index),
-              let token = itemTokens[snapshot.items[index].id]
+            snapshot.items.indices.contains(index),
+            let token = itemTokens[snapshot.items[index].id]
         else {
             setDragSource(nil)
             return
@@ -932,27 +939,29 @@ open class ListView: ScrollView {
             collectionID: id.rawValue,
             snapshotGeneration: snapshotGeneration,
             itemToken: token,
-            sourceIndex: index).data
-        setDragSource(DragSourceConfiguration(
-            payloadProviders: [
-                collectionReorderContentType: { payload }
-            ],
-            allowedOperations: reordering.allowedOperations,
-            maximumPayloadBytes: 32,
-            completion: { [weak self] _ in
-                guard let self else { return }
-                self.hideInsertionPreview()
-                self.refreshAccessibleDragSource()
-            }))
+            sourceIndex: index
+        ).data
+        setDragSource(
+            DragSourceConfiguration(
+                payloadProviders: [
+                    collectionReorderContentType: { payload }
+                ],
+                allowedOperations: reordering.allowedOperations,
+                maximumPayloadBytes: 32,
+                completion: { [weak self] _ in
+                    guard let self else { return }
+                    self.hideInsertionPreview()
+                    self.refreshAccessibleDragSource()
+                }))
     }
 
     private func reorderProposal(
         for info: DragDropInfo
     ) -> DragDropProposal? {
         guard let reordering,
-              info.offer.contentTypes.contains(
+            info.offer.contentTypes.contains(
                 collectionReorderContentType),
-              info.offer.allowedOperations.contains(
+            info.offer.allowedOperations.contains(
                 reordering.preferredOperation)
         else { return nil }
         acceptedDropGeneration = snapshotGeneration
@@ -1021,20 +1030,20 @@ open class ListView: ScrollView {
         payload: DragPayload
     ) -> Bool {
         guard let reordering,
-              payload.contentType == collectionReorderContentType,
-              let record = CollectionReorderPayload(data: payload.data),
-              record.collectionID == id.rawValue,
-              record.snapshotGeneration == snapshotGeneration,
-              acceptedDropGeneration == snapshotGeneration,
-              record.sourceIndex <= UInt64(Int.max),
-              let itemID = itemIDsByToken[record.itemToken],
-              let sourceIndex = snapshot.items.firstIndex(where: {
-                  $0.id == itemID
-              }),
-              sourceIndex == Int(record.sourceIndex),
-              let insertionIndex = proposedInsertionIndex,
-              let operation = info.proposal?.operation,
-              reordering.allowedOperations.contains(operation)
+            payload.contentType == collectionReorderContentType,
+            let record = CollectionReorderPayload(data: payload.data),
+            record.collectionID == id.rawValue,
+            record.snapshotGeneration == snapshotGeneration,
+            acceptedDropGeneration == snapshotGeneration,
+            record.sourceIndex <= UInt64(Int.max),
+            let itemID = itemIDsByToken[record.itemToken],
+            let sourceIndex = snapshot.items.firstIndex(where: {
+                $0.id == itemID
+            }),
+            sourceIndex == Int(record.sourceIndex),
+            let insertionIndex = proposedInsertionIndex,
+            let operation = info.proposal?.operation,
+            reordering.allowedOperations.contains(operation)
         else {
             hideInsertionPreview()
             return false
@@ -1044,7 +1053,8 @@ open class ListView: ScrollView {
         switch operation {
         case .move:
             let item = items.remove(at: sourceIndex)
-            let destination = insertionIndex > sourceIndex
+            let destination =
+                insertionIndex > sourceIndex
                 ? insertionIndex - 1
                 : insertionIndex
             items.insert(item, at: min(max(0, destination), items.count))

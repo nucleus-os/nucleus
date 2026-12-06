@@ -1,5 +1,6 @@
-@testable import NucleusRenderModel
 import Testing
+
+@testable import NucleusRenderModel
 
 @MainActor
 @Suite struct RenderSnapshotTests {
@@ -20,15 +21,17 @@ import Testing
         let fromRoot = Self.publish(service, 109)
         let fromIosurface = Self.publish(service, 211)
         #expect(service.liveCount == 3)
-        #expect(!fromLayer.handle.isNone && !fromRoot.handle.isNone && !fromIosurface.handle.isNone,
-              "routing-handles-nonzero")
+        #expect(
+            !fromLayer.handle.isNone && !fromRoot.handle.isNone && !fromIosurface.handle.isNone,
+            "routing-handles-nonzero")
         #expect(fromLayer.size.w == 17, "layer-size")
         #expect(fromRoot.size.w == 119, "root-size")
         #expect(fromIosurface.size.w == 221, "iosurface-size")
 
         // Handles are distinct + monotonic.
-        #expect(fromLayer.handle != fromRoot.handle && fromRoot.handle != fromIosurface.handle,
-              "handles-distinct")
+        #expect(
+            fromLayer.handle != fromRoot.handle && fromRoot.handle != fromIosurface.handle,
+            "handles-distinct")
 
         // resolve returns the entry; none-handle resolves nil.
         let entry = service.resolve(fromLayer.handle)
@@ -51,10 +54,13 @@ import Testing
         #expect(service.release(.none) == nil, "release-none-nil")
 
         // Provenance round-trips.
-        let h = service.registerTextureHandle(TextureHandle(raw: 0x9000), size: Bounds(w: 10, h: 20),
-                                              provenance: .liveIosurface(IOSurfaceID(raw: 55)))
+        let h = service.registerTextureHandle(
+            TextureHandle(raw: 0x9000), size: Bounds(w: 10, h: 20),
+            provenance: .liveIosurface(IOSurfaceID(raw: 55)))
         #expect(service.liveCount == 3)
-        #expect(service.resolve(h)?.provenance == .liveIosurface(IOSurfaceID(raw: 55)), "provenance-roundtrip")
+        #expect(
+            service.resolve(h)?.provenance == .liveIosurface(IOSurfaceID(raw: 55)),
+            "provenance-roundtrip")
         #expect(service.resolve(h)?.texture == TextureHandle(raw: 0x9000), "provenance-texture")
 
         // releaseAll routes every live texture through the releaser + clears.
@@ -62,7 +68,9 @@ import Testing
         service.releaseAll { releasedTextures.append($0) }
         // Still-live entries at this point: fromRoot, fromIosurface, h.
         #expect(releasedTextures.count == 3, "release-all-count")
-        #expect(service.resolve(h) == nil && service.resolve(fromRoot.handle) == nil, "release-all-clears")
+        #expect(
+            service.resolve(h) == nil && service.resolve(fromRoot.handle) == nil,
+            "release-all-clears")
         #expect(service.liveCount == 0)
     }
 }

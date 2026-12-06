@@ -77,7 +77,8 @@ import Testing
         #expect(SessionReadinessMessage(encoded: []) == nil)
         var corrupt = SessionReadinessMessage(
             role: .shell,
-            milestone: .shellReady).encoded
+            milestone: .shellReady
+        ).encoded
         corrupt[0] ^= 0xff
         #expect(SessionReadinessMessage(encoded: corrupt) == nil)
     }
@@ -92,9 +93,10 @@ import Testing
         let bytes = try SessionChannel.receive(
             from: descriptors.0,
             maximumBytes: SessionReadinessMessage.encodedSize)
-        #expect(SessionReadinessMessage(encoded: bytes) ==
-            SessionReadinessMessage(
-                role: .compositor,
-                milestone: .compositorReady))
+        #expect(
+            SessionReadinessMessage(encoded: bytes)
+                == SessionReadinessMessage(
+                    role: .compositor,
+                    milestone: .compositorReady))
     }
 }

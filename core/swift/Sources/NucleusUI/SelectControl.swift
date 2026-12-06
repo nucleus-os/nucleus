@@ -23,7 +23,7 @@ public final class SelectControl: Button, ~Sendable {
                 Set(options.map(\.id)).count == options.count,
                 "select option identities must be unique")
             if let selectedID,
-               !options.contains(where: { $0.id == selectedID })
+                !options.contains(where: { $0.id == selectedID })
             {
                 self.selectedID = nil
             }
@@ -80,15 +80,16 @@ public final class SelectControl: Button, ~Sendable {
             return .handled
         }
 
-        let menu = Menu(items: options.map { option in
-            MenuItem(
-                id: option.id,
-                title: option.title,
-                isEnabled: option.isEnabled
-            ) { [weak self] in
-                self?.selectedID = option.id
-            }
-        })
+        let menu = Menu(
+            items: options.map { option in
+                MenuItem(
+                    id: option.id,
+                    title: option.title,
+                    isEnabled: option.isEnabled
+                ) { [weak self] in
+                    self?.selectedID = option.id
+                }
+            })
         let anchorInWindow = convert(bounds, to: nil)
         let anchor = window?.sceneRect(fromWindow: anchorInWindow) ?? .zero
         scene.present(menu, anchor: anchor)
@@ -104,9 +105,9 @@ public final class SelectControl: Button, ~Sendable {
         let enabled = options.filter(\.isEnabled)
         guard !enabled.isEmpty else { return }
         guard let selectedID,
-              let current = enabled.firstIndex(where: {
-                  $0.id == selectedID
-              })
+            let current = enabled.firstIndex(where: {
+                $0.id == selectedID
+            })
         else {
             self.selectedID = enabled[0].id
             return

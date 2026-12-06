@@ -1,5 +1,6 @@
-@testable import NucleusRenderModel
 import Testing
+
+@testable import NucleusRenderModel
 
 @MainActor
 @Suite struct RenderAnimationTests {
@@ -24,12 +25,18 @@ import Testing
         // --- basic linear opacity 0→1 over 1s ---
         do {
             let store = seededStore()
-            store.addAnimation(layerId: 1, AnimationRecord(
-                id: AnimationID(raw: 1), layerId: 1,
-                animation: .basic(BasicAnimation(
-                    keyPath: .opacity, fromValue: 0, toValue: 1, duration: 1.0, timingFunction: .linear))))
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 1), layerId: 1,
+                    animation: .basic(
+                        BasicAnimation(
+                            keyPath: .opacity, fromValue: 0, toValue: 1, duration: 1.0,
+                            timingFunction: .linear))))
             // Seeded to the start value.
-            #expect(approx(store.snapshot().get(1)?.presentation.override_?.opacity ?? -1, 0), "opacity-seed")
+            #expect(
+                approx(store.snapshot().get(1)?.presentation.override_?.opacity ?? -1, 0),
+                "opacity-seed")
             #expect(store.hasActiveAnimations, "opacity-active-before")
 
             let active = store.tick(presentTimeNs: ns(0.5))
@@ -41,8 +48,12 @@ import Testing
             #expect(!stillActive, "opacity-tick-done")
             #expect(!store.hasActiveAnimations, "opacity-inactive-after")
             // Final value committed to the model; override field cleared.
-            #expect(approx(store.snapshot().get(1)?.model.properties.opacity ?? -1, 1.0), "opacity-commit")
-            #expect(store.snapshot().get(1)?.presentation.override_?.opacity == nil, "opacity-override-cleared")
+            #expect(
+                approx(store.snapshot().get(1)?.model.properties.opacity ?? -1, 1.0),
+                "opacity-commit")
+            #expect(
+                store.snapshot().get(1)?.presentation.override_?.opacity == nil,
+                "opacity-override-cleared")
             // A completed stop event fired.
             let events = store.drainAnimationEvents()
             let sawStop = events.contains {
@@ -58,29 +69,39 @@ import Testing
         // --- damped spring positionX 0→100 settles and commits ---
         do {
             let store = seededStore()
-            store.addAnimation(layerId: 1, AnimationRecord(
-                id: AnimationID(raw: 2), layerId: 1,
-                animation: .spring(SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 100))))
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 2), layerId: 1,
+                    animation: .spring(
+                        SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 100))))
             var step = 0.016
             while step <= 4.0 {
                 store.tick(presentTimeNs: ns(step))
                 step += 0.016
             }
             #expect(!store.hasActiveAnimations, "spring-settled")
-            #expect(approx(store.snapshot().get(1)?.model.properties.position.x ?? -1, 100, 0.5), "spring-commit")
-            #expect(store.snapshot().get(1)?.presentation.override_?.position == nil, "spring-override-cleared")
+            #expect(
+                approx(store.snapshot().get(1)?.model.properties.position.x ?? -1, 100, 0.5),
+                "spring-commit")
+            #expect(
+                store.snapshot().get(1)?.presentation.override_?.position == nil,
+                "spring-override-cleared")
         }
 
         // --- compound-frame basic over 1s ---
         do {
             let store = seededStore()
-            store.addAnimation(layerId: 1, AnimationRecord(
-                id: AnimationID(raw: 3), layerId: 1,
-                animation: .basicFrame(BasicFrameAnimation(
-                    keyPath: .frame,
-                    fromValue: Frame(left: 0, top: 0, right: 100, bottom: 100),
-                    toValue: Frame(left: 10, top: 20, right: 110, bottom: 120),
-                    duration: 1.0, timingFunction: .linear))))
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 3), layerId: 1,
+                    animation: .basicFrame(
+                        BasicFrameAnimation(
+                            keyPath: .frame,
+                            fromValue: Frame(left: 0, top: 0, right: 100, bottom: 100),
+                            toValue: Frame(left: 10, top: 20, right: 110, bottom: 120),
+                            duration: 1.0, timingFunction: .linear))))
             store.tick(presentTimeNs: ns(0.5))
             let pos = store.snapshot().get(1)?.effectivePosition() ?? Point2D(x: -1, y: -1)
             let b = store.snapshot().get(1)?.effectiveBounds() ?? Bounds(w: -1, h: -1)
@@ -88,19 +109,30 @@ import Testing
             #expect(approx(b.w, 100) && approx(b.h, 100), "frame-mid-bounds")
             store.tick(presentTimeNs: ns(1.0))
             let mp = store.snapshot().get(1)?.model.properties
-            #expect(approx(mp?.position.x ?? -1, 10) && approx(mp?.position.y ?? -1, 20), "frame-commit-position")
-            #expect(approx(mp?.bounds.w ?? -1, 100) && approx(mp?.bounds.h ?? -1, 120 - 20), "frame-commit-bounds")
-            #expect(store.snapshot().get(1)?.presentation.override_ == nil, "frame-override-collapsed")
+            #expect(
+                approx(mp?.position.x ?? -1, 10) && approx(mp?.position.y ?? -1, 20),
+                "frame-commit-position")
+            #expect(
+                approx(mp?.bounds.w ?? -1, 100) && approx(mp?.bounds.h ?? -1, 120 - 20),
+                "frame-commit-bounds")
+            #expect(
+                store.snapshot().get(1)?.presentation.override_ == nil, "frame-override-collapsed")
         }
 
         // --- transform-component animation rebuilds + clears the matrix ---
         do {
             let store = seededStore()
-            store.addAnimation(layerId: 1, AnimationRecord(
-                id: AnimationID(raw: 4), layerId: 1,
-                animation: .basic(BasicAnimation(
-                    keyPath: .transformScaleX, fromValue: 1, toValue: 2, duration: 1.0, timingFunction: .linear))))
-            #expect(store.snapshot().get(1)?.presentation.override_?.transform != nil, "transform-seeded")
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 4), layerId: 1,
+                    animation: .basic(
+                        BasicAnimation(
+                            keyPath: .transformScaleX, fromValue: 1, toValue: 2, duration: 1.0,
+                            timingFunction: .linear))))
+            #expect(
+                store.snapshot().get(1)?.presentation.override_?.transform != nil,
+                "transform-seeded")
             store.tick(presentTimeNs: ns(0.5))
             // Halfway: scaleX ~1.5 → matrix m[0] ~1.5 (column-major sx at index 0).
             let m = store.snapshot().get(1)?.presentation.override_?.transform?.m
@@ -109,21 +141,29 @@ import Testing
             #expect(!store.hasActiveAnimations, "transform-done")
             // Transform components never commit to the model; on completion the
             // override transform collapses away.
-            #expect(store.snapshot().get(1)?.presentation.override_?.transform == nil, "transform-cleared")
+            #expect(
+                store.snapshot().get(1)?.presentation.override_?.transform == nil,
+                "transform-cleared")
         }
 
         // --- velocity-preserving retarget keeps one slot ---
         do {
             let store = seededStore()
-            store.addAnimation(layerId: 1, AnimationRecord(
-                id: AnimationID(raw: 5), layerId: 1,
-                animation: .spring(SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 100))))
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 5), layerId: 1,
+                    animation: .spring(
+                        SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 100))))
             store.tick(presentTimeNs: ns(0.1))
             _ = store.drainAnimationEvents()
             // Retarget the same slot mid-flight.
-            store.addAnimation(layerId: 1, AnimationRecord(
-                id: AnimationID(raw: 6), layerId: 1,
-                animation: .spring(SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 50))))
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 6), layerId: 1,
+                    animation: .spring(
+                        SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 50))))
             #expect(store.snapshot().get(1)?.animations.count == 1, "retarget-single-slot")
             let events = store.drainAnimationEvents()
             let sawReplace = events.contains {
@@ -138,10 +178,12 @@ import Testing
             var table = ImplicitActionTable()
             #expect(table.frameFor(.windowRoot) == nil, "implicit-empty")
             table.replace([
-                ImplicitActionRow(role: .windowRoot, keyPath: .frame, kind: .spring,
-                                  mass: 2, stiffness: 333, damping: 44),
-                ImplicitActionRow(role: .notification, keyPath: .opacity, kind: .scalar,
-                                  duration: 0.75, c1x: 0.1, c2x: 0.9, c2y: 1),
+                ImplicitActionRow(
+                    role: .windowRoot, keyPath: .frame, kind: .spring,
+                    mass: 2, stiffness: 333, damping: 44),
+                ImplicitActionRow(
+                    role: .notification, keyPath: .opacity, kind: .scalar,
+                    duration: 0.75, c1x: 0.1, c2x: 0.9, c2y: 1),
             ])
             #expect(approx(table.frameFor(.windowRoot)?.stiffness ?? -1, 333), "implicit-frame")
             #expect((table.opacityFor(.notification)?.duration ?? -1) == 0.75, "implicit-opacity")

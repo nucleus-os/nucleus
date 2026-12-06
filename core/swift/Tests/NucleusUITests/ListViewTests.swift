@@ -1,7 +1,7 @@
 import NucleusUITestSupport
 import Testing
-@testable import NucleusUI
 
+@testable import NucleusUI
 
 /// Variable row heights, and rows that follow their item rather than their slot.
 @MainActor
@@ -12,9 +12,10 @@ import Testing
         list.frame = Rect(x: 0, y: 0, width: 200, height: 100)
         list.overscan = 0
         list.makeRow = { View() }
-        let heights = Dictionary(uniqueKeysWithValues: (0..<rowCount).map {
-            (CollectionItemID($0), Double(20 + ($0 % 3) * 20))
-        })
+        let heights = Dictionary(
+            uniqueKeysWithValues: (0..<rowCount).map {
+                (CollectionItemID($0), Double(20 + ($0 % 3) * 20))
+            })
         list.measureRow = { item, _ in
             heights[item.id] ?? 0
         }
@@ -161,20 +162,22 @@ import Testing
         list.makeRow = { View() }
         var configured: [CollectionItemID] = []
         list.configureRow = { _, item, _ in configured.append(item.id) }
-        list.applySnapshot(try! CollectionSnapshot(items: [
-            CollectionItem(id: "a"),
-            CollectionItem(id: "b"),
-            CollectionItem(id: "c"),
-        ]))
+        list.applySnapshot(
+            try! CollectionSnapshot(items: [
+                CollectionItem(id: "a"),
+                CollectionItem(id: "b"),
+                CollectionItem(id: "c"),
+            ]))
         list.layoutIfNeeded()
 
         let retained = list.rowView(forItemID: "b")
         configured.removeAll()
-        list.applySnapshot(try! CollectionSnapshot(items: [
-            CollectionItem(id: "a"),
-            CollectionItem(id: "b", revision: 1),
-            CollectionItem(id: "c"),
-        ]))
+        list.applySnapshot(
+            try! CollectionSnapshot(items: [
+                CollectionItem(id: "a"),
+                CollectionItem(id: "b", revision: 1),
+                CollectionItem(id: "c"),
+            ]))
         list.layoutIfNeeded()
         #expect(configured == [CollectionItemID("b")])
         #expect(list.rowView(forItemID: "b") === retained)

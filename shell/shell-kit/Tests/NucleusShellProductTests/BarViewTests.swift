@@ -1,6 +1,7 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
+
 @testable import NucleusShellProduct
 
 /// A widget that reports what the framework asked of it.
@@ -54,8 +55,9 @@ private final class TestWidget: BarWidget {
         bar.layoutIfNeeded()
 
         let center = bar.widgets(in: .center)[0].barCoordinateFrame()
-        #expect(abs(center.origin.x + center.size.width / 2 - 200) < 0.001,
-                "still centred despite a much wider start section")
+        #expect(
+            abs(center.origin.x + center.size.width / 2 - 200) < 0.001,
+            "still centred despite a much wider start section")
     }
 
     @Test func theCenterStaysCenteredWhenTheBarResizes() {

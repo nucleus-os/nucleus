@@ -1,5 +1,6 @@
 import NucleusPresentationBackendContractTestSupport
 import Testing
+
 @testable import NucleusCompositorRendererLinux
 
 private struct DRMScanoutContractAdapter:
@@ -68,7 +69,9 @@ private struct DRMScanoutContractAdapter:
 struct DRMScanoutPresenterContractTests {
     @Test
     func satisfiesSharedPresentationBackendContract() {
-        #expect(validatePresentationBackendContract(
-            DRMScanoutContractAdapter()).isEmpty)
+        #expect(
+            validatePresentationBackendContract(
+                DRMScanoutContractAdapter()
+            ).isEmpty)
     }
 }

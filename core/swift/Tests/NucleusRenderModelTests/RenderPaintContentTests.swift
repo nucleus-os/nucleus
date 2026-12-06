@@ -1,6 +1,7 @@
-@testable import NucleusRenderModel
 import NucleusTypes
 import Testing
+
+@testable import NucleusRenderModel
 
 @MainActor
 @Suite struct RenderPaintContentTests {
@@ -10,8 +11,11 @@ import Testing
 
         // --- register a command list: fresh non-zero handle, refcount 1 ---
         let cmds: [PaintCommand] = [
-            PaintCommand(kind: .rect, x: 0, y: 0, w: 100, h: 100, color: Color(r: 0, g: 0, b: 0, a: 0.08)),
-            PaintCommand(kind: .roundedRect, x: 8, y: 8, w: 40, h: 16, radius: 4, color: Color(r: 1, g: 1, b: 1, a: 1)),
+            PaintCommand(
+                kind: .rect, x: 0, y: 0, w: 100, h: 100, color: Color(r: 0, g: 0, b: 0, a: 0.08)),
+            PaintCommand(
+                kind: .roundedRect, x: 8, y: 8, w: 40, h: 16, radius: 4,
+                color: Color(r: 1, g: 1, b: 1, a: 1)),
             PaintCommand(kind: .image, x: 0, y: 0, w: 100, h: 100, imageHandle: 7),
         ]
         let h = store.register(cmds, width: 120, height: 80)
@@ -29,10 +33,10 @@ import Testing
         #expect(store.count == 2, "second-count")
 
         // --- retain then release keeps the entry until the last ref drops ---
-        store.retain(h)            // refs: 2
-        store.release(h)           // refs: 1
+        store.retain(h)  // refs: 2
+        store.release(h)  // refs: 1
         #expect(store.commands(h) != nil, "retain-keeps")
-        store.release(h)           // refs: 0 -> evict
+        store.release(h)  // refs: 0 -> evict
         #expect(store.commands(h) == nil, "release-evicts")
         #expect(store.count == 1, "evict-count")
 

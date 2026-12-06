@@ -17,18 +17,16 @@ package struct NucleusDesktopDmaBufFormat:
 }
 
 @MainActor
-@safe final class NucleusDesktopDmaBufFeedback:
+@safe
+final class NucleusDesktopDmaBufFeedback:
     ZwpLinuxDmabufFeedbackV1Events
 {
-    private let proxy:
-        WaylandProxy<ZwpLinuxDmabufFeedbackV1Client>
-    private let onFormatsChanged:
-        ([NucleusDesktopDmaBufFormat]) -> Void
+    private let proxy: WaylandProxy<ZwpLinuxDmabufFeedbackV1Client>
+    private let onFormatsChanged: ([NucleusDesktopDmaBufFormat]) -> Void
     private let onMainDeviceChanged: (UInt64?) -> Void
     private var formatTable: [NucleusDesktopDmaBufFormat] = []
     private var pendingIndices: [UInt16] = []
-    private var publishedFormats:
-        [NucleusDesktopDmaBufFormat] = []
+    private var publishedFormats: [NucleusDesktopDmaBufFormat] = []
 
     init(
         proxy: WaylandProxy<ZwpLinuxDmabufFeedbackV1Client>,
@@ -119,9 +117,9 @@ package struct NucleusDesktopDmaBufFormat:
     ) -> [NucleusDesktopDmaBufFormat] {
         let entrySize = 16
         guard descriptor >= 0,
-              size > 0,
-              size <= 1_048_576,
-              Int(size).isMultiple(of: entrySize)
+            size > 0,
+            size <= 1_048_576,
+            Int(size).isMultiple(of: entrySize)
         else { return [] }
         var bytes = [UInt8](repeating: 0, count: Int(size))
         let byteCount = bytes.count
@@ -144,8 +142,9 @@ package struct NucleusDesktopDmaBufFormat:
         {
             let format = loadUInt32LE(bytes, at: base)
             let modifier = loadUInt64LE(bytes, at: base + 8)
-            formats.append(NucleusDesktopDmaBufFormat(
-                format: format, modifier: modifier))
+            formats.append(
+                NucleusDesktopDmaBufFormat(
+                    format: format, modifier: modifier))
         }
         return formats
     }
@@ -153,8 +152,9 @@ package struct NucleusDesktopDmaBufFormat:
     static func decodeDevice(
         _ device: WaylandClientArrayView
     ) -> UInt64? {
-        guard let values =
-            device.copiedElements(of: dev_t.self)
+        guard
+            let values =
+                device.copiedElements(of: dev_t.self)
         else { return nil }
         return decodeDeviceElements(values)
     }
@@ -179,7 +179,8 @@ package struct NucleusDesktopDmaBufFormat:
     ) -> UInt64 {
         var result: UInt64 = 0
         for byte in 0..<8 {
-            result |= UInt64(bytes[index + byte])
+            result |=
+                UInt64(bytes[index + byte])
                 << UInt64(byte * 8)
         }
         return result

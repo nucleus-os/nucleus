@@ -105,7 +105,7 @@ extension View {
     package func semanticHitTest(_ point: Point) -> View? {
         guard !isHidden, isHitTestingEnabled else { return nil }
         if let transform = transformAboutAnchor(),
-           transform.inverted() == nil
+            transform.inverted() == nil
         {
             return nil
         }

@@ -1,5 +1,6 @@
-import Testing
 import NucleusCompositorInputC
+import Testing
+
 @testable import NucleusCompositorWaylandRuntime
 
 @MainActor
@@ -8,10 +9,17 @@ struct SeatSessionOwnershipTests {
     @Test
     func failedNativeOpenReleasesListenerExactlyOnce() {
         for _ in 0..<256 {
-            let session = unsafe SeatSession.open(using: .init(
-                open: { _, _ in nil },
-                close: { _ in Issue.record("failed open attempted close"); return 0 },
-                disable: { _ in Issue.record("failed open attempted disable"); return 0 }))
+            let session = unsafe SeatSession.open(
+                using: .init(
+                    open: { _, _ in nil },
+                    close: { _ in
+                        Issue.record("failed open attempted close")
+                        return 0
+                    },
+                    disable: { _ in
+                        Issue.record("failed open attempted disable")
+                        return 0
+                    }))
             #expect(session == nil)
         }
     }
@@ -23,22 +31,23 @@ struct SeatSessionOwnershipTests {
         var userdata: UnsafeMutableRawPointer?
         var disableCalls = 0
         var closeCalls = 0
-        var session: SeatSession? = unsafe SeatSession.open(using: .init(
-            open: {
-                unsafe listener = $0?.pointee
-                unsafe userdata = $1
-                return unsafe fakeHandle
-            },
-            close: { handle in
-                #expect(unsafe handle == fakeHandle)
-                closeCalls += 1
-                return 0
-            },
-            disable: { handle in
-                #expect(unsafe handle == fakeHandle)
-                disableCalls += 1
-                return 0
-            }))
+        var session: SeatSession? = unsafe SeatSession.open(
+            using: .init(
+                open: {
+                    unsafe listener = $0?.pointee
+                    unsafe userdata = $1
+                    return unsafe fakeHandle
+                },
+                close: { handle in
+                    #expect(unsafe handle == fakeHandle)
+                    closeCalls += 1
+                    return 0
+                },
+                disable: { handle in
+                    #expect(unsafe handle == fakeHandle)
+                    disableCalls += 1
+                    return 0
+                }))
         #expect(session != nil)
         session?.onDisable = { false }
 

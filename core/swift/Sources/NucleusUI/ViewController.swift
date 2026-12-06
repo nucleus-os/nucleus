@@ -2,8 +2,7 @@
 open class ViewController: Responder, ~Sendable {
     private var loaded = false
     private var storedView: View?
-    package var ownedObservationTokens:
-        [ObjectIdentifier: RetainedObservationToken] = [:]
+    package var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] = [:]
     public var representedObject: Any?
     package weak var parentWindow: Window?
 
@@ -29,10 +28,8 @@ open class ViewController: Responder, ~Sendable {
     open func viewDidLayout() {}
 
     public var view: View {
-        get {
-            loadViewIfNeeded()
-            return storedView!
-        }
+        loadViewIfNeeded()
+        return storedView!
     }
 
     package var rootView: View? {

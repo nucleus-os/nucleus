@@ -1,6 +1,6 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 /// Keyboard focus traversal. Order is derived from tree position rather than
 /// authored as a linked list, because a tree rebuilt from a body closure would

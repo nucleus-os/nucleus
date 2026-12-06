@@ -145,13 +145,15 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
             return
         }
         guard !surface.committed, !surface.hasCurrentBuffer else {
-            request.postError(.alreadyConstructed, message: "surface already committed a buffer")  // already_constructed
+            // already_constructed
+            request.postError(.alreadyConstructed, message: "surface already committed a buffer")
             return
         }
         if let output {
             let key = ObjectIdentifier(output)
             guard !lockedOutputs.contains(key) else {
-                request.postError(.duplicateOutput, message: "output already has a lock surface")  // duplicate_output
+                // duplicate_output
+                request.postError(.duplicateOutput, message: "output already has a lock surface")
                 return
             }
         }
@@ -276,7 +278,8 @@ extension ExtSessionLockSurface: ExtSessionLockSurfaceV1Requests {
     // ack_configure(serial)
     func ackConfigure(_ request: WaylandRequest<ExtSessionLockSurfaceV1Server>, serial: UInt32) {
         guard serial == lastConfigureSerial else {
-            request.postError(.invalidSerial, message: "invalid configure serial")  // invalid_serial
+            // invalid_serial
+            request.postError(.invalidSerial, message: "invalid configure serial")
             return
         }
         ackedSerial = serial

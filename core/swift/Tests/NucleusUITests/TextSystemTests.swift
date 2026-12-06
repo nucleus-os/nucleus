@@ -1,6 +1,7 @@
 import NucleusUITestSupport
-@testable import NucleusUI
 import Testing
+
+@testable import NucleusUI
 
 @MainActor
 @Suite(.uiContext) struct TextSystemTests {
@@ -50,7 +51,7 @@ import Testing
                         text: attributedText.string,
                         frame: Rect(x: 0, y: 0, width: 40, height: 10),
                         baselineOffsetFromTop: 8
-                    ),
+                    )
                 ]
             )
         }
@@ -88,12 +89,13 @@ import Testing
         ) -> [TextSelectionRect]? {
             selectionQueryCount += 1
             return [
-                TextSelectionRect(rect: Rect(
-                    x: Double(range.lowerBound) * 4,
-                    y: 0,
-                    width: Double(range.count) * 4,
-                    height: 10
-                )),
+                TextSelectionRect(
+                    rect: Rect(
+                        x: Double(range.lowerBound) * 4,
+                        y: 0,
+                        width: Double(range.count) * 4,
+                        height: 10
+                    ))
             ]
         }
     }
@@ -116,10 +118,11 @@ import Testing
         #expect(storage.glyphPosition(at: Point(x: 3, y: 2))?.utf16Offset == 1)
         #expect(storage.glyphPosition(at: Point(x: 7, y: 2))?.utf16Offset == 1)
         #expect(storage.selectionRects(forUTF16Range: 1..<3)?.count == 1)
-        #expect(storage.caretGeometry(
-            atUTF16Offset: 2,
-            affinity: .upstream
-        )?.affinity == .upstream)
+        #expect(
+            storage.caretGeometry(
+                atUTF16Offset: 2,
+                affinity: .upstream
+            )?.affinity == .upstream)
         #expect(backend.creationCount == 1)
         #expect(backend.glyphQueryCount == 2)
         #expect(backend.selectionQueryCount == 1)

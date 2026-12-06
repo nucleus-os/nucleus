@@ -23,26 +23,37 @@ enum WaylandRelativePointerFixture {
         guard let client = WaylandTestClient(display: router.display) else { fail("client") }
         let globals = client.globals()
         func name(_ iface: String) -> (name: UInt32, version: UInt32) {
-            guard let g = globals.first(where: { $0.interface == iface }) else { fail("no \(iface)") }
+            guard let g = globals.first(where: { $0.interface == iface }) else {
+                fail("no \(iface)")
+            }
             return (g.name, g.version)
         }
         let seatG = name("wl_seat")
         let relG = name("zwp_relative_pointer_manager_v1")
 
         // ids: seat 3, pointer 4, relative-mgr 5, relative-pointer 6.
-        let seatId: UInt32 = 3, ptrId: UInt32 = 4, mgrId: UInt32 = 5, relId: UInt32 = 6
+        let seatId: UInt32 = 3
+        let ptrId: UInt32 = 4
+        let mgrId: UInt32 = 5
+        let relId: UInt32 = 6
 
         var a = WireBuilder()
         a.message(object: 2, opcode: 0) {  // bind wl_seat
-            $0.uint(seatG.name); $0.string("wl_seat"); $0.uint(seatG.version); $0.newId(seatId)
+            $0.uint(seatG.name)
+            $0.string("wl_seat")
+            $0.uint(seatG.version)
+            $0.newId(seatId)
         }
         a.message(object: seatId, opcode: 0) { $0.newId(ptrId) }  // get_pointer
         a.message(object: 2, opcode: 0) {  // bind relative-pointer manager
-            $0.uint(relG.name); $0.string("zwp_relative_pointer_manager_v1")
-            $0.uint(relG.version); $0.newId(mgrId)
+            $0.uint(relG.name)
+            $0.string("zwp_relative_pointer_manager_v1")
+            $0.uint(relG.version)
+            $0.newId(mgrId)
         }
         a.message(object: mgrId, opcode: 1) {  // get_relative_pointer(id, pointer)
-            $0.newId(relId); $0.object(ptrId)
+            $0.newId(relId)
+            $0.object(ptrId)
         }
         guard client.send(a) else { fail("send a") }
         client.pump()

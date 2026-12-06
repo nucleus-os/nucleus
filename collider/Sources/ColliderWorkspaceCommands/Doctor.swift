@@ -234,7 +234,7 @@ struct WorkspaceDoctor {
                 scope: "cef")
             + paths(
                 [
-                    "chromium/source.lock.json",
+                    "chromium/source.lock.json"
                 ],
                 under: context.root,
                 scope: "cef")

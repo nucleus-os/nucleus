@@ -16,7 +16,8 @@ func pumpWaylandFixtureClient(_ client: NucleusDesktopConnection) -> Int32 {
         events: Int16(POLLIN),
         revents: 0)
     let pollResult = unsafe poll(&descriptor, 1, 0)
-    let readable = pollResult > 0
+    let readable =
+        pollResult > 0
         && descriptor.revents & Int16(POLLIN) != 0
     return preparation.read.complete(readable: readable)
 }

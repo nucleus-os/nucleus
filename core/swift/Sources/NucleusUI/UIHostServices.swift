@@ -86,18 +86,20 @@ public struct UIHostServices: ~Sendable {
         self.diagnosticSink = diagnosticSink
 
         textSystem.diagnosticHandler = { [weak textSystem] issue in
-            diagnosticSink(UIHostDiagnostic(
-                service: .text,
-                operation: issue.operation,
-                generation: textSystem?.installationGeneration,
-                failure: .text(issue)))
+            diagnosticSink(
+                UIHostDiagnostic(
+                    service: .text,
+                    operation: issue.operation,
+                    generation: textSystem?.installationGeneration,
+                    failure: .text(issue)))
         }
         pasteboard.diagnosticHandler = { [weak pasteboard] operation, failure in
-            diagnosticSink(UIHostDiagnostic(
-                service: .pasteboard,
-                operation: operation,
-                generation: pasteboard?.adapterGeneration,
-                failure: .pasteboard(failure)))
+            diagnosticSink(
+                UIHostDiagnostic(
+                    service: .pasteboard,
+                    operation: operation,
+                    generation: pasteboard?.adapterGeneration,
+                    failure: .pasteboard(failure)))
         }
     }
 
@@ -120,11 +122,12 @@ public struct UIHostServices: ~Sendable {
         guard requiresTextBackend, !textSystem.hasInstalledBackend else {
             return true
         }
-        diagnosticSink(UIHostDiagnostic(
-            service: .text,
-            operation: "materialize-retained-ui",
-            generation: textSystem.installationGeneration,
-            failure: .text(.missingBackend)))
+        diagnosticSink(
+            UIHostDiagnostic(
+                service: .text,
+                operation: "materialize-retained-ui",
+                generation: textSystem.installationGeneration,
+                failure: .text(.missingBackend)))
         return false
     }
 
@@ -133,8 +136,8 @@ public struct UIHostServices: ~Sendable {
     }
 }
 
-private extension TextSystemIssue {
-    var operation: String {
+extension TextSystemIssue {
+    fileprivate var operation: String {
         switch self {
         case .missingBackend:
             "resolve-backend"

@@ -1,4 +1,4 @@
-import Foundation // FileHandle.standardError reports benchmark failures.
+import Foundation  // FileHandle.standardError reports benchmark failures.
 import NucleusBenchmarkSupport
 
 @main
@@ -6,7 +6,8 @@ struct NucleusHeadlessBenchmarks {
     @MainActor
     static func main() async {
         do {
-            let workloads = publicationBenchmarks()
+            let workloads =
+                publicationBenchmarks()
                 + textAndCollectionBenchmarks()
                 + resourceBenchmarks()
                 + renderModelBenchmarks()

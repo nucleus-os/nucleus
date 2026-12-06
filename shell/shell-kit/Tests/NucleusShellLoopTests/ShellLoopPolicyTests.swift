@@ -1,6 +1,7 @@
 import Glibc
 import NucleusShellSignalC
 import Testing
+
 @testable import NucleusWindowClientRuntime
 
 @Suite struct ShellLoopPolicyTests {
@@ -35,24 +36,30 @@ import Testing
     }
 
     @Test func zeroEventSourcesRemainDeadlineDriven() {
-        #expect(!NucleusWindowClientPollInterestPolicy.shouldRegister(
-            fileDescriptor: 70,
-            events: 0))
-        #expect(NucleusWindowClientPollInterestPolicy.shouldRegister(
-            fileDescriptor: 70,
-            events: Int16(POLLIN)))
-        #expect(!NucleusWindowClientPollInterestPolicy.shouldRegister(
-            fileDescriptor: -1,
-            events: Int16(POLLIN)))
+        #expect(
+            !NucleusWindowClientPollInterestPolicy.shouldRegister(
+                fileDescriptor: 70,
+                events: 0))
+        #expect(
+            NucleusWindowClientPollInterestPolicy.shouldRegister(
+                fileDescriptor: 70,
+                events: Int16(POLLIN)))
+        #expect(
+            !NucleusWindowClientPollInterestPolicy.shouldRegister(
+                fileDescriptor: -1,
+                events: Int16(POLLIN)))
     }
 
     @Test func flushBackpressureAddsWriteInterestWithoutDisconnecting() {
-        #expect(NucleusWindowClientFlushDisposition.classify(
-            result: -1, error: EAGAIN) == .needsWrite)
-        #expect(NucleusWindowClientFlushDisposition.classify(
-            result: -1, error: EPIPE) == .disconnected(error: EPIPE))
-        #expect(NucleusWindowClientFlushDisposition.classify(
-            result: 0, error: EPIPE) == .flushed)
+        #expect(
+            NucleusWindowClientFlushDisposition.classify(
+                result: -1, error: EAGAIN) == .needsWrite)
+        #expect(
+            NucleusWindowClientFlushDisposition.classify(
+                result: -1, error: EPIPE) == .disconnected(error: EPIPE))
+        #expect(
+            NucleusWindowClientFlushDisposition.classify(
+                result: 0, error: EPIPE) == .flushed)
     }
 
     @Test func earliestDeadlineWinsAndRoundsUp() {
@@ -75,23 +82,28 @@ import Testing
     }
 
     @Test func aStalledPresentationDeadlineRebases() {
-        #expect(NucleusWindowClientPresentationTiming.nextDeadline(
-            previous: 100,
-            now: 1_000,
-            interval: 10) == 1_010)
-        #expect(NucleusWindowClientPresentationTiming.nextDeadline(
-            previous: 100,
-            now: 105,
-            interval: 10) == 110)
+        #expect(
+            NucleusWindowClientPresentationTiming.nextDeadline(
+                previous: 100,
+                now: 1_000,
+                interval: 10) == 1_010)
+        #expect(
+            NucleusWindowClientPresentationTiming.nextDeadline(
+                previous: 100,
+                now: 105,
+                interval: 10) == 110)
     }
 
     @Test func noDemandMeansNoRenderEvenAtADeadline() {
-        #expect(!NucleusWindowClientFrameDecision.shouldRender(
-            workPending: false, deadline: 10, now: 10))
-        #expect(!NucleusWindowClientFrameDecision.shouldRender(
-            workPending: true, deadline: 11, now: 10))
-        #expect(NucleusWindowClientFrameDecision.shouldRender(
-            workPending: true, deadline: 10, now: 10))
+        #expect(
+            !NucleusWindowClientFrameDecision.shouldRender(
+                workPending: false, deadline: 10, now: 10))
+        #expect(
+            !NucleusWindowClientFrameDecision.shouldRender(
+                workPending: true, deadline: 11, now: 10))
+        #expect(
+            NucleusWindowClientFrameDecision.shouldRender(
+                workPending: true, deadline: 10, now: 10))
     }
 
     @Test func rendererWakeWritesCoalesceIntoOnePollTurn() {

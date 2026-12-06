@@ -16,20 +16,22 @@ extension NucleusConfiguration {
 extension ShellPreferences {
     func validate(into issues: inout [ConfigValidationIssue]) {
         if cursorTheme.isEmpty || cursorTheme.utf8.count > 4 * 1024 {
-            issues.append(ConfigValidationIssue(
-                severity: .error,
-                message:
-                    "must be a non-empty UTF-8 name no longer than 4096 bytes",
-                keyPath: ["shell", "cursor_theme"]))
+            issues.append(
+                ConfigValidationIssue(
+                    severity: .error,
+                    message:
+                        "must be a non-empty UTF-8 name no longer than 4096 bytes",
+                    keyPath: ["shell", "cursor_theme"]))
         }
         if idleTimeoutSeconds == 0
             || idleTimeoutSeconds > UInt32.max / 1000
         {
-            issues.append(ConfigValidationIssue(
-                severity: .error,
-                message:
-                    "must be between 1 and \(UInt32.max / 1000) seconds",
-                keyPath: ["shell", "idle_timeout_seconds"]))
+            issues.append(
+                ConfigValidationIssue(
+                    severity: .error,
+                    message:
+                        "must be between 1 and \(UInt32.max / 1000) seconds",
+                    keyPath: ["shell", "idle_timeout_seconds"]))
         }
     }
 }
@@ -67,10 +69,11 @@ extension InputConfig {
             trackball.accelSpeed, at: ["input", "trackball"], into: &issues)
 
         if keyboard.repeatRate > 1000 {
-            issues.append(ConfigValidationIssue(
-                severity: .warning,
-                message: "must be 1000 or less; clamped",
-                keyPath: ["input", "keyboard", "repeat_rate"]))
+            issues.append(
+                ConfigValidationIssue(
+                    severity: .warning,
+                    message: "must be 1000 or less; clamped",
+                    keyPath: ["input", "keyboard", "repeat_rate"]))
         }
     }
 
@@ -80,9 +83,10 @@ extension InputConfig {
         into issues: inout [ConfigValidationIssue]
     ) {
         guard value < -1 || value > 1 else { return }
-        issues.append(ConfigValidationIssue(
-            severity: .warning,
-            message: "must be between -1 and 1; clamped",
-            keyPath: path + ["accel_speed"]))
+        issues.append(
+            ConfigValidationIssue(
+                severity: .warning,
+                message: "must be between -1 and 1; clamped",
+                keyPath: path + ["accel_speed"]))
     }
 }

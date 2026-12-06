@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusRenderer
 
 @Suite struct FrameDamageTests {

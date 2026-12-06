@@ -1,5 +1,6 @@
 import NucleusConfig
 import Testing
+
 @testable import NucleusCompositorWaylandRuntime
 
 // Which settings a device class receives, and what happens to values libinput
@@ -22,8 +23,9 @@ import Testing
         #expect(settings.tap == TouchpadConfig.defaults.tap)
         #expect(settings.naturalScroll == TouchpadConfig.defaults.naturalScroll)
         #expect(settings.clickMethod == TouchpadConfig.defaults.clickMethod)
-        #expect(settings.disableWhileTyping
-            == TouchpadConfig.defaults.disableWhileTyping)
+        #expect(
+            settings.disableWhileTyping
+                == TouchpadConfig.defaults.disableWhileTyping)
     }
 
     @Test func tapToClickAndNaturalScrollDefaultOn() {
@@ -49,8 +51,9 @@ import Testing
         #expect(settings.disableWhileTrackpointing == nil)
         // Shared pointer settings still arrive.
         #expect(settings.accelSpeed == PointerConfig.mouseDefaults.accelSpeed)
-        #expect(settings.naturalScroll
-            == PointerConfig.mouseDefaults.naturalScroll)
+        #expect(
+            settings.naturalScroll
+                == PointerConfig.mouseDefaults.naturalScroll)
     }
 
     @Test func eachPointingClassReadsItsOwnBlock() {
@@ -59,12 +62,15 @@ import Testing
             $0.trackpoint.accelSpeed = 0.2
             $0.trackball.accelSpeed = 0.3
         }
-        #expect(ResolvedDeviceSettings.resolve(config, for: .mouse)
-            .accelSpeed == 0.1)
-        #expect(ResolvedDeviceSettings.resolve(config, for: .trackpoint)
-            .accelSpeed == 0.2)
-        #expect(ResolvedDeviceSettings.resolve(config, for: .trackball)
-            .accelSpeed == 0.3)
+        #expect(
+            ResolvedDeviceSettings.resolve(config, for: .mouse)
+                .accelSpeed == 0.1)
+        #expect(
+            ResolvedDeviceSettings.resolve(config, for: .trackpoint)
+                .accelSpeed == 0.2)
+        #expect(
+            ResolvedDeviceSettings.resolve(config, for: .trackball)
+                .accelSpeed == 0.3)
     }
 
     @Test func anUnclassifiedDeviceReceivesNothing() {
@@ -80,15 +86,17 @@ import Testing
             $0.mouse.scrollMethod = .onButtonDown
             $0.mouse.scrollButton = 274
         }
-        #expect(ResolvedDeviceSettings.resolve(bound, for: .mouse)
-            .scrollButton == 274)
+        #expect(
+            ResolvedDeviceSettings.resolve(bound, for: .mouse)
+                .scrollButton == 274)
 
         let unbound = configuration {
             $0.mouse.scrollMethod = .twoFinger
             $0.mouse.scrollButton = 274
         }
-        #expect(ResolvedDeviceSettings.resolve(unbound, for: .mouse)
-            .scrollButton == nil)
+        #expect(
+            ResolvedDeviceSettings.resolve(unbound, for: .mouse)
+                .scrollButton == nil)
     }
 
     @Test func azeroScrollButtonIsTreatedAsUnset() {
@@ -96,8 +104,9 @@ import Testing
             $0.mouse.scrollMethod = .onButtonDown
             $0.mouse.scrollButton = 0
         }
-        #expect(ResolvedDeviceSettings.resolve(config, for: .mouse)
-            .scrollButton == nil)
+        #expect(
+            ResolvedDeviceSettings.resolve(config, for: .mouse)
+                .scrollButton == nil)
     }
 
     // MARK: range handling
@@ -106,18 +115,21 @@ import Testing
         // libinput rejects anything outside [-1, 1]. Clamping keeps one bad
         // value from taking every other setting on the device down with it.
         let high = configuration { $0.touchpad.accelSpeed = 4.5 }
-        #expect(ResolvedDeviceSettings.resolve(high, for: .touchpad)
-            .accelSpeed == 1)
+        #expect(
+            ResolvedDeviceSettings.resolve(high, for: .touchpad)
+                .accelSpeed == 1)
 
         let low = configuration { $0.mouse.accelSpeed = -9 }
-        #expect(ResolvedDeviceSettings.resolve(low, for: .mouse)
-            .accelSpeed == -1)
+        #expect(
+            ResolvedDeviceSettings.resolve(low, for: .mouse)
+                .accelSpeed == -1)
     }
 
     @Test func anInRangeAccelSpeedPassesThroughUnchanged() {
         let config = configuration { $0.touchpad.accelSpeed = -0.75 }
-        #expect(ResolvedDeviceSettings.resolve(config, for: .touchpad)
-            .accelSpeed == -0.75)
+        #expect(
+            ResolvedDeviceSettings.resolve(config, for: .touchpad)
+                .accelSpeed == -0.75)
     }
 
     // MARK: xkb rules

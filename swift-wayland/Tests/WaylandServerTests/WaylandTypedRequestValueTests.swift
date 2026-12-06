@@ -1,8 +1,9 @@
 import Glibc
 import Testing
 import WaylandProtocolTypes
-@testable import WaylandServer
 import WaylandServerC
+
+@testable import WaylandServer
 
 @MainActor
 @Suite

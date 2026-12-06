@@ -1,7 +1,8 @@
 import Testing
-@testable import NucleusRenderer
-import VulkanC
 import Vulkan
+import VulkanC
+
+@testable import NucleusRenderer
 
 // Converted from NucleusVulkanCoreSmoke: the generated NucleusVulkan binding
 // core (scoped enums carry canonical codes, option sets compose, typed handles
@@ -13,8 +14,11 @@ import Vulkan
         // Scoped enums carry the canonical Vulkan codes.
         #expect(VK.Result.success.rawValue == 0, "result-success")
         #expect(VK.Result.errorOutOfHostMemory.rawValue == -1, "result-error")
-        #expect(VK.Result.success.isSuccess && !VK.Result.success.isError, "result-classify-success")
-        #expect(VK.Result.errorDeviceLost.isError && !VK.Result.errorDeviceLost.isSuccess, "result-classify-error")
+        #expect(
+            VK.Result.success.isSuccess && !VK.Result.success.isError, "result-classify-success")
+        #expect(
+            VK.Result.errorDeviceLost.isError && !VK.Result.errorDeviceLost.isSuccess,
+            "result-classify-error")
         #expect(VK.Result.suboptimalKHR.isSuccess, "result-classify-positive-khr")
         #expect(VK.Format.r8g8b8a8Unorm.rawValue == 37, "format-rgba")
 
@@ -24,7 +28,9 @@ import Vulkan
 
         // Option sets compose like Vulkan flag words.
         let usage: VK.ImageUsageFlags = [.colorAttachmentBit, .sampledBit]
-        #expect(usage.contains(.sampledBit) && usage.contains(.colorAttachmentBit), "optionset-contains")
+        #expect(
+            usage.contains(.sampledBit) && usage.contains(.colorAttachmentBit), "optionset-contains"
+        )
         #expect(!usage.contains(.transferSrcBit), "optionset-excludes")
         #expect(VK.QueueFlags.graphicsBit.rawValue == 0x1, "optionset-bit")
         #expect(VK.ImageUsageFlags(rawValue: 0x14) == usage, "optionset-rawvalue-eq")

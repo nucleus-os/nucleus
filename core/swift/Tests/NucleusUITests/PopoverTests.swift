@@ -1,6 +1,6 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 /// Popup placement. Pure geometry, and the part most likely to be wrong at a
 /// screen edge — which is exactly where it is hardest to reproduce by hand.
@@ -186,10 +186,11 @@ import NucleusUI
         scene.present(popover)
 
         let inside = popover.placement.frame
-        scene.dispatchEvent(Event(
-            type: .pointerDown,
-            location: Point(
-                x: inside.origin.x + 5, y: inside.origin.y + 5)))
+        scene.dispatchEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(
+                    x: inside.origin.x + 5, y: inside.origin.y + 5)))
         #expect(scene.popovers.count == 1)
     }
 
@@ -337,15 +338,17 @@ import NucleusUI
         scene.makeKey(window)
         scene.displayBounds = Rect(x: 0, y: 0, width: 400, height: 300)
 
-        scene.dispatchEvent(Event(
-            type: .pointerMoved, location: Point(x: 60, y: 55),
-            timestampNanoseconds: 0))
+        scene.dispatchEvent(
+            Event(
+                type: .pointerMoved, location: Point(x: 60, y: 55),
+                timestampNanoseconds: 0))
         #expect(scene.popovers.isEmpty, "not yet")
 
         scene.updateToolTip(atNanoseconds: scene.toolTipDelayNanoseconds)
         #expect(scene.popovers.count == 1, "the tooltip is drawn as a popover")
-        #expect(!scene.popovers[0].window.participatesInHitTesting,
-                "it must never sit between the pointer and what it describes")
+        #expect(
+            !scene.popovers[0].window.participatesInHitTesting,
+            "it must never sit between the pointer and what it describes")
     }
 
     /// Leaving the area retires the tooltip's popover with it.
@@ -364,15 +367,17 @@ import NucleusUI
         scene.makeKey(window)
         scene.displayBounds = Rect(x: 0, y: 0, width: 400, height: 300)
 
-        scene.dispatchEvent(Event(
-            type: .pointerMoved, location: Point(x: 60, y: 55),
-            timestampNanoseconds: 0))
+        scene.dispatchEvent(
+            Event(
+                type: .pointerMoved, location: Point(x: 60, y: 55),
+                timestampNanoseconds: 0))
         scene.updateToolTip(atNanoseconds: scene.toolTipDelayNanoseconds)
         #expect(scene.popovers.count == 1)
 
-        scene.dispatchEvent(Event(
-            type: .pointerMoved, location: Point(x: 300, y: 200),
-            timestampNanoseconds: 10_000_000_000))
+        scene.dispatchEvent(
+            Event(
+                type: .pointerMoved, location: Point(x: 300, y: 200),
+                timestampNanoseconds: 10_000_000_000))
         #expect(scene.popovers.isEmpty)
     }
 }

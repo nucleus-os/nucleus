@@ -1,7 +1,8 @@
-import Testing
-import VulkanC
-import Vulkan
 import NucleusSkiaGraphiteBridge
+import Testing
+import Vulkan
+import VulkanC
+
 @testable import NucleusRenderer
 
 // pixel-format conversion (hardware-independent), plus the GPU surface readback
@@ -28,7 +29,10 @@ import NucleusSkiaGraphiteBridge
             // Clear to opaque red, submit, then read back.
             let canvas = unsafe surface.getCanvas()
             var red = nucleus.skia.Color()
-            red.r = 1; red.g = 0; red.b = 0; red.a = 1
+            red.r = 1
+            red.g = 0
+            red.b = 0
+            red.a = 1
             unsafe canvas.clear(red)
             let recording = unsafe recorder.snapRecording()
             let submissionCompleted = unsafe submitGraphiteAndWait(

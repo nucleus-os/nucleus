@@ -1,8 +1,9 @@
-import NucleusUITestSupport
-import Testing
+import NucleusTypes
 import NucleusUI
 import NucleusUIEmbedder
-import NucleusTypes
+import NucleusUITestSupport
+import Testing
+
 @testable import NucleusShellProduct
 
 /// The battery widget. It renders a value type and nothing else — no bus, no
@@ -75,10 +76,12 @@ import NucleusTypes
     /// Charging adds the bolt, so the state reads without relying on colour —
     /// which matters for anyone who cannot distinguish the two fills.
     @Test func chargingDrawsABoltOverTheCell() {
-        let discharging = commands(makeWidget(
-            BatteryLevel(fraction: 0.5, isCharging: false)))
-        let charging = commands(makeWidget(
-            BatteryLevel(fraction: 0.5, isCharging: true)))
+        let discharging = commands(
+            makeWidget(
+                BatteryLevel(fraction: 0.5, isCharging: false)))
+        let charging = commands(
+            makeWidget(
+                BatteryLevel(fraction: 0.5, isCharging: true)))
         #expect(charging.count == discharging.count + 1)
     }
 
@@ -178,7 +181,8 @@ import NucleusTypes
         let widget = makeWidget(BatteryLevel(fraction: 0.5))
         widget.palette = .light
         #expect(widget.resolve(.role(.surface)) == Palette.light.surface)
-        #expect(widget.percentageLabel.textColor
+        #expect(
+            widget.percentageLabel.textColor
                 == widget.resolve(.role(.onSurface)))
     }
 
@@ -242,11 +246,14 @@ import NucleusTypes
     /// does not say 73% of what.
     @Test func theWidgetDescribesItselfInWords() {
         #expect(makeWidget(.absent).accessibilityLabel == "No battery")
-        #expect(makeWidget(BatteryLevel(fraction: 0.73)).accessibilityLabel
+        #expect(
+            makeWidget(BatteryLevel(fraction: 0.73)).accessibilityLabel
                 == "Battery 73%")
-        #expect(makeWidget(BatteryLevel(fraction: 0.4, isCharging: true))
+        #expect(
+            makeWidget(BatteryLevel(fraction: 0.4, isCharging: true))
                 .accessibilityLabel == "Battery 40%, charging")
-        #expect(makeWidget(BatteryLevel(fraction: 0.4, secondsRemaining: 5400))
+        #expect(
+            makeWidget(BatteryLevel(fraction: 0.4, secondsRemaining: 5400))
                 .accessibilityLabel == "Battery 40%, 1 hr 30 min remaining")
     }
 

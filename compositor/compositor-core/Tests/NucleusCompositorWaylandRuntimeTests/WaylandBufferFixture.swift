@@ -22,7 +22,9 @@ enum WaylandBufferFixture {
         guard let client = WaylandTestClient(display: router.display) else { fail("client") }
         let globals = client.globals()
         func name(_ iface: String) -> (name: UInt32, version: UInt32) {
-            guard let g = globals.first(where: { $0.interface == iface }) else { fail("no \(iface)") }
+            guard let g = globals.first(where: { $0.interface == iface }) else {
+                fail("no \(iface)")
+            }
             return (g.name, g.version)
         }
         let shm = name("wl_shm")
@@ -34,22 +36,46 @@ enum WaylandBufferFixture {
         guard fd >= 0, ftruncate(fd, off_t(poolSize)) == 0 else { fail("memfd") }
 
         // ids: shm 3, compositor 4, pool 5, bufA 6, bufB 7, surface 8.
-        let shmId: UInt32 = 3, compId: UInt32 = 4, poolId: UInt32 = 5
-        let bufA: UInt32 = 6, bufB: UInt32 = 7, surfId: UInt32 = 8
+        let shmId: UInt32 = 3
+        let compId: UInt32 = 4
+        let poolId: UInt32 = 5
+        let bufA: UInt32 = 6
+        let bufB: UInt32 = 7
+        let surfId: UInt32 = 8
 
         var b1 = WireBuilder()
         b1.message(object: 2, opcode: 0) {  // bind wl_shm
-            $0.uint(shm.name); $0.string("wl_shm"); $0.uint(shm.version); $0.newId(shmId)
+            $0.uint(shm.name)
+            $0.string("wl_shm")
+            $0.uint(shm.version)
+            $0.newId(shmId)
         }
         b1.message(object: 2, opcode: 0) {  // bind wl_compositor
-            $0.uint(comp.name); $0.string("wl_compositor"); $0.uint(comp.version); $0.newId(compId)
+            $0.uint(comp.name)
+            $0.string("wl_compositor")
+            $0.uint(comp.version)
+            $0.newId(compId)
         }
-        b1.message(object: shmId, opcode: 0) { $0.newId(poolId); $0.int(poolSize) }  // create_pool (fd ancillary)
-        b1.message(object: poolId, opcode: 0) {  // create_buffer bufA: offset,w,h,stride,format(ARGB8888=0)
-            $0.newId(bufA); $0.int(0); $0.int(4); $0.int(4); $0.int(16); $0.uint(0)
+        b1.message(object: shmId, opcode: 0) {
+            $0.newId(poolId)
+            $0.int(poolSize)
+        }  // create_pool (fd ancillary)
+        // create_buffer bufA: offset,w,h,stride,format(ARGB8888=0)
+        b1.message(object: poolId, opcode: 0) {
+            $0.newId(bufA)
+            $0.int(0)
+            $0.int(4)
+            $0.int(4)
+            $0.int(16)
+            $0.uint(0)
         }
         b1.message(object: poolId, opcode: 0) {  // create_buffer bufB
-            $0.newId(bufB); $0.int(64); $0.int(4); $0.int(4); $0.int(16); $0.uint(0)
+            $0.newId(bufB)
+            $0.int(64)
+            $0.int(4)
+            $0.int(4)
+            $0.int(16)
+            $0.uint(0)
         }
         b1.message(object: compId, opcode: 0) { $0.newId(surfId) }  // create_surface
         guard client.send(b1, fd: fd) else { fail("send b1") }
@@ -59,7 +85,11 @@ enum WaylandBufferFixture {
 
         // Attach + commit bufA: it becomes current, nothing is replaced.
         var b2 = WireBuilder()
-        b2.message(object: surfId, opcode: 1) { $0.object(bufA); $0.int(0); $0.int(0) }  // attach
+        b2.message(object: surfId, opcode: 1) {
+            $0.object(bufA)
+            $0.int(0)
+            $0.int(0)
+        }  // attach
         b2.message(object: surfId, opcode: 6) { _ in }  // commit
         guard client.send(b2) else { fail("send b2") }
         client.pump()
@@ -69,7 +99,11 @@ enum WaylandBufferFixture {
 
         // Attach + commit bufB: bufA is replaced and must be released.
         var b3 = WireBuilder()
-        b3.message(object: surfId, opcode: 1) { $0.object(bufB); $0.int(0); $0.int(0) }  // attach
+        b3.message(object: surfId, opcode: 1) {
+            $0.object(bufB)
+            $0.int(0)
+            $0.int(0)
+        }  // attach
         b3.message(object: surfId, opcode: 6) { _ in }  // commit
         guard client.send(b3) else { fail("send b3") }
         client.pump()
@@ -77,7 +111,8 @@ enum WaylandBufferFixture {
         let releaseAfter = WireMessage.first(afterSecond, object: bufA, opcode: 0) != nil ? 1 : 0
         guard releaseAfter == 1 else { fail("bufA not released after replacement") }
 
-        print("OK wayland buffer release_after_replace=\(releaseAfter) "
-            + "release_before_replace=\(releaseBefore)")
+        print(
+            "OK wayland buffer release_after_replace=\(releaseAfter) "
+                + "release_before_replace=\(releaseBefore)")
     }
 }

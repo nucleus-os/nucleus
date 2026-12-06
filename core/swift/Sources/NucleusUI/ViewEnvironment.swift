@@ -19,7 +19,8 @@ extension View {
             if let palette = view.palette { return palette }
             current = view.parentView
         }
-        let base = parentWindow?.windowScene?.palette
+        let base =
+            parentWindow?.windowScene?.palette
             ?? Palette.standard(for: effectiveAppearance)
         return uiContext.environment.increasesContrast
             ? base.increasedContrast()

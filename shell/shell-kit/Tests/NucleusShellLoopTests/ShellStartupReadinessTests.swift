@@ -20,10 +20,14 @@ private func startupSurface(
         let ready = tracker.observe(
             postedRenderOutputIDs: [],
             liveOutputIDs: [1],
-            wallpapers: [startupSurface(
-                output: 1, surface: 10, renderOutput: 100)],
-            bars: [startupSurface(
-                output: 1, surface: 11, renderOutput: 101)])
+            wallpapers: [
+                startupSurface(
+                    output: 1, surface: 10, renderOutput: 100)
+            ],
+            bars: [
+                startupSurface(
+                    output: 1, surface: 11, renderOutput: 101)
+            ])
         #expect(!ready)
     }
 

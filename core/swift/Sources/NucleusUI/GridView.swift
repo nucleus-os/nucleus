@@ -95,10 +95,11 @@ open class GridView: View, ~Sendable {
             var x: Double = 0
             for column in result.columnSizes.indices {
                 guard itemIndex < result.views.count else { return }
-                result.views[itemIndex].arrange(in: Rect(
-                    x: x, y: y,
-                    width: result.columnSizes[column],
-                    height: result.rowSizes[row]))
+                result.views[itemIndex].arrange(
+                    in: Rect(
+                        x: x, y: y,
+                        width: result.columnSizes[column],
+                        height: result.rowSizes[row]))
                 x += result.columnSizes[column] + columnGap
                 itemIndex += 1
             }
@@ -118,7 +119,8 @@ open class GridView: View, ~Sendable {
     ) -> Resolution {
         let views = arranged.filter { !$0.isHidden }
         let columnCount = max(1, columns.count)
-        let rowCount = views.isEmpty
+        let rowCount =
+            views.isEmpty
             ? 0
             : (views.count + columnCount - 1) / columnCount
         let unconstrained = views.map { $0.measure(.unconstrained) }
@@ -138,9 +140,10 @@ open class GridView: View, ~Sendable {
         var rowContent = [Double](repeating: 0, count: rowCount)
         for index in views.indices {
             let width = columnSizes[index % columnCount]
-            let measured = views[index].measure(LayoutConstraints(
-                minWidth: width, maxWidth: width,
-                minHeight: 0, maxHeight: .infinity))
+            let measured = views[index].measure(
+                LayoutConstraints(
+                    minWidth: width, maxWidth: width,
+                    minHeight: 0, maxHeight: .infinity))
             rowContent[index / columnCount] = max(
                 rowContent[index / columnCount], measured.height)
         }
@@ -158,9 +161,11 @@ open class GridView: View, ~Sendable {
             content: rowContent,
             available: availableHeight,
             gap: rowGap)
-        let width = columnSizes.reduce(0, +)
+        let width =
+            columnSizes.reduce(0, +)
             + columnGap * Double(max(0, columnSizes.count - 1))
-        let height = rowSizes.reduce(0, +)
+        let height =
+            rowSizes.reduce(0, +)
             + rowGap * Double(max(0, rowSizes.count - 1))
         return Resolution(
             views: views,
@@ -187,7 +192,8 @@ open class GridView: View, ~Sendable {
         var policies: [TrackPolicy] = []
         var sizes: [Double] = []
         for index in definitions.indices {
-            let desired = index < content.count && content[index].isFinite
+            let desired =
+                index < content.count && content[index].isFinite
                 ? max(0, content[index])
                 : 0
             let policy = canonical(definitions[index])
@@ -210,10 +216,11 @@ open class GridView: View, ~Sendable {
         var free = trackSpace - sizes.reduce(0, +)
 
         if free > 0 {
-            var active = Set(sizes.indices.filter {
-                policies[$0].isFlexible && policies[$0].weight > 0 &&
-                    sizes[$0] < policies[$0].maximum
-            })
+            var active = Set(
+                sizes.indices.filter {
+                    policies[$0].isFlexible && policies[$0].weight > 0
+                        && sizes[$0] < policies[$0].maximum
+                })
             while free > 0.0001, !active.isEmpty {
                 let totalWeight = active.reduce(0) {
                     $0 + policies[$1].weight
@@ -238,9 +245,10 @@ open class GridView: View, ~Sendable {
             }
         } else if free < 0 {
             var deficit = -free
-            var active = Set(sizes.indices.filter {
-                policies[$0].canShrink && sizes[$0] > policies[$0].minimum
-            })
+            var active = Set(
+                sizes.indices.filter {
+                    policies[$0].canShrink && sizes[$0] > policies[$0].minimum
+                })
             while deficit > 0.0001, !active.isEmpty {
                 let total = active.reduce(0) { $0 + sizes[$1] }
                 guard total > 0 else { break }

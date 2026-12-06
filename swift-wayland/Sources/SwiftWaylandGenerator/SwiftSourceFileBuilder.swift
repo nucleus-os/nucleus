@@ -12,13 +12,14 @@ struct SwiftSourceFileBuilder {
     private var declarations: [DeclSyntax] = []
 
     mutating func addImport(_ module: String, packageAccess: Bool = false) {
-        let modifiers: DeclModifierListSyntax = packageAccess
+        let modifiers: DeclModifierListSyntax =
+            packageAccess
             ? [DeclModifierSyntax(name: .keyword(.package))]
             : []
         let declaration = ImportDeclSyntax(
             modifiers: modifiers,
             path: [
-                ImportPathComponentSyntax(name: .identifier(module)),
+                ImportPathComponentSyntax(name: .identifier(module))
             ])
         declarations.append(DeclSyntax(declaration))
     }

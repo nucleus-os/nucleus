@@ -14,7 +14,8 @@ private func fail(_ msg: String) -> Never {
 }
 
 private final class ScreencopyStub: ScreencopyDelegate {
-    let full = ScreencopyParams(shmFormat: 1, width: 64, height: 48, stride: 256, drmFourcc: 0x3432_5258)
+    let full = ScreencopyParams(
+        shmFormat: 1, width: 64, height: 48, stride: 256, drmFourcc: 0x3432_5258)
     func screencopyConfiguration(
         output: WlOutput?, region: WlRect?
     ) -> ScreencopyConfiguration? {
@@ -30,9 +31,10 @@ private final class ScreencopyStub: ScreencopyDelegate {
         preferRegionReadback: Bool,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
-        completion(ScreencopyResult(
-            ok: true, tvSecHi: 0, tvSecLo: 99,
-            tvNsec: 11, flags: 1))
+        completion(
+            ScreencopyResult(
+                ok: true, tvSecHi: 0, tvSecLo: 99,
+                tvNsec: 11, flags: 1))
         return 1
     }
     func screencopyCancelCapture(_: UInt64) {}
@@ -44,51 +46,80 @@ enum WaylandScreencopyFixture {
     static func main() {
         guard let router = NucleusWaylandRouter() else { fail("router") }
         let stub = ScreencopyStub()
-        let output = WlOutput(info: OutputInfo(
-            outputId: 41,
-            physicalWidthMm: 600, physicalHeightMm: 340, pixelWidth: 64, pixelHeight: 48,
-            refreshMhz: 60000, scale: 1, name: "CAP-1", description: "Capture Output"))
+        let output = WlOutput(
+            info: OutputInfo(
+                outputId: 41,
+                physicalWidthMm: 600, physicalHeightMm: 340, pixelWidth: 64, pixelHeight: 48,
+                refreshMhz: 60000, scale: 1, name: "CAP-1", description: "Capture Output"))
         output.register(in: router)
-        let screencopy = ScreencopyManager(); screencopy.delegate = stub; screencopy.register(in: router)
+        let screencopy = ScreencopyManager()
+        screencopy.delegate = stub
+        screencopy.register(in: router)
 
         guard let client = WaylandTestClient(display: router.display) else { fail("client") }
         let globals = client.globals()
         func g(_ iface: String) -> (name: UInt32, version: UInt32) {
-            guard let v = globals.first(where: { $0.interface == iface }) else { fail("no \(iface)") }
+            guard let v = globals.first(where: { $0.interface == iface }) else {
+                fail("no \(iface)")
+            }
             return (v.name, v.version)
         }
         func bind(_ b: inout WireBuilder, _ iface: String, _ id: UInt32) {
             let info = g(iface)
             b.message(object: 2, opcode: 0) {
-                $0.uint(info.name); $0.string(iface); $0.uint(info.version); $0.newId(id)
+                $0.uint(info.name)
+                $0.string(iface)
+                $0.uint(info.version)
+                $0.newId(id)
             }
         }
 
-        let shmId: UInt32 = 3, outId: UInt32 = 4, mgrId: UInt32 = 5
-        let frame1: UInt32 = 6, poolId: UInt32 = 7, bufId: UInt32 = 8, frame2: UInt32 = 9
+        let shmId: UInt32 = 3
+        let outId: UInt32 = 4
+        let mgrId: UInt32 = 5
+        let frame1: UInt32 = 6
+        let poolId: UInt32 = 7
+        let bufId: UInt32 = 8
+        let frame2: UInt32 = 9
 
         // capture_output advertises the buffer.
         var a = WireBuilder()
         bind(&a, "wl_shm", shmId)
         bind(&a, "wl_output", outId)
         bind(&a, "zwlr_screencopy_manager_v1", mgrId)
-        a.message(object: mgrId, opcode: 0) { $0.newId(frame1); $0.int(0); $0.object(outId) }  // capture_output
+        a.message(object: mgrId, opcode: 0) {
+            $0.newId(frame1)
+            $0.int(0)
+            $0.object(outId)
+        }  // capture_output
         guard client.send(a) else { fail("send a") }
         client.pump()
         let rA = client.drainEvents()
         guard let buf = WireMessage.first(rA, object: frame1, opcode: 0),
             buf.u32(0) == 1, buf.u32(4) == 64, buf.u32(8) == 48, buf.u32(12) == 256
         else { fail("buffer event args") }
-        guard WireMessage.first(rA, object: frame1, opcode: 5) != nil else { fail("no linux_dmabuf") }
-        guard WireMessage.first(rA, object: frame1, opcode: 6) != nil else { fail("no buffer_done") }
+        guard WireMessage.first(rA, object: frame1, opcode: 5) != nil else {
+            fail("no linux_dmabuf")
+        }
+        guard WireMessage.first(rA, object: frame1, opcode: 6) != nil else {
+            fail("no buffer_done")
+        }
 
         // Allocate a matching shm buffer (64x48, stride 256 → 12288 bytes).
         let poolFd = memfd_create("nucleus-screencopy-shm", 0)
         guard poolFd >= 0, ftruncate(poolFd, 12288) == 0 else { fail("memfd") }
         var b = WireBuilder()
-        b.message(object: shmId, opcode: 0) { $0.newId(poolId); $0.int(12288) }  // create_pool
-        b.message(object: poolId, opcode: 0) {                                    // create_buffer
-            $0.newId(bufId); $0.int(0); $0.int(64); $0.int(48); $0.int(256); $0.uint(1)
+        b.message(object: shmId, opcode: 0) {
+            $0.newId(poolId)
+            $0.int(12288)
+        }  // create_pool
+        b.message(object: poolId, opcode: 0) {  // create_buffer
+            $0.newId(bufId)
+            $0.int(0)
+            $0.int(64)
+            $0.int(48)
+            $0.int(256)
+            $0.uint(1)
         }
         guard client.send(b, fd: poolFd) else { fail("send b") }
         close(poolFd)
@@ -110,12 +141,19 @@ enum WaylandScreencopyFixture {
             fail("flags")
         }
         guard let ready = WireMessage.first(rC, object: frame1, opcode: 2),
-            ready.u32(0) == 0, ready.u32(4) == 99, ready.u32(8) == 11 else { fail("ready") }
+            ready.u32(0) == 0, ready.u32(4) == 99, ready.u32(8) == 11
+        else { fail("ready") }
 
         // An uncapturable region → failed.
         var d = WireBuilder()
         d.message(object: mgrId, opcode: 1) {  // capture_output_region
-            $0.newId(frame2); $0.int(0); $0.object(outId); $0.int(0); $0.int(0); $0.int(32); $0.int(32)
+            $0.newId(frame2)
+            $0.int(0)
+            $0.object(outId)
+            $0.int(0)
+            $0.int(0)
+            $0.int(32)
+            $0.int(32)
         }
         guard client.send(d) else { fail("send d") }
         client.pump()
@@ -129,8 +167,11 @@ enum WaylandScreencopyFixture {
         client.pump()
         let rE = client.drainEvents()
         guard let err = WireMessage.first(rE, object: 1, opcode: 0),
-            err.u32(0) == frame1, err.u32(4) == 0 else { fail("no already_used error") }
+            err.u32(0) == frame1, err.u32(4) == 0
+        else { fail("no already_used error") }
 
-        print("OK wayland screencopy buffer=64x48:256 dmabuf=1 flags=1 ready=99.11 failed=1 already_used=1")
+        print(
+            "OK wayland screencopy buffer=64x48:256 dmabuf=1 flags=1 ready=99.11 failed=1 already_used=1"
+        )
     }
 }

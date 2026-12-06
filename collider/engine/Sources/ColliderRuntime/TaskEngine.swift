@@ -1132,66 +1132,66 @@ extension ColliderRuntime {
         run: RunHandle?,
         registry: RunRegistry?
     ) async throws -> CatalogStageOutcome {
-            try FileManager.default.createDirectory(
-                atPath: stateRoot.string,
-                withIntermediateDirectories: true)
-            let held = try await acquireTaskLocks(
-                [.checkout("catalog-stage-" + task.rawValue)],
-                stateRoot: stateRoot,
-                run: run,
-                registry: registry,
-                task: task,
-                purpose: "catalog stage",
-                cancellation: cancellation)
-            defer { withExtendedLifetime(held) {} }
-            let store = TaskStateStore(root: stateRoot)
-            if case .record(let prior) = store.lookup(task),
-                prior.identity == identity,
-                prior.discoveredInputsAreCurrent(digest: ArtifactHasher.digest(file:)),
-                (try? erased.validateOutputs(using: actionFileSystem())) != nil
-            {
-                if let run, let registry {
-                    try await registry.record(
-                        .task(
-                            .skipped(
-                                task: task,
-                                explanation:
-                                    "identity, discovered inputs, and outputs are current")),
-                        in: run)
-                }
-                return .reused
-            }
+        try FileManager.default.createDirectory(
+            atPath: stateRoot.string,
+            withIntermediateDirectories: true)
+        let held = try await acquireTaskLocks(
+            [.checkout("catalog-stage-" + task.rawValue)],
+            stateRoot: stateRoot,
+            run: run,
+            registry: registry,
+            task: task,
+            purpose: "catalog stage",
+            cancellation: cancellation)
+        defer { withExtendedLifetime(held) {} }
+        let store = TaskStateStore(root: stateRoot)
+        if case .record(let prior) = store.lookup(task),
+            prior.identity == identity,
+            prior.discoveredInputsAreCurrent(digest: ArtifactHasher.digest(file:)),
+            (try? erased.validateOutputs(using: actionFileSystem())) != nil
+        {
             if let run, let registry {
-                try await registry.record(.task(.started(task)), in: run)
+                try await registry.record(
+                    .task(
+                        .skipped(
+                            task: task,
+                            explanation:
+                                "identity, discovered inputs, and outputs are current")),
+                    in: run)
             }
-            do {
-                let observations = try await execute(erased, stage: task)
-                try erased.validateOutputs(using: actionFileSystem())
-                try store.persist(
-                    TaskStateRecord(
-                        task: task,
-                        identity: identity,
-                        outputs: [],
-                        completedAt: ISO8601DateFormatter().string(from: Date()),
-                        identityComponents: identityComponents,
-                        discoveredInputs: try digestDiscoveredInputs(observations)))
-                if let run, let registry {
-                    try await registry.record(.task(.succeeded(task)), in: run)
-                }
-                return .executed
-            } catch {
-                if let run, let registry {
-                    let failure = ExecutionFailure(
-                        task: task,
-                        logPath: await registry.stageLogPath(for: task, in: run).string,
-                        reason: String(describing: error))
-                    try? await registry.record(
-                        .task(.failed(task: task, failure: failure)),
-                        in: run)
-                    throw failure
-                }
-                throw error
+            return .reused
+        }
+        if let run, let registry {
+            try await registry.record(.task(.started(task)), in: run)
+        }
+        do {
+            let observations = try await execute(erased, stage: task)
+            try erased.validateOutputs(using: actionFileSystem())
+            try store.persist(
+                TaskStateRecord(
+                    task: task,
+                    identity: identity,
+                    outputs: [],
+                    completedAt: ISO8601DateFormatter().string(from: Date()),
+                    identityComponents: identityComponents,
+                    discoveredInputs: try digestDiscoveredInputs(observations)))
+            if let run, let registry {
+                try await registry.record(.task(.succeeded(task)), in: run)
             }
+            return .executed
+        } catch {
+            if let run, let registry {
+                let failure = ExecutionFailure(
+                    task: task,
+                    logPath: await registry.stageLogPath(for: task, in: run).string,
+                    reason: String(describing: error))
+                try? await registry.record(
+                    .task(.failed(task: task, failure: failure)),
+                    in: run)
+                throw failure
+            }
+            throw error
+        }
     }
 }
 

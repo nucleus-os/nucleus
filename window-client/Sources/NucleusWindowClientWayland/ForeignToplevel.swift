@@ -22,8 +22,7 @@ package struct NucleusDesktopToplevel: Identifiable, Sendable {
 
 @MainActor
 @safe public final class NucleusDesktopForeignToplevelManager {
-    private let manager:
-        WaylandProxy<ZwlrForeignToplevelManagerV1Client>
+    private let manager: WaylandProxy<ZwlrForeignToplevelManagerV1Client>
     private weak var client: NucleusDesktopConnection?
 
     /// Live windows keyed by handle id, in arrival order.
@@ -35,8 +34,7 @@ package struct NucleusDesktopToplevel: Identifiable, Sendable {
     // and a back-reference to the owning manager so the handle's events can publish/remove.
     @MainActor
     @safe fileprivate final class HandleBox {
-        let handle:
-            WaylandProxy<ZwlrForeignToplevelHandleV1Client>
+        let handle: WaylandProxy<ZwlrForeignToplevelHandleV1Client>
         let id: UInt64
         var pending = NucleusDesktopToplevel(id: 0)
         // Weak to avoid a retain cycle (the manager retains the box via `handles`).
@@ -93,7 +91,7 @@ package struct NucleusDesktopToplevel: Identifiable, Sendable {
 
     package func activate(id: UInt64) {
         guard let box = handles[id],
-              let seat = client?.seat
+            let seat = client?.seat
         else {
             return
         }

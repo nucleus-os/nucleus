@@ -139,10 +139,12 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         let layout = textLayout(containerWidth: Double(frame.size.width))
         guard !layout.isEmpty else { return }
         context.fillColor = textColor
-        context.draw(layout, in: Rect(
-            x: 0, y: 0,
-            width: layout.usedRect.size.width,
-            height: layout.usedRect.size.height))
+        context.draw(
+            layout,
+            in: Rect(
+                x: 0, y: 0,
+                width: layout.usedRect.size.width,
+                height: layout.usedRect.size.height))
     }
 
     /// Text layouts are expensive (each runs a full Skia paragraph measurement), and a
@@ -157,10 +159,12 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
     private func textLayout(containerWidth: Double?) -> TextLayout {
         if let cached = layoutCache[containerWidth] { return cached }
         let layout = TextLayout(
-            runs: [TextRun(
-                text: text,
-                font: font.scaled(by: uiContext.environment.textScale),
-                color: textColor)],
+            runs: [
+                TextRun(
+                    text: text,
+                    font: font.scaled(by: uiContext.environment.textScale),
+                    color: textColor)
+            ],
             containerWidth: containerWidth,
             alignment: alignment.textAlignment,
             lineBreakMode: lineBreakMode,
@@ -176,8 +180,8 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
     }
 }
 
-private extension Label.Alignment {
-    var textAlignment: TextAlignment {
+extension Label.Alignment {
+    fileprivate var textAlignment: TextAlignment {
         switch self {
         case .leading:
             .leading

@@ -1,5 +1,6 @@
-@testable import NucleusRenderModel
 import Testing
+
+@testable import NucleusRenderModel
 
 @MainActor
 @Suite struct RenderLayerTreeTests {
@@ -48,20 +49,25 @@ import Testing
 
         // Missing node → error.
         var rootThrew = false
-        do { try tree.attachRoot(999, index: 0, contextId: compositorContextId) } catch { rootThrew = true }
+        do { try tree.attachRoot(999, index: 0, contextId: compositorContextId) } catch {
+            rootThrew = true
+        }
         #expect(rootThrew, "tree-attach-root-missing-throws")
 
         // attachChild re-parents (and detaches from the root list).
         try! tree.attachChild(parentId: 10, childId: 11, index: 0)
         #expect(tree.get(11)?.parent == 10 && tree.get(10)?.children == [11], "tree-attach-child")
-        #expect(tree.roots(for: compositorContextId) == [10, 12], "tree-attach-child-detaches-root")
+        #expect(
+            tree.roots(for: compositorContextId) == [10, 12], "tree-attach-child-detaches-root")
 
         // Cycle refusal: 11 is a child of 10, so 10 under 11 would cycle.
         #expect(tree.wouldCreateCycle(childId: 10, parentId: 11), "tree-cycle-detected")
         var cycleThrew = false
-        do { try tree.attachChild(parentId: 11, childId: 10, index: 0) } catch LayerTreeError.layerCycle {
+        do { try tree.attachChild(parentId: 11, childId: 10, index: 0) } catch LayerTreeError
+            .layerCycle
+        {
             cycleThrew = true
-        } catch { }
+        } catch {}
         #expect(cycleThrew, "tree-attach-child-cycle-throws")
         // Self-parenting is a cycle.
         #expect(tree.wouldCreateCycle(childId: 5, parentId: 5), "tree-self-cycle")
@@ -74,9 +80,10 @@ import Testing
         malformedB.parent = 100
         malformed.insertLayer(malformedA)
         malformed.insertLayer(malformedB)
-        #expect(malformed.wouldCreateCycle(
-            childId: 102,
-            parentId: 100))
+        #expect(
+            malformed.wouldCreateCycle(
+                childId: 102,
+                parentId: 100))
 
         // detach removes from parent + clears parent pointer.
         tree.detach(11)
@@ -88,7 +95,8 @@ import Testing
         #expect(tree.get(12) == nil && tree.get(10)?.children == [], "tree-remove")
         // root list no longer references a removed root node.
         tree.removeLayer(10)
-        #expect(tree.get(10) == nil && tree.roots(for: compositorContextId) == [], "tree-remove-root")
+        #expect(
+            tree.get(10) == nil && tree.roots(for: compositorContextId) == [], "tree-remove-root")
 
         // Removing a non-empty parent removes the complete subtree; no child can
         // retain a dangling parent id.

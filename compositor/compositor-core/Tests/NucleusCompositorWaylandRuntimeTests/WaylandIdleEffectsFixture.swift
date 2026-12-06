@@ -36,29 +36,50 @@ enum WaylandIdleEffectsFixture {
     static func main() {
         guard let router = NucleusWaylandRouter() else { fail("router") }
         let delegate = EffectsDelegate()
-        let compositor = WlCompositor(); compositor.register(in: router)
-        let seat = WlSeat(); seat.register(in: router)
-        let idle = IdleManager(); idle.register(in: router)
-        let blur = OrgKdeKwinBlurManager(); blur.delegate = delegate; blur.register(in: router)
-        let bg = ExtBackgroundEffectManager(); bg.delegate = delegate; bg.register(in: router)
+        let compositor = WlCompositor()
+        compositor.register(in: router)
+        let seat = WlSeat()
+        seat.register(in: router)
+        let idle = IdleManager()
+        idle.register(in: router)
+        let blur = OrgKdeKwinBlurManager()
+        blur.delegate = delegate
+        blur.register(in: router)
+        let bg = ExtBackgroundEffectManager()
+        bg.delegate = delegate
+        bg.register(in: router)
 
         guard let client = WaylandTestClient(display: router.display) else { fail("client") }
         let globals = client.globals()
         func g(_ iface: String) -> (name: UInt32, version: UInt32) {
-            guard let v = globals.first(where: { $0.interface == iface }) else { fail("no \(iface)") }
+            guard let v = globals.first(where: { $0.interface == iface }) else {
+                fail("no \(iface)")
+            }
             return (v.name, v.version)
         }
         func bind(_ b: inout WireBuilder, _ iface: String, _ id: UInt32) {
             let info = g(iface)
             b.message(object: 2, opcode: 0) {
-                $0.uint(info.name); $0.string(iface); $0.uint(info.version); $0.newId(id)
+                $0.uint(info.name)
+                $0.string(iface)
+                $0.uint(info.version)
+                $0.newId(id)
             }
         }
 
-        let compId: UInt32 = 3, inhibitMgr: UInt32 = 4, notifierMgr: UInt32 = 5
-        let blurMgr: UInt32 = 6, bgMgr: UInt32 = 7, seatId: UInt32 = 8
-        let surfId: UInt32 = 9, regId: UInt32 = 10, inhibitId: UInt32 = 11
-        let notifReg: UInt32 = 12, notifInput: UInt32 = 13, blurId: UInt32 = 14, bgId: UInt32 = 15
+        let compId: UInt32 = 3
+        let inhibitMgr: UInt32 = 4
+        let notifierMgr: UInt32 = 5
+        let blurMgr: UInt32 = 6
+        let bgMgr: UInt32 = 7
+        let seatId: UInt32 = 8
+        let surfId: UInt32 = 9
+        let regId: UInt32 = 10
+        let inhibitId: UInt32 = 11
+        let notifReg: UInt32 = 12
+        let notifInput: UInt32 = 13
+        let blurId: UInt32 = 14
+        let bgId: UInt32 = 15
 
         // Setup + inhibitor + both notifications.
         var a = WireBuilder()
@@ -68,12 +89,28 @@ enum WaylandIdleEffectsFixture {
         bind(&a, "org_kde_kwin_blur_manager", blurMgr)
         bind(&a, "ext_background_effect_manager_v1", bgMgr)
         bind(&a, "wl_seat", seatId)
-        a.message(object: compId, opcode: 0) { $0.newId(surfId) }                   // create_surface
-        a.message(object: compId, opcode: 1) { $0.newId(regId) }                    // create_region
-        a.message(object: regId, opcode: 1) { $0.int(0); $0.int(0); $0.int(100); $0.int(50) }  // add
-        a.message(object: inhibitMgr, opcode: 1) { $0.newId(inhibitId); $0.object(surfId) }  // create_inhibitor
-        a.message(object: notifierMgr, opcode: 1) { $0.newId(notifReg); $0.uint(1000); $0.object(seatId) }  // get_idle_notification
-        a.message(object: notifierMgr, opcode: 2) { $0.newId(notifInput); $0.uint(500); $0.object(seatId) }  // get_input_idle_notification
+        a.message(object: compId, opcode: 0) { $0.newId(surfId) }  // create_surface
+        a.message(object: compId, opcode: 1) { $0.newId(regId) }  // create_region
+        a.message(object: regId, opcode: 1) {
+            $0.int(0)
+            $0.int(0)
+            $0.int(100)
+            $0.int(50)
+        }  // add
+        a.message(object: inhibitMgr, opcode: 1) {
+            $0.newId(inhibitId)
+            $0.object(surfId)
+        }  // create_inhibitor
+        a.message(object: notifierMgr, opcode: 1) {
+            $0.newId(notifReg)
+            $0.uint(1000)
+            $0.object(seatId)
+        }  // get_idle_notification
+        a.message(object: notifierMgr, opcode: 2) {
+            $0.newId(notifInput)
+            $0.uint(500)
+            $0.object(seatId)
+        }  // get_input_idle_notification
         guard client.send(a) else { fail("send a") }
         client.pump()
         let rA = client.drainEvents()
@@ -96,7 +133,9 @@ enum WaylandIdleEffectsFixture {
         b.message(object: inhibitId, opcode: 0) { _ in }  // inhibitor.destroy
         guard client.send(b) else { fail("send b") }
         client.pump()
-        guard idle.inhibitorCount == 0 else { fail("inhibitorCount after destroy=\(idle.inhibitorCount)") }
+        guard idle.inhibitorCount == 0 else {
+            fail("inhibitorCount after destroy=\(idle.inhibitorCount)")
+        }
         idle.idleTick(nowMs: 3000)
         let r2 = client.drainEvents()
         guard WireMessage.first(r2, object: notifReg, opcode: 0) != nil else {
@@ -113,13 +152,18 @@ enum WaylandIdleEffectsFixture {
 
         // kde-blur: set_region + commit publishes; unset clears.
         var c = WireBuilder()
-        c.message(object: blurMgr, opcode: 0) { $0.newId(blurId); $0.object(surfId) }  // create
-        c.message(object: blurId, opcode: 1) { $0.object(regId) }                      // set_region
-        c.message(object: blurId, opcode: 0) { _ in }                                  // commit
+        c.message(object: blurMgr, opcode: 0) {
+            $0.newId(blurId)
+            $0.object(surfId)
+        }  // create
+        c.message(object: blurId, opcode: 1) { $0.object(regId) }  // set_region
+        c.message(object: blurId, opcode: 0) { _ in }  // commit
         guard client.send(c) else { fail("send c") }
         client.pump()
         guard delegate.blurOps == 1, delegate.blurWhole == false else {
-            fail("kde-blur ops=\(String(describing: delegate.blurOps)) whole=\(String(describing: delegate.blurWhole))")
+            fail(
+                "kde-blur ops=\(String(describing: delegate.blurOps)) whole=\(String(describing: delegate.blurWhole))"
+            )
         }
         var d = WireBuilder()
         d.message(object: blurMgr, opcode: 1) { $0.object(surfId) }  // unset
@@ -129,16 +173,21 @@ enum WaylandIdleEffectsFixture {
 
         // ext-background-effect: set_blur_region latches and publishes on commit.
         var e = WireBuilder()
-        e.message(object: bgMgr, opcode: 1) { $0.newId(bgId); $0.object(surfId) }  // get_background_effect
-        e.message(object: bgId, opcode: 1) { $0.object(regId) }                    // set_blur_region
-        e.message(object: surfId, opcode: 6) { _ in }                              // wl_surface.commit
+        e.message(object: bgMgr, opcode: 1) {
+            $0.newId(bgId)
+            $0.object(surfId)
+        }  // get_background_effect
+        e.message(object: bgId, opcode: 1) { $0.object(regId) }  // set_blur_region
+        e.message(object: surfId, opcode: 6) { _ in }  // wl_surface.commit
         guard client.send(e) else { fail("send e") }
         client.pump()
         guard case .some(.some(1)) = delegate.bgOps else {
             fail("background-effect ops=\(String(describing: delegate.bgOps))")
         }
 
-        print("OK wayland idle-effects bg_caps=1 inhibit_suppressed=1 input_idle=1 "
-            + "idle_after_uninhibit=1 resumed=\(resumedCount) blur_ops=1 blur_cleared=1 bg_ops=1")
+        print(
+            "OK wayland idle-effects bg_caps=1 inhibit_suppressed=1 input_idle=1 "
+                + "idle_after_uninhibit=1 resumed=\(resumedCount) blur_ops=1 blur_cleared=1 bg_ops=1"
+        )
     }
 }

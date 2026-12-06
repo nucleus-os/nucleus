@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusConfigSyntax
 
 @Suite struct ConfigSyntaxTests {
@@ -28,7 +29,8 @@ import Testing
         let output = try prepared(text)
         // Newlines survive so every line number after the comment is unchanged.
         // "/* one" is 6 bytes; "   two */" is 9.
-        let blanked = "{\n" + String(repeating: " ", count: 6) + "\n"
+        let blanked =
+            "{\n" + String(repeating: " ", count: 6) + "\n"
             + String(repeating: " ", count: 9) + "\n\"tap\": true}"
         #expect(output == blanked)
         #expect(output.utf8.count == text.utf8.count)
@@ -62,17 +64,18 @@ import Testing
 
     @Test func reportsUnclosedBraceAtItsOpeningLocation() throws {
         let error = try #require(failure("{\n  \"a\": {\n    \"b\": 1\n  }\n"))
-        #expect(error.kind == .unclosedDelimiter(
-            opener: UInt8(ascii: "{"),
-            openedAt: SourceLocation(offset: 0, line: 1, column: 1)))
+        #expect(
+            error.kind
+                == .unclosedDelimiter(
+                    opener: UInt8(ascii: "{"),
+                    openedAt: SourceLocation(offset: 0, line: 1, column: 1)))
         #expect(error.primaryLocation.line == 1)
         #expect(error.primaryLocation.column == 1)
     }
 
     @Test func reportsMismatchedDelimiterAgainstBothEnds() throws {
         let error = try #require(failure("{\n  \"a\": [1, 2}\n}"))
-        guard case .mismatchedDelimiter(let found, let expected, let openedAt)
-            = error.kind
+        guard case .mismatchedDelimiter(let found, let expected, let openedAt) = error.kind
         else {
             Issue.record("expected a mismatched delimiter, got \(error.kind)")
             return

@@ -65,9 +65,11 @@ public struct LayoutConstraints: Equatable, Sendable {
     /// The constraints that remain after reserving `insets` — what a container
     /// offers its children once its own padding is taken out.
     public func inset(by insets: EdgeInsets) -> LayoutConstraints {
-        let horizontal = Self.canonicalInset(insets.left)
+        let horizontal =
+            Self.canonicalInset(insets.left)
             + Self.canonicalInset(insets.right)
-        let vertical = Self.canonicalInset(insets.top)
+        let vertical =
+            Self.canonicalInset(insets.top)
             + Self.canonicalInset(insets.bottom)
         return LayoutConstraints(
             minWidth: max(0, minWidth - horizontal),

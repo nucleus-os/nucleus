@@ -89,13 +89,14 @@ public final class AccessibilityTree: ~Sendable {
         for window in scene.windows where window.isVisible {
             contexts[ObjectIdentifier(window.uiContext)] = window.uiContext
             let windowParentID = window.accessibilityID
-            let content = window.root.map {
-                build(
-                    view: $0,
-                    parentID: windowParentID,
-                    window: window,
-                    ancestorGeometryChanged: false)
-            } ?? .empty
+            let content =
+                window.root.map {
+                    build(
+                        view: $0,
+                        parentID: windowParentID,
+                        window: window,
+                        ancestorGeometryChanged: false)
+                } ?? .empty
 
             let windowNode = AccessibilityNodeSnapshot(
                 id: windowParentID,
@@ -134,7 +135,7 @@ public final class AccessibilityTree: ~Sendable {
             .sorted()
             .compactMap { id -> AccessibilityNodeSnapshot? in
                 guard let old = oldNodes[id], let next = nextNodes[id],
-                      old != next
+                    old != next
                 else { return nil }
                 appendDerivedNotifications(
                     from: old,
@@ -162,7 +163,8 @@ public final class AccessibilityTree: ~Sendable {
         currentMetrics.eventsEmitted = UInt64(notifications.count)
 
         let rootsChanged = rootIDs != snapshot.rootIDs
-        let changed = !inserted.isEmpty
+        let changed =
+            !inserted.isEmpty
             || !updated.isEmpty
             || !removed.isEmpty
             || !notifications.isEmpty
@@ -194,8 +196,9 @@ public final class AccessibilityTree: ~Sendable {
     /// IDs fail normally after their element leaves the latest snapshot.
     @discardableResult
     public func perform(_ request: AccessibilityActionRequest) -> Bool {
-        guard snapshot.nodes[request.target]?.actions.contains(
-            request.action) == true,
+        guard
+            snapshot.nodes[request.target]?.actions.contains(
+                request.action) == true,
             let handler = handlers[request.target]
         else { return false }
         return handler(request)
@@ -219,11 +222,11 @@ public final class AccessibilityTree: ~Sendable {
             ownGeometryChanged = true
         }
         if !ancestorGeometryChanged,
-           let old = cache[view.id],
-           old.signature == signature,
-           old.parentID == parentID,
-           old.windowID == window.id,
-           old.windowFrame == window.frame
+            let old = cache[view.id],
+            old.signature == signature,
+            old.parentID == parentID,
+            old.windowID == window.id,
+            old.windowFrame == window.frame
         {
             currentMetrics.cachedSubtreesReused &+= 1
             return old.result
@@ -242,28 +245,31 @@ public final class AccessibilityTree: ~Sendable {
 
         let isElement = view.isAccessibilityElement
         let semanticParent = isElement ? view.accessibilityID : parentID
-        let normalChildren = view.storedAccessibilityChildren
+        let normalChildren =
+            view.storedAccessibilityChildren
             ?? view.childViews.map { $0 as any Accessible }
         var childResults: [SubtreeResult] = []
         childResults.reserveCapacity(normalChildren.count)
         for child in normalChildren {
             guard let childView = child as? View else { continue }
-            childResults.append(build(
-                view: childView,
-                parentID: semanticParent,
-                window: window,
-                ancestorGeometryChanged:
-                    ancestorGeometryChanged || ownGeometryChanged))
+            childResults.append(
+                build(
+                    view: childView,
+                    parentID: semanticParent,
+                    window: window,
+                    ancestorGeometryChanged:
+                        ancestorGeometryChanged || ownGeometryChanged))
         }
 
         let virtualElements =
             view.storedAccessibilityVirtualChildrenProvider?() ?? []
         for virtual in virtualElements {
-            childResults.append(build(
-                virtual: virtual,
-                owner: view,
-                parentID: semanticParent,
-                window: window))
+            childResults.append(
+                build(
+                    virtual: virtual,
+                    owner: view,
+                    parentID: semanticParent,
+                    window: window))
         }
 
         var result = SubtreeResult.empty
@@ -326,11 +332,12 @@ public final class AccessibilityTree: ~Sendable {
         var childResults: [SubtreeResult] = []
         childResults.reserveCapacity(virtual.children.count)
         for child in virtual.children {
-            childResults.append(build(
-                virtual: child,
-                owner: owner,
-                parentID: virtual.id,
-                window: window))
+            childResults.append(
+                build(
+                    virtual: child,
+                    owner: owner,
+                    parentID: virtual.id,
+                    window: window))
         }
         var result = SubtreeResult.empty
         for child in childResults {
@@ -499,9 +506,9 @@ public final class AccessibilityTree: ~Sendable {
             result.insert(.focus)
         }
         if view is Control,
-           !(view is any RetainedTextEditorAccessibility),
-           !(view is Slider),
-           !(view is RangeSlider)
+            !(view is any RetainedTextEditorAccessibility),
+            !(view is Slider),
+            !(view is RangeSlider)
         {
             result.insert(.press)
         }
@@ -509,7 +516,7 @@ public final class AccessibilityTree: ~Sendable {
             result.formUnion([.increment, .decrement, .setValue])
         }
         if let field = view as? any RetainedTextEditorAccessibility,
-           !field.accessibilityEditorIsSecure
+            !field.accessibilityEditorIsSecure
         {
             result.formUnion([
                 .setText, .setSelection, .copy, .cut, .paste,
@@ -533,31 +540,35 @@ public final class AccessibilityTree: ~Sendable {
                 return control.performPrimaryAction(
                     event: Event(type: .action)) != .notHandled
             case .increment, .decrement:
-                let key: KeyCode = request.action == .increment
+                let key: KeyCode =
+                    request.action == .increment
                     ? .rightArrow
                     : .leftArrow
-                return view.handleEvent(Event(
-                    type: .keyDown,
-                    keyCode: key)) != .notHandled
+                return view.handleEvent(
+                    Event(
+                        type: .keyDown,
+                        keyCode: key)) != .notHandled
             case .setValue:
                 guard let slider = view as? Slider,
-                      let value = request.value
+                    let value = request.value
                 else { return false }
                 slider.value = value
                 return true
             case .setText:
-                guard let field =
+                guard
+                    let field =
                         view as? any RetainedTextEditorAccessibility,
-                      !field.accessibilityEditorIsSecure,
-                      let text = request.text
+                    !field.accessibilityEditorIsSecure,
+                    let text = request.text
                 else { return false }
                 field.accessibilityEditorText = text
                 return true
             case .setSelection:
-                guard let field =
+                guard
+                    let field =
                         view as? any RetainedTextEditorAccessibility,
-                      !field.accessibilityEditorIsSecure,
-                      let selection = request.selection
+                    !field.accessibilityEditorIsSecure,
+                    let selection = request.selection
                 else { return false }
                 field.setAccessibilityEditorSelection(
                     selection.utf16Range)
@@ -587,7 +598,7 @@ public final class AccessibilityTree: ~Sendable {
                     .redo,
                     event: Event(type: .action))
             case .expand, .collapse, .dismiss,
-                 .startDrag, .performDrop, .cancelDrag:
+                .startDrag, .performDrop, .cancelDrag:
                 return false
             }
         }
@@ -619,7 +630,7 @@ public final class AccessibilityTree: ~Sendable {
         properties: AccessibilityProperties
     ) -> AccessibilityTextSelection? {
         if let field = view as? any RetainedTextEditorAccessibility,
-           !field.accessibilityEditorIsSecure
+            !field.accessibilityEditorIsSecure
         {
             return AccessibilityTextSelection(
                 utf16Range: field.accessibilityEditorSelection)
@@ -681,24 +692,27 @@ public final class AccessibilityTree: ~Sendable {
             || old.state.intersection(selectionMask)
                 != next.state.intersection(selectionMask)
         {
-            notifications.append(.init(
-                kind: .selection,
-                target: next.id))
+            notifications.append(
+                .init(
+                    kind: .selection,
+                    target: next.id))
         }
         if old.parentID != next.parentID
             || old.childIDs != next.childIDs
         {
-            notifications.append(.init(
-                kind: .structure,
-                target: next.id))
+            notifications.append(
+                .init(
+                    kind: .structure,
+                    target: next.id))
         }
         if old.liveRegion != next.liveRegion,
-           next.liveRegion != .off
+            next.liveRegion != .off
         {
-            notifications.append(.init(
-                kind: .liveRegion,
-                target: next.id,
-                announcement: next.value ?? next.label))
+            notifications.append(
+                .init(
+                    kind: .liveRegion,
+                    target: next.id,
+                    announcement: next.value ?? next.label))
         }
     }
 

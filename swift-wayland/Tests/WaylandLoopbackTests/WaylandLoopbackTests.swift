@@ -605,7 +605,8 @@ private func drainWaylandMessages(
         let createdClient = unsafe server.createClient(fd: sv[0])
         let didCreateClient = unsafe createdClient != nil
         try #require(didCreateClient, "createClient")  // server adopts sv[0]
-        let client = try #require(WaylandConnection(fd: sv[1]), "connect_to_fd")  // client owns sv[1]
+        // client owns sv[1]
+        let client = try #require(WaylandConnection(fd: sv[1]), "connect_to_fd")
 
         // ── Client: bind wl_output via the ergonomic registry; attach the generated listener. ──
         let receiver = OutputReceiver()

@@ -130,7 +130,8 @@ package struct LinuxNativePackageCohortContract: Sendable {
         runtime: LinuxDistributionPackageManifest,
         architecture: PlatformArchitecture
     ) throws {
-        guard runtime.architecture
+        guard
+            runtime.architecture
                 == runtime.family.packageArchitecture(architecture),
             runtime.artifactDigest.hasPrefix("sha256:"),
             let runtimeDigest = ArtifactDigest(
@@ -313,7 +314,6 @@ package struct LinuxNativePackageCohortContract: Sendable {
         case .arch: "any"
         }
     }
-
 
 }
 

@@ -1,3 +1,4 @@
+import Foundation
 import NucleusConfig
 import NucleusConfigIO
 import NucleusConfigService
@@ -13,9 +14,10 @@ import Testing
             startup: ConfigLoader.load(text: "{"))
         #expect(state.snapshot.configuration == .defaults)
         #expect(state.snapshot.generation.rawValue == 1)
-        #expect(state.snapshot.diagnostics.contains {
-            $0.severity == .error
-        })
+        #expect(
+            state.snapshot.diagnostics.contains {
+                $0.severity == .error
+            })
         if case .diagnostics = state.reload(ConfigLoader.load(text: "{")) {
         } else {
             Issue.record("invalid reload must preserve the snapshot")
@@ -25,8 +27,8 @@ import Testing
 
     @Test func removalPublishesDefaultsAsNewGeneration() {
         let configured = """
-        {"input":{"keyboard":{"repeat_rate":42}}}
-        """
+            {"input":{"keyboard":{"repeat_rate":42}}}
+            """
         var state = ConfigurationServiceState(
             epoch: epoch,
             startup: ConfigLoader.load(text: configured))
@@ -43,9 +45,10 @@ import Testing
         var state = ConfigurationServiceState(
             epoch: epoch,
             startup: .loaded(.defaults, warnings: []))
-        let duplicate = ConfigLoader.load(text: """
-        {"config_version":1}
-        """)
+        let duplicate = ConfigLoader.load(
+            text: """
+                {"config_version":1}
+                """)
         if case .unchanged = state.reload(duplicate) {
         } else {
             Issue.record("semantic duplicate must coalesce")
@@ -80,12 +83,13 @@ import Testing
         #expect(throws: ActiveConfigurationFileFailure.self) {
             try file.replace(source: "{")
         }
-        #expect(try String(contentsOf: path, encoding: .utf8)
-            == "{\"config_version\":1}")
+        #expect(
+            try String(contentsOf: path, encoding: .utf8)
+                == "{\"config_version\":1}")
 
         let source = """
-        {"input":{"keyboard":{"repeat_rate":48}}}
-        """
+            {"input":{"keyboard":{"repeat_rate":48}}}
+            """
         let result = try file.replace(source: source)
         guard case .loaded(let configuration, _) = result else {
             Issue.record("valid replacement must resolve")
@@ -103,18 +107,20 @@ import Testing
             at: directory,
             withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let file = try #require(ActiveConfigurationFile(
-            path: directory.appendingPathComponent("config.json").path))
+        let file = try #require(
+            ActiveConfigurationFile(
+                path: directory.appendingPathComponent("config.json").path))
         var state = ConfigurationServiceState(
             epoch: epoch,
             startup: .loaded(.defaults, warnings: []))
         let source = """
-        {"input":{"keyboard":{"repeat_rate":51}}}
-        """
+            {"input":{"keyboard":{"repeat_rate":51}}}
+            """
 
-        guard case .adopted(let publication) = try state.replace(
-            source: source,
-            activeFile: file)
+        guard
+            case .adopted(let publication) = try state.replace(
+                source: source,
+                activeFile: file)
         else {
             Issue.record("replace must publish")
             return
@@ -127,4 +133,3 @@ import Testing
         #expect(state.snapshot.generation.rawValue == 2)
     }
 }
-import Foundation

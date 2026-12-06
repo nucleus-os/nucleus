@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusCompositorWaylandRuntime
 
 @Suite struct XdgPositionerTests {
@@ -23,25 +24,30 @@ import Testing
     }
 
     @Test func anchorMustRemainInsideParentGeometry() {
-        #expect(snapshot(
-            anchor: WlRect(x: 90, y: 40, width: 10, height: 10)
-        ).isValid(parentWidth: 100, parentHeight: 50))
-        #expect(!snapshot(
-            anchor: WlRect(x: 91, y: 40, width: 10, height: 10)
-        ).isValid(parentWidth: 100, parentHeight: 50))
-        #expect(!snapshot(
-            anchor: WlRect(x: -1, y: 0, width: 1, height: 1)
-        ).isValid(parentWidth: 100, parentHeight: 50))
+        #expect(
+            snapshot(
+                anchor: WlRect(x: 90, y: 40, width: 10, height: 10)
+            ).isValid(parentWidth: 100, parentHeight: 50))
+        #expect(
+            !snapshot(
+                anchor: WlRect(x: 91, y: 40, width: 10, height: 10)
+            ).isValid(parentWidth: 100, parentHeight: 50))
+        #expect(
+            !snapshot(
+                anchor: WlRect(x: -1, y: 0, width: 1, height: 1)
+            ).isValid(parentWidth: 100, parentHeight: 50))
     }
 
     @Test func childMustIntersectOrTouchParent() {
-        #expect(snapshot(
-            anchor: WlRect(x: 90, y: 40, width: 10, height: 10),
-            offsetX: 0
-        ).isValid(parentWidth: 100, parentHeight: 50))
-        #expect(!snapshot(
-            anchor: WlRect(x: 90, y: 40, width: 10, height: 10),
-            offsetX: 21
-        ).isValid(parentWidth: 100, parentHeight: 50))
+        #expect(
+            snapshot(
+                anchor: WlRect(x: 90, y: 40, width: 10, height: 10),
+                offsetX: 0
+            ).isValid(parentWidth: 100, parentHeight: 50))
+        #expect(
+            !snapshot(
+                anchor: WlRect(x: 90, y: 40, width: 10, height: 10),
+                offsetX: 21
+            ).isValid(parentWidth: 100, parentHeight: 50))
     }
 }

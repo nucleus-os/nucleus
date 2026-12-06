@@ -1,5 +1,6 @@
-@testable import NucleusConfig
 import Testing
+
+@testable import NucleusConfig
 
 @Suite struct ShellPreferencesTests {
     @Test func projectionsAssignPreferenceAndMechanismOwnership() {
@@ -11,8 +12,9 @@ import Testing
         let shell = configuration.shellProjection
         #expect(shell.cursorTheme == "Bibata-Modern-Ice")
         #expect(shell.idleTimeoutSeconds == 90)
-        #expect(configuration.renderServerProjection.input
-            == configuration.input)
+        #expect(
+            configuration.renderServerProjection.input
+                == configuration.input)
     }
 
     @Test func invalidCursorAndIdlePreferencesAreRejected() {
@@ -23,10 +25,12 @@ import Testing
 
         let issues = configuration.validate()
 
-        #expect(issues.map(\.keyPath).contains(
-            ["shell", "cursor_theme"]))
-        #expect(issues.map(\.keyPath).contains(
-            ["shell", "idle_timeout_seconds"]))
+        #expect(
+            issues.map(\.keyPath).contains(
+                ["shell", "cursor_theme"]))
+        #expect(
+            issues.map(\.keyPath).contains(
+                ["shell", "idle_timeout_seconds"]))
         #expect(issues.allSatisfy { $0.severity == .error })
     }
 
@@ -36,7 +40,8 @@ import Testing
         let resolved = NucleusConfiguration.defaults.applying(part)
 
         #expect(resolved.shell.cursorTheme == "Adwaita")
-        #expect(resolved.shell.idleTimeoutSeconds
-            == ShellPreferences.defaults.idleTimeoutSeconds)
+        #expect(
+            resolved.shell.idleTimeoutSeconds
+                == ShellPreferences.defaults.idleTimeoutSeconds)
     }
 }

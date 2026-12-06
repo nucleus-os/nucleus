@@ -29,8 +29,11 @@ enum WaylandRouterFixture {
         }
 
         var req = WireBuilder()
-        req.message(object: 2, opcode: 0) {                // wl_registry.bind(wl_compositor)
-            $0.uint(comp.name); $0.string("wl_compositor"); $0.uint(comp.version); $0.newId(3)
+        req.message(object: 2, opcode: 0) {  // wl_registry.bind(wl_compositor)
+            $0.uint(comp.name)
+            $0.string("wl_compositor")
+            $0.uint(comp.version)
+            $0.newId(3)
         }
         req.message(object: 3, opcode: 0) { $0.newId(4) }  // wl_compositor.create_surface
         guard client.send(req) else { fail("send") }
@@ -44,7 +47,8 @@ enum WaylandRouterFixture {
 
         // The router must keep the global alive for the whole session.
         withExtendedLifetime(compositor) {}
-        print("OK wayland router globals=registered events=\(events.count) "
-            + "surface_event_scale=\(scale.i32(0))")
+        print(
+            "OK wayland router globals=registered events=\(events.count) "
+                + "surface_event_scale=\(scale.i32(0))")
     }
 }

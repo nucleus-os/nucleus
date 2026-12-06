@@ -1,8 +1,9 @@
-import NucleusUITestSupport
-import Testing
+import NucleusTypes
 import NucleusUI
 import NucleusUIEmbedder
-import NucleusTypes
+import NucleusUITestSupport
+import Testing
+
 @testable import NucleusShellProduct
 
 /// The out-of-package authoring proof.

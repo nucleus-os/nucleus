@@ -14,8 +14,8 @@ public enum LayoutScheduler {
     /// Whether any root has outstanding layout or display work.
     public static func hasPendingWork(roots: [View]) -> Bool {
         roots.contains {
-            $0.needsLayout || $0.subtreeLayoutNeedsUpdate ||
-                $0.needsDisplay || $0.subtreeDisplayNeedsUpdate
+            $0.needsLayout || $0.subtreeLayoutNeedsUpdate || $0.needsDisplay
+                || $0.subtreeDisplayNeedsUpdate
         }
     }
 

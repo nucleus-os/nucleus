@@ -81,7 +81,9 @@ public struct _SceneList: Scene, _PrimitiveScene {
 public enum SceneBuilder {
     public static func buildExpression<S: Scene>(_ scene: S) -> any Scene { scene }
     public static func buildBlock(_ scenes: any Scene...) -> _SceneList { _SceneList(scenes) }
-    public static func buildOptional(_ scenes: _SceneList?) -> _SceneList { scenes ?? _SceneList([]) }
+    public static func buildOptional(_ scenes: _SceneList?) -> _SceneList {
+        scenes ?? _SceneList([])
+    }
     public static func buildEither(first scenes: _SceneList) -> _SceneList { scenes }
     public static func buildEither(second scenes: _SceneList) -> _SceneList { scenes }
     public static func buildArray(_ lists: [_SceneList]) -> _SceneList {

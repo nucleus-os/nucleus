@@ -1,17 +1,20 @@
 import Glibc
-import NucleusWindowClientRuntime
 import NucleusUI
+import NucleusWindowClientRuntime
 import Testing
+
 @testable import NucleusWindowClientPasteboard
 
 @MainActor
 @Suite struct PasteboardTransferExecutorTests {
     @Test func MIMEPreferenceDoesNotDependOnOfferOrder() {
-        #expect(NucleusDesktopPasteboardAdapter.preferredPlainTextMIMEType(
-            in: ["text/plain", "UTF8_STRING"])
-            == "UTF8_STRING")
-        #expect(NucleusDesktopPasteboardAdapter.preferredPlainTextMIMEType(
-            in: ["application/json"]) == nil)
+        #expect(
+            NucleusDesktopPasteboardAdapter.preferredPlainTextMIMEType(
+                in: ["text/plain", "UTF8_STRING"])
+                == "UTF8_STRING")
+        #expect(
+            NucleusDesktopPasteboardAdapter.preferredPlainTextMIMEType(
+                in: ["application/json"]) == nil)
     }
 
     @Test func readWaitsForReadinessAndCombinesPartialPayload() throws {
@@ -149,11 +152,12 @@ import Testing
         let executor = DataTransferExecutor { _, failure in
             Issue.record("write failed: \(failure)")
         }
-        guard let token = executor.installWrite(
-            owning: TransferFileDescriptor(owning: writeFD),
-            operation: "test-write",
-            payload: payload,
-            deadlineNanoseconds: 1_000)
+        guard
+            let token = executor.installWrite(
+                owning: TransferFileDescriptor(owning: writeFD),
+                operation: "test-write",
+                payload: payload,
+                deadlineNanoseconds: 1_000)
         else {
             Issue.record("non-empty write did not install")
             return

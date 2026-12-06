@@ -1,5 +1,6 @@
 import Glibc
 import Testing
+
 @testable import NucleusLinuxDBus
 
 @MainActor
@@ -270,23 +271,24 @@ private final class InjectedDBusEventLoop {
                 member: "Anything")
             Issue.record("a call to an absent service should not succeed")
         } catch {
-            #expect(error.isServiceUnavailable,
-                    "classified as absent, not as broken: \(error.name)")
+            #expect(
+                error.isServiceUnavailable,
+                "classified as absent, not as broken: \(error.name)")
         }
     }
 
     @Test func desktopPortalSettingsReadCompletesAsynchronouslyAsOneSnapshot() throws {
         guard let client = connect(.session),
-              let server = try? SDBusConnection(.session),
-              let service = server.uniqueName
+            let server = try? SDBusConnection(.session),
+            let service = server.uniqueName
         else { return }
         let path = "/org/nucleus/TestPortal"
         let interface = "org.nucleus.TestPortal.Settings"
         let registration = try server.registerFallback(path: path) { message in
             guard message.interface == interface,
-                  message.member == "ReadOne",
-                  let namespace = message.readString(),
-                  let key = message.readString()
+                message.member == "ReadOne",
+                let namespace = message.readString(),
+                let key = message.readString()
             else {
                 return message.replyError(
                     name: "org.freedesktop.DBus.Error.InvalidArgs",
@@ -327,20 +329,22 @@ private final class InjectedDBusEventLoop {
             _ = try server.process()
             _ = try client.process()
         }
-        #expect(snapshot == DesktopPortalSettings(
-            colorScheme: 2,
-            contrast: 1,
-            reducesMotion: true,
-            animationsEnabled: false,
-            reducesTransparency: true,
-            textScale: 1.75))
+        #expect(
+            snapshot
+                == DesktopPortalSettings(
+                    colorScheme: 2,
+                    contrast: 1,
+                    reducesMotion: true,
+                    animationsEnabled: false,
+                    reducesTransparency: true,
+                    textScale: 1.75))
         #expect(request.isFinished)
     }
 
     @Test func cancellingAQueuedPortalSnapshotSuppressesItsCompletion() throws {
         guard let client = connect(.session),
-              let server = try? SDBusConnection(.session),
-              let service = server.uniqueName
+            let server = try? SDBusConnection(.session),
+            let service = server.uniqueName
         else { return }
         let path = "/org/nucleus/TestPortalCancellation"
         let registration = try server.registerFallback(path: path) { message in
@@ -392,7 +396,8 @@ private final class InjectedDBusEventLoop {
             matching: DBusConnection.propertiesChangedRule(
                 service: "org.freedesktop.DBus",
                 path: "/org/freedesktop/DBus",
-                interface: "org.freedesktop.DBus")) { }
+                interface: "org.freedesktop.DBus")
+        ) {}
 
         connection.cancel(subscription)
         #expect(subscription.isCancelled)
@@ -406,7 +411,7 @@ private final class InjectedDBusEventLoop {
     @Test func aMalformedMatchRuleIsRejected() throws {
         guard let connection = connect(.session) else { return }
         #expect(throws: DBusError.self) {
-            try connection.subscribe(matching: "this is not a match rule") { }
+            try connection.subscribe(matching: "this is not a match rule") {}
         }
     }
 

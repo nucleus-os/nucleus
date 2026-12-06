@@ -1,5 +1,6 @@
 import Testing
 import WaylandServer
+
 @testable import NucleusCompositorWaylandRuntime
 
 private func clientID(_ value: UInt) -> WaylandClientID {
@@ -30,21 +31,26 @@ private func seatSerial(_ value: UInt32) -> SeatInputSerial {
             clientKey: client7,
             surfaceID: 19)
 
-        #expect(!ledger.authorizes(
-            serial: seatSerial(41), kinds: [.touchDown], clientKey: client7,
-            surfaceID: 19, consume: false))
-        #expect(!ledger.authorizes(
-            serial: seatSerial(41), kinds: [.pointerButton], clientKey: client8,
-            surfaceID: 19, consume: false))
-        #expect(!ledger.authorizes(
-            serial: seatSerial(41), kinds: [.pointerButton], clientKey: client7,
-            surfaceID: 20, consume: false))
-        #expect(ledger.authorizes(
-            serial: seatSerial(41), kinds: [.pointerButton], clientKey: client7,
-            surfaceID: 19, consume: true))
-        #expect(!ledger.authorizes(
-            serial: seatSerial(41), kinds: [.pointerButton], clientKey: client7,
-            surfaceID: 19, consume: false))
+        #expect(
+            !ledger.authorizes(
+                serial: seatSerial(41), kinds: [.touchDown], clientKey: client7,
+                surfaceID: 19, consume: false))
+        #expect(
+            !ledger.authorizes(
+                serial: seatSerial(41), kinds: [.pointerButton], clientKey: client8,
+                surfaceID: 19, consume: false))
+        #expect(
+            !ledger.authorizes(
+                serial: seatSerial(41), kinds: [.pointerButton], clientKey: client7,
+                surfaceID: 20, consume: false))
+        #expect(
+            ledger.authorizes(
+                serial: seatSerial(41), kinds: [.pointerButton], clientKey: client7,
+                surfaceID: 19, consume: true))
+        #expect(
+            !ledger.authorizes(
+                serial: seatSerial(41), kinds: [.pointerButton], clientKey: client7,
+                surfaceID: 19, consume: false))
     }
 
     @Test func sessionAndFocusInvalidationRejectStaleAuthority() {
@@ -59,17 +65,20 @@ private func seatSerial(_ value: UInt32) -> SeatInputSerial {
             clientKey: client20, surfaceID: 200)
 
         ledger.invalidate(kind: .pointerButton, clientKey: client10)
-        #expect(!ledger.authorizes(
-            serial: seatSerial(1), kinds: [.pointerButton], clientKey: client10,
-            surfaceID: 100, consume: false))
-        #expect(ledger.authorizes(
-            serial: seatSerial(2), kinds: [.touchDown], clientKey: client20,
-            surfaceID: 200, consume: false))
+        #expect(
+            !ledger.authorizes(
+                serial: seatSerial(1), kinds: [.pointerButton], clientKey: client10,
+                surfaceID: 100, consume: false))
+        #expect(
+            ledger.authorizes(
+                serial: seatSerial(2), kinds: [.touchDown], clientKey: client20,
+                surfaceID: 200, consume: false))
 
         ledger.beginNewSession()
-        #expect(!ledger.authorizes(
-            serial: seatSerial(2), kinds: [.touchDown], clientKey: client20,
-            surfaceID: 200, consume: false))
+        #expect(
+            !ledger.authorizes(
+                serial: seatSerial(2), kinds: [.touchDown], clientKey: client20,
+                surfaceID: 200, consume: false))
     }
 
     @Test func boundedLedgerEvictsOldestAuthority() {
@@ -81,14 +90,17 @@ private func seatSerial(_ value: UInt32) -> SeatInputSerial {
                 clientKey: client1, surfaceID: 1)
         }
 
-        #expect(!ledger.authorizes(
-            serial: seatSerial(1), kinds: [.keyboardKey], clientKey: client1,
-            surfaceID: 1, consume: false))
-        #expect(ledger.authorizes(
-            serial: seatSerial(2), kinds: [.keyboardKey], clientKey: client1,
-            surfaceID: 1, consume: false))
-        #expect(ledger.authorizes(
-            serial: seatSerial(3), kinds: [.keyboardKey], clientKey: client1,
-            surfaceID: 1, consume: false))
+        #expect(
+            !ledger.authorizes(
+                serial: seatSerial(1), kinds: [.keyboardKey], clientKey: client1,
+                surfaceID: 1, consume: false))
+        #expect(
+            ledger.authorizes(
+                serial: seatSerial(2), kinds: [.keyboardKey], clientKey: client1,
+                surfaceID: 1, consume: false))
+        #expect(
+            ledger.authorizes(
+                serial: seatSerial(3), kinds: [.keyboardKey], clientKey: client1,
+                surfaceID: 1, consume: false))
     }
 }

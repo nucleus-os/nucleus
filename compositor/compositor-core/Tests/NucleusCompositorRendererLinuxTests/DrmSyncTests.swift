@@ -1,7 +1,8 @@
-import Testing
-@testable import NucleusRenderer
-@testable import NucleusCompositorRendererLinux
 import NucleusCompositorDrmC
+import Testing
+
+@testable import NucleusCompositorRendererLinux
+@testable import NucleusRenderer
 
 // `FenceFd` ownership (close on deinit, release hands off) and the DMA-BUF
 // sync-flag constants are hardware-independent. The fixture's best-effort real
@@ -16,12 +17,15 @@ import NucleusCompositorDrmC
         #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.size == 16)
         #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.stride == 16)
         #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.alignment == 8)
-        #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
-            of: \nucleus_drm_sync_file_snapshot.status) == 0)
-        #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
-            of: \nucleus_drm_sync_file_snapshot.fence_count) == 4)
-        #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
-            of: \nucleus_drm_sync_file_snapshot.latest_timestamp_ns) == 8)
+        #expect(
+            MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
+                of: \nucleus_drm_sync_file_snapshot.status) == 0)
+        #expect(
+            MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
+                of: \nucleus_drm_sync_file_snapshot.fence_count) == 4)
+        #expect(
+            MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
+                of: \nucleus_drm_sync_file_snapshot.latest_timestamp_ns) == 8)
     }
 
     @Test func fenceOwnership() {

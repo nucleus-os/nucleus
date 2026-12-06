@@ -1,6 +1,7 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
+
 @testable import NucleusShellProduct
 
 @MainActor
@@ -8,8 +9,9 @@ import NucleusUI
 struct NativeBarProductTests {
     @Test func shellWindowDisplayTitleHasDeterministicFallbacks() {
         #expect(ShellWindowSnapshot(id: 1, title: "Editor").displayTitle == "Editor")
-        #expect(ShellWindowSnapshot(id: 2, applicationID: "org.example.App").displayTitle
-            == "org.example.App")
+        #expect(
+            ShellWindowSnapshot(id: 2, applicationID: "org.example.App").displayTitle
+                == "org.example.App")
         #expect(ShellWindowSnapshot(id: 3).displayTitle == "Untitled")
     }
 
@@ -36,7 +38,7 @@ struct NativeBarProductTests {
         taskbar.perform(.close, forWindow: 999)
 
         taskbar.update(windows: [
-            ShellWindowSnapshot(id: 42, title: "Renamed Editor"),
+            ShellWindowSnapshot(id: 42, title: "Renamed Editor")
         ])
         taskbar.perform(.close, forWindow: 41)
 
@@ -51,7 +53,7 @@ struct NativeBarProductTests {
     @Test func productCompositionOwnsTheNativeBarSections() {
         let product = ShellProductController()
         product.updateWindows([
-            ShellWindowSnapshot(id: 7, title: "Browser", isMinimized: true),
+            ShellWindowSnapshot(id: 7, title: "Browser", isMinimized: true)
         ])
         product.updateClock(displayText: "10:08 PM")
         product.updateBattery(BatteryLevel(fraction: 0.62))

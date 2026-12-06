@@ -1,8 +1,8 @@
 import Dispatch
 import Glibc
-import NucleusRenderServerRuntime
 import NucleusCompositorSignalC
 import NucleusCompositorWaylandRuntime
+import NucleusRenderServerRuntime
 import NucleusRenderServerTestSupport
 
 private let nonblockingSocket: Int32 = 0o4000
@@ -56,7 +56,8 @@ struct NucleusRenderServerThreadSanitizerHarness {
 
             let replacement = nucleus_compositor_create_render_wake_fd()
             precondition(replacement >= 0)
-            exercisedDescriptorReuse = exercisedDescriptorReuse
+            exercisedDescriptorReuse =
+                exercisedDescriptorReuse
                 || replacement == originalDescriptor
             for _ in 0..<256 { sink.signalRenderWork() }
             precondition(
@@ -88,8 +89,9 @@ struct NucleusRenderServerThreadSanitizerHarness {
                     0,
                     &sockets) == 0
             precondition(socketPairCreated)
-            guard fixture.runtime.attachClient(
-                fileDescriptor: sockets[0])
+            guard
+                fixture.runtime.attachClient(
+                    fileDescriptor: sockets[0])
             else {
                 close(sockets[0])
                 close(sockets[1])

@@ -1,16 +1,14 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 /// `TextField` behaviour: focus, keyboard editing, pointer selection, secure
 /// entry, and the input-method client contract.
 @MainActor
 @Suite(.uiContext) struct TextFieldTests {
     private final class ControlledPasteboardAdapter: PasteboardAdapter {
-        private var reads:
-            [CheckedContinuation<Result<String?, PasteboardFailure>, Never>] = []
-        private var writes:
-            [CheckedContinuation<Result<Void, PasteboardFailure>, Never>] = []
+        private var reads: [CheckedContinuation<Result<String?, PasteboardFailure>, Never>] = []
+        private var writes: [CheckedContinuation<Result<Void, PasteboardFailure>, Never>] = []
         var delaysWrites = false
         var immediateWriteFailure: PasteboardFailure?
         private(set) var isShutdown = false
@@ -223,8 +221,9 @@ import NucleusUI
         var routed = 0
         field.parentView?.setAction(.copy) { _ in routed += 1 }
 
-        #expect(field.handleEvent(
-            key(.unknown, .command, characters: "c")) == .handled)
+        #expect(
+            field.handleEvent(
+                key(.unknown, .command, characters: "c")) == .handled)
         #expect(routed == 1)
     }
 
@@ -298,12 +297,14 @@ import NucleusUI
 
     @Test func draggingExtendsTheSelectionFromThePressPoint() {
         let (field, _) = makeField("one two three")
-        _ = field.handleEvent(Event(
-            type: .pointerDown, location: Point(x: 6, y: 12), button: .left, clickCount: 1))
+        _ = field.handleEvent(
+            Event(
+                type: .pointerDown, location: Point(x: 6, y: 12), button: .left, clickCount: 1))
         let anchor = field.selectedRange.lowerBound
 
-        _ = field.handleEvent(Event(
-            type: .pointerDragged, location: Point(x: 60, y: 12), button: .left))
+        _ = field.handleEvent(
+            Event(
+                type: .pointerDragged, location: Point(x: 60, y: 12), button: .left))
         #expect(field.selectedRange.lowerBound == anchor)
         #expect(!field.selectedRange.isEmpty, "the drag selected something")
     }
@@ -312,8 +313,9 @@ import NucleusUI
         let (field, window) = makeField("hello")
         #expect(window.makeFirstResponder(field))
         _ = field.handleEvent(key(.home))
-        let result = field.handleEvent(Event(
-            type: .pointerDown, location: Point(x: 40, y: 12), button: .right, clickCount: 1))
+        let result = field.handleEvent(
+            Event(
+                type: .pointerDown, location: Point(x: 40, y: 12), button: .right, clickCount: 1))
         #expect(result == .notHandled)
         #expect(field.selectedRange == 0..<0)
     }

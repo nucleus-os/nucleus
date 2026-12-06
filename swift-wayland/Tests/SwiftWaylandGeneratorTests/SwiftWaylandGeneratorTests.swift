@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import WaylandProtocolModel
+
 @testable import SwiftWaylandGenerator
 
 @Suite

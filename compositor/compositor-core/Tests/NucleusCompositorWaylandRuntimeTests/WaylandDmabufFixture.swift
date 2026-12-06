@@ -20,8 +20,10 @@ private final class DmabufStub: DmabufDelegate {
     var importedWidth: Int32?
     var importedFormat: UInt32?
     func dmabufSupportedFormats() -> [DmabufFormat] {
-        [DmabufFormat(format: DRM_FORMAT_XRGB8888, modifier: 0),
-         DmabufFormat(format: DRM_FORMAT_ARGB8888, modifier: 0)]
+        [
+            DmabufFormat(format: DRM_FORMAT_XRGB8888, modifier: 0),
+            DmabufFormat(format: DRM_FORMAT_ARGB8888, modifier: 0),
+        ]
     }
     func dmabufMainDevice() -> UInt64 { 0x1234 }
     func dmabufImport(_ attrs: DmabufAttrs) -> Bool {
@@ -36,7 +38,9 @@ enum WaylandDmabufFixture {
     static func main() {
         guard let router = NucleusWaylandRouter() else { fail("router") }
         let stub = DmabufStub()
-        let dmabuf = ZwpLinuxDmabuf(); dmabuf.delegate = stub; dmabuf.register(in: router)
+        let dmabuf = ZwpLinuxDmabuf()
+        dmabuf.delegate = stub
+        dmabuf.register(in: router)
 
         guard let client = WaylandTestClient(display: router.display) else { fail("client") }
         let globals = client.globals()
@@ -45,12 +49,19 @@ enum WaylandDmabufFixture {
         }
         func bindAt(_ b: inout WireBuilder, version: UInt32, id: UInt32) {
             b.message(object: 2, opcode: 0) {
-                $0.uint(g.name); $0.string("zwp_linux_dmabuf_v1"); $0.uint(version); $0.newId(id)
+                $0.uint(g.name)
+                $0.string("zwp_linux_dmabuf_v1")
+                $0.uint(version)
+                $0.newId(id)
             }
         }
 
-        let dmaV3: UInt32 = 3, dmaV5: UInt32 = 4, feedbackId: UInt32 = 5
-        let params1: UInt32 = 6, bufferId: UInt32 = 7, params2: UInt32 = 8
+        let dmaV3: UInt32 = 3
+        let dmaV5: UInt32 = 4
+        let feedbackId: UInt32 = 5
+        let params1: UInt32 = 6
+        let bufferId: UInt32 = 7
+        let params2: UInt32 = 8
 
         // v3 bind: formats advertised as modifier events.
         var a = WireBuilder()
@@ -73,25 +84,39 @@ enum WaylandDmabufFixture {
         guard let ft = WireMessage.first(rB, object: feedbackId, opcode: 1), ft.u32(0) > 0 else {
             fail("format_table missing/empty")
         }
-        guard WireMessage.first(rB, object: feedbackId, opcode: 2) != nil else { fail("main_device") }
-        guard WireMessage.first(rB, object: feedbackId, opcode: 0) != nil else { fail("feedback done") }
+        guard WireMessage.first(rB, object: feedbackId, opcode: 2) != nil else {
+            fail("main_device")
+        }
+        guard WireMessage.first(rB, object: feedbackId, opcode: 0) != nil else {
+            fail("feedback done")
+        }
 
         // create_params + add + create_immed: a 4x4 XRGB8888 single-plane dmabuf.
         let fd1 = memfd_create("nucleus-dmabuf-plane", 0)
         guard fd1 >= 0 else { fail("memfd") }
         var c = WireBuilder()
         c.message(object: dmaV5, opcode: 1) { $0.newId(params1) }  // create_params
-        c.message(object: params1, opcode: 1) {                    // add(fd, plane, off, stride, mod_hi, mod_lo)
-            $0.uint(0); $0.uint(0); $0.uint(64); $0.uint(0); $0.uint(0)
+        c.message(object: params1, opcode: 1) {  // add(fd, plane, off, stride, mod_hi, mod_lo)
+            $0.uint(0)
+            $0.uint(0)
+            $0.uint(64)
+            $0.uint(0)
+            $0.uint(0)
         }
-        c.message(object: params1, opcode: 3) {                    // create_immed(buffer, w, h, format, flags)
-            $0.newId(bufferId); $0.int(4); $0.int(4); $0.uint(DRM_FORMAT_XRGB8888); $0.uint(0)
+        c.message(object: params1, opcode: 3) {  // create_immed(buffer, w, h, format, flags)
+            $0.newId(bufferId)
+            $0.int(4)
+            $0.int(4)
+            $0.uint(DRM_FORMAT_XRGB8888)
+            $0.uint(0)
         }
         guard client.send(c, fd: fd1) else { fail("send c") }
         close(fd1)
         client.pump()
         let rC = client.drainEvents()
-        guard WireMessage.first(rC, object: params1, opcode: 1) == nil else { fail("unexpected failed") }
+        guard WireMessage.first(rC, object: params1, opcode: 1) == nil else {
+            fail("unexpected failed")
+        }
         guard stub.importedWidth == 4, stub.importedFormat == DRM_FORMAT_XRGB8888 else {
             fail("not imported: \(String(describing: stub.importedWidth))")
         }
@@ -101,16 +126,26 @@ enum WaylandDmabufFixture {
         guard fd2 >= 0 else { fail("memfd2") }
         var d = WireBuilder()
         d.message(object: dmaV5, opcode: 1) { $0.newId(params2) }  // create_params
-        d.message(object: params2, opcode: 1) { $0.uint(0); $0.uint(0); $0.uint(64); $0.uint(0); $0.uint(0) }  // add
-        d.message(object: params2, opcode: 2) {                    // create(w, h, format, flags)
-            $0.int(4); $0.int(4); $0.uint(0xDEAD_BEEF); $0.uint(0)
+        d.message(object: params2, opcode: 1) {
+            $0.uint(0)
+            $0.uint(0)
+            $0.uint(64)
+            $0.uint(0)
+            $0.uint(0)
+        }  // add
+        d.message(object: params2, opcode: 2) {  // create(w, h, format, flags)
+            $0.int(4)
+            $0.int(4)
+            $0.uint(0xDEAD_BEEF)
+            $0.uint(0)
         }
         guard client.send(d, fd: fd2) else { fail("send d") }
         close(fd2)
         client.pump()
         let rD = client.drainEvents()
         guard let err = WireMessage.first(rD, object: 1, opcode: 0),
-            err.u32(0) == params2, err.u32(4) == 4 else { fail("missing invalid_format error") }
+            err.u32(0) == params2, err.u32(4) == 4
+        else { fail("missing invalid_format error") }
 
         print("OK wayland dmabuf modifiers=2 feedback_done=1 imported=4x4 invalid_format=1")
     }

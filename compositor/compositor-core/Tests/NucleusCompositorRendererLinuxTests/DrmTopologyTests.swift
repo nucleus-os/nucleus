@@ -1,5 +1,6 @@
-import Testing
 import NucleusCompositorDrmC
+import Testing
+
 @testable import NucleusCompositorRendererLinux
 
 @Suite struct DrmTopologyTests {
@@ -33,7 +34,7 @@ import NucleusCompositorDrmC
                 DrmEncoderCandidate(
                     encoderID: EncoderID(rawValue: id + 1_000),
                     currentCrtcID: currentCrtc.map { CrtcID(rawValue: $0) },
-                    compatibleCrtcIDs: Set(crtcs.map { CrtcID(rawValue: $0) })),
+                    compatibleCrtcIDs: Set(crtcs.map { CrtcID(rawValue: $0) }))
             ],
             modes: modes,
             currentCrtcID: currentCrtc.map { CrtcID(rawValue: $0) },
@@ -57,7 +58,8 @@ import NucleusCompositorDrmC
         planes: [DrmPlaneCandidate]
     ) -> DrmTopologyInventory {
         let crtcs = Set(
-            connectors.flatMap { $0.compatibleCrtcIDs }).sorted()
+            connectors.flatMap { $0.compatibleCrtcIDs }
+        ).sorted()
         return DrmTopologyInventory(
             generation: generation,
             crtcIDs: crtcs,
@@ -66,20 +68,22 @@ import NucleusCompositorDrmC
     }
 
     @Test static func competingConnectorsFailOneClosed() {
-        let result = DrmTopologyPlanner.plan(inventory(
-            connectors: [
-                connector(1, crtcs: [10]),
-                connector(2, crtcs: [10]),
-            ],
-            planes: [plane(100, .primary, crtcs: [10])]))
+        let result = DrmTopologyPlanner.plan(
+            inventory(
+                connectors: [
+                    connector(1, crtcs: [10]),
+                    connector(2, crtcs: [10]),
+                ],
+                planes: [plane(100, .primary, crtcs: [10])]))
 
         #expect(result.snapshot.assignments.count == 1)
         #expect(result.snapshot.assignments[0].connectorID == ConnectorID(rawValue: 1))
-        #expect(result.rejections == [
-            DrmTopologyRejection(
-                connectorID: ConnectorID(rawValue: 2),
-                reason: .allocationConflict),
-        ])
+        #expect(
+            result.rejections == [
+                DrmTopologyRejection(
+                    connectorID: ConnectorID(rawValue: 2),
+                    reason: .allocationConflict)
+            ])
     }
 
     @Test static func allocationIsUniqueAndIndependentOfEnumerationOrder() {
@@ -91,11 +95,15 @@ import NucleusCompositorDrmC
             plane(100, .primary, crtcs: [10]),
             plane(200, .primary, crtcs: [20]),
         ]
-        let forward = DrmTopologyPlanner.plan(inventory(
-            connectors: connectors, planes: planes)).snapshot
-        let reversed = DrmTopologyPlanner.plan(inventory(
-            connectors: Array(connectors.reversed()),
-            planes: Array(planes.reversed()))).snapshot
+        let forward = DrmTopologyPlanner.plan(
+            inventory(
+                connectors: connectors, planes: planes)
+        ).snapshot
+        let reversed = DrmTopologyPlanner.plan(
+            inventory(
+                connectors: Array(connectors.reversed()),
+                planes: Array(planes.reversed()))
+        ).snapshot
 
         #expect(forward.assignments == reversed.assignments)
         #expect(Set(forward.assignments.map(\.crtcID)).count == 2)
@@ -103,15 +111,16 @@ import NucleusCompositorDrmC
     }
 
     @Test static func primaryAndCursorPlanesAreNeverShared() {
-        let result = DrmTopologyPlanner.plan(inventory(
-            connectors: [
-                connector(1, crtcs: [10]),
-                connector(2, crtcs: [20]),
-            ],
-            planes: [
-                plane(100, .primary, crtcs: [10, 20]),
-                plane(300, .cursor, crtcs: [10, 20]),
-            ]))
+        let result = DrmTopologyPlanner.plan(
+            inventory(
+                connectors: [
+                    connector(1, crtcs: [10]),
+                    connector(2, crtcs: [20]),
+                ],
+                planes: [
+                    plane(100, .primary, crtcs: [10, 20]),
+                    plane(300, .cursor, crtcs: [10, 20]),
+                ]))
 
         #expect(result.snapshot.assignments.count == 1)
         #expect(Set(result.snapshot.assignments.map(\.primaryPlaneID)).count == 1)
@@ -128,7 +137,7 @@ import NucleusCompositorDrmC
                     crtcID: CrtcID(rawValue: 20),
                     primaryPlaneID: PlaneID(rawValue: 200),
                     cursorPlaneID: nil,
-                    mode: oldMode),
+                    mode: oldMode)
             ])
         let result = DrmTopologyPlanner.plan(
             inventory(
@@ -152,19 +161,22 @@ import NucleusCompositorDrmC
     }
 
     @Test static func removedConnectorFreesItsPipeline() {
-        let first = DrmTopologyPlanner.plan(inventory(
-            generation: 1,
-            connectors: [
-                connector(1, crtcs: [10]),
-                connector(2, crtcs: [10]),
-            ],
-            planes: [plane(100, .primary, crtcs: [10])])).snapshot
+        let first = DrmTopologyPlanner.plan(
+            inventory(
+                generation: 1,
+                connectors: [
+                    connector(1, crtcs: [10]),
+                    connector(2, crtcs: [10]),
+                ],
+                planes: [plane(100, .primary, crtcs: [10])])
+        ).snapshot
         let second = DrmTopologyPlanner.plan(
             inventory(
                 generation: 2,
                 connectors: [connector(2, crtcs: [10])],
                 planes: [plane(100, .primary, crtcs: [10])]),
-            preserving: first).snapshot
+            preserving: first
+        ).snapshot
 
         #expect(second.assignments.map(\.connectorID) == [ConnectorID(rawValue: 2)])
         #expect(second.assignments[0].crtcID == CrtcID(rawValue: 10))

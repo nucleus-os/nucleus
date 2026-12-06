@@ -229,8 +229,7 @@ public struct AccessibilityProperties: Sendable, Equatable {
     public var orientation: AccessibilityOrientation?
     public var rangeValue: AccessibilityRangeValue?
     public var textSelection: AccessibilityTextSelection?
-    public var relationships:
-        [AccessibilityRelationshipKind: [AccessibilityID]]
+    public var relationships: [AccessibilityRelationshipKind: [AccessibilityID]]
     public var liveRegion: AccessibilityLiveRegion
 
     public init(
@@ -275,8 +274,7 @@ public struct AccessibilityVirtualElement {
     public var frame: Rect
     public var actions: Set<AccessibilityAction>
     public var children: [AccessibilityVirtualElement]
-    package var actionHandler:
-        (@MainActor (AccessibilityActionRequest) -> Bool)?
+    package var actionHandler: (@MainActor (AccessibilityActionRequest) -> Bool)?
 
     public init(
         id: AccessibilityID,
@@ -310,8 +308,7 @@ public struct AccessibilityNodeSnapshot: Sendable, Equatable {
     public var orientation: AccessibilityOrientation?
     public var rangeValue: AccessibilityRangeValue?
     public var textSelection: AccessibilityTextSelection?
-    public var relationships:
-        [AccessibilityRelationshipKind: [AccessibilityID]]
+    public var relationships: [AccessibilityRelationshipKind: [AccessibilityID]]
     public var frameInScene: Rect
     public var liveRegion: AccessibilityLiveRegion
 

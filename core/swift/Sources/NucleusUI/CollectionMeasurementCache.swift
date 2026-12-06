@@ -43,9 +43,9 @@ package struct CollectionMeasurementCache {
         let proposed = measure()
         let value = proposed.isFinite ? max(0, proposed) : 0
         if entries.count == capacity,
-           let oldest = entries.min(by: {
-               $0.value.access < $1.value.access
-           })?.key
+            let oldest = entries.min(by: {
+                $0.value.access < $1.value.access
+            })?.key
         {
             entries[oldest] = nil
         }

@@ -1,5 +1,6 @@
-import Testing
 import NucleusLayers
+import Testing
+
 @testable import NucleusCompositorWindowManager
 
 @MainActor
@@ -7,22 +8,26 @@ import NucleusLayers
     private let producers = BackdropCatalog.Producers(
         defaultMaterial: .init(offset: 3, noise: 0.02, saturation: 1.5),
         waylandMaterial: .init(offset: 2.5, noise: 0.01, saturation: 1.4),
-        shellOverlayMaterial: .init(offset: 4, noise: 0.03, saturation: 1.6,
-                                    tint: SIMD4(0.1, 0.2, 0.3, 0.4))
+        shellOverlayMaterial: .init(
+            offset: 4, noise: 0.03, saturation: 1.6,
+            tint: SIMD4(0.1, 0.2, 0.3, 0.4))
     )
 
     @Test func catalogSelectsProducerByRole() {
         let defaultRow = BackdropCatalog.resolve(
-            key: .init(role: .default, appearance: .light, reduceTransparency: false,
-                       increaseContrast: false, state: .active, emphasized: false),
+            key: .init(
+                role: .default, appearance: .light, reduceTransparency: false,
+                increaseContrast: false, state: .active, emphasized: false),
             producers: producers)
         let contentRow = BackdropCatalog.resolve(
-            key: .init(role: .contentBackground, appearance: .light, reduceTransparency: false,
-                       increaseContrast: false, state: .active, emphasized: false),
+            key: .init(
+                role: .contentBackground, appearance: .light, reduceTransparency: false,
+                increaseContrast: false, state: .active, emphasized: false),
             producers: producers)
         let overlayRow = BackdropCatalog.resolve(
-            key: .init(role: .popover, appearance: .dark, reduceTransparency: false,
-                       increaseContrast: false, state: .active, emphasized: false),
+            key: .init(
+                role: .popover, appearance: .dark, reduceTransparency: false,
+                increaseContrast: false, state: .active, emphasized: false),
             producers: producers)
         #expect(defaultRow.offset == 3)
         #expect(contentRow.offset == 2.5)
@@ -32,15 +37,17 @@ import NucleusLayers
 
     @Test func accessibilityResolvesExactlyOnceIntoMaterial() {
         let contrast = BackdropCatalog.resolve(
-            key: .init(role: .popover, appearance: .light, reduceTransparency: false,
-                       increaseContrast: true, state: .active, emphasized: false),
+            key: .init(
+                role: .popover, appearance: .light, reduceTransparency: false,
+                increaseContrast: true, state: .active, emphasized: false),
             producers: producers)
         #expect(contrast.saturation == 2)
         #expect(contrast.tint.w == 0.6)
 
         let reduced = BackdropCatalog.resolve(
-            key: .init(role: .popover, appearance: .dark, reduceTransparency: true,
-                       increaseContrast: true, state: .active, emphasized: false),
+            key: .init(
+                role: .popover, appearance: .dark, reduceTransparency: true,
+                increaseContrast: true, state: .active, emphasized: false),
             producers: producers)
         #expect(!reduced.enabled)
         #expect(reduced.offset == 0)
@@ -107,9 +114,12 @@ import NucleusLayers
     @Test func resolverRetainsStateAndAppearanceForSpatialPass() {
         let resolver = BackdropResolver()
         let records = resolver.resolveBackdrops(
-            identities: [.init(layerID: 7, material: .titlebar,
-                               requestedState: .followsWindowActiveState, appearance: .auto,
-                               isEmphasized: true, owningWindowID: 42, tint: .zero, opacity: 1)],
+            identities: [
+                .init(
+                    layerID: 7, material: .titlebar,
+                    requestedState: .followsWindowActiveState, appearance: .auto,
+                    isEmphasized: true, owningWindowID: 42, tint: .zero, opacity: 1)
+            ],
             keyWindowID: 42,
             accessibility: .init(systemAppearance: .dark),
             increaseContrast: false,
@@ -118,8 +128,9 @@ import NucleusLayers
         #expect(records.first?.material.resolvedState == .active)
         #expect(records.first?.material.resolvedAppearance == .dark)
         let draws = resolver.resolveSpatial(geometries: [
-            .init(layerID: 7, frame: .init(x: 0, y: 0, width: 100, height: 40),
-                  isOpaqueOccluder: false, producerGroupID: 0),
+            .init(
+                layerID: 7, frame: .init(x: 0, y: 0, width: 100, height: 40),
+                isOpaqueOccluder: false, producerGroupID: 0)
         ])
         #expect(draws.first?.resolvedState == .active)
         #expect(draws.first?.resolvedAppearance == .dark)

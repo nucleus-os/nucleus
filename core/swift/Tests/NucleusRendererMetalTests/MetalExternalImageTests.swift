@@ -15,7 +15,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
 /// A producer outside the renderer: its own Metal 4 queue on the renderer's
 /// device, rendering into textures it owns and signalling a shared event.
 @MainActor
-fileprivate final class Producer {
+private final class Producer {
     let device: any MTLDevice
     let queue: any MTL4CommandQueue
     let allocator: any MTL4CommandAllocator
@@ -191,7 +191,8 @@ fileprivate final class Producer {
         defer { teardown() }
         attachOutput(scale: 1)
         let texture = try producer.makeTexture(width: 32, height: 32)
-        try producer.clear(texture, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try producer.clear(
+            texture, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
         try #require(present(texture, ready: 1, release: 2))
         try commitTree(external: (16, 16, 32, 32))
 
@@ -239,7 +240,8 @@ fileprivate final class Producer {
         attachOutput(scale: 1)
         let first = try producer.makeTexture(width: 32, height: 32)
         let second = try producer.makeTexture(width: 32, height: 32)
-        try producer.clear(first, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try producer.clear(
+            first, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
         try #require(present(first, ready: 1, release: 10))
         try commitTree(external: (16, 16, 32, 32))
         _ = try renderAndWait()
@@ -269,7 +271,8 @@ fileprivate final class Producer {
         attachOutput(scale: 1)
         let first = try producer.makeTexture(width: 32, height: 32)
         let second = try producer.makeTexture(width: 32, height: 32)
-        try producer.clear(first, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try producer.clear(
+            first, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
         try #require(present(first, ready: 1, release: 10))
         try commitTree(external: (16, 16, 32, 32))
         // Submitted but deliberately not awaited: the composition that samples
@@ -316,7 +319,8 @@ fileprivate final class Producer {
         defer { teardown() }
         attachOutput(scale: 1)
         let small = try producer.makeTexture(width: 16, height: 16)
-        try producer.clear(small, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
+        try producer.clear(
+            small, to: MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1), signalling: 1)
         try #require(present(small, ready: 1, release: 2))
         try commitTree(external: (8, 8, 16, 16))
         var output = try renderAndWait()

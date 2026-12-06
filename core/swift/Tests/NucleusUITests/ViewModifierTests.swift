@@ -1,6 +1,6 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 /// Chainable configuration. The contract is narrow on purpose: a modifier sets
 /// the property of the same name, returns `self`, and does nothing else — so

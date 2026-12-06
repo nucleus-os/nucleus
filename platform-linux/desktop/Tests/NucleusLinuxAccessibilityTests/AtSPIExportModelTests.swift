@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusLinuxAccessibility
 @testable import NucleusUI
 
@@ -44,29 +45,38 @@ struct AtSPIExportModelTests {
         button.onPress { _ in presses += 1 }
 
         _ = bridge.publish()
-        let object = try #require(adapter.model.object(
-            for: button.accessibilityID))
-        #expect(object.path == AtSPIExportModel.path(
-            for: button.accessibilityID))
+        let object = try #require(
+            adapter.model.object(
+                for: button.accessibilityID))
+        #expect(
+            object.path
+                == AtSPIExportModel.path(
+                    for: button.accessibilityID))
         #expect(object.role == 43)
         #expect(object.name == "Apply")
-        #expect(object.frame == Rect(
-            x: 50, y: 42, width: 80, height: 30))
+        #expect(
+            object.frame
+                == Rect(
+                    x: 50, y: 42, width: 80, height: 30))
         #expect(object.interfaces.contains(AtSPIInterface.action))
         #expect(object.actions.first == .press)
-        #expect(bridge.perform(.init(
-            target: button.accessibilityID,
-            action: .press)))
+        #expect(
+            bridge.perform(
+                .init(
+                    target: button.accessibilityID,
+                    action: .press)))
         #expect(presses == 1)
 
         button.frame.origin.x = 20
         _ = bridge.publish()
-        let moved = try #require(adapter.model.object(
-            for: button.accessibilityID))
+        let moved = try #require(
+            adapter.model.object(
+                for: button.accessibilityID))
         #expect(moved.path == object.path)
-        #expect(adapter.updates.last?.events.contains {
-            $0.kind == .boundsChanged && $0.sourcePath == object.path
-        } == true)
+        #expect(
+            adapter.updates.last?.events.contains {
+                $0.kind == .boundsChanged && $0.sourcePath == object.path
+            } == true)
     }
 
     @Test func secureTextNeverAdvertisesTextOrEditableText() throws {
@@ -76,8 +86,9 @@ struct AtSPIExportModelTests {
         let bridge = adapter.bridge(scene: scene)
 
         _ = bridge.publish()
-        let object = try #require(adapter.model.object(
-            for: field.accessibilityID))
+        let object = try #require(
+            adapter.model.object(
+                for: field.accessibilityID))
         #expect(object.role == 40)
         #expect(object.text.isEmpty)
         #expect(object.valueText.isEmpty)
@@ -99,9 +110,10 @@ struct AtSPIExportModelTests {
 
         #expect(adapter.model.objects[path] == nil)
         #expect(adapter.updates.last?.removedPaths.contains(path) == true)
-        #expect(adapter.updates.last?.events.contains {
-            $0.kind == .childrenRemoved && $0.relatedPath == path
-        } == true)
+        #expect(
+            adapter.updates.last?.events.contains {
+                $0.kind == .childrenRemoved && $0.relatedPath == path
+            } == true)
     }
 
     @Test func neutralNotificationsMapToATSPIFocusValueSelectionAndAnnouncement()
@@ -133,9 +145,10 @@ struct AtSPIExportModelTests {
         #expect(events.contains { $0.kind == .focus })
         #expect(events.contains { $0.kind == .valueChanged })
         #expect(events.contains { $0.kind == .selectionChanged })
-        #expect(events.contains {
-            $0.kind == .announcement && $0.text == "Saved"
-        })
+        #expect(
+            events.contains {
+                $0.kind == .announcement && $0.text == "Saved"
+            })
     }
 
     @Test func propertyStateAndTextDiffsProduceEventsWithoutSecureText()
@@ -160,25 +173,32 @@ struct AtSPIExportModelTests {
         _ = bridge.publish()
 
         let events = try #require(adapter.updates.last?.events)
-        #expect(events.contains {
-            $0.kind == .propertyChanged
-                && $0.sourcePath == AtSPIExportModel.path(
-                    for: button.accessibilityID)
-                && $0.text == "After"
-        })
-        #expect(events.contains {
-            $0.kind == .stateChanged
-                && $0.sourcePath == AtSPIExportModel.path(
-                    for: button.accessibilityID)
-        })
-        #expect(events.contains {
-            $0.kind == .textChanged
-                && $0.sourcePath == AtSPIExportModel.path(
-                    for: field.accessibilityID)
-                && $0.text == "after"
-        })
-        #expect(!events.contains {
-            $0.text?.contains("secret") == true
-        })
+        #expect(
+            events.contains {
+                $0.kind == .propertyChanged
+                    && $0.sourcePath
+                        == AtSPIExportModel.path(
+                            for: button.accessibilityID)
+                    && $0.text == "After"
+            })
+        #expect(
+            events.contains {
+                $0.kind == .stateChanged
+                    && $0.sourcePath
+                        == AtSPIExportModel.path(
+                            for: button.accessibilityID)
+            })
+        #expect(
+            events.contains {
+                $0.kind == .textChanged
+                    && $0.sourcePath
+                        == AtSPIExportModel.path(
+                            for: field.accessibilityID)
+                    && $0.text == "after"
+            })
+        #expect(
+            !events.contains {
+                $0.text?.contains("secret") == true
+            })
     }
 }

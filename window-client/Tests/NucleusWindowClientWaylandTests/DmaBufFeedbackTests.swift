@@ -1,5 +1,6 @@
 import Glibc
 import Testing
+
 @testable import NucleusWindowClientWayland
 
 @MainActor
@@ -27,34 +28,44 @@ import Testing
         }
         try #require(written == bytes.count)
 
-        #expect(NucleusDesktopDmaBufFeedback.readFormatTable(
-            descriptor: descriptor,
-            size: UInt32(bytes.count)
-        ) == [
-            NucleusDesktopDmaBufFormat(
-                format: 0x3432_5241,
-                modifier: 0x0102_0304_0506_0708),
-            NucleusDesktopDmaBufFormat(
-                format: 0x3432_5258,
-                modifier: 0x1112_1314_1516_1718),
-        ])
+        #expect(
+            NucleusDesktopDmaBufFeedback.readFormatTable(
+                descriptor: descriptor,
+                size: UInt32(bytes.count)
+            ) == [
+                NucleusDesktopDmaBufFormat(
+                    format: 0x3432_5241,
+                    modifier: 0x0102_0304_0506_0708),
+                NucleusDesktopDmaBufFormat(
+                    format: 0x3432_5258,
+                    modifier: 0x1112_1314_1516_1718),
+            ])
     }
 
     @Test func rejectsMalformedOrUnboundedFormatTables() {
-        #expect(NucleusDesktopDmaBufFeedback.readFormatTable(
-            descriptor: -1, size: 16).isEmpty)
-        #expect(NucleusDesktopDmaBufFeedback.readFormatTable(
-            descriptor: -1, size: 15).isEmpty)
-        #expect(NucleusDesktopDmaBufFeedback.readFormatTable(
-            descriptor: -1, size: 1_048_592).isEmpty)
+        #expect(
+            NucleusDesktopDmaBufFeedback.readFormatTable(
+                descriptor: -1, size: 16
+            ).isEmpty)
+        #expect(
+            NucleusDesktopDmaBufFeedback.readFormatTable(
+                descriptor: -1, size: 15
+            ).isEmpty)
+        #expect(
+            NucleusDesktopDmaBufFeedback.readFormatTable(
+                descriptor: -1, size: 1_048_592
+            ).isEmpty)
     }
 
     @Test func decodesExactlyOneLinuxMainDevice() {
-        #expect(NucleusDesktopDmaBufFeedback.decodeDeviceElements(
-            [dev_t(0xe281)]) == 0xe281)
-        #expect(NucleusDesktopDmaBufFeedback.decodeDeviceElements(
-            []) == nil)
-        #expect(NucleusDesktopDmaBufFeedback.decodeDeviceElements(
-            [1, 2]) == nil)
+        #expect(
+            NucleusDesktopDmaBufFeedback.decodeDeviceElements(
+                [dev_t(0xe281)]) == 0xe281)
+        #expect(
+            NucleusDesktopDmaBufFeedback.decodeDeviceElements(
+                []) == nil)
+        #expect(
+            NucleusDesktopDmaBufFeedback.decodeDeviceElements(
+                [1, 2]) == nil)
     }
 }

@@ -197,8 +197,6 @@ private struct RetentionFixture {
     }
 }
 
-
-
 @Test func assertionAcceptsAHostThatHasPublishedNothing() async throws {
     let fixture = try RetentionFixture()
     defer { fixture.remove() }

@@ -1,6 +1,7 @@
-import Testing
-import NucleusTypes
 import NucleusCompositorServerTypes
+import NucleusTypes
+import Testing
+
 @testable import NucleusCompositorServer
 
 @Test func outputTopologyDiffIsStableAndClassifiesReplacement() {
@@ -56,8 +57,10 @@ import NucleusCompositorServerTypes
     #expect(display.beginRedraw(frameBuildID: 4))
     display.requestRedraw(.animation)
     display.redrawSubmitted(submissionID: 9)
-    #expect(display.redrawState == .awaitingPresentation(
-        submissionID: 9, pending: .animation))
+    #expect(
+        display.redrawState
+            == .awaitingPresentation(
+                submissionID: 9, pending: .animation))
 
     display.requestRedraw(.shellOverlay)
     let coalesced = display.sampleRedrawMetrics()
@@ -66,17 +69,21 @@ import NucleusCompositorServerTypes
     #expect(coalesced.coalescedByReason[1] == 1)
     #expect(coalesced.coalescedByReason[3] == 1)
     display.redrawPresented(submissionID: 8)
-    #expect(display.redrawState == .awaitingPresentation(
-        submissionID: 9, pending: [.animation, .shellOverlay]))
+    #expect(
+        display.redrawState
+            == .awaitingPresentation(
+                submissionID: 9, pending: [.animation, .shellOverlay]))
     display.redrawPresented(submissionID: 9)
     #expect(display.redrawState == .queued([.animation, .shellOverlay]))
 
     display.suspendRedraws()
     #expect(display.redrawState == .suspended([.animation, .shellOverlay]))
     display.resumeRedraws()
-    #expect(display.redrawState == .queued([
-        .animation, .shellOverlay, .recovery,
-    ]))
+    #expect(
+        display.redrawState
+            == .queued([
+                .animation, .shellOverlay, .recovery,
+            ]))
 }
 
 @Test func queuedFrameKeepsItsSelectedVblankUntilConsumed() {
@@ -242,14 +249,14 @@ import NucleusCompositorServerTypes
     #expect(secondWindowID != 0)
     #expect(server.windowListRaise(id: windowID))
 
-    let iterated = Array<WireWindowRenderOrderEntry>(
+    let iterated = [WireWindowRenderOrderEntry](
         capacity: Int(server.windowRenderOrderCount(frontToBack: false))
     ) { out in
         server.windowRenderOrderFill(frontToBack: false, into: &out)
     }
     #expect(iterated.map(\.windowId) == [secondWindowID, windowID])
 
-    let frontIterated = Array<WireWindowRenderOrderEntry>(
+    let frontIterated = [WireWindowRenderOrderEntry](
         capacity: Int(server.windowRenderOrderCount(frontToBack: true))
     ) { out in
         server.windowRenderOrderFill(frontToBack: true, into: &out)
@@ -498,7 +505,8 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     service.addMimeType("text/html", to: src)
     var sentMimes: [String] = []
     var cancelledCount = 0
-    service.registerSourceEvents(src, onSend: { mime, _ in sentMimes.append(mime) }, onCancel: { cancelledCount += 1 })
+    service.registerSourceEvents(
+        src, onSend: { mime, _ in sentMimes.append(mime) }, onCancel: { cancelledCount += 1 })
 
     // The mime accessor reflects offer order (the projection enumerates offers with it).
     #expect(service.mimeTypes(for: src) == ["text/plain", "text/html"])
@@ -710,7 +718,8 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     while time <= t0 + 0.8 {
         inFlight = window.advanceTileAnimation(presentTimeSeconds: time)
         let presented = window.currentAnimatedRect()
-        let distance = abs(presented.x - final.x) + abs(presented.y - final.y)
+        let distance =
+            abs(presented.x - final.x) + abs(presented.y - final.y)
             + abs(presented.w - final.w) + abs(presented.h - final.h)
         // Critically damped → monotonic, overshoot-free approach: never recedes.
         #expect(distance <= previousDistance + 1e-6)
@@ -728,7 +737,8 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 @MainActor
 @Test func tileSpringCarriesVelocityOnReTile() {
     let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
+    window.seedPresentationActorToRect(
+        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
     window.beginPresentationTileAnimation(
         finalRect: PresentationRect(x: 0, y: 0, w: 1200, h: 900), slotGeneration: 2)
     // Advance partway so the spring carries nonzero velocity.
@@ -748,7 +758,8 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 @MainActor
 @Test func tileSpringRedundantReTileLeavesCurveUntouched() {
     let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
+    window.seedPresentationActorToRect(
+        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
     let final = PresentationRect(x: 10, y: 20, w: 800, h: 600)
     window.beginPresentationTileAnimation(finalRect: final, slotGeneration: 2)
     _ = window.advanceTileAnimation(presentTimeSeconds: 1000.0)
@@ -765,7 +776,8 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 @MainActor
 @Test func tileSpringGraceBackstopSettlesOnCommittedForResponsiveClient() {
     let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
+    window.seedPresentationActorToRect(
+        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
     // The client quantized its size (committed a nearby-but-different extent) and
     // responded to the tile configure.
     window.committedLogicalSize = RenderSize(w: 770, h: 600)
@@ -790,7 +802,8 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 @MainActor
 @Test func tileSpringUnresponsiveClientSettlesOnRequestedSize() {
     let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 5)
+    window.seedPresentationActorToRect(
+        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 5)
     // The client never re-commits: committed stays the stale pre-tile extent and the
     // slot generation never advances past the segment's start.
     window.committedLogicalSize = RenderSize(w: 400, h: 300)
@@ -813,7 +826,8 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 @MainActor
 @Test func tileCrossfadeOpacityDissolvesWithMotion() {
     let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
+    window.seedPresentationActorToRect(
+        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
     window.committedLogicalSize = RenderSize(w: 800, h: 600)
     window.beginPresentationTileAnimation(
         finalRect: PresentationRect(x: 0, y: 0, w: 800, h: 600), slotGeneration: 2)
@@ -839,20 +853,25 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     #expect(first.replaced == nil)
     let second = window.installTileCrossfade(snapshotHandle: 202)
     #expect(second.generation != first.generation)
-    #expect(second.replaced == WindowTransitionRetirement(
-        generation: first.generation,
-        snapshotHandle: 101,
-        wasClosing: false,
-        destroyWindow: false))
+    #expect(
+        second.replaced
+            == WindowTransitionRetirement(
+                generation: first.generation,
+                snapshotHandle: 101,
+                wasClosing: false,
+                destroyWindow: false))
 
     // A completion racing the replacement cannot consume the new resource.
-    #expect(window.takePresentationTransition(
-        generation: first.generation) == nil)
+    #expect(
+        window.takePresentationTransition(
+            generation: first.generation) == nil)
     #expect(window.presentationActor.transition?.snapshotHandle == 202)
-    #expect(window.takePresentationTransition(
-        generation: second.generation)?.snapshotHandle == 202)
-    #expect(window.takePresentationTransition(
-        generation: second.generation) == nil)
+    #expect(
+        window.takePresentationTransition(
+            generation: second.generation)?.snapshotHandle == 202)
+    #expect(
+        window.takePresentationTransition(
+            generation: second.generation) == nil)
 }
 
 @MainActor
@@ -877,12 +896,14 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 
     #expect(window.advanceClosingFade(presentTimeSeconds: 50))
     #expect(window.windowPresentationOpacity() == 1)
-    #expect(window.advanceClosingFade(
-        presentTimeSeconds: 50 + PresentationTiming.closingFadeSeconds / 2))
+    #expect(
+        window.advanceClosingFade(
+            presentTimeSeconds: 50 + PresentationTiming.closingFadeSeconds / 2))
     let midpoint = window.windowPresentationOpacity()
     #expect(abs(midpoint - 0.5) < 0.001)
-    #expect(!window.advanceClosingFade(
-        presentTimeSeconds: 50 + PresentationTiming.closingFadeSeconds))
+    #expect(
+        !window.advanceClosingFade(
+            presentTimeSeconds: 50 + PresentationTiming.closingFadeSeconds))
     #expect(window.windowPresentationOpacity() == 0)
     #expect(window.currentAnimatedRect() == frozen)
 
@@ -892,8 +913,9 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     #expect(retirement?.wasClosing == true)
     #expect(retirement?.destroyWindow == true)
     #expect(!window.visibleInScene())
-    #expect(window.takePresentationTransition(
-        generation: installed.generation) == nil)
+    #expect(
+        window.takePresentationTransition(
+            generation: installed.generation) == nil)
 }
 
 @MainActor
@@ -910,8 +932,9 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     #expect(close.replaced?.generation == tile.generation)
     #expect(close.replaced?.snapshotHandle == 11)
     window.requireWindowDestructionAfterClosing()
-    #expect(window.takePresentationTransition(
-        generation: close.generation)?.destroyWindow == true)
+    #expect(
+        window.takePresentationTransition(
+            generation: close.generation)?.destroyWindow == true)
 }
 
 @MainActor
@@ -930,6 +953,7 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     #expect(window.currentAnimatedRect() == PresentationRect(x: 10, y: 20, w: 640, h: 480))
 
     window.acceptCommittedFrame(WindowRect(x: 30, y: 40, width: 980, height: 680))
-    #expect(window.committedLogicalSize == RenderSize(w: 600, h: 440),
-            "outer-frame acceptance must not overwrite client content extent")
+    #expect(
+        window.committedLogicalSize == RenderSize(w: 600, h: 440),
+        "outer-frame acceptance must not overwrite client content extent")
 }

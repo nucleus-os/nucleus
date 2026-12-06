@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusUI
 
 @MainActor
@@ -43,26 +44,30 @@ import Testing
         root.addSubview(right)
         let scene = makeScene(root: root)
 
-        _ = scene.dispatchEvent(Event(
-            type: .touchDown,
-            location: Point(x: 10, y: 10),
-            sequenceID: InputSequenceID(rawValue: 1),
-            pointerTool: .finger))
-        _ = scene.dispatchEvent(Event(
-            type: .touchDown,
-            location: Point(x: 120, y: 20),
-            sequenceID: InputSequenceID(rawValue: 2),
-            pointerTool: .finger))
-        _ = scene.dispatchEvent(Event(
-            type: .touchMoved,
-            location: Point(x: 150, y: 30),
-            sequenceID: InputSequenceID(rawValue: 1),
-            pointerTool: .finger))
-        _ = scene.dispatchEvent(Event(
-            type: .touchMoved,
-            location: Point(x: 20, y: 40),
-            sequenceID: InputSequenceID(rawValue: 2),
-            pointerTool: .finger))
+        _ = scene.dispatchEvent(
+            Event(
+                type: .touchDown,
+                location: Point(x: 10, y: 10),
+                sequenceID: InputSequenceID(rawValue: 1),
+                pointerTool: .finger))
+        _ = scene.dispatchEvent(
+            Event(
+                type: .touchDown,
+                location: Point(x: 120, y: 20),
+                sequenceID: InputSequenceID(rawValue: 2),
+                pointerTool: .finger))
+        _ = scene.dispatchEvent(
+            Event(
+                type: .touchMoved,
+                location: Point(x: 150, y: 30),
+                sequenceID: InputSequenceID(rawValue: 1),
+                pointerTool: .finger))
+        _ = scene.dispatchEvent(
+            Event(
+                type: .touchMoved,
+                location: Point(x: 20, y: 40),
+                sequenceID: InputSequenceID(rawValue: 2),
+                pointerTool: .finger))
 
         #expect(left.events.map(\.type) == [.touchDown, .touchMoved])
         #expect(right.events.map(\.type) == [.touchDown, .touchMoved])
@@ -81,12 +86,16 @@ import Testing
         root.addSubview(right)
         let scene = makeScene(root: root)
 
-        #expect(scene.dispatchEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 10, y: 10))) == .notHandled)
-        #expect(scene.dispatchEvent(Event(
-            type: .pointerUp,
-            location: Point(x: 120, y: 10))) == .handled)
+        #expect(
+            scene.dispatchEvent(
+                Event(
+                    type: .pointerDown,
+                    location: Point(x: 10, y: 10))) == .notHandled)
+        #expect(
+            scene.dispatchEvent(
+                Event(
+                    type: .pointerUp,
+                    location: Point(x: 120, y: 10))) == .handled)
         #expect(!left.events.contains { $0.type == .pointerUp })
         #expect(right.events.contains { $0.type == .pointerUp })
     }
@@ -98,12 +107,16 @@ import Testing
         root.addSubview(view)
         let scene = makeScene(root: root)
 
-        #expect(scene.dispatchEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 10, y: 10))) == .handled)
-        #expect(scene.dispatchEvent(Event(
-            type: .pointerUp,
-            location: Point(x: 150, y: 75))) == .handled)
+        #expect(
+            scene.dispatchEvent(
+                Event(
+                    type: .pointerDown,
+                    location: Point(x: 10, y: 10))) == .handled)
+        #expect(
+            scene.dispatchEvent(
+                Event(
+                    type: .pointerUp,
+                    location: Point(x: 150, y: 75))) == .handled)
         #expect(view.events.suffix(2) == [.pointerDown, .pointerUp])
     }
 
@@ -116,9 +129,10 @@ import Testing
         let scene = makeScene(root: root)
         weak let weakTarget = target
 
-        _ = scene.dispatchEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 10, y: 10)))
+        _ = scene.dispatchEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 10, y: 10)))
         target!.removeFromSuperview()
         #expect(target!.events.contains { $0.type == .pointerCancelled })
         target = nil
@@ -165,9 +179,10 @@ import Testing
         let b = CyclicResponder()
         a.peer = b
         b.peer = a
-        #expect(!a.performAction(
-            ActionID(rawValue: 999),
-            event: Event(type: .action)))
+        #expect(
+            !a.performAction(
+                ActionID(rawValue: 999),
+                event: Event(type: .action)))
     }
 }
 
@@ -236,12 +251,14 @@ import Testing
         let secondUpdate = scene.accessibilityTree.publish()
         #expect(a.needsDisplay)
         #expect(b.needsDisplay)
-        #expect(firstUpdate.notifications.contains {
-            $0.kind == .focus && $0.target == a.accessibilityID
-        })
-        #expect(secondUpdate.notifications.contains {
-            $0.kind == .focus && $0.target == b.accessibilityID
-        })
+        #expect(
+            firstUpdate.notifications.contains {
+                $0.kind == .focus && $0.target == a.accessibilityID
+            })
+        #expect(
+            secondUpdate.notifications.contains {
+                $0.kind == .focus && $0.target == b.accessibilityID
+            })
     }
 }
 
@@ -256,12 +273,16 @@ import Testing
         var presses = 0
         button.onPress { _ in presses += 1 }
 
-        #expect(button.handleEvent(Event(
-            type: .keyDown, keyCode: .space)) == .handled)
+        #expect(
+            button.handleEvent(
+                Event(
+                    type: .keyDown, keyCode: .space)) == .handled)
         #expect(button.isPressed)
         #expect(presses == 0)
-        #expect(button.handleEvent(Event(
-            type: .keyUp, keyCode: .space)) == .handled)
+        #expect(
+            button.handleEvent(
+                Event(
+                    type: .keyUp, keyCode: .space)) == .handled)
         #expect(!button.isPressed)
         #expect(presses == 1)
     }
@@ -280,8 +301,10 @@ import Testing
         var presses = 0
         button.onPress { _ in presses += 1 }
 
-        #expect(window.dispatchEvent(Event(
-            type: .keyDown, keyCode: .return)) == .handled)
+        #expect(
+            window.dispatchEvent(
+                Event(
+                    type: .keyDown, keyCode: .return)) == .handled)
         #expect(presses == 1)
     }
 
@@ -296,15 +319,18 @@ import Testing
         window.orderFront()
         let scene = WindowScene(inMemoryWindows: [window])
 
-        _ = scene.dispatchEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 10, y: 10)))
+        _ = scene.dispatchEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 10, y: 10)))
         #expect(control.isPressed)
         control.isEnabled = false
         #expect(!control.isPressed)
         #expect(!control.isHighlighted)
-        #expect(scene.dispatchEvent(Event(
-            type: .pointerUp,
-            location: Point(x: 10, y: 10))) == .notHandled)
+        #expect(
+            scene.dispatchEvent(
+                Event(
+                    type: .pointerUp,
+                    location: Point(x: 10, y: 10))) == .notHandled)
     }
 }

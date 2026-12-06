@@ -38,7 +38,9 @@ enum WaylandPointerConstraintsFixture {
         guard let client = WaylandTestClient(display: router.display) else { fail("client") }
         let globals = client.globals()
         func name(_ iface: String) -> (name: UInt32, version: UInt32) {
-            guard let g = globals.first(where: { $0.interface == iface }) else { fail("no \(iface)") }
+            guard let g = globals.first(where: { $0.interface == iface }) else {
+                fail("no \(iface)")
+            }
             return (g.name, g.version)
         }
         let seatG = name("wl_seat")
@@ -46,24 +48,41 @@ enum WaylandPointerConstraintsFixture {
         let pcG = name("zwp_pointer_constraints_v1")
 
         // ids: seat 3, compositor 4, pointer 5, surface 6, constraints-mgr 7, locked 8.
-        let seatId: UInt32 = 3, compId: UInt32 = 4, ptrId: UInt32 = 5
-        let surfId: UInt32 = 6, mgrId: UInt32 = 7, lockId: UInt32 = 8
+        let seatId: UInt32 = 3
+        let compId: UInt32 = 4
+        let ptrId: UInt32 = 5
+        let surfId: UInt32 = 6
+        let mgrId: UInt32 = 7
+        let lockId: UInt32 = 8
 
         var a = WireBuilder()
         a.message(object: 2, opcode: 0) {  // bind wl_seat
-            $0.uint(seatG.name); $0.string("wl_seat"); $0.uint(seatG.version); $0.newId(seatId)
+            $0.uint(seatG.name)
+            $0.string("wl_seat")
+            $0.uint(seatG.version)
+            $0.newId(seatId)
         }
         a.message(object: 2, opcode: 0) {  // bind wl_compositor
-            $0.uint(compG.name); $0.string("wl_compositor"); $0.uint(compG.version); $0.newId(compId)
+            $0.uint(compG.name)
+            $0.string("wl_compositor")
+            $0.uint(compG.version)
+            $0.newId(compId)
         }
-        a.message(object: seatId, opcode: 0) { $0.newId(ptrId) }   // get_pointer
+        a.message(object: seatId, opcode: 0) { $0.newId(ptrId) }  // get_pointer
         a.message(object: compId, opcode: 0) { $0.newId(surfId) }  // create_surface
         a.message(object: 2, opcode: 0) {  // bind pointer-constraints manager
-            $0.uint(pcG.name); $0.string("zwp_pointer_constraints_v1"); $0.uint(pcG.version); $0.newId(mgrId)
+            $0.uint(pcG.name)
+            $0.string("zwp_pointer_constraints_v1")
+            $0.uint(pcG.version)
+            $0.newId(mgrId)
         }
         // lock_pointer(id, surface, pointer, region=null, lifetime=persistent(2)).
         a.message(object: mgrId, opcode: 1) {
-            $0.newId(lockId); $0.object(surfId); $0.object(ptrId); $0.object(0); $0.uint(2)
+            $0.newId(lockId)
+            $0.object(surfId)
+            $0.object(ptrId)
+            $0.object(0)
+            $0.uint(2)
         }
         guard client.send(a) else { fail("send a") }
         client.pump()
@@ -80,20 +99,30 @@ enum WaylandPointerConstraintsFixture {
         // Focus enters → locked.
         constraints.notifyPointerFocus(old: nil, new: surface)
         let afterFocus = client.drainEvents()
-        guard WireMessage.first(afterFocus, object: lockId, opcode: 0) != nil else { fail("missing locked") }
+        guard WireMessage.first(afterFocus, object: lockId, opcode: 0) != nil else {
+            fail("missing locked")
+        }
 
         // Focus leaves → unlocked.
         constraints.notifyPointerFocus(old: surface, new: nil)
         let afterBlur = client.drainEvents()
-        guard WireMessage.first(afterBlur, object: lockId, opcode: 1) != nil else { fail("missing unlocked") }
+        guard WireMessage.first(afterBlur, object: lockId, opcode: 1) != nil else {
+            fail("missing unlocked")
+        }
 
         // The confined kind on a second surface: confine_pointer → confined on focus,
         // unconfined on blur. ids: surface2 9, confined 10.
-        let surf2Id: UInt32 = 9, confineId: UInt32 = 10
+        let surf2Id: UInt32 = 9
+        let confineId: UInt32 = 10
         var b = WireBuilder()
         b.message(object: compId, opcode: 0) { $0.newId(surf2Id) }  // create_surface
-        b.message(object: mgrId, opcode: 2) {  // confine_pointer(id, surface, pointer, region=null, lifetime=persistent)
-            $0.newId(confineId); $0.object(surf2Id); $0.object(ptrId); $0.object(0); $0.uint(2)
+        // confine_pointer(id, surface, pointer, region=null, lifetime=persistent)
+        b.message(object: mgrId, opcode: 2) {
+            $0.newId(confineId)
+            $0.object(surf2Id)
+            $0.object(ptrId)
+            $0.object(0)
+            $0.uint(2)
         }
         guard client.send(b) else { fail("send b") }
         client.pump()
@@ -102,25 +131,36 @@ enum WaylandPointerConstraintsFixture {
 
         constraints.notifyPointerFocus(old: nil, new: surface2)
         let afterFocus2 = client.drainEvents()
-        guard WireMessage.first(afterFocus2, object: confineId, opcode: 0) != nil else { fail("missing confined") }
+        guard WireMessage.first(afterFocus2, object: confineId, opcode: 0) != nil else {
+            fail("missing confined")
+        }
         constraints.notifyPointerFocus(old: surface2, new: nil)
         let afterBlur2 = client.drainEvents()
-        guard WireMessage.first(afterBlur2, object: confineId, opcode: 1) != nil else { fail("missing unconfined") }
+        guard WireMessage.first(afterBlur2, object: confineId, opcode: 1) != nil else {
+            fail("missing unconfined")
+        }
 
         // already_constrained: a second constraint on the same (surface, pointer) is a
         // fatal protocol error (code 1) on the manager. (Last — it kills the client.)
         var c = WireBuilder()
         c.message(object: mgrId, opcode: 1) {
-            $0.newId(11); $0.object(surfId); $0.object(ptrId); $0.object(0); $0.uint(2)
+            $0.newId(11)
+            $0.object(surfId)
+            $0.object(ptrId)
+            $0.object(0)
+            $0.uint(2)
         }
         guard client.send(c) else { fail("send c") }
         client.pump()
         let errs = client.drainEvents()
         guard let err = WireMessage.first(errs, object: 1, opcode: 0),
-            err.u32(0) == mgrId, err.u32(4) == 1 else {
+            err.u32(0) == mgrId, err.u32(4) == 1
+        else {
             fail("missing already_constrained protocol error")
         }
 
-        print("OK wayland pointer-constraints locked=1 unlocked=1 confined=1 unconfined=1 already_constrained=1")
+        print(
+            "OK wayland pointer-constraints locked=1 unlocked=1 confined=1 unconfined=1 already_constrained=1"
+        )
     }
 }

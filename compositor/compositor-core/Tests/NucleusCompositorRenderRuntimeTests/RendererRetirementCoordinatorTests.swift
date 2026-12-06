@@ -1,7 +1,8 @@
 import Glibc
 import Testing
-@testable import NucleusCompositorRendererLinux
+
 @testable import NucleusCompositorRenderRuntime
+@testable import NucleusCompositorRendererLinux
 
 @MainActor
 @Suite
@@ -55,9 +56,11 @@ struct RendererRetirementCoordinatorTests {
             return .accepted
         }
         #expect(result == .draining)
-        #expect(coordinator.applyPauseResult(
-            result, nowNanoseconds: 10) == .waiting(
-                retryAtNanoseconds: 15))
+        #expect(
+            coordinator.applyPauseResult(
+                result, nowNanoseconds: 10)
+                == .waiting(
+                    retryAtNanoseconds: 15))
         #expect(disableCalls == 0)
         #expect(observedFirst != nil)
         #expect(observedSecond != nil)
@@ -69,9 +72,11 @@ struct RendererRetirementCoordinatorTests {
             return .rejected(errno: EBUSY)
         }
         #expect(result == .draining)
-        #expect(coordinator.applyPauseResult(
-            result, nowNanoseconds: 15) == .waiting(
-                retryAtNanoseconds: 20))
+        #expect(
+            coordinator.applyPauseResult(
+                result, nowNanoseconds: 15)
+                == .waiting(
+                    retryAtNanoseconds: 20))
         #expect(disableCalls == 1)
         #expect(observedFirst != nil)
         #expect(observedSecond != nil)
@@ -80,9 +85,11 @@ struct RendererRetirementCoordinatorTests {
             disableCalls += 1
             return .accepted
         }
-        #expect(coordinator.applyPauseResult(
-            result, nowNanoseconds: 20) == .acknowledge(
-                cleanlyRetired: true))
+        #expect(
+            coordinator.applyPauseResult(
+                result, nowNanoseconds: 20)
+                == .acknowledge(
+                    cleanlyRetired: true))
         #expect(disableCalls == 2)
         #expect(observedFirst == nil)
         #expect(observedSecond == nil)
@@ -175,19 +182,27 @@ struct RendererRetirementCoordinatorTests {
             retryDelayNanoseconds: 5,
             shutdownGraceNanoseconds: 12)
 
-        #expect(coordinator.applyShutdownResult(
-            .draining, nowNanoseconds: 100) == .waiting(
-                retryAtNanoseconds: 105,
-                deadlineNanoseconds: 112))
-        #expect(coordinator.applyShutdownResult(
-            .draining, nowNanoseconds: 105) == .waiting(
-                retryAtNanoseconds: 110,
-                deadlineNanoseconds: 112))
-        #expect(coordinator.applyShutdownResult(
-            .draining, nowNanoseconds: 112) == .readyToExit(
-                .drmDeviceCloseRequired))
-        #expect(coordinator.phase == .finished(
-            .drmDeviceCloseRequired))
+        #expect(
+            coordinator.applyShutdownResult(
+                .draining, nowNanoseconds: 100)
+                == .waiting(
+                    retryAtNanoseconds: 105,
+                    deadlineNanoseconds: 112))
+        #expect(
+            coordinator.applyShutdownResult(
+                .draining, nowNanoseconds: 105)
+                == .waiting(
+                    retryAtNanoseconds: 110,
+                    deadlineNanoseconds: 112))
+        #expect(
+            coordinator.applyShutdownResult(
+                .draining, nowNanoseconds: 112)
+                == .readyToExit(
+                    .drmDeviceCloseRequired))
+        #expect(
+            coordinator.phase
+                == .finished(
+                    .drmDeviceCloseRequired))
     }
 
     @Test
@@ -196,13 +211,17 @@ struct RendererRetirementCoordinatorTests {
             retryDelayNanoseconds: 5,
             shutdownGraceNanoseconds: 12)
 
-        #expect(coordinator.applyShutdownResult(
-            .complete, nowNanoseconds: 100) == .readyToExit(
-                .outputsDisabled))
+        #expect(
+            coordinator.applyShutdownResult(
+                .complete, nowNanoseconds: 100)
+                == .readyToExit(
+                    .outputsDisabled))
         #expect(coordinator.phase == .finished(.outputsDisabled))
-        #expect(coordinator.applyShutdownResult(
-            .failed, nowNanoseconds: 101) == .readyToExit(
-                .outputsDisabled))
+        #expect(
+            coordinator.applyShutdownResult(
+                .failed, nowNanoseconds: 101)
+                == .readyToExit(
+                    .outputsDisabled))
     }
 
     @Test
@@ -211,9 +230,11 @@ struct RendererRetirementCoordinatorTests {
             retryDelayNanoseconds: 5,
             shutdownGraceNanoseconds: 12)
 
-        #expect(coordinator.applyShutdownResult(
-            .failed, nowNanoseconds: 100) == .readyToExit(
-                .drmDeviceCloseRequired))
+        #expect(
+            coordinator.applyShutdownResult(
+                .failed, nowNanoseconds: 100)
+                == .readyToExit(
+                    .drmDeviceCloseRequired))
         #expect(coordinator.phase == .finished(.drmDeviceCloseRequired))
     }
 
@@ -222,15 +243,19 @@ struct RendererRetirementCoordinatorTests {
         var coordinator = RendererRetirementCoordinator(
             retryDelayNanoseconds: 5,
             shutdownGraceNanoseconds: 100)
-        #expect(coordinator.applyPauseResult(
-            .complete, nowNanoseconds: 0) == .acknowledge(
-                cleanlyRetired: true))
+        #expect(
+            coordinator.applyPauseResult(
+                .complete, nowNanoseconds: 0)
+                == .acknowledge(
+                    cleanlyRetired: true))
         coordinator.noteResume(succeeded: false)
         #expect(coordinator.phase == .paused)
         coordinator.noteResume(succeeded: true)
         #expect(coordinator.phase == .active)
-        #expect(coordinator.applyPauseResult(
-            .failed, nowNanoseconds: .max) == .acknowledge(
-                cleanlyRetired: false))
+        #expect(
+            coordinator.applyPauseResult(
+                .failed, nowNanoseconds: .max)
+                == .acknowledge(
+                    cleanlyRetired: false))
     }
 }

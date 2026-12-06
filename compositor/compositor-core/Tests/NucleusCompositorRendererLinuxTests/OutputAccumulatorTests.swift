@@ -1,8 +1,9 @@
-import Testing
-@testable import NucleusRenderer
-import VulkanC
-import Vulkan
 import NucleusSkiaGraphiteBridge
+import Testing
+import Vulkan
+import VulkanC
+
+@testable import NucleusRenderer
 
 // Converted from OutputAccumulatorFixture: the AccumulatorState
 // resize/invalidation state machine is hardware-independent and asserts

@@ -1,7 +1,8 @@
-import Testing
-@testable import NucleusRenderer
-@testable import NucleusCompositorRendererLinux
 import NucleusCompositorDrmC
+import Testing
+
+@testable import NucleusCompositorRendererLinux
+@testable import NucleusRenderer
 
 // discovery + the `hasRequired` validation gates (mirroring
 // `kms_atomic_props.zig`) and the AtomicRequestBuilder's typed-entry recording +
@@ -55,7 +56,10 @@ import NucleusCompositorDrmC
 
     @Test func requestBuilder() {
         let connector = [Self.e(10, "CRTC_ID"), Self.e(11, "Broadcast RGB")]
-        let crtc = [Self.e(20, "ACTIVE"), Self.e(21, "MODE_ID"), Self.e(22, "OUT_FENCE_PTR"), Self.e(23, "VRR_ENABLED")]
+        let crtc = [
+            Self.e(20, "ACTIVE"), Self.e(21, "MODE_ID"), Self.e(22, "OUT_FENCE_PTR"),
+            Self.e(23, "VRR_ENABLED"),
+        ]
         let plane = [
             Self.e(30, "FB_ID"), Self.e(31, "CRTC_ID"),
             Self.e(32, "SRC_X"), Self.e(33, "SRC_Y"), Self.e(34, "SRC_W"), Self.e(35, "SRC_H"),
@@ -73,11 +77,14 @@ import NucleusCompositorDrmC
         builder.add(objectId: 1, propertyId: props.crtcModeId, value: 0xab, label: "crtc.MODE_ID")
         builder.add(objectId: 2, propertyId: props.planeFbId, value: 0xff, label: "plane.FB_ID")
         #expect(builder.count == 3, "builder-records-entries")
-        #expect(builder.entries[1] == AtomicRequestBuilder.Entry(
+        #expect(
+            builder.entries[1]
+                == AtomicRequestBuilder.Entry(
                     objectId: 1, propertyId: props.crtcModeId, value: 0xab, label: "crtc.MODE_ID"),
-                "builder-entry-typed")
+            "builder-entry-typed")
         let lines = builder.diagnosticLines()
-        #expect(lines.count == 3 && lines[2] == "atomic[2]: plane.FB_ID obj=2 prop=30 value=0xff",
-                "builder-diagnostic-dump")
+        #expect(
+            lines.count == 3 && lines[2] == "atomic[2]: plane.FB_ID obj=2 prop=30 value=0xff",
+            "builder-diagnostic-dump")
     }
 }

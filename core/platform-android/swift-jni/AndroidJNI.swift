@@ -46,7 +46,7 @@ private func registeredOwner(
     operation: StaticString
 ) -> AndroidHost? {
     guard let host = AndroidHostRegistry.lookup(hostID),
-          host.acceptsHandwrittenCall(operation)
+        host.acceptsHandwrittenCall(operation)
     else {
         return nil
     }
@@ -65,7 +65,9 @@ func assetProviderErrorCode(_ error: Error) -> Int32 {
 // MARK: - Load / smoke
 
 @c
-public func JNI_OnLoad(_ vm: UnsafeMutableRawPointer?, _ reserved: UnsafeMutableRawPointer?) -> Int32 {
+public func JNI_OnLoad(_ vm: UnsafeMutableRawPointer?, _ reserved: UnsafeMutableRawPointer?)
+    -> Int32
+{
     return JNI_VERSION_1_6
 }
 
@@ -91,9 +93,10 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
     _ density: Float,
     _ sdkInt: Int32
 ) -> UInt8 {
-    guard let host = registeredOwner(
-        hostID,
-        operation: "NucleusNative.configureHost")
+    guard
+        let host = registeredOwner(
+            hostID,
+            operation: "NucleusNative.configureHost")
     else { return JNI_FALSE }
 
     if unsafe assetManagerObject == nil
@@ -105,9 +108,10 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
         return JNI_FALSE
     }
 
-    guard let assetManager = unsafe nucleus_android_asset_manager_from_java(
-        env,
-        assetManagerObject)
+    guard
+        let assetManager = unsafe nucleus_android_asset_manager_from_java(
+            env,
+            assetManagerObject)
     else {
         host.setError(JNIError.assetManagerFailed)
         return JNI_FALSE
@@ -129,9 +133,10 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
         unsafe nucleus_jni_release_string_utf_chars(env, cacheDir, cacheChars)
     }
 
-    guard let packageChars = unsafe nucleus_jni_get_string_utf_chars(
-        env,
-        packageName)
+    guard
+        let packageChars = unsafe nucleus_jni_get_string_utf_chars(
+            env,
+            packageName)
     else {
         host.setError(JNIError.contextNull)
         return JNI_FALSE
@@ -143,14 +148,15 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
             packageChars)
     }
 
-    return boolToJni(unsafe host.configureContext(
-        assetManager,
-        density,
-        sdkInt,
-        filesChars,
-        cacheChars,
-        packageChars
-    ))
+    return boolToJni(
+        unsafe host.configureContext(
+            assetManager,
+            density,
+            sdkInt,
+            filesChars,
+            cacheChars,
+            packageChars
+        ))
 }
 
 // MARK: - Surface (Surface → ANativeWindow)
@@ -162,9 +168,10 @@ public func Java_dev_nucleus_android_NucleusNative_surfaceCreated(
     _ hostID: Int64,
     _ surface: UnsafeMutableRawPointer?
 ) -> UInt8 {
-    guard let host = registeredOwner(
-        hostID,
-        operation: "NucleusNative.surfaceCreated")
+    guard
+        let host = registeredOwner(
+            hostID,
+            operation: "NucleusNative.surfaceCreated")
     else { return JNI_FALSE }
 
     if unsafe surface == nil {
@@ -199,9 +206,10 @@ public func Java_dev_nucleus_android_NucleusNative_surfaceChanged(
     _ width: Int32,
     _ height: Int32
 ) -> UInt8 {
-    guard let host = registeredOwner(
-        hostID,
-        operation: "NucleusNative.surfaceChanged")
+    guard
+        let host = registeredOwner(
+            hostID,
+            operation: "NucleusNative.surfaceChanged")
     else { return JNI_FALSE }
     return boolToJni(host.updateSurface(width, height, format))
 }
@@ -212,9 +220,10 @@ public func Java_dev_nucleus_android_NucleusNative_surfaceDestroyed(
     _ clazz: UnsafeMutableRawPointer?,
     _ hostID: Int64
 ) -> UInt8 {
-    guard let host = registeredOwner(
-        hostID,
-        operation: "NucleusNative.surfaceDestroyed")
+    guard
+        let host = registeredOwner(
+            hostID,
+            operation: "NucleusNative.surfaceDestroyed")
     else { return JNI_FALSE }
     guard let window = unsafe host.detachSurface() else { return JNI_FALSE }
     unsafe nucleus_android_window_release(window)

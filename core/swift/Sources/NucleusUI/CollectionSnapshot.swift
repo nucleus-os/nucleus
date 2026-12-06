@@ -49,9 +49,10 @@ public struct CollectionSnapshot: Equatable, Sendable {
         ids: [some Hashable & Sendable],
         revision: UInt64 = 0
     ) throws(CollectionSnapshotError) {
-        try self.init(items: ids.map {
-            CollectionItem(id: $0, revision: revision)
-        })
+        try self.init(
+            items: ids.map {
+                CollectionItem(id: $0, revision: revision)
+            })
     }
 
     private init(knownUniqueItems: [CollectionItem]) {
@@ -97,10 +98,8 @@ public struct CollectionReorderResult: Sendable, Equatable {
 public struct CollectionReorderingConfiguration {
     public let allowedOperations: Set<DragOperation>
     public let preferredOperation: DragOperation
-    public let copyItem:
-        (@MainActor (CollectionItem) -> CollectionItem)?
-    public let didApply:
-        (@MainActor (CollectionSnapshot, CollectionReorderResult) -> Void)?
+    public let copyItem: (@MainActor (CollectionItem) -> CollectionItem)?
+    public let didApply: (@MainActor (CollectionSnapshot, CollectionReorderResult) -> Void)?
 
     public init(
         allowedOperations: Set<DragOperation> = [.move],
@@ -108,8 +107,7 @@ public struct CollectionReorderingConfiguration {
         copyItem:
             (@MainActor (CollectionItem) -> CollectionItem)? = nil,
         didApply:
-            (@MainActor (CollectionSnapshot, CollectionReorderResult) -> Void)?
-            = nil
+            (@MainActor (CollectionSnapshot, CollectionReorderResult) -> Void)? = nil
     ) {
         precondition(
             !allowedOperations.isEmpty

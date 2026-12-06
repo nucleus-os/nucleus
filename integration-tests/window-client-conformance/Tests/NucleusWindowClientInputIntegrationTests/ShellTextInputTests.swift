@@ -1,6 +1,7 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
+
 @testable import NucleusWindowClientInput
 
 /// The `zwp_text_input_v3` mapping. The protocol object itself needs a live
@@ -98,9 +99,10 @@ import NucleusUI
     }
 
     @Test func aMidScalarOffsetClampsToThePreviousBoundary() {
-        #expect(NucleusDesktopTextInput.utf16Offset(
-            in: "a😀b",
-            forUTF8: 3) == 1)
+        #expect(
+            NucleusDesktopTextInput.utf16Offset(
+                in: "a😀b",
+                forUTF8: 3) == 1)
     }
 
     @Test func surroundingTextIsBoundedWithoutSplittingScalars() throws {
@@ -123,21 +125,26 @@ import NucleusUI
     }
 
     @Test func malformedSurroundingOffsetsAndGeometryAreRejected() {
-        #expect(NucleusDesktopTextInput.boundedSurroundingContext(
-            TextInputSurroundingContext(
-                text: "a😀b",
-                cursorByteOffset: 3,
-                anchorByteOffset: 3)) == nil)
-        #expect(NucleusDesktopTextInput.wireRectangle(Rect(
-            x: .nan,
-            y: 0,
-            width: 1,
-            height: 1)) == nil)
-        #expect(NucleusDesktopTextInput.wireRectangle(Rect(
-            x: Double(Int32.max) * 2,
-            y: 0,
-            width: 1,
-            height: 1)) == nil)
+        #expect(
+            NucleusDesktopTextInput.boundedSurroundingContext(
+                TextInputSurroundingContext(
+                    text: "a😀b",
+                    cursorByteOffset: 3,
+                    anchorByteOffset: 3)) == nil)
+        #expect(
+            NucleusDesktopTextInput.wireRectangle(
+                Rect(
+                    x: .nan,
+                    y: 0,
+                    width: 1,
+                    height: 1)) == nil)
+        #expect(
+            NucleusDesktopTextInput.wireRectangle(
+                Rect(
+                    x: Double(Int32.max) * 2,
+                    y: 0,
+                    width: 1,
+                    height: 1)) == nil)
     }
 
     // MARK: - The client contract the protocol drives

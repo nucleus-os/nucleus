@@ -1,6 +1,6 @@
-import NucleusUITestSupport
 import Foundation
 import NucleusUI
+import NucleusUITestSupport
 import Testing
 
 @MainActor
@@ -54,26 +54,28 @@ import Testing
 
         let preview = View()
         preview.frame = Rect(x: 0, y: 0, width: 20, height: 20)
-        source.setDragSource(DragSourceConfiguration(
-            payloadProviders: ["text/plain": payload],
-            allowedOperations: [.copy, .move],
-            maximumPayloadBytes: 64,
-            preview: preview,
-            completion: completion))
-        target.setDropDestination(DropDestinationConfiguration(
-            acceptedContentTypes: ["text/plain"],
-            proposal: { info in
-                DragDropProposal(
-                    contentType: info.offer.contentTypes[0],
-                    operation: .copy)
-            },
-            entered: { events("enter", $0) },
-            updated: { events("update", $0) },
-            exited: { events("exit", $0) },
-            perform: { info, payload in
-                events("drop", info)
-                return perform(info, payload)
-            }))
+        source.setDragSource(
+            DragSourceConfiguration(
+                payloadProviders: ["text/plain": payload],
+                allowedOperations: [.copy, .move],
+                maximumPayloadBytes: 64,
+                preview: preview,
+                completion: completion))
+        target.setDropDestination(
+            DropDestinationConfiguration(
+                acceptedContentTypes: ["text/plain"],
+                proposal: { info in
+                    DragDropProposal(
+                        contentType: info.offer.contentTypes[0],
+                        operation: .copy)
+                },
+                entered: { events("enter", $0) },
+                updated: { events("update", $0) },
+                exited: { events("exit", $0) },
+                perform: { info, payload in
+                    events("drop", info)
+                    return perform(info, payload)
+                }))
 
         let window = Window(
             title: "Drag",
@@ -109,14 +111,16 @@ import Testing
 
             if accessibility {
                 _ = fixture.scene.accessibilityTree.publish()
-                #expect(fixture.scene.accessibilityTree.perform(
-                    AccessibilityActionRequest(
-                        target: fixture.source.accessibilityID,
-                        action: .startDrag)))
-                #expect(fixture.scene.accessibilityTree.perform(
-                    AccessibilityActionRequest(
-                        target: fixture.target.accessibilityID,
-                        action: .performDrop)))
+                #expect(
+                    fixture.scene.accessibilityTree.perform(
+                        AccessibilityActionRequest(
+                            target: fixture.source.accessibilityID,
+                            action: .startDrag)))
+                #expect(
+                    fixture.scene.accessibilityTree.perform(
+                        AccessibilityActionRequest(
+                            target: fixture.target.accessibilityID,
+                            action: .performDrop)))
                 while outcomes.isEmpty {
                     await Task.yield()
                 }
@@ -125,15 +129,21 @@ import Testing
                     fixture.scene.dragCenter(of: fixture.source)
                 let targetPoint =
                     fixture.scene.dragCenter(of: fixture.target)
-                #expect(fixture.scene.dispatchEvent(Event(
-                    type: .pointerDragged,
-                    location: sourcePoint)) == .handled)
-                #expect(fixture.scene.dispatchEvent(Event(
-                    type: .pointerMoved,
-                    location: targetPoint)) == .handled)
-                #expect(fixture.scene.dispatchEvent(Event(
-                    type: .pointerUp,
-                    location: targetPoint)) == .handled)
+                #expect(
+                    fixture.scene.dispatchEvent(
+                        Event(
+                            type: .pointerDragged,
+                            location: sourcePoint)) == .handled)
+                #expect(
+                    fixture.scene.dispatchEvent(
+                        Event(
+                            type: .pointerMoved,
+                            location: targetPoint)) == .handled)
+                #expect(
+                    fixture.scene.dispatchEvent(
+                        Event(
+                            type: .pointerUp,
+                            location: targetPoint)) == .handled)
                 while outcomes.isEmpty {
                     await Task.yield()
                 }
@@ -141,11 +151,13 @@ import Testing
 
             #expect(names == ["enter", "update", "update", "drop"])
             #expect(outcomes == [.performed(.copy)])
-            #expect(localDropLocation == Point(
-                x: fixture.target.bounds.origin.x
-                    + fixture.target.bounds.size.width / 2,
-                y: fixture.target.bounds.origin.y
-                    + fixture.target.bounds.size.height / 2))
+            #expect(
+                localDropLocation
+                    == Point(
+                        x: fixture.target.bounds.origin.x
+                            + fixture.target.bounds.size.width / 2,
+                        y: fixture.target.bounds.origin.y
+                            + fixture.target.bounds.size.height / 2))
             #expect(fixture.preview.superview == nil)
         }
     }
@@ -163,9 +175,10 @@ import Testing
                 return true
             })
         let targetPoint = fixture.scene.dragCenter(of: fixture.target)
-        #expect(fixture.scene.beginDrag(
-            from: fixture.source,
-            at: targetPoint) != nil)
+        #expect(
+            fixture.scene.beginDrag(
+                from: fixture.source,
+                at: targetPoint) != nil)
 
         let drop = Task { @MainActor in
             await fixture.scene.drop(at: targetPoint)

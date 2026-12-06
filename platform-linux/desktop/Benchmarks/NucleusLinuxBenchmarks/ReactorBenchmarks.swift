@@ -37,8 +37,8 @@ func reactorWakeCoalescingWorkload(
                     timeoutNanoseconds: 1_000_000_000)
             }
             guard batch.wasExplicitlyWoken,
-                  !batch.didReachDeadline,
-                  batch.events.isEmpty
+                !batch.didReachDeadline,
+                batch.events.isEmpty
             else {
                 await reactor.shutdown()
                 throw BenchmarkFailure.semantic(
@@ -100,8 +100,9 @@ func reactorReadinessBacklogWorkload(
             pipes.reserveCapacity(descriptorCount)
             for _ in 0..<descriptorCount {
                 var descriptors = [Int32](repeating: -1, count: 2)
-                guard unsafe nucleus_linux_reactor_create_pipe(
-                    &descriptors) == 0
+                guard
+                    unsafe nucleus_linux_reactor_create_pipe(
+                        &descriptors) == 0
                 else {
                     closePipes(pipes)
                     throw BenchmarkFailure.semantic(
@@ -155,13 +156,14 @@ func reactorReadinessBacklogWorkload(
                     if batch.events.count > completionBudget {
                         oversizedBatches += 1
                     }
-                    boundedBacklogObserved = boundedBacklogObserved
+                    boundedBacklogObserved =
+                        boundedBacklogObserved
                         || batch.didExhaustCompletionBudget
                     for event in batch.events {
                         guard event.failureCode == nil,
-                              event.returnedEvents & Int16(POLLIN) != 0,
-                              event.token > 0,
-                              event.token <= UInt64(descriptorCount)
+                            event.returnedEvents & Int16(POLLIN) != 0,
+                            event.token > 0,
+                            event.token <= UInt64(descriptorCount)
                         else {
                             throw BenchmarkFailure.semantic(
                                 "reactor readiness benchmark returned an invalid event")
@@ -225,14 +227,16 @@ func reactorCancellationChurnWorkload(
             precondition(replacementCount > 1)
             var firstPipe = [Int32](repeating: -1, count: 2)
             var secondPipe = [Int32](repeating: -1, count: 2)
-            guard unsafe nucleus_linux_reactor_create_pipe(
-                &firstPipe) == 0
+            guard
+                unsafe nucleus_linux_reactor_create_pipe(
+                    &firstPipe) == 0
             else {
                 throw BenchmarkFailure.semantic(
                     "failed to create first cancellation benchmark pipe")
             }
-            guard unsafe nucleus_linux_reactor_create_pipe(
-                &secondPipe) == 0
+            guard
+                unsafe nucleus_linux_reactor_create_pipe(
+                    &secondPipe) == 0
             else {
                 closePipes([firstPipe])
                 throw BenchmarkFailure.semantic(
@@ -245,18 +249,21 @@ func reactorCancellationChurnWorkload(
             var unexpectedEvents: UInt64 = 0
             try await phases.measure("replace_and_cancel") {
                 for index in 0..<replacementCount {
-                    let descriptor = index.isMultiple(of: 2)
+                    let descriptor =
+                        index.isMultiple(of: 2)
                         ? firstPipe[0]
                         : secondPipe[0]
                     reactor.wake()
                     let batch = try await reactor.wait(
-                        interests: [.init(
-                            token: 1,
-                            fileDescriptor: descriptor,
-                            events: Int16(POLLIN))],
+                        interests: [
+                            .init(
+                                token: 1,
+                                fileDescriptor: descriptor,
+                                events: Int16(POLLIN))
+                        ],
                         timeoutNanoseconds: 1_000_000_000)
                     guard batch.wasExplicitlyWoken,
-                          !batch.didReachDeadline
+                        !batch.didReachDeadline
                     else {
                         throw BenchmarkFailure.semantic(
                             "reactor cancellation benchmark missed its control wake")

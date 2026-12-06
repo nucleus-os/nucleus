@@ -63,13 +63,13 @@ package final class TextEditingCommandCoordinator: ~Sendable {
         }
         responder.setAction(.undo) { [weak self] _ in
             guard let host = self?.host,
-                  host.editorModel.undo()
+                host.editorModel.undo()
             else { return }
             host.editorDidEdit(cause: .other)
         }
         responder.setAction(.redo) { [weak self] _ in
             guard let host = self?.host,
-                  host.editorModel.redo()
+                host.editorModel.redo()
             else { return }
             host.editorDidEdit(cause: .other)
         }
@@ -90,8 +90,8 @@ package final class TextEditingCommandCoordinator: ~Sendable {
         to pasteboard: Pasteboard
     ) async -> Bool {
         guard let host,
-              host.editorIsFocused,
-              let selected = host.editorModel.copyableSelection()
+            host.editorIsFocused,
+            let selected = host.editorModel.copyableSelection()
         else { return false }
         do {
             try await pasteboard.writeString(selected)
@@ -105,8 +105,8 @@ package final class TextEditingCommandCoordinator: ~Sendable {
         to pasteboard: Pasteboard
     ) async -> Bool {
         guard let host,
-              host.editorIsFocused,
-              let selected = host.editorModel.copyableSelection()
+            host.editorIsFocused,
+            let selected = host.editorModel.copyableSelection()
         else { return false }
         let generation = self.generation
         do {
@@ -115,8 +115,8 @@ package final class TextEditingCommandCoordinator: ~Sendable {
             return false
         }
         guard isCurrent(generation),
-              let host = self.host,
-              host.editorModel.deleteSelection()
+            let host = self.host,
+            host.editorModel.deleteSelection()
         else { return false }
         host.editorDidEdit(cause: .other)
         return true
@@ -130,7 +130,7 @@ package final class TextEditingCommandCoordinator: ~Sendable {
         let value: String
         do {
             guard let string = try await pasteboard.readString(),
-                  !string.isEmpty
+                !string.isEmpty
             else { return false }
             value = string
         } catch {
@@ -147,8 +147,8 @@ package final class TextEditingCommandCoordinator: ~Sendable {
     private func startCopy() {
         cancelCommand()
         guard let host,
-              host.editorIsFocused,
-              let selected = host.editorModel.copyableSelection()
+            host.editorIsFocused,
+            let selected = host.editorModel.copyableSelection()
         else { return }
         let pasteboard = host.editorPasteboard
         commandTask = Task {
@@ -159,8 +159,8 @@ package final class TextEditingCommandCoordinator: ~Sendable {
     private func startCut() {
         cancelCommand()
         guard let host,
-              host.editorIsFocused,
-              let selected = host.editorModel.copyableSelection()
+            host.editorIsFocused,
+            let selected = host.editorModel.copyableSelection()
         else { return }
         let generation = self.generation
         let pasteboard = host.editorPasteboard
@@ -171,9 +171,9 @@ package final class TextEditingCommandCoordinator: ~Sendable {
                 return
             }
             guard let self,
-                  self.isCurrent(generation),
-                  let host = self.host,
-                  host.editorModel.deleteSelection()
+                self.isCurrent(generation),
+                let host = self.host,
+                host.editorModel.deleteSelection()
             else { return }
             host.editorDidEdit(cause: .other)
         }
@@ -188,15 +188,15 @@ package final class TextEditingCommandCoordinator: ~Sendable {
             let value: String
             do {
                 guard let string = try await pasteboard.readString(),
-                      !string.isEmpty
+                    !string.isEmpty
                 else { return }
                 value = string
             } catch {
                 return
             }
             guard let self,
-                  self.isCurrent(generation),
-                  let host = self.host
+                self.isCurrent(generation),
+                let host = self.host
             else { return }
             host.editorModel.insert(self.normalized(value, for: host))
             host.editorDidEdit(cause: .other)
@@ -214,9 +214,9 @@ package final class TextEditingCommandCoordinator: ~Sendable {
 
     private func isCurrent(_ candidate: UInt64) -> Bool {
         guard candidate == generation,
-              let host,
-              host.editorIsFocused,
-              host.editorSceneIsConnected
+            let host,
+            host.editorIsFocused,
+            host.editorSceneIsConnected
         else { return false }
         return true
     }

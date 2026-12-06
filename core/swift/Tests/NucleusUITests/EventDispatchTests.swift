@@ -1,6 +1,6 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 /// Event routing: two paths, as in AppKit. Keyboard-like events go to the key
 /// window's first responder and up its chain; pointer events hit-test and then
@@ -133,8 +133,9 @@ import NucleusUI
         root.addSubview(target)
         let (scene, _) = makeScene(root: root)
 
-        #expect(scene.dispatchEvent(
-            Event(type: .pointerDown, location: Point(x: 25, y: 25))) == .handled)
+        #expect(
+            scene.dispatchEvent(
+                Event(type: .pointerDown, location: Point(x: 25, y: 25))) == .handled)
         #expect(target.received.contains(.pointerDown))
     }
 
@@ -194,7 +195,10 @@ import NucleusUI
             Event(type: .pointerUp, location: Point(x: 475, y: 315))
         )
 
-        #expect(target.locations.map(\.0) == [.pointerEntered, .pointerDown, .pointerDragged, .pointerUp])
+        #expect(
+            target.locations.map(\.0) == [
+                .pointerEntered, .pointerDown, .pointerDragged, .pointerUp,
+            ])
         #expect(target.locations[1].1 == Point(x: 2, y: 3))
         #expect(target.locations[2].1 == Point(x: 17, y: 21))
         #expect(target.locations[3].1 == Point(x: 35, y: 35))
@@ -266,9 +270,10 @@ import NucleusUI
         root.addSubview(target)
         let (scene, _) = makeScene(root: root)
 
-        let handled = scene.dispatchEvent(Event(
-            type: .scrollWheel, location: Point(x: 10, y: 10),
-            scrollDeltaY: -3, scrollSource: .finger))
+        let handled = scene.dispatchEvent(
+            Event(
+                type: .scrollWheel, location: Point(x: 10, y: 10),
+                scrollDeltaY: -3, scrollSource: .finger))
         #expect(handled == .handled)
         #expect(target.received.contains(.scrollWheel))
     }

@@ -5,5 +5,13 @@
   },
   "lineLength": 100,
   "respectsExistingLineBreaks": true,
-  "version": 1
+  "version": 1,
+  "rules": {
+    "AlwaysUseLowerCamelCase": false,
+    "AmbiguousTrailingClosureOverload": false,
+    "NoBlockComments": false,
+    "OnlyOneTrailingClosureArgument": false,
+    "ReplaceForEachWithForLoop": false,
+    "UseSynthesizedInitializer": false
+  }
 }

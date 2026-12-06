@@ -1,7 +1,8 @@
-import NucleusUITestSupport
-import Testing
 import NucleusAppHostProtocols
 import NucleusLayers
+import NucleusUITestSupport
+import Testing
+
 @testable import NucleusUI
 
 /// The producer seam: naming an image file from the view tier, and owning the
@@ -83,13 +84,13 @@ import NucleusLayers
         let stub = LayerRuntimeHost.inMemory()
         let runtimeHost = LayerRuntimeHost(
             operations: Host(
-            imageRegistrar: registrar,
-            paintContentRegistrar: stub.operations.paintContentRegistrar,
-            runtimeEffectRegistrar: stub.operations.runtimeEffectRegistrar,
-            iosurfaceBinder: stub.operations.iosurfaceBinder,
-            contextIDAllocator: stub.operations.contextIDAllocator,
-            displayLinkSource: stub.operations.displayLinkSource,
-            implicitActionRegistrar: stub.operations.implicitActionRegistrar),
+                imageRegistrar: registrar,
+                paintContentRegistrar: stub.operations.paintContentRegistrar,
+                runtimeEffectRegistrar: stub.operations.runtimeEffectRegistrar,
+                iosurfaceBinder: stub.operations.iosurfaceBinder,
+                contextIDAllocator: stub.operations.contextIDAllocator,
+                displayLinkSource: stub.operations.displayLinkSource,
+                implicitActionRegistrar: stub.operations.implicitActionRegistrar),
             lifecycle: LifecycleHost(
                 imageLifecycle: recordingLifecycle,
                 paintContentLifecycle: stub.lifecycle.paintContentLifecycle,
@@ -110,9 +111,10 @@ import NucleusLayers
                 resourceHostHandle: 7, runtimeHost: runtimeHost)
             #expect(resource != nil)
             #expect(resource?.handle.id != 0)
-            #expect(registrar.registrations == [
-                .init(path: "/icons/firefox.png", maxWidth: 22, maxHeight: 22)
-            ])
+            #expect(
+                registrar.registrations == [
+                    .init(path: "/icons/firefox.png", maxWidth: 22, maxHeight: 22)
+                ])
         }
     }
 
@@ -147,10 +149,11 @@ import NucleusLayers
 
     @Test func anEmptyPathRegistersNothing() {
         withRecordingHost { registrar, runtimeHost, _ in
-            #expect(ImageResource(
-                path: "", decodeSize: Size(width: 1, height: 1),
-                resourceHostHandle: 1,
-                runtimeHost: runtimeHost) == nil)
+            #expect(
+                ImageResource(
+                    path: "", decodeSize: Size(width: 1, height: 1),
+                    resourceHostHandle: 1,
+                    runtimeHost: runtimeHost) == nil)
             #expect(registrar.registrations.isEmpty)
         }
     }
@@ -159,10 +162,11 @@ import NucleusLayers
     /// pre-bring-up case rather than a caller error.
     @Test func aZeroResourceHostRegistersNothing() {
         withRecordingHost { registrar, runtimeHost, _ in
-            #expect(ImageResource(
-                path: "/a.png", decodeSize: Size(width: 1, height: 1),
-                resourceHostHandle: 0,
-                runtimeHost: runtimeHost) == nil)
+            #expect(
+                ImageResource(
+                    path: "/a.png", decodeSize: Size(width: 1, height: 1),
+                    resourceHostHandle: 0,
+                    runtimeHost: runtimeHost) == nil)
             #expect(registrar.registrations.isEmpty)
         }
     }
@@ -170,10 +174,11 @@ import NucleusLayers
     @Test func aFailedRegistrationYieldsNothing() {
         withRecordingHost { registrar, runtimeHost, _ in
             registrar.failsWith = .invalidArgument
-            #expect(ImageResource(
-                path: "/a.png", decodeSize: Size(width: 1, height: 1),
-                resourceHostHandle: 1,
-                runtimeHost: runtimeHost) == nil)
+            #expect(
+                ImageResource(
+                    path: "/a.png", decodeSize: Size(width: 1, height: 1),
+                    resourceHostHandle: 1,
+                    runtimeHost: runtimeHost) == nil)
         }
     }
 
@@ -181,10 +186,11 @@ import NucleusLayers
     @Test func aZeroHandleYieldsNothing() {
         withRecordingHost { registrar, runtimeHost, _ in
             registrar.returnsZero = true
-            #expect(ImageResource(
-                path: "/a.png", decodeSize: Size(width: 1, height: 1),
-                resourceHostHandle: 1,
-                runtimeHost: runtimeHost) == nil)
+            #expect(
+                ImageResource(
+                    path: "/a.png", decodeSize: Size(width: 1, height: 1),
+                    resourceHostHandle: 1,
+                    runtimeHost: runtimeHost) == nil)
         }
     }
 
@@ -202,10 +208,11 @@ import NucleusLayers
 
     @Test func emptyEncodedBytesRegisterNothing() {
         withRecordingHost { registrar, runtimeHost, _ in
-            #expect(ImageResource(
-                encoded: [], decodeSize: Size(width: 1, height: 1),
-                resourceHostHandle: 1,
-                runtimeHost: runtimeHost) == nil)
+            #expect(
+                ImageResource(
+                    encoded: [], decodeSize: Size(width: 1, height: 1),
+                    resourceHostHandle: 1,
+                    runtimeHost: runtimeHost) == nil)
             #expect(registrar.encodedByteCounts.isEmpty)
         }
     }

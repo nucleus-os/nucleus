@@ -62,5 +62,6 @@ extension XdgWmBaseBinding: XdgWmBaseRequests {
         }
     }
 
-    func pong(_ request: WaylandRequest<XdgWmBaseServer>, serial: UInt32) {}  // liveness ack — no state to track
+    // liveness ack — no state to track
+    func pong(_ request: WaylandRequest<XdgWmBaseServer>, serial: UInt32) {}
 }

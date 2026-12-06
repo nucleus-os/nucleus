@@ -13,10 +13,12 @@ func str(_ b: [UInt8]) -> String { String(decoding: b, as: UTF8.self) }
 
 func eqlIgnoreCase(_ a: ArraySlice<UInt8>, _ b: ArraySlice<UInt8>) -> Bool {
     if a.count != b.count { return false }
-    var ia = a.startIndex, ib = b.startIndex
+    var ia = a.startIndex
+    var ib = b.startIndex
     while ia < a.endIndex {
         if toLower(a[ia]) != toLower(b[ib]) { return false }
-        ia += 1; ib += 1
+        ia += 1
+        ib += 1
     }
     return true
 }
@@ -27,8 +29,14 @@ struct SegmentIterator {
     let text: [UInt8]
     var offset: Int
 
-    init(_ text: [UInt8]) { self.text = text; self.offset = 0 }
-    init(_ text: ArraySlice<UInt8>) { self.text = Array(text); self.offset = 0 }
+    init(_ text: [UInt8]) {
+        self.text = text
+        self.offset = 0
+    }
+    init(_ text: ArraySlice<UInt8>) {
+        self.text = Array(text)
+        self.offset = 0
+    }
 
     private func nextBoundary() -> Int {
         var i = offset + 1
@@ -87,7 +95,8 @@ func endsWith(_ s: ArraySlice<UInt8>, _ suffix: [UInt8]) -> Bool {
     var j = 0
     while j < suffix.count {
         if s[i] != suffix[j] { return false }
-        i += 1; j += 1
+        i += 1
+        j += 1
     }
     return true
 }
@@ -106,7 +115,8 @@ func writeCamel(_ buf: inout [UInt8], title: Bool, _ id: ArraySlice<UInt8>, _ ta
     while let segment = it.next() {
         var i = segment.startIndex
         while i < segment.endIndex && isDigit(segment[i]) {
-            buf.append(segment[i]); i += 1
+            buf.append(segment[i])
+            i += 1
         }
         if i == segment.endIndex { continue }
         if i == segment.startIndex && lowerFirst {
@@ -116,7 +126,10 @@ func writeCamel(_ buf: inout [UInt8], title: Bool, _ id: ArraySlice<UInt8>, _ ta
         }
         lowerFirst = false
         var j = i + 1
-        while j < segment.endIndex { buf.append(toLower(segment[j])); j += 1 }
+        while j < segment.endIndex {
+            buf.append(toLower(segment[j]))
+            j += 1
+        }
     }
     if let tag { buf.append(contentsOf: tag) }
 }

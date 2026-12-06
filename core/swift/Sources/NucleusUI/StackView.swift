@@ -13,7 +13,9 @@ public struct ArrangedSubviewRemovalTransition: Sendable, Equatable {
         self.timing = timing
     }
 
-    public static func slideTrailingFade(duration: Double = 0.24) -> ArrangedSubviewRemovalTransition {
+    public static func slideTrailingFade(duration: Double = 0.24)
+        -> ArrangedSubviewRemovalTransition
+    {
         ArrangedSubviewRemovalTransition(
             kind: .slideTrailingFade,
             timing: AnimationTiming(duration: duration)
@@ -207,13 +209,14 @@ open class StackView: View, ~Sendable {
         guard !isArrangedSubviewRemovalQueued(view) else {
             return false
         }
-        queuedRemovals.append(.init(
-            view: view,
-            transition: transition,
-            reflow: reflow,
-            didRemove: didRemove,
-            completion: completion
-        ))
+        queuedRemovals.append(
+            .init(
+                view: view,
+                transition: transition,
+                reflow: reflow,
+                didRemove: didRemove,
+                completion: completion
+            ))
         startNextArrangedSubviewRemovalIfNeeded()
         return true
     }
@@ -253,9 +256,10 @@ open class StackView: View, ~Sendable {
             mainTotal += spacing * Double(visible.count - 1)
         }
         let content = sizeFromAxes(main: mainTotal, cross: crossMax)
-        return constraints.constrain(Size(
-            width: content.width + layoutMargins.left + layoutMargins.right,
-            height: content.height + layoutMargins.top + layoutMargins.bottom))
+        return constraints.constrain(
+            Size(
+                width: content.width + layoutMargins.left + layoutMargins.right,
+                height: content.height + layoutMargins.top + layoutMargins.bottom))
     }
 
     open override func layout() {
@@ -320,7 +324,8 @@ open class StackView: View, ~Sendable {
             let mainSize = mainSizes[index]
             let crossSize = crossAxisSize(
                 preferred: crossAxisValue(measured[index]), available: contentCross)
-            let crossOffset = baselineOffsets?[index]
+            let crossOffset =
+                baselineOffsets?[index]
                 ?? crossAxisOffset(size: crossSize, available: contentCross)
             let childFrame: Rect
             switch axis {
@@ -426,8 +431,7 @@ open class StackView: View, ~Sendable {
             switch queued.transition.kind {
             case .slideTrailingFade:
                 view.frame = Rect(
-                    x: initialFrame.origin.x +
-                        (initialFrame.size.width + 16) * progress,
+                    x: initialFrame.origin.x + (initialFrame.size.width + 16) * progress,
                     y: initialFrame.origin.y,
                     width: initialFrame.size.width,
                     height: initialFrame.size.height
@@ -454,7 +458,8 @@ open class StackView: View, ~Sendable {
         }
 
         let oldFrames = Dictionary(
-            uniqueKeysWithValues: arranged
+            uniqueKeysWithValues:
+                arranged
                 .filter { $0 !== active.queued.view }
                 .map { ($0.id, $0.frame) }
         )
@@ -537,7 +542,7 @@ open class StackView: View, ~Sendable {
         available: Double
     ) -> [Double]? {
         guard axis == .horizontal,
-              alignment == .firstBaseline || alignment == .lastBaseline
+            alignment == .firstBaseline || alignment == .lastBaseline
         else { return nil }
 
         var positions: [Double] = []
@@ -571,8 +576,8 @@ open class StackView: View, ~Sendable {
     }
 }
 
-private extension Rect {
-    static func interpolate(
+extension Rect {
+    fileprivate static func interpolate(
         from: Rect,
         to: Rect,
         progress: Double
@@ -580,10 +585,8 @@ private extension Rect {
         Rect(
             x: from.origin.x + (to.origin.x - from.origin.x) * progress,
             y: from.origin.y + (to.origin.y - from.origin.y) * progress,
-            width: from.size.width +
-                (to.size.width - from.size.width) * progress,
-            height: from.size.height +
-                (to.size.height - from.size.height) * progress
+            width: from.size.width + (to.size.width - from.size.width) * progress,
+            height: from.size.height + (to.size.height - from.size.height) * progress
         )
     }
 }

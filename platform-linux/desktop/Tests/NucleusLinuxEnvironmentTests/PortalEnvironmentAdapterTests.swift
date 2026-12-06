@@ -1,8 +1,9 @@
 import NucleusLinuxDBus
 import NucleusUI
 import Synchronization
-@testable import NucleusLinuxEnvironment
 import Testing
+
+@testable import NucleusLinuxEnvironment
 
 @MainActor
 @Suite struct PortalEnvironmentAdapterTests {
@@ -29,12 +30,14 @@ import Testing
             textScale: 9
         ).normalized()
 
-        #expect(environment == UIEnvironment(
-            reducesMotion: true,
-            reducesTransparency: true,
-            increasesContrast: true,
-            appearance: .light,
-            textScale: 4))
+        #expect(
+            environment
+                == UIEnvironment(
+                    reducesMotion: true,
+                    reducesTransparency: true,
+                    increasesContrast: true,
+                    appearance: .light,
+                    textScale: 4))
     }
 
     @Test func missingValuesPreserveTheLastNormalizedSnapshot() {
@@ -45,8 +48,9 @@ import Testing
             appearance: .light,
             textScale: 1.75)
 
-        #expect(PortalEnvironmentSettings().normalized(
-            fallback: previous) == previous)
+        #expect(
+            PortalEnvironmentSettings().normalized(
+                fallback: previous) == previous)
     }
 
     @Test func invalidPortalEnumsAndScaleCanonicalizeOnce() {

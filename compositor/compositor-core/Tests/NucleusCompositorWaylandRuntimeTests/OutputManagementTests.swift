@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusCompositorWaylandRuntime
 
 // What a display tool can and cannot ask for. The protocol is atomic, so the
@@ -20,10 +21,12 @@ import Testing
     @Test func distinctCausesAreDistinctValues() {
         // A single "unsupported" case would make the log useless for telling
         // a rotation request apart from a mode request.
-        #expect(OutputConfigurationRejection.modeChangeUnsupported
-            != .customModeUnsupported)
-        #expect(OutputConfigurationRejection.transformUnsupported
-            != .disableUnsupported)
+        #expect(
+            OutputConfigurationRejection.modeChangeUnsupported
+                != .customModeUnsupported)
+        #expect(
+            OutputConfigurationRejection.transformUnsupported
+                != .disableUnsupported)
     }
 }
 
@@ -93,16 +96,19 @@ import Testing
     @Test func theOutputManagerIsWithheldFromSandboxedClients() {
         // Reconfiguring the display is session-wide authority; a confined
         // application must not have it.
-        #expect(PrivilegedGlobals.interfaceNames
-            .contains("zwlr_output_manager_v1"))
-        #expect(!PrivilegedGlobals.allows(
-            interface: "zwlr_output_manager_v1",
-            identity: SecurityContextIdentity(sandboxEngine: "org.flatpak")))
+        #expect(
+            PrivilegedGlobals.interfaceNames
+                .contains("zwlr_output_manager_v1"))
+        #expect(
+            !PrivilegedGlobals.allows(
+                interface: "zwlr_output_manager_v1",
+                identity: SecurityContextIdentity(sandboxEngine: "org.flatpak")))
     }
 
     @Test func anUnconfinedDisplayToolStillReachesIt() {
         // wlr-randr and kanshi are ordinary unconfined clients.
-        #expect(PrivilegedGlobals.allows(
-            interface: "zwlr_output_manager_v1", identity: nil))
+        #expect(
+            PrivilegedGlobals.allows(
+                interface: "zwlr_output_manager_v1", identity: nil))
     }
 }

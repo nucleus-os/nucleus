@@ -49,15 +49,17 @@ open class Toggle: Control, ~Sendable {
 
         let inset = 3.0
         let diameter = max(0, bounds.size.height - inset * 2)
-        let x = isOn
+        let x =
+            isOn
             ? max(inset, bounds.size.width - inset - diameter)
             : inset
         var thumb = Path()
-        thumb.addEllipse(in: Rect(
-            x: x,
-            y: inset,
-            width: diameter,
-            height: diameter))
+        thumb.addEllipse(
+            in: Rect(
+                x: x,
+                y: inset,
+                width: diameter,
+                height: diameter))
         context.fillColor = resolve(isOn ? .role(.onPrimary) : .role(.onSurfaceVariant))
         context.fill(thumb)
     }
@@ -88,15 +90,18 @@ public final class Checkbox: Toggle, ~Sendable {
 
         guard isOn else { return }
         var check = Path()
-        check.move(to: Point(
-            x: bounds.size.width * 0.24,
-            y: bounds.size.height * 0.52))
-        check.addLine(to: Point(
-            x: bounds.size.width * 0.43,
-            y: bounds.size.height * 0.70))
-        check.addLine(to: Point(
-            x: bounds.size.width * 0.78,
-            y: bounds.size.height * 0.30))
+        check.move(
+            to: Point(
+                x: bounds.size.width * 0.24,
+                y: bounds.size.height * 0.52))
+        check.addLine(
+            to: Point(
+                x: bounds.size.width * 0.43,
+                y: bounds.size.height * 0.70))
+        check.addLine(
+            to: Point(
+                x: bounds.size.width * 0.78,
+                y: bounds.size.height * 0.30))
         context.strokeColor = resolve(.role(.onPrimary))
         context.lineWidth = 2
         context.lineCap = .round

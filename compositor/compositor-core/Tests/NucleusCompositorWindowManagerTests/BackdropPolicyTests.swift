@@ -1,8 +1,9 @@
-import Testing
-import NucleusTypes
+import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusLayers
-import NucleusCompositorServer
+import NucleusTypes
+import Testing
+
 @testable import NucleusCompositorWindowManager
 
 @MainActor
@@ -66,8 +67,12 @@ import NucleusCompositorServer
     }
 
     @Test func explicitStatePassesThrough() {
-        #expect(BackdropPolicy.resolveState(requested: .active, owningWindowID: 1, keyWindowID: 2) == .active)
-        #expect(BackdropPolicy.resolveState(requested: .inactive, owningWindowID: 1, keyWindowID: 1) == .inactive)
+        #expect(
+            BackdropPolicy.resolveState(requested: .active, owningWindowID: 1, keyWindowID: 2)
+                == .active)
+        #expect(
+            BackdropPolicy.resolveState(requested: .inactive, owningWindowID: 1, keyWindowID: 1)
+                == .inactive)
     }
 
     // MARK: - resolveGroup
@@ -75,28 +80,34 @@ import NucleusCompositorServer
     @Test func producerGroupIDIsHonoredWhenNonZero() {
         let group = BackdropPolicy.resolveGroup(
             material: .popover,
-            producerGroupID: 0xCAFEBABE,
+            producerGroupID: 0xCAFE_BABE,
             owningWindowID: 1,
             layerID: 99
         )
-        #expect(group == 0xCAFEBABE)
+        #expect(group == 0xCAFE_BABE)
     }
 
     @Test func titlebarLayersInSameWindowShareGroup() {
-        let a = BackdropPolicy.resolveGroup(material: .titlebar, producerGroupID: 0, owningWindowID: 42, layerID: 1)
-        let b = BackdropPolicy.resolveGroup(material: .titlebar, producerGroupID: 0, owningWindowID: 42, layerID: 2)
+        let a = BackdropPolicy.resolveGroup(
+            material: .titlebar, producerGroupID: 0, owningWindowID: 42, layerID: 1)
+        let b = BackdropPolicy.resolveGroup(
+            material: .titlebar, producerGroupID: 0, owningWindowID: 42, layerID: 2)
         #expect(a == b)
     }
 
     @Test func titlebarLayersInDifferentWindowsDoNotShareGroup() {
-        let a = BackdropPolicy.resolveGroup(material: .titlebar, producerGroupID: 0, owningWindowID: 1, layerID: 1)
-        let b = BackdropPolicy.resolveGroup(material: .titlebar, producerGroupID: 0, owningWindowID: 2, layerID: 2)
+        let a = BackdropPolicy.resolveGroup(
+            material: .titlebar, producerGroupID: 0, owningWindowID: 1, layerID: 1)
+        let b = BackdropPolicy.resolveGroup(
+            material: .titlebar, producerGroupID: 0, owningWindowID: 2, layerID: 2)
         #expect(a != b)
     }
 
     @Test func popoverLayersDoNotShareGroupByDefault() {
-        let a = BackdropPolicy.resolveGroup(material: .popover, producerGroupID: 0, owningWindowID: 1, layerID: 1)
-        let b = BackdropPolicy.resolveGroup(material: .popover, producerGroupID: 0, owningWindowID: 1, layerID: 2)
+        let a = BackdropPolicy.resolveGroup(
+            material: .popover, producerGroupID: 0, owningWindowID: 1, layerID: 1)
+        let b = BackdropPolicy.resolveGroup(
+            material: .popover, producerGroupID: 0, owningWindowID: 1, layerID: 2)
         #expect(a != b)
     }
 

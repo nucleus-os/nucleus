@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusUI
 
 /// Key codes, and the platform mapping that produces them.
@@ -24,8 +25,9 @@ import Testing
             (12, .minus), (13, .equal),
         ]
         for (code, expected) in expectations {
-            #expect(KeyCode(linuxEvdevCode: code) == expected,
-                    "evdev \(code) must not resolve to anything else")
+            #expect(
+                KeyCode(linuxEvdevCode: code) == expected,
+                "evdev \(code) must not resolve to anything else")
         }
     }
 
@@ -175,10 +177,10 @@ import Testing
         field.onSubmit = { _ in submitted = true }
 
         type(field, evdev: 2, characters: "1")
-        type(field, evdev: 14, characters: "")   // backspace
+        type(field, evdev: 14, characters: "")  // backspace
         #expect(field.stringValue == "")
 
-        type(field, evdev: 28, characters: "")   // return
+        type(field, evdev: 28, characters: "")  // return
         #expect(submitted)
     }
 }

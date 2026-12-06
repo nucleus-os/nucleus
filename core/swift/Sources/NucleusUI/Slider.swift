@@ -20,7 +20,8 @@ open class Slider: Control, ~Sendable {
     public var maximumValue: Double {
         get { storedMaximumValue }
         set {
-            let value = newValue.isFinite
+            let value =
+                newValue.isFinite
                 ? max(storedMinimumValue, newValue)
                 : storedMinimumValue
             guard value != storedMaximumValue else { return }
@@ -36,7 +37,8 @@ open class Slider: Control, ~Sendable {
             let finite = newValue.isFinite ? newValue : storedMinimumValue
             var resolved = min(max(storedMinimumValue, finite), storedMaximumValue)
             if let step = storedStep, step > 0 {
-                resolved = storedMinimumValue
+                resolved =
+                    storedMinimumValue
                     + ((resolved - storedMinimumValue) / step).rounded() * step
                 resolved = min(max(storedMinimumValue, resolved), storedMaximumValue)
             }
@@ -85,9 +87,11 @@ open class Slider: Control, ~Sendable {
             guard isPressed else { return .notHandled }
             updateValue(at: event.location)
         case .keyDown:
-            let increment = step ?? max(
-                (maximumValue - minimumValue) / 100,
-                Double.ulpOfOne)
+            let increment =
+                step
+                ?? max(
+                    (maximumValue - minimumValue) / 100,
+                    Double.ulpOfOne)
             switch event.keyCode {
             case .leftArrow, .downArrow:
                 value -= increment
@@ -127,11 +131,12 @@ open class Slider: Control, ~Sendable {
         context.fill(fill)
 
         var thumb = Path()
-        thumb.addEllipse(in: Rect(
-            x: x - Slider.thumbDiameter / 2,
-            y: bounds.size.height / 2 - Slider.thumbDiameter / 2,
-            width: Slider.thumbDiameter,
-            height: Slider.thumbDiameter))
+        thumb.addEllipse(
+            in: Rect(
+                x: x - Slider.thumbDiameter / 2,
+                y: bounds.size.height / 2 - Slider.thumbDiameter / 2,
+                width: Slider.thumbDiameter,
+                height: Slider.thumbDiameter))
         context.fillColor = resolve(.role(.onSurface))
         context.fill(thumb)
     }
@@ -142,7 +147,8 @@ open class Slider: Control, ~Sendable {
     }
 
     private func updateValue(at point: Point) {
-        let progress = bounds.size.width > 0
+        let progress =
+            bounds.size.width > 0
             ? min(max(0, point.x / bounds.size.width), 1)
             : 0
         value = minimumValue + (maximumValue - minimumValue) * progress
@@ -172,7 +178,8 @@ public final class RangeSlider: Control, ~Sendable {
     public var maximumValue: Double {
         get { storedMaximumValue }
         set {
-            let maximum = newValue.isFinite
+            let maximum =
+                newValue.isFinite
                 ? max(storedMinimumValue, newValue)
                 : storedMinimumValue
             applyValues(
@@ -288,11 +295,12 @@ public final class RangeSlider: Control, ~Sendable {
         context.fillColor = resolve(.role(.surfaceVariant))
         context.fill(Rect(x: 0, y: y - 2, width: width, height: 4))
         context.fillColor = resolve(.role(.primary))
-        context.fill(Rect(
-            x: lowerX,
-            y: y - 2,
-            width: max(0, upperX - lowerX),
-            height: 4))
+        context.fill(
+            Rect(
+                x: lowerX,
+                y: y - 2,
+                width: max(0, upperX - lowerX),
+                height: 4))
         for x in [lowerX, upperX] {
             var thumb = Path()
             thumb.addEllipse(in: Rect(x: x - 8, y: y - 8, width: 16, height: 16))
@@ -416,9 +424,11 @@ public final class RangeSlider: Control, ~Sendable {
             nextUpper = nextLower
         }
 
-        let boundsChanged = minimum != storedMinimumValue
+        let boundsChanged =
+            minimum != storedMinimumValue
             || boundedMaximum != storedMaximumValue
-        let valueChanged = nextLower != storedLowerValue
+        let valueChanged =
+            nextLower != storedLowerValue
             || nextUpper != storedUpperValue
         guard boundsChanged || valueChanged || forceDisplay else { return }
 
@@ -466,7 +476,8 @@ public final class RangeSlider: Control, ~Sendable {
 
     private func updateActiveThumb(at x: Double) {
         guard let activeThumb else { return }
-        let progress = bounds.size.width > 0
+        let progress =
+            bounds.size.width > 0
             ? min(max(0, x / bounds.size.width), 1)
             : 0
         let proposed = minimumValue + (maximumValue - minimumValue) * progress

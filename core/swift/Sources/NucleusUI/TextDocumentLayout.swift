@@ -181,9 +181,11 @@ package final class TextDocumentLayoutStore: ~Sendable {
             recalculateGeometry()
         }
 
-        evictLayouts(protecting: Set(required.map {
-            paragraphs[$0].id
-        }))
+        evictLayouts(
+            protecting: Set(
+                required.map {
+                    paragraphs[$0].id
+                }))
     }
 
     package func visibleLayouts(
@@ -195,13 +197,16 @@ package final class TextDocumentLayoutStore: ~Sendable {
             visibleDocumentRect: visibleDocumentRect,
             requiredUTF16Offsets: requiredUTF16Offsets,
             textSystem: textSystem)
-        guard let range = paragraphIndices(
-            intersecting: visibleDocumentRect
-        ) else { return [] }
+        guard
+            let range = paragraphIndices(
+                intersecting: visibleDocumentRect
+            )
+        else { return [] }
         return range.compactMap { index in
-            guard let layout = ensureLayout(
-                at: index,
-                textSystem: textSystem)
+            guard
+                let layout = ensureLayout(
+                    at: index,
+                    textSystem: textSystem)
             else { return nil }
             return snapshot(at: index, layout: layout)
         }
@@ -213,9 +218,10 @@ package final class TextDocumentLayoutStore: ~Sendable {
         textSystem: TextSystem
     ) -> Rect {
         let index = paragraphIndex(containingUTF16: offset)
-        guard let layout = ensureLayout(
-            at: index,
-            textSystem: textSystem)
+        guard
+            let layout = ensureLayout(
+                at: index,
+                textSystem: textSystem)
         else {
             return Rect(x: 0, y: 0, width: 1, height: lineHeight)
         }
@@ -224,10 +230,11 @@ package final class TextDocumentLayoutStore: ~Sendable {
         let localOffset = min(
             max(0, offset - paragraph.utf16Range.lowerBound),
             paragraph.text.utf16.count)
-        guard let caret = layout.caretGeometry(
-            atUTF16Offset: localOffset,
-            affinity: affinity,
-            in: textSystem)
+        guard
+            let caret = layout.caretGeometry(
+                atUTF16Offset: localOffset,
+                affinity: affinity,
+                in: textSystem)
         else {
             return Rect(
                 x: 0,
@@ -256,23 +263,22 @@ package final class TextDocumentLayoutStore: ~Sendable {
                 range.upperBound,
                 paragraph.utf16Range.upperBound)
             guard lower < upper,
-                  let layout = ensureLayout(
+                let layout = ensureLayout(
                     at: index,
                     textSystem: textSystem)
             else { continue }
-            let localRange = (
-                lower - paragraph.utf16Range.lowerBound
-            )..<(
-                upper - paragraph.utf16Range.lowerBound
-            )
-            result.append(contentsOf: layout.selectionRects(
-                forUTF16Range: localRange,
-                in: textSystem
-            ).map {
-                $0.rect.offsetBy(
-                    dx: 0,
-                    dy: paragraphs[index].originY)
-            })
+            let localRange =
+                (lower - paragraph.utf16Range.lowerBound)
+            ..<(upper - paragraph.utf16Range.lowerBound)
+            result.append(
+                contentsOf: layout.selectionRects(
+                    forUTF16Range: localRange,
+                    in: textSystem
+                ).map {
+                    $0.rect.offsetBy(
+                        dx: 0,
+                        dy: paragraphs[index].originY)
+                })
         }
         recalculateGeometry()
         return result
@@ -283,9 +289,10 @@ package final class TextDocumentLayoutStore: ~Sendable {
         textSystem: TextSystem
     ) -> Int {
         let index = paragraphIndex(atY: documentPoint.y)
-        guard let layout = ensureLayout(
-            at: index,
-            textSystem: textSystem)
+        guard
+            let layout = ensureLayout(
+                at: index,
+                textSystem: textSystem)
         else {
             return paragraphs[index].utf16Range.lowerBound
         }
@@ -295,17 +302,18 @@ package final class TextDocumentLayoutStore: ~Sendable {
             x: max(0, documentPoint.x),
             y: max(0, documentPoint.y - paragraph.originY))
         if point.x >= layout.intrinsicSize.width,
-           let line = layout.lines.first(where: {
-               point.y >= $0.frame.origin.y
-                   && point.y < $0.frame.maxY
-           })
+            let line = layout.lines.first(where: {
+                point.y >= $0.frame.origin.y
+                    && point.y < $0.frame.maxY
+            })
         {
             return paragraph.utf16Range.lowerBound
                 + line.endExcludingWhitespace
         }
-        guard let position = layout.glyphPosition(
-            at: point,
-            in: textSystem)
+        guard
+            let position = layout.glyphPosition(
+                at: point,
+                in: textSystem)
         else {
             return paragraph.utf16Range.upperBound
         }
@@ -322,10 +330,11 @@ package final class TextDocumentLayoutStore: ~Sendable {
     ) -> Int {
         let index = paragraphIndex(containingUTF16: offset)
         let paragraph = paragraphs[index]
-        guard let layout = ensureLayout(
-            at: index,
-            textSystem: textSystem),
-              !layout.lines.isEmpty
+        guard
+            let layout = ensureLayout(
+                at: index,
+                textSystem: textSystem),
+            !layout.lines.isEmpty
         else {
             return end
                 ? paragraph.utf16Range.upperBound
@@ -334,10 +343,11 @@ package final class TextDocumentLayoutStore: ~Sendable {
         let local = min(
             max(0, offset - paragraph.utf16Range.lowerBound),
             paragraph.text.utf16.count)
-        let line = layout.lines.first {
-            local >= $0.sourceUTF16Range.lowerBound
-                && local <= $0.endIncludingNewline
-        } ?? layout.lines.last!
+        let line =
+            layout.lines.first {
+                local >= $0.sourceUTF16Range.lowerBound
+                    && local <= $0.endIncludingNewline
+            } ?? layout.lines.last!
         return paragraph.utf16Range.lowerBound
             + (end
                 ? line.endExcludingWhitespace
@@ -363,13 +373,13 @@ package final class TextDocumentLayoutStore: ~Sendable {
         let commonLimit = min(old.count, nextTexts.count)
         var prefix = 0
         while prefix < commonLimit,
-              old[prefix].text == nextTexts[prefix]
+            old[prefix].text == nextTexts[prefix]
         {
             prefix += 1
         }
         var suffix = 0
         while suffix < commonLimit - prefix,
-              old[old.count - 1 - suffix].text
+            old[old.count - 1 - suffix].text
                 == nextTexts[nextTexts.count - 1 - suffix]
         {
             suffix += 1
@@ -451,13 +461,13 @@ package final class TextDocumentLayoutStore: ~Sendable {
         textSystem: TextSystem
     ) -> TextLayout? {
         guard paragraphs.indices.contains(index),
-              let configuration
+            let configuration
         else { return nil }
         let paragraph = paragraphs[index]
         accessGeneration &+= 1
         precondition(accessGeneration != 0, "text layout access exhausted")
         if var cached = cache[paragraph.id],
-           cached.revision == paragraph.revision
+            cached.revision == paragraph.revision
         {
             cached.lastAccess = accessGeneration
             cache[paragraph.id] = cached
@@ -468,10 +478,12 @@ package final class TextDocumentLayoutStore: ~Sendable {
             attributedText: AttributedText(
                 runs: paragraph.text.isEmpty
                     ? []
-                    : [TextRun(
-                        text: paragraph.text,
-                        font: configuration.font,
-                        color: configuration.color)]),
+                    : [
+                        TextRun(
+                            text: paragraph.text,
+                            font: configuration.font,
+                            color: configuration.color)
+                    ]),
             containerWidth: configuration.wrapsLines
                 ? configuration.width
                 : nil,
@@ -502,7 +514,8 @@ package final class TextDocumentLayoutStore: ~Sendable {
             1,
             Int((availableWidth / averageGlyphWidth).rounded(.down)))
         var y = 0.0
-        var maximumWidth = configuration.wrapsLines
+        var maximumWidth =
+            configuration.wrapsLines
             ? (configuration.width ?? 0)
             : 0
         for index in paragraphs.indices {
@@ -511,15 +524,16 @@ package final class TextDocumentLayoutStore: ~Sendable {
             if let measured = paragraphs[index].measuredSize {
                 size = measured
             } else {
-                let estimatedLines = configuration.wrapsLines
+                let estimatedLines =
+                    configuration.wrapsLines
                     ? max(
                         1,
-                        Int((
-                            Double(max(
-                                1,
-                                paragraphs[index].text.utf16.count))
-                            / Double(charactersPerLine)
-                        ).rounded(.up)))
+                        Int(
+                            (Double(
+                                max(
+                                    1,
+                                    paragraphs[index].text.utf16.count))
+                                / Double(charactersPerLine)).rounded(.up)))
                     : 1
                 size = Size(
                     width: configuration.wrapsLines
@@ -559,7 +573,8 @@ package final class TextDocumentLayoutStore: ~Sendable {
         var upper = paragraphs.count
         while lower < upper {
             let middle = (lower + upper) / 2
-            let bottom = paragraphs[middle].originY
+            let bottom =
+                paragraphs[middle].originY
                 + paragraphHeight(at: middle)
             if bottom <= value {
                 lower = middle + 1
@@ -574,14 +589,15 @@ package final class TextDocumentLayoutStore: ~Sendable {
         intersecting rect: Rect
     ) -> Range<Int>? {
         guard !paragraphs.isEmpty,
-              rect.size.height > 0,
-              rect.maxY >= 0,
-              rect.origin.y <= documentSizeStorage.height
+            rect.size.height > 0,
+            rect.maxY >= 0,
+            rect.origin.y <= documentSizeStorage.height
         else { return nil }
         let first = paragraphIndex(atY: rect.origin.y)
-        let last = paragraphIndex(atY: max(
-            rect.origin.y,
-            rect.maxY - 0.001))
+        let last = paragraphIndex(
+            atY: max(
+                rect.origin.y,
+                rect.maxY - 0.001))
         return first..<min(paragraphs.count, last + 1)
     }
 
@@ -591,8 +607,8 @@ package final class TextDocumentLayoutStore: ~Sendable {
         }
         guard let configuration else { return lineHeight }
         guard configuration.wrapsLines,
-              let width = configuration.width,
-              width > 0
+            let width = configuration.width,
+            width > 0
         else { return lineHeight }
         let glyphWidth = max(
             1,
@@ -600,10 +616,9 @@ package final class TextDocumentLayoutStore: ~Sendable {
         let perLine = max(1, Int((width / glyphWidth).rounded(.down)))
         let lines = max(
             1,
-            Int((
-                Double(max(1, paragraphs[index].text.utf16.count))
-                / Double(perLine)
-            ).rounded(.up)))
+            Int(
+                (Double(max(1, paragraphs[index].text.utf16.count))
+                    / Double(perLine)).rounded(.up)))
         return lineHeight * Double(lines)
     }
 
@@ -619,9 +634,10 @@ package final class TextDocumentLayoutStore: ~Sendable {
             utf16Range: paragraph.utf16Range,
             endIncludingNewline: paragraph.endIncludingNewline,
             origin: Point(x: 0, y: paragraph.originY),
-            size: paragraph.measuredSize ?? Size(
-                width: layout.intrinsicSize.width,
-                height: max(lineHeight, layout.intrinsicSize.height)),
+            size: paragraph.measuredSize
+                ?? Size(
+                    width: layout.intrinsicSize.width,
+                    height: max(lineHeight, layout.intrinsicSize.height)),
             layout: layout)
     }
 
@@ -629,7 +645,8 @@ package final class TextDocumentLayoutStore: ~Sendable {
         protecting protectedIDs: Set<TextDocumentParagraphID>
     ) {
         guard cache.count > Self.maximumCachedParagraphs else { return }
-        let candidates = cache
+        let candidates =
+            cache
             .filter { !protectedIDs.contains($0.key) }
             .sorted { $0.value.lastAccess < $1.value.lastAccess }
         let removalCount = min(
@@ -641,12 +658,12 @@ package final class TextDocumentLayoutStore: ~Sendable {
     }
 }
 
-private extension Rect {
-    var maxY: Double {
+extension Rect {
+    fileprivate var maxY: Double {
         origin.y + size.height
     }
 
-    func offsetBy(dx: Double, dy: Double) -> Rect {
+    fileprivate func offsetBy(dx: Double, dy: Double) -> Rect {
         Rect(
             x: origin.x + dx,
             y: origin.y + dy,

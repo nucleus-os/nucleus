@@ -1,6 +1,7 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
+
 @testable import NucleusShellProduct
 
 /// The lock screen's behaviour, with emphasis on the properties that matter
@@ -20,9 +21,10 @@ import NucleusUI
         ) {
             // Recorded as text only so the tests can assert what was submitted;
             // a real authenticator never turns the bytes back into a String.
-            attempts.append(unsafe password.withUnsafeBytes {
-                unsafe String(decoding: $0, as: UTF8.self)
-            })
+            attempts.append(
+                unsafe password.withUnsafeBytes {
+                    unsafe String(decoding: $0, as: UTF8.self)
+                })
             pending = completion
         }
 
@@ -146,8 +148,9 @@ import NucleusUI
             view.submit()
 
             // Whatever an attacker at the keyboard tries, the old value is gone.
-            _ = view.passwordField.handleEvent(Event(
-                type: .keyDown, modifierFlags: .command, keyCode: .unknown, characters: "z"))
+            _ = view.passwordField.handleEvent(
+                Event(
+                    type: .keyDown, modifierFlags: .command, keyCode: .unknown, characters: "z"))
             #expect(view.passwordField.stringValue.isEmpty)
         }
     }

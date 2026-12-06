@@ -363,7 +363,7 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                     nativeSDKIdentities: [
                         ProductArtifactNamedIdentity(
                             name: "runtime-payload",
-                            digest: cohort.manifest.runtimeArtifactDigest),
+                            digest: cohort.manifest.runtimeArtifactDigest)
                     ],
                     builderImageIdentity: builderImageIdentity,
                     buildConfiguration: .release,
@@ -1552,7 +1552,7 @@ extension AssembleLinuxNativePackagesAction {
             nativeSDKIdentities: [
                 ProductArtifactNamedIdentity(
                     name: "runtime-payload",
-                    digest: cohort.runtimeArtifactDigest),
+                    digest: cohort.runtimeArtifactDigest)
             ],
             builderImageIdentity: builderImageIdentity,
             buildConfiguration: .release,

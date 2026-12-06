@@ -24,8 +24,7 @@ package final class RetainedObservationToken {
     private var ownerProvider: (@MainActor () -> AnyObject?)?
     private var modelProvider: (@MainActor () -> AnyObject?)?
     private var update: (@MainActor (AnyObject, AnyObject) -> Void)?
-    private var completion:
-        (@MainActor (AnyObject, TransactionOutcome) -> Void)?
+    private var completion: (@MainActor (AnyObject, TransactionOutcome) -> Void)?
     private var cancellationHandler: (@MainActor () -> Void)?
     private var scheduledUpdate: Task<Void, Never>?
     private var updateGeneration: UInt64 = 0
@@ -57,7 +56,7 @@ package final class RetainedObservationToken {
         self.configuration = configuration
         self.update = { erasedOwner, erasedModel in
             guard let owner = erasedOwner as? Owner,
-                  let model = erasedModel as? Model
+                let model = erasedModel as? Model
             else { return }
             update(owner, model)
         }
@@ -116,9 +115,9 @@ package final class RetainedObservationToken {
 
     private func performUpdate() {
         guard !isCancelled,
-              let owner = ownerProvider?(),
-              let model = modelProvider?(),
-              let update
+            let owner = ownerProvider?(),
+            let model = modelProvider?(),
+            let update
         else {
             cancel()
             return
@@ -149,20 +148,20 @@ package final class RetainedObservationToken {
         guard let completion, let handle else { return }
         handle.onCompletion { [weak self] outcome in
             guard let self,
-                  !self.isCancelled,
-                  self.updateGeneration == generation,
-                  let owner = self.ownerProvider?()
+                !self.isCancelled,
+                self.updateGeneration == generation,
+                let owner = self.ownerProvider?()
             else { return }
             completion(owner, outcome)
         }
     }
 }
 
-package extension View {
+extension View {
     /// Track the model dependencies read by `update` and write subsequent
     /// changes into this retained view.
     @discardableResult
-    func observe<Model: AnyObject>(
+    package func observe<Model: AnyObject>(
         _ model: Model,
         capturePolicy: RetainedObservationCapturePolicy = .weak,
         configuration: TransactionConfiguration = .immediate,
@@ -187,7 +186,7 @@ package extension View {
         return token
     }
 
-    func cancelOwnedObservations() {
+    package func cancelOwnedObservations() {
         let tokens = Array(ownedObservationTokens.values)
         ownedObservationTokens.removeAll(keepingCapacity: false)
         for token in tokens {
@@ -196,11 +195,11 @@ package extension View {
     }
 }
 
-package extension ViewController {
+extension ViewController {
     /// Track model dependencies for a controller without introducing a second
     /// view-construction or reconciliation path.
     @discardableResult
-    func observe<Model: AnyObject>(
+    package func observe<Model: AnyObject>(
         _ model: Model,
         capturePolicy: RetainedObservationCapturePolicy = .weak,
         configuration: TransactionConfiguration = .immediate,
@@ -227,7 +226,7 @@ package extension ViewController {
         return token
     }
 
-    func cancelOwnedObservations() {
+    package func cancelOwnedObservations() {
         let tokens = Array(ownedObservationTokens.values)
         ownedObservationTokens.removeAll(keepingCapacity: false)
         for token in tokens {

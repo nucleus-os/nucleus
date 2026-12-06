@@ -1,4 +1,4 @@
-import Foundation // FileHandle.standardError reports benchmark failures.
+import Foundation  // FileHandle.standardError reports benchmark failures.
 import NucleusBenchmarkSupport
 import NucleusLinuxAccessibility
 import NucleusUI
@@ -70,9 +70,7 @@ private func atSPIProjectionWorkload(
                 let itemIDs = (3...nodeCount).map {
                     AccessibilityID(context: 1, ordinal: UInt64($0))
                 }
-                var nodes: [
-                    AccessibilityID: AccessibilityNodeSnapshot
-                ] = [:]
+                var nodes: [AccessibilityID: AccessibilityNodeSnapshot] = [:]
                 nodes.reserveCapacity(nodeCount)
                 nodes[windowID] = benchmarkAccessibilityNode(
                     id: windowID,

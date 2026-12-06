@@ -3,8 +3,9 @@ import NucleusIPCTransport
 import Testing
 
 private func temporaryDirectory() throws -> String {
-    var template = Array(
-        "/tmp/nucleus-ipc-listener-XXXXXX".utf8) + [UInt8(0)]
+    var template =
+        Array(
+            "/tmp/nucleus-ipc-listener-XXXXXX".utf8) + [UInt8(0)]
     return try template.withUnsafeMutableBytes { bytes in
         let characters = unsafe bytes.baseAddress!
             .assumingMemoryBound(to: CChar.self)
@@ -62,16 +63,18 @@ private func temporaryDirectory() throws -> String {
 
         var original: PacketListener? = try PacketListener(path: path)
         var metadata = stat()
-        #expect(path.withCString {
-            unsafe Glibc.lstat($0, &metadata)
-        } == 0)
+        #expect(
+            path.withCString {
+                unsafe Glibc.lstat($0, &metadata)
+            } == 0)
         #expect(metadata.st_mode & 0o777 == 0o600)
 
         let replacement = try PacketListener(path: path)
         original = nil
-        #expect(path.withCString {
-            unsafe Glibc.lstat($0, &metadata)
-        } == 0)
+        #expect(
+            path.withCString {
+                unsafe Glibc.lstat($0, &metadata)
+            } == 0)
         let client = try PacketConnection.connect(path: path)
         let server = try replacement.accept()
         try client.send([7])
@@ -96,9 +99,10 @@ private func temporaryDirectory() throws -> String {
             _ = try PacketListener(path: path)
         }
         var metadata = stat()
-        #expect(path.withCString {
-            unsafe Glibc.lstat($0, &metadata)
-        } == 0)
+        #expect(
+            path.withCString {
+                unsafe Glibc.lstat($0, &metadata)
+            } == 0)
         #expect(metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG))
     }
 }

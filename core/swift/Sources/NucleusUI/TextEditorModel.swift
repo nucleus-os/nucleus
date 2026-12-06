@@ -144,8 +144,9 @@ public struct TextEditorModel: Equatable, Sendable {
 
     public func utf16Offset(forUTF8 offset: Int) -> Int {
         let clamped = min(max(0, offset), text.utf8.count)
-        guard var index = text.utf8.index(
-            text.utf8.startIndex, offsetBy: clamped, limitedBy: text.utf8.endIndex)
+        guard
+            var index = text.utf8.index(
+                text.utf8.startIndex, offsetBy: clamped, limitedBy: text.utf8.endIndex)
         else { return utf16Count }
         // A UTF-8 offset landing mid-scalar has no UTF-16 equivalent; round down
         // to the enclosing scalar boundary rather than inventing one.
@@ -164,8 +165,9 @@ public struct TextEditorModel: Equatable, Sendable {
 
     private func index(atUTF16 offset: Int) -> String.Index? {
         let clamped = min(max(0, offset), utf16Count)
-        guard var index = text.utf16.index(
-            text.utf16.startIndex, offsetBy: clamped, limitedBy: text.utf16.endIndex)
+        guard
+            var index = text.utf16.index(
+                text.utf16.startIndex, offsetBy: clamped, limitedBy: text.utf16.endIndex)
         else { return nil }
         // Offsets from a layout can land between surrogates; snap to a real
         // String.Index rather than trapping.
@@ -216,7 +218,8 @@ public struct TextEditorModel: Equatable, Sendable {
         // active, an unextended left/right arrow lands on the edge rather than
         // one step past it. Matches AppKit.
         if !extendingSelection, !selection.isCollapsed,
-           movement == .backward || movement == .forward {
+            movement == .backward || movement == .forward
+        {
             setCaret(at: movement == .backward ? selection.lowerBound : selection.upperBound)
             return
         }
@@ -256,11 +259,13 @@ public struct TextEditorModel: Equatable, Sendable {
     private func previousWord(from origin: Int) -> Int {
         var index = index(atUTF16: origin) ?? text.endIndex
         while index > text.startIndex,
-              isWordSeparator(text[text.index(before: index)]) {
+            isWordSeparator(text[text.index(before: index)])
+        {
             index = text.index(before: index)
         }
         while index > text.startIndex,
-              !isWordSeparator(text[text.index(before: index)]) {
+            !isWordSeparator(text[text.index(before: index)])
+        {
             index = text.index(before: index)
         }
         return text.utf16.distance(from: text.utf16.startIndex, to: index)
@@ -439,7 +444,9 @@ public struct TextEditorModel: Equatable, Sendable {
     ///
     /// Secure fields report nothing. A password must not reach an input method,
     /// which may log, learn from, or display it as a candidate.
-    public func surroundingText(maximumBytes: Int = 4000) -> (text: String, cursor: Int, anchor: Int)? {
+    public func surroundingText(maximumBytes: Int = 4000) -> (
+        text: String, cursor: Int, anchor: Int
+    )? {
         guard !isSecure, maximumBytes > 0 else { return nil }
         let cursor = utf8Offset(forUTF16: selection.head)
         let anchor = utf8Offset(forUTF16: selection.anchor)
@@ -461,22 +468,23 @@ public struct TextEditorModel: Equatable, Sendable {
             startOffset = max(0, endOffset - maximumBytes)
         }
         while startOffset < lower,
-              utf8Index(at: startOffset) == nil
+            utf8Index(at: startOffset) == nil
         {
             startOffset += 1
         }
         while endOffset > upper,
-              utf8Index(at: endOffset) == nil
+            utf8Index(at: endOffset) == nil
         {
             endOffset -= 1
         }
         guard let start = utf8Index(at: startOffset),
-              let end = utf8Index(at: endOffset)
+            let end = utf8Index(at: endOffset)
         else { return nil }
         return (
             String(text[start..<end]),
             cursor - startOffset,
-            anchor - startOffset)
+            anchor - startOffset
+        )
     }
 
     private func utf8Index(at offset: Int) -> String.Index? {
@@ -561,8 +569,9 @@ public struct TextEditorModel: Equatable, Sendable {
         guard !text.isEmpty else { return }
         // Same length, so a uniquely-referenced buffer is overwritten rather
         // than reallocated.
-        text.replaceSubrange(text.startIndex..<text.endIndex,
-                             with: String(repeating: "\u{0}", count: text.count))
+        text.replaceSubrange(
+            text.startIndex..<text.endIndex,
+            with: String(repeating: "\u{0}", count: text.count))
         text = ""
     }
 

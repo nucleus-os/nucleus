@@ -1,5 +1,6 @@
-import Testing
 import NucleusLinuxDBus
+import Testing
+
 @testable import NucleusShellServices
 
 /// UPower, against the real system bus where one is reachable.

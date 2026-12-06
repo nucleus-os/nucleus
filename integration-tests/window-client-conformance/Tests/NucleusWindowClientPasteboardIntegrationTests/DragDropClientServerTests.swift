@@ -1,15 +1,16 @@
-import NucleusUITestSupport
 import Foundation
 import Glibc
 import NucleusRenderServerTestSupport
-@testable import NucleusCompositorWaylandRuntime
+import NucleusUI
+import NucleusUITestSupport
 import NucleusWindowClientRuntime
 import NucleusWindowClientWayland
-import NucleusUI
 import Testing
 import WaylandClientC
 import WaylandClientDispatch
 import WaylandServerC
+
+@testable import NucleusCompositorWaylandRuntime
 @testable import NucleusWindowClientPasteboard
 
 @MainActor
@@ -64,8 +65,9 @@ struct DragDropClientServerTests {
                 throw DataTransferFailure.transport(
                     "server could not adopt fixture client")
             }
-            client = try #require(NucleusDesktopConnection(
-                connectedFileDescriptor: sockets[1]))
+            client = try #require(
+                NucleusDesktopConnection(
+                    connectedFileDescriptor: sockets[1]))
             pumpDragFixtureSetup(runtime, clients: [client])
             seat = try #require(NucleusDesktopSeat(client: client))
             let priorSurfaceIDs = runtime.compositor.liveSurfaceIDs
@@ -89,30 +91,33 @@ struct DragDropClientServerTests {
             let fixtureScene = WindowScene(inMemoryWindows: [window])
             scene = fixtureScene
             fixtureScene.makeKey(window)
-            window.setSurfaceAssociation(WindowSurfaceAssociation(
-                surfaceID: PresentationSurfaceID(
-                    rawValue: UInt64(surfaceID))))
+            window.setSurfaceAssociation(
+                WindowSurfaceAssociation(
+                    surfaceID: PresentationSurfaceID(
+                        rawValue: UInt64(surfaceID))))
 
-            guard let dragAdapter = NucleusDesktopDragDropAdapter(
-                client: client,
-                seat: seat,
-                destinationResolver: {
-                    [weak fixtureScene] candidateSurface, location in
-                    guard candidateSurface == fixtureSurfaceID,
-                          let fixtureScene
-                    else {
-                        return nil
-                    }
-                    return (fixtureScene, location)
-                })
+            guard
+                let dragAdapter = NucleusDesktopDragDropAdapter(
+                    client: client,
+                    seat: seat,
+                    destinationResolver: {
+                        [weak fixtureScene] candidateSurface, location in
+                        guard candidateSurface == fixtureSurfaceID,
+                            let fixtureScene
+                        else {
+                            return nil
+                        }
+                        return (fixtureScene, location)
+                    })
             else {
                 throw DataTransferFailure.transport(
                     "drag adapter could not bind")
             }
             drag = dragAdapter
-            pasteboard = try #require(NucleusDesktopPasteboardAdapter(
-                client: client,
-                seat: seat))
+            pasteboard = try #require(
+                NucleusDesktopPasteboardAdapter(
+                    client: client,
+                    seat: seat))
             pumpDragFixtureSetup(runtime, clients: [client])
         }
 
@@ -146,21 +151,22 @@ struct DragDropClientServerTests {
             y: 20,
             width: 160,
             height: 100)
-        destinationView.setDropDestination(DropDestinationConfiguration(
-            acceptedContentTypes: ["text/plain"],
-            proposal: { _ in
-                DragDropProposal(
-                    contentType: "text/plain",
-                    operation: .move)
-            },
-            entered: { _ in lifecycle.append("enter") },
-            updated: { _ in lifecycle.append("update") },
-            exited: { _ in lifecycle.append("exit") },
-            perform: { _, payload in
-                lifecycle.append("drop")
-                droppedPayload = payload
-                return true
-            }))
+        destinationView.setDropDestination(
+            DropDestinationConfiguration(
+                acceptedContentTypes: ["text/plain"],
+                proposal: { _ in
+                    DragDropProposal(
+                        contentType: "text/plain",
+                        operation: .move)
+                },
+                entered: { _ in lifecycle.append("enter") },
+                updated: { _ in lifecycle.append("update") },
+                exited: { _ in lifecycle.append("exit") },
+                perform: { _, payload in
+                    lifecycle.append("drop")
+                    droppedPayload = payload
+                    return true
+                }))
         let destination = try Peer(runtime: runtime) {
             $0.addSubview(destinationView)
         }
@@ -208,19 +214,22 @@ struct DragDropClientServerTests {
             peers: [source, destination],
             until: { !sourceOutcomes.isEmpty })
 
-        #expect(droppedPayload == DragPayload(
-            contentType: "text/plain",
-            data: Data("drag-payload".utf8)))
+        #expect(
+            droppedPayload
+                == DragPayload(
+                    contentType: "text/plain",
+                    data: Data("drag-payload".utf8)))
         #expect(lifecycle.last == "drop")
         #expect(sourceOutcomes == [.performed(.move)])
         #expect(preview.superview == nil)
         #expect(source.drag.activeTransferCount == 0)
         #expect(destination.drag.activeTransferCount == 0)
 
-        #expect(try await readClipboard(
-            destination: destination,
-            peers: [source, destination],
-            runtime: runtime) == "clipboard-stays")
+        #expect(
+            try await readClipboard(
+                destination: destination,
+                peers: [source, destination],
+                runtime: runtime) == "clipboard-stays")
 
         source.drag.shutdown()
         destination.drag.shutdown()
@@ -245,15 +254,16 @@ struct DragDropClientServerTests {
         var exits = 0
         let destinationView = View()
         destinationView.frame = Rect(x: 0, y: 0, width: 100, height: 100)
-        destinationView.setDropDestination(DropDestinationConfiguration(
-            acceptedContentTypes: ["text/plain"],
-            proposal: { _ in
-                DragDropProposal(
-                    contentType: "text/plain",
-                    operation: .copy)
-            },
-            exited: { _ in exits += 1 },
-            perform: { _, _ in true }))
+        destinationView.setDropDestination(
+            DropDestinationConfiguration(
+                acceptedContentTypes: ["text/plain"],
+                proposal: { _ in
+                    DragDropProposal(
+                        contentType: "text/plain",
+                        operation: .copy)
+                },
+                exited: { _ in exits += 1 },
+                perform: { _, _ in true }))
         let destination = try Peer(runtime: runtime) {
             $0.addSubview(destinationView)
         }
@@ -310,9 +320,10 @@ struct DragDropClientServerTests {
         from peer: Peer,
         runtime: WaylandRouterRuntime
     ) {
-        guard let surface = runtime.compositor.surface(
+        guard
+            let surface = runtime.compositor.surface(
                 id: peer.serverSurfaceID),
-              let clientID = surface.protocolResource?.clientID
+            let clientID = surface.protocolResource?.clientID
         else {
             Issue.record("fixture surface did not reach compositor")
             return

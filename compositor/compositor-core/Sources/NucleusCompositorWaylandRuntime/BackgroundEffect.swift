@@ -107,7 +107,8 @@ extension ExtBackgroundEffectSurface: ExtBackgroundEffectSurfaceV1Requests {
         region regionRes: WaylandBorrowedObject<WlRegionServer>?
     ) {
         guard surface != nil else {
-            request.postError(.surfaceDestroyed, message: "wl_surface was destroyed")  // surface_destroyed
+            // surface_destroyed
+            request.postError(.surfaceDestroyed, message: "wl_surface was destroyed")
             return
         }
         if let region = regionRes?.owner(as: WlRegion.self) {

@@ -24,15 +24,17 @@ import Testing
     }
 
     @Test func absentDisplayUsesConventionalName() {
-        #expect(ControlSocket.defaultPath(environment: [
-            "XDG_RUNTIME_DIR": "/run/user/1000",
-        ]) == "/run/user/1000/nucleus/wayland-0/control.sock")
+        #expect(
+            ControlSocket.defaultPath(environment: [
+                "XDG_RUNTIME_DIR": "/run/user/1000"
+            ]) == "/run/user/1000/nucleus/wayland-0/control.sock")
     }
 
     @Test func noRuntimeDirectoryYieldsNoPath() {
         #expect(ControlSocket.defaultPath(environment: [:]) == nil)
-        #expect(ControlSocket.defaultPath(
-            environment: ["XDG_RUNTIME_DIR": ""]) == nil)
+        #expect(
+            ControlSocket.defaultPath(
+                environment: ["XDG_RUNTIME_DIR": ""]) == nil)
     }
 
     @Test func noResolvablePathFailsBeforeConnecting() {

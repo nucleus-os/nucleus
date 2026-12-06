@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusCompositorWaylandRuntime
 
 @MainActor
@@ -6,8 +7,9 @@ import Testing
     private static func record(_ serial: UInt32) -> XdgConfigureRecord {
         XdgConfigureRecord(
             serial: configureSerial(serial),
-            roleState: .toplevel(XdgToplevelConfigure(
-                width: Int32(serial), height: 600, states: [])),
+            roleState: .toplevel(
+                XdgToplevelConfigure(
+                    width: Int32(serial), height: 600, states: [])),
             initial: serial == 1)
     }
 

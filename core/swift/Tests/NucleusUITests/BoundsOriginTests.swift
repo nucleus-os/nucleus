@@ -1,6 +1,6 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 /// The bounds-origin model: a view's own coordinate system, and the translation
 /// between it and the view's contents.
@@ -147,8 +147,9 @@ import NucleusUI
 
         // Scroll the child up past the top edge.
         parent.boundsOrigin = Point(x: 0, y: 60)
-        #expect(parent.hitTest(Point(x: 10, y: 25)) !== child,
-                "scrolled out of sight, so not clickable")
+        #expect(
+            parent.hitTest(Point(x: 10, y: 25)) !== child,
+            "scrolled out of sight, so not clickable")
     }
 
     /// Without clipping, a child outside the parent's bounds is still reachable

@@ -805,7 +805,8 @@ struct WaylandProtocolConformanceTests {
             $0.uint(2)
             $0.string("panel")
         }
-        a.message(object: layerId, opcode: 1) { $0.uint(0x40) }  // set_anchor: bit outside top|bottom|left|right
+        // set_anchor: bit outside top|bottom|left|right
+        a.message(object: layerId, opcode: 1) { $0.uint(0x40) }
         client.send(a)
         client.pump()
 
@@ -975,7 +976,8 @@ struct WaylandProtocolConformanceTests {
         let mgrId: UInt32 = 3
 
         var a = WireBuilder()
-        try bind(&a, "zwlr_foreign_toplevel_manager_v1", mgrId, globals)  // bind → replays the window
+        // bind → replays the window
+        try bind(&a, "zwlr_foreign_toplevel_manager_v1", mgrId, globals)
         client.send(a)
         client.pump()
         let enumerated = client.drainEvents()
@@ -2189,7 +2191,8 @@ struct WaylandProtocolConformanceTests {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
-        router.compositor = compositor  // wired by WaylandRouterRuntime live; the present tick routes through it
+        // wired by WaylandRouterRuntime live; the present tick routes through it
+        router.compositor = compositor
         WpPresentation().register(in: router)
 
         let client = try #require(WaylandTestClient(display: router.display))

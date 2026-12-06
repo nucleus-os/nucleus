@@ -7,7 +7,10 @@ import Glibc
 
 @main
 enum XwaylandXSettingsFixture {
-    struct Setting { let name: String; let value: Int32 }
+    struct Setting {
+        let name: String
+        let value: Int32
+    }
 
     static func fail(_ msg: String) -> Never {
         print("FAIL xwayland-xsettings: \(msg)")
@@ -17,10 +20,11 @@ enum XwaylandXSettingsFixture {
     // Decode an XSETTINGS payload back to (serial, settings) by walking the same
     // layout the serializer writes. Test-only — the compositor only ever writes.
     static func decode(_ b: [UInt8]) -> (serial: UInt32, settings: [Setting])? {
-        guard b.count >= 12, b[0] == 0 else { return nil } // LSBFirst
+        guard b.count >= 12, b[0] == 0 else { return nil }  // LSBFirst
         func le16(_ o: Int) -> UInt16 { UInt16(b[o]) | (UInt16(b[o + 1]) << 8) }
         func le32(_ o: Int) -> UInt32 {
-            UInt32(b[o]) | (UInt32(b[o + 1]) << 8) | (UInt32(b[o + 2]) << 16) | (UInt32(b[o + 3]) << 24)
+            UInt32(b[o]) | (UInt32(b[o + 1]) << 8) | (UInt32(b[o + 2]) << 16)
+                | (UInt32(b[o + 3]) << 24)
         }
         let serial = le32(4)
         let count = le32(8)
@@ -28,14 +32,14 @@ enum XwaylandXSettingsFixture {
         var out: [Setting] = []
         for _ in 0..<count {
             guard o + 4 <= b.count else { return nil }
-            let nameLen = Int(le16(o + 2)) // [0]=type [1]=unused [2..3]=name_len
+            let nameLen = Int(le16(o + 2))  // [0]=type [1]=unused [2..3]=name_len
             o += 4
             guard o + nameLen <= b.count else { return nil }
             let name = String(decoding: b[o..<(o + nameLen)], as: UTF8.self)
             o += nameLen
-            o += (4 - (nameLen % 4)) % 4 // skip name padding to 4-byte boundary
+            o += (4 - (nameLen % 4)) % 4  // skip name padding to 4-byte boundary
             guard o + 8 <= b.count else { return nil }
-            let value = Int32(bitPattern: le32(o + 4)) // [o..3]=serial [o+4..7]=value
+            let value = Int32(bitPattern: le32(o + 4))  // [o..3]=serial [o+4..7]=value
             o += 8
             out.append(Setting(name: name, value: value))
         }
@@ -58,23 +62,29 @@ enum XwaylandXSettingsFixture {
 
     static func main() {
         // scale 1.0: Xft/DPI = 96*1024, scaling = 1, unscaled = 96*1024.
-        checkSettings(scale: 1.0, serial: 1, expected: [
-            ("Xft/DPI", 98304),
-            ("Gdk/WindowScalingFactor", 1),
-            ("Gdk/UnscaledDPI", 98304),
-        ])
+        checkSettings(
+            scale: 1.0, serial: 1,
+            expected: [
+                ("Xft/DPI", 98304),
+                ("Gdk/WindowScalingFactor", 1),
+                ("Gdk/UnscaledDPI", 98304),
+            ])
         // scale 1.5: Xft/DPI = 1.5*96*1024, scaling = round(1.5)=2, unscaled = 96*1024/1.5.
-        checkSettings(scale: 1.5, serial: 2, expected: [
-            ("Xft/DPI", 147456),
-            ("Gdk/WindowScalingFactor", 2),
-            ("Gdk/UnscaledDPI", 65536),
-        ])
+        checkSettings(
+            scale: 1.5, serial: 2,
+            expected: [
+                ("Xft/DPI", 147456),
+                ("Gdk/WindowScalingFactor", 2),
+                ("Gdk/UnscaledDPI", 65536),
+            ])
         // Non-positive scale clamps to 1.0.
-        checkSettings(scale: 0.0, serial: 3, expected: [
-            ("Xft/DPI", 98304),
-            ("Gdk/WindowScalingFactor", 1),
-            ("Gdk/UnscaledDPI", 98304),
-        ])
+        checkSettings(
+            scale: 0.0, serial: 3,
+            expected: [
+                ("Xft/DPI", 98304),
+                ("Gdk/WindowScalingFactor", 1),
+                ("Gdk/UnscaledDPI", 98304),
+            ])
 
         // The header is little-endian: byte order 0, serial, n_settings=3.
         let blob = serializeXSettings(scale: 1.0, serial: 7)

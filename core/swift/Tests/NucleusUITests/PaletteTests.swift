@@ -1,6 +1,6 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
 
 /// The palette model: roles, specs, and the repaint path a retheme needs.
 @Suite(.uiContext) struct PaletteValueTests {

@@ -1,4 +1,5 @@
 import Testing
+
 @testable import NucleusRenderModel
 
 @Suite struct RenderImageStoreTests {
@@ -39,9 +40,11 @@ import Testing
         #expect(store.source(handle) == replacement)
         #expect(
             store.takeMutations()
-                == [.replace(
-                    handle: handle,
-                    source: replacement)])
+                == [
+                    .replace(
+                        handle: handle,
+                        source: replacement)
+                ])
     }
 
     @Test func replacementCannotStealAnotherLiveIdentity() {

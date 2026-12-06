@@ -32,7 +32,7 @@ func sourceTreeImageScaleMeasurement() throws {
 
     let bytes =
         (try? FileManager.default.attributesOfItem(atPath: image.string)[.size]
-            as? NSNumber)??.uint64Value ?? 0
+        as? NSNumber)??.uint64Value ?? 0
     let tenthsOfAGibibyte = bytes / 107_374_182
     print(
         "MEASURE tree=\(tree) elapsed=\(elapsed) imageBytes=\(bytes) "

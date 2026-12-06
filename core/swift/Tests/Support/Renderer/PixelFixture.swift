@@ -43,8 +43,9 @@ public enum PixelFixtureComparator {
         var differingChannels = 0
         var maximumDifference: UInt8 = 0
         for (actualChannel, expectedChannel) in zip(actual, expected) {
-            let difference = UInt8(abs(
-                Int(actualChannel) - Int(expectedChannel)))
+            let difference = UInt8(
+                abs(
+                    Int(actualChannel) - Int(expectedChannel)))
             maximumDifference = max(maximumDifference, difference)
             if difference > metadata.channelTolerance {
                 differingChannels += 1

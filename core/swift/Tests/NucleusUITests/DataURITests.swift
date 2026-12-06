@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusUI
 
 /// `data:` URIs, which applications put in icon fields where a path is expected.

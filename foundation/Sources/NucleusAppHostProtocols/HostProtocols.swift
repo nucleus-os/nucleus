@@ -34,7 +34,8 @@ public enum DisplayLinkError: Error, Sendable, Equatable {
 
 @MainActor
 public protocol ImageRegistrar: AnyObject {
-    func register(path: String, maxWidth: UInt32, maxHeight: UInt32) throws(ImageRegistrationError) -> UInt64
+    func register(path: String, maxWidth: UInt32, maxHeight: UInt32) throws(ImageRegistrationError)
+        -> UInt64
 
     /// Register encoded bytes already in memory — a `data:` URI, or any blob
     /// with no path to point at.

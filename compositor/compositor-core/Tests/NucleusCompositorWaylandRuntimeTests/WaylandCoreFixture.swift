@@ -46,10 +46,16 @@ enum WaylandCoreFixture {
         let outId: UInt32 = 4
         var req = WireBuilder()
         req.message(object: 2, opcode: 0) {  // wl_registry.bind(wl_shm)
-            $0.uint(shm.name); $0.string("wl_shm"); $0.uint(shm.version); $0.newId(shmId)
+            $0.uint(shm.name)
+            $0.string("wl_shm")
+            $0.uint(shm.version)
+            $0.newId(shmId)
         }
         req.message(object: 2, opcode: 0) {  // wl_registry.bind(wl_output)
-            $0.uint(out.name); $0.string("wl_output"); $0.uint(out.version); $0.newId(outId)
+            $0.uint(out.name)
+            $0.string("wl_output")
+            $0.uint(out.version)
+            $0.newId(outId)
         }
         guard client.send(req) else { fail("send") }
         client.pump()
@@ -57,7 +63,8 @@ enum WaylandCoreFixture {
 
         // wl_shm.format (opcode 0) — one per advertised format. wl_display_init_shm
         // advertises ARGB8888 (0) and XRGB8888 (1).
-        let formats = events
+        let formats =
+            events
             .filter { $0.objectId == shmId && $0.opcode == 0 }
             .map { $0.u32(0) }
         guard formats.contains(0), formats.contains(1) else {
@@ -80,8 +87,9 @@ enum WaylandCoreFixture {
         }
         guard scale.i32(0) == syntheticOutput.scale else { fail("output scale \(scale.i32(0))") }
 
-        print("OK wayland core shm_formats=\(formats.count) "
-            + "output_mode=\(mode.i32(4))x\(mode.i32(8))@\(mode.i32(12)) "
-            + "output_scale=\(scale.i32(0))")
+        print(
+            "OK wayland core shm_formats=\(formats.count) "
+                + "output_mode=\(mode.i32(4))x\(mode.i32(8))@\(mode.i32(12)) "
+                + "output_scale=\(scale.i32(0))")
     }
 }

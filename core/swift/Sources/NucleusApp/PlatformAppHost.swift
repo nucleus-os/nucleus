@@ -9,8 +9,8 @@
 // seams (the app-host bundle, `CompositorShellPolicy`, `CompositorRenderService`): the core owns
 // the protocol; the platform side conforms and registers.
 
-public import NucleusLayers
 import NucleusDiagnostics
+public import NucleusLayers
 import NucleusUI
 
 #if canImport(Glibc)

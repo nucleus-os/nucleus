@@ -1,6 +1,7 @@
 import Testing
-@testable import NucleusRenderer
+
 @testable import NucleusCompositorRendererLinux
+@testable import NucleusRenderer
 
 // foundations — geometry helpers, timing constants, and the fixed-capacity
 // per-output rect table (update-in-place, FIFO eviction keeping the newest

@@ -105,7 +105,8 @@ open class FlexView: View, ~Sendable {
         let mainLimit = mainMaximum(in: constraints)
         let lines = makeLines(mainLimit: mainLimit, forLayout: false)
         let main = lines.map(\.naturalMain).max() ?? 0
-        let cross = lines.reduce(0) { $0 + $1.naturalCross }
+        let cross =
+            lines.reduce(0) { $0 + $1.naturalCross }
             + crossGap * Double(max(0, lines.count - 1))
         return constraints.constrain(size(main: main, cross: cross))
     }
@@ -164,10 +165,12 @@ open class FlexView: View, ~Sendable {
                 let view = line.views[itemIndex]
                 let itemMain = line.mainSizes[itemIndex]
                 let preferredCross = cross(line.measured[itemIndex])
-                let itemCross = itemAlignment == .stretch
+                let itemCross =
+                    itemAlignment == .stretch
                     ? lineCross
                     : min(preferredCross, lineCross)
-                let itemCrossOffset = baselineOffsets?[itemIndex]
+                let itemCrossOffset =
+                    baselineOffsets?[itemIndex]
                     ?? alignmentOffset(itemCross: itemCross, lineCross: lineCross)
                 let rect = frame(
                     mainOrigin: itemCursor,
@@ -193,16 +196,17 @@ open class FlexView: View, ~Sendable {
         let visible = arranged.filter { !$0.isHidden }
         guard !visible.isEmpty else { return [] }
         let finiteLimit = mainLimit.isFinite ? max(0, mainLimit) : .infinity
-        let measurement: LayoutConstraints = switch direction {
-        case .row:
-            LayoutConstraints(
-                maxWidth: .infinity,
-                maxHeight: forLayout ? max(0, frame.size.height) : .infinity)
-        case .column:
-            LayoutConstraints(
-                maxWidth: forLayout ? max(0, frame.size.width) : .infinity,
-                maxHeight: .infinity)
-        }
+        let measurement: LayoutConstraints =
+            switch direction {
+            case .row:
+                LayoutConstraints(
+                    maxWidth: .infinity,
+                    maxHeight: forLayout ? max(0, frame.size.height) : .infinity)
+            case .column:
+                LayoutConstraints(
+                    maxWidth: forLayout ? max(0, frame.size.width) : .infinity,
+                    maxHeight: .infinity)
+            }
 
         var result: [Line] = []
         var views: [View] = []
@@ -213,12 +217,13 @@ open class FlexView: View, ~Sendable {
 
         func finishLine() {
             guard !views.isEmpty else { return }
-            result.append(Line(
-                views: views,
-                measured: measured,
-                mainSizes: mainSizes,
-                naturalMain: used,
-                naturalCross: crossMaximum))
+            result.append(
+                Line(
+                    views: views,
+                    measured: measured,
+                    mainSizes: mainSizes,
+                    naturalMain: used,
+                    naturalCross: crossMaximum))
             views.removeAll(keepingCapacity: true)
             measured.removeAll(keepingCapacity: true)
             mainSizes.removeAll(keepingCapacity: true)
@@ -232,7 +237,7 @@ open class FlexView: View, ~Sendable {
                 view.layoutBasis ?? main(measuredSize), for: view)
             let addition = (views.isEmpty ? 0 : mainGap) + extent
             if wrap == .wrap, !views.isEmpty,
-               finiteLimit.isFinite, used + addition > finiteLimit
+                finiteLimit.isFinite, used + addition > finiteLimit
             {
                 finishLine()
             }
@@ -249,7 +254,7 @@ open class FlexView: View, ~Sendable {
 
     private func itemBaselineOffsets(line: Line, lineCross: Double) -> [Double]? {
         guard direction == .row,
-              itemAlignment == .firstBaseline || itemAlignment == .lastBaseline
+            itemAlignment == .firstBaseline || itemAlignment == .lastBaseline
         else { return nil }
         var positions: [Double] = []
         for index in line.views.indices {

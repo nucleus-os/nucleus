@@ -5,7 +5,8 @@ public enum SessionChannel {
         let (first, second) = try PacketConnection.socketPair()
         return (
             first.takeFileDescriptor(),
-            second.takeFileDescriptor())
+            second.takeFileDescriptor()
+        )
     }
 
     public static func send(

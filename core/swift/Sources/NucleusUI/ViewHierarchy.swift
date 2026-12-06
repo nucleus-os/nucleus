@@ -22,8 +22,8 @@ extension View {
             parentWindow.rootView = nil
         }
         if clearOwningViewController,
-           let owningViewController,
-           owningViewController.rootView === self
+            let owningViewController,
+            owningViewController.rootView === self
         {
             owningViewController.clearLoadedView()
         }
@@ -37,7 +37,7 @@ extension View {
     package func notifyRetainedHierarchyWillDetach() {
         cancelOwnedObservations()
         if let owningViewController,
-           owningViewController.rootView === self
+            owningViewController.rootView === self
         {
             owningViewController.cancelOwnedObservations()
         }
@@ -80,9 +80,9 @@ extension View {
 
     package func defaultButton() -> Button? {
         if let button = self as? Button,
-           button.isDefaultButton,
-           button.isEnabled,
-           !button.isHidden
+            button.isDefaultButton,
+            button.isEnabled,
+            !button.isHidden
         {
             return button
         }

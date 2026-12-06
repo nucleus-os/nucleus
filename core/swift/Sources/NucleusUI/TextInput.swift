@@ -150,8 +150,8 @@ extension TextInputClient {
     /// current surface association.
     public var textInputCandidateGeometry: TextInputCandidateGeometry? {
         guard let view = self as? View,
-              let window = view.window,
-              let association = window.surfaceAssociation
+            let window = view.window,
+            let association = window.surfaceAssociation
         else {
             return nil
         }

@@ -89,7 +89,7 @@ extension View {
         } else if damage == .zero {
             pendingDisplayDamage = .zero
         } else if let pendingDisplayDamage,
-                  pendingDisplayDamage != .zero
+            pendingDisplayDamage != .zero
         {
             self.pendingDisplayDamage = pendingDisplayDamage.union(damage)
         }
@@ -99,7 +99,7 @@ extension View {
 
     private func normalizedDisplayDamage(_ rect: Rect) -> Rect? {
         guard rect.isFinite, !rect.isEmpty,
-              bounds.isFinite, !bounds.isEmpty
+            bounds.isFinite, !bounds.isEmpty
         else { return nil }
         let left = max(rect.origin.x, bounds.origin.x)
         let top = max(rect.origin.y, bounds.origin.y)

@@ -1,8 +1,9 @@
-import Testing
-@testable import NucleusRenderer
-@testable import NucleusCompositorRendererLinux
-import NucleusCompositorDrmC
 import Glibc
+import NucleusCompositorDrmC
+import Testing
+
+@testable import NucleusCompositorRendererLinux
+@testable import NucleusRenderer
 
 // commit assembly (property set, flags, VRR latch, lifecycle drain) is checked
 // against synthetic props — hardware-independent. The fixture's best-effort real
@@ -14,7 +15,8 @@ import Glibc
             connCrtcId: 1, connBroadcastRgb: 2,
             crtcActive: 10, crtcModeId: 11, crtcVrrEnabled: 12, crtcOutFencePtr: 13,
             crtcGammaLut: 14, crtcDegammaLut: 15, crtcCtm: 16,
-            planeFbId: 20, planeCrtcId: 21, planeSrcX: 22, planeSrcY: 23, planeSrcW: 24, planeSrcH: 25,
+            planeFbId: 20, planeCrtcId: 21, planeSrcX: 22, planeSrcY: 23, planeSrcW: 24,
+            planeSrcH: 25,
             planeCrtcX: 26, planeCrtcY: 27, planeCrtcW: 28, planeCrtcH: 29,
             planeInFenceFd: 30, planeColorRange: 31)
     }
@@ -36,28 +38,36 @@ import Glibc
             return
         }
         let assembled = output.addAtomicState(
-            .active(DrmAtomicOutputState.Active(
-                framebufferID: 0xfb,
-                inFenceFD: 42,
-                vrrEnabled: false,
-                cursor: nil)),
+            .active(
+                DrmAtomicOutputState.Active(
+                    framebufferID: 0xfb,
+                    inFenceFD: 42,
+                    vrrEnabled: false,
+                    cursor: nil)),
             into: &builder)
         #expect(assembled, "assemble-ok")
 
-        func value(_ label: String) -> UInt64? { builder.entries.first { $0.label == label }?.value }
+        func value(_ label: String) -> UInt64? {
+            builder.entries.first { $0.label == label }?.value
+        }
         // Connector routing + CRTC active/mode.
         #expect(value("connector.CRTC_ID") == 200, "assemble-connector-crtc")
         #expect(value("crtc.ACTIVE") == 1, "assemble-active")
         #expect(value("crtc.MODE_ID") == 0xabc, "assemble-mode")
         // Primary plane: fb id, 16.16 source size, full-output CRTC rect.
         #expect(value("plane.FB_ID") == 0xfb, "assemble-fb")
-        #expect(value("plane.SRC_W") == UInt64(1920) << 16 && value("plane.SRC_H") == UInt64(1080) << 16,
-                "assemble-src-fixed-point")
-        #expect(value("plane.CRTC_W") == 1920 && value("plane.CRTC_H") == 1080, "assemble-crtc-rect")
+        #expect(
+            value("plane.SRC_W") == UInt64(1920) << 16
+                && value("plane.SRC_H") == UInt64(1080) << 16,
+            "assemble-src-fixed-point")
+        #expect(
+            value("plane.CRTC_W") == 1920 && value("plane.CRTC_H") == 1080, "assemble-crtc-rect")
         #expect(value("plane.IN_FENCE_FD") == 42, "assemble-in-fence")
         #expect(output.supportsInFence, "reports-in-fence-support")
         // Gamma/color pipeline present; COLOR_RANGE added once (by plane state).
-        #expect(value("connector.Broadcast RGB") == 1 && value("crtc.GAMMA_LUT") != nil, "assemble-color-pipeline")
+        #expect(
+            value("connector.Broadcast RGB") == 1 && value("crtc.GAMMA_LUT") != nil,
+            "assemble-color-pipeline")
         let colorRangeCount = builder.entries.filter { $0.label == "plane.COLOR_RANGE" }.count
         #expect(colorRangeCount == 1, "assemble-color-range-once")
         // VRR_ENABLED is added (value 0) whenever the prop exists — matching the
@@ -73,13 +83,15 @@ import Glibc
             connectorId: 100, crtcId: 200, planeId: 300,
             modeBlobId: 1, width: 640, height: 480, props: props)
         var builder = AtomicRequestBuilder()!
-        #expect(output.addAtomicState(
-            .active(DrmAtomicOutputState.Active(
-                framebufferID: 1,
-                inFenceFD: 42,
-                vrrEnabled: false,
-                cursor: nil)),
-            into: &builder))
+        #expect(
+            output.addAtomicState(
+                .active(
+                    DrmAtomicOutputState.Active(
+                        framebufferID: 1,
+                        inFenceFD: 42,
+                        vrrEnabled: false,
+                        cursor: nil)),
+                into: &builder))
         #expect(!output.supportsInFence)
         #expect(!builder.entries.contains { $0.label == "plane.IN_FENCE_FD" })
     }
@@ -89,12 +101,15 @@ import Glibc
         let vrrOut = Self.makeOutput(vrrCapable: true)
         var vb = AtomicRequestBuilder()!
         vrrOut.addAtomicState(
-            .active(DrmAtomicOutputState.Active(
-                framebufferID: 1,
-                vrrEnabled: true,
-                cursor: nil)),
+            .active(
+                DrmAtomicOutputState.Active(
+                    framebufferID: 1,
+                    vrrEnabled: true,
+                    cursor: nil)),
             into: &vb)
-        #expect(vb.entries.contains { $0.label == "crtc.VRR_ENABLED" && $0.value == 1 }, "assemble-vrr-enabled")
+        #expect(
+            vb.entries.contains { $0.label == "crtc.VRR_ENABLED" && $0.value == 1 },
+            "assemble-vrr-enabled")
         #expect(vrrOut.requestedVrr(directScanoutEligible: true), "vrr-requested-when-eligible")
         #expect(!vrrOut.requestedVrr(directScanoutEligible: false), "vrr-not-requested-otherwise")
         let flags = vrrOut.commitFlags(requestedVrr: true, pageFlipEvent: true, modeset: false)
@@ -108,18 +123,21 @@ import Glibc
 
     @Test func hasRequiredGating() {
         // hasRequired gating: drop a required plane prop → assembly refuses.
-        var incomplete = Self.syntheticProps(); incomplete.planeFbId = 0
+        var incomplete = Self.syntheticProps()
+        incomplete.planeFbId = 0
         let badOutput = DrmOutput(
             device: DrmDeviceLifetime(fileDescriptor: -1),
             connectorId: 1, crtcId: 2, planeId: 3, modeBlobId: 0,
             width: 100, height: 100, props: incomplete)
         var bb = AtomicRequestBuilder()!
-        #expect(!badOutput.addAtomicState(
-            .active(DrmAtomicOutputState.Active(
-                framebufferID: 1,
-                vrrEnabled: false,
-                cursor: nil)),
-            into: &bb), "assemble-refuses-incomplete")
+        #expect(
+            !badOutput.addAtomicState(
+                .active(
+                    DrmAtomicOutputState.Active(
+                        framebufferID: 1,
+                        vrrEnabled: false,
+                        cursor: nil)),
+                into: &bb), "assemble-refuses-incomplete")
     }
 
     @Test func disabledStateIsComplete() {
@@ -204,10 +222,11 @@ import Glibc
         #expect(!output.notePageFlipComplete(), "late completion after device loss is inert")
 
         var commits = 0
-        #expect(retireDrmOutputs([output]) { _ in
-            commits += 1
-            return .accepted
-        } == .complete)
+        #expect(
+            retireDrmOutputs([output]) { _ in
+                commits += 1
+                return .accepted
+            } == .complete)
         #expect(commits == 0, "a lost device must not receive an atomic disable")
         #expect(output.lifecycleState == .deviceLost)
     }
@@ -223,10 +242,11 @@ import Glibc
         lost.noteDeviceLost()
 
         var disabled: [DrmOutput] = []
-        #expect(retireDrmOutputs([lost, live]) {
-            disabled = $0
-            return .accepted
-        } == .complete)
+        #expect(
+            retireDrmOutputs([lost, live]) {
+                disabled = $0
+                return .accepted
+            } == .complete)
         #expect(disabled.count == 1)
         #expect(disabled.first === live)
         #expect(lost.lifecycleState == .deviceLost)
@@ -242,19 +262,21 @@ import Glibc
         #expect(second.notePageFlipComplete())
 
         var commits = 0
-        #expect(retireDrmOutputs([first, second]) { _ in
-            commits += 1
-            return .accepted
-        } == .draining)
+        #expect(
+            retireDrmOutputs([first, second]) { _ in
+                commits += 1
+                return .accepted
+            } == .draining)
         #expect(commits == 0)
         #expect(first.lifecycleState == .drainingPageFlip)
         #expect(second.lifecycleState == .drainingReady)
 
         #expect(first.notePageFlipComplete())
-        #expect(retireDrmOutputs([first, second]) { _ in
-            commits += 1
-            return .accepted
-        } == .complete)
+        #expect(
+            retireDrmOutputs([first, second]) { _ in
+                commits += 1
+                return .accepted
+            } == .complete)
         #expect(commits == 1)
         #expect(first.lifecycleState == .disabled)
         #expect(second.lifecycleState == .disabled)

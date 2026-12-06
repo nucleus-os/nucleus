@@ -1,6 +1,7 @@
 import Testing
-@testable import NucleusRenderer
+
 @testable import NucleusCompositorRendererLinux
+@testable import NucleusRenderer
 
 // — presentation timing scalars, the mailbox queue policy (round-robin slot pick,
 // newest-ready, backlog trim), and the rendered-frame commit ordering — against
@@ -12,12 +13,14 @@ import Testing
     }
 
     static func mailbox(_ gen: UInt64, slot: Int, fd: Int32 = 100) -> PendingMailboxFrame {
-        PendingMailboxFrame(textureIndex: slot, generation: gen, renderReadyFd: fd, timing: timing(gen))
+        PendingMailboxFrame(
+            textureIndex: slot, generation: gen, renderReadyFd: fd, timing: timing(gen))
     }
 
     static func rendered(_ gen: UInt64, buffer: Int) -> PendingRenderedFrame {
-        PendingRenderedFrame(bufferIndex: buffer, fbId: UInt32(gen), modifier: 0,
-                             generation: gen, renderReadyFd: Int32(gen), timing: timing(gen))
+        PendingRenderedFrame(
+            bufferIndex: buffer, fbId: UInt32(gen), modifier: 0,
+            generation: gen, renderReadyFd: Int32(gen), timing: timing(gen))
     }
 
     @Test func presentPolicy() {
@@ -26,13 +29,18 @@ import Testing
     @Test func presentationTiming() {
         var pt = PresentationTiming()
         #expect(pt.presentId == nil && pt.targetPresentNs == nil, "pt-fresh")
-        pt.recordSubmitted(presentId: 42, targetPresentNs: 1000, predictedPresentNs: 900, submitNs: 800)
-        #expect(pt.presentId == 42 && pt.targetPresentNs == 1000 && pt.predictedPresentNs == 900, "pt-record")
+        pt.recordSubmitted(
+            presentId: 42, targetPresentNs: 1000, predictedPresentNs: 900, submitNs: 800)
+        #expect(
+            pt.presentId == 42 && pt.targetPresentNs == 1000 && pt.predictedPresentNs == 900,
+            "pt-record")
         pt.recordSubmitted(presentId: 0, targetPresentNs: nil, predictedPresentNs: nil, submitNs: 1)
         #expect(pt.presentId == nil, "pt-zero-id-nil")
         pt.recordSubmitted(presentId: 7, targetPresentNs: 1, predictedPresentNs: 1, submitNs: 1)
         pt.clearInFlight()
-        #expect(pt.presentId == nil && pt.targetPresentNs == nil && pt.inFlightSubmitNs == 0, "pt-clear")
+        #expect(
+            pt.presentId == nil && pt.targetPresentNs == nil && pt.inFlightSubmitNs == 0, "pt-clear"
+        )
     }
 
     @Test func mailboxQueue() {
@@ -48,7 +56,7 @@ import Testing
         #expect(!mq.hasAvailableTexture, "mq-no-available")
 
         // Newest-ready + generation cursor.
-        #expect(mq.newestReady() == nil, "mq-none-ready")           // neither GPU-complete
+        #expect(mq.newestReady() == nil, "mq-none-ready")  // neither GPU-complete
         mq.markGpuCompleted(generation: 1)
         mq.markGpuCompleted(generation: 2)
         #expect(mq.newestReady()?.generation == 2, "mq-newest-ready")
@@ -62,10 +70,14 @@ import Testing
 
         // dropReadyFrames(exceptGeneration:) on a fresh queue.
         var mq2 = MailboxQueue(policy: .mailboxLatestWins)
-        mq2.append(Self.mailbox(10, slot: 0)); mq2.append(Self.mailbox(11, slot: 1))
-        mq2.markGpuCompleted(generation: 10); mq2.markGpuCompleted(generation: 11)
+        mq2.append(Self.mailbox(10, slot: 0))
+        mq2.append(Self.mailbox(11, slot: 1))
+        mq2.markGpuCompleted(generation: 10)
+        mq2.markGpuCompleted(generation: 11)
         let dropped = mq2.dropReadyFrames(exceptGeneration: 11)
-        #expect(dropped.count == 1 && dropped[0].generation == 10 && mq2.pendingCount == 1, "mq-drop-except")
+        #expect(
+            dropped.count == 1 && dropped[0].generation == 10 && mq2.pendingCount == 1,
+            "mq-drop-except")
 
         // copyPending excludes a frame from ready/poll selection.
         var mq3 = MailboxQueue(policy: .mailboxLatestWins)
@@ -91,10 +103,14 @@ import Testing
         #expect(rq2.newestPollFd() == 3, "rq-newest-fd")
         let result = rq2.commit(generation: 2)
         #expect(result.committed?.generation == 2, "rq-commit-target")
-        #expect(result.dropped.count == 1 && result.dropped[0].generation == 1, "rq-commit-drops-earlier")
+        #expect(
+            result.dropped.count == 1 && result.dropped[0].generation == 1,
+            "rq-commit-drops-earlier")
         #expect(rq2.count == 1 && rq2.pending[0].generation == 3, "rq-commit-keeps-later")
         // Committing an absent generation is a no-op.
         let noop = rq2.commit(generation: 999)
-        #expect(noop.committed == nil && noop.dropped.isEmpty && rq2.count == 1, "rq-commit-absent-noop")
+        #expect(
+            noop.committed == nil && noop.dropped.isEmpty && rq2.count == 1, "rq-commit-absent-noop"
+        )
     }
 }

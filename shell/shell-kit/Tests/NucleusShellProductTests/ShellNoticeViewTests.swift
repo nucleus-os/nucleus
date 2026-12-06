@@ -1,6 +1,7 @@
+import NucleusUI
 import NucleusUITestSupport
 import Testing
-import NucleusUI
+
 @testable import NucleusShellProduct
 
 /// The layout acceptance test for the external-client tier.
@@ -31,8 +32,11 @@ import NucleusUI
 
     @Test func aNoticeLaysItsBodyOutBelowItsTitle() {
         let notice = ShellNoticeView(title: "Update available", body: "Ready to install.")
-        notice.frame = Rect(x: 20, y: 30, width: 200, height: notice.measure(
-            LayoutConstraints(maxWidth: 200)).height)
+        notice.frame = Rect(
+            x: 20, y: 30, width: 200,
+            height: notice.measure(
+                LayoutConstraints(maxWidth: 200)
+            ).height)
         notice.layoutIfNeeded()
 
         let title = notice.titleLabel.frame

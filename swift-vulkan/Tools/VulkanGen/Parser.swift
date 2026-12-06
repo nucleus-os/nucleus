@@ -1,4 +1,5 @@
-import Foundation // FoundationXML's XML node overlay depends on the umbrella module.
+import Foundation  // FoundationXML's XML node overlay depends on the umbrella module.
+
 #if canImport(FoundationXML)
 import FoundationXML
 #endif
@@ -68,12 +69,12 @@ private func parseDeclarations(_ root: XMLElement, _ decls: inout [Decl]) {
 }
 
 private func parseTypeDecl(_ ty: XMLElement) -> Decl? {
-    guard let category = ty.attr("category") else { return nil } // foreign: not rendered
+    guard let category = ty.attr("category") else { return nil }  // foreign: not rendered
     switch category {
     case "bitmask": return parseBitmaskType(ty)
     case "handle": return parseHandleType(ty)
     case "enum": return parseEnumAlias(ty)
-    default: return nil // basetype/struct/union/funcpointer/define: not rendered
+    default: return nil  // basetype/struct/union/funcpointer/define: not rendered
     }
 }
 
@@ -84,7 +85,9 @@ private func parseBitmaskType(_ ty: XMLElement) -> Decl? {
     }
     guard let flagsType = ty.charData("type"), let name = ty.charData("name") else { return nil }
     let bitwidth: Int = flagsType == "VkFlags64" ? 64 : 32
-    return Decl(name: name, type: .bitmask(bitsEnum: ty.attr("requires") ?? ty.attr("bitvalues"), bitwidth: bitwidth))
+    return Decl(
+        name: name,
+        type: .bitmask(bitsEnum: ty.attr("requires") ?? ty.attr("bitvalues"), bitwidth: bitwidth))
 }
 
 private func parseHandleType(_ ty: XMLElement) -> Decl? {
@@ -146,7 +149,8 @@ private func parseCommand(_ elem: XMLElement) -> Decl? {
         return Decl(name: name, type: .aliasCommand(name: alias))
     }
     guard let proto = elem.elements(forName: "proto").first,
-          let name = proto.charData("name") else { return nil }
+        let name = proto.charData("name")
+    else { return nil }
 
     var firstParamTypeName: String? = nil
     for param in elem.elements(forName: "param") {
@@ -184,7 +188,8 @@ private func parseFeatures(_ root: XMLElement, _ features: inout [Feature]) {
             guard requiredByApi(require) else { continue }
             requires.append(parseRequire(require, parentExtnumber: nil))
         }
-        features.append(Feature(name: name, level: splitFeatureLevel(number, "."), requires: requires))
+        features.append(
+            Feature(name: name, level: splitFeatureLevel(number, "."), requires: requires))
     }
 }
 
@@ -195,14 +200,16 @@ private func enumExtOffsetToValue(_ extnumber: Int, _ offset: Int) -> Int {
 private func parseEnumExtension(_ elem: XMLElement, _ parentExtnumber: Int?) -> EnumExtension? {
     guard let name = elem.attr("name") else { return nil }
     if name.hasSuffix("_SPEC_VERSION") || name.hasSuffix("_EXTENSION_NAME") { return nil }
-    guard let extends = elem.attr("extends") else { return nil } // new-api-constant: not rendered
+    guard let extends = elem.attr("extends") else { return nil }  // new-api-constant: not rendered
 
     if let offsetStr = elem.attr("offset"), let offset = Int(offsetStr) {
         let extnumber = elem.attr("extnumber").flatMap { Int($0) }
         guard let actual = extnumber ?? parentExtnumber else { return nil }
         var value = enumExtOffsetToValue(actual, offset)
         if elem.attr("dir") == "-" { value = -value }
-        return EnumExtension(extends: extends, field: EnumField(name: name, value: .int(Int32(truncatingIfNeeded: value))))
+        return EnumExtension(
+            extends: extends,
+            field: EnumField(name: name, value: .int(Int32(truncatingIfNeeded: value))))
     }
 
     guard let field = parseEnumField(elem) else { return nil }

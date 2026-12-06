@@ -1,5 +1,6 @@
-import Testing
 import NucleusRenderModel
+import Testing
+
 @testable import NucleusCompositorRendererLinux
 
 // Converted from RendererModuleSmokeFixture — module + link proof for the
@@ -21,13 +22,14 @@ import NucleusRenderModel
     @Test @MainActor func bringUpFailsClosed() {
         let resourceHost = SwiftResourceHost()
         let store = RetainedTreeStore(resourceHost: resourceHost)
-        #expect(DRMScanoutPresenter.create(
-            drmDeviceFd: -1,
-            enableValidation: false,
-            presentPolicy: .vsync,
-            store: store,
-            resourceHost: resourceHost,
-            asyncRenderWakeSink: RendererTestWakeSink()) == nil,
+        #expect(
+            DRMScanoutPresenter.create(
+                drmDeviceFd: -1,
+                enableValidation: false,
+                presentPolicy: .vsync,
+                store: store,
+                resourceHost: resourceHost,
+                asyncRenderWakeSink: RendererTestWakeSink()) == nil,
             "runtime-failed-closed")
     }
 }

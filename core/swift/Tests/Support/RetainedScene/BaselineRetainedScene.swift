@@ -101,9 +101,10 @@ public enum BaselineRetainedSceneFactory {
                 alignment: .center)
             stack.frame = Rect(x: 20, y: 148, width: 440, height: 32)
             let button = Button(title: "Apply")
-            button.addTrackingArea(TrackingArea(
-                cursor: .pointingHand,
-                toolTip: "Apply changes"))
+            button.addTrackingArea(
+                TrackingArea(
+                    cursor: .pointingHand,
+                    toolTip: "Apply changes"))
             let toggle = Toggle(isOn: true)
             let slider = Slider()
             slider.value = 0.4

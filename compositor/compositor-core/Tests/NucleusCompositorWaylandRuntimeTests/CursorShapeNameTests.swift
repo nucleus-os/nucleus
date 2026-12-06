@@ -1,5 +1,6 @@
 import Testing
 import WaylandProtocolTypes
+
 @testable import NucleusCompositorWaylandRuntime
 
 // wp_cursor_shape_v1: the shape-enum → theme-name mapping that `applyCursorShape`

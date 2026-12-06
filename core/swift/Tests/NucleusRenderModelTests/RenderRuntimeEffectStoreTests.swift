@@ -1,5 +1,6 @@
-@testable import NucleusRenderModel
 import Testing
+
+@testable import NucleusRenderModel
 
 @MainActor
 @Suite struct RenderRuntimeEffectStoreTests {

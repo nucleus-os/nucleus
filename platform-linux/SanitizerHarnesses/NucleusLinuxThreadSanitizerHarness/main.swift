@@ -22,9 +22,9 @@ enum NucleusLinuxThreadSanitizerHarness {
 
             let waitMetrics = reactor.metrics
             guard waitMetrics.waitCalls == 256,
-                  waitMetrics.batchesReturned == 256,
-                  waitMetrics.completionSourceWakeups > 0,
-                  waitMetrics.controlSignalWriteFailures == 0
+                waitMetrics.batchesReturned == 256,
+                waitMetrics.completionSourceWakeups > 0,
+                waitMetrics.controlSignalWriteFailures == 0
             else { exit(5) }
 
             let group = DispatchGroup()
@@ -56,9 +56,11 @@ enum NucleusLinuxThreadSanitizerHarness {
             DispatchQueue.concurrentPerform(iterations: 4_096) { _ in
                 reactor.wake()
             }
-            guard replacements.allSatisfy({
-                nucleus_linux_reactor_drain_counter($0) == 0
-            }) else {
+            guard
+                replacements.allSatisfy({
+                    nucleus_linux_reactor_drain_counter($0) == 0
+                })
+            else {
                 exit(3)
             }
             exit(0)

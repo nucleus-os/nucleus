@@ -26,10 +26,11 @@ enum AssetReadError: Error {
             throw AssetReadError.pathRejected
         }
 
-        guard let asset = unsafe nucleus_android_asset_open(
-            manager,
-            path,
-            AASSET_MODE_BUFFER)
+        guard
+            let asset = unsafe nucleus_android_asset_open(
+                manager,
+                path,
+                AASSET_MODE_BUFFER)
         else {
             throw AssetReadError.openFailed
         }
@@ -55,7 +56,7 @@ enum AssetReadError: Error {
 
         let length = unsafe nucleus_android_asset_get_length64(asset)
         checksum = checksum &+ UInt32(truncatingIfNeeded: max(length, 0))
-        return Int32(checksum & 0x7fffffff)
+        return Int32(checksum & 0x7fff_ffff)
     }
 }
 

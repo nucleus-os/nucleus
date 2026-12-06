@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusUI
 
 /// Wheel detents, and the two different things scrolling has to serve.
@@ -27,10 +28,12 @@ import Testing
         #expect(accumulator.accumulate(detents: 0.25, distance: 0, source: .wheel) == 0)
         #expect(accumulator.accumulate(detents: 0.25, distance: 0, source: .wheel) == 0)
         #expect(accumulator.accumulate(detents: 0.25, distance: 0, source: .wheel) == 0)
-        #expect(accumulator.accumulate(detents: 0.25, distance: 0, source: .wheel) == 1,
-                "the fourth completes the notch")
-        #expect(accumulator.accumulate(detents: 0.25, distance: 0, source: .wheel) == 0,
-                "and the next one starts over")
+        #expect(
+            accumulator.accumulate(detents: 0.25, distance: 0, source: .wheel) == 1,
+            "the fourth completes the notch")
+        #expect(
+            accumulator.accumulate(detents: 0.25, distance: 0, source: .wheel) == 0,
+            "and the next one starts over")
     }
 
     /// A compositor may scale the delta — niri's scroll-factor does — but the
@@ -73,8 +76,9 @@ import Testing
         _ = accumulator.accumulate(detents: 0.9, distance: 0, source: .wheel)
         accumulator.reset()
         #expect(accumulator.pendingFraction == 0)
-        #expect(accumulator.accumulate(detents: 0.5, distance: 0, source: .wheel) == 0,
-                "half a notch from a clean start is not a step")
+        #expect(
+            accumulator.accumulate(detents: 0.5, distance: 0, source: .wheel) == 0,
+            "half a notch from a clean start is not a step")
     }
 
     @Test func nothingScrolledIsNoStep() {

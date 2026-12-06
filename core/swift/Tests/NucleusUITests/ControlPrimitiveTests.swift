@@ -1,5 +1,6 @@
 import NucleusUITestSupport
 import Testing
+
 @testable import NucleusUI
 
 @MainActor
@@ -26,12 +27,14 @@ import Testing
             RadioOption(id: "b", title: "B"),
         ])
         group.frame = Rect(x: 0, y: 0, width: 100, height: 56)
-        _ = group.handleEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 10, y: 40)))
-        _ = group.handleEvent(Event(
-            type: .pointerUp,
-            location: Point(x: 10, y: 40)))
+        _ = group.handleEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 10, y: 40)))
+        _ = group.handleEvent(
+            Event(
+                type: .pointerUp,
+                location: Point(x: 10, y: 40)))
         #expect(group.selectedID == CollectionItemID("b"))
     }
 
@@ -41,9 +44,10 @@ import Testing
         slider.minimumValue = 0
         slider.maximumValue = 10
         slider.step = 2
-        _ = slider.handleEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 51, y: 12)))
+        _ = slider.handleEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 51, y: 12)))
         #expect(slider.value == 6)
         slider.value = .infinity
         #expect(slider.value == 0)
@@ -54,12 +58,14 @@ import Testing
         slider.frame = Rect(x: 0, y: 0, width: 100, height: 24)
         slider.lowerValue = 0.25
         slider.upperValue = 0.75
-        _ = slider.handleEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 20, y: 12)))
-        _ = slider.handleEvent(Event(
-            type: .pointerDragged,
-            location: Point(x: 90, y: 12)))
+        _ = slider.handleEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 20, y: 12)))
+        _ = slider.handleEvent(
+            Event(
+                type: .pointerDragged,
+                location: Point(x: 90, y: 12)))
         #expect(slider.lowerValue == slider.upperValue)
         #expect(slider.lowerValue == 0.75)
     }
@@ -75,9 +81,11 @@ import Testing
         #expect(slider.lowerValue == 4)
         #expect(slider.upperValue == 10)
 
-        #expect(slider.handleEvent(Event(
-            type: .pointerDragged,
-            location: Point(x: 90, y: 12))) == .notHandled)
+        #expect(
+            slider.handleEvent(
+                Event(
+                    type: .pointerDragged,
+                    location: Point(x: 90, y: 12))) == .notHandled)
         #expect(slider.lowerValue == 4)
         #expect(slider.upperValue == 10)
     }
@@ -88,25 +96,30 @@ import Testing
             SegmentOption(id: 2, title: "Two"),
         ])
         control.frame = Rect(x: 0, y: 0, width: 100, height: 30)
-        _ = control.handleEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 75, y: 10)))
-        _ = control.handleEvent(Event(
-            type: .pointerUp,
-            location: Point(x: 75, y: 10)))
+        _ = control.handleEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 75, y: 10)))
+        _ = control.handleEvent(
+            Event(
+                type: .pointerUp,
+                location: Point(x: 75, y: 10)))
         #expect(control.selectedIDs == [CollectionItemID(2)])
 
         control.selectionMode = .multiple
-        _ = control.handleEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 25, y: 10)))
-        _ = control.handleEvent(Event(
-            type: .pointerUp,
-            location: Point(x: 25, y: 10)))
-        #expect(control.selectedIDs == [
-            CollectionItemID(1),
-            CollectionItemID(2),
-        ])
+        _ = control.handleEvent(
+            Event(
+                type: .pointerDown,
+                location: Point(x: 25, y: 10)))
+        _ = control.handleEvent(
+            Event(
+                type: .pointerUp,
+                location: Point(x: 25, y: 10)))
+        #expect(
+            control.selectedIDs == [
+                CollectionItemID(1),
+                CollectionItemID(2),
+            ])
     }
 
     @Test func selectWithoutSceneUsesDeterministicFallback() {
@@ -124,7 +137,7 @@ import Testing
         root.frame = Rect(x: 0, y: 0, width: 100, height: 100)
         root.contextMenuProvider = {
             Menu(items: [
-                MenuItem(id: "copy", title: "Copy") {},
+                MenuItem(id: "copy", title: "Copy") {}
             ])
         }
         let window = Window(title: "Menu")
@@ -133,10 +146,12 @@ import Testing
         let scene = WindowScene(inMemoryWindows: [window])
         scene.displayBounds = Rect(x: 0, y: 0, width: 400, height: 400)
 
-        #expect(scene.dispatchEvent(Event(
-            type: .pointerDown,
-            location: Point(x: 20, y: 20),
-            button: .right)) == .handled)
+        #expect(
+            scene.dispatchEvent(
+                Event(
+                    type: .pointerDown,
+                    location: Point(x: 20, y: 20),
+                    button: .right)) == .handled)
         #expect(scene.popovers.count == 1)
     }
 
@@ -152,7 +167,7 @@ import Testing
         #expect(window.makeFirstResponder(field))
 
         let menu = Menu(items: [
-            MenuItem(id: "one", title: "One") {},
+            MenuItem(id: "one", title: "One") {}
         ])
         let presentation = scene.present(
             menu,

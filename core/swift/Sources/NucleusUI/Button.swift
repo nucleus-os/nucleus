@@ -96,10 +96,11 @@ open class Button: Control, ~Sendable {
     public override func measure(_ constraints: LayoutConstraints) -> Size {
         let available = constraints.proposedWidth.map { max(0, $0 - Button.titleInsetWidth) }
         let layout = titleTextLayout(containerWidth: available)
-        return constraints.constrain(Size(
-            width: max(64, layout.intrinsicSize.width + Button.titleInsetWidth),
-            height: max(28, layout.intrinsicSize.height + Button.titleInsetHeight)
-        ))
+        return constraints.constrain(
+            Size(
+                width: max(64, layout.intrinsicSize.width + Button.titleInsetWidth),
+                height: max(28, layout.intrinsicSize.height + Button.titleInsetHeight)
+            ))
     }
 
     private static let titleInsetWidth: Double = 24
@@ -113,10 +114,12 @@ open class Button: Control, ~Sendable {
             let layout = titleTextLayout(containerWidth: Double(frame.size.width))
             let y = max(0, (frame.size.height - layout.usedRect.size.height) * 0.5)
             context.fillColor = foregroundColor
-            context.draw(layout, in: Rect(
-                x: 0, y: y,
-                width: layout.usedRect.size.width,
-                height: layout.usedRect.size.height))
+            context.draw(
+                layout,
+                in: Rect(
+                    x: 0, y: y,
+                    width: layout.usedRect.size.width,
+                    height: layout.usedRect.size.height))
         case .close:
             // One stroked path with a round cap, rather than two rects faking
             // strokes. The rects could not express the cap at all.
@@ -165,11 +168,13 @@ open class Button: Control, ~Sendable {
     private func titleTextLayout(containerWidth: Double?) -> TextLayout {
         if let cached = layoutCache[containerWidth] { return cached }
         let layout = TextLayout(
-            runs: [TextRun(
-                text: title,
-                font: Font.systemFont(ofSize: fontSize)
-                    .scaled(by: uiContext.environment.textScale),
-                color: foregroundColor)],
+            runs: [
+                TextRun(
+                    text: title,
+                    font: Font.systemFont(ofSize: fontSize)
+                        .scaled(by: uiContext.environment.textScale),
+                    color: foregroundColor)
+            ],
             containerWidth: containerWidth,
             lineBreakMode: .byTruncatingTail,
             textSystem: uiContext.services.textSystem

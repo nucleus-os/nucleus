@@ -1,5 +1,6 @@
-@testable import NucleusRenderModel
 import Testing
+
+@testable import NucleusRenderModel
 
 @MainActor
 @Suite struct RetainedTreeStoreTests {
@@ -35,7 +36,9 @@ import Testing
         #expect(store.hasPendingDamage, "ingest-pending-damage")
         #expect(store.snapshot().roots(for: ctx) == [1], "ingest-root")
         #expect(store.snapshot().get(2)?.parent == 1, "ingest-child-parent")
-        #expect(store.snapshot().get(2)?.model.content == .paint(PaintContentHandle(raw: 9)), "ingest-content")
+        #expect(
+            store.snapshot().get(2)?.model.content == .paint(PaintContentHandle(raw: 9)),
+            "ingest-content")
 
         // A handed-out value snapshot remains isolated from the live store even
         // though the store now mutates its own dictionary values in place.
@@ -49,7 +52,9 @@ import Testing
         #expect(!store.presentDirty, "presented-clean")
         #expect(!store.hasPendingDamage, "presented-damage-cleared")
         // The tree itself is unchanged — only damage bookkeeping was reset.
-        #expect(store.snapshot().get(2)?.model.content == .paint(PaintContentHandle(raw: 9)), "presented-keeps-content")
+        #expect(
+            store.snapshot().get(2)?.model.content == .paint(PaintContentHandle(raw: 9)),
+            "presented-keeps-content")
         #expect(store.revision == 1, "presented-keeps-revision")
 
         // --- a second commit re-dirties and re-damages, revision advances ---
@@ -61,7 +66,9 @@ import Testing
         #expect(store.revision == 2, "second-revision-bump")
         #expect(store.presentDirty, "second-dirty")
         #expect(store.hasPendingDamage, "second-pending-damage")
-        #expect(store.snapshot().get(2)?.model.properties.position == Point2D(x: 25, y: 25), "second-position")
+        #expect(
+            store.snapshot().get(2)?.model.properties.position == Point2D(x: 25, y: 25),
+            "second-position")
 
         // --- removal folds through too ---
         var t3 = Transaction(contextId: ctx)

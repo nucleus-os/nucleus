@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 import Testing
+
 @testable import NucleusCompositorWaylandRuntime
 
 @Suite(.serialized)
@@ -16,9 +17,10 @@ struct XwaylandProcessSecurityTests {
         #expect(!launch.arguments.contains("-verbose"))
         #expect(!launch.arguments.contains("/usr/bin/env"))
         #expect(launch.environment == ["WAYLAND_SOCKET=3"])
-        #expect(!launch.environment.contains {
-            $0.hasPrefix("DISPLAY=") || $0.hasPrefix("WAYLAND_DEBUG=")
-        })
+        #expect(
+            !launch.environment.contains {
+                $0.hasPrefix("DISPLAY=") || $0.hasPrefix("WAYLAND_DEBUG=")
+            })
     }
 
     @Test func runtimeDirectoryRejectsSymlinkOwnerAndUnsafeMode() throws {
@@ -81,7 +83,8 @@ struct XwaylandProcessSecurityTests {
 
         let logDirectory = fixture.runtime.appendingPathComponent("nucleus")
         let names = try FileManager.default.contentsOfDirectory(
-            atPath: logDirectory.path).sorted()
+            atPath: logDirectory.path
+        ).sorted()
         #expect(names == ["xwayland-first.log", "xwayland-second.log"])
         for name in names {
             let attributes = try FileManager.default.attributesOfItem(
@@ -113,16 +116,18 @@ struct XwaylandProcessSecurityTests {
         let logDirectory = fixture.runtime.appendingPathComponent("nucleus")
         let sizes = try FileManager.default.contentsOfDirectory(
             at: logDirectory,
-            includingPropertiesForKeys: [.fileSizeKey])
-            .map {
-                try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
-            }
-            .sorted()
-        #expect(sizes == [
-            17,
-            XwaylandTraceSink.byteLimit,
-            XwaylandTraceSink.byteLimit,
-        ])
+            includingPropertiesForKeys: [.fileSizeKey]
+        )
+        .map {
+            try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
+        }
+        .sorted()
+        #expect(
+            sizes == [
+                17,
+                XwaylandTraceSink.byteLimit,
+                XwaylandTraceSink.byteLimit,
+            ])
         #expect(!sink.failed)
         #expect(sink.droppedBytes == 0)
     }
