@@ -69,14 +69,19 @@ interior view model around the camera, its instruments are React Native
 surfaces on the cockpit's meshes, and its canopy takes the same rain and
 condensation as a helmet visor. A walking machine's legs place their feet with
 IK against the ground, and its gait follows the simulation's body, which Jolt
-moves; the presentation never moves the body.
+moves; the presentation never moves the body. A driven vehicle is a Jolt
+wheeled or tracked vehicle constraint stepped in the simulation, with
+suspension, traction that depends on the ground's material, and damage as
+simulation state; its cab is the same interior view model with React Native
+instruments and a wet windscreen.
 
 Gate: a character walks, runs, turns, and climbs slopes with grounded feet; a
 recorded input stream produces identical event ticks on macOS arm64, Linux
 arm64, and Linux x86_64; a first-person view model never clips into walls at
 any field of view, and its readout updates with the tool's state; a walking
 machine crosses broken ground with planted feet while its cockpit instruments
-track its simulated state.
+track its simulated state; a driven vehicle's recorded drive over loose and
+rocky ground replays to identical per-tick state on each platform.
 
 ## Phase 3 — Navigation and crowds
 
@@ -137,6 +142,12 @@ a piece breaks, and the presentation swaps in its fragments with physics and
 particles. Growth is a material parameter the simulation drives, so crystal
 spreads over a mesh without new geometry.
 
+Large outdoor regions are heightfield terrain streamed by tile around the
+camera, with hand-built sites placed into generated ground, LOD that holds at
+driving speed, and dust storms as volumetric weather that cuts visibility. A
+vehicle throws dust from its wheels, and its tracks stay in the ground as
+decals the world state keeps.
+
 Every object can carry a temperature the simulation owns. A thermal view is a
 post effect that renders those temperatures, blended over the ambient
 temperature, through a palette with a scale, so a scanner sees what is hotter
@@ -149,7 +160,9 @@ cloud and lightning, seen through a rain-streaked visor, with amber membranes
 grown over it, matches its look-development reference, and a frozen membrane
 shatters into its cooked fragments and regrows through its growth parameter;
 the same scene's thermal view shows a creature hotter than the ground around it,
-with the temperatures the simulation set.
+with the temperatures the simulation set; a vehicle driven at 60 km/h across a
+four-square-kilometre canyon region never waits on a terrain tile, and its
+tracks are still there when the player returns.
 
 ## Phase 7 — Spatial audio and dialogue
 
