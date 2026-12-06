@@ -303,5 +303,5 @@ private func plan(
     // legible against what the work itself cost.
     #expect(
         summary.text.contains(
-            "waited 900.0 s, ran 10.0 s  executed  fixture.deferred-longest"))
+            "waited 15m 0s, ran 10.0s  executed  fixture.deferred-longest"))
 }

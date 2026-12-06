@@ -551,7 +551,7 @@ package final class CommandConsole: @unchecked Sendable {
                 }
             lines = [
                 "\(hostPhase.name)\(count)  "
-                    + Self.renderDuration(snapshot.elapsedNanoseconds)
+                    + formatDuration(snapshot.elapsedNanoseconds)
             ]
         } else {
             switch presentationKind {
@@ -560,12 +560,12 @@ package final class CommandConsole: @unchecked Sendable {
                 lines = [
                     "\(snapshot.phase.rawValue)  \(snapshot.completedTaskCount)/"
                         + "\(snapshot.totalTaskCount)  \(percent)%  "
-                        + Self.renderDuration(snapshot.elapsedNanoseconds)
+                        + formatDuration(snapshot.elapsedNanoseconds)
                 ]
             case .phase:
                 lines = [
                     "\(snapshot.phase.rawValue)  "
-                        + Self.renderDuration(snapshot.elapsedNanoseconds)
+                        + formatDuration(snapshot.elapsedNanoseconds)
                 ]
             case .none:
                 lines = []
@@ -707,11 +707,6 @@ package final class CommandConsole: @unchecked Sendable {
     private static func truncated(_ value: String, to width: Int) -> String {
         guard value.count > width else { return value }
         return value.prefix(width - 1) + "\u{2026}"
-    }
-
-    private static func renderDuration(_ nanoseconds: UInt64) -> String {
-        let tenths = nanoseconds / 100_000_000
-        return "\(tenths / 10).\(tenths % 10)s"
     }
 
     private static func renderBytes(_ bytes: Int64) -> String {

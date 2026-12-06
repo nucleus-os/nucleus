@@ -201,7 +201,7 @@ struct RunWatcher {
             } else {
                 ""
             }
-        let duration = record.durationSeconds.map { "  \(formatDuration($0))" } ?? ""
+        let duration = record.durationSeconds.map { "  \(formatDuration(seconds: $0))" } ?? ""
         switch record.event {
         case .attached:
             var line = "watching \(record.runID)"
@@ -232,16 +232,5 @@ struct RunWatcher {
             if let reason = record.reason { line += "  (\(reason))" }
             return line
         }
-    }
-
-    static func formatDuration(_ seconds: Double) -> String {
-        guard seconds >= 60 else {
-            let tenths = Int((seconds * 10).rounded())
-            return "\(tenths / 10).\(tenths % 10)s"
-        }
-        let minutes = Int(seconds) / 60
-        let remainder = Int(seconds) % 60
-        guard minutes >= 60 else { return "\(minutes)m\(remainder)s" }
-        return "\(minutes / 60)h\(minutes % 60)m"
     }
 }

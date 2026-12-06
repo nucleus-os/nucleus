@@ -247,6 +247,13 @@ Gate: the newest published version's site loads from GitHub Pages, a
 declaration in one module links to a type in another, and the previous
 version's site remains reachable at its own path.
 
+Achieved for `0.1.0`: protected-main run 47709639777 published the site, and
+GitHub Pages serves it at `https://nucleus-os.github.io/nucleus-sdk/`, whose
+root redirects to `0.1.0/documentation/`. `NucleusUI.Rect`'s declaration
+links to `/documentation/nucleustypes/rect`, which loads. The remaining
+criterion, an older version staying reachable, completes with the next
+published version.
+
 ## Phase 7 — Linux SDK
 
 Status: deferred until the engine's Vulkan backend builds a Linux consumer.

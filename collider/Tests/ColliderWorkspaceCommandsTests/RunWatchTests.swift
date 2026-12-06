@@ -145,11 +145,16 @@ private func plan(_ task: TaskID) -> TaskPlanEntry {
     record.errors = ["a.cpp:1:1: error: boom"]
     #expect(
         RunWatcher.text(record) == """
-            FAILED     linux:nucleus:Tests (swift.package.test.sha256:abc)  1m15s
+            FAILED     linux:nucleus:Tests (swift.package.test.sha256:abc)  1m 15s
               reason: Swift package command failed
               errors:
                 a.cpp:1:1: error: boom
             """)
-    #expect(RunWatcher.formatDuration(6.14) == "6.1s")
-    #expect(RunWatcher.formatDuration(3_725) == "1h2m")
+}
+
+@Test func durationsReadAtTheirScale() {
+    #expect(formatDuration(340_000_000) == "340ms")
+    #expect(formatDuration(seconds: 6.14) == "6.1s")
+    #expect(formatDuration(seconds: 320.2) == "5m 20s")
+    #expect(formatDuration(seconds: 3_725) == "1h 2m")
 }

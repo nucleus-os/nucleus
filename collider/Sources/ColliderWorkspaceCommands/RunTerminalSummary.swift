@@ -306,9 +306,21 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
     }
 }
 
+/// Every duration Collider prints, at the precision a reader uses at that
+/// scale: `340ms`, `6.1s`, `5m 20s`, `1h 2m`.
 package func formatDuration(_ nanoseconds: UInt64) -> String {
     let milliseconds = nanoseconds / 1_000_000
-    if milliseconds < 1_000 { return "\(milliseconds) ms" }
-    let tenths = milliseconds / 100
-    return "\(tenths / 10).\(tenths % 10) s"
+    if milliseconds < 1_000 { return "\(milliseconds)ms" }
+    let seconds = milliseconds / 1_000
+    if seconds < 60 {
+        let tenths = milliseconds / 100
+        return "\(tenths / 10).\(tenths % 10)s"
+    }
+    let minutes = seconds / 60
+    if minutes < 60 { return "\(minutes)m \(seconds % 60)s" }
+    return "\(minutes / 60)h \(minutes % 60)m"
+}
+
+package func formatDuration(seconds: Double) -> String {
+    formatDuration(UInt64(min(max(0, seconds) * 1_000_000_000, Double(UInt64.max))))
 }
