@@ -66,9 +66,9 @@ verification below.
 
 ### Delivery
 
-1. Finish Phases 10 and 11, then 14 through 17, of the
-   [build input currency plan](build-input-currency-plan.md). Phase 11 owns
-   the CMake update and Phase 13 has completed SwiftPM package alignment.
+1. Finish Phase 14 of the
+   [build input currency plan](build-input-currency-plan.md): Chromium 158 and
+   the CEF built from it. Every other input in the sweep is current.
 2. Finish Phases 3 through 5 of the [package graph query plan](package-graph-query-plan.md).
    Catalog construction obtains the Swift package graph from one structured
    query to the pinned SwiftPM driver, run as a memoized engine action with

@@ -379,7 +379,9 @@ SONAMEs, so the 26.04 toolchain runs on the 26.10 base without this closure.
 
 ## Phase 10: Restore protected-main verification and CI host currency
 
-Status: active
+Status: complete. Achieved state: the runner is 2.338.2 and `actions/upload-artifact`
+is v7.0.2, both pinned by digest or commit; protected-main run 47646555775 at `6b3a6d4b` completed the full catalog (128 tasks: 96 executed, 32 already valid, none failed) against the
+2.338.2 host contract.
 
 Phase 5 restored protected-main verification on container 1.7.1. This phase
 brings the remaining CI host inputs current: the GitHub Actions runner moves to
@@ -391,7 +393,13 @@ Gate: a protected-main sweep passes the host-contract check against runner
 
 ## Phase 11: Ubuntu 26.10 and the Swift 6.4.3 release
 
-Status: active
+Status: complete. Achieved state: builders, sysroot, and target are Ubuntu 26.10
+on the Swift 6.4.3 release closure, with the glibc 2.44 floor, LLVM 22 runtimes,
+CMake 4.5.1, and no `llvm-project` checkout. `collider build swift-sdk --rebuild`
+produced both architectures from the release sources, and protected-main run 47646555775 at `6b3a6d4b` completed the full catalog (128 tasks: 96 executed, 32 already valid, none failed).
+Packaging no longer runs under fakeroot: every package format declares root
+ownership itself, and 26.10's fakeroot crashes inside Foundation's directory
+enumeration.
 
 The builder images, the Chromium build container, and the target sysroot move
 to Ubuntu 26.10 at one `snapshot.ubuntu.com` timestamp. The Swift closure
@@ -546,7 +554,7 @@ focused Ozone tests pass, and protected-main verification passes.
 
 ## Phase 15: React Native 0.88
 
-Status: active.
+Status: complete. Gate evidence: protected-main run 47646555775 at `6b3a6d4b` completed the full catalog (128 tasks: 96 executed, 32 already valid, none failed), including the React Native, compositor, and release-gate lanes.
 
 React Native and its `@react-native` packages move to 0.88.1, with the
 canonical gitlink at `v0.88.1`. Hermes moves to `hermes-v260318099.0.5`, and
@@ -581,7 +589,9 @@ passes.
 
 ## Phase 16: JavaScript tooling majors
 
-Status: active.
+Status: complete. Gate evidence: format check, lint, and type-check pass on
+`6b3a6d4b`; a conditional `useState` fails `react-hooks/rules-of-hooks` in
+both a `.tsx` and a `.js` file; and protected-main run 47646555775 at `6b3a6d4b` completed the full catalog (128 tasks: 96 executed, 32 already valid, none failed).
 
 TypeScript moves to 7.0.2, ESLint to 10.16, and the Babel the workspace's own
 tooling loads to 8.1.5. Every other workspace dependency moves to its latest
@@ -608,7 +618,7 @@ lanes build and test.
 
 ## Phase 17: Native graphics currency
 
-Status: active.
+Status: complete. Gate evidence: protected-main run 47646555775 at `6b3a6d4b` completed the full catalog (128 tasks: 96 executed, 32 already valid, none failed), including the React Native, compositor, and release-gate lanes.
 
 Tracy moves to 0.15.0. Its one Nucleus commit, bounded formatting for thread
 IDs, is re-applied by hand because the surrounding code moved, and every Tracy C
