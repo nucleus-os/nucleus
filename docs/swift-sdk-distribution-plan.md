@@ -200,7 +200,8 @@ differs from the latest published version.
   version reservation, or signing identities, so the engine never waits on
   Linux product delivery.
 - Every new version is built into every sample in `nucleus-os/samples`, after
-  publication, on the M2: `tools/check-samples.sh <version>` clones the samples,
+  publication, on a stock GitHub-hosted Mac (`xcode-27`) that holds nothing of
+  the builder's: `tools/check-samples.sh <version>` clones the samples,
   resolves each one's `nucleus-sdk` at that version with fresh SwiftPM state,
   builds it, and runs its tests. A change that breaks a sample fails the
   revision that made it. The samples pin the SDK through their committed
@@ -283,5 +284,11 @@ as static-library artifact bundles, `NucleusDesktop` as a product, and Linux
 sources in the generated tree. The Phase 3 consumer gains a Linux build on the
 container lanes.
 
+The samples check gains a Linux job per architecture on GitHub-hosted Ubuntu
+with the Swift 6.4 toolchain, building every sample that declares Linux
+support: `ui-basics` from the start, and `cutaway` once its renderer runs on
+the engine's Vulkan backend.
+
 Gate: the consumer builds on both Linux architectures against the export and,
-after the next publication, against the published tag.
+after the next publication, against the published tag, and the Linux samples
+check passes against that tag.

@@ -308,16 +308,26 @@ jobs:
 
   # The samples consume the SDK the way any app does, so each new version is
   # built into every one of them, and a change that breaks a sample fails the
-  # revision that made it. The samples need macOS 27 and Swift 6.4, so this runs
-  # on the M2, without a checkout: the job reads its one script at the revision.
+  # revision that made it. It runs on a stock GitHub-hosted Mac with macOS 27
+  # and Xcode's Swift 6.4, nothing of the builder's, and without a checkout:
+  # the job reads its one script at the revision.
   check-samples:
     needs: [admission, publish-sdk]
     if: ${{ needs.publish-sdk.outputs.version != '' }}
-    runs-on:
-      group: nucleus
-      labels: nucleus-m2-ultra
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
+      - name: Show the toolchain and install the Metal compiler
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          swift --version
+          # Xcode installs the Metal compiler separately, and EngineShaders
+          # compiles Metal sources.
+          if ! xcrun --find metal >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
       - name: Build the samples against the published SDK
         env:
           GH_TOKEN: ${{ github.token }}
