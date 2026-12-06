@@ -15,7 +15,6 @@ public struct ComponentEntrypointID: RawRepresentable, Hashable, Codable, Sendab
     /// them. Generation writes storage and a human adopts the result, so this
     /// is what a build runs: it reads both and writes neither.
     public static let verifyGeneratedSources = Self(rawValue: "verify.generated-sources")
-    public static let install = Self(rawValue: "install")
     public static let testDefault = Self(rawValue: "test.default")
 }
 

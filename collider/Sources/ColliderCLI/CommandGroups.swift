@@ -14,12 +14,7 @@ func colliderCommandSubcommands() -> [ParsableCommand.Type] {
     #if os(macOS)
     commands.append(MacOSRun.self)
     #endif
-    #if os(Linux)
-    commands.append(Install.self)
-    #endif
     commands.append(Skill.self)
-    #if os(Linux)
-    #endif
     commands.append(contentsOf: WorkspaceCommandSet.rootSuffix)
     return commands
 }
@@ -90,20 +85,4 @@ private struct VerifySkill: AsyncParsableCommand {
             try await ManagedSkillDocumentation.verifyAll(at: root)
                 .joined(separator: "\n"))
     }
-}
-
-package struct Install: AsyncParsableCommand {
-    package static let configuration = CommandConfiguration(
-        abstract: "Install Nucleus runtime products.",
-        subcommands: installSubcommands())
-
-    private static func installSubcommands() -> [ParsableCommand.Type] {
-        #if os(Linux)
-        return LinuxOperationCommandSet.install
-        #else
-        return []
-        #endif
-    }
-
-    package init() {}
 }

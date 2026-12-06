@@ -1,45 +1,9 @@
 #if os(Linux)
 import Foundation
-import SystemPackage
 import Testing
-
-import ColliderCore
-import ColliderRuntime
 
 @testable import ColliderLinuxOperations
 @testable import ColliderWorkspaceCommands
-
-private let completeTaskControls = [
-    "--dry-run",
-    "--rebuild",
-    "--verbose",
-    "--format", "json",
-    "--run-id", "linux-operation-capability-test",
-]
-
-@Test
-func installedHostPlanningLeavesAcceptTheCompleteTaskControlSet() throws {
-    let session = try InstallSession.parse(completeTaskControls)
-    assertCompleteTaskControls(session.taskOptions)
-}
-
-@Test
-func installedHostPlanningLeavesRejectConflictingOutputControls() {
-    #expect(throws: (any Error).self) {
-        try InstallSession.parse(["--quiet", "--verbose"])
-    }
-}
-
-private func assertCompleteTaskControls(_ options: TaskControlOptions) {
-    #expect(options.dryRun)
-    #expect(options.rebuild)
-    #expect(options.verbose)
-    #expect(!options.quiet)
-    #expect(options.outputOptions.format == .json)
-    #expect(
-        options.runID?.value
-            == RunID(rawValue: "linux-operation-capability-test"))
-}
 
 @Test
 func compositorPassthroughRequiresTheTerminatorAndRemainsOpaque() throws {
@@ -73,22 +37,6 @@ func runRejectsUnknownBoundedValues() {
             try Run.parse(arguments)
         }
     }
-}
-
-@Test
-func developmentRuntimePublicationNormalizesTheTypedLeafPrefix() throws {
-    let command = InstallCommand(
-        context: WorkspaceContext(
-            root: FilePath("/workspace"),
-            environment: [:],
-            runtime: ColliderRuntime()))
-
-    #expect(
-        command.resolvedPrefix(explicit: "out/runtime").path
-            == "/workspace/out/runtime")
-    #expect(
-        command.resolvedPrefix(explicit: nil).path
-            == "/workspace/.nucleus/runtime/development-runtime/current")
 }
 
 @Test

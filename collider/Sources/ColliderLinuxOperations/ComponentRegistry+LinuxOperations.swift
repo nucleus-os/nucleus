@@ -32,7 +32,7 @@ extension ComponentRegistry {
             catalog: catalog,
             requests: [
                 ComponentEntrypointRequest(
-                    entrypoint: .install,
+                    entrypoint: ShellEntrypoints.developmentRuntime,
                     selection: ShellColliderRecipe.descriptor.canonicalName)
             ],
             controls: controls)

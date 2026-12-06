@@ -400,15 +400,15 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         #expect(maximumBytes > 0)
         #expect(maximumBytes <= workspace.capacityBytes)
     }
-    let shellInstall = ComponentEntrypointRequest(
+    let shellDevelopmentRuntime = ComponentEntrypointRequest(
         spelling: "shell",
-        entrypoint: .install)
+        entrypoint: ShellEntrypoints.developmentRuntime)
     let tracyBootstrap = ComponentEntrypointRequest(
         spelling: "tracy",
         entrypoint: .bootstrap)
-    #expect(!withoutLinuxOperations.publicEntrypoints.contains(shellInstall))
+    #expect(!withoutLinuxOperations.publicEntrypoints.contains(shellDevelopmentRuntime))
     #expect(!withoutLinuxOperations.publicEntrypoints.contains(tracyBootstrap))
-    #expect(withLinuxOperations.publicEntrypoints.contains(shellInstall))
+    #expect(withLinuxOperations.publicEntrypoints.contains(shellDevelopmentRuntime))
     #expect(withLinuxOperations.publicEntrypoints.contains(tracyBootstrap))
     #expect(
         !withoutLinuxOperations.routes.contains {

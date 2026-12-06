@@ -54,19 +54,15 @@ verification below.
 
 ### macOS application host
 
-1. Complete Phase 6 of the
-   [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md):
-   delete `collider install` and every product-installation surface, so
-   Collider only builds, tests, stages development generations, and packages.
-2. Close Phase 5 of the
+1. Close Phase 5 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md) on Linux: run the
    DMA-BUF import test on the `gpu-drm` lane and add the Linux compositing
    tests.
-3. Close Phases 3 and 4 of the
+2. Close Phases 3 and 4 of the
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the
    consumer's frame-presentation test, and Homo Infinitus resolving the SDK
    through the local export with no committed path.
-4. Complete Phase 5 of the Swift SDK distribution plan: protected main
+3. Complete Phase 5 of the Swift SDK distribution plan: protected main
    publishes the macOS SDK to `nucleus-os/nucleus-sdk` through its own
    publication job, independent of Linux product delivery.
 

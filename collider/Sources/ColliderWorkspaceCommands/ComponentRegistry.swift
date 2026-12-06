@@ -644,7 +644,9 @@ package struct ComponentRegistry {
         expose(.bootstrap, to: bootstrapSpellings)
         expose(.generate, to: ["vulkan", "wayland"])
         expose(LinuxEntrypoints.packageRuntime, to: ["linux-runtime"])
-        if includeLinuxOperations { expose(.install, to: ["shell"]) }
+        if includeLinuxOperations {
+            expose(ShellEntrypoints.developmentRuntime, to: ["shell"])
+        }
         expose(BenchmarkEntrypoints.run, to: ["benchmark"])
         expose(SanitizerKind.address.entrypoint, to: ["sanitize"])
         expose(SanitizerKind.undefined.entrypoint, to: ["sanitize"])

@@ -54,31 +54,3 @@ struct DevelopmentRuntimeStore {
         return generation
     }
 }
-
-struct InstallCommand {
-    let context: WorkspaceContext
-
-    func run(
-        prefix explicitPrefix: String?,
-        controls: TaskControls
-    ) async throws {
-        let prefix = resolvedPrefix(explicit: explicitPrefix)
-        try await ComponentRegistry(context: context).publishDevelopmentRuntime(
-            prefix: FilePath(prefix),
-            selection: RuntimeBuildSelection(),
-            controls: controls)
-        if !controls.dryRun {
-            try context.console.diagnostic(
-                "published development runtime → \(CommandConsole.render(path: prefix.path))")
-        }
-    }
-
-    func resolvedPrefix(
-        explicit value: String?
-    ) -> URL {
-        if let value {
-            return URL(resolveWorkspacePath(value, relativeTo: context.root))
-        }
-        return URL(context.layout.developmentRuntimeCurrent)
-    }
-}

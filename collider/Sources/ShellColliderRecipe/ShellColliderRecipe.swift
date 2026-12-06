@@ -33,6 +33,14 @@ public struct ShellRuntimePublicationConfiguration: RecipeConfiguration {
     }
 }
 
+/// The shell's development-runtime entrypoint: the checkout-private generation
+/// `collider run` publishes and launches. It stages a development runtime; it
+/// is not an installation of the product, which native packages own.
+package enum ShellEntrypoints {
+    package static let developmentRuntime = ComponentEntrypointID(
+        rawValue: "development-runtime")
+}
+
 public enum ShellColliderRecipe: ColliderComponent {
     static let rollbackGenerationCount: UInt32 = 2
 
@@ -56,7 +64,7 @@ public enum ShellColliderRecipe: ColliderComponent {
             descriptor: descriptor,
             tasks: [task, tracy],
             entrypoints: [
-                ComponentEntrypoint(id: .install, roots: [task.id]),
+                ComponentEntrypoint(id: ShellEntrypoints.developmentRuntime, roots: [task.id]),
                 ComponentEntrypoint(id: .bootstrap, roots: [tracy.id]),
             ],
             storage: [

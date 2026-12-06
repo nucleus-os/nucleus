@@ -128,7 +128,6 @@ enum GraphOperation: String, CaseIterable, ExpressibleByArgument, Sendable {
     case build
     case test
     case generate
-    case install
 
     var entrypoint: ComponentEntrypointID {
         switch self {
@@ -136,7 +135,6 @@ enum GraphOperation: String, CaseIterable, ExpressibleByArgument, Sendable {
         case .build: .build
         case .test: .testDefault
         case .generate: .generate
-        case .install: .install
         }
     }
 }

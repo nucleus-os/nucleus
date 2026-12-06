@@ -67,15 +67,11 @@ plan's package-manager boundary.
 
 ## Current State
 
-Collider retains one transitional product installation surface:
-`collider install session` assembles a generation below the checkout-local
-`.install` prefix.
-
-`collider run` now publishes or reuses the requested checkout-private development
-generation directly. Its active generation lives below
-`.nucleus/runtime/development-runtime`; no run workflow calls the transitional
-session install command. The shell recipe and runtime assembler describe runtime
-publication rather than installation.
+Collider has no product installation surface. `collider run` publishes or
+reuses the requested checkout-private development generation directly; its
+active generation lives below `.nucleus/runtime/development-runtime`. The shell
+recipe and runtime assembler describe runtime publication rather than
+installation.
 
 The Linux distribution portability work provides the common relocatable runtime
 payload, explicit host dependency contract, content-addressed generations, and
@@ -387,7 +383,14 @@ finalization performs no compilation, network access, or publication.
 
 ## Phase 6: Remove Collider Product Installation
 
-Status: active
+Status: complete. `collider install`, `collider install session`, the
+component `install` entrypoint, the `install` graph operation, and their tests
+are deleted. The shell exposes its checkout-private runtime through a
+`development-runtime` entrypoint that only `collider run` requests. The
+regenerated Collider skill names no installation command; `collider` passes 323
+host tests and `collider/engine` 284. The Linux-only operations module is
+compiled by no lane today, so its share of the change was reviewed rather than
+compiled; it removes the install leaf and renames one entrypoint reference.
 
 Move every remaining caller to development staging, native packaging, or the
 installed native-package boundary. Then delete, in one cutover:

@@ -464,7 +464,7 @@ Arguments and options:
 - `--color` `<color>` — Color policy for human output.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress` `<progress>` — Progress rendering policy.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress-format` `<progress-format>` — Progress stream format.; values: `human`, `json`
-- `<operation>` — values: `bootstrap`, `build`, `test`, `generate`, `install`
+- `<operation>` — values: `bootstrap`, `build`, `test`, `generate`
 - `<target>` — Selection spelling such as all, runtime, core, or cef.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
