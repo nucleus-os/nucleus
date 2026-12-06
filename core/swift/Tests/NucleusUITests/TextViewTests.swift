@@ -160,11 +160,13 @@ struct NucleusTextEditorStressTests {
         let end = editor.stringValue.utf16.count
         #expect(editor.selectedRange == end..<end)
 
-        editor.setSelectedRange(1..<1)
+        // From the end of "ab" the caret is wider than half the emoji in any
+        // sans font, so it lands after the surrogate pair, never inside it.
+        editor.setSelectedRange(2..<2)
         #expect(editor.handleEvent(key(.downArrow)) == .handled)
         #expect(editor.selectedRange == 5..<5)
         #expect(editor.handleEvent(key(.upArrow)) == .handled)
-        #expect(editor.selectedRange == 1..<1)
+        #expect(editor.selectedRange == 2..<2)
     }
 
     @Test

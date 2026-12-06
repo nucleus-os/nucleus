@@ -1,17 +1,20 @@
 #include <nucleus/text/TextRegistry.hpp>
 
 #include <include/core/SkFontMgr.h>
-#if defined(__ANDROID__)
+#if defined(__APPLE__)
+#include <include/ports/SkFontMgr_mac_ct.h>
+#elif defined(__ANDROID__)
 #include <include/ports/SkFontMgr_android.h>
+#include <include/ports/SkFontScanner_FreeType.h>
 #else
 #include <include/ports/SkFontMgr_fontconfig.h>
-#endif
 #include <include/ports/SkFontScanner_FreeType.h>
+#endif
 #include <modules/skparagraph/include/FontCollection.h>
 #include <modules/skparagraph/include/Paragraph.h>
 #include <modules/skunicode/include/SkUnicode_icu.h>
 
-#if !defined(__ANDROID__)
+#if !defined(__ANDROID__) && !defined(__APPLE__)
 #include <fontconfig/fontconfig.h>
 #endif
 
@@ -38,7 +41,11 @@ sk_sp<skia::textlayout::FontCollection> g_font_collection;
 sk_sp<SkUnicode> g_unicode;
 
 sk_sp<SkFontMgr> makePlatformFontManager() {
-#if defined(__ANDROID__)
+#if defined(__APPLE__)
+  // CoreText discovers fonts, resolves fallback, and rasterizes glyphs;
+  // SkParagraph still shapes with HarfBuzz and ICU on every platform.
+  return SkFontMgr_New_CoreText(nullptr);
+#elif defined(__ANDROID__)
   return SkFontMgr_New_Android(
       nullptr,
       SkFontScanner_Make_FreeType());
@@ -50,6 +57,17 @@ sk_sp<SkFontMgr> makePlatformFontManager() {
 }
 
 } // namespace
+
+std::span<const char *const> defaultFontFamilies() noexcept {
+#if defined(__APPLE__)
+  // CoreText exposes the system UI font (SF) under this family name.
+  static constexpr const char *families[] = {"System Font"};
+#else
+  static constexpr const char *families[] = {
+      "Inter", "Cantarell", "Noto Sans", "DejaVu Sans", "Liberation Sans", "sans-serif"};
+#endif
+  return families;
+}
 
 uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
   try {

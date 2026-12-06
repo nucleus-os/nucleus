@@ -98,6 +98,38 @@ let reactNativeSwiftSettings: [SwiftSetting] = [
     .unsafeFlags(["-Xcc", "-DSK_VULKAN"], .when(platforms: [.linux, .android])),
 ]
 
+/// What a translation unit compiled against Skia's public headers declares:
+/// Graphite on Vulkan everywhere except Apple targets, which use Metal.
+let skiaCxxSettings: [CXXSetting] = [
+    .unsafeFlags(
+        [
+            "-std=c++20", "-DNDEBUG", "-DSK_GRAPHITE", "-DSK_GAMMA_APPLY_TO_A8",
+            "-DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1",
+        ]),
+    .unsafeFlags(["-DSK_VULKAN"], .when(platforms: [.linux, .android])),
+    .unsafeFlags(["-DSK_METAL"], .when(platforms: [.macOS])),
+]
+
+/// Skia's archives and the frameworks they reference, for an Apple link. ld64
+/// resolves archive cycles itself, so the GNU group flags have no counterpart.
+let skiaAppleLinkerSettings: [LinkerSetting] = [
+    .unsafeFlags(
+        [
+            "-lskia", "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu",
+            "-lsvg", "-lskcms", "-lskresources", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
+            "-ljpeg12", "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
+            "-ldng_sdk", "-lpiex",
+        ], .when(platforms: [.macOS])),
+    .linkedFramework("Metal", .when(platforms: [.macOS])),
+    .linkedFramework("Foundation", .when(platforms: [.macOS])),
+    .linkedFramework("CoreFoundation", .when(platforms: [.macOS])),
+    .linkedFramework("CoreGraphics", .when(platforms: [.macOS])),
+    .linkedFramework("CoreText", .when(platforms: [.macOS])),
+    .linkedFramework("ApplicationServices", .when(platforms: [.macOS])),
+    .linkedFramework("AppKit", .when(platforms: [.macOS])),
+    .linkedFramework("OpenGL", .when(platforms: [.macOS])),
+]
+
 let reactNativeBridgeCxxSettings: [CXXSetting] = [
     .unsafeFlags([
         "-std=c++20", "-DFOLLY_NO_CONFIG=1", "-DFOLLY_MOBILE=0", "-DFOLLY_USE_LIBCPP=1",
@@ -744,14 +776,7 @@ let targets: [Target] = [
         pkgConfig: linuxPkgConfig("nucleus-render-system")),
     .target(
         name: "NucleusTextBackendNative", path: "core/render-cxx/skia",
-        cxxSettings: [
-            .unsafeFlags(
-                [
-                    "-std=c++20", "-DNDEBUG", "-DSK_GRAPHITE", "-DSK_VULKAN",
-                    "-DSK_GAMMA_APPLY_TO_A8",
-                    "-DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1",
-                ], .when(platforms: [.linux, .android]))
-        ]),
+        cxxSettings: skiaCxxSettings),
     .target(
         name: "NucleusTextBackend",
         dependencies: [
@@ -792,14 +817,7 @@ let targets: [Target] = [
             .target(name: "NucleusRenderSystemC", condition: .when(platforms: [.linux]))
         ],
         path: "core/swift/Sources/NucleusSkiaGraphite/cxx",
-        cxxSettings: [
-            .unsafeFlags(
-                [
-                    "-std=c++20", "-DNDEBUG", "-DSK_GRAPHITE", "-DSK_VULKAN",
-                    "-DSK_GAMMA_APPLY_TO_A8",
-                    "-DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1",
-                ], .when(platforms: [.linux, .android]))
-        ],
+        cxxSettings: skiaCxxSettings,
         linkerSettings: [
             .unsafeFlags(
                 [
@@ -813,19 +831,12 @@ let targets: [Target] = [
                     "-lvulkan",
                     "-landroid", "-llog", "-lz", "-ldl", "-lm",
                 ], .when(platforms: [.android]))
-        ]),
+        ] + skiaAppleLinkerSettings),
     .target(
         name: "NucleusTextRenderingBridge",
         dependencies: ["NucleusTextBackendNative", "NucleusSkiaGraphiteBridge"],
         path: "core/swift/Sources/NucleusTextRenderingBridge",
-        cxxSettings: [
-            .unsafeFlags(
-                [
-                    "-std=c++20", "-DNDEBUG", "-DSK_GRAPHITE", "-DSK_VULKAN",
-                    "-DSK_GAMMA_APPLY_TO_A8",
-                    "-DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1",
-                ], .when(platforms: [.linux, .android]))
-        ]),
+        cxxSettings: skiaCxxSettings),
     .testTarget(
         name: "NucleusSkiaGraphiteTests", dependencies: ["NucleusSkiaGraphiteBridge"],
         path: "core/swift/Tests/NucleusSkiaGraphiteTests",

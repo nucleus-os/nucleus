@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 
 namespace skia::textlayout {
 class FontCollection;
@@ -31,6 +32,10 @@ bool borrowParagraph(
     ParagraphBorrowBody body) noexcept;
 float paragraphLayoutWidth(uint64_t handle) noexcept;
 sk_sp<SkFontMgr> sharedFontMgr() noexcept;
+/// The UI families text without an explicit family resolves through, most
+/// preferred first. Apple targets name the system font; every other target
+/// lists the sans families a desktop or device image is expected to carry.
+std::span<const char *const> defaultFontFamilies() noexcept;
 sk_sp<::skia::textlayout::FontCollection> sharedFontCollection() noexcept;
 sk_sp<SkUnicode> sharedUnicode() noexcept;
 void invalidateSharedFonts() noexcept;

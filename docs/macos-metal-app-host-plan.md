@@ -118,6 +118,41 @@ Gate: `NucleusSkiaGraphiteTests` and `NucleusUITests` pass on the `macos-arm64`
 lane against offscreen Metal render targets. Geometry golden images are shared
 with Linux and text golden images are recorded per platform.
 
+Status: complete for macOS; Linux and Android are checked by protected main.
+
+- `core.skia.macos-arm64` builds Skia on the host with the launcher's Xcode
+  `clang` and a pinned mac-arm64 GN and ninja (`core.gn-install.macos-arm64`,
+  `core.ninja-install.macos-arm64`), because the builder identity's
+  environment has no package-manager tools. GN reads an overlay of the Skia checkout whose
+  `third_party` is rebuilt as real directories of per-file links, because
+  Skia's third-party build files reach `../externals` and a linked directory
+  resolves that against the checkout. `core.native-sdk.macos-arm64` publishes
+  the archives and include links to `nucleus-native-sdk/macos-arm64/render`.
+- The container targets keep their exact GN argument string and archive list,
+  so their Skia task identities are unchanged.
+- The `macos.arm64.debug` SwiftPM context adds the SDK's Skia headers and the
+  materialized DEPS root as system include directories and its archives as a
+  library directory. The lane runs the Skia Graphite and UI bundles there.
+- `Package.swift` declares Skia's defines once (`skiaCxxSettings`, `SK_METAL`
+  on macOS) and links the bridge against the archives and frameworks on macOS.
+- The façade fences its Vulkan code on non-Apple targets and adds the Metal
+  context, texture wrapping, and the upload texture through Graphite's own
+  sampled-texture description. CoreText supplies fonts on Apple targets, and
+  the default UI family list lives in `defaultFontFamilies()`: "System Font" on
+  Apple targets.
+- The opening probe passed under the builder identity and was replaced by
+  `MetalGraphiteTests`, which create a Graphite context on the system device,
+  read an offscreen draw back through Graphite, and wrap a Metal texture as a
+  render target and as a sampled image.
+- No text golden images exist in these bundles. Two UI tests asserted
+  properties of the Linux fonts: one now expects the condensed face SF
+  supplies, and caret navigation starts where any sans font gives the same
+  answer.
+- Evidence: `collider test macos`, as `nucleus-builder`, builds Skia through
+  the graph and passes all six bundles, including the 50
+  `NucleusSkiaGraphiteTests` (`MetalGraphiteTests` among them) and the 743
+  `NucleusUITests`. Both Collider host packages pass `swift test`.
+
 ## Phase 3 — Split the render core into a neutral core and GPU backends
 
 This phase moves code that the

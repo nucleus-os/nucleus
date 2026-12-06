@@ -64,9 +64,8 @@ static SkTypeface* getDefaultTypeface() {
     std::lock_guard<std::mutex> guard(g_typeface_mutex);
     auto fontMgr = nucleus::text::sharedFontMgr();
     if (!g_typeface && fontMgr) {
-        const char* families[] = {"Inter", "Cantarell", "Noto Sans", "DejaVu Sans", "Liberation Sans", nullptr};
-        for (int i = 0; families[i]; i++) {
-            g_typeface = fontMgr->matchFamilyStyle(families[i], SkFontStyle::Normal());
+        for (const char* family : nucleus::text::defaultFontFamilies()) {
+            g_typeface = fontMgr->matchFamilyStyle(family, SkFontStyle::Normal());
             if (g_typeface) break;
         }
         if (!g_typeface) {
@@ -149,9 +148,8 @@ static sk_sp<SkTypeface> matchTextTypeface(const std::string& family_name, uint3
         }
     }
     if (fontMgr) {
-        const char* families[] = {"Inter", "Cantarell", "Noto Sans", "DejaVu Sans", "Liberation Sans", nullptr};
-        for (int i = 0; families[i]; i++) {
-            if (auto typeface = fontMgr->matchFamilyStyle(families[i], style)) {
+        for (const char* family : nucleus::text::defaultFontFamilies()) {
+            if (auto typeface = fontMgr->matchFamilyStyle(family, style)) {
                 return typeface;
             }
         }
@@ -227,12 +225,9 @@ static skia::textlayout::TextStyle skiaTextStyle(const nucleus::text::TextStyle&
     if (!text_style.fontFamily.empty()) {
         families.emplace_back(text_style.fontFamily.c_str(), text_style.fontFamily.size());
     } else {
-        families.emplace_back("Inter");
-        families.emplace_back("Cantarell");
-        families.emplace_back("Noto Sans");
-        families.emplace_back("DejaVu Sans");
-        families.emplace_back("Liberation Sans");
-        families.emplace_back("sans-serif");
+        for (const char* family : nucleus::text::defaultFontFamilies()) {
+            families.emplace_back(family);
+        }
     }
     style.setFontFamilies(std::move(families));
     if (!text_style.locale.empty()) {

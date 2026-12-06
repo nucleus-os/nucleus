@@ -20,6 +20,12 @@ package enum CoreTaskIDs {
         rawValue: "core.android-host.validate")
     package static let androidBuild = TaskID(rawValue: "core.android.build")
     package static let macOSTest = TaskID(rawValue: "core.test.macos-arm64")
+    package static let macOSGNDownload = TaskID(rawValue: "core.gn-download.macos-arm64")
+    package static let macOSGNInstall = TaskID(rawValue: "core.gn-install.macos-arm64")
+    package static let macOSNinjaDownload = TaskID(rawValue: "core.ninja-download.macos-arm64")
+    package static let macOSNinjaInstall = TaskID(rawValue: "core.ninja-install.macos-arm64")
+    package static let macOSSkia = TaskID(rawValue: "core.skia.macos-arm64")
+    package static let macOSNativeSDK = TaskID(rawValue: "core.native-sdk.macos-arm64")
 
     package static func skia(_ target: NativeLinuxTarget) -> TaskID {
         TaskID(rawValue: "core.skia.\(target.identifier)")
@@ -161,13 +167,29 @@ public enum CoreColliderRecipe: ColliderComponent {
             validation: androidValidation.ordering,
             host: androidHost,
             ndk: ndk)
+        let macOSSDKRoot = native.nativeSDKRoot.appending(macOSNativeSDKName)
+        let macOSTools = try installMacOSBuildTools(downloadRoot: skiaInputRoot)
+        let macOSSkia = try buildSkiaMacOS(
+            root: root,
+            sdkRoot: macOSSDKRoot,
+            buildDirectory: context.buildRoot.appending("core/skia-macos-arm64"),
+            environment: context.environment,
+            sources: sources,
+            tools: macOSTools)
+        let macOSNativeSDK = try publishMacOSRenderSDK(
+            root: root,
+            sdkRoot: macOSSDKRoot,
+            skia: macOSSkia.buildDirectory)
         let macOSTest = testMacOS(
-            swiftPM: try context.swiftPM(.hostDebug),
-            environment: context.environment)
-        tasks += [
-            androidSkia.task, androidNativeSDK.task, androidHost.task,
-            androidValidation.task, androidBuild, macOSTest,
-        ]
+            swiftPM: try context.swiftPM(.macOSARM64),
+            environment: context.environment,
+            nativeSDK: macOSNativeSDK.outputs)
+        tasks +=
+            macOSTools.tasks + [
+                androidSkia.task, androidNativeSDK.task, androidHost.task,
+                androidValidation.task, androidBuild, macOSSkia.task, macOSNativeSDK.task,
+                macOSTest,
+            ]
         func producers(_ matches: (String) -> Bool) -> Set<StorageProducer> {
             Set(tasks.compactMap { matches($0.id.rawValue) ? .task($0.id) : nil })
         }
@@ -198,6 +220,10 @@ public enum CoreColliderRecipe: ColliderComponent {
                 producers: producers {
                     $0 == CoreTaskIDs.gnDownload.rawValue
                         || $0 == CoreTaskIDs.gnInstall.rawValue
+                        || $0 == CoreTaskIDs.macOSGNDownload.rawValue
+                        || $0 == CoreTaskIDs.macOSGNInstall.rawValue
+                        || $0 == CoreTaskIDs.macOSNinjaDownload.rawValue
+                        || $0 == CoreTaskIDs.macOSNinjaInstall.rawValue
                 },
                 storageClass: .cache,
                 root: skiaInputRoot,
@@ -232,6 +258,27 @@ public enum CoreColliderRecipe: ColliderComponent {
                 root: androidSDKRoot.appending("render"),
                 safetyRoot: androidSDKRoot,
                 retentionPolicy: .singleWorkingSet))
+        storage += [
+            StorageDeclaration(
+                id: "core-skia-intermediates-macos-arm64",
+                owner: descriptor.id,
+                producers: [.task(CoreTaskIDs.macOSSkia)],
+                storageClass: .incremental,
+                root: context.buildRoot.appending("core/skia-macos-arm64"),
+                safetyRoot: context.buildRoot,
+                retentionPolicy: .singleWorkingSet),
+            StorageDeclaration(
+                id: "core-render-sdk-macos-arm64",
+                owner: descriptor.id,
+                producers: [
+                    .task(CoreTaskIDs.macOSSkia),
+                    .task(CoreTaskIDs.macOSNativeSDK),
+                ],
+                storageClass: .published,
+                root: macOSSDKRoot.appending("render"),
+                safetyRoot: macOSSDKRoot,
+                retentionPolicy: .singleWorkingSet),
+        ]
         let component = try ComponentDefinition(
             descriptor: descriptor,
             tasks: tasks,
@@ -256,20 +303,26 @@ public enum CoreColliderRecipe: ColliderComponent {
             nativeSDKs: nativeSDKs)
     }
 
+    /// The native SDK directory name of the macOS host target, beside the
+    /// Linux and Android target roots.
+    package static let macOSNativeSDKName = "macos-arm64"
+
     /// The portable core's test bundles on the macOS host.
     ///
-    /// The core closure has no Skia, Vulkan, or Wayland dependency, so it builds
-    /// natively with the Xcode toolchain and needs nothing the graph produces.
-    /// The rest of the package does not build for Darwin, which is why the run
-    /// names its bundles rather than testing the package.
+    /// The core closure and the Skia Graphite and UI suites build natively with
+    /// the Xcode toolchain against the Metal render SDK this graph publishes.
+    /// The rest of the package (Wayland, Vulkan) does not build for Darwin,
+    /// which is why the run names its bundles rather than testing the package.
     package static let macOSTestProducts = [
         "NucleusAppTests", "NucleusDiagnosticsTests", "NucleusRenderHostTests",
-        "NucleusRenderModelTests", "NucleusRuntimeGraphTests", "NucleusUIEmbedderTests",
+        "NucleusRenderModelTests", "NucleusRuntimeGraphTests", "NucleusSkiaGraphiteTests",
+        "NucleusUIEmbedderTests", "NucleusUITests",
     ]
 
     package static func testMacOS(
         swiftPM: SwiftPMInvocation,
-        environment: [String: String]
+        environment: [String: String],
+        nativeSDK: ArtifactReferenceSet
     ) -> TaskDeclaration {
         let options = SwiftTestOptions(scope: .product)
         let requirements = macOSTestProducts.map {
@@ -278,13 +331,205 @@ public enum CoreColliderRecipe: ColliderComponent {
                 testProduct: $0,
                 packageRoot: swiftPM.context.packageRoot,
                 environment: environment,
+                compilationArtifacts: nativeSDK,
                 options: options)
         }
-        return TaskBuilder(id: CoreTaskIDs.macOSTest, component: descriptor.id).build(
+        var builder = TaskBuilder(id: CoreTaskIDs.macOSTest, component: descriptor.id)
+        builder.consume(nativeSDK)
+        return builder.build(
             swiftTests: requirements,
             inputs: [swiftPM.identityInput],
             postconditions: [swiftPM.postcondition],
             assessmentPolicy: .always)
+    }
+
+    package struct MacOSBuildTools: Sendable {
+        package let tasks: [TaskDeclaration]
+        package let gn: ExecutableReference
+        package let ninja: ExecutableReference
+    }
+
+    /// GN and ninja for the macOS host. GN is pinned to the revision the Linux
+    /// builder runs and ninja to an upstream release, because the build
+    /// identity's environment carries no package-manager tools.
+    ///
+    /// The Linux executables are extracted inside the builder image because
+    /// only a container runs them. These run on the host, so the host unpacks
+    /// them.
+    package static func installMacOSBuildTools(
+        downloadRoot: FilePath
+    ) throws -> MacOSBuildTools {
+        let gn = try installMacOSTool(
+            "gn",
+            url:
+                "https://chrome-infra-packages.appspot.com/dl/gn/gn/mac-arm64/+/git_revision:b2afae122eeb6ce09c52d63f67dc53fc517dbdc8",
+            sha256: "cbb260f2cf999f7d74da96b3828a061299c6337354dd6db642e778828576025c",
+            permittedRedirectOrigins: [
+                "https://chrome-infra-packages.appspot.com",
+                "https://storage.googleapis.com",
+            ],
+            acceptedMediaTypes: ["application/octet-stream"],
+            downloadTask: CoreTaskIDs.macOSGNDownload,
+            installTask: CoreTaskIDs.macOSGNInstall,
+            downloadRoot: downloadRoot)
+        let ninja = try installMacOSTool(
+            "ninja",
+            url: "https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-mac.zip",
+            sha256: "da7797794153629aca5570ef7c813342d0be214ba84632af886856e8f0063dd9",
+            permittedRedirectOrigins: [
+                "https://github.com",
+                "https://objects.githubusercontent.com",
+                "https://release-assets.githubusercontent.com",
+            ],
+            acceptedMediaTypes: ["application/octet-stream", "application/zip"],
+            downloadTask: CoreTaskIDs.macOSNinjaDownload,
+            installTask: CoreTaskIDs.macOSNinjaInstall,
+            downloadRoot: downloadRoot)
+        return MacOSBuildTools(
+            tasks: gn.tasks + ninja.tasks, gn: gn.executable, ninja: ninja.executable)
+    }
+
+    /// Downloads a pinned zip holding one executable named `name` and unpacks
+    /// it for host execution.
+    private static func installMacOSTool(
+        _ name: String,
+        url: String,
+        sha256: String,
+        permittedRedirectOrigins: Set<String>,
+        acceptedMediaTypes: Set<String>,
+        downloadTask: TaskID,
+        installTask: TaskID,
+        downloadRoot: FilePath
+    ) throws -> (tasks: [TaskDeclaration], executable: ExecutableReference) {
+        let archivePath = downloadRoot.appending("\(name)-mac-arm64.zip")
+        guard let url = URL(string: url), let digest = ArtifactDigest(sha256Hex: sha256)
+        else {
+            preconditionFailure("the pinned macOS arm64 \(name) artifact is invalid")
+        }
+        let specification = try DownloadSpec(
+            url: url,
+            permittedRedirectOrigins: permittedRedirectOrigins,
+            expectedDigest: digest,
+            maximumResponseSize: 16 * 1_024 * 1_024,
+            acceptedMediaTypes: acceptedMediaTypes)
+        var downloadBuilder = TaskBuilder(id: downloadTask, component: descriptor.id)
+        let archive: ArtifactReference = try downloadBuilder.output(
+            "archive",
+            path: archivePath,
+            validation: .regularFile)
+        let download = downloadBuilder.build(
+            locks: [.checkout("core-sources")],
+            action:
+                try AnyColliderAction(
+                    DownloadSkiaGNAction(
+                        specification: specification,
+                        destination: archivePath)))
+
+        var installBuilder = TaskBuilder(id: installTask, component: descriptor.id)
+        installBuilder.consume(archive)
+        let path = downloadRoot.appending("\(name)-macos-arm64/\(name)")
+        let executable: ExecutableReference = try installBuilder.executableOutput(
+            OutputSlotID(rawValue: name),
+            path: path)
+        let install = installBuilder.build(
+            locks: [.checkout("core-sources")],
+            action:
+                try AnyColliderAction(
+                    ExtractHostToolAction(archive: archivePath, executable: path)))
+        return ([download, install], executable)
+    }
+
+    /// Skia for the macOS host: Graphite on Metal, CoreText fonts, compiled by
+    /// the Xcode toolchain. It runs on the host rather than in a container
+    /// because the products link into host executables.
+    package static func buildSkiaMacOS(
+        root: FilePath,
+        sdkRoot: FilePath,
+        buildDirectory: FilePath,
+        environment: [String: String],
+        sources: SkiaSourceArtifacts,
+        tools: MacOSBuildTools
+    ) throws -> SkiaBuildArtifacts {
+        let exportDirectory = sdkRoot.appending("render/lib/skia-graphite")
+        let archives = skiaArchives(for: .macOS)
+        let gnArguments = macOSGNArguments
+        var task = TaskBuilder(id: CoreTaskIDs.macOSSkia, component: descriptor.id)
+        task.consume(sources.externalSources)
+        task.consume(tools.gn)
+        task.consume(tools.ninja)
+        let directory: ArtifactReference = try task.output(
+            "archives",
+            path: exportDirectory,
+            validation: .nonEmptyDirectory)
+        let icuLibrary: ArtifactReference = try task.output(
+            "libicu.a",
+            path: exportDirectory.appending("libicu.a"),
+            validation: .regularFile)
+        for archive in archives where archive != "libicu.a" {
+            let _: ArtifactReference = try task.output(
+                OutputSlotID(rawValue: archive),
+                path: exportDirectory.appending(archive),
+                validation: .regularFile)
+        }
+        let declaration = task.build(
+            inputs: [
+                .sourceCheckout(root.appending("third-party/skia")),
+                .string(
+                    name: "gn-arguments",
+                    value: gnArguments.joined(separator: "\u{0}")),
+            ],
+            locks: [.checkout(CoreTaskIDs.macOSSkia.rawValue)],
+            action:
+                try AnyColliderAction(
+                    RunHostSkiaBuildAction(
+                        skia: root.appending("third-party/skia"),
+                        materializationRoot: sources.materializationRoot,
+                        buildDirectory: buildDirectory,
+                        exportDirectory: exportDirectory,
+                        gn: tools.gn,
+                        ninja: tools.ninja,
+                        gnArguments: gnArguments,
+                        archives: archives,
+                        environment: environment)))
+        return SkiaBuildArtifacts(
+            task: declaration,
+            buildDirectory: directory,
+            icuLibrary: icuLibrary)
+    }
+
+    /// The macOS render SDK. Its include links name this host's checkout,
+    /// because the host compilation reading them is the one that resolves them.
+    package static func publishMacOSRenderSDK(
+        root: FilePath,
+        sdkRoot: FilePath,
+        skia: ArtifactReference
+    ) throws -> NativeSDKArtifacts {
+        let sdk = sdkRoot.appending("render")
+        let links: [(String, String)] = renderSDKCheckoutLinks(
+            root: root,
+            sdkRoot: sdkRoot
+        ).map {
+            (String($0.link.string.dropFirst(sdk.string.count + 1)), $0.checkout.string)
+        }
+        var builder = TaskBuilder(
+            id: CoreTaskIDs.macOSNativeSDK,
+            component: descriptor.id)
+        builder.consume(skia)
+        var outputs = ArtifactReferenceSet(skia)
+        for (name, _) in links {
+            let output: ArtifactReference = try builder.output(
+                OutputSlotID(rawValue: name),
+                path: sdk.appending(name),
+                validation: .symlink)
+            outputs.append(output)
+        }
+        let task = builder.build(
+            inputs: links.map { .string(name: $0.0, value: $0.1) },
+            locks: [.shared(sdkRoot.appending(".render.lock"))],
+            action:
+                try AnyColliderAction(
+                    PublishRenderSDKAction(sdk: sdk, links: links)))
+        return NativeSDKArtifacts(task: task, outputs: outputs)
     }
 
     /// Where Skia's DEPS checkouts are materialized.
@@ -1357,20 +1602,58 @@ private enum SkiaDependencyFailure: Error {
 }
 
 private let ninjaTargets = ["skia", "skshaper", "skparagraph", "skunicode", "svg"]
-private let requiredArchives = [
-    "libskia.a", "libskshaper.a", "libskparagraph.a",
-    "libskunicode_core.a", "libskunicode_icu.a", "libsvg.a",
-    "libskcms.a", "libskresources.a", "libfreetype2.a",
-    "libharfbuzz.a", "libicu.a", "libpng.a", "libjpeg.a",
-    "libjpeg12.a", "libjpeg16.a", "libwebp.a", "libwebp_sse41.a",
-    "libexpat.a", "libzlib.a", "libwuffs.a", "libdng_sdk.a",
-    "libpiex.a",
-]
-private let commonGNArguments = [
-    #"cc_wrapper="ccache""#,
-    "is_official_build=true", "skia_enable_tools=false",
-    "skia_enable_graphite=true", "skia_use_dawn=false", "skia_use_vulkan=true",
-    "skia_use_freetype=true", "skia_use_harfbuzz=true", "skia_use_icu=true",
+
+/// Which Skia a target receives. The container targets render through Vulkan
+/// and rasterize glyphs with FreeType; the macOS host renders through Metal and
+/// takes fonts and glyphs from CoreText.
+private enum SkiaPlatform {
+    case container
+    case macOS
+}
+
+private func skiaArchives(for platform: SkiaPlatform) -> [String] {
+    [
+        "libskia.a", "libskshaper.a", "libskparagraph.a",
+        "libskunicode_core.a", "libskunicode_icu.a", "libsvg.a",
+        "libskcms.a", "libskresources.a",
+    ]
+        + (platform == .container ? ["libfreetype2.a"] : [])
+        + [
+            "libharfbuzz.a", "libicu.a", "libpng.a", "libjpeg.a",
+            "libjpeg12.a", "libjpeg16.a", "libwebp.a", "libwebp_sse41.a",
+            "libexpat.a", "libzlib.a", "libwuffs.a", "libdng_sdk.a",
+            "libpiex.a",
+        ]
+}
+
+private let requiredArchives = skiaArchives(for: .container)
+
+/// The arguments every target shares, in the order the container builds have
+/// always spelled them: the joined string is part of their task identity.
+private func skiaGNArguments(for platform: SkiaPlatform) -> [String] {
+    let container = platform == .container
+    return (container ? [#"cc_wrapper="ccache""#] : []) + [
+        "is_official_build=true", "skia_enable_tools=false",
+        "skia_enable_graphite=true", "skia_use_dawn=false",
+        "skia_use_vulkan=\(container)", "skia_use_freetype=\(container)",
+    ] + sharedGNArguments
+}
+
+private let commonGNArguments = skiaGNArguments(for: .container)
+
+private let macOSGNArguments =
+    [
+        #"target_os="mac""#, #"target_cpu="arm64""#,
+        "skia_use_partition_alloc=false", "skia_use_fontconfig=false",
+        "skia_use_metal=true", "skia_use_gl=false",
+        // The toolchain the launcher selects, rather than the `cc` shim, so the
+        // compiler that runs is the one the action declares. Skia supplies the
+        // SDK root through `xcrun` itself.
+        #"cc="clang""#, #"cxx="clang++""#,
+    ] + skiaGNArguments(for: .macOS)
+
+private let sharedGNArguments = [
+    "skia_use_harfbuzz=true", "skia_use_icu=true",
     "skia_use_expat=true", "skia_use_zlib=true", "skia_use_wuffs=true",
     "skia_use_libpng_decode=true", "skia_use_libpng_encode=true",
     "skia_use_libjpeg_turbo_decode=true",
@@ -1600,6 +1883,215 @@ private func skiaTask(
         task: declaration,
         buildDirectory: directory,
         icuLibrary: icuLibrary)
+}
+
+/// Unpacks a pinned tool archive for host execution.
+private struct ExtractHostToolAction: ColliderAction {
+    struct Identity: ColliderActionIdentity {
+        let archive: FilePath
+        let executable: FilePath
+
+        func encode(into encoder: inout IdentityEncoder) {
+            encoder.append(path: archive)
+            encoder.append(path: executable)
+        }
+    }
+
+    static let kind: ActionKind = "core.extract-host-tool"
+
+    let archive: FilePath
+    let executable: FilePath
+
+    var identity: Identity { Identity(archive: archive, executable: executable) }
+
+    var requirements: ActionRequirements {
+        ActionRequirements(
+            tools: [
+                ActionToolRequirement(
+                    "unzip", executable: .operationalNamed("unzip"), role: .operational)
+            ],
+            effects: [
+                ActionEffect(.read, scope: .input(archive)),
+                ActionEffect(.readWrite, scope: .output(executable.removingLastComponent())),
+            ],
+            executionPlatform: .macOSARM64Native)
+    }
+
+    func execute(in context: ActionContext) async throws {
+        let directory = executable.removingLastComponent()
+        if try context.files.metadataWithoutFollowingSymlinks(for: directory) != nil {
+            try context.files.remove(directory)
+        }
+        try context.files.createDirectory(directory)
+        let result = try await context.commands.execute(
+            CommandSpec(
+                executable: .operationalNamed("unzip"),
+                arguments: [
+                    "-q", "-j", archive.string, executable.lastComponent!.string,
+                    "-d", directory.string,
+                ],
+                workingDirectory: directory,
+                environment: [:],
+                output: .combined(limit: 65_536)))
+        guard result.succeeded else {
+            throw result.executionFailure(
+                reason: "\(executable.lastComponent!.string) extraction failed")
+        }
+        try context.files.setPermissions(0o755, for: executable)
+    }
+}
+
+/// Builds Skia with GN and ninja on the macOS host.
+///
+/// GN reads Skia's source root, and that root is a submodule this identity may
+/// read and never write, while its DEPS checkouts are materialized under a root
+/// Collider owns. The containers reconcile the two with mounts; on the host the
+/// build reads an overlay instead: the checkout's top-level entries linked in
+/// place, the materialized `buildtools`, and `third_party` rebuilt as real
+/// directories of per-file links. The directories have to be real, because
+/// Skia's third-party build files reach their sources as `../externals/...`
+/// and a linked directory would resolve that against the checkout, where
+/// nothing is materialized.
+private struct RunHostSkiaBuildAction: ColliderAction {
+    struct Identity: ColliderActionIdentity {
+        let skia: FilePath
+        let materializationRoot: FilePath
+        let buildDirectory: FilePath
+        let exportDirectory: FilePath
+        let gnArguments: [String]
+        let archives: [String]
+
+        func encode(into encoder: inout IdentityEncoder) {
+            encoder.append(path: skia)
+            encoder.append(path: materializationRoot)
+            encoder.append(path: buildDirectory)
+            encoder.append(path: exportDirectory)
+            encoder.appendSequence(gnArguments) { $0.append($1) }
+            encoder.appendSequence(archives) { $0.append($1) }
+        }
+    }
+
+    static let kind: ActionKind = "core.build-skia-host"
+
+    let skia: FilePath
+    let materializationRoot: FilePath
+    let buildDirectory: FilePath
+    let exportDirectory: FilePath
+    let gn: ExecutableReference
+    let ninja: ExecutableReference
+    let gnArguments: [String]
+    let archives: [String]
+    let environment: [String: String]
+
+    var identity: Identity {
+        Identity(
+            skia: skia,
+            materializationRoot: materializationRoot,
+            buildDirectory: buildDirectory,
+            exportDirectory: exportDirectory,
+            gnArguments: gnArguments,
+            archives: archives)
+    }
+
+    var requirements: ActionRequirements {
+        ActionRequirements(
+            tools: [
+                ActionToolRequirement("gn", executable: gn.executable, role: .semantic),
+                ActionToolRequirement("clang", executable: .named("clang"), role: .semantic),
+                ActionToolRequirement(
+                    "clang++", executable: .named("clang++"), role: .semantic),
+                ActionToolRequirement("ninja", executable: ninja.executable, role: .operational),
+                ActionToolRequirement(
+                    "python3", executable: .operationalNamed("python3"),
+                    role: .operational),
+            ],
+            effects: [
+                ActionEffect(.read, scope: .input(skia)),
+                ActionEffect(.read, scope: .input(materializationRoot)),
+                ActionEffect(.readWrite, scope: .scratch(buildDirectory)),
+                ActionEffect(.readWrite, scope: .output(exportDirectory)),
+            ],
+            executionPlatform: .macOSARM64Native)
+    }
+
+    func execute(in context: ActionContext) async throws {
+        let source = buildDirectory.appending("source")
+        let output = buildDirectory.appending("out")
+        try buildOverlay(at: source, files: context.files)
+        try context.files.createDirectory(output)
+        try await run(
+            gn.executable,
+            [
+                "gen", output.string, "--root=" + source.string,
+                "--args=" + gnArguments.joined(separator: " "),
+            ],
+            context: context)
+        try await run(
+            ninja.executable, ["-C", output.string] + ninjaTargets,
+            context: context)
+        if try context.files.metadataWithoutFollowingSymlinks(for: exportDirectory) != nil {
+            try context.files.remove(exportDirectory)
+        }
+        try context.files.createDirectory(exportDirectory)
+        for archive in archives {
+            try context.files.copy(
+                from: output.appending(archive),
+                to: exportDirectory.appending(archive))
+        }
+    }
+
+    private func buildOverlay(at source: FilePath, files: ActionFileSystem) throws {
+        if try files.metadataWithoutFollowingSymlinks(for: source) != nil {
+            try files.remove(source)
+        }
+        try files.createDirectory(source)
+        let replaced: Set<String> = [".git", "buildtools", "third_party"]
+        for entry in try files.listDirectory(skia)
+        where !replaced.contains(entry.relativePath) {
+            try files.replaceSymlink(
+                at: source.appending(entry.relativePath), target: entry.path.string)
+        }
+        try files.replaceSymlink(
+            at: source.appending("buildtools"),
+            target: materializationRoot.appending("buildtools").string)
+        let thirdParty = skia.appending("third_party")
+        let overlay = source.appending("third_party")
+        try files.createDirectory(overlay)
+        for entry in try files.listRecursively(thirdParty) {
+            let relative = entry.relativePath
+            guard relative != "externals", !relative.hasPrefix("externals/") else {
+                continue
+            }
+            let destination = overlay.appending(relative)
+            switch entry.metadata.type {
+            case .directory:
+                try files.createDirectory(destination)
+            default:
+                try files.replaceSymlink(at: destination, target: entry.path.string)
+            }
+        }
+        try files.replaceSymlink(
+            at: overlay.appending("externals"),
+            target: materializationRoot.appending("third_party/externals").string)
+    }
+
+    private func run(
+        _ executable: CommandSpec.Executable,
+        _ arguments: [String],
+        context: ActionContext
+    ) async throws {
+        try context.cancellation.check()
+        let result = try await context.commands.execute(
+            CommandSpec(
+                executable: executable,
+                arguments: arguments,
+                workingDirectory: buildDirectory,
+                environment: environment,
+                output: .logged))
+        guard result.succeeded else {
+            throw result.executionFailure(reason: "Skia host build failed")
+        }
+    }
 }
 
 private struct RunSkiaBuildAction: ColliderAction {

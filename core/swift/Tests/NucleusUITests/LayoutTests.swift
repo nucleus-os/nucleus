@@ -141,7 +141,13 @@ import Testing
         #expect(resolved.familyName != "DefinitelyMissingNucleusFont")
         #expect(!resolved.postScriptName.isEmpty)
         #expect(resolved.pointSize == 14)
+        // The fallback family decides which widths exist: Apple's system font
+        // carries a condensed face, the Linux sans fallbacks do not.
+        #if canImport(Darwin)
+        #expect(resolved.width == .condensed)
+        #else
         #expect(resolved.width == .standard)
+        #endif
         #expect(
             resolved.slant == .upright || resolved.slant == .italic || resolved.slant == .oblique)
         #expect(

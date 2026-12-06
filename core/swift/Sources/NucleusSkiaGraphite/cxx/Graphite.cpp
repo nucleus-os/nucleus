@@ -15,7 +15,9 @@
 #include <utility>
 #include <vector>
 
+#if !defined(__APPLE__)
 #include <vulkan/vulkan_core.h>
+#endif
 
 #include "modules/skparagraph/include/Paragraph.h"
 
@@ -23,12 +25,15 @@
 
 #include "modules/svg/include/SkSVGDOM.h"
 #include "modules/svg/include/SkSVGSVG.h"
-#if defined(__ANDROID__)
+#if defined(__APPLE__)
+#include "include/ports/SkFontMgr_mac_ct.h"
+#elif defined(__ANDROID__)
 #include "include/ports/SkFontMgr_android.h"
+#include "include/ports/SkFontScanner_FreeType.h"
 #else
 #include "include/ports/SkFontMgr_fontconfig.h"
-#endif
 #include "include/ports/SkFontScanner_FreeType.h"
+#endif
 #include "include/core/SkFontMgr.h"
 #include "include/core/SkStream.h"
 
@@ -59,7 +64,9 @@
 #include "include/gpu/graphite/BackendTexture.h"
 #include "include/gpu/graphite/Image.h"
 #include "include/gpu/MutableTextureState.h"
+#if !defined(__APPLE__)
 #include "include/gpu/vk/VulkanMutableTextureState.h"
+#endif
 #include "include/effects/SkColorMatrix.h"
 #include "include/effects/SkGradient.h"
 #include "include/effects/SkImageFilters.h"
@@ -70,15 +77,24 @@
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
+#include "src/gpu/GpuTypesPriv.h"
+#if defined(__APPLE__)
+// The C++ half of Skia's Metal types: Metal objects cross as `CFTypeRef`, so
+// this translation unit stays C++ rather than Objective-C++.
+#include "include/gpu/graphite/mtl/MtlBackendContext.h"
+#include "include/gpu/graphite/mtl/MtlGraphiteTypes_cpp.h"
+#include "src/gpu/graphite/Caps.h"
+#include "src/gpu/graphite/RecorderPriv.h"
+#else
 #include "include/gpu/graphite/vk/VulkanGraphiteContext.h"
 #include "include/gpu/graphite/vk/VulkanGraphiteTypes.h"
 #include "include/gpu/vk/VulkanBackendContext.h"
 #include "include/gpu/vk/VulkanExtensions.h"
 #include "include/gpu/vk/VulkanMemoryAllocator.h"
 #include "include/gpu/vk/VulkanTypes.h"
-#include "src/gpu/GpuTypesPriv.h"
 #include "src/gpu/vk/VulkanInterface.h"
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanAMDMemoryAllocator.h"
+#endif
 
 namespace nucleus::skia {
 
@@ -295,6 +311,7 @@ SubmissionResult invalidSubmission(Status status, const char *diagnostic) {
 
 std::atomic<TextLayoutBorrow> g_textLayoutBorrow{nullptr};
 
+#if !defined(__APPLE__)
 skgpu::VulkanGetProc makeVulkanGetProc() {
     return [](const char *name, VkInstance instance, VkDevice device) -> PFN_vkVoidFunction {
         if (device != VK_NULL_HANDLE) {
@@ -303,6 +320,7 @@ skgpu::VulkanGetProc makeVulkanGetProc() {
         return vkGetInstanceProcAddr(instance, name);
     };
 }
+#endif
 
 SkBlendMode toSkBlendMode(BlendMode mode) {
     switch (mode) {
@@ -464,9 +482,11 @@ bool setPaintStrokeJoin(Paint &paint, int32_t raw) noexcept {
 // MARK: - Impl definitions
 
 struct GraphiteContext::Impl {
+#if !defined(__APPLE__)
     skgpu::VulkanExtensions extensions;
     sk_sp<skgpu::VulkanInterface> interface;
     sk_sp<skgpu::VulkanMemoryAllocator> allocator;
+#endif
     std::unique_ptr<skgpu::graphite::Context> context;
     std::shared_ptr<SubmissionCompletionState> submissionCompletion =
         std::make_shared<SubmissionCompletionState>();
@@ -997,7 +1017,9 @@ bool looksLikeSvg(const sk_sp<SkData> &data) {
 // renders SVG text as nothing at all, silently. Most icons are pure shapes, but
 // a logo or a wallpaper is exactly where text shows up.
 sk_sp<SkFontMgr> svgFontManager() {
-#if defined(__ANDROID__)
+#if defined(__APPLE__)
+    static sk_sp<SkFontMgr> manager = SkFontMgr_New_CoreText(nullptr);
+#elif defined(__ANDROID__)
     static sk_sp<SkFontMgr> manager =
         SkFontMgr_New_Android(nullptr, SkFontScanner_Make_FreeType());
 #else
@@ -1750,6 +1772,14 @@ UploadTexture Recorder::makeUploadTextureRGBA(
     int32_t width, int32_t height) const noexcept {
     return interopOr(UploadTexture(nullptr), [&] {
     if (!isValid() || width <= 0 || height <= 0) return UploadTexture(nullptr);
+#if defined(__APPLE__)
+    // The backend's own sampled RGBA8 description: a Metal texture descriptor
+    // is Objective-C, and the caps already choose the usage an update needs.
+    const skgpu::graphite::TextureInfo textureInfo =
+        impl_->recorder->priv().caps()->getDefaultSampledTextureInfo(
+            kRGBA_8888_SkColorType, skgpu::Mipmapped::kNo, skgpu::Protected::kNo,
+            skgpu::Renderable::kNo);
+#else
     skgpu::graphite::VulkanTextureInfo info;
     info.fSampleCount = skgpu::graphite::SampleCount::k1;
     info.fMipmapped = skgpu::Mipmapped::kNo;
@@ -1757,9 +1787,12 @@ UploadTexture Recorder::makeUploadTextureRGBA(
     info.fImageTiling = VK_IMAGE_TILING_OPTIMAL;
     info.fImageUsageFlags = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     info.fSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    const skgpu::graphite::TextureInfo textureInfo =
+        skgpu::graphite::TextureInfos::MakeVulkan(info);
+#endif
 
     auto texture = impl_->recorder->createBackendTexture(
-        SkISize::Make(width, height), skgpu::graphite::TextureInfos::MakeVulkan(info));
+        SkISize::Make(width, height), textureInfo);
     if (!texture.isValid()) return UploadTexture(nullptr);
     sk_sp<SkImage> image = SkImages::WrapTexture(
         impl_->recorder.get(), texture, kPremul_SkAlphaType, nullptr);
@@ -1778,6 +1811,69 @@ UploadTexture Recorder::makeUploadTextureRGBA(
     });
 }
 
+#if defined(__APPLE__)
+// The Skia color type a wrapped Metal texture is drawn and read as, from its
+// `MTLPixelFormat`. A format outside this set has no wrapping.
+static SkColorType skColorTypeForMetalPixelFormat(uint64_t pixelFormat) {
+    switch (pixelFormat) {
+        case 70:  // MTLPixelFormatRGBA8Unorm
+        case 71:  // MTLPixelFormatRGBA8Unorm_sRGB
+            return kRGBA_8888_SkColorType;
+        case 80:  // MTLPixelFormatBGRA8Unorm
+        case 81:  // MTLPixelFormatBGRA8Unorm_sRGB
+            return kBGRA_8888_SkColorType;
+        case 90:  // MTLPixelFormatRGB10A2Unorm
+            return kRGBA_1010102_SkColorType;
+        case 94:  // MTLPixelFormatBGR10A2Unorm
+            return kBGRA_1010102_SkColorType;
+        case 115:  // MTLPixelFormatRGBA16Float
+            return kRGBA_F16_SkColorType;
+        default:
+            return kUnknown_SkColorType;
+    }
+}
+
+static skgpu::graphite::BackendTexture metalBackendTexture(
+    const MetalTextureDescriptor &desc) {
+    if (desc.texture == nullptr || desc.width <= 0 || desc.height <= 0) return {};
+    return skgpu::graphite::BackendTextures::MakeMetal(
+        SkISize::Make(desc.width, desc.height), static_cast<CFTypeRef>(desc.texture));
+}
+
+Image Recorder::wrapBackendImage(const MetalTextureDescriptor &desc) const noexcept {
+    return interopOr(Image(nullptr), [&] {
+        if (!isValid()) return Image(nullptr);
+        const skgpu::graphite::BackendTexture backend = metalBackendTexture(desc);
+        if (!backend.isValid()) return Image(nullptr);
+        const SkColorType colorType = skColorTypeForMetalPixelFormat(desc.pixelFormat);
+        if (colorType == kUnknown_SkColorType) return Image(nullptr);
+        const SkAlphaType alphaType =
+            desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
+        auto impl = std::make_shared<Image::Impl>();
+        impl->image = SkImages::WrapTexture(
+            impl_->recorder.get(), backend, colorType, alphaType, nullptr);
+        if (!impl->image) return Image(nullptr);
+        return Image(std::move(impl));
+    });
+}
+
+Surface Recorder::wrapBackendSurface(const MetalTextureDescriptor &desc) const noexcept {
+    return interopOr(Surface(nullptr), [&] {
+        if (!isValid()) return Surface(nullptr);
+        const skgpu::graphite::BackendTexture backend = metalBackendTexture(desc);
+        if (!backend.isValid()) return Surface(nullptr);
+        const SkColorType colorType = skColorTypeForMetalPixelFormat(desc.pixelFormat);
+        if (colorType == kUnknown_SkColorType) return Surface(nullptr);
+        auto impl = std::make_shared<Surface::Impl>();
+        impl->recorder = impl_;
+        impl->surface = SkSurfaces::WrapBackendTexture(
+            impl_->recorder.get(), backend, colorType, /*colorSpace=*/nullptr,
+            /*props=*/nullptr);
+        if (!impl->surface) return Surface(nullptr);
+        return Surface(std::move(impl));
+    });
+}
+#else
 // Graphite currently models Vulkan tiling as a binary optimal/linear choice.
 // VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT is neither, but VulkanCaps classifies
 // every non-optimal value as linear and consequently tests the image against
@@ -1882,6 +1978,8 @@ Surface Recorder::wrapBackendSurface(const VulkanImageDescriptor &desc) const no
     return Surface(std::move(impl));
     });
 }
+
+#endif
 
 Recording Recorder::snapRecording() const noexcept {
     return interopOr(Recording(nullptr), [&] {
@@ -1993,6 +2091,7 @@ SubmissionResult GraphiteContext::submitAsyncSimulatingInsertStatus(
     });
 }
 
+#if !defined(__APPLE__)
 SubmissionResult GraphiteContext::submitWithSemaphores(
     const Recording &recording,
     std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
@@ -2116,6 +2215,8 @@ SubmissionResult GraphiteContext::submitForPresent(
     return result;
     });
 }
+
+#endif
 
 uint64_t GraphiteContext::pollCompletedSubmissionSerial() const noexcept {
     return interopOr(uint64_t{0}, [&] {
@@ -2329,6 +2430,24 @@ SurfaceReadback GraphiteContext::beginSurfaceReadbackBGRARegion(
 
 // MARK: - Context factory
 
+#if defined(__APPLE__)
+GraphiteContext makeGraphiteMetalContext(
+    const MetalContextDescriptor &descriptor) noexcept {
+    return interopOr(GraphiteContext(nullptr), [&] {
+        if (descriptor.device == nullptr || descriptor.queue == nullptr) {
+            return GraphiteContext(nullptr);
+        }
+        skgpu::graphite::MtlBackendContext backend;
+        backend.fDevice.retain(static_cast<CFTypeRef>(descriptor.device));
+        backend.fQueue.retain(static_cast<CFTypeRef>(descriptor.queue));
+        auto impl = std::make_shared<GraphiteContext::Impl>();
+        skgpu::graphite::ContextOptions options;
+        impl->context = skgpu::graphite::ContextFactory::MakeMetal(backend, options);
+        if (!impl->context) return GraphiteContext(nullptr);
+        return GraphiteContext(std::move(impl));
+    });
+}
+#else
 GraphiteContext makeGraphiteVulkanContext(
     const VulkanContextDescriptor &descriptor) noexcept {
     return interopOr(GraphiteContext(nullptr), [&] {
@@ -2380,5 +2499,6 @@ GraphiteContext makeGraphiteVulkanContext(
         return GraphiteContext(std::move(impl));
     });
 }
+#endif
 
 }  // namespace nucleus::skia

@@ -211,7 +211,8 @@ package struct ComponentRegistry {
             nativeSysroot: swiftTargetSDK.nativeSysroot,
             packageRootViews: nativeBuilder.packageRootViews)
         var buildContexts: [RecipeBuildContextID: SwiftPMInvocation] = [
-            .hostDebug: try await context.swiftPMInvocation()
+            .hostDebug: try await context.swiftPMInvocation(),
+            .macOSARM64: try await macOSSwiftPMInvocation(),
         ]
         var linuxReleaseContexts: [PlatformArchitecture: SwiftPMInvocation] = [:]
         for architecture in PlatformArchitecture.allCases {
@@ -1536,6 +1537,31 @@ package struct ComponentRegistry {
                 externals.appending("vulkanmemoryallocator/include"),
                 externals.appending("vulkan-headers/include"),
             ])
+    }
+
+    /// The macOS host build against the Metal render SDK.
+    ///
+    /// Skia's headers arrive through the SDK's include links, which resolve to
+    /// this checkout, and their root-relative vendored includes through the
+    /// materialized DEPS root, searched first for the reason the container
+    /// contexts give. Both are system directories: third-party headers held to
+    /// the host compiler's warnings would fail a build that treats them as
+    /// errors, for code Nucleus does not own.
+    private func macOSSwiftPMInvocation() async throws -> SwiftPMInvocation {
+        let render = context.nativeSDKRoot(
+            named: CoreColliderRecipe.macOSNativeSDKName
+        ).appending("render")
+        let skiaSources = CoreColliderRecipe.skiaMaterializationRoot(
+            cacheRoot: context.cacheRoot)
+        let includeFlags = [
+            skiaSources,
+            render.appending("include/skia"),
+            render.appending("include/skia/src"),
+        ].flatMap { ["-isystem", $0.string] }
+        return try await context.swiftPMInvocation(
+            cFlags: includeFlags,
+            cxxFlags: includeFlags,
+            linkerFlags: ["-L\(render.appending("lib/skia-graphite").string)"])
     }
 
     private func swiftTargetSDKGenerationConfiguration(

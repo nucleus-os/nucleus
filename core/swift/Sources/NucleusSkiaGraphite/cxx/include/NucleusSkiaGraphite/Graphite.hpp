@@ -1,4 +1,5 @@
-// NucleusSkiaGraphite — a C++ façade over Skia Graphite (Vulkan backend)
+// NucleusSkiaGraphite — a C++ façade over Skia Graphite. Apple targets use the
+// Metal backend; every other target uses the Vulkan backend.
 //
 // Replaces the `void *` surface of render-cxx/skia/skia_render_bridge.h
 // with concrete typed classes. `sk_sp`, `std::unique_ptr`, Skia templates, and
@@ -36,6 +37,15 @@ namespace nucleus::skia {
 
 struct GraphiteInternalAccess;
 
+#if defined(__APPLE__)
+/// The Metal device and command queue for Graphite context creation, as
+/// `CFTypeRef` values (`id<MTLDevice>`, `id<MTLCommandQueue>`). The context
+/// retains both for its lifetime; the descriptor itself borrows them.
+struct MetalContextDescriptor {
+    const void *device = nullptr;
+    const void *queue = nullptr;
+};
+#else
 /// Borrowed Vulkan handles for Graphite context creation. Every pointer is
 /// borrowed: the façade never destroys the instance, device, or queue. The
 /// extension name arrays must outlive the `makeGraphiteVulkanContext` call only.
@@ -53,6 +63,7 @@ struct VulkanContextDescriptor {
     const char *const * NUCLEUS_COUNTED_BY_OR_NULL(deviceExtensionCount)
         deviceExtensions = nullptr;
 };
+#endif
 
 #undef NUCLEUS_COUNTED_BY_OR_NULL
 
@@ -523,6 +534,18 @@ RasterDecodeResult decodeEncodedImageMemory(
     std::span<const uint8_t> bytes [[clang::noescape]],
     int32_t maxWidth, int32_t maxHeight) noexcept;
 
+#if defined(__APPLE__)
+/// A borrowed `id<MTLTexture>` to wrap as a Graphite image or render target. The
+/// façade never retains it: the owner keeps the texture alive for as long as a
+/// wrapping `Image` or `Surface` is in use.
+struct MetalTextureDescriptor {
+    const void *texture = nullptr;  // id<MTLTexture> (borrowed)
+    int32_t width = 0;
+    int32_t height = 0;
+    uint64_t pixelFormat = 0;       // MTLPixelFormat
+    bool hasAlpha = true;           // premultiplied RGBA vs opaque
+};
+#else
 /// A borrowed Vulkan image to wrap as a Graphite-sampleable `Image` (an imported
 /// client DMA-BUF or a compositor render texture). The façade never owns the
 /// image or its memory — the Swift `VkOwned` owner outlives the wrap. Mirrors
@@ -541,6 +564,7 @@ struct VulkanImageDescriptor {
     uint32_t queueFamilyIndex = 0;  // VK_QUEUE_FAMILY_FOREIGN_EXT / _IGNORED for imports
     bool hasAlpha = true;           // premultiplied RGBA vs opaque
 };
+#endif
 
 class Surface {
 public:
@@ -608,6 +632,14 @@ public:
     /// Allocate a non-renderable sampled RGBA8 texture. `updateRGBA` records its
     /// transfer into this recorder; callers must snap and submit before sampling.
     UploadTexture makeUploadTextureRGBA(int32_t width, int32_t height) const noexcept;
+#if defined(__APPLE__)
+    /// Wrap a borrowed Metal texture as a sampleable `Image`. Invalid on an
+    /// unusable descriptor.
+    Image wrapBackendImage(const MetalTextureDescriptor &descriptor) const noexcept;
+    /// Wrap a borrowed Metal texture as a render-target `Surface`. Invalid if
+    /// the texture is not render-target usable or its format is unsupported.
+    Surface wrapBackendSurface(const MetalTextureDescriptor &descriptor) const noexcept;
+#else
     /// Wrap a borrowed Vulkan image as a sampleable `Image` (DMA-BUF import /
     /// compositor render texture). Invalid on an unusable descriptor.
     Image wrapBackendImage(const VulkanImageDescriptor &descriptor) const noexcept;
@@ -616,6 +648,7 @@ public:
     /// image or its memory; the Swift owner outlives the surface. Invalid if the
     /// descriptor lacks `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT`.
     Surface wrapBackendSurface(const VulkanImageDescriptor &descriptor) const noexcept;
+#endif
     Recording snapRecording() const noexcept;
 
 private:
@@ -633,6 +666,7 @@ public:
     /// borrowed Vulkan device is still alive. Idempotent.
     void reset() noexcept;
     Recorder makeRecorder() const noexcept;
+#if !defined(__APPLE__)
     /// Insert exactly one recording, signal the borrowed Vulkan binary
     /// semaphore, and submit without waiting on the CPU. The Linux DRM backend
     /// exports that semaphore as a sync_file for KMS IN_FENCE_FD.
@@ -654,6 +688,7 @@ public:
         std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
         uintptr_t signalSemaphore, uint32_t presentQueueFamily,
         uint64_t submissionSerial, bool requestGpuTiming) const noexcept;
+#endif
     /// Submit ordinary Graphite work without a CPU wait. Completion advances the
     /// same monotonically increasing serial observed by
     /// `pollCompletedSubmissionSerial`.
@@ -689,10 +724,18 @@ private:
     std::shared_ptr<Impl> impl_;
 };
 
+#if defined(__APPLE__)
+/// Create a Graphite context over the Metal device and queue. The returned
+/// context is invalid (`isValid() == false`) if creation failed; no exception
+/// is thrown.
+GraphiteContext makeGraphiteMetalContext(
+    const MetalContextDescriptor &descriptor) noexcept;
+#else
 /// Create a Graphite context over the borrowed Vulkan handles. The returned
 /// context is invalid (`isValid() == false`) if creation failed; no exception
 /// is thrown.
 GraphiteContext makeGraphiteVulkanContext(
     const VulkanContextDescriptor &descriptor) noexcept;
+#endif
 
 }  // namespace nucleus::skia
