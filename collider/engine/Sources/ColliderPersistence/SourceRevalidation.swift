@@ -24,8 +24,8 @@ public enum SourceClosureIdentity {
     /// that is what makes the outer value depend on them -- and then discards
     /// those values. A caller that needs them per checkout was re-deriving
     /// what this walk had just computed, which meant reading every submodule
-    /// twice: 165,175 paths of llvm-project, 31,220 of swift, 12,374 of
-    /// hermes, once to reach the closure digest and once more to name it.
+    /// twice: 31,220 paths of swift and 12,374 of hermes among them, once to
+    /// reach the closure digest and once more to name it.
     ///
     /// Keeping them is not a second source of truth. Each value is the one the
     /// nested walk produced, so a per-checkout digest and the closure digest

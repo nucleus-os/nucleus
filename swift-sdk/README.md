@@ -38,7 +38,7 @@ sole target-Swift inputs; an official Linux runtime tarball is not mixed into
 the SDK.
 
 The root gitlinks are the sole source-revision authority. The runtime source
-closure is `libxml2`, `llvm-project`, `swift`, `swift-collections`,
+closure is `libxml2`, `swift`, `swift-collections`,
 `swift-corelibs-foundation`, `swift-corelibs-libdispatch`,
 `swift-corelibs-xctest`, `swift-experimental-string-processing`,
 `swift-foundation`, `swift-foundation-icu`, and `swift-testing`. The
@@ -62,9 +62,10 @@ module bundled with the host toolchain. This is required even at the same
 source revision: host-side macro expansion and Linux-side test execution must
 refer to the same protocol metadata identity.
 
-Upstream `build-script` requires `llvm-project` while configuring the amd64
-cross host, but the pipeline gives that product an empty build target list and
-uses the builder image's LLVM and Clang. Swift Testing is built explicitly with
+The runtime build compiles no LLVM: both architectures take LLVM and Clang
+from the builder image through `LLVM_DIR` and `Clang_DIR`, and the Swift fork
+skips configuring the LLVM product for a host that builds no LLVM target, so
+`llvm-project` is not part of the source closure. Swift Testing is built explicitly with
 CMake after each architecture's Foundation build because upstream
 `build-script` skips it for this Linux cross-product configuration. The runtime
 task and validator require both its module interface and dynamic library.

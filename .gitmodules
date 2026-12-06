@@ -37,9 +37,6 @@
 [submodule "swift-sdk/source/libxml2"]
 	path = swift-sdk/source/libxml2
 	url = https://github.com/gnome/libxml2.git
-[submodule "swift-sdk/source/llvm-project"]
-	path = swift-sdk/source/llvm-project
-	url = https://github.com/swiftlang/llvm-project.git
 [submodule "swift-sdk/source/swift"]
 	path = swift-sdk/source/swift
 	url = git@github.com:nucleus-os/swift.git

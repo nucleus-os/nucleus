@@ -40,7 +40,7 @@ public struct ProductArtifactSourceSnapshot: Codable, Equatable, Sendable {
         // Digesting the closure descends into every submodule under it, so the
         // per-submodule digests below are the values that walk already
         // produced. Recomputing them read the whole submodule graph a second
-        // time -- llvm-project's 165,175 paths twice per capture -- for
+        // time -- the swift checkout's 31,220 paths twice per capture -- for
         // numbers the first read had in hand.
         let closure = try await SourceClosureIdentity.capture(
             sourcePaths,

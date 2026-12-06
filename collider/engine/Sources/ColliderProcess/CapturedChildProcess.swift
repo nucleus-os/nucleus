@@ -36,9 +36,9 @@ public enum CapturedChildProcess {
     /// Bounds a runaway child rather than a legitimate one.
     ///
     /// A Git listing grows with the number of tracked paths, and the largest
-    /// tree in the source closure is `llvm-project`: 165k paths, whose
-    /// `ls-files -s -z` output is just under 17 MB. This limit is roughly
-    /// sixty times that, which no real repository listing reaches, so hitting
+    /// trees a source closure has held reach 165k paths, whose `ls-files -s
+    /// -z` output is just under 17 MB. This limit is roughly sixty times
+    /// that, which no real repository listing reaches, so hitting
     /// it means a runaway child or a wrong command rather than a large
     /// checkout. Exceeding it fails rather than truncates, because a silently
     /// truncated capture would feed source provenance and change task

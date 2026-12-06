@@ -3,7 +3,7 @@
 #
 # `git submodule update` fetches a missing commit by first fetching every ref
 # of the submodule's remote, and only then the commit itself. For a repository
-# like swiftlang/llvm-project that is hundreds of thousands of objects across
+# like swiftlang/swift that is hundreds of thousands of objects across
 # release branches no build reads. Fetching the pinned commit by name receives
 # only its missing history. A submodule this checkout has never cloned still
 # takes a full clone once; every later move is incremental.
