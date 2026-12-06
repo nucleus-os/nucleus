@@ -76,7 +76,10 @@ for role in install extract; do
             escaped_url=$(printf '%s' "$encoded_url" | sed 's/%/\\x/g')
             url=$(printf '%b' "$escaped_url")
             record=$(awk -F '\t' -v url="$url" '$1 == url { print; exit }' "$catalog")
-            test -n "$record"
+            if test -z "$record"; then
+                printf 'apt selected %s, which no indexed SHA512 record describes\n' "$url" >&2
+                exit 1
+            fi
             printf '%s\t%s\n' "$role" "$record"
         done >> /output/packages.tsv
 done

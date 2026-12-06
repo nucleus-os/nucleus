@@ -67,7 +67,10 @@ sed -n "s/^'\([^']*\)'.*/\1/p" /output/install-uris.txt \
         escaped_url=$(printf '%s' "$encoded_url" | sed 's/%/\\x/g')
         url=$(printf '%b' "$escaped_url")
         record=$(awk -F '\t' -v url="$url" '$1 == url { print; exit }' "$catalog")
-        test -n "$record"
+        if test -z "$record"; then
+            printf 'apt selected %s, which no indexed SHA512 record describes\n' "$url" >&2
+            exit 1
+        fi
         printf 'install\t%s\n' "$record"
     done >> /output/packages.tsv
 sort -u -o /output/packages.tsv /output/packages.tsv
