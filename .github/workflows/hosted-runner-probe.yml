@@ -1,0 +1,175 @@
+name: hosted-runner-probe
+
+# Phase 1 of docs/hosted-ci-plan.md: record what each GitHub-hosted runner
+# label provides, so the plan can assign runner sizes and lane placements. It
+# builds nothing and publishes nothing; every finding goes to the job summary.
+# Larger-runner labels are added through the input once they exist.
+
+on:
+  workflow_dispatch:
+    inputs:
+      linux-labels:
+        description: JSON array of Linux runner labels to probe
+        required: true
+        default: '["ubuntu-26.04", "ubuntu-26.04-arm"]'
+        type: string
+      macos-labels:
+        description: JSON array of macOS runner labels to probe
+        required: true
+        default: '["xcode-27"]'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        label: ${{ fromJSON(inputs.linux-labels) }}
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Probe the runner
+        shell: bash
+        run: |
+          set -uo pipefail
+          summary="${GITHUB_STEP_SUMMARY}"
+          section() { printf '\n### %s\n\n```\n' "$1" >> "$summary"; }
+          end() { printf '```\n' >> "$summary"; }
+          record() { "$@" >> "$summary" 2>&1; printf '[exit %s]\n' "$?" >> "$summary"; }
+
+          printf '## %s\n' "${{ matrix.label }}" >> "$summary"
+
+          section 'System'
+          record uname -a
+          record cat /etc/os-release
+          record nproc
+          record free -g
+          end
+
+          section 'Disk'
+          record df -h / /mnt "${RUNNER_TEMP}"
+          end
+
+          section 'Toolchains'
+          record swift --version
+          record clang --version
+          record gcc --version
+          record cmake --version
+          record ninja --version
+          record meson --version
+          echo "ANDROID_HOME=${ANDROID_HOME:-} ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-} ANDROID_NDK_LATEST_HOME=${ANDROID_NDK_LATEST_HOME:-}" >> "$summary"
+          record ls "${ANDROID_HOME:-/nonexistent}/ndk"
+          end
+
+          section 'KVM'
+          record ls -l /dev/kvm
+          record test -r /dev/kvm -a -w /dev/kvm
+          end
+
+          section 'vkms'
+          record sudo modprobe vkms
+          record ls -l /dev/dri
+          record apt-cache policy "linux-modules-extra-$(uname -r)"
+          end
+
+          section 'Unprivileged user namespaces and bubblewrap'
+          record sysctl kernel.unprivileged_userns_clone kernel.apparmor_restrict_unprivileged_userns
+          record sudo apt-get install --yes --no-install-recommends bubblewrap
+          record bwrap --version
+          # The sandbox Collider's Linux executor uses: the host's /usr,
+          # /etc, and /opt read-only over a fresh root, so the canonical
+          # /nucleus paths can be created; a private /tmp; a writable bind;
+          # and no network.
+          mkdir -p "${RUNNER_TEMP}/bwrap-out"
+          record bwrap --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt \
+            --symlink usr/bin /bin --symlink usr/sbin /sbin \
+            --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+            --dev /dev --proc /proc --tmpfs /tmp \
+            --bind "${RUNNER_TEMP}/bwrap-out" /nucleus/cache \
+            --unshare-all --die-with-parent \
+            sh -c 'touch /nucleus/cache/written && ! touch /usr/denied 2>/dev/null && ! getent hosts github.com'
+          record ls "${RUNNER_TEMP}/bwrap-out"
+          end
+
+          section 'Declared Ubuntu packages'
+          # The native builder's request, installed natively: the second
+          # architecture's entries are dropped.
+          grep -v ':amd64$' collider/images/native-builder/apt-install-packages.txt \
+            > "${RUNNER_TEMP}/packages.txt"
+          start=$(date +%s)
+          record sudo apt-get update --quiet
+          record xargs --arg-file="${RUNNER_TEMP}/packages.txt" \
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --quiet=2
+          echo "install seconds: $(( $(date +%s) - start ))" >> "$summary"
+          record df -h /
+          end
+
+          section 'Podman'
+          record podman --version
+          record podman pull --quiet docker.io/library/debian:stable-slim
+          record podman run --rm --network none \
+            --volume "${RUNNER_TEMP}/bwrap-out:/probe:Z" \
+            docker.io/library/debian:stable-slim sh -c 'ls /probe && ! getent hosts github.com'
+          end
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        label: ${{ fromJSON(inputs.macos-labels) }}
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 30
+    steps:
+      - name: Probe the runner
+        shell: bash
+        run: |
+          set -uo pipefail
+          summary="${GITHUB_STEP_SUMMARY}"
+          section() { printf '\n### %s\n\n```\n' "$1" >> "$summary"; }
+          end() { printf '```\n' >> "$summary"; }
+          record() { "$@" >> "$summary" 2>&1; printf '[exit %s]\n' "$?" >> "$summary"; }
+
+          printf '## %s\n' "${{ matrix.label }}" >> "$summary"
+
+          section 'System'
+          record sw_vers
+          record sysctl -n machdep.cpu.brand_string hw.ncpu hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu hw.memsize
+          end
+
+          section 'Disk'
+          record df -h / /System/Volumes/Data "${RUNNER_TEMP}"
+          end
+
+          section 'Xcode'
+          record ls -d /Applications/Xcode*.app
+          record xcodebuild -version
+          record swift --version
+          record xcrun --find metal
+          end
+
+          section 'Metal'
+          cat > "${RUNNER_TEMP}/metal.swift" <<'SWIFT'
+          import Metal
+          guard let device = MTLCreateSystemDefaultDevice() else {
+              print("no Metal device")
+              exit(1)
+          }
+          print("name:", device.name)
+          print("apple9:", device.supportsFamily(.apple9))
+          print("apple8:", device.supportsFamily(.apple8))
+          print("apple7:", device.supportsFamily(.apple7))
+          print("recommendedMaxWorkingSetSize:", device.recommendedMaxWorkingSetSize)
+          SWIFT
+          record swift "${RUNNER_TEMP}/metal.swift"
+          end
+
+          section 'Virtualization'
+          record sysctl -n kern.hv_support kern.hv_vmm_present
+          end
