@@ -64,11 +64,14 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   runs to what you changed, push, read the CI result for the revision at the
   tip, and say which tests you ran locally and which are left to CI. A filtered
   run never counts as the full gate.
-- Run `tools/check-hygiene.sh` before pushing; CI runs the same checks (Swift
-  formatting, the Collider skill against Collider's command grammar, the React
-  Native workspace's Prettier, ESLint, and `tsc`, and `shellcheck`), and `--fix`
-  rewrites what is mechanical, regenerating the skill. Keep
-  repository-wide reformatting out of functional changes.
+- Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
+  hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI
+  runs the same checks over the whole tree (Swift formatting, the Collider
+  skill against Collider's command grammar, the React Native workspace's
+  Prettier, ESLint, and `tsc`, and `shellcheck`). `--fix` rewrites what is
+  mechanical, regenerating the skill. Never bypass the hook with
+  `--no-verify` to push a failure. Keep repository-wide reformatting out of
+  functional changes.
 - Test behavior and runtime contracts, never source shape or whether a
   declaration exists.
 - Containers never reach external networks: acquisition runs on the host first.

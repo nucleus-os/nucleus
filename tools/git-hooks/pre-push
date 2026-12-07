@@ -1,0 +1,24 @@
+#!/bin/bash
+# Checks the hygiene of what a push sends before it leaves the machine: each
+# pushed ref's new commits, through tools/check-hygiene.sh --changes. A clone
+# enables it with `git config core.hooksPath tools/git-hooks`. Protected-main CI
+# still checks the whole tree; `git push --no-verify` skips this hook.
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+zero=$(git hash-object --stdin </dev/null | tr '0-9a-f' '0')
+empty_tree=$(git hash-object -t tree /dev/null)
+
+status=0
+while read -r _ local_sha _ remote_sha; do
+  # A deleted ref sends nothing.
+  [[ $local_sha == "$zero" ]] && continue
+  # The commits the remote lacks: past what the ref held there, or, for a new
+  # ref or one whose remote commit is not here, past where it leaves main.
+  if [[ $remote_sha != "$zero" ]] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    base=$remote_sha
+  else
+    base=$(git merge-base origin/main "$local_sha" 2>/dev/null) || base=$empty_tree
+  fi
+  "$root/tools/check-hygiene.sh" --changes "$base..$local_sha" </dev/null || status=1
+done
+exit "$status"
