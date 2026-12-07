@@ -21,12 +21,15 @@ Verification runs in tiers:
    Collider's host tests, and every lane that needs no GPU or physical
    hardware, after GitHub's first-time-contributor approval and nothing else.
    Hosted runners are discarded after each job and hold nothing of the
-   project's, so this tier needs no approval of its own. Most pull requests
-   need no other tier.
-2. **The contributor tenant.** Android lanes, and the rest of what hosted
-   runners cannot run, execute on the M2 Ultra and the Linux host in a third
-   account, `nucleus-contributor`, beside the CI and development accounts, and
-   only for an exact commit the maintainer approved.
+   project's, so this tier needs no approval of its own. It never builds the
+   samples: a sample compiles only against a complete SDK distribution of the
+   pull request, and this tier assembles none. Most pull requests need no
+   other tier.
+2. **The contributor tenant.** Android lanes, the SDK distribution and the
+   samples built against it, and the rest of what hosted runners cannot run,
+   execute on the M2 Ultra and the Linux host in a third account,
+   `nucleus-contributor`, beside the CI and development accounts, and only for
+   an exact commit the maintainer approved.
 3. **Allowlisted contributors.** Members of the `nucleus-os/contributors` team
    reach the contributor tenant without per-commit approval, unless the pull
    request changes code that executes during the build. A GPU lane always
@@ -103,9 +106,10 @@ runner group without starting a job.
 Collider runs on hosted `xcode-27` and `ubuntu-26.04` runners from a contributor
 setup. It fetches protected main's attested products, so a 4-vCPU runner
 builds only what the pull request changed. Each lane declares whether it needs
-a GPU, physical hardware, or the M2's Android builder. The hosted job runs
-every lane that needs none of them, and lists the lanes it left to the
-contributor tenant.
+a GPU, physical hardware, the M2's Android builder, or the SDK distribution.
+The hosted job runs every lane that needs none of them, and lists the lanes it
+left to the contributor tenant. The SDK distribution and the samples check are
+always among them.
 
 Gate: a pull request that changes NucleusUI runs the macOS lanes on `xcode-27`;
 one that changes the compositor runs the GPU-free Linux lanes on
@@ -169,10 +173,21 @@ so its definition always comes from `main`. Its jobs:
 3. **Verification.** The job runs on the tenant's runner with
    `permissions: {}`. It checks out the commit admission captured, by its full
    hash, never "the pull request's head", and runs the lanes Phase 2 left to
-   the tenant. It uploads Collider's run summary as an artifact.
-4. **Reporting.** A hosted job reads that artifact as data and posts an
-   advisory commit status on that commit. It runs nothing from the pull
-   request.
+   the tenant, including the SDK distribution. It uploads Collider's run
+   summary and the SDK release as artifacts.
+4. **Samples.** A stock hosted runner per platform whose SDK release the
+   tenant produced builds the samples, as protected main's samples check does,
+   but against that release instead of a published version. The job assembles
+   the release into a local `nucleus-sdk` repository. Its manifest names the
+   binary artifacts by path, and it is tagged with the version after the
+   latest published one. A SwiftPM mirror in the check's own configuration
+   redirects the samples' `nucleus-sdk` dependency to that repository, so
+   `tools/check-samples.sh` accepts a local SDK repository in place of a
+   published version. Nothing reaches the `nucleus-sdk` repository, its
+   releases, or its documentation site.
+5. **Reporting.** A hosted job reads the run summary and the samples result as
+   data, and posts advisory commit statuses on that commit. It runs nothing
+   from the pull request.
 
 Every new push creates a new run, so it needs its own approval.
 
@@ -183,6 +198,8 @@ Gate:
 - An allowlisted author's build-executing change waits for approval, and the
   same author's other changes run without it.
 - The verification job's environment holds no token.
+- A pull request that changes a public API a sample uses fails its samples
+  check, and leaves `nucleus-sdk` untouched.
 - The status names the exact commit it verified.
 
 ## Phase 5: Admit GPU Lanes on Per-Commit Approval
@@ -206,7 +223,8 @@ node or the reserved GPU fails.
 - Do not treat a contributor result as a merge gate or a release input; only
   the protected-main sweep is either.
 - Do not let contributor runs publish, sign, or attest anything, or fetch
-  anything protected main did not attest.
+  anything protected main did not attest. A contributor SDK release exists only
+  as a workflow artifact and in the samples check's local repository.
 - Do not run contributor lanes in a macOS virtual machine on the M2. The M2
   has no nested virtualization, so the Android container lanes could not run
   there.
