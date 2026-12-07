@@ -90,8 +90,7 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   `kebab-case.md` name, and [docs/README.md](docs/README.md) is its inventory and
   execution order. Package `README.md` files, this guide, and skills stay beside
   what they describe. Moving or renaming a document updates every reference to
-  it. Run `python3 tools/check-documentation-layout.py` after changing
-  documentation.
+  it.
 - Write documents directly: invariant first, direct voice, the ideal solution
   without hedging. Plans use strictly sequential phases and technical ordering
   ("lands with", "as part of phase N"), never git or release mechanics.

@@ -1279,9 +1279,8 @@ Use one GitHub concurrency group for protected `main` build verification. A
 newer admitted revision containing any non-documentation path cancels a
 superseded queued or running revision; Collider performs cooperative
 cancellation, cleanup, run finalization, and admission release without deleting
-valid persistent state. A documentation-only push never creates that workflow
-run. Its dedicated GitHub-hosted workflow validates documentation layout under
-a distinct concurrency group and never requests the M2 runner. GitHub manual
+valid persistent state. A documentation-only push runs no workflow and never
+requests the M2 runner. GitHub manual
 reruns and locally initiated branch, dirty, debug, and release builds join the
 same machine admission and cache domain without becoming CI events.
 

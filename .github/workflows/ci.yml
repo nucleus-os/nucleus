@@ -4,9 +4,9 @@ on:
   push:
     branches:
       - main
-    # Documentation has its own GitHub-hosted validation workflow. Suppressing
-    # a docs-only heavy run is what prevents it from joining this concurrency
-    # group and cancelling useful M2 Ultra work already in flight. Any path not
+    # Documentation runs no verification. Suppressing a docs-only heavy run is
+    # what prevents it from joining this concurrency group and cancelling useful
+    # M2 Ultra work already in flight. Any path not
     # ignored here, including a source path in a mixed push, still runs the
     # complete protected-main graph.
     paths-ignore:
