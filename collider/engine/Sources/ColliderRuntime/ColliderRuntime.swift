@@ -90,6 +90,9 @@ public actor ColliderRuntime {
     /// exists -- and it is now visible as absence rather than as a backend that
     /// throws when asked anything.
     public nonisolated var hasOCIRuntimeBackend: Bool { ociBackend != nil }
+    /// The Linux role's build sandbox, which every native Linux action's
+    /// commands run in; nil on a role that executes no native Linux action.
+    let sandbox: BubblewrapSandbox?
 
     public init(
         logging: CommandLogging? = nil,
@@ -105,7 +108,8 @@ public actor ColliderRuntime {
             ociConfiguration: .engineDefault,
             outputSilenceBound: outputSilenceBound,
             ociBackend: nil,
-            ociStore: nil)
+            ociStore: nil,
+            sandbox: nil)
     }
 
     public init(
@@ -116,7 +120,8 @@ public actor ColliderRuntime {
         ociConfiguration: OCIRuntimeConfiguration,
         outputSilenceBound: Duration = defaultOutputSilenceBound,
         ociBackend: (any OCIRuntimeBackend)? = nil,
-        ociStore: (any OCIStoreInspection)? = nil
+        ociStore: (any OCIStoreInspection)? = nil,
+        sandbox: BubblewrapSandbox? = nil
     ) {
         self.logging = logging
         self.outputSilenceBound = outputSilenceBound
@@ -126,6 +131,7 @@ public actor ColliderRuntime {
         self.ociConfiguration = ociConfiguration
         self.ociBackend = ociBackend
         self.ociStore = ociStore
+        self.sandbox = sandbox
     }
 
     /// The container store reader, or a failure that says it is missing.
@@ -273,7 +279,7 @@ public actor ColliderRuntime {
             },
             commands: ActionCommandExecutor { command in
                 try await self.execute(
-                    command,
+                    try self.sandboxed(command, requirements: action.requirements),
                     stage: stage,
                     operationName: action.kind.rawValue)
             },
@@ -373,6 +379,22 @@ public actor ColliderRuntime {
                     in: logging.run)
             }
         }
+    }
+
+    /// `command` as a native Linux action runs it: inside the sandbox, after
+    /// creating the directories the sandbox binds.
+    nonisolated func sandboxed(
+        _ command: CommandSpec,
+        requirements: ActionRequirements
+    ) throws -> CommandSpec {
+        guard BubblewrapSandbox.applies(to: requirements) else { return command }
+        guard let sandbox else { throw RuntimeFailure.noBuildSandbox }
+        let exists = { (path: FilePath) in FileManager.default.fileExists(atPath: path.string) }
+        for directory in sandbox.preparedDirectories(for: requirements, exists: exists) {
+            try FileManager.default.createDirectory(
+                atPath: directory.string, withIntermediateDirectories: true)
+        }
+        return sandbox.wrapping(command, requirements: requirements, exists: exists)
     }
 
     public func shutdown() async {

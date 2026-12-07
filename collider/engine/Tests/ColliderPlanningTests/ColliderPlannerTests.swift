@@ -385,7 +385,7 @@ import Testing
     #expect(guest?.backend == .appleContainer)
     let linux = try await plan(
         role: .linuxX86_64, execution: .linuxX86_64Native, artifact: .linuxX86_64)
-    #expect(linux?.backend == .native)
+    #expect(linux?.backend == .bubblewrap)
     #expect(linux?.runner == BuildRole.linuxX86_64.runner)
 
     do {

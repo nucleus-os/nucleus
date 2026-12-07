@@ -119,6 +119,7 @@ public struct ArtifactTarget: Codable, Hashable, Sendable {
 
 public enum ExecutionBackend: String, Codable, Hashable, Sendable {
     case appleContainer = "apple-container"
+    case bubblewrap
     case native
 }
 
@@ -196,7 +197,7 @@ public struct BuildExecutorContext: Hashable, Sendable {
             executors = [
                 BuildExecutor(
                     platform: .linuxX86_64Native,
-                    backend: .native,
+                    backend: .bubblewrap,
                     executableArchitectures: [.x86_64])
             ]
         }

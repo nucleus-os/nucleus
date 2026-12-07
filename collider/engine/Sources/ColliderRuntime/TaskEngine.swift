@@ -1023,6 +1023,7 @@ public enum RuntimeFailure: Error, CustomStringConvertible, Sendable {
     case outputSilenceExceeded(Duration)
     case swiftBuildFailed(attribution: String, reason: String)
     case unschedulableTaskPlan([String])
+    case noBuildSandbox
 
     public var description: String {
         switch self {
@@ -1036,6 +1037,9 @@ public enum RuntimeFailure: Error, CustomStringConvertible, Sendable {
         case .unschedulableTaskPlan(let tasks):
             "task plan has unsatisfied synthesized-build dependencies: "
                 + tasks.joined(separator: ", ")
+        case .noBuildSandbox:
+            "a native Linux action runs only in the Linux role's build sandbox, "
+                + "and this runtime has none"
         }
     }
 }
