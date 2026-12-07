@@ -319,8 +319,10 @@ private func runGit(_ arguments: [String]) throws -> String {
     #expect(first != PublishSDKSnapshotAction.version(tree: "4b825dc7"))
 }
 
-/// The site documents what the products re-export, each module under its own
-/// name, and converts dependencies first so links between modules resolve.
+/// The site documents what the products re-export on macOS, each module under
+/// its own name, and converts dependencies first so links between modules
+/// resolve. A re-export of a module the facade does not depend on on macOS is
+/// one macOS does not build, and is not documented.
 @Test func macOSSDKDocsDocumentTheReexportedModulesInDependencyOrder() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("sdk-docs-\(UUID().uuidString)")
@@ -332,14 +334,16 @@ private func runGit(_ arguments: [String]) throws -> String {
         try Data(text.utf8).write(to: url)
     }
     try write(
-        "@_exported import UI\n#if os(macOS)\n  @_exported import Metal2D\n#endif\n",
+        "@_exported import UI\n#if os(macOS)\n  @_exported import Metal2D\n#endif\n"
+            + "#if os(Linux)\n@_exported import DmaBuf\n#endif\n",
         "Facade/F.swift")
+    try write("public struct Buffer {}\n", "DmaBuf/D.swift")
     try write("@_exported public import Types\nimport Hidden\n", "UI/UI.swift")
     try write("public struct Rect {}\n", "Types/Types.swift")
     try write("public struct Hidden {}\n", "Hidden/Hidden.swift")
     try write("@_exported import UI\n", "Metal2D/M.swift")
     let root = FilePath(directory.path)
-    let sources = ["Facade", "UI", "Types", "Hidden", "Metal2D"].map {
+    let sources = ["Facade", "UI", "Types", "Hidden", "Metal2D", "DmaBuf"].map {
         SDKPackageTree.Source(name: $0, path: root.appending($0))
     }
     let action = BuildMacOSSDKDocsAction(

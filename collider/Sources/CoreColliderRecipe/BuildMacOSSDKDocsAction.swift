@@ -204,19 +204,27 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
             """
     }
 
-    /// The modules the products reach through `@_exported` imports, excluding
-    /// the products' own facade targets.
+    /// The modules the products reach through `@_exported` imports on macOS,
+    /// excluding the products' own facade targets.
+    ///
+    /// A re-export counts only where the importing module depends on the
+    /// imported one on macOS: an import of anything else cannot compile there,
+    /// so it sits in a branch, such as `#if os(Linux)`, that macOS does not
+    /// build.
     package func documentedModules(files: ActionFileSystem) throws -> Set<String> {
         let byName = Dictionary(uniqueKeysWithValues: sources.map { ($0.name, $0.path) })
         var reached: Set<String> = []
         var pending = productTargets
         while let module = pending.popLast() {
             guard let path = byName[module] else { continue }
+            let macOSDependencies = Set(dependencies[module] ?? [])
             for entry in try files.listRecursively(path)
             where entry.metadata.type == .regular && entry.relativePath.hasSuffix(".swift") {
                 let text = String(decoding: try files.read(entry.path), as: UTF8.self)
                 for exported in Self.reexports(in: text)
-                where byName[exported] != nil && reached.insert(exported).inserted {
+                where byName[exported] != nil && macOSDependencies.contains(exported)
+                    && reached.insert(exported).inserted
+                {
                     pending.append(exported)
                 }
             }
