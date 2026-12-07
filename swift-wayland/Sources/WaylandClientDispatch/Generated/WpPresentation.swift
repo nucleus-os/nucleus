@@ -2,14 +2,15 @@
 // Typed client descriptor and event dispatch for wp_presentation.
 
 package import WaylandClientC
-
 package enum WpPresentationClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_presentation())
-    package nonisolated static let maximumVersion: UInt32 = 3
+    package nonisolated static let protocolVersion: UInt32 = 3
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
-extension WaylandProxy where Interface == WpPresentationClient {
-    package func destroy() throws(WaylandProxyError) {
+package extension WaylandProxy where Interface == WpPresentationClient {
+    func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()
         let _send = { () throws(WaylandProxyError) -> Void in
             unsafe swift_wayland_client_request_wp_presentation_destroy(_proxy)
@@ -18,15 +19,10 @@ extension WaylandProxy where Interface == WpPresentationClient {
         try _send()
         try unsafe invalidateAfterProtocolDestructor()
     }
-    package func feedback(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError)
-        -> WaylandProxy<WpPresentationFeedbackClient>
-    {
+    func feedback(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<WpPresentationFeedbackClient> {
         let _proxy = try unsafe requireNativeProxy()
         let _surfaceProxy = try unsafe surface.requireNativeProxy()
-        guard
-            let _created = unsafe swift_wayland_client_request_wp_presentation_feedback(
-                _proxy, _surfaceProxy)
-        else {
+        guard let _created = unsafe swift_wayland_client_request_wp_presentation_feedback(_proxy, _surfaceProxy) else {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
@@ -37,34 +33,29 @@ extension WaylandProxy where Interface == WpPresentationClient {
 package protocol WpPresentationEvents: AnyObject {
     func clockId(_ proxy: WaylandBorrowedProxy<WpPresentationClient>, clk_id: UInt32)
 }
-extension WpPresentationClient {
-    @MainActor package static let listener:
-        UnsafeMutablePointer<swift_wayland_wp_presentation_events> = {
-            let p = UnsafeMutablePointer<swift_wayland_wp_presentation_events>.allocate(capacity: 1)
-            unsafe p.initialize(to: swift_wayland_wp_presentation_events())
-            unsafe p.pointee.clock_id = clockId_impl
-            return unsafe p
-        }()
-    private static func handler(_ context: WaylandClientListenerContext)
-        -> any WpPresentationEvents?
-    {
+package extension WpPresentationClient {
+    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_wp_presentation_events> = {
+        let p = UnsafeMutablePointer<swift_wayland_wp_presentation_events>.allocate(capacity: 1)
+        unsafe p.initialize(to: swift_wayland_wp_presentation_events())
+        unsafe p.pointee.clock_id = clockId_impl
+        return unsafe p
+    }()
+    private static func handler(_ context: WaylandClientListenerContext) -> any WpPresentationEvents? {
         context.owner as? any WpPresentationEvents
     }
-    private static let clockId_impl:
-        @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) ->
-            Void = { data, proxy, clk_id in
-                guard let data = unsafe data, let proxy = unsafe proxy else {
-                    return
-                }
-                let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-                guard let h = handler(listenerContext) else {
-                    return
-                }
-                unsafe h.clockId(WaylandBorrowedProxy<WpPresentationClient>(proxy), clk_id: clk_id)
-            }
+    private static let clockId_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, clk_id in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
+        }
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
+        }
+        unsafe h.clockId(WaylandBorrowedProxy<WpPresentationClient>(proxy), clk_id: clk_id)
+    }
 }
-extension WaylandProxy where Interface == WpPresentationClient {
-    package func installListener(_ owner: any WpPresentationEvents) throws(WaylandProxyError) {
+package extension WaylandProxy where Interface == WpPresentationClient {
+    func installListener(_ owner: any WpPresentationEvents) throws(WaylandProxyError) {
         try unsafe installListener(owner: owner) { proxy, data in
             unsafe swift_wayland_client_install_listener(proxy, WpPresentationClient.listener, data)
         }

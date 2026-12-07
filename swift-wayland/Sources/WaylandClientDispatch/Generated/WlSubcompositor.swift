@@ -5,7 +5,9 @@ import WaylandClientC
 package enum WlSubcompositorClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_subcompositor())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == WlSubcompositorClient {
     func destroy() throws(WaylandProxyError) {

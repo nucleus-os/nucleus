@@ -5,7 +5,9 @@ import WaylandClientC
 package enum ZwpPointerGesturesV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_pointer_gestures_v1())
-    package nonisolated static let maximumVersion: UInt32 = 3
+    package nonisolated static let protocolVersion: UInt32 = 3
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwpPointerGesturesV1Client {
     func getSwipeGesture(pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpPointerGestureSwipeV1Client> {

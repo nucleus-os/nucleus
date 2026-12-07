@@ -5,7 +5,9 @@ import WaylandClientC
 package enum ZwpTabletManagerV2Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_tablet_manager_v2())
-    package nonisolated static let maximumVersion: UInt32 = 2
+    package nonisolated static let protocolVersion: UInt32 = 2
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwpTabletManagerV2Client {
     func getTabletSeat(seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpTabletSeatV2Client> {

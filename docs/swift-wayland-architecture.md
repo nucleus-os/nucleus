@@ -19,8 +19,19 @@ and use incoming arguments directly.
 
 Client listener mirrors are generated in the same protocol order as
 wayland-scanner's listener structures. Compile-time size assertions and
-end-to-end loopback tests protect their ABI agreement. Generated output is
-committed and reproduced with:
+end-to-end loopback tests protect their ABI agreement.
+
+Core interfaces come from the distribution's libwayland, which may be older
+than the vendored `wayland.xml`; extension interfaces are the package's own,
+generated at the XML's version. A core listener is therefore asserted to be a
+prefix of the generated mirror, since protocols only append events, and each
+client interface's `maximumVersion` is the lower of its XML version
+(`protocolVersion`) and the loaded libwayland's `wl_interface` version. The
+registry never binds above it, so a compositor never sends an event the loaded
+libwayland cannot decode. Each generated C module links the libwayland its
+header is written against.
+
+Generated output is committed and reproduced with:
 
 ```sh
 collider generate wayland

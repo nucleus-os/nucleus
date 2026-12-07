@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum ZwlrScreencopyFrameV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_screencopy_frame_v1())
-    package nonisolated static let maximumVersion: UInt32 = 3
+    package nonisolated static let protocolVersion: UInt32 = 3
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwlrScreencopyFrameV1Client {
     func copy(buffer: WaylandProxy<WlBufferClient>) throws(WaylandProxyError) {

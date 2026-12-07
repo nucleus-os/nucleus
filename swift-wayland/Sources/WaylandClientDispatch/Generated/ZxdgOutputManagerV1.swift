@@ -5,7 +5,9 @@ import WaylandClientC
 package enum ZxdgOutputManagerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_output_manager_v1())
-    package nonisolated static let maximumVersion: UInt32 = 3
+    package nonisolated static let protocolVersion: UInt32 = 3
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZxdgOutputManagerV1Client {
     func destroy() throws(WaylandProxyError) {

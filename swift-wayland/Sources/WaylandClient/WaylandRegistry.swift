@@ -52,13 +52,13 @@ package final class DesiredGlobal<
     Interface: WaylandClientInterface
 >: AnyDesiredGlobal {
     package init(
-        maximumVersion: UInt32 = Interface.maximumVersion,
+        maximumVersion: UInt32 = Interface.protocolVersion,
         allowsMultiple: Bool = false,
         onBind: @escaping (BoundGlobal<Interface>) -> Void = { _ in },
         onRemove: @escaping (BoundGlobal<Interface>) -> Void = { _ in }
     ) {
         precondition(
-            maximumVersion <= Interface.maximumVersion,
+            maximumVersion <= Interface.protocolVersion,
             "consumer maximum exceeds the generated protocol maximum")
         let name = Interface.descriptor.wireName
         super.init(
@@ -71,7 +71,7 @@ package final class DesiredGlobal<
                     name: UInt32,
                     advertisedVersion: UInt32
                 ) throws(WaylandProxyError) -> AnyBoundGlobal in
-                let version = min(advertisedVersion, maximumVersion)
+                let version = min(advertisedVersion, maximumVersion, Interface.maximumVersion)
                 let proxy = try registry.bind(
                     name: name,
                     version: version,

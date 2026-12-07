@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum WlShellSurfaceClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_shell_surface())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == WlShellSurfaceClient {
     func pong(serial: UInt32) throws(WaylandProxyError) {

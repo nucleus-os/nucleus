@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum ZwpTabletPadStripV2Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_tablet_pad_strip_v2())
-    package nonisolated static let maximumVersion: UInt32 = 2
+    package nonisolated static let protocolVersion: UInt32 = 2
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwpTabletPadStripV2Client {
     func setFeedback(description: String, serial: UInt32) throws(WaylandProxyError) {

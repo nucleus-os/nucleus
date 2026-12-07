@@ -5,7 +5,9 @@ package import WaylandClientC
 package enum WlCallbackClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_callback())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 @MainActor
 package protocol WlCallbackEvents: AnyObject {

@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum WlSeatClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_seat())
-    package nonisolated static let maximumVersion: UInt32 = 11
+    package nonisolated static let protocolVersion: UInt32 = 11
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == WlSeatClient {
     func getPointer() throws(WaylandProxyError) -> WaylandProxy<WlPointerClient> {

@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum ZwpTabletToolV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_tablet_tool_v1())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwpTabletToolV1Client {
     func setCursor(serial: UInt32, surface: WaylandProxy<WlSurfaceClient>?, hotspot_x: Int32, hotspot_y: Int32) throws(WaylandProxyError) {

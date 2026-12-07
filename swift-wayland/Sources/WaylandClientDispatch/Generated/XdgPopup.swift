@@ -5,7 +5,9 @@ package import WaylandClientC
 package enum XdgPopupClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_popup())
-    package nonisolated static let maximumVersion: UInt32 = 7
+    package nonisolated static let protocolVersion: UInt32 = 7
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == XdgPopupClient {
     func destroy() throws(WaylandProxyError) {

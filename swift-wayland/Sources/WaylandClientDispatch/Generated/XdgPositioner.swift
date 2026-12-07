@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum XdgPositionerClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_positioner())
-    package nonisolated static let maximumVersion: UInt32 = 7
+    package nonisolated static let protocolVersion: UInt32 = 7
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == XdgPositionerClient {
     func destroy() throws(WaylandProxyError) {

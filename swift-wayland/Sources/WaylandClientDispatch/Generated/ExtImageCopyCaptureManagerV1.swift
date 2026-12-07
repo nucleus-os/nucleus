@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum ExtImageCopyCaptureManagerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_image_copy_capture_manager_v1())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ExtImageCopyCaptureManagerV1Client {
     func createSession(source: WaylandProxy<ExtImageCaptureSourceV1Client>, options: ExtImageCopyCaptureManagerV1Options) throws(WaylandProxyError) -> WaylandProxy<ExtImageCopyCaptureSessionV1Client> {

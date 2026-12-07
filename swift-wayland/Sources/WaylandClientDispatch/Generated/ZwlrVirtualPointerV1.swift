@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum ZwlrVirtualPointerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_virtual_pointer_v1())
-    package nonisolated static let maximumVersion: UInt32 = 2
+    package nonisolated static let protocolVersion: UInt32 = 2
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwlrVirtualPointerV1Client {
     func motion(time: UInt32, dx: Double, dy: Double) throws(WaylandProxyError) {

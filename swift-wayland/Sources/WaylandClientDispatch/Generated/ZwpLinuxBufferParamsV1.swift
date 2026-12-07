@@ -3,14 +3,15 @@
 
 package import WaylandClientC
 package import WaylandProtocolTypes
-
 package enum ZwpLinuxBufferParamsV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_linux_buffer_params_v1())
-    package nonisolated static let maximumVersion: UInt32 = 6
+    package nonisolated static let protocolVersion: UInt32 = 6
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
-extension WaylandProxy where Interface == ZwpLinuxBufferParamsV1Client {
-    package func destroy() throws(WaylandProxyError) {
+package extension WaylandProxy where Interface == ZwpLinuxBufferParamsV1Client {
+    func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()
         let _send = { () throws(WaylandProxyError) -> Void in
             unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_destroy(_proxy)
@@ -19,118 +20,86 @@ extension WaylandProxy where Interface == ZwpLinuxBufferParamsV1Client {
         try _send()
         try unsafe invalidateAfterProtocolDestructor()
     }
-    package func add(
-        fd: consuming WaylandClientOwnedFileDescriptor, plane_idx: UInt32, offset: UInt32,
-        stride: UInt32, modifier_hi: UInt32, modifier_lo: UInt32
-    ) throws(WaylandProxyError) {
+    func add(fd: consuming WaylandClientOwnedFileDescriptor, plane_idx: UInt32, offset: UInt32, stride: UInt32, modifier_hi: UInt32, modifier_lo: UInt32) throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()
         let _fdDescriptor = fd.take()
         defer {
             WaylandClientOwnedFileDescriptor.closeTransferred(
                 _fdDescriptor)
         }
-        unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_add(
-            _proxy, _fdDescriptor, plane_idx, offset, stride, modifier_hi, modifier_lo)
+        unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_add(_proxy, _fdDescriptor, plane_idx, offset, stride, modifier_hi, modifier_lo)
         return
     }
-    package func create(
-        width: Int32, height: Int32, format: UInt32, flags: ZwpLinuxBufferParamsV1Flags
-    ) throws(WaylandProxyError) {
+    func create(width: Int32, height: Int32, format: UInt32, flags: ZwpLinuxBufferParamsV1Flags) throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()
-        unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_create(
-            _proxy, width, height, format, flags.rawValue)
+        unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_create(_proxy, width, height, format, flags.rawValue)
         return
     }
-    package func createImmed(
-        width: Int32, height: Int32, format: UInt32, flags: ZwpLinuxBufferParamsV1Flags
-    ) throws(WaylandProxyError) -> WaylandProxy<WlBufferClient> {
+    func createImmed(width: Int32, height: Int32, format: UInt32, flags: ZwpLinuxBufferParamsV1Flags) throws(WaylandProxyError) -> WaylandProxy<WlBufferClient> {
         guard version >= 2 else {
             throw .unsupportedVersion(
                 required: 2, actual: version)
         }
         let _proxy = try unsafe requireNativeProxy()
-        guard
-            let _created =
-                unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_create_immed(
-                    _proxy, width, height, format, flags.rawValue)
-        else {
+        guard let _created = unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_create_immed(_proxy, width, height, format, flags.rawValue) else {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
             adopting: _created, WlBufferClient.self)
     }
-    package func setSamplingDevice(device: WaylandClientArrayArgument) throws(WaylandProxyError) {
+    func setSamplingDevice(device: WaylandClientArrayArgument) throws(WaylandProxyError) {
         guard version >= 6 else {
             throw .unsupportedVersion(
                 required: 6, actual: version)
         }
         let _proxy = try unsafe requireNativeProxy()
-        return try unsafe device.withNativeArray {
-            (_deviceArray: UnsafeMutablePointer<wl_array>) throws(WaylandProxyError) -> Void in
-            unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_set_sampling_device(
-                _proxy, _deviceArray)
+        return try unsafe device.withNativeArray { (_deviceArray: UnsafeMutablePointer<wl_array>) throws(WaylandProxyError) -> Void in
+            unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_set_sampling_device(_proxy, _deviceArray)
             return
         }
     }
 }
 @MainActor
 package protocol ZwpLinuxBufferParamsV1Events: AnyObject {
-    func created(
-        _ proxy: WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>,
-        buffer: WaylandProxy<WlBufferClient>)
+    func created(_ proxy: WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>, buffer: WaylandProxy<WlBufferClient>)
     func failed(_ proxy: WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>)
 }
-extension ZwpLinuxBufferParamsV1Client {
-    @MainActor package static let listener:
-        UnsafeMutablePointer<swift_wayland_zwp_linux_buffer_params_v1_events> = {
-            let p = UnsafeMutablePointer<swift_wayland_zwp_linux_buffer_params_v1_events>.allocate(
-                capacity: 1)
-            unsafe p.initialize(to: swift_wayland_zwp_linux_buffer_params_v1_events())
-            unsafe p.pointee.created = created_impl
-            unsafe p.pointee.failed = failed_impl
-            return unsafe p
-        }()
-    private static func handler(_ context: WaylandClientListenerContext)
-        -> any ZwpLinuxBufferParamsV1Events?
-    {
+package extension ZwpLinuxBufferParamsV1Client {
+    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_linux_buffer_params_v1_events> = {
+        let p = UnsafeMutablePointer<swift_wayland_zwp_linux_buffer_params_v1_events>.allocate(capacity: 1)
+        unsafe p.initialize(to: swift_wayland_zwp_linux_buffer_params_v1_events())
+        unsafe p.pointee.created = created_impl
+        unsafe p.pointee.failed = failed_impl
+        return unsafe p
+    }()
+    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpLinuxBufferParamsV1Events? {
         context.owner as? any ZwpLinuxBufferParamsV1Events
     }
-    private static let created_impl:
-        @MainActor @Sendable @convention(c) (
-            UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?
-        ) -> Void = { data, proxy, buffer in
-            guard let data = unsafe data, let proxy = unsafe proxy else {
-                return
-            }
-            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-            guard let h = handler(listenerContext) else {
-                return
-            }
-            unsafe h.created(
-                WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>(proxy),
-                buffer: WaylandProxy<WlBufferClient>(
-                    adopting: buffer!, connectionLifetime: listenerContext.connectionLifetime))
+    private static let created_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, OpaquePointer?) -> Void = { data, proxy, buffer in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
         }
-    private static let failed_impl:
-        @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = {
-            data, proxy in
-            guard let data = unsafe data, let proxy = unsafe proxy else {
-                return
-            }
-            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-            guard let h = handler(listenerContext) else {
-                return
-            }
-            unsafe h.failed(WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>(proxy))
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
         }
+        unsafe h.created(WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>(proxy), buffer: WaylandProxy<WlBufferClient>(adopting: buffer!, connectionLifetime: listenerContext.connectionLifetime))
+    }
+    private static let failed_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
+        }
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
+        }
+        unsafe h.failed(WaylandBorrowedProxy<ZwpLinuxBufferParamsV1Client>(proxy))
+    }
 }
-extension WaylandProxy where Interface == ZwpLinuxBufferParamsV1Client {
-    package func installListener(_ owner: any ZwpLinuxBufferParamsV1Events)
-        throws(WaylandProxyError)
-    {
+package extension WaylandProxy where Interface == ZwpLinuxBufferParamsV1Client {
+    func installListener(_ owner: any ZwpLinuxBufferParamsV1Events) throws(WaylandProxyError) {
         try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(
-                proxy, ZwpLinuxBufferParamsV1Client.listener, data)
+            unsafe swift_wayland_client_install_listener(proxy, ZwpLinuxBufferParamsV1Client.listener, data)
         }
     }
 }

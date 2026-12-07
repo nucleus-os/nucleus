@@ -5,7 +5,9 @@ import WaylandClientC
 package enum WpCommitTimerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_commit_timer_v1())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == WpCommitTimerV1Client {
     func setTimestamp(tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32) throws(WaylandProxyError) {

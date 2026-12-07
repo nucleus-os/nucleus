@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum ZwlrLayerSurfaceV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_layer_surface_v1())
-    package nonisolated static let maximumVersion: UInt32 = 5
+    package nonisolated static let protocolVersion: UInt32 = 5
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwlrLayerSurfaceV1Client {
     func setSize(width: UInt32, height: UInt32) throws(WaylandProxyError) {

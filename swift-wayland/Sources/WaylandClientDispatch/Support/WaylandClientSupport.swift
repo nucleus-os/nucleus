@@ -39,6 +39,11 @@ import Darwin
 /// identities cannot cross protocol roles accidentally.
 package protocol WaylandClientInterface {
     static var descriptor: WaylandClientInterfaceDescriptor { get }
+    /// The version the protocol XML declares.
+    static var protocolVersion: UInt32 { get }
+    /// The highest version this process can bind: `protocolVersion`, or the
+    /// loaded libwayland's version of a core interface if that is older,
+    /// since libwayland decodes a core interface's events itself.
     static var maximumVersion: UInt32 { get }
 }
 

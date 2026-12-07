@@ -5,7 +5,9 @@ package import WaylandClientC
 package enum WlTouchClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_touch())
-    package nonisolated static let maximumVersion: UInt32 = 11
+    package nonisolated static let protocolVersion: UInt32 = 11
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == WlTouchClient {
     func release() throws(WaylandProxyError) {

@@ -3,14 +3,15 @@
 
 package import WaylandClientC
 package import WaylandProtocolTypes
-
 package enum ZwpLinuxDmabufFeedbackV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_linux_dmabuf_feedback_v1())
-    package nonisolated static let maximumVersion: UInt32 = 6
+    package nonisolated static let protocolVersion: UInt32 = 6
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
-extension WaylandProxy where Interface == ZwpLinuxDmabufFeedbackV1Client {
-    package func destroy() throws(WaylandProxyError) {
+package extension WaylandProxy where Interface == ZwpLinuxDmabufFeedbackV1Client {
+    func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()
         let _send = { () throws(WaylandProxyError) -> Void in
             unsafe swift_wayland_client_request_zwp_linux_dmabuf_feedback_v1_destroy(_proxy)
@@ -23,149 +24,104 @@ extension WaylandProxy where Interface == ZwpLinuxDmabufFeedbackV1Client {
 @MainActor
 package protocol ZwpLinuxDmabufFeedbackV1Events: AnyObject {
     func done(_ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>)
-    func formatTable(
-        _ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
-        fd: consuming WaylandClientOwnedFileDescriptor, size: UInt32)
-    func mainDevice(
-        _ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
-        device: WaylandClientArrayView)
+    func formatTable(_ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>, fd: consuming WaylandClientOwnedFileDescriptor, size: UInt32)
+    func mainDevice(_ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>, device: WaylandClientArrayView)
     func trancheDone(_ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>)
-    func trancheTargetDevice(
-        _ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
-        device: WaylandClientArrayView)
-    func trancheFormats(
-        _ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
-        indices: WaylandClientArrayView)
-    func trancheFlags(
-        _ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
-        flags: ZwpLinuxDmabufFeedbackV1TrancheFlags)
+    func trancheTargetDevice(_ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>, device: WaylandClientArrayView)
+    func trancheFormats(_ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>, indices: WaylandClientArrayView)
+    func trancheFlags(_ proxy: WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>, flags: ZwpLinuxDmabufFeedbackV1TrancheFlags)
 }
-extension ZwpLinuxDmabufFeedbackV1Client {
-    @MainActor package static let listener:
-        UnsafeMutablePointer<swift_wayland_zwp_linux_dmabuf_feedback_v1_events> = {
-            let p = UnsafeMutablePointer<swift_wayland_zwp_linux_dmabuf_feedback_v1_events>
-                .allocate(capacity: 1)
-            unsafe p.initialize(to: swift_wayland_zwp_linux_dmabuf_feedback_v1_events())
-            unsafe p.pointee.done = done_impl
-            unsafe p.pointee.format_table = formatTable_impl
-            unsafe p.pointee.main_device = mainDevice_impl
-            unsafe p.pointee.tranche_done = trancheDone_impl
-            unsafe p.pointee.tranche_target_device = trancheTargetDevice_impl
-            unsafe p.pointee.tranche_formats = trancheFormats_impl
-            unsafe p.pointee.tranche_flags = trancheFlags_impl
-            return unsafe p
-        }()
-    private static func handler(_ context: WaylandClientListenerContext)
-        -> any ZwpLinuxDmabufFeedbackV1Events?
-    {
+package extension ZwpLinuxDmabufFeedbackV1Client {
+    @MainActor static let listener: UnsafeMutablePointer<swift_wayland_zwp_linux_dmabuf_feedback_v1_events> = {
+        let p = UnsafeMutablePointer<swift_wayland_zwp_linux_dmabuf_feedback_v1_events>.allocate(capacity: 1)
+        unsafe p.initialize(to: swift_wayland_zwp_linux_dmabuf_feedback_v1_events())
+        unsafe p.pointee.done = done_impl
+        unsafe p.pointee.format_table = formatTable_impl
+        unsafe p.pointee.main_device = mainDevice_impl
+        unsafe p.pointee.tranche_done = trancheDone_impl
+        unsafe p.pointee.tranche_target_device = trancheTargetDevice_impl
+        unsafe p.pointee.tranche_formats = trancheFormats_impl
+        unsafe p.pointee.tranche_flags = trancheFlags_impl
+        return unsafe p
+    }()
+    private static func handler(_ context: WaylandClientListenerContext) -> any ZwpLinuxDmabufFeedbackV1Events? {
         context.owner as? any ZwpLinuxDmabufFeedbackV1Events
     }
-    private static let done_impl:
-        @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = {
-            data, proxy in
-            guard let data = unsafe data, let proxy = unsafe proxy else {
-                return
-            }
-            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-            guard let h = handler(listenerContext) else {
-                return
-            }
-            unsafe h.done(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy))
+    private static let done_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
         }
-    private static let formatTable_impl:
-        @MainActor @Sendable @convention(c) (
-            UnsafeMutableRawPointer?, OpaquePointer?, Int32, UInt32
-        ) -> Void = { data, proxy, fd, size in
-            guard let data = unsafe data, let proxy = unsafe proxy else {
-                return
-            }
-            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-            guard let h = handler(listenerContext) else {
-                return
-            }
-            unsafe h.formatTable(
-                WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy),
-                fd: WaylandClientOwnedFileDescriptor(fd), size: size)
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
         }
-    private static let mainDevice_impl:
-        @MainActor @Sendable @convention(c) (
-            UnsafeMutableRawPointer?, OpaquePointer?, UnsafeMutablePointer<wl_array>?
-        ) -> Void = { data, proxy, device in
-            guard let data = unsafe data, let proxy = unsafe proxy else {
-                return
-            }
-            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-            guard let h = handler(listenerContext) else {
-                return
-            }
-            unsafe h.mainDevice(
-                WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy),
-                device: WaylandClientArrayView(device!))
+        unsafe h.done(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy))
+    }
+    private static let formatTable_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, Int32, UInt32) -> Void = { data, proxy, fd, size in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
         }
-    private static let trancheDone_impl:
-        @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = {
-            data, proxy in
-            guard let data = unsafe data, let proxy = unsafe proxy else {
-                return
-            }
-            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-            guard let h = handler(listenerContext) else {
-                return
-            }
-            unsafe h.trancheDone(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy))
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
         }
-    private static let trancheTargetDevice_impl:
-        @MainActor @Sendable @convention(c) (
-            UnsafeMutableRawPointer?, OpaquePointer?, UnsafeMutablePointer<wl_array>?
-        ) -> Void = { data, proxy, device in
-            guard let data = unsafe data, let proxy = unsafe proxy else {
-                return
-            }
-            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-            guard let h = handler(listenerContext) else {
-                return
-            }
-            unsafe h.trancheTargetDevice(
-                WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy),
-                device: WaylandClientArrayView(device!))
+        unsafe h.formatTable(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy), fd: WaylandClientOwnedFileDescriptor(fd), size: size)
+    }
+    private static let mainDevice_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, device in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
         }
-    private static let trancheFormats_impl:
-        @MainActor @Sendable @convention(c) (
-            UnsafeMutableRawPointer?, OpaquePointer?, UnsafeMutablePointer<wl_array>?
-        ) -> Void = { data, proxy, indices in
-            guard let data = unsafe data, let proxy = unsafe proxy else {
-                return
-            }
-            let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-            guard let h = handler(listenerContext) else {
-                return
-            }
-            unsafe h.trancheFormats(
-                WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy),
-                indices: WaylandClientArrayView(indices!))
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
         }
-    private static let trancheFlags_impl:
-        @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) ->
-            Void = { data, proxy, flags in
-                guard let data = unsafe data, let proxy = unsafe proxy else {
-                    return
-                }
-                let listenerContext = unsafe WaylandClientListenerContext.recover(data)
-                guard let h = handler(listenerContext) else {
-                    return
-                }
-                unsafe h.trancheFlags(
-                    WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy),
-                    flags: ZwpLinuxDmabufFeedbackV1TrancheFlags(rawValue: flags))
-            }
+        unsafe h.mainDevice(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy), device: WaylandClientArrayView(device!))
+    }
+    private static let trancheDone_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?) -> Void = { data, proxy in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
+        }
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
+        }
+        unsafe h.trancheDone(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy))
+    }
+    private static let trancheTargetDevice_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, device in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
+        }
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
+        }
+        unsafe h.trancheTargetDevice(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy), device: WaylandClientArrayView(device!))
+    }
+    private static let trancheFormats_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UnsafeMutablePointer<wl_array>?) -> Void = { data, proxy, indices in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
+        }
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
+        }
+        unsafe h.trancheFormats(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy), indices: WaylandClientArrayView(indices!))
+    }
+    private static let trancheFlags_impl: @MainActor @Sendable @convention(c) (UnsafeMutableRawPointer?, OpaquePointer?, UInt32) -> Void = { data, proxy, flags in
+        guard let data = unsafe data, let proxy = unsafe proxy else {
+            return
+        }
+        let listenerContext = unsafe WaylandClientListenerContext.recover(data)
+        guard let h = handler(listenerContext) else {
+            return
+        }
+        unsafe h.trancheFlags(WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>(proxy), flags: ZwpLinuxDmabufFeedbackV1TrancheFlags(rawValue: flags))
+    }
 }
-extension WaylandProxy where Interface == ZwpLinuxDmabufFeedbackV1Client {
-    package func installListener(_ owner: any ZwpLinuxDmabufFeedbackV1Events)
-        throws(WaylandProxyError)
-    {
+package extension WaylandProxy where Interface == ZwpLinuxDmabufFeedbackV1Client {
+    func installListener(_ owner: any ZwpLinuxDmabufFeedbackV1Events) throws(WaylandProxyError) {
         try unsafe installListener(owner: owner) { proxy, data in
-            unsafe swift_wayland_client_install_listener(
-                proxy, ZwpLinuxDmabufFeedbackV1Client.listener, data)
+            unsafe swift_wayland_client_install_listener(proxy, ZwpLinuxDmabufFeedbackV1Client.listener, data)
         }
     }
 }

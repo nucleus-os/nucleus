@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum ZwpTextInputV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_text_input_v1())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwpTextInputV1Client {
     func activate(seat: WaylandProxy<WlSeatClient>, surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) {

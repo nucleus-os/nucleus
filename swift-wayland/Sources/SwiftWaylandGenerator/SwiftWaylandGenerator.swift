@@ -442,8 +442,14 @@ package enum SwiftWaylandGenerator {
                             "    void (NUCLEUS_WL_MAIN_ACTOR *\(callbackFieldName(event.name)))(\(parameters.joined(separator: ", ")));\n"
                     }
                     out += "};\n"
+                    // A core interface's listener comes from the distribution's
+                    // libwayland, which may predate the XML: protocols only append
+                    // events, so its listener is a prefix of this table. The
+                    // registry binds no higher than that libwayland's version, so
+                    // the events it lacks are never sent.
+                    let relation = proto.name == "wayland" ? ">=" : "=="
                     out +=
-                        "_Static_assert(sizeof(struct swift_wayland_\(iface.name)_events) == sizeof(struct \(iface.name)_listener), \"\(iface.name) listener layout mismatch\");\n"
+                        "_Static_assert(sizeof(struct swift_wayland_\(iface.name)_events) \(relation) sizeof(struct \(iface.name)_listener), \"\(iface.name) listener layout mismatch\");\n"
                 }
             }
         }
@@ -451,7 +457,10 @@ package enum SwiftWaylandGenerator {
         out += "\n#endif /* \(guardMacro) */\n"
 
         try out.write(toFile: "\(outDir)/\(module).h", atomically: true, encoding: .utf8)
-        try "module \(module) {\n    header \"\(module).h\"\n    export *\n}\n"
+        // The module links the libwayland its header is written against, so
+        // a package that imports it needs no linker settings of its own.
+        try
+            "module \(module) {\n    header \"\(module).h\"\n    link \"wayland-\(mode.rawValue)\"\n    export *\n}\n"
             .write(toFile: "\(outDir)/module.modulemap", atomically: true, encoding: .utf8)
 
         // The closure manifest: the protocols the plugin must run wayland-scanner over (selected +
@@ -1650,8 +1659,17 @@ package enum SwiftWaylandGenerator {
                             "package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(",
                             "    nativeInterface: swift_wayland_iface_\(iface.name)())",
                         ])
+                        // The loaded libwayland decodes a core interface's
+                        // events with its own `wl_interface`, so a bind above
+                        // that interface's version would admit events it
+                        // cannot decode. An extension's interface is this
+                        // package's own, at the XML's version.
                         clientDeclaration([
-                            "package nonisolated static let maximumVersion: UInt32 = \(iface.version)"
+                            "package nonisolated static let protocolVersion: UInt32 = \(iface.version)"
+                        ])
+                        clientDeclaration([
+                            "package nonisolated static let maximumVersion: UInt32 = unsafe min(",
+                            "    protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))",
                         ])
                     }
                     source.add(DeclSyntax(descriptor))

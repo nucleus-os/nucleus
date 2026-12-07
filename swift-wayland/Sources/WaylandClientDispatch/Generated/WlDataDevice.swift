@@ -5,7 +5,9 @@ package import WaylandClientC
 package enum WlDataDeviceClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_data_device())
-    package nonisolated static let maximumVersion: UInt32 = 4
+    package nonisolated static let protocolVersion: UInt32 = 4
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == WlDataDeviceClient {
     func startDrag(source: WaylandProxy<WlDataSourceClient>?, origin: WaylandProxy<WlSurfaceClient>, icon: WaylandProxy<WlSurfaceClient>?, serial: UInt32) throws(WaylandProxyError) {

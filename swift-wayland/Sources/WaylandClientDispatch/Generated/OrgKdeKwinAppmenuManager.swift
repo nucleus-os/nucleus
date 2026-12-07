@@ -5,7 +5,9 @@ import WaylandClientC
 package enum OrgKdeKwinAppmenuManagerClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_org_kde_kwin_appmenu_manager())
-    package nonisolated static let maximumVersion: UInt32 = 2
+    package nonisolated static let protocolVersion: UInt32 = 2
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == OrgKdeKwinAppmenuManagerClient {
     func create(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<OrgKdeKwinAppmenuClient> {

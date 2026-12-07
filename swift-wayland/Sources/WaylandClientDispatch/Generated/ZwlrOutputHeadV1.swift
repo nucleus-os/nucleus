@@ -6,7 +6,9 @@ package import WaylandProtocolTypes
 package enum ZwlrOutputHeadV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_output_head_v1())
-    package nonisolated static let maximumVersion: UInt32 = 4
+    package nonisolated static let protocolVersion: UInt32 = 4
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ZwlrOutputHeadV1Client {
     func release() throws(WaylandProxyError) {

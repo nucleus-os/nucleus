@@ -5,7 +5,9 @@ import WaylandClientC
 package enum ExtOutputImageCaptureSourceManagerV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_output_image_capture_source_manager_v1())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ExtOutputImageCaptureSourceManagerV1Client {
     func createSource(output: WaylandProxy<WlOutputClient>) throws(WaylandProxyError) -> WaylandProxy<ExtImageCaptureSourceV1Client> {

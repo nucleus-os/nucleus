@@ -5411,30 +5411,30 @@ struct swift_wayland_wl_display_events {
     void (NUCLEUS_WL_MAIN_ACTOR *error)(void *, struct wl_proxy *, struct wl_proxy *, uint32_t, const char *);
     void (NUCLEUS_WL_MAIN_ACTOR *delete_id)(void *, struct wl_proxy *, uint32_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_display_events) == sizeof(struct wl_display_listener), "wl_display listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_display_events) >= sizeof(struct wl_display_listener), "wl_display listener layout mismatch");
 struct swift_wayland_wl_registry_events {
     void (NUCLEUS_WL_MAIN_ACTOR *global)(void *, struct wl_proxy *, uint32_t, const char *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *global_remove)(void *, struct wl_proxy *, uint32_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_registry_events) == sizeof(struct wl_registry_listener), "wl_registry listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_registry_events) >= sizeof(struct wl_registry_listener), "wl_registry listener layout mismatch");
 struct swift_wayland_wl_callback_events {
     void (NUCLEUS_WL_MAIN_ACTOR *done)(void *, struct wl_proxy *, uint32_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_callback_events) == sizeof(struct wl_callback_listener), "wl_callback listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_callback_events) >= sizeof(struct wl_callback_listener), "wl_callback listener layout mismatch");
 struct swift_wayland_wl_shm_events {
     void (NUCLEUS_WL_MAIN_ACTOR *format)(void *, struct wl_proxy *, uint32_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_shm_events) == sizeof(struct wl_shm_listener), "wl_shm listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_shm_events) >= sizeof(struct wl_shm_listener), "wl_shm listener layout mismatch");
 struct swift_wayland_wl_buffer_events {
     void (NUCLEUS_WL_MAIN_ACTOR *release)(void *, struct wl_proxy *);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_buffer_events) == sizeof(struct wl_buffer_listener), "wl_buffer listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_buffer_events) >= sizeof(struct wl_buffer_listener), "wl_buffer listener layout mismatch");
 struct swift_wayland_wl_data_offer_events {
     void (NUCLEUS_WL_MAIN_ACTOR *offer)(void *, struct wl_proxy *, const char *);
     void (NUCLEUS_WL_MAIN_ACTOR *source_actions)(void *, struct wl_proxy *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *action)(void *, struct wl_proxy *, uint32_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_data_offer_events) == sizeof(struct wl_data_offer_listener), "wl_data_offer listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_data_offer_events) >= sizeof(struct wl_data_offer_listener), "wl_data_offer listener layout mismatch");
 struct swift_wayland_wl_data_source_events {
     void (NUCLEUS_WL_MAIN_ACTOR *target)(void *, struct wl_proxy *, const char *);
     void (NUCLEUS_WL_MAIN_ACTOR *send)(void *, struct wl_proxy *, const char *, int32_t);
@@ -5443,7 +5443,7 @@ struct swift_wayland_wl_data_source_events {
     void (NUCLEUS_WL_MAIN_ACTOR *dnd_finished)(void *, struct wl_proxy *);
     void (NUCLEUS_WL_MAIN_ACTOR *action)(void *, struct wl_proxy *, uint32_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_data_source_events) == sizeof(struct wl_data_source_listener), "wl_data_source listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_data_source_events) >= sizeof(struct wl_data_source_listener), "wl_data_source listener layout mismatch");
 struct swift_wayland_wl_data_device_events {
     void (NUCLEUS_WL_MAIN_ACTOR *data_offer)(void *, struct wl_proxy *, struct wl_proxy *);
     void (NUCLEUS_WL_MAIN_ACTOR *enter)(void *, struct wl_proxy *, uint32_t, struct wl_proxy *, wl_fixed_t, wl_fixed_t, struct wl_proxy *);
@@ -5452,25 +5452,25 @@ struct swift_wayland_wl_data_device_events {
     void (NUCLEUS_WL_MAIN_ACTOR *drop)(void *, struct wl_proxy *);
     void (NUCLEUS_WL_MAIN_ACTOR *selection)(void *, struct wl_proxy *, struct wl_proxy *);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_data_device_events) == sizeof(struct wl_data_device_listener), "wl_data_device listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_data_device_events) >= sizeof(struct wl_data_device_listener), "wl_data_device listener layout mismatch");
 struct swift_wayland_wl_shell_surface_events {
     void (NUCLEUS_WL_MAIN_ACTOR *ping)(void *, struct wl_proxy *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *configure)(void *, struct wl_proxy *, uint32_t, int32_t, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *popup_done)(void *, struct wl_proxy *);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_shell_surface_events) == sizeof(struct wl_shell_surface_listener), "wl_shell_surface listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_shell_surface_events) >= sizeof(struct wl_shell_surface_listener), "wl_shell_surface listener layout mismatch");
 struct swift_wayland_wl_surface_events {
     void (NUCLEUS_WL_MAIN_ACTOR *enter)(void *, struct wl_proxy *, struct wl_proxy *);
     void (NUCLEUS_WL_MAIN_ACTOR *leave)(void *, struct wl_proxy *, struct wl_proxy *);
     void (NUCLEUS_WL_MAIN_ACTOR *preferred_buffer_scale)(void *, struct wl_proxy *, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *preferred_buffer_transform)(void *, struct wl_proxy *, uint32_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_surface_events) == sizeof(struct wl_surface_listener), "wl_surface listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_surface_events) >= sizeof(struct wl_surface_listener), "wl_surface listener layout mismatch");
 struct swift_wayland_wl_seat_events {
     void (NUCLEUS_WL_MAIN_ACTOR *capabilities)(void *, struct wl_proxy *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *name)(void *, struct wl_proxy *, const char *);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_seat_events) == sizeof(struct wl_seat_listener), "wl_seat listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_seat_events) >= sizeof(struct wl_seat_listener), "wl_seat listener layout mismatch");
 struct swift_wayland_wl_pointer_events {
     void (NUCLEUS_WL_MAIN_ACTOR *enter)(void *, struct wl_proxy *, uint32_t, struct wl_proxy *, wl_fixed_t, wl_fixed_t);
     void (NUCLEUS_WL_MAIN_ACTOR *leave)(void *, struct wl_proxy *, uint32_t, struct wl_proxy *);
@@ -5485,7 +5485,7 @@ struct swift_wayland_wl_pointer_events {
     void (NUCLEUS_WL_MAIN_ACTOR *axis_relative_direction)(void *, struct wl_proxy *, uint32_t, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *warp)(void *, struct wl_proxy *, wl_fixed_t, wl_fixed_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_pointer_events) == sizeof(struct wl_pointer_listener), "wl_pointer listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_pointer_events) >= sizeof(struct wl_pointer_listener), "wl_pointer listener layout mismatch");
 struct swift_wayland_wl_keyboard_events {
     void (NUCLEUS_WL_MAIN_ACTOR *keymap)(void *, struct wl_proxy *, uint32_t, int32_t, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *enter)(void *, struct wl_proxy *, uint32_t, struct wl_proxy *, struct wl_array *);
@@ -5494,7 +5494,7 @@ struct swift_wayland_wl_keyboard_events {
     void (NUCLEUS_WL_MAIN_ACTOR *modifiers)(void *, struct wl_proxy *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *repeat_info)(void *, struct wl_proxy *, int32_t, int32_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_keyboard_events) == sizeof(struct wl_keyboard_listener), "wl_keyboard listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_keyboard_events) >= sizeof(struct wl_keyboard_listener), "wl_keyboard listener layout mismatch");
 struct swift_wayland_wl_touch_events {
     void (NUCLEUS_WL_MAIN_ACTOR *down)(void *, struct wl_proxy *, uint32_t, uint32_t, struct wl_proxy *, int32_t, wl_fixed_t, wl_fixed_t);
     void (NUCLEUS_WL_MAIN_ACTOR *up)(void *, struct wl_proxy *, uint32_t, uint32_t, int32_t);
@@ -5504,7 +5504,7 @@ struct swift_wayland_wl_touch_events {
     void (NUCLEUS_WL_MAIN_ACTOR *shape)(void *, struct wl_proxy *, int32_t, wl_fixed_t, wl_fixed_t);
     void (NUCLEUS_WL_MAIN_ACTOR *orientation)(void *, struct wl_proxy *, int32_t, wl_fixed_t);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_touch_events) == sizeof(struct wl_touch_listener), "wl_touch listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_touch_events) >= sizeof(struct wl_touch_listener), "wl_touch listener layout mismatch");
 struct swift_wayland_wl_output_events {
     void (NUCLEUS_WL_MAIN_ACTOR *geometry)(void *, struct wl_proxy *, int32_t, int32_t, int32_t, int32_t, int32_t, const char *, const char *, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *mode)(void *, struct wl_proxy *, uint32_t, int32_t, int32_t, int32_t);
@@ -5513,7 +5513,7 @@ struct swift_wayland_wl_output_events {
     void (NUCLEUS_WL_MAIN_ACTOR *name)(void *, struct wl_proxy *, const char *);
     void (NUCLEUS_WL_MAIN_ACTOR *description)(void *, struct wl_proxy *, const char *);
 };
-_Static_assert(sizeof(struct swift_wayland_wl_output_events) == sizeof(struct wl_output_listener), "wl_output listener layout mismatch");
+_Static_assert(sizeof(struct swift_wayland_wl_output_events) >= sizeof(struct wl_output_listener), "wl_output listener layout mismatch");
 struct swift_wayland_zwp_input_method_v2_events {
     void (NUCLEUS_WL_MAIN_ACTOR *activate)(void *, struct wl_proxy *);
     void (NUCLEUS_WL_MAIN_ACTOR *deactivate)(void *, struct wl_proxy *);

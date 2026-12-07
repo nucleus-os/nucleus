@@ -5,7 +5,9 @@ import WaylandClientC
 package enum ExtBackgroundEffectSurfaceV1Client: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_background_effect_surface_v1())
-    package nonisolated static let maximumVersion: UInt32 = 1
+    package nonisolated static let protocolVersion: UInt32 = 1
+    package nonisolated static let maximumVersion: UInt32 = unsafe min(
+        protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
 package extension WaylandProxy where Interface == ExtBackgroundEffectSurfaceV1Client {
     func destroy() throws(WaylandProxyError) {
