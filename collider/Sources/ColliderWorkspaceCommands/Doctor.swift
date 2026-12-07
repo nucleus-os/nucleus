@@ -223,15 +223,9 @@ struct WorkspaceDoctor {
 
     private var cefPrerequisites: [HostPrerequisite] {
         [ociExecutor(scope: "cef")]
-            + executables(
-                [
-                    "git", "python3", "tar",
-                ],
-                scope: "cef")
+            + executables(["tar", "clang"], scope: "cef")
             + paths(
-                [
-                    "chromium/source.lock.json"
-                ],
+                ["cef/distribution.json", "cef/entrypoint.sh"],
                 under: context.root,
                 scope: "cef")
     }

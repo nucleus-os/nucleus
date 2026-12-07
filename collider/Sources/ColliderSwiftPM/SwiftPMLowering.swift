@@ -597,7 +597,8 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 }(),
                 packageRoot: invocation.context.packageRoot,
                 scratchPath: invocation.scratchPath,
-                productsDirectory: invocation.productsDirectory))
+                productsDirectory: invocation.productsDirectory,
+                linkedLibraryDirectories: invocation.linkedLibraryDirectories))
     }
 
     /// The task name a SwiftPM invocation gets.
@@ -870,13 +871,15 @@ private struct SwiftPMAction: ColliderAction {
     let environment: [String: String]
     let productsDirectory: FilePath
     let scratchPath: FilePath
+    let linkedLibraryDirectories: [FilePath]
 
     init(
         processes: [SwiftPMProcess],
         preparationMounts: [OCIMount],
         packageRoot: FilePath,
         scratchPath: FilePath,
-        productsDirectory: FilePath
+        productsDirectory: FilePath,
+        linkedLibraryDirectories: [FilePath] = []
     ) throws {
         identity = Identity(
             processes: processes,
@@ -884,6 +887,10 @@ private struct SwiftPMAction: ColliderAction {
             productsDirectory: productsDirectory)
         self.productsDirectory = productsDirectory
         self.scratchPath = scratchPath
+        self.linkedLibraryDirectories = linkedLibraryDirectories
+        let libraryEffects = linkedLibraryDirectories.map {
+            ActionEffect(.read, scope: .input($0))
+        }
         environment =
             processes.first.map {
                 switch $0.execution {
@@ -906,7 +913,7 @@ private struct SwiftPMAction: ColliderAction {
                 effects: [
                     ActionEffect(.read, scope: .input(packageRoot)),
                     ActionEffect(.readWrite, scope: .scratch(scratchPath)),
-                ],
+                ] + libraryEffects,
                 lane: .hostExclusive,
                 executionPlatform: .macOSARM64Native)
         case .some:
@@ -920,7 +927,7 @@ private struct SwiftPMAction: ColliderAction {
                 tools: pipelineRequirements.tools,
                 effects: pipelineRequirements.effects.filter {
                     $0.scope.root != scratchPath
-                } + [ActionEffect(.readWrite, scope: .scratch(scratchPath))],
+                } + [ActionEffect(.readWrite, scope: .scratch(scratchPath))] + libraryEffects,
                 persistentWorkspaceEffects:
                     pipelineRequirements.persistentWorkspaceEffects,
                 lane: pipelineRequirements.lane,
@@ -933,6 +940,8 @@ private struct SwiftPMAction: ColliderAction {
     }
 
     func execute(in context: ActionContext) async throws {
+        try LinkedLibraryScratch.discardOutputBuiltAgainstOtherLibraries(
+            scratch: scratchPath, libraries: linkedLibraryDirectories, files: context.files)
         let usesDriver = identity.processes.contains(where: {
             $0.driverRequest != nil
         })
@@ -1040,6 +1049,57 @@ private struct SwiftPMAction: ColliderAction {
         try context.files.replaceSymlink(
             at: productsDirectory,
             target: path.string)
+    }
+}
+
+/// Keeps a SwiftPM scratch's build output consistent with the native libraries
+/// it links. SwiftPM records neither a library found by `-L` search nor a header
+/// reached through `-isystem`, so after the native build changes it would reuse
+/// objects compiled against the previous build's headers and link them against
+/// the new archives.
+enum LinkedLibraryScratch {
+    /// What a scratch holds besides build output: resolved dependencies, which
+    /// a container build cannot fetch again, and the locks guarding them.
+    static let dependencyState: Set<String> = [
+        ".collider", ".collider.lock", ".lock", "CACHEDIR.TAG", "artifacts", "checkouts",
+        "repositories", "workspace-state.json",
+    ]
+    static let stampName = ".collider-linked-libraries"
+
+    /// Removes the scratch's build output when the libraries directly inside
+    /// `libraries` differ in content from those it was last built against.
+    /// Returns whether it did.
+    @discardableResult
+    static func discardOutputBuiltAgainstOtherLibraries(
+        scratch: FilePath,
+        libraries: [FilePath],
+        files: ActionFileSystem
+    ) throws -> Bool {
+        guard !libraries.isEmpty else { return false }
+        var encoder = IdentityEncoder()
+        for directory in libraries {
+            encoder.append(path: directory)
+            guard try files.metadata(for: directory) != nil else { continue }
+            let entries = try files.listDirectory(directory)
+                .filter { try files.metadata(for: $0.path)?.type == .regular }
+                .sorted { $0.relativePath < $1.relativePath }
+            for library in entries {
+                encoder.append(library.relativePath)
+                encoder.append(try files.digest(file: library.path).description)
+            }
+        }
+        let fingerprint = Array((ArtifactDigest.sha256(encoder.bytes).description + "\n").utf8)
+        let stamp = scratch.appending(stampName)
+        if try files.metadata(for: stamp) != nil, try files.read(stamp) == fingerprint {
+            return false
+        }
+        try files.createDirectory(scratch)
+        for entry in try files.listDirectory(scratch)
+        where !dependencyState.contains(entry.relativePath) {
+            try files.remove(entry.path)
+        }
+        try files.write(fingerprint, to: stamp)
+        return true
     }
 }
 

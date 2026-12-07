@@ -61,8 +61,8 @@ else
   clone_identity="$(printf '%s' "$root" | shasum -a 256 | cut -c1-16)"
 fi
 scratch_root="$developer_root/build/collider-cli/$clone_identity"
-bin="$scratch_root/release/collider"
-fingerprint_file="$application_support_root/launcher/collider-release-source-$clone_identity.sha256"
+bin="$scratch_root/debug/collider"
+fingerprint_file="$application_support_root/launcher/collider-source-$clone_identity.sha256"
 # The pinned SwiftPM fork, built for this host from the revision the Linux
 # overlay carries. Collider asks it for the package graph its catalog
 # consumes, so the host and the containers answer package-graph questions
@@ -195,11 +195,11 @@ if [[ ! -x "$bin" || "$fingerprint" != "$recorded_fingerprint" ]]; then
   # happening leaves a reader unable to tell an expected refresh from a second
   # one in the same session.
   if [[ ! -x "$bin" ]]; then
-    refresh_reason="no release executable at $bin"
+    refresh_reason="no executable at $bin"
   else
     refresh_reason="source fingerprint changed"
   fi
-  refresh_notice="collider: refreshing the release executable ($refresh_reason)"
+  refresh_notice="collider: refreshing the executable ($refresh_reason)"
   # SwiftPM reports planning and construction in thousands of lines that bury
   # whatever the step was asked to do. A group collapses them behind that one
   # sentence, which is why the sentence becomes the group's title rather than a
@@ -213,15 +213,19 @@ if [[ ! -x "$bin" || "$fingerprint" != "$recorded_fingerprint" ]]; then
   refresh_status=0
   # Collider is never delivered and rebuilds on every source change, so it
   # compiles optimized per file rather than whole-module: a one-file edit
-  # rebuilds in seconds, and warm planning measured the same either way.
+  # rebuilds in seconds, and warm planning measured the same either way. The
+  # debug configuration is what compiles per file; `-O` optimizes it. A release
+  # build told `-no-whole-module-optimization` still plans whole-module
+  # dependency files the compiler then never writes, so it fails on any module
+  # with no earlier whole-module build.
   swift build \
     --package-path "$pkg" \
     --cache-path "$swiftpm_cache_root" \
     --security-path "$swiftpm_security_root" \
     --scratch-path "$scratch_root" \
     --only-use-versions-from-resolved-file \
-    -c release \
-    -Xswiftc -no-whole-module-optimization \
+    -c debug \
+    -Xswiftc -O \
     --product collider >&2 || refresh_status=$?
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     echo "::endgroup::" >&2

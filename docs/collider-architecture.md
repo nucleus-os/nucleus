@@ -124,8 +124,8 @@ discovery links have been validated or repaired, so no consumer can bypass
 discovery repair by following an otherwise reusable generation marker.
 
 Operational specialization does not create entrypoint-only child images.
-Chromium build and artifact tools select hashed, read-only mounted entrypoints
-over their reusable dependency image. `OCIExecution` identity covers the mount
+Specialized build and packaging steps select hashed, read-only mounted
+entrypoints over their reusable dependency image. `OCIExecution` identity covers the mount
 and explicit entrypoint override. The task input covers the script bytes. This
 keeps an entrypoint edit out of the image store and prevents Apple Container
 from re-streaming and unpacking the dependency image for a few bytes of layer
@@ -322,7 +322,7 @@ qualification authority, or publisher.
 installs the `collider` shim on a fresh macOS clone; Linux setup fails until the
 rootless backend exists. Setup never provisions workspace artifacts. The shim
 delegates to `tools/collider-launcher.sh` in the clone, which derives the host
-environment and refreshes the release executable whenever the Git and
+environment and refreshes its executable whenever the Git and
 toolchain source fingerprint changes. The executable rejects direct invocation
 and refuses to run outside a clone. Every operation materializes its own
 prerequisite graph.

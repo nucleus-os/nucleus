@@ -110,7 +110,7 @@ let package = Package(
                 .product(name: "ColliderPlanning", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
                 "ColliderSwiftPM",
-                "ChromiumColliderRecipe",
+                "CEFColliderRecipe",
                 "CompositorColliderRecipe",
                 "CoreColliderRecipe",
                 "LinuxColliderRecipe",
@@ -118,7 +118,6 @@ let package = Package(
                 "NativeBuilderColliderRecipe",
                 "ReactNativeColliderRecipe",
                 "ReleaseGateColliderRecipe",
-                "SourceImageColliderRecipe",
                 "ShellColliderRecipe",
                 "SwiftTargetSDKColliderRecipe",
                 "VulkanColliderRecipe",
@@ -137,10 +136,10 @@ let package = Package(
             name: "ColliderSwiftPM",
             dependencies: [.product(name: "ColliderCore", package: "engine")]),
         .target(
-            name: "ChromiumColliderRecipe",
+            name: "CEFColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                "SourceImageAssembly",
+                "NativeBuilderColliderRecipe",
             ]),
         .target(
             name: "CompositorColliderRecipe",
@@ -176,26 +175,6 @@ let package = Package(
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
                 .product(name: "ColliderPersistence", package: "engine"),
-            ]),
-        .target(
-            name: "SourceImageColliderRecipe",
-            dependencies: [
-                .product(name: "ColliderCore", package: "engine"),
-                "NativeBuilderColliderRecipe",
-                "SourceImageAssembly",
-            ]),
-        .target(
-            name: "SourceImageAssembly",
-            dependencies: [
-                .product(name: "ColliderCore", package: "engine"),
-                .product(
-                    name: "ContainerizationArchive",
-                    package: "containerization",
-                    condition: .when(platforms: [.macOS])),
-                .product(
-                    name: "ContainerizationEXT4",
-                    package: "containerization",
-                    condition: .when(platforms: [.macOS])),
             ]),
         .target(
             name: "NativeBuilderColliderRecipe",
@@ -238,13 +217,11 @@ let package = Package(
                 "NativeBuilderColliderRecipe",
             ]),
         .testTarget(
-            name: "ChromiumColliderRecipeTests",
+            name: "CEFColliderRecipeTests",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                .product(name: "ColliderEngine", package: "engine"),
-                .product(name: "ColliderPersistence", package: "engine"),
-                .product(name: "ColliderRuntime", package: "engine"),
-                "ChromiumColliderRecipe",
+                "CEFColliderRecipe",
+                "NativeBuilderColliderRecipe",
             ]),
         .testTarget(
             name: "ColliderCLITests",
@@ -263,7 +240,7 @@ let package = Package(
             name: "ColliderWorkspaceCommandsTests",
             dependencies: [
                 "ColliderWorkspaceCommands",
-                "ChromiumColliderRecipe",
+                "CEFColliderRecipe",
                 "CompositorColliderRecipe",
                 .product(
                     name: "ColliderAppleContainer",
@@ -280,7 +257,6 @@ let package = Package(
                 "NativeBuilderColliderRecipe",
                 "ReactNativeColliderRecipe",
                 "ReleaseGateColliderRecipe",
-                "SourceImageColliderRecipe",
                 "SwiftTargetSDKColliderRecipe",
                 "VulkanColliderRecipe",
                 "WaylandColliderRecipe",
@@ -320,16 +296,6 @@ let package = Package(
                 .product(name: "ColliderRuntime", package: "engine"),
                 .product(name: "ColliderTesting", package: "engine"),
                 "SwiftTargetSDKColliderRecipe",
-            ]),
-        .testTarget(
-            name: "SourceImageAssemblyTests",
-            dependencies: [
-                .product(name: "ColliderCore", package: "engine"),
-                .product(
-                    name: "ContainerizationEXT4",
-                    package: "containerization",
-                    condition: .when(platforms: [.macOS])),
-                "SourceImageAssembly",
             ]),
         .testTarget(
             name: "LinuxColliderRecipeTests",

@@ -333,19 +333,27 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     public let swiftExecutable: CommandSpec.Executable
     public let dependencyLock: FilePath?
     public let sourceGraph: SwiftPackageSourceGraph
+    /// Host directories of the native libraries this invocation links through
+    /// `-L`. SwiftPM records neither a library found by search nor a header
+    /// reached through `-isystem`, so a change to these leaves its incremental
+    /// state looking current while it compiles and links against the old
+    /// native build. The scratch is discarded when their content changes.
+    public let linkedLibraryDirectories: [FilePath]
 
     public init(
         context: SwiftBuildContext,
         scratchPath: FilePath,
         swiftExecutable: CommandSpec.Executable = .named("swift"),
         dependencyLock: FilePath? = nil,
-        sourceGraph: SwiftPackageSourceGraph? = nil
+        sourceGraph: SwiftPackageSourceGraph? = nil,
+        linkedLibraryDirectories: [FilePath] = []
     ) {
         self.context = context
         self.scratchPath = scratchPath
         self.swiftExecutable = swiftExecutable
         self.dependencyLock = dependencyLock
         self.sourceGraph = sourceGraph ?? .packageWide(context.packageRoot)
+        self.linkedLibraryDirectories = linkedLibraryDirectories
     }
 
     /// Typed artifacts required to execute this invocation. Logical SwiftPM

@@ -168,8 +168,8 @@ SwiftPM remains available solely for bootstrap work. This work is part of the sa
 later by self-hosted `main`. There is no GitHub-hosted overlay workflow or
 separately published overlay release.
 
-The same graph no longer creates entrypoint-only variants of the native image
-for Chromium work. Those actions mount
+The same graph no longer creates entrypoint-only variants of the native image.
+Actions with an operational entrypoint mount
 their hashed operational entrypoint read-only and reuse the dependency image.
 Entrypoint changes therefore preserve the shared image layers and avoid repeated
 Apple Container import and unpack costs. Collider also verifies that every

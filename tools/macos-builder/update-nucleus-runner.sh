@@ -116,7 +116,7 @@ refuse_while_busy() {
     echo "error: a job is executing on this runner" >&2
     exit 75
   fi
-  if /usr/bin/pgrep -qf 'collider-cli/release/collider' 2>/dev/null; then
+  if /usr/bin/pgrep -qf 'collider-cli/debug/collider' 2>/dev/null; then
     echo "error: a Collider run is executing on this host" >&2
     exit 75
   fi

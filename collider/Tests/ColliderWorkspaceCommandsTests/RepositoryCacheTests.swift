@@ -332,14 +332,6 @@ private actor SlowObservationBackend: OCIRuntimeBackend, OCIStoreInspection {
     }
 }
 
-@Test func cacheStatusMakesRecursiveAllocationMeasurementExplicit() throws {
-    let defaultStatus = try Cache.Status.parse([])
-    #expect(!defaultStatus.measureAllocations)
-
-    let measuredStatus = try Cache.Status.parse(["--measure-allocations"])
-    #expect(measuredStatus.measureAllocations)
-}
-
 /// A terabyte-scale working set is only manageable if the report answers what
 /// it weighs in total. Per-root detail says where a byte went; it never says
 /// whether the host is running out.

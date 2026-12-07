@@ -331,33 +331,6 @@ public struct PersistentWorkspaceDeclaration: Codable, Hashable, Sendable {
     }
 }
 
-/// A filesystem image attached to a container as a block device.
-///
-/// The runtime carries this primitive already, and it is what an artifact that
-/// happens to be a filesystem needs: the image is mounted where it lies, with
-/// no volume to establish from it and no copy of its bytes. A source tree
-/// built once and addressed by its content is attached to every consumer this
-/// way.
-public struct OCIBlockImageMount: Hashable, Sendable {
-    public let image: FilePath
-    public let target: String
-    public let access: OCIPersistentWorkspaceMount.Access
-    /// The filesystem inside the image, as the guest must be told to mount it.
-    public let format: String
-
-    public init(
-        image: FilePath,
-        target: String,
-        access: OCIPersistentWorkspaceMount.Access,
-        format: String = "ext4"
-    ) {
-        self.image = image
-        self.target = target
-        self.access = access
-        self.format = format
-    }
-}
-
 public struct OCIPersistentWorkspaceMount: Hashable, Sendable {
     public enum Access: String, Hashable, Sendable {
         case readOnly
@@ -481,7 +454,6 @@ public struct OCIExecution: Hashable, Sendable {
     public let hostWorkingDirectory: FilePath
     public let mounts: [OCIMount]
     public let persistentWorkspaceMounts: [OCIPersistentWorkspaceMount]
-    public let blockImageMounts: [OCIBlockImageMount]
     public let userPolicy: OCIUserPolicy
     public let capabilityPolicy: OCICapabilityPolicy
     public let privilegePolicy: OCIPrivilegePolicy
@@ -509,7 +481,6 @@ public struct OCIExecution: Hashable, Sendable {
         hostWorkingDirectory: FilePath,
         mounts: [OCIMount],
         persistentWorkspaceMounts: [OCIPersistentWorkspaceMount] = [],
-        blockImageMounts: [OCIBlockImageMount] = [],
         userPolicy: OCIUserPolicy,
         capabilityPolicy: OCICapabilityPolicy,
         privilegePolicy: OCIPrivilegePolicy,
@@ -530,7 +501,6 @@ public struct OCIExecution: Hashable, Sendable {
         self.hostWorkingDirectory = hostWorkingDirectory
         self.mounts = mounts
         self.persistentWorkspaceMounts = persistentWorkspaceMounts
-        self.blockImageMounts = blockImageMounts
         self.userPolicy = userPolicy
         self.capabilityPolicy = capabilityPolicy
         self.privilegePolicy = privilegePolicy

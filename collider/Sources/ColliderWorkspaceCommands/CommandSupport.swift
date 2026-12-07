@@ -30,6 +30,7 @@ extension WorkspaceContext {
         cFlags: [String] = [],
         cxxFlags: [String] = [],
         linkerFlags: [String] = [],
+        linkedLibraryDirectories: [FilePath] = [],
         toolsets: [FilePath] = [],
         staticSwiftStandardLibrary: Bool = false,
         target: SwiftBuildTarget? = nil,
@@ -115,7 +116,8 @@ extension WorkspaceContext {
                 return FileManager.default.fileExists(atPath: lock.string)
                     ? lock : nil
             }(),
-            sourceGraph: try await swiftPackageGraphs.graph(packageRoot: packageRoot))
+            sourceGraph: try await swiftPackageGraphs.graph(packageRoot: packageRoot),
+            linkedLibraryDirectories: linkedLibraryDirectories)
         let isDefaultContext =
             packageRoot == layout.root
             && configuration == .debug

@@ -150,7 +150,7 @@ the exact inactive references selected by Collider; it never performs a global
 dangling-image sweep or infers ownership from tag spelling alone.
 
 A recipe never derives another OCI image merely to copy in an operational
-entrypoint. Specialized Chromium build and artifact processing reuses its
+entrypoint. Specialized build and packaging steps, such as CEF's, reuse their
 owning dependency image. Each action declares the entrypoint script
 as a hashed input, mounts it read-only, and selects its absolute container path
 through the OCI execution contract. Changing one of these scripts invalidates

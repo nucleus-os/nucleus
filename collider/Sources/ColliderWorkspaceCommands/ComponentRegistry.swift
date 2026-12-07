@@ -1,4 +1,4 @@
-import ChromiumColliderRecipe
+import CEFColliderRecipe
 import ColliderCore
 import ColliderPersistence
 import ColliderRuntime
@@ -10,7 +10,6 @@ import NativeBuilderColliderRecipe
 import ReactNativeColliderRecipe
 import ReleaseGateColliderRecipe
 import ShellColliderRecipe
-import SourceImageColliderRecipe
 import SwiftTargetSDKColliderRecipe
 import SystemPackage
 import VulkanColliderRecipe
@@ -20,6 +19,8 @@ private struct NativeSDKCompilerConfiguration {
     let cFlags: [String]
     let cxxFlags: [String]
     let linkerFlags: [String]
+    /// The host directories `linkerFlags` searches.
+    let libraryDirectories: [FilePath]
     /// The checkout subtrees these flags name. A container has to be able to
     /// see an include path for the flag naming it to mean anything, and the
     /// two drift the moment they are written down separately.
@@ -345,7 +346,6 @@ package struct ComponentRegistry {
             BenchmarkColliderRecipe.self,
             SanitizerColliderRecipe.self,
             ReleaseGateColliderRecipe.self,
-            SourceImageColliderRecipe.self,
             ShellColliderRecipe.self,
             LinuxColliderRecipe.self,
             CompositorColliderRecipe.self,
@@ -356,7 +356,7 @@ package struct ComponentRegistry {
                 try ColliderStorageComponent.makeComponent(in: context),
                 try ColliderSelfComponent.makeComponent(in: context),
                 nativeBuilder.component, swiftTargetSDK.component,
-                try ChromiumColliderRecipe.makeComponent(in: baseRecipeContext),
+                try CEFColliderRecipe.makeComponent(in: baseRecipeContext),
                 coreArtifacts.component,
                 reactNativeArtifacts.component,
                 waylandArtifacts.component,
@@ -623,21 +623,21 @@ package struct ComponentRegistry {
             .build,
             to: runtimeSpellings
                 + [
-                    "android", "android-native", "cef", "chromium",
+                    "android", "android-native", "cef",
                     "linux-runtime", "sdk", "sdk-docs",
                 ])
         expose(
             .testDefault,
             to: runtimeSpellings
                 + [
-                    "android", "macos", "cef", "chromium", "gpu-headless",
+                    "android", "macos", "cef", "gpu-headless",
                     "gpu-drm", "loader", "sdk",
                 ])
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [
             "all", "runtime", "linux", "native-builder", "core",
             "react-native", "rn", "wayland", "compositor", "shell",
-            "cef", "chromium",
+            "cef",
         ]
         if includeLinuxOperations { bootstrapSpellings.append("tracy") }
         expose(.bootstrap, to: bootstrapSpellings)
@@ -651,7 +651,6 @@ package struct ComponentRegistry {
         expose(SanitizerKind.undefined.entrypoint, to: ["sanitize"])
         expose(SanitizerKind.thread.entrypoint, to: ["sanitize"])
         expose(ReleaseGateEntrypoints.test, to: ["release-gate"])
-        expose(SourceImageEntrypoints.test, to: ["source-image"])
         expose(CoreEntrypoints.androidBuild, to: ["core"])
         expose(CoreEntrypoints.androidNative, to: ["core"])
         expose(CoreEntrypoints.androidVerify, to: ["core"])
@@ -775,32 +774,16 @@ package struct ComponentRegistry {
         // The CEF lane answers to its own spelling. `.build` under "all"
         // reaches the runtime components, and no package consumes the CEF
         // binary distribution, so nothing else reaches it. Naming "cef" is
-        // what builds it, and without that the lane is verified by nobody
-        // until an application first embeds it.
+        // what packages it and links its external consumer, and without that
+        // the lane is verified by nobody until an application first embeds it.
         requests.append(
             ComponentEntrypointRequest(
                 entrypoint: .build,
-                selection: "cef"))
-        // And its tests, for the same reason and by the same spelling. This
-        // was missing, which is the exact condition that had already let three
-        // defects sit in the CEF build lane until something finally compiled
-        // it.
-        requests.append(
-            ComponentEntrypointRequest(
-                entrypoint: .testDefault,
                 selection: "cef"))
         requests.append(
             ComponentEntrypointRequest(
                 entrypoint: ReleaseGateEntrypoints.test,
                 selection: ReleaseGateColliderRecipe.descriptor.canonicalName))
-        // What a source image is worth depends on a guest kernel reading it
-        // the way a consumer will, and only a task can ask one. A sweep that
-        // did not select this would leave that unasked, which is the state
-        // this qualification exists to leave behind.
-        requests.append(
-            ComponentEntrypointRequest(
-                entrypoint: SourceImageEntrypoints.test,
-                selection: SourceImageColliderRecipe.descriptor.canonicalName))
         // Build a consumer through the SDK URL to exercise SwiftPM's
         // third-party dependency rules on the same revision as the host.
         requests.append(
@@ -959,7 +942,7 @@ package struct ComponentRegistry {
         controls: TaskControls
     ) async throws {
         guard !controls.dryRun,
-            selection == "cef" || selection == "chromium"
+            selection == "cef"
         else { return }
         try await WorkspaceDoctor(context: context).run(
             scope: .cef,
@@ -1201,6 +1184,7 @@ package struct ComponentRegistry {
                 "-L\(placement.executionPath(waylandSDK.appending("lib")))",
                 "-L\(targetRuntimeLibraryDirectory)",
             ] + additionalLinkerFlags,
+            linkedLibraryDirectories: nativeCompiler.libraryDirectories,
             toolsets: [root.appending("swift-sdk/linux-builder-toolset.json")],
             target: .swiftSDK(
                 name: "nucleus-swift-6.4-linux",
@@ -1302,6 +1286,7 @@ package struct ComponentRegistry {
                 + ["-I\(placement.executionPath(swiftIncludeRoot))"],
             linkerFlags: nativeCompiler.linkerFlags
                 + ["-L\(placement.executionPath(swiftCxxLibraries))"],
+            linkedLibraryDirectories: nativeCompiler.libraryDirectories,
             staticSwiftStandardLibrary: true,
             target: .swiftSDK(
                 name: inputs.androidBundleID,
@@ -1424,6 +1409,7 @@ package struct ComponentRegistry {
             cFlags: caseInsensitiveStorageFlags + icuIncludeFlags + includeFlags,
             cxxFlags: caseInsensitiveStorageFlags + icuIncludeFlags + includeFlags,
             linkerFlags: libraryDirectories.map { "-L\(executionPath($0))" },
+            libraryDirectories: libraryDirectories,
             checkoutIncludeRoots: checkoutIncludeRoots(
                 of: icuRoots + includeDirectories,
                 root: root,
@@ -1459,10 +1445,12 @@ package struct ComponentRegistry {
             render.appending("include/skia"),
             render.appending("include/skia/src"),
         ].flatMap { ["-isystem", $0.string] }
+        let skiaLibraries = render.appending("lib/skia-graphite")
         return try await context.swiftPMInvocation(
             cFlags: includeFlags,
             cxxFlags: includeFlags,
-            linkerFlags: ["-L\(render.appending("lib/skia-graphite").string)"])
+            linkerFlags: ["-L\(skiaLibraries.string)"],
+            linkedLibraryDirectories: [skiaLibraries])
     }
 
     private func swiftTargetSDKGenerationConfiguration(

@@ -39,7 +39,6 @@ package struct WorkspaceLayout: Sendable {
     var config: FilePath { root.appending("config") }
     var ipc: FilePath { root.appending("ipc") }
     var reactNative: FilePath { root.appending("react-native") }
-    var chromium: FilePath { root.appending("chromium") }
     var platformLinux: FilePath { root.appending("platform-linux") }
     var platformLinuxDesktop: FilePath { platformLinux.appending("desktop") }
     var platformLinuxSession: FilePath { platformLinux.appending("session") }

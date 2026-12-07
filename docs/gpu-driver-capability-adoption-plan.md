@@ -83,12 +83,10 @@ and begins paying here.
 
 Entry condition: a named product consumer that actually exports YCbCr dmabufs.
 The candidate is Chromium accelerated video decode in an application embedding
-CEF, exercised by Phase 4 of the [CEF product qualification
-plan](chromium-cef-product-qualification-plan.md), which is deferred until the
-Nucleus engine adopts CEF. The pinned Chromium revision
-is not materialized in this checkout, so what its Ozone Wayland presenter
-exports is unverified; verify it against the pinned revision before this phase
-starts. On Nvidia the enabling platform condition is driver support for
+CEF, exercised by Phase 1 of the [CEF qualification
+plan](cef-qualification-plan.md), which is deferred until the Nucleus engine
+adopts CEF. What the pinned official distribution exports for video frames is
+unverified; verify it against that distribution before this phase starts. On Nvidia the enabling platform condition is driver support for
 multiplanar YCbCr DRM format modifiers, which the 610 branch supplies and
 earlier branches do not.
 

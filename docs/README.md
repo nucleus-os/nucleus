@@ -30,8 +30,8 @@ Architecture and contract documents describe the current system. An implementati
 
 ## Active execution plans
 
-Execute these phases in the declared order. Content-based build identity,
-immutable Chromium source images, and two-checkout reuse are established.
+Execute these phases in the declared order. Content-based build identity
+and two-checkout reuse are established.
 Package qualification now resolves exact artifacts and provenance from the
 read-only product store without producer workspaces; both architectures pass
 all three package-family qualifiers. Linux product delivery -- signed,
@@ -319,10 +319,8 @@ deferred Linux product delivery:
   the Linux SDK export, waits until the engine's Vulkan backend builds a Linux
   consumer.
 
-- The [CEF product qualification](chromium-cef-product-qualification-plan.md)
-  waits until the Nucleus engine adopts CEF, and qualifies the milestone Phase 2
-  of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md)
-  selects.
+- The [CEF qualification](cef-qualification-plan.md) waits until the Nucleus
+  engine adopts CEF.
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) Phases 7 and 8 cover Mac-produced Windows artifacts and Windows arm64 qualification.
@@ -335,4 +333,4 @@ deferred Linux product delivery:
 - [Linux build toolchain faults](linux-build-toolchain-faults.md)
 - [Compositor hardware qualification](compositor-followups.md)
 - [WWDC26 Swift what's new transcript](wwdc26-swift-whatsnew.txt)
-- [CEF](../chromium/README.md) contains component qualification commands and current runtime contracts.
+- [CEF](../cef/README.md) states how the official distributions are acquired, packaged, and moved to a new release.

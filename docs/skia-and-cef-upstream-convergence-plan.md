@@ -164,62 +164,30 @@ verification passes.
 
 ## Phase 2 — CEF from its official builds
 
-Begins once Phase 1 is complete.
+Status: active. Implemented; protected-main verification and the first
+successful `collider build cef` remain.
 
-`cef/distribution.json` replaces `chromium/source.lock.json`. It names the CEF
-version (`158.0.7+g8900448+chromium-158.0.8127.108`), the CEF and Chromium
-commits the distribution's README states, and for each target, Linux arm64,
-Linux x86_64, and macOS arm64, the minimal distribution's URL, its SHA-1 from
-CEF's index, and its SHA-256. Host acquisition downloads each archive, checks
-both digests, and checks that the README names the pinned commits. Windows
-joins with the [Windows Vulkan app host](windows-vulkan-app-host-plan.md).
+Nucleus builds no Chromium. `cef/distribution.json` pins CEF
+`158.0.7+g8900448+chromium-158.0.8127.108`: the CEF and Chromium commits its
+README states, and for Linux arm64, Linux x86_64, and macOS arm64 the minimal
+distribution's SHA-1 from CEF's index, its SHA-256, and its size. The `cef`
+component acquires each archive on the host by SHA-256 and checks that its
+README names both commits. It packages Linux in the native builder through
+`cef/entrypoint.sh`: SwiftShader removed, `libcef.so` stripped of debug
+information and checked against the declared host libraries, and an external
+consumer linked for the target. On macOS the host removes SwiftShader from the
+framework, then links and runs the consumer. Windows joins with the
+[Windows Vulkan app host](windows-vulkan-app-host-plan.md).
 
-The `cef` component keeps three steps per target:
-
-- **Acquire** the pinned archive on the host.
-- **Package** it: unpack the minimal distribution, remove SwiftShader
-  (`libvk_swiftshader.so`, `vk_swiftshader_icd.json`), strip debug symbols from
-  `libcef.so`, and publish an immutable generation, as the current
-  `CEFArtifactActions.swift` does for the built distribution.
-- **Validate** it: cross-compile and link the external CEF consumer against
-  the packaged distribution for both Linux architectures in the native builder,
-  and link it on the macOS host.
-
-Everything that built Chromium is deleted in the same change:
-
-- the `chromium/` directory: the source lock, the build and test-runtime
-  containers and their resolvers, and the build-host CIPD adapter;
-- `ChromiumColliderRecipe`'s source preparation, source image, depot_tools,
-  build, retention, and focused Ozone test actions, with their tests, leaving
-  the acquisition, packaging, and validation actions under the `cef` component;
-- the persistent CEF output and compiler-cache workspaces, which
-  `collider cache prune` reclaims;
-- the [Chromium source materialization plan](chromium-source-materialization-plan.md),
-  whose subject no longer exists.
-
-The [CEF product qualification plan](chromium-cef-product-qualification-plan.md)
-is rewritten for the official distribution and the windowless contract in the
-same change. Its build, incremental-reuse, and fork phases go; what remains is:
-
-- **Artifact qualification.** The packaged distributions' contents, their
-  absence of SwiftShader, and the external consumer on every target.
-- **Live qualification**, when the engine adopts CEF:
-  - DMA-BUF import into an application's Vulkan device;
-  - fractional scale under the disabled `WaylandFractionalScaleV1`;
-  - frame delivery across GPU-process loss;
-  - whether Chromium and the importing application select the same GPU on
-    hybrid-GPU machines;
-  - whether copying within `OnAcceleratedPaint` costs enough UI-thread time to
-    matter;
-  - whether transparent pages with `backdrop-filter` composite with correct
-    alpha.
-
-All seven `nucleus-os` forks in the starting state are deleted:
-`nucleus-os/chromium`, `nucleus-os/cef`, `nucleus-os/angle`, `nucleus-os/dawn`,
-`nucleus-os/v8`, and `nucleus-os/skia` (which holds both the core branch and the
-Chromium-side commit).
+Deleted with it: the `chromium/` directory, the Chromium recipe and its
+source-preparation, source-image, depot_tools, build, retention, and focused
+Ozone test actions, the source-image modules, block-image container mounts, the
+Chromium source materialization plan, and the six `nucleus-os` forks
+`chromium`, `cef`, `angle`, `dawn`, `v8`, and `skia`. The
+[CEF qualification plan](cef-qualification-plan.md) now covers only live
+qualification, deferred until the engine adopts CEF, and states that web content
+is limited to open codecs.
 
 Gate: every target's distribution acquires, packages, and validates from the
-pinned digests; the external CEF consumer links on all three targets; no
-Chromium source, build container, or `nucleus-os` Chromium-stack repository
-remains; and protected-main verification passes.
+pinned digests; the external CEF consumer links on all three targets; and
+protected-main verification passes.

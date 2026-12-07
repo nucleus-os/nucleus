@@ -1,0 +1,62 @@
+{
+  "cefVersion": "158.0.7+g8900448+chromium-158.0.8127.108",
+  "cefCommit": "89004482e7003e635a6178275ac8c294c1512103",
+  "chromiumVersion": "158.0.8127.108",
+  "chromiumCommit": "5ff9b21a37fbc784561076fb23670ae4694bb605",
+  "linuxHostLibraries": [
+    "libX11.so.6",
+    "libXcomposite.so.1",
+    "libXdamage.so.1",
+    "libXext.so.6",
+    "libXfixes.so.3",
+    "libXrandr.so.2",
+    "libasound.so.2",
+    "libatk-1.0.so.0",
+    "libatk-bridge-2.0.so.0",
+    "libatspi.so.0",
+    "libc.so.6",
+    "libcairo.so.2",
+    "libcups.so.2",
+    "libdbus-1.so.3",
+    "libdl.so.2",
+    "libexpat.so.1",
+    "libgbm.so.1",
+    "libgcc_s.so.1",
+    "libgio-2.0.so.0",
+    "libglib-2.0.so.0",
+    "libgobject-2.0.so.0",
+    "libm.so.6",
+    "libnspr4.so",
+    "libnss3.so",
+    "libnssutil3.so",
+    "libpango-1.0.so.0",
+    "libpthread.so.0",
+    "libsmime3.so",
+    "libudev.so.1",
+    "libxcb.so.1",
+    "libxkbcommon.so.0"
+  ],
+  "targets": [
+    {
+      "name": "linux-arm64",
+      "platform": "linuxarm64",
+      "sha1": "3631929f252895b585ed044fa4c3ee26d1d6727d",
+      "sha256": "db98ffce22dc76d5cadc4a5ca3df0b861a17515d597d05112c7966511352e405",
+      "size": 435642106
+    },
+    {
+      "name": "linux-x86_64",
+      "platform": "linux64",
+      "sha1": "8254a68ce46a6eff19c76ad964dcab5f5d50b02d",
+      "sha256": "c3000d1c405d083ecc8607908a1c211a1ea069c208a129de32d1fdf462381085",
+      "size": 339832832
+    },
+    {
+      "name": "macos-arm64",
+      "platform": "macosarm64",
+      "sha1": "065a3f6ef3b792f634a000043e66904435a40b9f",
+      "sha256": "45a375d112040bd5b1aa38df1dedb6152b5bc44fd5cf5ee5fca85a3050aa7647",
+      "size": 140860980
+    }
+  ]
+}

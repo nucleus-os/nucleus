@@ -16,7 +16,7 @@ Linux development host independently clones, provisions, edits, builds, tests,
 and runs the supported x86_64 first-party graph.
 
 The two hosts share immutable content, never mutable build directories. Each
-host owns its SwiftPM/SwiftBuild database, GN/Ninja/Siso output tree, CMake/Ninja
+host owns its SwiftPM/SwiftBuild database, GN/Ninja output tree, CMake/Ninja
 output tree, compiler working directories, and Collider task state. Fine-grained
 compiler and tool actions reuse a shared content-addressed store through exact
 action identities. Large natural build boundaries reuse signed published build
@@ -46,7 +46,7 @@ The development system has three deliberately separate reuse planes.
 ### Local mutable state
 
 SwiftPM and SwiftBuild databases, Swift incremental records, GN and Ninja
-metadata, CMake trees, Siso state, compiler scratch, materialized source, and
+metadata, CMake trees, compiler scratch, materialized source, and
 Collider task-state records remain local to one host and one backend workspace.
 They contain absolute paths, locks, in-progress mutations, backend-specific
 filesystem state, or scheduler history. They may be deleted without losing an
@@ -70,7 +70,6 @@ input and output blobs and Merkle trees. The action identity covers:
 
 The first integrations stay below Collider's coarse task boundary:
 
-- Chromium uses its source-pinned Siso REAPI client;
 - SwiftPM/SwiftBuild use Swift compiler compilation caching and a CAS plugin;
 - CMake/Ninja components use ccache remote storage first and an REAPI compiler
   wrapper only where measured misses justify it.
@@ -145,9 +144,8 @@ tools. A shared target architecture does not make those producer tools
 equivalent.
 
 Exact executable content is the default tool identity. Cross-host reuse is
-admitted immediately when both hosts run the same executable and inputs, as
-Chromium does with its official Linux x86_64 Clang, GN, Ninja, and Siso tools:
-Rosetta executes them on the M2 and Linux executes them natively.
+admitted immediately when both hosts run the same executable and inputs:
+Rosetta executes an x86_64 tool on the M2 and Linux executes it natively.
 
 A semantic toolchain identity may replace executable content only after a
 differential qualification demonstrates that the arm64-host and x86_64-host
@@ -200,21 +198,16 @@ Collider already has several required foundations:
 - the product store validates immutable manifests, payloads, archives, and
   provenance independently;
 - architecture-specific persistent workspaces and compiler caches are explicit;
-- host-owned downloads are content-addressed and containers run offline; and
-- Chromium already invokes source-pinned Siso and uses the same official Linux
-  x86_64 host-tool closure for both target lanes.
+- host-owned downloads are content-addressed and containers run offline.
 
-Chromium currently passes `--offline` to Siso, so it uses local execution and
-local ccache only. Other C/C++ components use local ccache with content-based
+C/C++ components use local ccache with content-based
 compiler checks and normalized base directories. Swift's pinned compiler and
 driver contain compilation-cache and CAS support, but Collider does not enable
 or connect it to a remote service. Collider has no cache proxy, REAPI service,
 remote CAS lifecycle, trust namespaces, or cross-host cache qualification.
 
-Most x86_64 C and C++ work on the M2 is a conventional cross-compile in an arm64
-guest. Chromium build/test operations execute x86_64 Linux host tools through
-translation. That domain provides the strongest initial
-cross-host compatibility because Linux can run the same tools natively. Swift,
+x86_64 C and C++ work on the M2 is a conventional cross-compile in an arm64
+guest. Swift,
 Skia, Wayland, React Native, and Hermes require explicit producer-
 tool equivalence analysis before their fine-grained caches can cross hosts.
 
@@ -245,14 +238,12 @@ Guest platform, produced artifact target, and executable architecture are
 independent. Actions declare exact foreign executables, and Apple Container
 enables Rosetta only when a declaration cannot run natively.
 
-Pure cross-build and artifact operations use arm64 host tools. The translated
-domain is Chromium commands naming checked-in x86_64 GN, Siso, and Clang
-tools.
+Pure cross-build and artifact operations use arm64 host tools.
 
 Gate evidence: the dual-architecture native/package graph succeeded in run
 `2026-08-16T16-22-13.643Z-8454`; Collider tests assert empty executable
-requirements for pure cross-build and artifact actions; and the source audit
-finds executable requirements only in the named Chromium domain.
+requirements for pure cross-build and artifact actions. The translated Chromium
+domain this phase named was later deleted with the Chromium build.
 
 ## Phase 3: Define Portable Action and Build-Input Identity
 
@@ -305,7 +296,7 @@ the official x86_64 Swift 6.4 toolchain, CMake, Node, Bun, and all other archive
 on the host with exact digests. Assemble the same pinned Ubuntu package-snapshot
 closure used by the arm64 image.
 
-The image contains no arm64 multiarch layer. Chromium, Android NDK, Swift,
+The image contains no arm64 multiarch layer. Android NDK, Swift,
 and generator tools execute natively. Publish it to `ghcr.io/nucleus-os` by
 immutable OCI digest. Tags remain discovery aliases and never enter identity.
 
@@ -360,7 +351,7 @@ leaked workspaces; and presentation commands appear only under their role.
 
 ## Phase 8: Qualify independent Linux development
 
-From a fresh x86_64 checkout, build, test, and run the supported graph with the M2 and shared cache service unavailable. Exercise the SwiftPM, native SDK, CEF, and Android producers, including a source rebuild when a published input is absent. Reject unsupported arm64 requests during planning. Record the cold build and Chromium source-preparation measurements for later comparison.
+From a fresh x86_64 checkout, build, test, and run the supported graph with the M2 and shared cache service unavailable. Exercise the SwiftPM, native SDK, CEF, and Android producers, including a source rebuild when a published input is absent. Reject unsupported arm64 requests during planning. Record the cold build measurements for later comparison.
 
 Gate: a contributor completes the workflow using local execution, with native
 GPU, DRM, and kernel checks on Linux hardware. Those checks include the Linux
@@ -389,8 +380,8 @@ developer and protected-main authorities. Do not enable an execution service or
 install a worker.
 
 Implement the Collider host proxy and client policy. The proxy supports the
-REAPI CAS, Action Cache, ByteStream, and Capabilities operations required by
-Siso. Add the Swift CAS adapter only if the pinned Swift plugin cannot consume
+REAPI CAS, Action Cache, ByteStream, and Capabilities operations its clients
+require. Add the Swift CAS adapter only if the pinned Swift plugin cannot consume
 the same CAS protocol directly. Linux transport uses authenticated private-host
 TLS; containers connect only through a per-run Unix socket. The proxy strips
 credentials, bounds concurrency and transfers, verifies returned digests, and
@@ -409,31 +400,7 @@ namespace access controls reject cross-authority writes; CAS corruption fails
 verification; transport loss falls back locally; and containers cannot reach
 the private network or obtain service credentials.
 
-## Phase 10: Prove Chromium Siso Remote Caching
-
-Replace Chromium's unconditional `siso ninja --offline` with a Collider-
-supplied Siso configuration targeting the guest cache socket. Preserve a fully
-offline local mode when no cache capability is available. Keep each product and
-architecture in its own GN/Siso output workspace and retain local ccache as a
-near cache.
-
-Use the existing official Linux x86_64 GN, Siso, Ninja, Clang, sysroot, PGO,
-source, and argument closure on the M2. Populate the developer namespace from
-one clean Chromium workspace, then build the same target from a second empty
-workspace. Measure action hits, downloaded bytes, local executions, and total
-cache overhead. Exercise header changes, generated-source changes, GN argument
-changes, compiler changes, interrupted uploads, missing blobs, diagnostics,
-links, ThinLTO, tests, and final artifact validation.
-
-Do not upload actions that Siso marks non-cacheable, depend on ambient state, or
-produce undeclared outputs. Do not claim success from wall-clock improvement
-alone; compare restored outputs and final product manifests.
-
-Gate: two empty M2 workspaces reuse cacheable Chromium actions without sharing
-Ninja state, all invalidation cases select the correct misses, and final CEF
-distribution digests match uncached builds.
-
-## Phase 11: Enable Swift Compilation CAS
+## Phase 10: Enable Swift Compilation CAS
 
 Enable Swift compiler compilation caching in the pinned SwiftPM/SwiftBuild
 path. Configure a local CAS beneath each host cache and connect it to the host
@@ -461,7 +428,7 @@ replay reproduces modules, objects, diagnostics, and debug path mappings; and
 cross-host equivalence is either qualified with evidence or explicitly kept
 separate.
 
-## Phase 12: Extend Fine-Grained C and C++ Reuse
+## Phase 11: Extend Fine-Grained C and C++ Reuse
 
 Add remote storage to existing ccache integrations through the host proxy. Keep
 local ccache directories as bounded near caches. Preserve content-based compiler
@@ -483,12 +450,12 @@ Gate: each enabled component demonstrates correct hits across empty local build
 workspaces, precise invalidation, bounded transfer overhead, and byte-identical
 declared outputs; components without a demonstrated benefit remain local.
 
-## Phase 13: Qualify Cross-Host Reuse
+## Phase 12: Qualify Cross-Host Reuse
 
 Run the x86_64 SwiftPM, native SDK, CEF, and Android graphs through the
 native x86_64 builder. Materialize published inputs lazily and enable each
 qualified fine-grained cache integration. Preserve local source rebuilds for
-every owning component, including Chromium/CEF when its identity changes.
+every owning component.
 
 Execute the cross-host matrix in strict order:
 
@@ -510,7 +477,7 @@ graph without the M2 or a warm cache; a warm clone reuses all qualified action
 classes and published inputs; mutations invalidate only their exact closure;
 and native GPU, DRM, kernel, and performance evidence remains Linux-owned.
 
-## Phase 14: Complete the Platform Contract
+## Phase 13: Complete the Platform Contract
 
 Regenerate the Collider skill, update the documentation inventory, and revise
 architecture, package, remote-development, storage, security, retention, and CI
@@ -536,7 +503,7 @@ no dead local-only or experimental cache path remains.
 - Do not make the Linux development host a trusted runner, qualification
   authority, or general remote worker.
 - Do not synchronize, network-mount, archive, or restore mutable SwiftPM,
-  SwiftBuild, GN, Ninja, CMake, Siso, compiler, or Collider task-state
+  SwiftBuild, GN, Ninja, CMake, compiler, or Collider task-state
   directories.
 - Do not rebuild the repository in Bazel or reimplement native build-system
   action graphs inside Collider.
