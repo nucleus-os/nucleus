@@ -98,7 +98,11 @@ import Testing
                     }
                 }
             }
-            return await group.reduce(into: []) { $0.append($1) }
+            var results: [[TextMeasurement?]] = []
+            for await result in group {
+                results.append(result)
+            }
+            return results
         }
         #expect(results.count == 8)
         for result in results {
