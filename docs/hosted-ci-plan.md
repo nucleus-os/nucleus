@@ -175,6 +175,41 @@ They do not decide whether the move happens.
 
 Gate: every item and the resulting assignment are recorded here.
 
+Status: the standard labels are recorded; the larger labels wait for their
+runner groups. `.github/workflows/hosted-runner-probe.yml` run 47915667190
+recorded:
+
+- **`ubuntu-26.04`:** Ubuntu 26.04.1 on kernel `7.0.0-1020-azure`, 4 vCPUs,
+  16 GB of memory, and 87 GB free on `/`. Swift 6.4.3, Ubuntu Clang 21.1.8, GCC
+  15.2, CMake 4.5.1, and Ninja 1.13.2 are installed; Meson is not. NDKs
+  27.3, 29.0, and 30.0.16248370 (r30) are installed.
+- **KVM:** `/dev/kvm` exists, owned by the `kvm` group, and the runner account
+  cannot open it until setup grants access.
+- **vkms:** `modprobe vkms` succeeds on the hosted kernel and adds a primary
+  node, `/dev/dri/card0`, readable only by root. No KVM guest is needed.
+- **bubblewrap:** with `kernel.apparmor_restrict_unprivileged_userns = 1`,
+  bubblewrap 0.11.1 builds a sandbox from read-only `/usr`, `/etc`, and `/opt`
+  with a writable bind at `/nucleus/cache`; writes elsewhere fail and DNS
+  resolution fails.
+- **Declared packages:** the native builder's request, without its `:amd64`
+  entries, installs in 202 seconds, Meson and `llvm-22-dev` included.
+- **Podman:** 5.7.0 runs an offline container with a bind mount.
+- **`xcode-27`:** an M1 virtual machine with 3 vCPUs, 7 GB of memory, and 45 GB
+  free on the data volume. Xcodes 27.0, 27.1, and 27.2 are installed, with 27.1
+  (`27A9275`, Swift 6.4) selected, and the Metal toolchain is present.
+  Hypervisor support is off.
+- **Metal on `xcode-27`:** `MTLCreateSystemDefaultDevice()` returns the Apple
+  Paravirtual device, which supports none of the Apple 7, 8, or 9 GPU families.
+
+Assignments from these facts:
+
+- The Metal lanes run by hand on the maintainer's Mac unless a larger macOS
+  label exposes a real Apple GPU family.
+- `gpu-drm` runs on the Linux role's runner against `vkms` loaded on the host
+  kernel, with setup granting the primary node.
+- The Linux role selects Xcode-independent tools from the declared packages;
+  the image's Clang 21 is not the one builds use.
+
 ## Phase 2: Build the Linux Role Natively
 
 Lands as Phases 3 through 5 of the
