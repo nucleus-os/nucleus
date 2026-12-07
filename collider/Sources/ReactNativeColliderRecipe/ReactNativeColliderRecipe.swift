@@ -1567,7 +1567,21 @@ private struct InstallReactNativeJavaScriptDependenciesAction: ColliderAction {
         // checkout leaves that checkout permanently dirty, so source identity
         // would carry an exception for a directory the build itself created.
         // The workspace it needs is exactly a set of manifests, materialized
-        // here the way every other build input is.
+        // here the way every other build input is. The workspace persists
+        // between runs, so a member or patch the checkout no longer has is
+        // removed first: bun would otherwise resolve it as part of the
+        // workspace and find the lockfile out of date.
+        let staged = (try? context.files.listDirectory(workspace)) ?? []
+        if staged.contains(where: { $0.path.lastComponent?.string == "package.json" }) {
+            let current = Set(try workspaceMembers(in: context))
+            for stale in try reactNativeWorkspaceMembers(root: workspace, in: context)
+            where !current.contains(stale) {
+                try context.files.remove(workspace.appending(stale))
+            }
+        }
+        if (try? context.files.listDirectory(workspace.appending("patches"))) != nil {
+            try context.files.remove(workspace.appending("patches"))
+        }
         for staged in try stagedManifests(in: context) {
             try context.files.copy(
                 from: staged.source,
