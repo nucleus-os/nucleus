@@ -60,10 +60,12 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   `swift test --package-path collider/engine`, both, before claiming those
   tests pass. Never invoke the built Collider executable, `tools/host-env.sh`,
   or `nucleus-builder-run` directly: Collider decides what runs as the builder.
-- Protected-main CI runs the full graph on every pushed revision. Keep local
-  runs to what you changed, push, read the CI result for the revision at the
-  tip, and say which tests you ran locally and which are left to CI. A filtered
-  run never counts as the full gate.
+- Protected-main CI runs the full graph on every pushed revision that changes
+  more than Markdown. A Markdown-only push starts no run and supersedes none;
+  the run for the last source-changing revision stands. Keep local runs to
+  what you changed, push, read the CI result for that revision, and say which
+  tests you ran locally and which are left to CI. A filtered run never counts
+  as the full gate.
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI
   runs the same checks over the whole tree (Swift formatting, the Collider
