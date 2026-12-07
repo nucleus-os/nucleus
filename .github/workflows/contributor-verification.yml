@@ -147,3 +147,29 @@ jobs:
             submodule update --init --depth 1 -- third-party/container
       - name: Test Collider's engine
         run: swift test --package-path collider/engine
+
+  # Collider's own packages on the Linux x86_64 role's runner, with the image's
+  # Swift toolchain: the test bed for the Linux sandbox and setup.
+  collider-linux:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out Collider's submodules
+        run: |
+          set -euo pipefail
+          git -c url.https://github.com/.insteadOf=git@github.com: \
+            submodule update --init --depth 1 -- \
+            third-party/swift-java \
+            third-party/swift-java-jni-core \
+            third-party/container
+      - name: Show the toolchain
+        run: swift --version
+      - name: Test Collider's engine
+        run: swift test --package-path collider/engine
+      - name: Test Collider
+        if: ${{ !cancelled() }}
+        run: swift test --package-path collider
