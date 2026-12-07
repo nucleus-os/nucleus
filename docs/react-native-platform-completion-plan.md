@@ -1,6 +1,6 @@
 # React Native platform completion plan
 
-Status: active.
+Status: active. Phases 1 and 2 are complete; Phase 3 is next.
 
 ## Invariant
 
@@ -44,6 +44,9 @@ accessibility-event callbacks are empty. Paragraph measurement treats
 
 ## Phase 1 — Apply every view prop
 
+Status: complete. `ComponentViewTests` and NucleusUI's `ViewStyleTests` passed
+the gate in protected-main run 47876933885 on `6f231fa7`.
+
 - **Mount.** The view snapshot carries the resolved `ViewProps`: opacity,
   transform, background color, per-side border widths and colors, per-corner
   radii, `overflow`, box shadows, `pointerEvents`, `hitSlop`, and
@@ -62,6 +65,8 @@ only that change, and runs a Reanimated opacity and transform animation whose
 values reach the view on successive presentation frames.
 
 ## Phase 2 — Deliver input to JavaScript
+
+Status: complete. `ComponentViewTests` passed the gate in protected-main run 47876933885 on `6f231fa7`.
 
 - **Surface touch handler.** The surface root receives the window's pointer
   events, hit-tests the component views in surface coordinates honoring

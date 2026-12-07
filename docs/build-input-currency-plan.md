@@ -1,6 +1,6 @@
 # Build input currency
 
-Status: active. Phase 18 (React Native 0.89) is in progress; Phase 19 (Swift
+Status: active. Phase 18 (React Native 0.89) is complete; Phase 19 (Swift
 6.4.4) is deferred until that release ships. Phase 14 is superseded by the
 [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md), which owns the Chromium, CEF, and core Skia moves.
 
@@ -646,8 +646,8 @@ protected-main verification passes.
 
 ## Phase 18: React Native 0.89
 
-Status: active. The move is made; the React Native lanes and protected-main
-verification have yet to pass on it.
+Status: complete. The React Native lanes and `collider verify all` passed in
+protected-main run 47876933885 on `6f231fa7`.
 
 React Native and its `@react-native` packages move to 0.89.0-rc.5, with the
 canonical gitlink at the release commit `a4d413ac`. Hermes moves to

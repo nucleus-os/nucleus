@@ -1,19 +1,12 @@
 # React Native SDK plan
 
-Status: active. Phases 1 and 2 are implemented: `ReactView` and
-`ReactBundle` are the public runtime surface, `Host` is deleted, and
-`ReactApplicationTests` carries both gates over the `counter` test
-application; their first CI run is the evidence still to record. Phases 1
-and 2 run in in-memory scenes on every lane that builds React Native and
-proceed beside Phases 1 and 2 of the
-[React Native platform completion plan](react-native-platform-completion-plan.md),
-whose JavaScript-driven gates they serve. Phase 3 onward follows the rest of
-that plan, Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-plan.md),
-Phases 1 and 2 of the [Linux application host plan](linux-app-host-plan.md),
-and Phase 7 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
-Phase 5, application native modules and views, also follows Phases 1 and
-2 of the [Nitro plan](nitro-plan.md), whose Nucleus platform it publishes; the
-SDK is not published without it.
+Status: active. Phases 1 and 2 are complete. Phase 3 onward follows the rest of
+that plan, Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-
+plan.md), Phases 1 and 2 of the [Linux application host plan](linux-app-host-
+plan.md), and Phase 7 of the [Swift SDK distribution plan](swift-sdk-
+distribution-plan.md). Phase 5, application native modules and views, also
+follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose Nucleus
+platform it publishes; the SDK is not published without it.
 
 ## Invariant
 
@@ -140,6 +133,10 @@ and the JavaScript package manager's install is required.
 
 ## Phase 1 — Run a React Native application in any scene
 
+Status: complete. `ReactView` and `ReactBundle` are the public runtime surface
+and `Host` is deleted. `ReactApplicationTests` passed the gate on Linux arm64
+over the `counter` test application in protected-main run 47876933885 on `6f231fa7`.
+
 The monorepo gains the public API, on both application hosts.
 
 - `ReactView` is a NucleusUI view that owns one runtime surface: it creates
@@ -186,6 +183,10 @@ application's tree mounted under the view with its layout, a resize relayout
 the surface, and a pressed `Pressable` reach JavaScript and change the tree.
 
 ## Phase 2 — Develop against a Metro server
+
+Status: complete. `ReactApplicationTests` passed the served-application gate,
+with Fast Refresh, LogBox, `/message` reload, and symbolicated exception
+logging, on Linux arm64 in protected-main run 47876933885 on `6f231fa7`.
 
 A `ReactView` loading from a Metro URL stays connected to the server, so an
 application iterates without rebuilding, the way an agent driving the

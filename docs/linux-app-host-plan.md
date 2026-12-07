@@ -25,7 +25,8 @@ application share one Wayland client stack.
 
 ## Phase 1 — Present scenes as xdg-shell windows
 
-Status: active.
+Status: complete. `LinuxHostPresentationTests` passed the gate, including every
+frame running on the main thread, in protected-main run 47876933885 on `6f231fa7`.
 
 `NucleusLinuxHost` conforms to `PlatformAppHost` over `NucleusDesktopHost`, in
 the window-client layer beside `NucleusWindowClientHost`, and `Nucleus`
