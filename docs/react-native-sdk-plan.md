@@ -1,7 +1,8 @@
 # React Native SDK plan
 
-Status: active; follows Phase 8 of the
-[macOS Metal app host plan](macos-metal-app-host-plan.md), Phases 1 and 2 of
+Status: active; follows the
+[React Native platform completion plan](react-native-platform-completion-plan.md),
+Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-plan.md), Phases 1 and 2 of
 the [Linux application host plan](linux-app-host-plan.md), and Phase 7 of the
 [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
 

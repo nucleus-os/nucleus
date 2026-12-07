@@ -91,10 +91,13 @@ A React Native application builds against the published SDK and npm packages
 on macOS and Linux, shown by a sample in `nucleus-os/samples`. It follows the
 Linux SDK above.
 
-1. Complete Phases 7 and 8 of the
+1. Complete the [React Native platform completion plan](react-native-platform-completion-plan.md):
+   every view prop, input to JavaScript, scrolling, faithful text, text
+   editing, and image loading, on the lanes that build React Native.
+2. Complete Phases 7 and 8 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
    pasteboard, accessibility, and menus, then React Native on macOS.
-2. Complete the [React Native SDK plan](react-native-sdk-plan.md): the public
+3. Complete the [React Native SDK plan](react-native-sdk-plan.md): the public
    `ReactView`, the exported native stack and `hermesc`, the bundling plugin,
    lockstep npm publication, and the `react-native-basics` sample.
 

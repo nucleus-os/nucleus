@@ -1,0 +1,149 @@
+# React Native platform completion plan
+
+Status: active.
+
+## Invariant
+
+A React Native application on Nucleus renders, scrolls, takes input, and edits
+text with the behavior React Native specifies, through NucleusUI's own views
+and services. Every prop a registered component accepts reaches its NucleusUI
+view, every native interaction reaches JavaScript through Fabric's event
+emitters, and every command React dispatches reaches the component it names.
+
+- A registered component is complete: its props, events, state, and commands
+  are implemented, or the component is not registered and React Native's
+  unimplemented-view fallback names it. Nothing mounts as a plain `View`
+  standing in for a component it does not implement.
+- One translation of each Fabric prop set feeds every path that applies it:
+  the mount, Reanimated's synchronous updates, and text measurement and
+  drawing. Two paths never interpret the same prop differently.
+- React Native components map onto NucleusUI's existing views (`ScrollView`,
+  `TextField`, `TextView`, `ImageView`) and extend them where React Native
+  needs more; no React Native-only scroller, editor, or decoder is added.
+- Input follows React Native's iOS surface touch handler: one handler at the
+  surface root hit-tests the mounted component views and dispatches touch and
+  pointer events, and the JavaScript responder decides whether a native
+  scroll may take a gesture.
+
+## Current state
+
+Fabric registers root, view, text, image, scroll view, layout conformance, and
+Reanimated's shared-transition boundary. The mount carries only a view's frame
+and background color, a paragraph's string with its first fragment's
+attributes, and an image's local file path. No native input reaches
+JavaScript. The scheduler delegate's command, responder, accessibility-event,
+and synchronous-update callbacks are empty, so view commands and Reanimated's
+UI-thread updates do nothing. Paragraph measurement treats `numberOfLines` 0 as
+unlimited while the mount draws one line.
+
+## Phase 1 — Apply every view prop
+
+- **Mount.** The view snapshot carries the resolved `ViewProps`: opacity,
+  transform, background color, per-side border widths and colors, per-corner
+  radii, `overflow`, box shadows, `pointerEvents`, `hitSlop`, and
+  `backfaceVisibility`. Updates apply the changed props only.
+- **NucleusUI.** `View` gains per-corner radii and per-side borders as public
+  API with doc comments; the layer model already carries `CornerRadii`.
+  `cornerRadius` and `border` are replaced, not kept beside the new
+  properties.
+- **Synchronous updates.** `schedulerShouldSynchronouslyUpdateViewOnUIThread`
+  applies Reanimated's prop updates to the mounted view through the same
+  translation, on the main actor, coalesced into the frame being presented.
+
+Gate: on every lane that builds React Native, a test commits a styled view and
+observes each property on its NucleusUI view, updates one prop and observes
+only that change, and runs a Reanimated opacity and transform animation whose
+values reach the view on successive presentation frames.
+
+## Phase 2 — Deliver input to JavaScript
+
+- **Surface touch handler.** The surface root receives the window's pointer
+  events, hit-tests the component views in surface coordinates honoring
+  `pointerEvents` and `hitSlop`, and dispatches React Native touch events
+  (`touches` and `changedTouches` with timestamps and identifiers) and W3C
+  pointer events through the target's `ViewEventEmitter`. Mouse movement
+  produces pointer move, enter, and leave for hover.
+- **Responder.** `schedulerDidSetIsJSResponder` records whether JavaScript
+  holds the responder and whether it blocks native responders; a native
+  gesture that takes over cancels the JavaScript touch.
+- **Cursor.** The `cursor` style sets the NucleusUI cursor over the view.
+
+Gate: a test drives pointer events through a surface and observes
+`Pressable`'s `onPressIn`, `onPress`, and `onPressOut`, a press cancelled by
+leaving the view, hover enter and leave, and a view with
+`pointerEvents="none"` passing the event to the view beneath.
+
+## Phase 3 — Scroll
+
+- **Component view.** The scroll view mounts as NucleusUI's `ScrollView`, its
+  content container as the document view. Content size comes from Fabric
+  layout, and `contentOffset`, `horizontal`, `scrollEnabled`, indicator
+  visibility, `pagingEnabled` and snap offsets (as scroll detents), and
+  content insets come from props.
+- **Events and state.** Offset changes emit `onScroll` at the requested
+  throttle with React Native's scroll event payload, plus the drag and
+  momentum begin and end events, and update the scroll view's Fabric state so
+  hit testing and layout see the offset.
+- **Commands.** `schedulerDidDispatchCommand` delivers commands to the
+  component view a tag names; the scroll view implements `scrollTo`,
+  `scrollToEnd`, and `flashScrollIndicators`.
+- **Gestures.** A scroll that starts while JavaScript holds a press cancels
+  the press unless JavaScript blocks native responders.
+
+Gate: a `FlatList` of a thousand rows scrolls by wheel and drag, renders new
+rows as `onScroll` advances its window, and moves on `scrollToIndex`; a drag
+that begins on a `Pressable` row scrolls and fires no press.
+
+## Phase 4 — Render text faithfully
+
+- **Runs.** A paragraph mounts as attributed text, one run per fragment with
+  its font, weight, style, color, background, decoration, letter spacing, and
+  line height. Measurement and drawing take their paragraph attributes from
+  one translation, so `numberOfLines` and ellipsizing agree.
+- **Pressable runs.** A press inside a paragraph dispatches to the event
+  emitter of the fragment under the pointer, so nested `<Text onPress>` spans
+  respond.
+- **Selection.** `selectable` text supports NucleusUI selection and copy.
+
+Gate: a mixed-style paragraph draws each run with its attributes; measured and
+drawn line counts match with and without `numberOfLines`; a press on a nested
+span fires only that span's handler; selected text copies to the pasteboard.
+
+## Phase 5 — Edit text
+
+- **Component.** Fabric registers React Native's iOS text-input shadow node,
+  whose C++ is platform-neutral, measured through the Nucleus text layout
+  manager. A single-line input mounts as NucleusUI's `TextField` (secure when
+  `secureTextEntry`), a multiline input as `TextView`.
+- **Props and events.** Value, placeholder and its color, editability,
+  maximum length, auto-focus, selection, and the return key behavior apply;
+  `onChange`, `onChangeText`, `onSelectionChange`, `onFocus`, `onBlur`,
+  `onSubmitEditing`, `onKeyPress`, and `onContentSizeChange` are emitted.
+  Controlled values reconcile through the event count, so JavaScript never
+  overwrites text the user typed after the value it is answering.
+- **Composition.** Marked text from an input method is shown but not
+  committed to JavaScript until the input method commits it.
+- **Commands.** `focus`, `blur`, and `setTextAndSelection`.
+
+Gate: a test types into a controlled input and observes each change round-trip
+without lost keystrokes under JavaScript latency; a preedit sequence emits one
+change on commit; `focus` and `blur` move NucleusUI focus; a multiline input
+grows and reports its content size.
+
+## Phase 6 — Load images through the image pipeline
+
+- **Sources.** NucleusUI's image pipeline gains a remote source fetched
+  through its host resolver, which the React Native runtime backs with its
+  HTTP transport, and caches remote images with the pipeline's existing
+  cache. `data:` URIs and Metro asset references pass to the pipeline;
+  assets resolve against the bundle's asset root.
+- **Props and events.** `resizeMode`, `tintColor`, `blurRadius`, and
+  `defaultSource` apply; `onLoadStart`, `onLoad` with the image's size,
+  `onError`, and `onLoadEnd` are emitted.
+- **Module.** `ImageLoader` implements `getSize`, `prefetchImage`, and
+  `queryCache` over the same pipeline.
+
+Gate: a test loads an image from a local HTTP server, a `data:` URI, and a
+bundled asset, observes each load event with the decoded size, observes
+`onError` for a missing resource, and observes a second request served from
+the cache.

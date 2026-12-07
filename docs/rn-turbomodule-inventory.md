@@ -1,6 +1,8 @@
 # RN TurboModule inventory
 
-This inventory is generated from `ReactRuntimeHost::registerCoreTurboModules()` and records only modules Nucleus actually registers plus the next required groups. The source registry remains authoritative.
+This inventory records the modules `ReactRuntimeHost::registerCoreTurboModules()`
+registers and the groups still required. The source registry remains
+authoritative.
 
 ## Registered
 
@@ -11,6 +13,10 @@ This inventory is generated from `ReactRuntimeHost::registerCoreTurboModules()` 
 | `NucleusHostCommand` | embedding-host command seam |
 | `AppState` | Nucleus lifecycle state |
 | `SourceCode` | Nucleus source URL state without the dev-server stack |
+| `Networking` | portable React Native module over Nucleus HTTP clients |
+| `WebSocketModule` | portable React Native module over Nucleus WebSocket clients |
+| `BlobModule` | Nucleus Blob contract shared with networking and WebSocket |
+| `FileReaderModule` | Nucleus Blob reads |
 | `NativePerformance` | portable React Native implementation |
 | `ExceptionsManager` | portable implementation with Nucleus logging |
 | `NativeDOM` | portable React Native implementation |
@@ -19,14 +25,14 @@ This inventory is generated from `ReactRuntimeHost::registerCoreTurboModules()` 
 | `WorkletsModule` | Worklets UI runtime and scheduling |
 | `ReanimatedModule` | Reanimated integration with Fabric |
 
-Ordinary timer globals use the runtime timer registry. Animation-frame demand follows the [presentation clock contract](nucleus-runtime-architecture.md#react-native-animation-frames).
+Ordinary timer globals use the runtime timer registry. Animation-frame demand follows the [presentation clock contract](nucleus-runtime-architecture.md#react-native-animation-frames). The [networking plan](rn-networking-and-websocket-plan.md) owns the network modules' remaining Linux and Android qualification.
 
 ## Required next
 
-1. Networking, WebSocket, Blob, and FileReader follow `rn-networking-and-websocket-plan.md` after asynchronous JS dispatch exists.
-2. Image loading reuses the current Nucleus image pipeline and cache rather than adding an RN-only decoder.
-3. Appearance, clipboard, linking, and accessibility receive owning platform services before registration.
-4. DevSupport modules land as one cohesive Metro/LogBox/DevTools capability, never as silent stubs.
+1. `ImageLoader` lands with Phase 6 of the [React Native platform completion plan](react-native-platform-completion-plan.md), over the Nucleus image pipeline and cache.
+2. The modules the `@nucleus-os` JavaScript packages already call: `WindowManager` and `Zoom` (`@nucleus-os/window`), `ContextMenuManager`, `AppMenuManager`, and the `OverlayHostView` component behind `Modal`, each over the NucleusUI window, menu, and popover services.
+3. Appearance, clipboard, linking, keyboard, and accessibility receive owning platform services before registration; accessibility projects component props into the NucleusUI accessibility tree.
+4. Development support (Metro loading, Fast Refresh, error overlays, reload) lands as one capability in Phase 2 of the [React Native SDK plan](react-native-sdk-plan.md), never as silent stubs. `PerfOverlay` joins it or its callers are removed.
 
 ## Registration rule
 
