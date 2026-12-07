@@ -1,7 +1,7 @@
 # Chromium source materialization
 
-Status: deferred until the Nucleus engine adopts CEF. Phases 1 and 2 are
-complete; Phase 3 waits for the next Chromium revision change.
+Status: deferred. Phases 1 and 2 are complete; Phase 3 resumes with the
+Chromium move in Phase 2 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md).
 
 ## Invariant
 
@@ -379,12 +379,12 @@ Status: complete.
 
 ## Phase 3: Build each generation from its predecessor
 
-Status: deferred until the Nucleus engine adopts CEF
+Status: deferred until the Chromium move in Phase 2 of the
+[Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md).
 
 The completed immutable source-image contract supports delivery today. This
 optimization pays only when the Chromium revision changes, so it resumes with
-the Chromium move in Phase 14 of the
-[build input currency plan](build-input-currency-plan.md), starting with
+that move, starting with
 measurements of source preparation stages. It is not a
 prerequisite for package reproduction, signing, or repository publication.
 

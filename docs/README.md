@@ -70,6 +70,19 @@ Every other plan lands through the sweep, so its latency comes first.
    published SDK version carries a DocC site of the supported surface on the
    SDK repository's GitHub Pages.
 
+### Upstream convergence
+
+1. Phase 1 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md):
+   core Skia on its newest milestone, unmodified, once Phase 1 of the Linux
+   stock toolchain plan is complete.
+2. Phase 2 of that plan: CEF on its newest release branch through CEF's own
+   patcher, carrying only the two Chromium fixes an embedding application
+   needs. Phase 3 of
+   [Chromium source materialization](chromium-source-materialization-plan.md)
+   resumes with it.
+3. Phase 3 of that plan: retire the Chromium fork once upstream releases both
+   fixes.
+
 ### Engine
 
 1. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
@@ -283,13 +296,10 @@ deferred Linux product delivery:
   the Linux SDK export, waits until the engine's Vulkan backend builds a Linux
   consumer.
 
-- CEF work waits until the Nucleus engine adopts CEF; until then protected-main
-  verification keeps building and testing the pinned milestone 152
-  distribution. It then proceeds in this order: the Chromium and CEF move in
-  Phase 14 of the [build input currency plan](build-input-currency-plan.md),
-  every other input of which is current; Phase 3 of
-  [Chromium source materialization](chromium-source-materialization-plan.md);
-  and the [CEF product qualification](chromium-cef-product-qualification-plan.md).
+- The [CEF product qualification](chromium-cef-product-qualification-plan.md)
+  waits until the Nucleus engine adopts CEF, and qualifies the milestone Phase 2
+  of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md)
+  selects.
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) Phases 7 and 8 cover Mac-produced Windows artifacts and Windows arm64 qualification.

@@ -2,8 +2,8 @@
 
 Status: deferred until the Nucleus engine adopts CEF. No package or Swift target consumes CEF,
 so nothing delivered depends on this qualification. It resumes with the engine
-plan that introduces CEF, after the Chromium move in Phase 14 of the
-[build input currency plan](build-input-currency-plan.md), and qualifies the
+plan that introduces CEF, after the Chromium move in Phase 2 of the
+[Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md), and qualifies the
 milestone that move selects.
 
 ## Invariant

@@ -1,7 +1,7 @@
 # Build input currency
 
-Status: deferred. Every input is current except Chromium and CEF, whose move to
-milestone 158 (Phase 14) waits until the Nucleus engine adopts CEF.
+Status: complete. Phase 14 is superseded by the
+[Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md), which owns the Chromium, CEF, and core Skia moves.
 
 ## Invariant
 
@@ -545,11 +545,7 @@ recipe references, and protected-main verification passes.
 
 ## Phase 14: Chromium 158
 
-Status: deferred until the Nucleus engine adopts CEF. Nothing consumes CEF yet; protected-main
-verification keeps building and testing the milestone 152 distribution, so the
-pinned stack stays proven while it waits. When the engine plan that introduces
-CEF begins, this phase moves to the then-current stable milestone rather than
-158 literally.
+Status: superseded by the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md).
 
 The Chromium stack that CEF builds from moves from milestone 152 to the current
 stable milestone, 158. The chromium, CEF, angle, dawn, v8, and skia forks rebase
