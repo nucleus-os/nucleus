@@ -297,7 +297,11 @@ macOS.
 - **Native libraries.** `NucleusSkiaLinux.artifactbundle` is a SwiftPM
   static-library artifact bundle: one `libNucleusSkia.a` per architecture,
   merged by `llvm-ar` from the archives the monorepo's Linux builds link, and
-  one header tree the compiler discovers from the SDK's bridges. It ships
+  one header tree the compiler discovers from the SDK's bridges. The bridges
+  search Skia's checkout and dependencies, `src`, the vendored Vulkan headers,
+  and Vulkan Memory Allocator, in the monorepo's Linux order; one list drives
+  both the discovery pass and the bundle's `headerPaths`, so a consumer
+  compiles the bridges against the directories their headers were found in. It ships
   zipped beside the XCFramework in one Skia release named by both archives'
   checksums.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,

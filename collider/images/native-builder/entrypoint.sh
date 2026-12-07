@@ -180,18 +180,34 @@ case "${1:-}" in
   skia-sdk-headers)
     # The Skia headers the SDK's bridges include on Linux, found by the
     # compiler rather than listed, copied under the Skia checkout or its
-    # dependencies' relative paths. Each argument is a bridge source whose
-    # directory holds its own include/ tree.
+    # dependencies' relative paths. The arguments are the search path as
+    # `-I <dir>` pairs, then `--` and the bridge sources, each beside its own
+    # include/ tree. The bridges' Swift import annotations come from the
+    # toolchain's <swift/bridging>.
     shift
-    if [[ ! -d /skia || ! -d /skia-deps || ! -d /export || ! -w /export || "$#" -eq 0 ]]; then
-      echo "error: skia-sdk-headers requires Skia, dependency, and export roots plus bridge sources" >&2
+    search=()
+    while [[ "$#" -gt 0 && "$1" != "--" ]]; do
+      if [[ "$1" != "-I" || "$#" -lt 2 ]]; then
+        echo "error: skia-sdk-headers expects -I <dir> pairs before --" >&2
+        exit 64
+      fi
+      search+=(-I "$2")
+      shift 2
+    done
+    if [[ "$#" -gt 0 ]]; then
+      shift
+    fi
+    if [[ ! -d /skia || ! -d /skia-deps || ! -d /export || ! -w /export \
+        || "${#search[@]}" -eq 0 || "$#" -eq 0 ]]; then
+      echo "error: skia-sdk-headers requires Skia, dependency, and export roots, a search path, and bridge sources" >&2
       exit 64
     fi
     find /export -mindepth 1 -maxdepth 1 -exec rm -rf {} +
     for bridge in "$@"; do
       clang++ -std=c++20 -DSK_GRAPHITE -DSK_VULKAN -DNDEBUG -DSK_GAMMA_APPLY_TO_A8 \
         -DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1 -MM -MT bridge -MF /tmp/bridge.d \
-        -I "$(dirname "$bridge")/include" -I /skia -I /skia-deps "$bridge"
+        -I "$(dirname "$bridge")/include" -I /opt/swift/usr/include \
+        "${search[@]}" "$bridge"
       sed -e 's/^bridge://' -e 's/\\$//' /tmp/bridge.d | tr ' ' '\n' | while read -r header; do
         case "$header" in
           /skia/*) relative="${header#/skia/}" ;;

@@ -13,6 +13,55 @@ struct LinuxSkiaSDKBundle {
     static let directoryName = "\(name).artifactbundle"
     static let zipName = "\(directoryName).zip"
 
+    /// A directory the SDK's bridges compile against: `path` beneath the Skia
+    /// checkout or its materialized dependencies, which the bundle merges
+    /// into one header tree.
+    struct HeaderSearchRoot: Equatable, Sendable {
+        enum Tree: Sendable {
+            case checkout
+            case dependencies
+
+            var containerPath: String {
+                switch self {
+                case .checkout: "/skia"
+                case .dependencies: "/skia-deps"
+                }
+            }
+        }
+
+        let tree: Tree
+        let path: String
+
+        var containerPath: String {
+            path.isEmpty ? tree.containerPath : "\(tree.containerPath)/\(path)"
+        }
+    }
+
+    /// Where the bridges' Skia includes resolve, in the monorepo's Linux search
+    /// order: the two trees' roots, then the subtrees Skia's own sources search,
+    /// its `src`, its vendored Vulkan headers, and Vulkan Memory Allocator's
+    /// wrapper and header. One list drives both the discovery pass's search
+    /// path and the bundle's `headerPaths`, so a consumer compiles the bridges
+    /// against the directories their headers were found through.
+    static let headerSearchRoots: [HeaderSearchRoot] = [
+        HeaderSearchRoot(tree: .dependencies, path: ""),
+        HeaderSearchRoot(tree: .checkout, path: ""),
+        HeaderSearchRoot(tree: .checkout, path: "src"),
+        HeaderSearchRoot(tree: .checkout, path: "include/third_party/vulkan"),
+        HeaderSearchRoot(tree: .checkout, path: "src/gpu/vk/vulkanmemoryallocator"),
+        HeaderSearchRoot(
+            tree: .dependencies, path: "third_party/externals/vulkanmemoryallocator/include"),
+        HeaderSearchRoot(
+            tree: .dependencies, path: "third_party/externals/vulkan-headers/include"),
+    ]
+
+    /// The bundle's `headerPaths`: each search root within its merged header
+    /// tree, once, in search order.
+    static var headerPaths: [String] {
+        headerSearchRoots.map { $0.path.isEmpty ? "include" : "include/\($0.path)" }
+            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    }
+
     let tasks: [TaskDeclaration]
     let bundle: ArtifactReference
     let zip: ArtifactReference
@@ -86,7 +135,9 @@ struct LinuxSkiaSDKBundle {
                     source: headerRoots.dependencies, target: "/skia-deps", access: .readOnly),
                 OCIMount(boundedExport: headersExport, target: "/export"),
             ] + bridgeMounts,
-            command: ["skia-sdk-headers"] + containerSources,
+            command: ["skia-sdk-headers"]
+                + Self.headerSearchRoots.flatMap { ["-I", $0.containerPath] } + ["--"]
+                + containerSources,
             builder: builder)
         tasks.append(
             headersTask.build(
@@ -193,8 +244,9 @@ struct AssembleLinuxSkiaBundleAction: ColliderAction, ColliderActionIdentity {
             executionPlatform: .macOSARM64Native)
     }
 
-    /// The `info.json` of a bundle holding these libraries.
-    static func info(triples: [String]) throws -> [UInt8] {
+    /// The `info.json` of a bundle holding these libraries, whose headers are
+    /// found through `headerPaths`.
+    static func info(triples: [String], headerPaths: [String]) throws -> [UInt8] {
         struct Info: Encodable {
             struct Artifact: Encodable {
                 let type = "staticLibrary"
@@ -202,10 +254,10 @@ struct AssembleLinuxSkiaBundleAction: ColliderAction, ColliderActionIdentity {
                 let variants: [Variant]
             }
             struct Variant: Encodable {
-                struct Metadata: Encodable { let headerPaths = ["include"] }
+                struct Metadata: Encodable { let headerPaths: [String] }
                 let path: String
                 let supportedTriples: [String]
-                let staticLibraryMetadata = Metadata()
+                let staticLibraryMetadata: Metadata
             }
             let schemaVersion = "1.0"
             let artifacts: [String: Artifact]
@@ -217,7 +269,9 @@ struct AssembleLinuxSkiaBundleAction: ColliderAction, ColliderActionIdentity {
                 Info(artifacts: [
                     LinuxSkiaSDKBundle.name: Info.Artifact(
                         variants: triples.map {
-                            Info.Variant(path: "\($0)/libNucleusSkia.a", supportedTriples: [$0])
+                            Info.Variant(
+                                path: "\($0)/libNucleusSkia.a", supportedTriples: [$0],
+                                staticLibraryMetadata: .init(headerPaths: headerPaths))
                         })
                 ]))) + Array("\n".utf8)
     }
@@ -234,8 +288,18 @@ struct AssembleLinuxSkiaBundleAction: ColliderAction, ColliderActionIdentity {
             try context.files.copy(
                 from: library.path, to: directory.appending("libNucleusSkia.a"))
         }
+        // A search root no bridge header resolved through holds nothing to
+        // search.
+        var headerPaths: [String] = []
+        for path in LinuxSkiaSDKBundle.headerPaths
+        where try context.files.metadataWithoutFollowingSymlinks(for: bundle.appending(path))
+            != nil
+        {
+            headerPaths.append(path)
+        }
         try context.files.write(
-            try Self.info(triples: libraries.map(\.triple)), to: bundle.appending("info.json"))
+            try Self.info(triples: libraries.map(\.triple), headerPaths: headerPaths),
+            to: bundle.appending("info.json"))
         let result = try await context.commands.execute(
             CommandSpec(
                 executable: Self.ditto,
