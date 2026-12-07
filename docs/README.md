@@ -45,10 +45,10 @@ engine core continues with the scene, asset, and bake port.
 The [placement-independent build plan](placement-independent-build-plan.md)
 records reuse in both local/automated orderings, product-store byte agreement,
 and deliberate package reproduction. Delivery still needs to require that
-reproduction evidence. Cross-machine cache agreement belongs to the Linux
-x86_64 development-host plan; it is not a prerequisite for this single-builder
-release pipeline. The macOS host-tool VM phase remains deferred until host
-execution produces a delivered artifact.
+reproduction evidence. The [hosted CI plan](hosted-ci-plan.md) moves every CI
+job to GitHub-hosted runners, where products fetched by task identity carry
+warm state between machines. The macOS host-tool VM phase remains deferred
+until host execution produces a delivered artifact.
 
 The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
@@ -163,35 +163,32 @@ Linux SDK above.
 
 ### Developer workflows
 
-1. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md)
+1. Phases 3 through 5 of the
+   [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md): build
+   roles in place of compile-time platforms, the rootless Podman backend, and
+   the native Linux graph, on hosted runners and the developer's Linux machine.
+2. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
+   fetch products by task identity from GHCR, run protected main as hosted
+   role jobs with Linux and Android leaving macOS, retire every self-hosted
+   runner, builder account, and machine store, and qualify hardware by hand.
+   The Linux x86_64 build host plan's Phases 7 and 8 land inside it.
+3. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
+   the role jobs on standard hosted runners, reading protected-main's products.
+4. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md)
    against the qualified nightly lifecycle.
-2. Phases 1 through 3 of the
-   [CI and development separation plan](ci-and-development-separation-plan.md):
-   every account develops against its own store as a contributor does, CI is
-   a separate tenant on its host, and commissioning CI is a contributor setup.
-3. Complete the [Linux x86_64 build host](linux-x86-64-build-host-plan.md):
-   the rootless Linux backend with per-account stores, the native Linux graph
-   on the Ubuntu host, protected-main CI on both hosts, and retiring Linux from
-   the M2 with Linux arm64 and the swift-build fork.
-4. Complete the CI and development separation plan with Phase 4: every
-   development account fetches protected-main's attested products instead of
-   building them.
-5. Complete [contributor CI](contributor-ci-plan.md): every pull request
-   verified on GitHub-hosted runners alone, fetching protected-main's products,
-   with GPU lanes in software and hardware left to the protected-main sweep.
-6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+5. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
-   Linux host.
-7. Complete [Collider planning latency](collider-planning-latency-plan.md):
+   developer's Linux machine.
+6. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
-8. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
+7. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
    Collider's observation output, the Swift Collider client, run navigation,
    live logs, and the task graph view on the native NucleusUI API.
-9. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+8. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    shared by the Collider UI and the game engine's debug console.
-10. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
-    pane.
+9. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
+   pane.
 
 ### Platform completion and build performance
 1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phase 9
@@ -207,15 +204,14 @@ Linux SDK above.
 10. [Glyph dilation](text-glyph-dilation-plan.md)
 11. Complete [case-sensitive build inputs](case-sensitive-build-inputs-plan.md):
     stage npm native sources so JavaScript-only changes leave native builds
-    untouched, then require the case-sensitive store volume that Phase 2 of
-    the CI and development separation plan creates.
+    untouched, then remove the nonportable-include warning workaround.
 12. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
     runtimes in the Linux Swift SDK, every sanitizer selection passing, and
     sanitizers in the protected-main sweep.
 13. Complete the [build storage lifecycle](collider-build-storage-lifecycle-plan.md):
-    measure container overhead, mount workspaces with online discard, key
-    build trees by role, retain images by reference, and collect after every
-    green sweep.
+    measure container overhead, key build trees by role, retain images by
+    reference, and collect after every successful graph command in a
+    development store.
 
 ### Qualification sequence
 
@@ -300,6 +296,10 @@ deferred Linux product delivery:
 - [Trackpad gestures](compositor-trackpad-gestures.md) are complete.
 - [Collider ratatui TUI](collider-ratatui-tui-plan.md) is superseded by the
   [Collider UI](collider-ui-plan.md).
+- The [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
+  and the [CI and development separation plan](ci-and-development-separation-plan.md)
+  are superseded by the [hosted CI plan](hosted-ci-plan.md), whose Phase 5
+  moves their durable contracts into `ci-architecture.md` and deletes them.
 
 ## Deferred product plans
 
@@ -319,18 +319,14 @@ deferred Linux product delivery:
      [Linux distribution portability plan](linux-distribution-portability-plan.md):
      qualify each unchanged artifact digest across the declared distribution
      matrix from the signed snapshots.
-  3. The remaining control-plane gates in Phases 4, 5, and 7 of the
-     [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md):
-     a real host restart, container-network denial, quarantine, and recovery.
-  4. The qualification sequence below, with its evidence bound to the exact
-     package cohorts, completing the qualification portion of CI Phase 6.
-  5. Phase 7 of the Linux distribution portability plan on physical arm64 and
-     x86_64 hardware.
-  6. Phase 7 of the Linux package distribution and update plan: publish
-     qualified cohorts through the GitHub Release and R2 authorities, completing
-     the delivery portion of CI Phase 6.
-  7. Phase 8 of the GitHub Actions self-hosted CI plan: complete acceptance.
-  8. Phase 8 of the Linux package distribution and update plan: qualify public
+  3. The qualification sequence below, with its evidence bound to the exact
+     package cohorts, including the by-hand hardware records of Phase 6 of the
+     [hosted CI plan](hosted-ci-plan.md).
+  4. Phase 7 of the Linux distribution portability plan on physical x86_64
+     hardware.
+  5. Phase 7 of the Linux package distribution and update plan: publish
+     qualified cohorts through the GitHub Release and R2 authorities.
+  6. Phase 8 of the Linux package distribution and update plan: qualify public
      nightly enrollment, updates, recovery, downgrade, key transition, removal,
      and reinstallation.
 - Phase 7 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md),
@@ -342,9 +338,9 @@ deferred Linux product delivery:
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) waits until the
-  engine core and Linux build host plans are complete; the Linux host then
-  cross-builds Windows, GitHub-hosted runners run its GPU-free tests, and the
-  user qualifies the rest on the dual-boot installation.
+  engine core and Linux build host plans are complete; the Linux build role
+  then cross-builds Windows, GitHub-hosted runners run its GPU-free tests, and
+  the user qualifies the rest on the dual-boot installation.
 
 ## Research and qualification
 

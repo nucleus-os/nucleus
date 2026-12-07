@@ -14,16 +14,17 @@ Win32 surface swapchain, and receives windows, input, text services,
 accessibility, clipboard, menus, and run-loop ownership from Win32. Windows on
 arm64 is not a supported target.
 
-The Linux build host builds Windows. Its x86_64 builder containers
-cross-compile every Windows artifact for `x86_64-unknown-windows-msvc`: the
-same architecture as the host, a different operating system, so a build tool in
-the Windows graph builds for and runs on Linux. Windows work is developed on
-the Linux host; the M2 neither builds nor drives it, and alone signs and
-publishes, from the product bundle the Linux host hands it.
+The Linux x86_64 build role builds Windows, on hosted runners in CI and on the
+developer's Linux machine. Its x86_64 builder containers cross-compile every
+Windows artifact for `x86_64-unknown-windows-msvc`: the same architecture as
+the host, a different operating system, so a build tool in the Windows graph
+builds for and runs on Linux. Windows work is developed on the developer's
+Linux machine. A protected environment on a hosted runner signs and publishes
+it, under the [hosted CI plan](hosted-ci-plan.md).
 
 Windows tests run on Windows. Tests that need no GPU run in protected-main CI
-on a GitHub-hosted Windows runner, which receives the test executables from the
-Linux host's product bundle and builds nothing. GPU, visual, and interactive
+on a GitHub-hosted Windows runner, which fetches the test executables from the
+product store and builds nothing. GPU, visual, and interactive
 behavior is qualified by the user on the Linux host's dual-boot Windows
 installation, against the same artifacts; no Windows machine or virtual
 machine joins CI.
@@ -81,7 +82,7 @@ the MSVC STL and Swift/C++ interoperability in both directions cross-compiles
 and links for `x86_64-unknown-windows-msvc` with upstream SwiftBuild, a Swift
 macro in its graph builds for Linux, and its test executable passes with MSVC
 runtime validation on the GitHub-hosted Windows runner, which a new
-protected-main job runs from the Linux host's product bundle.
+protected-main job runs from the product store.
 
 ## Phase 2 — Build Skia for Windows
 
@@ -155,15 +156,15 @@ dual-boot installation.
 
 ## Phase 6 — Verify, package, and publish
 
-The Linux host's protected-main sweep builds Windows, and the GitHub-hosted
+The Linux role's protected-main job builds Windows, and the GitHub-hosted
 runner runs every Windows test lane that needs no GPU. A Collider assembly
-action on the Linux host produces an MSIX package with the executable, the Swift
-runtime and native DLLs, Hermes bytecode, fonts, assets, and notices, and it
-travels to the M2 in the Linux host's product bundle. The M2's release signing
-authority signs it with Authenticode and publishes it. Locally dirty or
+action on the Linux role produces an MSIX package with the executable, the
+Swift runtime and native DLLs, Hermes bytecode, fonts, assets, and notices,
+and publishes it to the product store. A signing job in a protected
+environment signs it with Authenticode and publishes it. Locally dirty or
 non-`main` packages never qualify for delivery.
 
-Gate: protected-main verification builds Windows on the Linux host and runs its
+Gate: protected-main verification builds Windows on the Linux role and runs its
 GPU-free tests on the hosted runner;
 the signed MSIX packages of the Swift and React Native samples install, launch,
 update, and uninstall as a standard user on a GitHub-hosted Windows runner

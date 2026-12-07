@@ -48,6 +48,13 @@ Planning (24 s) and input hashing (13 s) are the
 [planning latency plan](collider-planning-latency-plan.md)'s subject and are
 not repeated here.
 
+Under the [hosted CI plan](hosted-ci-plan.md) the sweep runs as one job per
+build role on hosted runners, each starting with nothing but the products it
+fetches. Phases 1 and 5 decide whether a task executes at all, and on a fresh
+runner a task that executes needlessly also rebuilds from cold, so they matter
+more there. Phases 2 through 4 admit work within one role job's runner, and
+Phase 6 measures a hosted run.
+
 ## Phase 1 — Identify host Swift work and tests by what they read
 
 Status: active.
@@ -130,9 +137,10 @@ declarations state the machine state they check, in under one minute.
 
 Status: planned.
 
-Measure the protected-main job outside the sweep, including checkout,
-Collider's own build, the macOS SDK release assembly, documentation, and
-publication, and remove each cost that does not depend on what changed.
+Measure each protected-main role job outside the sweep, including checkout,
+runner setup, Collider's own build or fetch, product fetch, the macOS SDK
+release assembly, documentation, and publication, and remove each cost that
+does not depend on what changed.
 
 Gate: a protected-main run of an unchanged revision completes in under five
 minutes from admission.

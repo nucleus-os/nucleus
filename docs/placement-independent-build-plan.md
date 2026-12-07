@@ -30,9 +30,10 @@ execution lease admits one run at a time, so every checkout that writes the
 store becomes `/nucleus/workspace` while it holds the lease. That coupling is
 load-bearing: canonical binding is correct only while exactly one run executes
 against a store, and any admission of concurrent runs into one store
-invalidates it. Under the
-[CI and development separation plan](ci-and-development-separation-plan.md)
-each account owns its store, so CI and development bind independently.
+invalidates it. Under the [hosted CI plan](hosted-ci-plan.md) every hosted
+job and every account owns its store, so CI and development bind
+independently, and placement independence is what lets products fetched from
+the product store match tasks on any machine.
 
 ## Phase 1: Bind Container Execution Canonically
 

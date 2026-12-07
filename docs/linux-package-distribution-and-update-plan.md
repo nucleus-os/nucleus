@@ -35,9 +35,12 @@ verification.
 
 ## Product and Tool Boundaries
 
-The [Linux x86_64 build host](linux-x86-64-build-host-plan.md) builds the Linux
-runtime and its package cohort and hands the M2 verified product bundles; the
-M2 signs and publishes. Neither host models a Linux installation prefix as a
+The Linux x86_64 build role of the
+[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md) builds the
+Linux runtime and its package cohort on hosted runners and publishes them to
+the product store. Signing and publication run on hosted runners in protected
+environments under the [hosted CI plan](hosted-ci-plan.md); no owned machine
+signs or publishes. No build role models a Linux installation prefix as a
 product deployment.
 
 The boundaries are:
@@ -296,6 +299,15 @@ from the state recorded here. Until then nobody installs Nucleus from a
 repository, and signing, version authority, and repository assembly protect no
 one.
 
+Under the [hosted CI plan](hosted-ci-plan.md) no owned machine holds an
+authority, so when this phase resumes the reservation ledger becomes a
+dedicated reservation repository. A protected environment's GitHub App creates
+a ref for the reserved `YYYY.MM.DD.N` version there, and GitHub's atomic ref
+creation replaces the kernel lock and the local ledger file. The release signer
+is a protected environment holding only the constrained signing subkey behind a
+required reviewer. The increment recorded below keeps its contract tests; its
+local ledger and lock are deleted when the repository ledger lands.
+
 The first increment implements the offline reservation contract and authority
 store in `NightlyReleaseContracts` and `NightlyReleaseReservations`, with the
 standalone `nucleus-nightly-reservation` executable. The allocator binds a
@@ -401,7 +413,7 @@ share that invariant.
 Status: deferred until Nucleus is distributed to Linux users, after Phase 5.
 
 Protected publication consumes only trusted-`main` package bundles and
-digest-bound qualification records accepted by the self-hosted CI contract. It
+digest-bound qualification records accepted by the hosted CI contract. It
 rejects PR-owned, missing, stale, translated, wrong-platform, or
 wrong-capability evidence and performs no compilation, package assembly, or
 artifact substitution. It accepts only a finalized cohort whose immutable

@@ -163,22 +163,22 @@ the CLI or workspace-command target.
 ## Phase 5: Replace command capability inference with explicit policy
 
 Introduce one immutable `CommandExecutionPolicy` containing presentation kind,
-execution-admission requirement, builder-identity requirement, run-recording
-behavior, and resumption behavior. Every concrete workspace command declares
-one policy at its definition. Task options may derive a policy from `dry-run`
-and `--as-builder`, but the derivation remains one total function with explicit
-cases.
+execution-admission requirement, run-recording behavior, and resumption
+behavior. Every concrete workspace command declares one policy at its
+definition. Task options may derive a policy from `dry-run`, but the derivation
+remains one total function with explicit cases. Phase 5 of the
+[hosted CI plan](hosted-ci-plan.md) deletes identity crossing first, so no
+policy carries a builder identity.
 
 Retain Argument Parser option groups for shared syntax. Remove marker protocols
 and defaults whose only purpose is to infer execution authority. Keep a protocol
 only when the command runner calls behavior through it, not merely as a tag.
 Central preflight validates impossible combinations before workspace discovery,
-elevation, admission, or run creation.
+admission, or run creation.
 
 Gate: a table enumerates every command and its effective policy for ordinary,
-dry-run, builder-planning, and resumed invocation where supported; command
-composition tests prove inspection never crosses identity or records a run,
-execution takes admission exactly once, planning crosses only when requested,
+dry-run, and resumed invocation where supported; command composition tests
+prove inspection never records a run, execution takes admission exactly once,
 and unsupported resumption fails before mutation.
 
 ## Phase 6: Consolidate and close the simplification

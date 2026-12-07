@@ -1,6 +1,9 @@
 # CI and Development Separation Plan
 
-Status: active. Phase 1 is next.
+Status: superseded by the [hosted CI plan](hosted-ci-plan.md). With no CI
+tenant on any owned machine, every account's own store and the deletion of the
+launcher, the machine-wide lease, and the builder account land in its Phase 5,
+and product fetch by task identity lands in its Phase 3.
 
 ## Invariant
 
