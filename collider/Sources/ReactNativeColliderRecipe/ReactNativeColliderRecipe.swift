@@ -652,7 +652,6 @@ public enum ReactNativeColliderRecipe {
                                             ? " && install -d /export/host-tools/bin"
                                                 + " && install -m 0755"
                                                 + " /build/hermes/bin/hermesc"
-                                                + " /build/hermes/bin/shermes"
                                                 + " /export/host-tools/bin/"
                                                 + " && install -m 0644"
                                                 + " /build/hermes/ImportHostCompilers.cmake"

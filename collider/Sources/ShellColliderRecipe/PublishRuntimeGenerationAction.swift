@@ -83,7 +83,12 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
                     role: .operational),
             ],
             effects: effects,
-            executionPlatform: .linuxX86_64Native,
+            // Wherever the publishing process runs: the Linux role's host, or a
+            // build guest the runtime publisher runs in.
+            executionPlatform: ExecutionPlatform(
+                environment: .native,
+                operatingSystem: .linux,
+                architecture: RunnerPlatform.current.architecture),
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: targetArchitecture,
@@ -98,7 +103,7 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
         rollbackGenerationCount = ShellColliderRecipe.rollbackGenerationCount
         sessionPackage = configuration.sessionPackage
         buildMetadata = configuration.buildMetadata
-        targetArchitecture = .x86_64
+        targetArchitecture = RunnerPlatform.current.architecture
         targetLibraryRoots = configuration.targetLibraryRoots
         environment = configuration.environment
     }

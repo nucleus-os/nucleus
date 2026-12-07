@@ -173,6 +173,16 @@ public struct BubblewrapSandbox: Sendable {
     }
 }
 
+/// How a runtime runs the commands of native Linux actions.
+public enum NativeLinuxIsolation: Sendable {
+    /// In the Linux role's build sandbox: the Collider CLI on linux-x86_64.
+    case sandbox(BubblewrapSandbox)
+    /// As they are, because the process itself runs inside the build's sandbox
+    /// or container: the tools Collider runs there, such as the runtime
+    /// publisher, the assembler, and the package qualifier.
+    case enclosingBuild
+}
+
 /// The builder image's layout, rebuilt from the Linux host's own parts.
 ///
 /// Recipes describe Linux work as container executions against the builder

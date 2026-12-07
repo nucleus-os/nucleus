@@ -133,17 +133,18 @@ public struct ColliderCommand: AsyncParsableCommand {
                     applicationRoot: $0.appleContainerApplicationRoot,
                     executionLease: provisionedHostExecutionLease)
             }
-        let sandbox: BubblewrapSandbox? = nil
+        let nativeLinux: NativeLinuxIsolation? = nil
         #else
         let ociBackend: (any OCIRuntimeBackend)? = nil
         let ociStore: (any OCIStoreInspection)? = nil
         // The Linux role runs every native action in bubblewrap from the
         // host's packages, which `collider-setup.sh` installs.
-        let sandbox: BubblewrapSandbox? = BubblewrapSandbox(
-            executable: "/usr/bin/bwrap",
-            workspaceRoot: cacheLayout.root.appending("workspaces"),
-            imageLayout: nucleusLinuxImageLayout(
-                root: workspace, cacheRoot: cacheLayout.root, environment: environment))
+        let nativeLinux: NativeLinuxIsolation? = .sandbox(
+            BubblewrapSandbox(
+                executable: "/usr/bin/bwrap",
+                workspaceRoot: cacheLayout.root.appending("workspaces"),
+                imageLayout: nucleusLinuxImageLayout(
+                    root: workspace, cacheRoot: cacheLayout.root, environment: environment)))
         #endif
         let ociConfiguration = nucleusOCIRuntimeConfiguration(workspaceRoot: workspace)
         let runtime = ColliderRuntime(
@@ -163,7 +164,7 @@ public struct ColliderCommand: AsyncParsableCommand {
             ociConfiguration: ociConfiguration,
             ociBackend: ociBackend,
             ociStore: ociStore,
-            sandbox: sandbox)
+            nativeLinux: nativeLinux)
         let signals = RuntimeSignalHandlers(
             cancellation: cancellation,
             terminal: RuntimeTerminalSignalCallbacks(

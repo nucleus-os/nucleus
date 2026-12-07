@@ -135,9 +135,10 @@ private struct SandboxedCommandAction: ColliderAction {
     let runtime = ColliderRuntime(
         downloadCacheRoot: root.appending("downloads"),
         ociConfiguration: .engineDefault,
-        sandbox: BubblewrapSandbox(
-            executable: "/usr/bin/bwrap",
-            workspaceRoot: root.appending("workspaces")))
+        nativeLinux: .sandbox(
+            BubblewrapSandbox(
+                executable: "/usr/bin/bwrap",
+                workspaceRoot: root.appending("workspaces"))))
 
     try await runtime.execute(
         SandboxedCommandAction(

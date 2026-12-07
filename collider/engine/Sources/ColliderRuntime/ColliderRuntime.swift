@@ -90,15 +90,21 @@ public actor ColliderRuntime {
     /// exists -- and it is now visible as absence rather than as a backend that
     /// throws when asked anything.
     public nonisolated var hasOCIRuntimeBackend: Bool { ociBackend != nil }
-    /// The Linux role's build sandbox, which every native Linux action's
-    /// commands run in; nil on a role that executes no native Linux action.
-    let sandbox: BubblewrapSandbox?
+    /// How native Linux actions' commands run; nil on a runtime that executes
+    /// no native Linux action, which refuses one.
+    let nativeLinux: NativeLinuxIsolation?
+    /// The Linux role's build sandbox, when native Linux actions run in one.
+    nonisolated var sandbox: BubblewrapSandbox? {
+        guard case .sandbox(let sandbox) = nativeLinux else { return nil }
+        return sandbox
+    }
 
     public init(
         logging: CommandLogging? = nil,
         cancellation: RuntimeCancellation = RuntimeCancellation(),
         taskOutputObserver: TaskOutputObserver = TaskOutputObserver(),
-        outputSilenceBound: Duration = defaultOutputSilenceBound
+        outputSilenceBound: Duration = defaultOutputSilenceBound,
+        nativeLinux: NativeLinuxIsolation? = nil
     ) {
         self.init(
             logging: logging,
@@ -109,7 +115,7 @@ public actor ColliderRuntime {
             outputSilenceBound: outputSilenceBound,
             ociBackend: nil,
             ociStore: nil,
-            sandbox: nil)
+            nativeLinux: nativeLinux)
     }
 
     public init(
@@ -121,7 +127,7 @@ public actor ColliderRuntime {
         outputSilenceBound: Duration = defaultOutputSilenceBound,
         ociBackend: (any OCIRuntimeBackend)? = nil,
         ociStore: (any OCIStoreInspection)? = nil,
-        sandbox: BubblewrapSandbox? = nil
+        nativeLinux: NativeLinuxIsolation? = nil
     ) {
         self.logging = logging
         self.outputSilenceBound = outputSilenceBound
@@ -131,7 +137,7 @@ public actor ColliderRuntime {
         self.ociConfiguration = ociConfiguration
         self.ociBackend = ociBackend
         self.ociStore = ociStore
-        self.sandbox = sandbox
+        self.nativeLinux = nativeLinux
     }
 
     /// The container store reader, or a failure that says it is missing.
@@ -382,13 +388,19 @@ public actor ColliderRuntime {
     }
 
     /// `command` as a native Linux action runs it: inside the sandbox, after
-    /// creating the directories the sandbox binds.
+    /// creating the directories the sandbox binds, or as it is inside an
+    /// enclosing build.
     nonisolated func sandboxed(
         _ command: CommandSpec,
         requirements: ActionRequirements
     ) throws -> CommandSpec {
         guard BubblewrapSandbox.applies(to: requirements) else { return command }
-        guard let sandbox else { throw RuntimeFailure.noBuildSandbox }
+        let sandbox: BubblewrapSandbox
+        switch nativeLinux {
+        case .sandbox(let configured): sandbox = configured
+        case .enclosingBuild: return command
+        case nil: throw RuntimeFailure.noBuildSandbox
+        }
         let exists = { (path: FilePath) in FileManager.default.fileExists(atPath: path.string) }
         for directory in sandbox.preparedDirectories(for: requirements, exists: exists) {
             try FileManager.default.createDirectory(
