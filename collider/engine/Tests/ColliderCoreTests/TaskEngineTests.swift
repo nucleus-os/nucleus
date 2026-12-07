@@ -113,11 +113,7 @@ private func schedulerWorkspace(
                 key: key,
                 artifactTarget: target,
                 role: "build"),
-            capacityBytes: 1_024 * 1_024,
-            filesystem: .ext4,
-            journal: PersistentWorkspaceJournal(
-                mode: .writeback,
-                sizeBytes: 64 * 1_024)),
+            capacityBytes: 1_024 * 1_024),
         target: "/build",
         access: access)
 }

@@ -82,6 +82,7 @@ private func catalogComponent(
     let observations = Mutex<[TaskID]>([])
     let digest = ArtifactDigest(bytes: Array(repeating: 1, count: 32))
     let services = TaskPlanningServices(
+        executorContext: BuildExecutorContext(role: .macOSARM64),
         digestBytes: { ArtifactDigest.sha256(Data($0)) },
         digestFile: { _ in
             reads.withLock { $0 += 1 }
@@ -280,6 +281,7 @@ private func plan(
         rebuildSelected: false,
         lowerings: [],
         services: TaskPlanningServices(
+            executorContext: BuildExecutorContext(role: .macOSARM64),
             digestBytes: { _ in digest },
             digestFile: { _ in digest },
             digestTree: { _ in digest },

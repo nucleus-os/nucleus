@@ -183,16 +183,21 @@ package struct WorkspaceContext: Sendable {
         }
         let cacheLayout = nucleusCacheLayout(environment: normalizedEnvironment)
         let resolvedCacheRoot = cacheRoot ?? cacheLayout.root
+        // The native SDKs belong to the role's Linux build. A host that plays
+        // no role builds nothing, and x86_64 is the only Linux target.
+        let linuxArchitecture =
+            (try? BuildExecutorContext.current())?.linuxExecutor.platform.architecture
+            ?? .x86_64
         #if os(macOS)
         let hostLayout = try? MacOSHostStorageLayout.current()
         let defaultNativeSDKRoot =
             hostLayout?.nativeSDKs
-            .appending("linux-\(RunnerPlatform.current.architecture.rawValue)")
+            .appending("linux-\(linuxArchitecture.rawValue)")
             ?? resolvedCacheRoot.appending(
-                "native-sdks/linux-\(RunnerPlatform.current.architecture.rawValue)")
+                "native-sdks/linux-\(linuxArchitecture.rawValue)")
         #else
         let defaultNativeSDKRoot = resolvedCacheRoot.appending(
-            "nucleus-native-sdk/linux-\(RunnerPlatform.current.architecture.rawValue)")
+            "nucleus-native-sdk/linux-\(linuxArchitecture.rawValue)")
         #endif
         let resolvedNativeSDKRoot =
             normalizedEnvironment["NUCLEUS_NATIVE_SDK_ROOT"]

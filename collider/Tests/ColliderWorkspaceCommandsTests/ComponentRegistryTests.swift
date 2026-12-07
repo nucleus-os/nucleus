@@ -3234,6 +3234,7 @@ private func artifactInput(
         }
     }
     let services = TaskPlanningServices(
+        executorContext: BuildExecutorContext(role: .macOSARM64),
         identityPathMap: map,
         digestBytes: { ArtifactDigest.sha256(Data($0)) },
         digestFile: { _ in digest },

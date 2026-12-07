@@ -695,7 +695,6 @@ public enum ActionDeclarationFailure: Error, CustomStringConvertible, Sendable {
     case invalidPersistentWorkspaceKey(String)
     case invalidPersistentWorkspaceRole(String)
     case invalidPersistentWorkspaceCapacity(PersistentWorkspaceIdentity)
-    case invalidPersistentWorkspaceJournal(PersistentWorkspaceIdentity)
     case invalidPersistentWorkspaceRetention(PersistentWorkspaceIdentity)
     case duplicatePersistentWorkspace(PersistentWorkspaceIdentity)
     case conflictingPersistentWorkspaceDeclaration(PersistentWorkspaceIdentity)
@@ -725,8 +724,6 @@ public enum ActionDeclarationFailure: Error, CustomStringConvertible, Sendable {
             "persistent workspace role is invalid: \(role)"
         case .invalidPersistentWorkspaceCapacity(let identity):
             "persistent workspace capacity must be positive: \(identity.key)"
-        case .invalidPersistentWorkspaceJournal(let identity):
-            "persistent workspace journal must be nonempty and smaller than its capacity: \(identity.key)"
         case .invalidPersistentWorkspaceRetention(let identity):
             "persistent workspace retention must be protected, explicit-clean, or a positive tool limit no larger than its capacity: \(identity.key)"
         case .duplicatePersistentWorkspace(let identity):
@@ -843,11 +840,6 @@ public struct AnyColliderAction: Hashable, Sendable {
             }
             guard effect.workspace.capacityBytes > 0 else {
                 throw ActionDeclarationFailure.invalidPersistentWorkspaceCapacity(identity)
-            }
-            guard effect.workspace.journal.sizeBytes > 0,
-                effect.workspace.journal.sizeBytes < effect.workspace.capacityBytes
-            else {
-                throw ActionDeclarationFailure.invalidPersistentWorkspaceJournal(identity)
             }
             switch effect.workspace.retentionPolicy {
             case .protected, .explicitClean:

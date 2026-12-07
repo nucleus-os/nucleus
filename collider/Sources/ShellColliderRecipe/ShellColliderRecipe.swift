@@ -237,14 +237,8 @@ private struct BuildTracyReceiversAction: ColliderAction {
                 ActionEffect(.read, scope: .checkout(source)),
                 ActionEffect(.readWrite, scope: .output(build)),
             ],
-            executionPlatform: ExecutionPlatform(
-                environment: .native,
-                operatingSystem: .linux,
-                architecture: RunnerPlatform.current.architecture),
-            artifactTarget: ArtifactTarget(
-                operatingSystem: .linux,
-                architecture: RunnerPlatform.current.architecture,
-                abi: "glibc"))
+            executionPlatform: .linuxX86_64Native,
+            artifactTarget: .linuxX86_64)
     }
 
     func execute(in context: ActionContext) async throws {

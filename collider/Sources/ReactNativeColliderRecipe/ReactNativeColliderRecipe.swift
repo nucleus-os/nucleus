@@ -1353,17 +1353,13 @@ private struct ReactNativeBuildWorkspaces {
                 key: "rn-\(component)-intermediates",
                 artifactTarget: target.artifactTarget,
                 role: "build"),
-            capacityBytes: 100 * 1_024 * 1_024 * 1_024,
-            filesystem: .ext4,
-            journal: .writeback64MiB)
+            capacityBytes: 100 * 1_024 * 1_024 * 1_024)
         compilerCache = PersistentWorkspaceDeclaration(
             identity: PersistentWorkspaceIdentity(
                 key: "rn-\(component)-ccache",
                 artifactTarget: target.artifactTarget,
                 role: "compiler-cache"),
             capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-            filesystem: .ext4,
-            journal: .writeback64MiB,
             retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024))
     }
 }

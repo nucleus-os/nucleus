@@ -1030,7 +1030,4 @@ private func append(
     }
     encoder.append(workspace.identity.role)
     encoder.append(workspace.capacityBytes)
-    encoder.appendEnum(workspace.filesystem)
-    encoder.appendEnum(workspace.journal.mode)
-    encoder.append(workspace.journal.sizeBytes)
 }

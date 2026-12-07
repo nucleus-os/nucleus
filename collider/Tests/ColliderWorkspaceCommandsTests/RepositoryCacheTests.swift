@@ -260,8 +260,6 @@ private func fixtureWorkspace(
             artifactTarget: .linuxARM64,
             role: "build"),
         capacityBytes: 128 * 1_024 * 1_024,
-        filesystem: .ext4,
-        journal: .writeback64MiB,
         retentionPolicy: retentionPolicy)
 }
 

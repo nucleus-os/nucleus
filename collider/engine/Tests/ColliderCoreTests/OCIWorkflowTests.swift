@@ -174,11 +174,7 @@ import Testing
             key: "fixture-source",
             artifactTarget: .linuxARM64,
             role: "source"),
-        capacityBytes: 1_024 * 1_024,
-        filesystem: .ext4,
-        journal: PersistentWorkspaceJournal(
-            mode: .writeback,
-            sizeBytes: 64 * 1_024))
+        capacityBytes: 1_024 * 1_024)
 
     var reported: String?
     do {
@@ -234,11 +230,7 @@ import Testing
             key: "fixture-build",
             artifactTarget: .linuxARM64,
             role: "build"),
-        capacityBytes: 1_024 * 1_024,
-        filesystem: .ext4,
-        journal: PersistentWorkspaceJournal(
-            mode: .writeback,
-            sizeBytes: 64 * 1_024))
+        capacityBytes: 1_024 * 1_024)
 
     await #expect(throws: RuntimeFailure.self) {
         try await ColliderRuntime().runOCI(
@@ -347,11 +339,7 @@ import Testing
                         key: "fixture-output",
                         artifactTarget: .linuxARM64,
                         role: "build"),
-                    capacityBytes: 1_024 * 1_024,
-                    filesystem: .ext4,
-                    journal: PersistentWorkspaceJournal(
-                        mode: .writeback,
-                        sizeBytes: 64 * 1_024)),
+                    capacityBytes: 1_024 * 1_024),
                 target: "/src/out",
                 access: .readWrite)
         ],

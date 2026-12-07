@@ -146,9 +146,7 @@ public enum NativeBuilderColliderRecipe {
                                 key: "nucleus-swiftbuild-tests",
                                 artifactTarget: .linuxARM64,
                                 role: "build"),
-                            capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-                            filesystem: .ext4,
-                            journal: .writeback64MiB),
+                            capacityBytes: 50 * 1_024 * 1_024 * 1_024),
                         hostDependencyCache: cacheRoot.appending(
                             "swiftbuild-regression/dependency-cache"),
                         resourceLimits: .build,
@@ -203,9 +201,7 @@ public enum NativeBuilderColliderRecipe {
                                 key: "nucleus-swiftpm-overlay",
                                 artifactTarget: .linuxARM64,
                                 role: "build"),
-                            capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-                            filesystem: .ext4,
-                            journal: .writeback64MiB),
+                            capacityBytes: 50 * 1_024 * 1_024 * 1_024),
                         hostDependencyCache: cacheRoot.appending(
                             "swiftpm-overlay/dependency-cache"),
                         resourceLimits: .build,

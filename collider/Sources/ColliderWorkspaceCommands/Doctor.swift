@@ -128,10 +128,7 @@ struct WorkspaceDoctor {
         var all =
             runtimePrerequisites + swiftSDKPrerequisites
             + androidPrerequisites + cefPrerequisites
-        if RunnerPlatform.current
-            == RunnerPlatform(
-                operatingSystem: .macOS,
-                architecture: .arm64)
+        if (try? BuildExecutorContext.current())?.role == .macOSARM64
             || scope == .ciMacOSBuilder
         {
             all += macOSBuilderPrerequisites
@@ -231,19 +228,17 @@ struct WorkspaceDoctor {
     }
 
     private func ociExecutor(scope: String) -> HostPrerequisite {
-        let runner = RunnerPlatform.current
-        let backend: String
-        switch (runner.operatingSystem, runner.architecture) {
-        case (.macOS, .arm64):
-            backend = ExecutionBackend.appleContainer.rawValue
-        case (.macOS, .x86_64), (.linux, .arm64), (.linux, .x86_64),
-            (.android, .arm64), (.android, .x86_64):
+        guard let executorContext = try? BuildExecutorContext.current(),
+            executorContext.executors.contains(where: { $0.backend == .appleContainer })
+        else {
             return HostPrerequisite(
                 id: "oci-executor",
                 scope: scope,
                 description: "supported OCI executor"
             ) { nil }
         }
+        let runner = executorContext.runner
+        let backend = ExecutionBackend.appleContainer.rawValue
         return HostPrerequisite(
             id: "oci-executor:\(backend)",
             scope: scope,
@@ -279,7 +274,9 @@ struct WorkspaceDoctor {
             scope: scope,
             description: "per-target native SDK ownership"
         ) {
-            let expected = "linux-\(RunnerPlatform.current.architecture.rawValue)"
+            guard let executorContext = try? BuildExecutorContext.current() else { return nil }
+            let expected =
+                "linux-\(executorContext.linuxExecutor.platform.architecture.rawValue)"
             guard root.lastComponent?.string == expected else { return nil }
             return root.string
         }

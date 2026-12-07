@@ -123,7 +123,7 @@ public struct ColliderPlanner {
             current[task.id] = assessment.isClean
             let coordinates = try executionCoordinates(
                 for: task.action,
-                runner: services.runnerPlatform)
+                context: services.executorContext)
             let lane = task.action?.requirements.lane ?? .lightweight
             let workload = TaskDurationWorkload(
                 task: task.id,
@@ -224,7 +224,7 @@ public struct ColliderPlanner {
             current[lowered.task.id] = assessment.isClean
             let coordinates = try executionCoordinates(
                 for: lowered.task.action,
-                runner: services.runnerPlatform)
+                context: services.executorContext)
             let lane = lowered.task.action?.requirements.lane ?? .lightweight
             let workload = TaskDurationWorkload(
                 task: lowered.task.id,
@@ -331,42 +331,28 @@ public struct ColliderPlanner {
 
     private func executionCoordinates(
         for action: AnyColliderAction?,
-        runner: RunnerPlatform
+        context: BuildExecutorContext
     ) throws -> TaskExecutionCoordinates? {
         guard let action else { return nil }
         let execution = action.requirements.executionPlatform
-        let backend: ExecutionBackend
-        switch execution.environment {
-        case .native:
-            guard execution.operatingSystem == runner.operatingSystem,
-                execution.architecture == runner.architecture
-            else {
-                throw ColliderPlanningFailure.unsupportedNativeExecution(
-                    execution: execution,
-                    runner: runner)
-            }
-            if let artifact = action.requirements.artifactTarget,
-                artifact.operatingSystem != runner.operatingSystem
-                    || artifact.architecture != runner.architecture
-            {
-                throw ColliderPlanningFailure.unsupportedNativeArtifact(
-                    artifact: artifact,
-                    runner: runner)
-            }
-            backend = .native
-        case .oci:
-            guard execution.operatingSystem == .linux else {
-                throw ColliderPlanningFailure.unsupportedExecutionPlatform(execution)
-            }
-            guard runner.operatingSystem == .macOS, runner.architecture == .arm64 else {
-                throw ColliderPlanningFailure.unsupportedRunner(runner)
-            }
-            backend = .appleContainer
+        guard let executor = context.executor(for: execution) else {
+            throw ColliderPlanningFailure.unsupportedExecution(
+                execution: execution,
+                role: context.role)
+        }
+        if execution.environment == .native,
+            let artifact = action.requirements.artifactTarget,
+            artifact.operatingSystem != context.runner.operatingSystem
+                || artifact.architecture != context.runner.architecture
+        {
+            throw ColliderPlanningFailure.unsupportedNativeArtifact(
+                artifact: artifact,
+                role: context.role)
         }
         return TaskExecutionCoordinates(
-            runner: runner,
+            runner: context.runner,
             execution: execution,
-            backend: backend,
+            backend: executor.backend,
             artifact: action.requirements.artifactTarget)
     }
 
@@ -538,14 +524,8 @@ public struct ColliderPlanningSession {
 
 public enum ColliderPlanningFailure: Error, CustomStringConvertible, Sendable {
     case unloweredLogicalRequirements([TaskID])
-    case unsupportedExecutionPlatform(ExecutionPlatform)
-    case unsupportedRunner(RunnerPlatform)
-    case unsupportedNativeExecution(
-        execution: ExecutionPlatform,
-        runner: RunnerPlatform)
-    case unsupportedNativeArtifact(
-        artifact: ArtifactTarget,
-        runner: RunnerPlatform)
+    case unsupportedExecution(execution: ExecutionPlatform, role: BuildRole)
+    case unsupportedNativeArtifact(artifact: ArtifactTarget, role: BuildRole)
     case duplicateActionKind(kind: ActionKind, first: String, second: String)
     case actionNamespaceMismatch(
         task: TaskID, component: ComponentID, kind: ActionKind)
@@ -558,19 +538,23 @@ public enum ColliderPlanningFailure: Error, CustomStringConvertible, Sendable {
         case .unloweredLogicalRequirements(let tasks):
             "selected logical tasks have no installed lowering: "
                 + tasks.map(\.rawValue).joined(separator: ", ")
-        case .unsupportedExecutionPlatform(let platform):
-            "unsupported execution platform: \(platform.environment.rawValue)/"
-                + "\(platform.operatingSystem.rawValue)/\(platform.architecture.rawValue)"
-        case .unsupportedRunner(let runner):
-            "unsupported execution runner: \(runner.operatingSystem.rawValue)/"
-                + runner.architecture.rawValue
-        case .unsupportedNativeExecution(let execution, let runner):
-            "native execution requires \(execution.operatingSystem.rawValue)/"
-                + "\(execution.architecture.rawValue), but the runner is "
-                + "\(runner.operatingSystem.rawValue)/\(runner.architecture.rawValue)"
-        case .unsupportedNativeArtifact(let artifact, let runner):
-            "native execution on \(runner.operatingSystem.rawValue)/"
-                + "\(runner.architecture.rawValue) cannot produce "
+        case .unsupportedExecution(let execution, let role):
+            {
+                let platform =
+                    "\(execution.environment.rawValue)/\(execution.operatingSystem.rawValue)/"
+                    + execution.architecture.rawValue
+                let owners = BuildRole.allCases.filter {
+                    BuildExecutorContext(role: $0).executor(for: execution) != nil
+                }
+                guard !owners.isEmpty else {
+                    return "no build role executes \(platform)"
+                }
+                return "\(platform) executes on the "
+                    + owners.map(\.rawValue).joined(separator: " or ")
+                    + " build role; this host is \(role.rawValue)"
+            }()
+        case .unsupportedNativeArtifact(let artifact, let role):
+            "native execution on the \(role.rawValue) build role cannot produce "
                 + "\(artifact.operatingSystem.rawValue)/\(artifact.architecture.rawValue)"
         case .duplicateActionKind(let kind, let first, let second):
             "action kind '\(kind)' is declared by both '\(first)' and '\(second)'"

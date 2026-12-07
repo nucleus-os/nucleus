@@ -99,10 +99,12 @@ public struct ColliderEngine: Sendable {
                     digestIndex: stateRoot.appending("artifact-digests.json"))
                 let outputValidator = TaskOutputValidator(
                     fileSystem: runtime.actionFileSystem())
+                let executorContext = try BuildExecutorContext.current()
                 func services(
                     validatingOCIImages imageValidator: OCIImageOutputValidator? = nil
                 ) -> TaskPlanningServices {
                     TaskPlanningServices(
+                        executorContext: executorContext,
                         identityPathMap: identityPathMap,
                         digestBytes: planningInputs.digest(bytes:),
                         digestFile: planningInputs.digest(file:),

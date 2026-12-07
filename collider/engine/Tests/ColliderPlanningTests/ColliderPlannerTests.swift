@@ -25,6 +25,7 @@ import Testing
         producerRecord: ArtifactDigest?
     ) async throws -> ExecutionPlan {
         let services = TaskPlanningServices(
+            executorContext: BuildExecutorContext(role: .macOSARM64),
             digestBytes: { ArtifactDigest.sha256($0) },
             digestFile: { _ in recipe },
             digestTree: { _ in recipe },
@@ -90,6 +91,7 @@ import Testing
             ] + extra)
         let digest = ArtifactDigest(bytes: Array(repeating: 9, count: 32))
         let services = TaskPlanningServices(
+            executorContext: BuildExecutorContext(role: .macOSARM64),
             digestBytes: { ArtifactDigest.sha256($0) },
             digestFile: { _ in digest },
             digestTree: { _ in digest },
@@ -133,6 +135,7 @@ import Testing
     consumer.consume(artifact)
     let digest = ArtifactDigest.sha256([UInt8]())
     let services = TaskPlanningServices(
+        executorContext: BuildExecutorContext(role: .macOSARM64),
         digestBytes: { ArtifactDigest.sha256($0) },
         digestFile: { _ in
             Issue.record("unproduced artifact was read")
@@ -189,6 +192,7 @@ import Testing
         durationEstimationMode: "release")
     let digest = ArtifactDigest(bytes: Array(repeating: 12, count: 32))
     let services = TaskPlanningServices(
+        executorContext: BuildExecutorContext(role: .macOSARM64),
         digestBytes: { _ in digest },
         digestFile: { _ in digest },
         digestTree: { _ in digest },
@@ -230,6 +234,7 @@ import Testing
         recordedIdentity: ArtifactDigest?
     ) async throws -> TaskPlanEntry {
         let services = TaskPlanningServices(
+            executorContext: BuildExecutorContext(role: .macOSARM64),
             digestBytes: { _ in digest },
             digestFile: { _ in digest },
             digestTree: { _ in digest },
@@ -284,6 +289,7 @@ import Testing
     let validations = Mutex(0)
     let digest = ArtifactDigest(bytes: Array(repeating: 13, count: 32))
     let services = TaskPlanningServices(
+        executorContext: BuildExecutorContext(role: .macOSARM64),
         digestBytes: { _ in digest },
         digestFile: { _ in
             fileReads.withLock { $0 += 1 }
@@ -314,6 +320,7 @@ import Testing
 
 @Test func executionAndArtifactCoordinatesAffectTaskIdentity() async throws {
     func identity(
+        role: BuildRole = .macOSARM64,
         execution: ExecutionPlatform,
         artifact: ArtifactTarget
     ) async throws -> ArtifactDigest {
@@ -325,7 +332,7 @@ import Testing
             id: TaskID(rawValue: "fixture.placement"),
             component: ComponentID(rawValue: "fixture"),
             action: action)
-        let services = deterministicHashingServices()
+        let services = deterministicHashingServices(role: role)
         let plan = try await ColliderPlanner().plan(
             graph: TaskGraph([task]),
             selected: [task.id],
@@ -339,7 +346,8 @@ import Testing
         execution: .linuxARM64OCI,
         artifact: .linuxX86_64)
     let amdExecution = try await identity(
-        execution: .linuxAMD64OCI,
+        role: .linuxX86_64,
+        execution: .linuxX86_64Native,
         artifact: .linuxX86_64)
     let armArtifact = try await identity(
         execution: .linuxARM64OCI,
@@ -347,6 +355,53 @@ import Testing
 
     #expect(armExecution != amdExecution)
     #expect(armExecution != armArtifact)
+}
+
+@Test func planningPlacesTasksByBuildRole() async throws {
+    func plan(
+        role: BuildRole,
+        execution: ExecutionPlatform,
+        artifact: ArtifactTarget
+    ) async throws -> TaskExecutionCoordinates? {
+        let action = try AnyColliderAction(
+            PlacementIdentityAction(
+                executionPlatform: execution,
+                artifactTarget: artifact))
+        let task = TaskDeclaration(
+            id: TaskID(rawValue: "fixture.placement"),
+            component: ComponentID(rawValue: "fixture"),
+            action: action)
+        let plan = try await ColliderPlanner().plan(
+            graph: TaskGraph([task]),
+            selected: [task.id],
+            rebuildSelected: false,
+            lowerings: [],
+            services: deterministicHashingServices(role: role))
+        return try #require(plan.declaredEntries.first).coordinates
+    }
+
+    let guest = try await plan(
+        role: .macOSARM64, execution: .linuxARM64OCI, artifact: .linuxARM64)
+    #expect(guest?.backend == .appleContainer)
+    let linux = try await plan(
+        role: .linuxX86_64, execution: .linuxX86_64Native, artifact: .linuxX86_64)
+    #expect(linux?.backend == .native)
+    #expect(linux?.runner == BuildRole.linuxX86_64.runner)
+
+    do {
+        _ = try await plan(
+            role: .linuxX86_64, execution: .macOSARM64Native, artifact: .linuxX86_64)
+        Issue.record("a macOS action planned on the Linux role")
+    } catch let failure as ColliderPlanningFailure {
+        #expect(
+            failure.description
+                == "native/macos/arm64 executes on the macos-arm64 build role; "
+                + "this host is linux-x86_64")
+    }
+    await #expect(throws: ColliderPlanningFailure.self) {
+        _ = try await plan(
+            role: .macOSARM64, execution: .linuxX86_64Native, artifact: .linuxX86_64)
+    }
 }
 
 @Test func taskIdentityIsStableAcrossWorkspaceAndCacheRelocation() async throws {
@@ -472,6 +527,7 @@ import Testing
     func plannedIdentity() async throws -> ArtifactDigest {
         let digests = PlanningArtifactDigestCache()
         let services = TaskPlanningServices(
+            executorContext: BuildExecutorContext(role: .macOSARM64),
             digestBytes: { ArtifactHasher.digest(bytes: Data($0)) },
             digestFile: { try digests.digest(file: $0) },
             digestTree: { try digests.digest(tree: $0) },
@@ -589,6 +645,7 @@ private struct RelocatableIdentityAction: ColliderAction {
 
 private func deterministicServices(digest: ArtifactDigest) -> TaskPlanningServices {
     TaskPlanningServices(
+        executorContext: BuildExecutorContext(role: .macOSARM64),
         digestBytes: { _ in digest },
         digestFile: { _ in digest },
         digestTree: { _ in digest },
@@ -601,10 +658,12 @@ private func deterministicServices(digest: ArtifactDigest) -> TaskPlanningServic
 }
 
 private func deterministicHashingServices(
+    role: BuildRole = .macOSARM64,
     identityPathMap: IdentityPathMap = .empty
 ) -> TaskPlanningServices {
     let digest = ArtifactDigest(bytes: Array(repeating: 17, count: 32))
     return TaskPlanningServices(
+        executorContext: BuildExecutorContext(role: role),
         identityPathMap: identityPathMap,
         digestBytes: { ArtifactDigest.sha256(Data($0)) },
         digestFile: { _ in digest },

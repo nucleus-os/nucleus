@@ -1948,17 +1948,13 @@ private func skiaTask(
             key: "core-skia-intermediates",
             artifactTarget: artifactTarget,
             role: "build"),
-        capacityBytes: 100 * 1_024 * 1_024 * 1_024,
-        filesystem: .ext4,
-        journal: .writeback64MiB)
+        capacityBytes: 100 * 1_024 * 1_024 * 1_024)
     let compilerCacheWorkspace = PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: "core-skia-ccache",
             artifactTarget: artifactTarget,
             role: "compiler-cache"),
         capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-        filesystem: .ext4,
-        journal: .writeback64MiB,
         retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024))
     let mounts = [
         OCIMount(

@@ -262,9 +262,8 @@ struct ApplePersistentWorkspaceManager: Sendable {
         if volume.driver != "local" {
             return .identity("driver is \(volume.driver), expected local")
         }
-        if volume.format != declaration.filesystem.rawValue {
-            return .shape(
-                "format is \(volume.format), expected \(declaration.filesystem.rawValue)")
+        if volume.format != Self.format {
+            return .shape("format is \(volume.format), expected \(Self.format)")
         }
         if volume.sizeInBytes != declaration.capacityBytes {
             return .shape(
@@ -282,10 +281,15 @@ struct ApplePersistentWorkspaceManager: Sendable {
     ) -> [String: String] {
         [
             "size": String(declaration.capacityBytes),
-            "journal":
-                "\(declaration.journal.mode.rawValue):\(declaration.journal.sizeBytes)",
+            "journal": Self.journal,
         ]
     }
+
+    /// Every workspace is a sparse EXT4 image with a 64 MiB writeback journal.
+    /// The format is this backend's policy, not part of what an action
+    /// declares: the Linux role's workspaces are plain directories.
+    private static let format = "ext4"
+    private static let journal = "writeback:\(64 * 1_024 * 1_024)"
 
     private func owner() throws -> String {
         guard let owner = configuration.persistentWorkspaceOwner,

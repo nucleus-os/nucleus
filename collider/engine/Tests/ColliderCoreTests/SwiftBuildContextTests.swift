@@ -298,17 +298,13 @@ private let fixturePackageRoot = FilePath("/workspace")
             key: "fixture-swiftpm",
             artifactTarget: .linuxX86_64,
             role: "build"),
-        capacityBytes: 100 * 1_024 * 1_024 * 1_024,
-        filesystem: .ext4,
-        journal: .writeback64MiB)
+        capacityBytes: 100 * 1_024 * 1_024 * 1_024)
     let compilerCacheWorkspace = PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: "fixture-swiftpm-ccache",
             artifactTarget: .linuxX86_64,
             role: "compiler-cache"),
-        capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-        filesystem: .ext4,
-        journal: .writeback64MiB)
+        capacityBytes: 50 * 1_024 * 1_024 * 1_024)
     let execution = SwiftPMOCIExecution(
         executionPlatform: .linuxARM64OCI,
         artifactTarget: .linuxX86_64,

@@ -21,17 +21,14 @@ private func fixtureWorkspace(
     key: String = "build-output",
     target: ArtifactTarget = .linuxARM64,
     role: String = "build",
-    capacityBytes: UInt64 = 100 * 1_024 * 1_024 * 1_024,
-    journal: PersistentWorkspaceJournal = .writeback64MiB
+    capacityBytes: UInt64 = 100 * 1_024 * 1_024 * 1_024
 ) -> PersistentWorkspaceDeclaration {
     PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: key,
             artifactTarget: target,
             role: role),
-        capacityBytes: capacityBytes,
-        filesystem: .ext4,
-        journal: journal)
+        capacityBytes: capacityBytes)
 }
 
 private func fixtureWorkspaceEffect(
@@ -73,14 +70,9 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
     }
 }
 
-@Test func persistentWorkspaceRejectsInvalidCapacityAndJournal() {
+@Test func persistentWorkspaceRejectsInvalidCapacity() {
     let declarations = [
-        fixtureWorkspace(capacityBytes: 0),
-        fixtureWorkspace(
-            capacityBytes: 64,
-            journal: PersistentWorkspaceJournal(mode: .writeback, sizeBytes: 64)),
-        fixtureWorkspace(
-            journal: PersistentWorkspaceJournal(mode: .writeback, sizeBytes: 0)),
+        fixtureWorkspace(capacityBytes: 0)
     ]
 
     for workspace in declarations {
@@ -151,10 +143,7 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
 }
 
 @Test func persistentWorkspaceConfigurationDoesNotAffectOCIActionIdentity() throws {
-    func identity(
-        capacityBytes: UInt64,
-        journalBytes: UInt64
-    ) throws -> [UInt8] {
+    func identity(capacityBytes: UInt64) throws -> [UInt8] {
         let execution = OCIExecution(
             executionPlatform: .linuxARM64OCI,
             artifactTarget: .linuxARM64,
@@ -166,10 +155,7 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
             persistentWorkspaceMounts: [
                 OCIPersistentWorkspaceMount(
                     workspace: fixtureWorkspace(
-                        capacityBytes: capacityBytes,
-                        journal: PersistentWorkspaceJournal(
-                            mode: .writeback,
-                            sizeBytes: journalBytes)),
+                        capacityBytes: capacityBytes),
                     target: "/build",
                     access: .readWrite)
             ],
@@ -188,8 +174,7 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
     }
 
     #expect(
-        try identity(capacityBytes: 100, journalBytes: 10)
-            == identity(capacityBytes: 200, journalBytes: 20))
+        try identity(capacityBytes: 100) == identity(capacityBytes: 200))
 }
 
 @Test func OCIRequirementsDeclareEveryPersistentWorkspaceMount() {

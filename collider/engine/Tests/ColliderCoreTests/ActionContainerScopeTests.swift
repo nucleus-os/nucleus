@@ -104,9 +104,7 @@ private func fixtureWorkspace() -> PersistentWorkspaceDeclaration {
             key: "container-scope-fixture",
             artifactTarget: .linuxARM64,
             role: "source"),
-        capacityBytes: 64 * 1_024 * 1_024 * 1_024,
-        filesystem: .ext4,
-        journal: .writeback64MiB)
+        capacityBytes: 64 * 1_024 * 1_024 * 1_024)
 }
 
 private func fixtureExecution(

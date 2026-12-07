@@ -1,6 +1,6 @@
 # Linux x86_64 Build Host Plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 is next. Phase 6 is
+Status: active. Phases 1 through 3 are complete; Phase 4 is next. Phase 6 is
 superseded by the [hosted CI plan](hosted-ci-plan.md).
 
 ## Invariant
@@ -90,7 +90,8 @@ Collider runs only on macOS arm64:
 - setup and host-environment resolution reject Linux before submodule,
   toolchain, workspace, or repository-controlled execution;
 - `ColliderCLI` installs `AppleContainerRuntimeBackend` only on macOS;
-- the planner accepts OCI execution only on an arm64 macOS runner;
+- the planner places tasks through the macOS arm64 role's executors, and no
+  backend yet provides the Linux x86_64 role's native executor;
 - Doctor includes macOS-only Swift SDK prerequisites; and
 - build recipes and `SwiftPMOCIExecution` assume an arm64 Linux guest.
 
@@ -118,10 +119,6 @@ placement roots; the product store validates immutable manifests, payloads,
 archives, and provenance on their own; architecture-specific persistent
 workspaces and compiler caches are explicit; and host-owned downloads are
 content-addressed while containers run offline.
-
-Persistent-workspace declarations expose Apple Container's EXT4 capacity and
-journal policy as portable executor requirements; the Linux backend cannot
-land cleanly until those move behind backend policy.
 
 ## Phase 1: Make Current Platform Claims Truthful
 
@@ -152,30 +149,37 @@ requirements for pure cross-build and artifact actions.
 
 ## Phase 3: Make Execution and Workspace Contracts Backend-Neutral
 
-Replace the scattered `.linuxARM64OCI` and `.macOSARM64Native` constants with
-a typed build-executor context carrying the build role, the executable
-architectures, and the executor's capabilities: the Apple-container guest on
-macOS until Phase 7, the Linux sandbox, and native macOS. Recipes keep
-declaring artifact targets on their own.
+Status: complete. `BuildRole` names the two roles, and `BuildExecutorContext`
+carries a role's executors: each one's execution platform, backend, and
+executable architectures. The macOS arm64 role offers native macOS and the
+Apple-container Linux arm64 guest, which runs x86_64 tools under Rosetta. The
+Linux x86_64 role offers native Linux x86_64. Planning places every task
+through the context of the host's role. A task its role cannot execute fails
+by naming the role that executes it, and a host that plays no role fails
+before planning. Native SDK locations and Doctor read the role's Linux
+executor instead of the host architecture.
 
-Remove filesystem type and journal mode from portable persistent-workspace
-identity, keeping logical owner, artifact target, role, retention, and storage
-budget. Apple Container keeps sparse EXT4 volumes as backend policy until
-Phase 7 deletes it; the Linux sandbox uses Collider-owned directories in the
-store. Both report allocated size and apply the budget as a diagnostic and
-pruning threshold.
+A persistent-workspace declaration carries its identity, capacity, retention,
+and residency. EXT4 and the 64 MiB writeback journal are the Apple-container
+backend's policy, so they left the Swift build context's identity too.
 
-Gate: the M2 graph keeps its artifact targets and warm state, and the workspace
-tests pass against directory-backed storage.
+Gate evidence: both Collider host suites pass, including a placement test of
+each role. A builder dry run of `verify all` keeps every artifact target and
+re-executes, from this change, only the Linux arm64 SwiftPM build and the tests
+that read it. Directory-backed workspaces have no consumer before the Linux
+sandbox, so they land with it in Phase 4. The recipes' Linux arm64 container
+executions leave with containers in Phases 5 and 7.
 
 ## Phase 4: Implement the Linux Sandbox and Setup
 
-Implement the Linux build executor over bubblewrap. It mounts the host root
-read-only, binds the checkout and the store at their canonical paths, the
+Implement the Linux build executor over bubblewrap, as the Linux role's native
+executor's backend. It mounts the host root read-only, binds the checkout and the store at their canonical paths, the
 action's declared outputs and workspaces writable, and a private `/tmp`. It
 unshares the network, PID, and IPC namespaces, runs as the invoking user with
 no added capability, and owns cancellation and log capture through Collider's
-process execution. Implement `OCIRuntimeBackend` over rootless Podman for
+process execution. Its persistent workspaces are Collider-owned directories in
+the store, which report allocated size and apply the declared capacity as a
+diagnostic and pruning threshold. Implement `OCIRuntimeBackend` over rootless Podman for
 package qualification alone: image pulls by digest, offline execution, bind
 mounts, cancellation, logs, and pruning.
 
@@ -198,6 +202,7 @@ Gate:
   ordinary account.
 - A sandboxed action sees the checkout and store only at their canonical paths,
   writes nothing undeclared, and reaches no network.
+- The persistent-workspace tests pass against directory-backed storage.
 - The sandbox's and the qualification backend's lifecycle and cancellation
   tests pass without sudo, privileged containers, loop devices, leaked
   processes, or leaked workspaces.

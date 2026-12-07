@@ -266,7 +266,7 @@ public struct ToolIdentitySnapshot: Sendable {
 }
 
 public struct TaskPlanningServices {
-    public let runnerPlatform: RunnerPlatform
+    public let executorContext: BuildExecutorContext
     public let identityPathMap: IdentityPathMap
     public let digestBytes: ([UInt8]) -> ArtifactDigest
     public let digestFile: (FilePath) throws -> ArtifactDigest
@@ -302,7 +302,7 @@ public struct TaskPlanningServices {
         ((TaskID, _ recorded: [UInt8], _ planned: [UInt8]) -> Void)?
 
     public init(
-        runnerPlatform: RunnerPlatform = .current,
+        executorContext: BuildExecutorContext,
         identityPathMap: IdentityPathMap = .empty,
         digestBytes: @escaping ([UInt8]) -> ArtifactDigest,
         digestFile: @escaping (FilePath) throws -> ArtifactDigest,
@@ -320,7 +320,7 @@ public struct TaskPlanningServices {
             ((TaskID, [UInt8], [UInt8]) -> Void)? = nil,
         digestArtifact: ((ArtifactReference) throws -> ArtifactDigest)? = nil
     ) {
-        self.runnerPlatform = runnerPlatform
+        self.executorContext = executorContext
         self.identityPathMap = identityPathMap
         self.observeIdentity = observeIdentity
         self.observeIdentityDivergence = observeIdentityDivergence

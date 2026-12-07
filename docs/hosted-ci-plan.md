@@ -123,10 +123,10 @@ nothing to recover.
 
 ## Current State
 
-- **Placement.** A host's platform is fixed when Collider is compiled.
-  Container execution exists only on a macOS arm64 runner through Apple
-  container (`ColliderPlanner.swift:335-370`). Linux x86_64 cross-compiles in
-  the arm64 guest. There is no Podman backend and no build-role type.
+- **Placement.** Planning places tasks through the host's build role, but
+  only the macOS arm64 role has backends: native macOS and the Apple-container
+  Linux arm64 guest. Linux x86_64 cross-compiles in that guest, and no backend
+  executes the Linux x86_64 role.
 - **Admission.** Collider takes a machine-wide lease and reclaims orphaned
   containers on admission (`ColliderCommand.swift:188-203,390-424`), which
   assumes one graph per host. Graph commands re-run as `nucleus-builder`
@@ -205,8 +205,7 @@ stores fetch exactly as jobs do.
 
 The producer trust domain becomes the protected-main workflow identity in
 place of `nucleus-builder`, and release qualification checks that identity.
-Persistent workspaces lose filesystem type and journal policy from their
-identity and become directories in the store.
+Persistent workspaces become directories in the store.
 
 Gate:
 

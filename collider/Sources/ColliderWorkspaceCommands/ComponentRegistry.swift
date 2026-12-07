@@ -1144,17 +1144,13 @@ package struct ComponentRegistry {
                     // filled it and failed on ENOSPC mid-link. The ceiling is
                     // the sweep's working set plus room for it to grow, not a
                     // round number.
-                    capacityBytes: 200 * 1_024 * 1_024 * 1_024,
-                    filesystem: .ext4,
-                    journal: .writeback64MiB),
+                    capacityBytes: 200 * 1_024 * 1_024 * 1_024),
                 compilerCacheWorkspace: PersistentWorkspaceDeclaration(
                     identity: PersistentWorkspaceIdentity(
                         key: "nucleus-swiftpm-ccache",
                         artifactTarget: resolvedArtifactTarget,
                         role: "compiler-cache"),
                     capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-                    filesystem: .ext4,
-                    journal: .writeback64MiB,
                     retentionPolicy: .toolManagedLimit(
                         maximumBytes: 50 * 1_024 * 1_024 * 1_024)),
                 hostDependencyCache: swiftPMDependencyCache,
@@ -1251,9 +1247,7 @@ package struct ComponentRegistry {
                         key: "collider-swiftpm-tools",
                         artifactTarget: .linuxARM64,
                         role: "build"),
-                    capacityBytes: 100 * 1_024 * 1_024 * 1_024,
-                    filesystem: .ext4,
-                    journal: .writeback64MiB),
+                    capacityBytes: 100 * 1_024 * 1_024 * 1_024),
                 hostDependencyCache: swiftPMDependencyCache,
                 resourceLimits: .build,
                 containerEnvironment: [
@@ -1393,6 +1387,7 @@ package struct ComponentRegistry {
             reactCommon.appending("react/nativemodule/core"),
             reactCommon.appending("react/renderer/components/view/platform/cxx"),
             reactCommon.appending("react/renderer/components/scrollview/platform/cxx"),
+            reactCommon.appending("react/renderer/components/textinput/platform/ios"),
             reactCommon.appending("react/renderer/graphics/platform/cxx"),
             reactCommon.appending("react/renderer/imagemanager"),
             reactCommon.appending("react/renderer/imagemanager/platform/cxx"),

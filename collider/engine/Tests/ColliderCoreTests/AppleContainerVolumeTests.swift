@@ -30,9 +30,7 @@ private func fixtureVolumeDeclaration(
             key: key,
             artifactTarget: target,
             role: role),
-        capacityBytes: capacityBytes,
-        filesystem: .ext4,
-        journal: .writeback64MiB)
+        capacityBytes: capacityBytes)
 }
 
 private actor FixtureAppleVolumeStore {
@@ -192,7 +190,7 @@ private actor FixtureAppleVolumeStore {
             labels: try manager.labels(for: declaration.identity),
             options: [
                 "size": String(declaration.capacityBytes / 2),
-                "journal": "writeback:\(declaration.journal.sizeBytes)",
+                "journal": "writeback:\(64 * 1_024 * 1_024)",
             ],
             sizeInBytes: declaration.capacityBytes / 2))
 
@@ -235,7 +233,7 @@ private actor FixtureAppleVolumeStore {
             labels: foreignLabels,
             options: [
                 "size": String(declaration.capacityBytes),
-                "journal": "writeback:\(declaration.journal.sizeBytes)",
+                "journal": "writeback:\(64 * 1_024 * 1_024)",
             ],
             sizeInBytes: declaration.capacityBytes))
 
@@ -268,7 +266,7 @@ private actor FixtureAppleVolumeStore {
             labels: try manager.labels(for: declaration.identity),
             options: [
                 "size": String(declaration.capacityBytes / 2),
-                "journal": "writeback:\(declaration.journal.sizeBytes)",
+                "journal": "writeback:\(64 * 1_024 * 1_024)",
             ],
             sizeInBytes: declaration.capacityBytes / 2),
         active: true)

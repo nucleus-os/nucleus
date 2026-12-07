@@ -101,8 +101,9 @@ Persistent workspace identity consists of its owner key, artifact target, and
 role. Collider derives a checkout-scoped Apple volume name from that identity,
 creates and validates the volume through Apple container's Swift API, attaches
 it only for the action lifetime, and reports or removes it through Collider's
-storage operations. A recipe declares capacity, filesystem, journal policy,
-guest target, and access; it does not manipulate the backing image.
+storage operations. A recipe declares capacity, retention, guest target, and
+access; it does not manipulate the backing image. The EXT4 format and its 64
+MiB writeback journal are the Apple-container backend's policy.
 
 The Apple container service stores its application state and natural `volumes`
 subdirectory under `apple-container` in the resolved build-state root.
