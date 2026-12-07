@@ -38,6 +38,10 @@ private struct StubHTTPResponse: Sendable {
     }
 }
 
+private struct UncheckedSendable<Value>: @unchecked Sendable {
+    let value: Value
+}
+
 private struct StubHTTPExchange {
     var responses: [StubHTTPResponse] = []
     var requests: [URLRequest] = []
@@ -95,11 +99,13 @@ private final class StubURLProtocol: URLProtocol {
         case .finish:
             client?.urlProtocolDidFinishLoading(self)
         case .fail(let code):
+            // swift-corelibs-foundation's URLProtocol is not Sendable; the
+            // stub is touched only by the loading system's own callbacks.
+            let stub = UncheckedSendable(value: self)
             DispatchQueue.global().asyncAfter(
                 deadline: .now() + .milliseconds(10)
-            ) { [weak self] in
-                guard let self else { return }
-                self.client?.urlProtocol(self, didFailWithError: URLError(code))
+            ) {
+                stub.value.client?.urlProtocol(stub.value, didFailWithError: URLError(code))
             }
         case .pending:
             break

@@ -1503,6 +1503,9 @@ private struct AssembleLinuxSysrootAction: ColliderAction, ColliderActionIdentit
     /// does not carry. Each package's payload merges into the one root, the
     /// later entry winning, as `dpkg` would install them.
     func execute(in context: ActionContext) async throws {
+        #if !os(macOS)
+        throw AssembleLinuxSysrootFailure.unsupportedRole
+        #else
         let files = context.files
         try files.remove(outputRoot)
         let staging = outputRoot.appending(".packages")
@@ -1511,23 +1514,15 @@ private struct AssembleLinuxSysrootAction: ColliderAction, ColliderActionIdentit
         for (index, package) in packages.enumerated() {
             let unpacked = staging.appending("package-\(index)")
             try files.createDirectory(unpacked)
-            #if os(macOS)
             _ = try ArchiveReader(file: URL(fileURLWithPath: package.string))
                 .extractContents(to: URL(fileURLWithPath: unpacked.string))
-            #else
-            throw AssembleLinuxSysrootFailure.unsupportedRole
-            #endif
             guard
                 let data = try files.listDirectory(unpacked).first(where: {
                     $0.path.lastComponent?.string.hasPrefix("data.tar") == true
                 })
             else { throw AssembleLinuxSysrootFailure.invalidPackage(package) }
-            #if os(macOS)
             let rejected = try ArchiveReader(file: URL(fileURLWithPath: data.path.string))
                 .extractContents(to: URL(fileURLWithPath: root.string))
-            #else
-            let rejected: [String] = []
-            #endif
             guard rejected.isEmpty else {
                 throw AssembleLinuxSysrootFailure.rejectedEntries(package, rejected)
             }
@@ -1545,6 +1540,7 @@ private struct AssembleLinuxSysrootAction: ColliderAction, ColliderActionIdentit
         {
             try files.replaceSymlink(at: root.appending(directory), target: "usr/\(directory)")
         }
+        #endif
     }
 
     /// Packages link into the filesystem they install into; inside a sysroot

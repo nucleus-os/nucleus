@@ -79,6 +79,9 @@ if [[ "$(uname -s)" == Linux ]]; then
       --no-install-recommends --quiet "${missing[@]}"
   fi
   if ! toolchain_present; then
+    echo "collider-setup: no usable Swift 6.4 on this host:" >&2
+    # shellcheck source=tools/host-env.sh
+    ( source "$host_env" ) 2>&1 | sed 's/^/collider-setup:   /' >&2 || true
     echo "collider-setup: installing swift.org's Swift 6.4..." >&2
     "$root/tools/install-swift-toolchain-linux.sh" \
       "$root/swift-sdk/target-sdk-inputs.json" \
