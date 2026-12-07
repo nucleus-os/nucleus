@@ -2197,8 +2197,32 @@ private struct RunHostSkiaBuildAction: ColliderAction {
     }
 
     func execute(in context: ActionContext) async throws {
-        let source = buildDirectory.appending("source")
-        let output = buildDirectory.appending("out")
+        // Ninja decides staleness by timestamp, and the overlay gives every
+        // tree the same paths, so objects compiled from one tree look current
+        // to another whose files are older: a different checkout of the same
+        // revision, or a dependency materialization made before the last
+        // build. Each checkout therefore builds in its own slot, and a slot is
+        // rebuilt from empty when the dependency tree behind it changes.
+        let roots = "skia=\(skia.string)\nexternals=\(materializationRoot.string)\n"
+        let key = ArtifactDigest.sha256(Array(skia.string.utf8)).description
+            .replacingOccurrences(of: "sha256:", with: "").prefix(16)
+        let checkouts = buildDirectory.appending("checkouts")
+        let slot = checkouts.appending(String(key))
+        try context.files.createDirectory(buildDirectory)
+        for entry in try context.files.listDirectory(buildDirectory)
+        where entry.relativePath != "checkouts" {
+            try context.files.remove(entry.path)
+        }
+        let stamp = slot.appending("roots")
+        if try context.files.metadata(for: stamp) == nil
+            || (try context.files.read(stamp)) != Array(roots.utf8)
+        {
+            try context.files.remove(slot)
+        }
+        try context.files.createDirectory(slot)
+        try context.files.write(Array(roots.utf8), to: stamp)
+        let source = slot.appending("source")
+        let output = slot.appending("out")
         try buildOverlay(at: source, files: context.files)
         try context.files.createDirectory(output)
         try await run(

@@ -65,7 +65,9 @@ struct LinuxHostPresentationTests {
         #expect(frames.count >= 3, "the application never ran three frames:\n\(transcript)")
         let last = try #require(frames.last, "\(transcript)")
         #expect(last.width > 0 && last.height > 0, "\(transcript)")
-        #expect(last.scale == 1.5, "the window did not render at the output's scale:\n\(transcript)")
+        #expect(
+            last.scale == 1.5,
+            "the window did not render at the output's scale:\n\(transcript)")
         #expect(terminated, "\(transcript)")
         let status = try #require(exitStatus, "the application did not exit:\n\(transcript)")
         // WIFEXITED with status 0: the host shut down through its own loop.
