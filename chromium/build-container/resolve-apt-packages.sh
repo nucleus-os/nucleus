@@ -11,7 +11,10 @@ catalog="$root/catalog.tsv"
 
 rm -rf "$root"
 mkdir -p "$lists/partial"
-: > "$status"
+# Resolve against the packages the pinned base image already carries, so the
+# closure also upgrades every installed package an upgraded dependency would
+# otherwise break, such as util-linux, which requires its exact libblkid1.
+cp /var/lib/dpkg/status "$status"
 
 for suite in $suites; do
     for component in main universe; do
