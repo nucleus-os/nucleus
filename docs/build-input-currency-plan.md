@@ -678,7 +678,7 @@ Collider name them. The native build also compiles the C++ platform's new
 `PlatformColorParser.cpp`. The stable API's guards stay inert in the native
 build and the runtime host, which are the platform and include private
 headers; application and library native code compiles with `RN_STRICT_API`,
-as Phase 5 of the [React Native SDK plan](react-native-sdk-plan.md) requires.
+as Phase 7 of the [React Native SDK plan](react-native-sdk-plan.md) requires.
 
 `EventBeat::requestSynchronous()` is no longer virtual; platforms override
 `requestSynchronous(Tag)`, and Nucleus's event beat does.

@@ -1,9 +1,9 @@
 # Nitro plan
 
 Status: active. Phase 1 is next. It follows Phase 18 of the
-[build input currency plan](build-input-currency-plan.md) and precedes Phase 5
-of the [React Native SDK plan](react-native-sdk-plan.md), which publishes what
-Phases 1 and 2 build. Phases 3 and 4 precede the
+[build input currency plan](build-input-currency-plan.md) and follows Phase 6
+of the [React Native SDK plan](react-native-sdk-plan.md) and precedes its
+Phase 7, which publishes what Phases 1 and 2 build. Phases 3 and 4 precede the
 [engine scripting plan](nucleus-engine-scripting-plan.md).
 
 ## Invariant

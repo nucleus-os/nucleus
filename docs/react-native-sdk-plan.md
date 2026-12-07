@@ -4,9 +4,10 @@ Status: active. Phases 1 and 2 are complete. Phase 3 onward follows the rest of
 that plan, Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-
 plan.md), Phases 1 and 2 of the [Linux application host plan](linux-app-host-
 plan.md), and Phase 7 of the [Swift SDK distribution plan](swift-sdk-
-distribution-plan.md). Phase 5, application native modules and views, also
-follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose Nucleus
-platform it publishes; the SDK is not published without it.
+distribution-plan.md). Phases 3 through 6 publish the runtime and the sample
+without application native code. Phase 7, application native modules and
+views, follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose
+Nucleus platform it publishes; the plan is complete only with it.
 
 ## Invariant
 
@@ -299,7 +300,39 @@ Gate: on macOS and on Linux the consumer installs the packed packages,
 `swift build` produces its bytecode, and its test observes the application's
 tree mounted.
 
-## Phase 5 — Application native modules and views
+## Phase 5 — Publish the runtime with the SDK
+
+- The `publish-sdk` job publishes the React Native Release once per checksum,
+  as it does Skia, and publishes the three npm packages at the version it
+  chose for the SDK through npm trusted publishing from the `nucleus-sdk`
+  environment. The packages publish before the version tag is pushed, so no
+  tag names a version npm does not serve.
+- The `nucleus-sdk` skill in `sdk-package/skills` teaches the `ReactView`
+  application shape, the plugin, and the version coupling.
+
+Gate: on a machine with no Nucleus checkout, the consumer fixture installs the
+published packages, resolves the published tag, builds, and runs on macOS and
+Linux.
+
+## Phase 6 — The `react-native-basics` sample
+
+`nucleus-os/samples` gains `react-native-basics`, the React Native
+counterpart of `ui-basics`: text, `TextInput`, `Pressable` controls, a
+`ScrollView` list, and a Reanimated animation in a `Window` from
+`@nucleus-os/window`. Its `Package.swift` depends on `nucleus-sdk` and applies
+`ReactBundlePlugin`; its `package.json` and committed `bun.lock` pin `react`,
+`react-native`, Reanimated, and the `@nucleus-os` packages at the SDK's
+version. It carries no `platforms` file.
+
+`tools/check-samples.sh` runs `bun install --frozen-lockfile` in a sample that
+holds a `package.json` before resolving it, and the samples jobs on macOS and
+Linux install the pinned Bun and Node.
+
+Gate: after the next publication the samples check passes on macOS and on
+Linux x86_64, and the user runs the sample on the Mac and under the
+Nucleus compositor.
+
+## Phase 7 — Application native modules and views
 
 An application, and a library it installs, extends React Native through Nitro.
 
@@ -326,37 +359,9 @@ event in JavaScript, and observes the view sized by its content. Editing a
 spec without regenerating fails `swift build` naming the stale file, and the
 application's `tsc` passes over the generated declarations.
 
-## Phase 6 — Publish the runtime with the SDK
-
-- The `publish-sdk` job publishes the React Native Release once per checksum,
-  as it does Skia, and publishes the three npm packages at the version it
-  chose for the SDK through npm trusted publishing from the `nucleus-sdk`
-  environment. The packages publish before the version tag is pushed, so no
-  tag names a version npm does not serve.
-- The `nucleus-sdk` skill in `sdk-package/skills` teaches the `ReactView`
-  application shape, the plugin, the version coupling, declaring Nitro
-  modules and views for Nucleus, and shipping a library's Nucleus
-  implementation.
-
-Gate: on a machine with no Nucleus checkout, the consumer fixture installs the
-published packages, resolves the published tag, builds, and runs on macOS and
-Linux.
-
-## Phase 7 — The `react-native-basics` sample
-
-`nucleus-os/samples` gains `react-native-basics`, the React Native
-counterpart of `ui-basics`: text, `TextInput`, `Pressable` controls, a
-`ScrollView` list, and a Reanimated animation in a `Window` from
-`@nucleus-os/window`, beside a Nitro module and a Nitro view the sample
-implements in its own Swift and uses from its JavaScript. Its `Package.swift` depends on `nucleus-sdk` and applies
-`ReactBundlePlugin`; its `package.json` and committed `bun.lock` pin `react`,
-`react-native`, Reanimated, and the `@nucleus-os` packages at the SDK's
-version. It carries no `platforms` file.
-
-`tools/check-samples.sh` runs `bun install --frozen-lockfile` in a sample that
-holds a `package.json` before resolving it, and the samples jobs on macOS and
-Linux install the pinned Bun and Node.
-
-Gate: after the next publication the samples check passes on macOS and on
-Linux x86_64, and the user runs the sample on the Mac and under the
-Nucleus compositor.
+The `publish-sdk` job publishes the fork's three Nitro packages beside the
+`@nucleus-os` packages, the `nucleus-sdk` skill teaches declaring Nitro modules
+and views for Nucleus and shipping a library's Nucleus implementation, and
+`react-native-basics` gains a Nitro module and a Nitro view it implements in
+its own Swift and uses from its JavaScript. After the next publication the
+samples check passes on macOS and on Linux x86_64.

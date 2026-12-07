@@ -106,13 +106,15 @@ Linux SDK above.
 4. Complete Phases 7 and 8 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
    pasteboard, accessibility, and menus, then React Native on macOS.
-5. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
+5. Phases 3 through 6 of the [React Native SDK plan](react-native-sdk-plan.md):
+   the exported native stack and `hermesc`, the bundling plugin, lockstep npm
+   publication, and the `react-native-basics` sample.
+6. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
    fork with its core on macOS and Linux, installed in the React Native
    runtime, and the `@Nucleus` platform with NucleusUI hybrid views.
-6. Complete the [React Native SDK plan](react-native-sdk-plan.md): the
-   exported native stack and `hermesc`, the bundling plugin, application and
-   library modules and views through Nitro, lockstep npm publication, and the
-   `react-native-basics` sample.
+7. Complete the React Native SDK plan with Phase 7: application and library
+   modules and views through Nitro, published with the SDK and shown in the
+   sample.
 
 ### Upstream convergence
 
