@@ -25,8 +25,11 @@ and the JavaScript package manager's install is required.
   with Metro and compiles it with that compiler. Bytecode and runtime cannot
   disagree.
 - The `@nucleus-os` npm packages publish from the same protected-main revision
-  as the SDK, at the SDK's version. The plugin fails a build whose installed
-  `@nucleus-os/app` version differs from the SDK's.
+  as the SDK, at the SDK's version. The SDK carries a manifest of the exact
+  JavaScript versions its native code was built against: `@nucleus-os/app`,
+  `react`, `react-native`, `react-native-reanimated`, and
+  `react-native-worklets`. The plugin fails a build whose installed version of
+  any of them differs.
 
 ## Decisions
 
@@ -56,6 +59,15 @@ and the JavaScript package manager's install is required.
 - **The dependency fixes stay in the native build.** The Reanimated and
   Worklets Bun patches change only their C++ sources, which compile into the
   shipped native libraries. Applications install those packages unpatched.
+- **JavaScript and native versions match exactly.** `@nucleus-os/app`
+  declares `react`, `react-native`, Reanimated, and Worklets as exact peer
+  dependencies, the versions the native build compiles. Ranges would admit
+  combinations the SDK never built: Worklets refuses to start when its Babel
+  plugin and native runtime differ, and a `react-native` mismatch breaks
+  Fabric without one.
+- **Bundling runs on Node.** Metro supports Node, and every React Native
+  developer has it. Node is a consumer prerequisite alongside Swift and the
+  package manager; the monorepo's own tooling stays on Bun.
 - **Native modules stay first party.** The application uses the core
   components and Reanimated, whose native halves ship in the SDK. Native
   modules an application defines itself arrive with the Swift binding macros
@@ -74,7 +86,7 @@ The monorepo gains the public API, on both application hosts.
   state, and the JavaScript wake handler come from the view's `UIContext`, and
   its presentation frame source from the window presenting it.
 - `ReactBundle` names where the JavaScript comes from: Hermes bytecode in a
-  `Foundation.Bundle` resource (what the Phase 3 plugin produces), or a Metro
+  `Foundation.Bundle` resource (what the Phase 4 plugin produces), or a Metro
   server URL for development, evaluated as source.
 - `ReactView` and `ReactBundle` replace the public runtime surface. Today
   `Host` exposes surface registration, sizing, and `runApplication` publicly,
@@ -82,7 +94,9 @@ The monorepo gains the public API, on both application hosts.
   `MountSurfaceContext`, so no external caller can display one. `Host`,
   `FabricMountReport`, `setPresentationFrameSource`, and
   `makeReactRuntimeHost()` become `package` or are deleted, and the
-  public-source contract client moves to `ReactView`.
+  public-source contract client moves to `ReactView`. Only first-party targets
+  import `NucleusReactRuntimeCxx`, so its whole API becomes `package` and it
+  leaves the SDK's public surface.
 - Both types carry doc comments, and a new `NucleusReactRuntime.docc` catalog
   carries an article that runs an application from a scene.
 
@@ -91,7 +105,28 @@ holding a `ReactView` over a test bundle and observes the bundle's tree
 mounted under the view with its layout, a resize relayout the surface, and a
 pressed `Pressable` reach JavaScript and change the tree.
 
-## Phase 2 — Export the React Native native stack
+## Phase 2 — Develop against a Metro server
+
+A `ReactView` loading from a Metro URL stays connected to the server, so an
+application iterates without rebuilding, the way an agent driving the
+application needs to.
+
+- **Fast Refresh.** The view joins Metro's hot module replacement socket and
+  applies updates in place, preserving component state where React does.
+  A change that cannot apply reloads the bundle.
+- **Errors and logs.** A JavaScript error or a failed update shows an overlay
+  in the view naming the message, the source-mapped stack, and the file, and
+  clears when a fix applies. `console` output and errors reach the host's
+  log with source-mapped locations.
+- **Reload.** The application can reload its bundle from the server on
+  request, and the view reconnects when the server restarts.
+
+Gate: a test serves a bundle from Metro, edits a component's source, and
+observes the mounted tree change with its state preserved. It then introduces
+a syntax error, observes the overlay naming the file, fixes it, and observes
+the overlay clear.
+
+## Phase 3 — Export the React Native native stack
 
 `sdk.export` carries `NucleusReactRuntime` and its closure on both platforms.
 
@@ -115,7 +150,7 @@ Gate: Collider host tests cover the extended closure and manifest; on macOS
 and on arm64 Linux the consumer fixture resolves the export and builds a
 target that imports `NucleusReactRuntime`.
 
-## Phase 3 — Bundle JavaScript in the consumer's build
+## Phase 4 — Bundle JavaScript in the consumer's build
 
 - **Plugin.** The SDK's `ReactBundlePlugin` build-tool plugin runs Metro with
   `@nucleus-os/app/tools/metro-config` under Node over the target's entry
@@ -124,10 +159,16 @@ target that imports `NucleusReactRuntime`.
   - It is a build command, not a prebuild command: its inputs are the
     target's JavaScript sources, `package.json`, and the lockfile, which
     stands for `node_modules`, so an unchanged rebuild does not bundle.
-  - Metro runs without a file watcher and keeps its cache in the plugin work
-    directory, the only place the macOS plugin sandbox lets it write.
+  - Metro runs with `watchman: false` and without a file watcher, keeps its
+    cache in the plugin work directory, and runs with `TMPDIR` pointing
+    there, because that directory is the only place the macOS plugin sandbox
+    lets Metro and its transform workers write.
+  - The lockfile stands for `node_modules`, so a local edit under
+    `node_modules` that leaves the lockfile unchanged does not rebundle. The
+    dependency patches live in the native build, so no supported workflow
+    edits `node_modules` in place.
   - It fails when `node_modules` is absent, when `node` is not on `PATH`, or
-    when the installed `@nucleus-os/app` is not the SDK's version. The export
+    when any installed version differs from the SDK's version manifest. The export
     and the publisher write that version into the plugin when they choose it,
     as the publisher does into the documentation's base path.
 - **Packages.** The export packs `@nucleus-os/app`, `@nucleus-os/window`, and
@@ -141,7 +182,7 @@ Gate: on macOS and on arm64 Linux the consumer installs the packed packages,
 `swift build` produces its bytecode, and its test observes the application's
 tree mounted.
 
-## Phase 4 — Publish the runtime with the SDK
+## Phase 5 — Publish the runtime with the SDK
 
 - The `publish-sdk` job publishes the React Native Release once per checksum,
   as it does Skia, and publishes the three npm packages at the version it
@@ -155,7 +196,7 @@ Gate: on a machine with no Nucleus checkout, the consumer fixture installs the
 published packages, resolves the published tag, builds, and runs on macOS and
 arm64 Linux.
 
-## Phase 5 — The `react-native-basics` sample
+## Phase 6 — The `react-native-basics` sample
 
 `nucleus-os/samples` gains `react-native-basics`, the React Native
 counterpart of `ui-basics`: text, `TextInput`, `Pressable` controls, a
@@ -167,7 +208,7 @@ version. It carries no `platforms` file.
 
 `tools/check-samples.sh` runs `bun install --frozen-lockfile` in a sample that
 holds a `package.json` before resolving it, and the samples jobs on macOS and
-both Linux architectures install the pinned Bun.
+both Linux architectures install the pinned Bun and Node.
 
 Gate: after the next publication the samples check passes on macOS and on
 Linux arm64 and x86_64, and the user runs the sample on the Mac and under the
