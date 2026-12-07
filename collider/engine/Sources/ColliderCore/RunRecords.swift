@@ -270,7 +270,8 @@ public struct RunManifest: Codable, Sendable {
     public let startedAt: String
     public var finishedAt: String?
     public var status: RunStatus
-    public var failedTask: TaskID?
+    /// The tasks that failed, in the order they failed.
+    public var failedTasks: [TaskID]
     public var planningDurationNanoseconds: UInt64?
     public var selectedInputHashingDurationNanoseconds: UInt64?
     public var swiftPMInvocationCount: Int?
@@ -297,7 +298,7 @@ public struct RunManifest: Codable, Sendable {
         self.provenance = provenance
         finishedAt = nil
         status = .running
-        failedTask = nil
+        failedTasks = []
         planningDurationNanoseconds = nil
         selectedInputHashingDurationNanoseconds = nil
         swiftPMInvocationCount = nil
@@ -430,11 +431,14 @@ public enum TaskEvent: Codable, Hashable, Sendable {
     case succeeded(TaskID)
     case cancelled(TaskID)
     case failed(task: TaskID, failure: ExecutionFailure)
+    /// The task never ran because tasks it depends on, directly or
+    /// transitively, failed; `by` names those failed tasks.
+    case blocked(task: TaskID, by: [TaskID])
 
     public var task: TaskID {
         switch self {
         case .started(let task), .succeeded(let task), .cancelled(let task): task
-        case .skipped(let task, _), .failed(let task, _): task
+        case .skipped(let task, _), .failed(let task, _), .blocked(let task, _): task
         }
     }
 }
@@ -545,11 +549,74 @@ public struct InterruptionEvent: Codable, Hashable, Sendable {
 
 public struct TerminalRunEvent: Codable, Hashable, Sendable {
     public let status: RunStatus
-    public let failedTask: TaskID?
+    /// The tasks that failed, in the order they failed.
+    public let failedTasks: [TaskID]
 
-    public init(status: RunStatus, failedTask: TaskID? = nil) {
+    public init(status: RunStatus, failedTasks: [TaskID] = []) {
         self.status = status
-        self.failedTask = failedTask
+        self.failedTasks = failedTasks
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case status, failedTasks, failedTask
+    }
+
+    // Event logs are append-only, so one written before a run could report
+    // several failures names a single `failedTask`; it reads as that one.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        status = try container.decode(RunStatus.self, forKey: .status)
+        failedTasks =
+            try container.decodeIfPresent([TaskID].self, forKey: .failedTasks)
+            ?? container.decodeIfPresent(TaskID.self, forKey: .failedTask).map { [$0] }
+            ?? []
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(status, forKey: .status)
+        try container.encode(failedTasks, forKey: .failedTasks)
+    }
+}
+
+/// Every failure of a run that kept going past its first: each task that
+/// failed, and each task that never ran because of them.
+public struct RunFailure: Error, Hashable, Sendable, CustomStringConvertible {
+    /// The failures, in the order the tasks failed.
+    public let failures: [ExecutionFailure]
+    /// Each blocked task and the failed tasks it depends on.
+    public let blocked: [TaskID: [TaskID]]
+
+    public init(failures: [ExecutionFailure], blocked: [TaskID: [TaskID]]) {
+        precondition(!failures.isEmpty)
+        self.failures = failures
+        self.blocked = blocked
+    }
+
+    /// The failed tasks, in the order they failed.
+    public var failedTasks: [TaskID] { failures.compactMap(\.task) }
+
+    /// How many blocked tasks each failed task kept from running.
+    public var blockedCounts: [TaskID: Int] {
+        blocked.values.reduce(into: [:]) { counts, causes in
+            for cause in causes { counts[cause, default: 0] += 1 }
+        }
+    }
+
+    public var description: String {
+        var lines = [
+            failures.count == 1
+                ? "1 task failed" : "\(failures.count) tasks failed"
+        ]
+        let counts = blockedCounts
+        for failure in failures {
+            lines.append("- \(failure.task?.rawValue ?? "run"): \(failure.reason)")
+            if let task = failure.task, let count = counts[task] {
+                lines.append("  blocked \(count) dependent task\(count == 1 ? "" : "s")")
+            }
+            if let logPath = failure.logPath { lines.append("  log: \(logPath)") }
+        }
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -623,6 +690,7 @@ public enum ReducedTaskState: Codable, Hashable, Sendable {
     case succeeded
     case cancelled
     case failed(ExecutionFailure)
+    case blocked(by: [TaskID])
 }
 
 public struct ReducedRunState: Codable, Hashable, Sendable {
@@ -630,7 +698,8 @@ public struct ReducedRunState: Codable, Hashable, Sendable {
     public fileprivate(set) var status: RunStatus?
     public fileprivate(set) var resumeCount: Int
     public fileprivate(set) var tasks: [TaskID: ReducedTaskState]
-    public fileprivate(set) var failedTask: TaskID?
+    /// The tasks that failed, in the order they failed.
+    public fileprivate(set) var failedTasks: [TaskID]
     public fileprivate(set) var activeWaits: Set<ActiveWait>
 
     public init() {
@@ -638,7 +707,7 @@ public struct ReducedRunState: Codable, Hashable, Sendable {
         status = nil
         resumeCount = 0
         tasks = [:]
-        failedTask = nil
+        failedTasks = []
         activeWaits = []
     }
 }
@@ -709,7 +778,7 @@ public struct RunEventReducer: Sendable {
         switch event.payload {
         case .runStarted(let resumed):
             state.status = .running
-            state.failedTask = nil
+            state.failedTasks = []
             if resumed { state.resumeCount += 1 }
             progress.consumeRunStarted(event.timestamp)
         case .hostPhase(let phase):
@@ -728,7 +797,10 @@ public struct RunEventReducer: Sendable {
                 progress.consumeTaskTerminal(task)
             case .failed(let task, let failure):
                 state.tasks[task] = .failed(failure)
-                state.failedTask = task
+                if !state.failedTasks.contains(task) { state.failedTasks.append(task) }
+                progress.consumeTaskTerminal(task)
+            case .blocked(let task, let causes):
+                state.tasks[task] = .blocked(by: causes)
                 progress.consumeTaskTerminal(task)
             }
             if case .succeeded(let task) = taskEvent {
@@ -738,7 +810,9 @@ public struct RunEventReducer: Sendable {
             state.status = .interrupted
         case .terminal(let terminal):
             state.status = terminal.status
-            state.failedTask = terminal.failedTask ?? state.failedTask
+            for task in terminal.failedTasks where !state.failedTasks.contains(task) {
+                state.failedTasks.append(task)
+            }
             progress.consumeRunTerminal(event.timestamp)
         case .wait(let wait):
             progress.consumeWait(wait)

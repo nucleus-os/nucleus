@@ -9,7 +9,7 @@ struct RunListEntry: Codable, Equatable, Sendable {
     let startedAt: String
     let finishedAt: String?
     let status: RunStatus
-    let failedTask: String?
+    let failedTasks: [String]
     let domain: String
     let sourceAuthority: ProductArtifactSourceAuthority
     let sourceCommit: String?
@@ -253,7 +253,7 @@ struct RepositoryState {
             startedAt: manifest.startedAt,
             finishedAt: manifest.finishedAt,
             status: manifest.status,
-            failedTask: manifest.failedTask?.rawValue,
+            failedTasks: manifest.failedTasks.map(\.rawValue),
             domain: domain(of: manifest),
             sourceAuthority: provenance.sourceAuthority,
             sourceCommit: provenance.sourceCommit)
@@ -276,7 +276,9 @@ struct RepositoryState {
             "command: \(CommandConsole.render(command: run.command))",
         ]
         if let finishedAt = run.finishedAt { lines.append("finished: \(finishedAt)") }
-        if let failedTask = run.failedTask { lines.append("failed task: \(failedTask)") }
+        if !run.failedTasks.isEmpty {
+            lines.append("failed tasks: \(run.failedTasks.joined(separator: ", "))")
+        }
         lines.append("source authority: \(run.sourceAuthority.rawValue)")
         if let sourceCommit = run.sourceCommit {
             lines.append("source commit: \(sourceCommit)")

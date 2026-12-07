@@ -1,6 +1,7 @@
 # Collider complete failure reporting plan
 
-Status: active.
+Status: active. Phases 1 and 2 are complete; Phase 3 is implemented and
+awaits its CI gate.
 
 ## Invariant
 
@@ -62,6 +63,13 @@ interruption test shows a stopped run still records running tasks as cancelled
 and nothing as blocked. `swift test --package-path collider/engine` and
 `swift test --package-path collider` both pass.
 
+Achieved: the scheduler's child tasks return a failure as a result, so only an
+interruption throws. A failure blocks its transitive dependents, each naming
+every upstream failure, and the run throws `RunFailure` with all failures.
+Records carry `failedTasks` and `blocked` events; old manifests migrate once.
+Evidence: `aRunKeepsGoingPastAFailureAndReportsEveryFailure` and the
+interruption test pass; both Collider test packages pass.
+
 ## Phase 2 — Every report names every failure
 
 - The terminal summary lists each failed task with its reason and stage log,
@@ -75,6 +83,13 @@ and nothing as blocked. `swift test --package-path collider/engine` and
 Gate: reporter tests over a recorded run with several failures and blocked
 tasks, for the terminal summary, the GitHub Actions summary and annotations, and
 the JSON report. Both Collider test packages pass.
+
+Achieved: the terminal summary counts blocked tasks and lists each failure
+with its reason, log, and how many tasks it blocked; the Actions step summary
+has a failed-task table; the command prints and records every failure; `collider
+runs`, `collider runs watch`, and the diagnostic index carry `failedTasks`.
+Evidence: `terminalSummaryNamesEveryFailureAndWhatItBlocked` and
+`aRunFailureReportsEachFailedTask` pass; both Collider test packages pass.
 
 ## Phase 3 — A Swift package build reports every failing module
 
@@ -93,3 +108,10 @@ Gate: a driver test in the fork over a package with two independent modules
 that each fail to compile reports both modules and both errors. A Collider test
 over that driver output names both modules in the task's failure. A filtered
 `collider test` run over a Linux lane passes with the new driver.
+
+Implemented: the fork's Nucleus options set `continueBuildingAfterErrors`, its
+message handler reports each failed command, and the driver emits a
+`commandFailed` event naming the module. Collider's Swift build failure names
+every failed module. The fork test `nucleusBuildsContinueAfterErrors` and
+Collider's `aSwiftPackageFailureNamesEveryFailedModuleOnce` pass; the build of
+two failing modules through the driver lands with the next CI sweep.

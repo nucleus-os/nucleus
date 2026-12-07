@@ -127,7 +127,7 @@ public actor RunRegistry {
         }
         manifest.status = .running
         manifest.finishedAt = nil
-        manifest.failedTask = nil
+        manifest.failedTasks = []
         manifest.resumeCount = (manifest.resumeCount ?? 0) + 1
         manifest.resumedAt = (manifest.resumedAt ?? []) + [timestamp()]
         try writeJSON(manifest, to: manifestPath)
@@ -180,7 +180,9 @@ public actor RunRegistry {
         in run: RunHandle
     ) throws {
         if case .task(.failed(let task, _)) = payload {
-            try updateManifest(run) { $0.failedTask = task }
+            try updateManifest(run) { manifest in
+                if !manifest.failedTasks.contains(task) { manifest.failedTasks.append(task) }
+            }
         }
         try append(scrubbed(payload), to: run)
     }
@@ -319,18 +321,20 @@ public actor RunRegistry {
     public func finish(
         _ run: RunHandle,
         status: RunStatus,
-        failedTask: TaskID? = nil,
+        failedTasks: [TaskID] = [],
         retainingRuns: Int = RunRegistry.defaultRetainedRunCount
     ) throws {
         defer { leases[run.id] = nil }
         let manifestPath = run.directory.appending("manifest.json")
         var manifest = try readManifest(manifestPath)
         manifest.status = status
-        manifest.failedTask = failedTask
+        for task in failedTasks where !manifest.failedTasks.contains(task) {
+            manifest.failedTasks.append(task)
+        }
         manifest.finishedAt = timestamp()
         try writeJSON(manifest, to: manifestPath)
         try record(
-            .terminal(TerminalRunEvent(status: status, failedTask: failedTask)),
+            .terminal(TerminalRunEvent(status: status, failedTasks: manifest.failedTasks)),
             in: run)
         try remove(reclaimableRuns(keeping: retainingRuns))
     }
@@ -666,10 +670,17 @@ public actor RunRegistry {
     /// always replans). The decoder accepts only the current record shape.
     private func readManifest(_ path: FilePath) throws -> RunManifest {
         let data = try Data(contentsOf: URL(fileURLWithPath: path.string))
-        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            var tasks = object["tasks"] as? [String: [String: Any]]
+        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return try JSONDecoder().decode(RunManifest.self, from: data) }
         var changed = false
+        // Records from before a run could report several failures named one.
+        if object["failedTasks"] == nil {
+            object["failedTasks"] =
+                (object.removeValue(forKey: "failedTask") as? String)
+                .map { [$0] } ?? []
+            changed = true
+        }
+        var tasks = object["tasks"] as? [String: [String: Any]] ?? [:]
         for (id, var record) in tasks {
             guard var plan = record["plan"] as? [String: Any],
                 plan["recipeIdentity"] == nil
@@ -682,7 +693,7 @@ public actor RunRegistry {
             changed = true
         }
         guard changed else { return try JSONDecoder().decode(RunManifest.self, from: data) }
-        object["tasks"] = tasks
+        if object["tasks"] != nil { object["tasks"] = tasks }
         let migrated = try JSONDecoder().decode(
             RunManifest.self,
             from: JSONSerialization.data(withJSONObject: object))
@@ -740,7 +751,7 @@ public actor RunRegistry {
             }
         case .task(let event):
             switch event {
-            case .started, .succeeded, .cancelled:
+            case .started, .succeeded, .cancelled, .blocked:
                 payload
             case .skipped(let task, let explanation):
                 .task(

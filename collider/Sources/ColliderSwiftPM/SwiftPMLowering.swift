@@ -827,12 +827,27 @@ private struct SwiftPMDriverRequest: Codable, Hashable, Sendable {
     }
 }
 
-private struct SwiftPMDriverEvent: Codable, Sendable {
+struct SwiftPMDriverEvent: Codable, Sendable {
     let kind: String
     let message: String?
     let target: String?
     let success: Bool?
     let productsPath: String?
+}
+
+/// Why a Swift package command failed, naming every module whose build
+/// failed. The driver keeps building past a failing module, so this lists all
+/// of them, not only the first.
+func swiftPackageFailureReason(_ events: [SwiftPMDriverEvent]) -> String {
+    var modules: [String] = []
+    for event in events where event.kind == "commandFailed" {
+        guard let module = event.target, !modules.contains(module) else { continue }
+        modules.append(module)
+    }
+    guard !modules.isEmpty else { return "Swift package command failed" }
+    let noun = modules.count == 1 ? "module" : "modules"
+    return "Swift package build failed in \(modules.count) \(noun): "
+        + modules.joined(separator: ", ")
 }
 
 private struct SwiftPMAction: ColliderAction {
@@ -989,7 +1004,8 @@ private struct SwiftPMAction: ColliderAction {
                 at: process.eventsPath,
                 context: context)
             guard result.succeeded else {
-                throw result.executionFailure(reason: "Swift package command failed")
+                throw result.executionFailure(
+                    reason: swiftPackageFailureReason(driverEvents))
             }
             if process.driverRequest != nil {
                 guard

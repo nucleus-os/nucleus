@@ -179,6 +179,13 @@ private struct ScheduledTaskResult: Sendable {
     let observations: TaskExecutionObservations
 }
 
+/// How a scheduled task ended. A failure is a result, so the run keeps
+/// scheduling what does not depend on it; only an interruption throws.
+private enum ScheduledTaskOutcome: Sendable {
+    case succeeded(ScheduledTaskResult)
+    case failed(ScheduledTask, ExecutionFailure)
+}
+
 private func canSchedule(
     _ candidate: ScheduledTask,
     swiftBuildPlans: [TaskPlanEntry],
@@ -515,8 +522,14 @@ extension ColliderRuntime {
         var schedulingWaitDuration: UInt64 = 0
         var schedulingWaitByTask: [TaskID: UInt64] = [:]
         var criticalPathByTask: [TaskID: UInt64] = [:]
+        // A failed task stops only what depends on it. Each failed task is its
+        // own cause; a blocked task's causes are its dependencies' causes.
+        var failures: [ExecutionFailure] = []
+        var causes: [TaskID: Set<TaskID>] = [:]
+        var blocked: [TaskID: [TaskID]] = [:]
+        var blockedDependencies: [TaskID: Set<TaskID>] = [:]
 
-        try await withThrowingTaskGroup(of: ScheduledTaskResult.self) { group in
+        try await withThrowingTaskGroup(of: ScheduledTaskOutcome.self) { group in
             while !pendingBuilds.isEmpty || !pendingTasks.isEmpty || !running.isEmpty {
                 while true {
                     let readyBuilds = pendingBuilds.compactMap {
@@ -731,8 +744,41 @@ extension ColliderRuntime {
 
                     group.addTask { [execution = assessedExecution, recordedComponents] in
                         let taskStart = ContinuousClock().now
-                        if let attribution = execution.swiftBuildAttribution {
-                            do {
+                        do {
+                            if let attribution = execution.swiftBuildAttribution {
+                                do {
+                                    let observations = try await self.executePlannedTask(
+                                        execution.task,
+                                        plan: execution.plan,
+                                        identityComponents: recordedComponents,
+                                        stateRoot: stateRoot,
+                                        stateStore: taskStateStore,
+                                        eventRun: eventRun,
+                                        eventRegistry: eventRegistry,
+                                        options: options,
+                                        recordsActiveArtifact: false)
+                                    return .succeeded(
+                                        ScheduledTaskResult(
+                                            scheduledTask: execution.scheduledTask,
+                                            task: execution.task.id,
+                                            durationNanoseconds: elapsedNanoseconds(
+                                                since: taskStart),
+                                            observations: observations))
+                                } catch is CancellationError {
+                                    // A build the run stopped is not a build
+                                    // failure, and attributing it as one lets an
+                                    // interrupted run report a compiler error it
+                                    // never saw.
+                                    throw CancellationError()
+                                } catch {
+                                    if let failure = error as? ExecutionFailure {
+                                        throw failure
+                                    }
+                                    throw RuntimeFailure.swiftBuildFailed(
+                                        attribution: attribution,
+                                        reason: String(describing: error))
+                                }
+                            } else {
                                 let observations = try await self.executePlannedTask(
                                     execution.task,
                                     plan: execution.plan,
@@ -742,44 +788,26 @@ extension ColliderRuntime {
                                     eventRun: eventRun,
                                     eventRegistry: eventRegistry,
                                     options: options,
-                                    recordsActiveArtifact: false)
-                                return ScheduledTaskResult(
-                                    scheduledTask: execution.scheduledTask,
-                                    task: execution.task.id,
-                                    durationNanoseconds: elapsedNanoseconds(
-                                        since: taskStart),
-                                    observations: observations)
-                            } catch is CancellationError {
-                                // A build the run stopped is not a build
-                                // failure, and attributing it as one lets an
-                                // interrupted run report a compiler error it
-                                // never saw.
-                                throw CancellationError()
-                            } catch {
-                                if let failure = error as? ExecutionFailure {
-                                    throw failure
-                                }
-                                throw RuntimeFailure.swiftBuildFailed(
-                                    attribution: attribution,
-                                    reason: String(describing: error))
+                                    recordsActiveArtifact: execution.recordsActiveArtifact)
+                                return .succeeded(
+                                    ScheduledTaskResult(
+                                        scheduledTask: execution.scheduledTask,
+                                        task: execution.task.id,
+                                        durationNanoseconds: elapsedNanoseconds(
+                                            since: taskStart),
+                                        observations: observations))
                             }
-                        } else {
-                            let observations = try await self.executePlannedTask(
-                                execution.task,
-                                plan: execution.plan,
-                                identityComponents: recordedComponents,
-                                stateRoot: stateRoot,
-                                stateStore: taskStateStore,
-                                eventRun: eventRun,
-                                eventRegistry: eventRegistry,
-                                options: options,
-                                recordsActiveArtifact: execution.recordsActiveArtifact)
-                            return ScheduledTaskResult(
-                                scheduledTask: execution.scheduledTask,
-                                task: execution.task.id,
-                                durationNanoseconds: elapsedNanoseconds(
-                                    since: taskStart),
-                                observations: observations)
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            let failure =
+                                (error as? ExecutionFailure)
+                                ?? ExecutionFailure(
+                                    task: execution.task.id,
+                                    reason: String(describing: error))
+                            return .failed(
+                                execution.scheduledTask,
+                                failure.addingContext(task: execution.task.id))
                         }
                     }
                 }
@@ -795,8 +823,67 @@ extension ColliderRuntime {
                         }
                     throw RuntimeFailure.unschedulableTaskPlan(blocked.sorted())
                 }
-                guard let finished = try await group.next() else {
+                guard let outcome = try await group.next() else {
                     preconditionFailure("task group ended with scheduled tasks still running")
+                }
+                let finished: ScheduledTaskResult
+                switch outcome {
+                case .succeeded(let result):
+                    finished = result
+                case .failed(let failedTask, let failure):
+                    running.removeValue(forKey: failedTask)
+                    runningClaims.removeValue(forKey: failedTask)
+                    let failedID = scheduledTaskID(
+                        failedTask, swiftBuilds: swiftBuilds, declaredTasks: ordered)
+                    failures.append(failure)
+                    causes[failedID] = [failedID]
+                    // Whatever depends on the failure, directly or through
+                    // other blocked work, leaves the pending set.
+                    // A task already blocked by an earlier failure learns of
+                    // this one too, so each names every failure upstream of it.
+                    var changed = true
+                    var updated = Set<TaskID>()
+                    while changed {
+                        changed = false
+                        pendingBuilds.removeAll { index in
+                            let id = swiftBuilds[index].task.id
+                            let dependencies = buildPrerequisites[id, default: []]
+                            guard dependencies.contains(where: { causes[$0] != nil })
+                            else { return false }
+                            blockedDependencies[id] = dependencies
+                            causes[id] = []
+                            return true
+                        }
+                        pendingTasks.removeAll { index in
+                            let task = ordered[index]
+                            let dependencies = Set(task.executionDependencies)
+                                .union(buildsByOwner[task.id, default: []])
+                            guard dependencies.contains(where: { causes[$0] != nil })
+                            else { return false }
+                            blockedDependencies[task.id] = dependencies
+                            causes[task.id] = []
+                            return true
+                        }
+                        for (id, dependencies) in blockedDependencies {
+                            let blockers = dependencies.reduce(into: Set<TaskID>()) {
+                                $0.formUnion(causes[$1] ?? [])
+                            }
+                            if blockers != causes[id] {
+                                causes[id] = blockers
+                                updated.insert(id)
+                                changed = true
+                            }
+                        }
+                    }
+                    for id in updated.sorted(by: { $0.rawValue < $1.rawValue }) {
+                        let named = causes[id, default: []].sorted { $0.rawValue < $1.rawValue }
+                        blocked[id] = named
+                        if let eventRun, let eventRegistry {
+                            try await eventRegistry.record(
+                                .task(.blocked(task: id, by: named)), in: eventRun)
+                        }
+                    }
+                    continue
                 }
                 let finishedTask = finished.scheduledTask
                 running.removeValue(forKey: finishedTask)
@@ -853,6 +940,10 @@ extension ColliderRuntime {
                 criticalPathDurationNanoseconds: criticalPathDuration,
                 schedulingWaitDurationNanoseconds: schedulingWaitDuration,
                 in: eventRun)
+        }
+        // The run went as far as the failures let it; it ends with all of them.
+        if !failures.isEmpty {
+            throw RunFailure(failures: failures, blocked: blocked)
         }
         return TaskExecutionReport(
             plan: swiftBuildPlans + plan,

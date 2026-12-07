@@ -1359,3 +1359,20 @@ private func commitFixtureCheckout(_ package: URL) throws {
     #expect(builder.identity == other.identity)
     #expect(builder.environment["HOME"] == "/Users/nucleus-builder")
 }
+
+@Test func aSwiftPackageFailureNamesEveryFailedModuleOnce() throws {
+    let lines = [
+        #"{"kind":"started","message":"buildProduct"}"#,
+        #"{"kind":"commandFailed","message":"Compiling A","target":"NucleusUI"}"#,
+        #"{"kind":"commandFailed","message":"Compiling B","target":"NucleusUI"}"#,
+        #"{"kind":"commandFinished","message":"Compiling C","target":"NucleusLayers"}"#,
+        #"{"kind":"commandFailed","message":"Compiling D","target":"NucleusReactRuntime"}"#,
+    ]
+    let events = try lines.map {
+        try JSONDecoder().decode(SwiftPMDriverEvent.self, from: Data($0.utf8))
+    }
+    #expect(
+        swiftPackageFailureReason(events)
+            == "Swift package build failed in 2 modules: NucleusUI, NucleusReactRuntime")
+    #expect(swiftPackageFailureReason([]) == "Swift package command failed")
+}

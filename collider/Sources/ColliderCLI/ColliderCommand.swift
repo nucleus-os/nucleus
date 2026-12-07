@@ -285,14 +285,16 @@ public struct ColliderCommand: AsyncParsableCommand {
                 superseded.isEmpty
                 ? commandFailureStatus(error, wasInterrupted: wasInterrupted)
                 : .superseded
-            let contextualFailure = reportedExecutionFailure(
+            let contextualFailures = reportedExecutionFailures(
                 error,
                 status: status,
                 runLogPath: application.run?.directory.appending("run.log").string)
-            if let run = application.run, let contextualFailure {
-                try? await application.registry.appendLog(
-                    Array("Error: \(contextualFailure)\n".utf8),
-                    in: run)
+            if let run = application.run {
+                for failure in contextualFailures {
+                    try? await application.registry.appendLog(
+                        Array("Error: \(failure)\n".utf8),
+                        in: run)
+                }
             }
             // A superseded run says which source moved under it. Nothing else
             // records that, and "superseded" alone leaves the reader to guess
@@ -317,11 +319,11 @@ public struct ColliderCommand: AsyncParsableCommand {
                 try? await application.registry.finish(
                     run,
                     status: status,
-                    failedTask: contextualFailure?.task)
+                    failedTasks: contextualFailures.compactMap(\.task))
                 await observationTask?.value
             }
-            if let contextualFailure {
-                try? console.failure(contextualFailure)
+            for failure in contextualFailures {
+                try? console.failure(failure)
             }
             if let run = application.run {
                 if !suppressTerminalSummary {
@@ -550,13 +552,18 @@ func recordedExecutionFailure(
     return failure.addingContext(logPath: runLogPath)
 }
 
-func reportedExecutionFailure(
+/// Every failure a failed command reports: each task a run's failure names,
+/// or the one error that ended the command.
+func reportedExecutionFailures(
     _ error: any Error,
     status: RunStatus,
     runLogPath: String?
-) -> ExecutionFailure? {
-    guard status == .failed else { return nil }
-    return recordedExecutionFailure(error, runLogPath: runLogPath)
+) -> [ExecutionFailure] {
+    guard status == .failed else { return [] }
+    if let run = error as? RunFailure {
+        return run.failures.map { $0.addingContext(logPath: runLogPath) }
+    }
+    return [recordedExecutionFailure(error, runLogPath: runLogPath)]
 }
 
 func commandExitCode(

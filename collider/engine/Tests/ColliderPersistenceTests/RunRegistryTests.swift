@@ -587,7 +587,7 @@ private enum ObservationFixtureFailure: Error {
         startedAt: "2026-07-22T00:00:00Z")
     manifest.finishedAt = "2026-07-22T00:00:01Z"
     manifest.status = .failed
-    manifest.failedTask = TaskID(rawValue: "runtime.build")
+    manifest.failedTasks = [TaskID(rawValue: "runtime.build")]
     manifest.planningDurationNanoseconds = 42
     manifest.selectedInputHashingDurationNanoseconds = 17
     manifest.swiftPMInvocationCount = 2
@@ -658,7 +658,7 @@ private enum ObservationFixtureFailure: Error {
     #expect(decoded.startedAt == manifest.startedAt)
     #expect(decoded.finishedAt == manifest.finishedAt)
     #expect(decoded.status == manifest.status)
-    #expect(decoded.failedTask == manifest.failedTask)
+    #expect(decoded.failedTasks == manifest.failedTasks)
     #expect(
         decoded.planningDurationNanoseconds
             == manifest.planningDurationNanoseconds)

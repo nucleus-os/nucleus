@@ -74,7 +74,7 @@ private func plan(_ task: TaskID) -> TaskPlanEntry {
                 failure: ExecutionFailure(
                     task: broken, logPath: log.path, reason: "compile failed"))),
         in: run)
-    try await registry.finish(run, status: .failed, failedTask: broken)
+    try await registry.finish(run, status: .failed, failedTasks: [broken])
 
     let status = try await watch.value
     let records = capture.records
@@ -96,7 +96,7 @@ private func plan(_ task: TaskID) -> TaskPlanEntry {
     #expect(failure.log == log.path)
     #expect(failure.errors?.first == "main.cpp:3:1: error: expected ';'")
     #expect(records[4].status == .failed)
-    #expect(records[4].failedTask == "fixture.broken")
+    #expect(records[4].failedTasks == ["fixture.broken"])
 }
 
 @Test func runWatchOfAFinishedRunReportsItsResultAndEnds() async throws {

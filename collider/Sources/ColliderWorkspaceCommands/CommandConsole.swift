@@ -201,6 +201,10 @@ package final class CommandConsole: @unchecked Sendable {
     }
 
     package func failure(_ error: any Error) throws {
+        if let run = error as? RunFailure {
+            for failure in run.failures { try self.failure(failure) }
+            return
+        }
         if let failure = error as? ExecutionFailure {
             try self.failure(failure)
             return
@@ -842,6 +846,17 @@ package final class CommandConsole: @unchecked Sendable {
         var markdown =
             "## Collider run `\(githubMarkdownCode(summary.runID))`\n\n"
             + "**Status:** \(summary.status.rawValue)\n\n"
+        if !summary.failures.isEmpty {
+            markdown += "### Failed tasks\n\n| Task | Reason | Blocked |\n| --- | --- | --- |\n"
+            for failure in summary.failures {
+                let reason = failure.reason.split(separator: "\n").first.map(String.init) ?? ""
+                markdown +=
+                    "| `\(githubMarkdownCode(failure.task))`"
+                    + " | \(githubMarkdownText(reason))"
+                    + " | \(failure.blockedTasks) |\n"
+            }
+            markdown += "\n"
+        }
         if !summary.failedTestCases.isEmpty {
             let heading =
                 summary.failedTestCaseCount == summary.failedTestCases.count
@@ -897,6 +912,15 @@ private func githubCommandProperty(_ value: String) -> String {
 
 private func githubMarkdownCode(_ value: String) -> String {
     safeTerminalText(value).replacingOccurrences(of: "`", with: "\\`")
+}
+
+/// Plain text for a Markdown table cell: no table separators or markup.
+private func githubMarkdownText(_ value: String) -> String {
+    var escaped = safeTerminalText(value)
+    for character in ["\\", "|", "`", "*", "_", "<", ">", "[", "]"] {
+        escaped = escaped.replacingOccurrences(of: character, with: "\\" + character)
+    }
+    return escaped
 }
 
 private enum TerminalTextParserState {

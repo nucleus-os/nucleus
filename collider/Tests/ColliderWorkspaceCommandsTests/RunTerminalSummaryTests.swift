@@ -64,7 +64,7 @@ private final class TerminalConsoleCapture: Sendable {
     try await registry.record(.task(.started(cancelled)), in: run)
     try await registry.recordTaskDuration(20, task: cancelled, in: run)
     try await registry.record(.task(.cancelled(cancelled)), in: run)
-    try await registry.finish(run, status: .failed, failedTask: failed)
+    try await registry.finish(run, status: .failed, failedTasks: [failed])
 
     let snapshot = try await registry.recordedRun(run.id)
     let observed = try await registry.reducedEvents(in: snapshot)
@@ -78,6 +78,61 @@ private final class TerminalConsoleCapture: Sendable {
     #expect(summary.failedTasks == 1)
     #expect(summary.cancelledTasks == 1)
     #expect(summary.slowestTasks.map(\.outcome) == ["executed", "failed", "cancelled"])
+}
+
+/// A run that kept going past its failures names each one, with how many
+/// tasks it blocked, in its summary, its run listing, and its JSON.
+@Test func terminalSummaryNamesEveryFailureAndWhatItBlocked() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "collider-terminal-failures-\(UUID().uuidString)",
+        isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let registry = RunRegistry(root: FilePath(directory.path))
+    let run = try await registry.begin(command: ["collider", "verify", "fixture"])
+    let first = TaskID(rawValue: "fixture.first")
+    let second = TaskID(rawValue: "fixture.second")
+    let dependent = TaskID(rawValue: "fixture.dependent")
+    let shared = TaskID(rawValue: "fixture.shared")
+    let digest = ArtifactDigest(bytes: [1])
+    try await registry.recordPlan(
+        [first, second, dependent, shared].map { plan($0, digest: digest, isClean: false) },
+        in: run)
+    for (task, reason) in [(first, "first failed"), (second, "second failed")] {
+        try await registry.record(.task(.started(task)), in: run)
+        try await registry.record(
+            .task(
+                .failed(
+                    task: task,
+                    failure: ExecutionFailure(
+                        task: task, logPath: "/logs/\(task.rawValue).log", reason: reason))),
+            in: run)
+    }
+    try await registry.record(.task(.blocked(task: dependent, by: [first])), in: run)
+    try await registry.record(.task(.blocked(task: shared, by: [first, second])), in: run)
+    try await registry.finish(run, status: .failed, failedTasks: [first, second])
+
+    let snapshot = try await registry.recordedRun(run.id)
+    let summary = RunTerminalSummary(
+        snapshot: snapshot, observedState: try await registry.reducedEvents(in: snapshot))
+
+    #expect(summary.failedTasks == 2)
+    #expect(summary.blockedTasks == 2)
+    #expect(
+        summary.failures == [
+            RunTerminalFailureSummary(
+                task: first.rawValue, reason: "first failed",
+                logPath: "/logs/fixture.first.log", blockedTasks: 2),
+            RunTerminalFailureSummary(
+                task: second.rawValue, reason: "second failed",
+                logPath: "/logs/fixture.second.log", blockedTasks: 1),
+        ])
+    #expect(summary.text.contains("2 failed, 2 blocked"))
+    #expect(summary.text.contains("  fixture.first: first failed (blocked 2)"))
+    #expect(summary.text.contains("  fixture.second: second failed (blocked 1)"))
+    #expect(snapshot.manifest.failedTasks == [first, second])
+    let decoded = try JSONDecoder().decode(
+        RunTerminalSummary.self, from: JSONEncoder().encode(summary))
+    #expect(decoded.failures == summary.failures)
 }
 
 @Test(arguments: TerminalFixtureOutcome.allCases)
@@ -202,13 +257,13 @@ private func terminalSummary(
     try await registry.record(.task(.started(task)), in: run)
 
     let status: RunStatus
-    let failedTask: TaskID?
+    let failedTasks: [TaskID]
     switch outcome {
     case .succeeded:
         try await registry.recordTaskOutcome(.executed, task: task, in: run)
         try await registry.record(.task(.succeeded(task)), in: run)
         status = .succeeded
-        failedTask = nil
+        failedTasks = []
     case .failed:
         try await registry.record(
             .task(
@@ -217,21 +272,21 @@ private func terminalSummary(
                     failure: ExecutionFailure(task: task, reason: "fixture failed"))),
             in: run)
         status = .failed
-        failedTask = task
+        failedTasks = [task]
     case .cancelled:
         try await registry.record(.task(.cancelled(task)), in: run)
         status = .interrupted
-        failedTask = nil
+        failedTasks = []
     case .interrupted:
         try await registry.record(.task(.cancelled(task)), in: run)
         try await registry.record(
             .interruption(InterruptionEvent(signal: 2, reason: "run interrupted")),
             in: run)
         status = .interrupted
-        failedTask = nil
+        failedTasks = []
     }
     try await registry.recordTaskDuration(1_000_000, task: task, in: run)
-    try await registry.finish(run, status: status, failedTask: failedTask)
+    try await registry.finish(run, status: status, failedTasks: failedTasks)
     let snapshot = try await registry.recordedRun(run.id)
     let observed = try await registry.reducedEvents(in: snapshot)
     return RunTerminalSummary(snapshot: snapshot, observedState: observed)
@@ -288,7 +343,7 @@ private func plan(
     // work takes is.
     try await registry.recordTaskDuration(900 * second, task: expensive, in: run)
     try await registry.recordTaskSchedulingWait(400 * second, task: expensive, in: run)
-    try await registry.finish(run, status: .succeeded, failedTask: nil)
+    try await registry.finish(run, status: .succeeded)
 
     let snapshot = try await registry.recordedRun(run.id)
     let observed = try await registry.reducedEvents(in: snapshot)

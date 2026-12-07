@@ -17,6 +17,7 @@ struct RunWatchRecord: Codable, Equatable, Sendable {
         case taskSucceeded
         case taskFailed
         case taskCancelled
+        case taskBlocked
         case finished
     }
 
@@ -27,7 +28,9 @@ struct RunWatchRecord: Codable, Equatable, Sendable {
     var label: String?
     var durationSeconds: Double?
     var status: RunStatus?
-    var failedTask: String?
+    var failedTasks: [String]?
+    /// The failed tasks a blocked task depends on.
+    var blockedBy: [String]?
     var reason: String?
     var log: String?
     var errors: [String]?
@@ -91,12 +94,12 @@ struct RunWatcher {
             return value
         }
 
-        func finished(_ status: RunStatus, failedTask: TaskID?, reason: String?, at time: String)
-            throws -> RunStatus
-        {
+        func finished(
+            _ status: RunStatus, failedTasks: [TaskID], reason: String?, at time: String
+        ) throws -> RunStatus {
             var value = record(.finished, at: time)
             value.status = status
-            value.failedTask = failedTask?.rawValue
+            value.failedTasks = failedTasks.isEmpty ? nil : failedTasks.map(\.rawValue)
             value.reason = reason
             let progress = reducer.progressSnapshot(at: Date())
             value.completedTasks = progress.completedTaskCount
@@ -117,6 +120,12 @@ struct RunWatcher {
                 if reporting { try emit(taskRecord(.taskSucceeded, task, at: event.timestamp)) }
             case .task(.cancelled(let task)):
                 if reporting { try emit(taskRecord(.taskCancelled, task, at: event.timestamp)) }
+            case .task(.blocked(let task, let causes)):
+                if reporting {
+                    var value = taskRecord(.taskBlocked, task, at: event.timestamp)
+                    value.blockedBy = causes.map(\.rawValue)
+                    try emit(value)
+                }
             case .task(.failed(let task, let failure)):
                 if reporting {
                     var value = taskRecord(.taskFailed, task, at: event.timestamp)
@@ -128,7 +137,7 @@ struct RunWatcher {
                 }
             case .terminal(let terminal):
                 return try finished(
-                    terminal.status, failedTask: terminal.failedTask, reason: nil,
+                    terminal.status, failedTasks: terminal.failedTasks, reason: nil,
                     at: event.timestamp)
             default:
                 break
@@ -159,7 +168,7 @@ struct RunWatcher {
         if let terminal, let status = try apply(terminal, reporting: true) { return status }
         if snapshot.manifest.status != .running {
             return try finished(
-                snapshot.manifest.status, failedTask: snapshot.manifest.failedTask,
+                snapshot.manifest.status, failedTasks: snapshot.manifest.failedTasks,
                 reason: nil, at: snapshot.manifest.finishedAt ?? attached.time)
         }
 
@@ -188,7 +197,7 @@ struct RunWatcher {
                 if let status = try apply(event, reporting: true) { return status }
             }
             return try finished(
-                .interrupted, failedTask: nil,
+                .interrupted, failedTasks: [],
                 reason: "owning Collider process exited before finalization",
                 at: timestamps.string(from: Date()))
         }
@@ -217,6 +226,8 @@ struct RunWatcher {
             return "succeeded  \(name)\(duration)"
         case .taskCancelled:
             return "cancelled  \(name)\(duration)"
+        case .taskBlocked:
+            return "blocked    \(name)  by \((record.blockedBy ?? []).joined(separator: ", "))"
         case .taskFailed:
             var lines = ["FAILED     \(name)\(duration)"]
             if let reason = record.reason { lines.append("  reason: \(reason)") }
@@ -228,7 +239,9 @@ struct RunWatcher {
             return lines.joined(separator: "\n")
         case .finished:
             var line = "finished   \(record.status?.rawValue ?? "unknown")"
-            if let failed = record.failedTask { line += "  failed task: \(failed)" }
+            if let failed = record.failedTasks {
+                line += "  failed tasks: \(failed.joined(separator: ", "))"
+            }
             if let reason = record.reason { line += "  (\(reason))" }
             return line
         }

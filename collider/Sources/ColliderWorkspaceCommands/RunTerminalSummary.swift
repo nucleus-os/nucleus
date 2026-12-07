@@ -27,6 +27,15 @@ package struct RunTerminalContainerSummary: Codable, Equatable, Sendable {
     package let timings: OCIExecutionTimings
 }
 
+/// One task that failed, with why, where its log is, and how many tasks it
+/// kept from running.
+package struct RunTerminalFailureSummary: Codable, Equatable, Sendable {
+    package let task: String
+    package let reason: String
+    package let logPath: String?
+    package let blockedTasks: Int
+}
+
 /// One test case a run observed failing, named by the task that ran it.
 ///
 /// Test results are already decoded from the xUnit files the test tasks write,
@@ -49,7 +58,10 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
     package let cleanTasks: Int
     package let executedTasks: Int
     package let failedTasks: Int
+    package let blockedTasks: Int
     package let cancelledTasks: Int
+    /// Every failed task, in the order the tasks failed.
+    package let failures: [RunTerminalFailureSummary]
     package let elapsedDurationNanoseconds: UInt64?
     package let planningDurationNanoseconds: UInt64?
     package let selectedInputHashingDurationNanoseconds: UInt64?
@@ -96,6 +108,23 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
             if case .cancelled = state { return true }
             return false
         })
+        var blockedCounts: [TaskID: Int] = [:]
+        for state in observedState.tasks.values {
+            guard case .blocked(let causes) = state else { continue }
+            for cause in causes { blockedCounts[cause, default: 0] += 1 }
+        }
+        blockedTasks = observedState.tasks.values.count(where: { state in
+            if case .blocked = state { return true }
+            return false
+        })
+        failures = observedState.failedTasks.compactMap { task in
+            guard case .failed(let failure)? = observedState.tasks[task] else { return nil }
+            return RunTerminalFailureSummary(
+                task: task.rawValue,
+                reason: failure.reason,
+                logPath: failure.logPath,
+                blockedTasks: blockedCounts[task, default: 0])
+        }
         elapsedDurationNanoseconds = Self.elapsedDuration(manifest)
         planningDurationNanoseconds = manifest.planningDurationNanoseconds
         selectedInputHashingDurationNanoseconds =
@@ -194,6 +223,7 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
             "\(cleanTasks) clean",
             "\(executedTasks) executed",
             "\(failedTasks) failed",
+            "\(blockedTasks) blocked",
             "\(cancelledTasks) cancelled",
         ]
         if let elapsedDurationNanoseconds {
@@ -220,6 +250,17 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
         }
         if let schedulingWaitDurationNanoseconds {
             lines.append("scheduling wait  \(formatDuration(schedulingWaitDurationNanoseconds))")
+        }
+        if !failures.isEmpty {
+            lines.append("failed tasks")
+            for failure in failures {
+                var line = "  \(failure.task): \(failure.reason)"
+                if failure.blockedTasks > 0 {
+                    line += " (blocked \(failure.blockedTasks))"
+                }
+                lines.append(line)
+                if let logPath = failure.logPath { lines.append("    log: \(logPath)") }
+            }
         }
         if !failedTestCases.isEmpty {
             lines.append(
@@ -279,6 +320,7 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
         case .succeeded?: "executed"
         case .cancelled?: "cancelled"
         case .failed?: "failed"
+        case .blocked?: "blocked"
         case nil:
             switch recorded {
             case .localClean?: "clean"

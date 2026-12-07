@@ -89,16 +89,34 @@ func everyRecordedCommandFailureNamesItsDurableLog() {
 @Test
 func interruptedCommandsDoNotRenderCancellationAsFailure() {
     #expect(
-        reportedExecutionFailure(
+        reportedExecutionFailures(
             CancellationError(),
             status: .interrupted,
-            runLogPath: "/runs/fixture/run.log") == nil)
+            runLogPath: "/runs/fixture/run.log"
+        ).isEmpty)
     #expect(
-        reportedExecutionFailure(
+        reportedExecutionFailures(
             WorkspaceFailure.message("failed"),
             status: .failed,
-            runLogPath: "/runs/fixture/run.log")?.logPath
-            == "/runs/fixture/run.log")
+            runLogPath: "/runs/fixture/run.log"
+        ).map(\.logPath)
+            == ["/runs/fixture/run.log"])
+}
+
+@Test
+func aRunFailureReportsEachFailedTask() {
+    let first = ExecutionFailure(
+        task: TaskID(rawValue: "fixture.first"),
+        logPath: "/runs/fixture/stages/first.log", reason: "first failed")
+    let second = ExecutionFailure(task: TaskID(rawValue: "fixture.second"), reason: "second failed")
+    let reported = reportedExecutionFailures(
+        RunFailure(failures: [first, second], blocked: [:]),
+        status: .failed,
+        runLogPath: "/runs/fixture/run.log")
+    #expect(reported.map(\.task) == [first.task, second.task])
+    #expect(
+        reported.map(\.logPath)
+            == ["/runs/fixture/stages/first.log", "/runs/fixture/run.log"])
 }
 
 @Test

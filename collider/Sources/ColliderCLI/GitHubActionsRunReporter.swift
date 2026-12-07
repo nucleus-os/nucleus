@@ -37,7 +37,7 @@ actor GitHubActionsRunReporter {
         case .failed(let failed, let executionFailure):
             task = failed
             failure = executionFailure
-        case .started, .skipped:
+        case .started, .skipped, .blocked:
             return
         }
 

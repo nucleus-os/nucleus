@@ -137,7 +137,7 @@ private final class ProgressCapture: Sendable {
     #expect(capture.text.contains("durable output"))
     #expect(capture.text.contains("::error title=Collider task fixture.build::"))
     #expect(capture.text.contains("fixture failed"))
-    try await registry.finish(run, status: .failed, failedTask: task)
+    try await registry.finish(run, status: .failed, failedTasks: [task])
 }
 
 /// A stage log that blames a source line the checkout actually contains must
@@ -193,7 +193,7 @@ private final class ProgressCapture: Sendable {
             "::error file=core/swift/Sources/A.swift,line=12,col=5,"
                 + "title=Collider task fixture.build::"))
     #expect(capture.text.contains("cannot find 'x' in scope"))
-    try await registry.finish(run, status: .failed, failedTask: task)
+    try await registry.finish(run, status: .failed, failedTasks: [task])
 }
 
 // MARK: - Merged run-observation consumption
@@ -482,5 +482,5 @@ private func snapshot(
                 payload: .task(.failed(task: failed, failure: failure)))))
     #expect(capture.text.contains("::group::fixture.image"))
     #expect(capture.text.contains("stage log unavailable"))
-    try await registry.finish(run, status: .failed, failedTask: failed)
+    try await registry.finish(run, status: .failed, failedTasks: [failed])
 }

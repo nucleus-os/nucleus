@@ -137,7 +137,7 @@ def collect_runs(bundle, runs_root, context):
             for path in sorted(stages.glob("*.log")):
                 bundle.copy(path, prefix + "/stages/" + path.name, tail=True)
         summaries.append({key: manifest.get(key) for key in (
-            "runID", "status", "failedTask", "planningDurationNanoseconds",
+            "runID", "status", "failedTasks", "planningDurationNanoseconds",
             "selectedInputHashingDurationNanoseconds", "swiftPMInvocationCount",
             "executionDurationNanoseconds")})
     return summaries

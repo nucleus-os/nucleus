@@ -154,23 +154,24 @@ private actor TeardownRendezvous {
     }
 }
 
-/// Fails only once the task it has to outlive is running.
-private struct FailsAfterPeerStartsAction: ColliderAction {
+/// Fails as soon as it runs.
+private struct FailsAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
-        func encode(into _: inout IdentityEncoder) {}
+        let name: String
+        func encode(into encoder: inout IdentityEncoder) { encoder.append(name) }
     }
 
-    static let kind: ActionKind = "fixture.fails-after-peer-starts"
-    let identity = Identity()
-    let rendezvous: TeardownRendezvous
+    static let kind: ActionKind = "fixture.fails"
+    let identity: Identity
+
+    init(_ name: String) { identity = Identity(name: name) }
 
     var requirements: ActionRequirements {
         ActionRequirements(effects: [], executionPlatform: .macOSARM64Native)
     }
 
     func execute(in _: ActionContext) async throws {
-        await rendezvous.waitForPeer()
-        throw RuntimeFailure.invalidOutput("injected failure")
+        throw RuntimeFailure.invalidOutput("injected failure in \(identity.name)")
     }
 }
 
@@ -210,40 +211,101 @@ private struct TornDownResourceFailure: Error, CustomStringConvertible {
     defer { try? FileManager.default.removeItem(at: directory) }
     let root = FilePath(directory.path)
     let rendezvous = TeardownRendezvous()
-    let failing = TaskDeclaration(
-        id: TaskID(rawValue: "fixture.fails"),
-        component: ComponentID(rawValue: "fixture"),
-        action: try AnyColliderAction(
-            FailsAfterPeerStartsAction(rendezvous: rendezvous)))
     let stopped = TaskDeclaration(
         id: TaskID(rawValue: "fixture.stopped"),
         component: ComponentID(rawValue: "fixture"),
         action: try AnyColliderAction(
             ReportsATornDownResourceAction(rendezvous: rendezvous)))
+    let dependent = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.dependent"),
+        component: ComponentID(rawValue: "fixture"),
+        dependencies: [stopped.id],
+        action: try fixtureCreateDirectoryAction(root.appending("dependent")))
     let registry = RunRegistry(root: root.appending("runs"))
     let run = try await registry.begin(command: ["collider", "verify", "fixture"])
 
-    await #expect(throws: (any Error).self) {
-        _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
-            graph: TaskGraph([failing, stopped]),
-            selected: [failing.id, stopped.id],
+    let execution = Task {
+        try await ColliderEngine(runtime: ColliderRuntime()).execute(
+            graph: TaskGraph([stopped, dependent]),
+            selected: [stopped.id, dependent.id],
             stateRoot: root.appending("state"),
             run: run,
             registry: registry)
     }
-    try await registry.finish(run, status: .failed)
+    await rendezvous.waitForPeer()
+    execution.cancel()
+    await #expect(throws: CancellationError.self) { _ = try await execution.value }
+    try await registry.finish(run, status: .interrupted)
     let state = try await registry.reducedEvents(
         in: registry.recordedRun(run.id))
 
     // The stopped task's own error is what tearing its resource down produced,
-    // never a verdict on the work. Reading it as one reports a single failing
-    // task as several and can mark work that had already finished as failed.
+    // never a verdict on the work, and an interruption blocks nothing.
     #expect(state.tasks[stopped.id] == .cancelled)
-    guard case .failed = try #require(state.tasks[failing.id]) else {
-        Issue.record("the causal failure was not recorded as a failure")
-        return
+    #expect(state.tasks[dependent.id] == nil)
+    #expect(state.failedTasks.isEmpty)
+}
+
+/// A failed task stops only the work that depends on it: independent work
+/// still runs, and the run ends with every failure and every blocked task.
+@Test func aRunKeepsGoingPastAFailureAndReportsEveryFailure() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "collider-engine-keep-going-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let root = FilePath(directory.path)
+    let first = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.first-failure"),
+        component: ComponentID(rawValue: "fixture"),
+        action: try AnyColliderAction(FailsAction("first")))
+    let second = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.second-failure"),
+        component: ComponentID(rawValue: "fixture"),
+        action: try AnyColliderAction(FailsAction("second")))
+    let dependent = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.dependent"),
+        component: ComponentID(rawValue: "fixture"),
+        dependencies: [first.id],
+        action: try fixtureCreateDirectoryAction(root.appending("dependent")))
+    let transitive = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.transitive"),
+        component: ComponentID(rawValue: "fixture"),
+        dependencies: [dependent.id, second.id],
+        action: try fixtureCreateDirectoryAction(root.appending("transitive")))
+    let independent = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.independent"),
+        component: ComponentID(rawValue: "fixture"),
+        action: try fixtureCreateDirectoryAction(root.appending("independent")))
+    let tasks = [first, second, dependent, transitive, independent]
+    let registry = RunRegistry(root: root.appending("runs"))
+    let run = try await registry.begin(command: ["collider", "verify", "fixture"])
+    let stateRoot = root.appending("state")
+
+    let failureOrNil = await #expect(throws: RunFailure.self) {
+        _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
+            graph: TaskGraph(tasks),
+            selected: tasks.map { $0.id },
+            stateRoot: stateRoot,
+            run: run,
+            registry: registry)
     }
-    #expect(state.failedTask == failing.id)
+    let failure = try #require(failureOrNil)
+    try await registry.finish(run, status: .failed, failedTasks: failure.failedTasks)
+    let state = try await registry.reducedEvents(in: registry.recordedRun(run.id))
+
+    #expect(Set(failure.failedTasks) == [first.id, second.id])
+    #expect(failure.blocked[dependent.id] == [first.id])
+    #expect(failure.blocked[transitive.id] == [first.id, second.id])
+    #expect(failure.blockedCounts == [first.id: 2, second.id: 1])
+    #expect(Set(state.failedTasks) == [first.id, second.id])
+    #expect(state.tasks[dependent.id] == .blocked(by: [first.id]))
+    #expect(state.tasks[transitive.id] == .blocked(by: [first.id, second.id]))
+    #expect(state.tasks[independent.id] == .succeeded)
+    #expect(FileManager.default.fileExists(atPath: root.appending("independent").string))
+    #expect(!FileManager.default.fileExists(atPath: root.appending("dependent").string))
+    // The independent task's success is recorded, so it never runs again.
+    #expect(
+        FileManager.default.fileExists(
+            atPath: TaskStateStore(root: stateRoot).path(for: independent.id).string))
 }
 
 private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
@@ -387,7 +449,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     let report = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -421,7 +483,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     let serial = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: graph,
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: stateRoot,
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 1, oci: 1)))
@@ -435,7 +497,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     let concurrent = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: graph,
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: stateRoot,
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -475,7 +537,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -512,7 +574,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -544,7 +606,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -591,7 +653,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -623,7 +685,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     let report = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -670,7 +732,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
     await #expect(throws: (any Error).self) {
         _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
             graph: TaskGraph(tasks),
-            selected: tasks.map(\.id),
+            selected: tasks.map { $0.id },
             stateRoot: stateRoot,
             options: TaskExecutionOptions(
                 laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -737,7 +799,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -788,7 +850,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     let report = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -827,7 +889,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -863,7 +925,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -955,7 +1017,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: stateRoot,
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
@@ -988,7 +1050,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
         graph: TaskGraph(tasks),
-        selected: tasks.map(\.id),
+        selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             laneLimits: TaskLaneLimits(lightweight: 1, oci: 2)))
@@ -1090,7 +1152,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         outputs: [OutputDeclaration(path: output, validation: .regularFile)],
         action: try AnyColliderAction(FailAfterWriteAction(output: output)))
 
-    await #expect(throws: ExecutionFailure.self) {
+    await #expect(throws: RunFailure.self) {
         _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
             graph: TaskGraph([task]),
             selected: [task.id],

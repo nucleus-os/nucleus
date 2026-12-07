@@ -204,7 +204,7 @@ struct RunProgressReductionState: Sendable {
             guard let state = tasks[task] else { return false }
             return switch state {
             case .running: false
-            case .skipped, .succeeded, .cancelled, .failed: true
+            case .skipped, .succeeded, .cancelled, .failed, .blocked: true
             }
         }.count
         let total = dirtyTasks.count
@@ -327,7 +327,7 @@ struct RunProgressReductionState: Sendable {
                 guard let started = taskStartedAt[task]?.date else { return result }
                 let elapsed = max(0, date.timeIntervalSince(started)) * 1_000_000_000
                 return result + min(weight * 0.9, elapsed * 0.9)
-            case .skipped, .succeeded, .cancelled, .failed:
+            case .skipped, .succeeded, .cancelled, .failed, .blocked:
                 return result + weight
             }
         }

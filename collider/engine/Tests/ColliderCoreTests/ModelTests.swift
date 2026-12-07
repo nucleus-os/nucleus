@@ -42,7 +42,7 @@ import Testing
             timestamp: "2026-08-08T00:00:04Z",
             runID: runID,
             payload: .terminal(
-                TerminalRunEvent(status: .failed, failedTask: failed))),
+                TerminalRunEvent(status: .failed, failedTasks: [failed]))),
     ]
 
     let state = try RunEventReducer.reduce(events)
@@ -51,7 +51,7 @@ import Testing
     #expect(state.status == .failed)
     #expect(state.tasks[clean] == .skipped(explanation: "inputs unchanged"))
     #expect(state.tasks[failed] == .failed(failure))
-    #expect(state.failedTask == failed)
+    #expect(state.failedTasks == [failed])
 }
 
 @Test func runEventReducerRejectsSequenceGaps() {
