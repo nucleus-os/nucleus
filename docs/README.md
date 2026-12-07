@@ -176,19 +176,22 @@ Linux SDK above.
 4. Complete the CI and development separation plan with Phase 4: every
    development account fetches protected-main's attested products instead of
    building them.
-5. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+5. Complete [contributor CI](contributor-ci-plan.md): hosted checks and
+   GPU-free lanes for every pull request, then approved commits in a
+   contributor tenant on each host, with GPU lanes behind per-commit approval.
+6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    Linux host.
-6. Complete [Collider planning latency](collider-planning-latency-plan.md):
+7. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
-7. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
+8. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
    Collider's observation output, the Swift Collider client, run navigation,
    live logs, and the task graph view on the native NucleusUI API.
-8. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+9. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    shared by the Collider UI and the game engine's debug console.
-9. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
-   pane.
+10. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
+    pane.
 
 ### Platform completion and build performance
 1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phase 9

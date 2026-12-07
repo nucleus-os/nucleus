@@ -227,5 +227,6 @@ Gate:
 - Do not move CI's runner or container service to the background QoS class.
 - Do not fetch first-party Swift build state, add an action cache, or add
   remote execution. Only declared products cross.
-- Do not verify contributor pull requests here. CI admits only protected
-  `main`, and running untrusted revisions needs its own threat model and plan.
+- Do not verify contributor pull requests here. The
+  [contributor CI plan](contributor-ci-plan.md) owns that, in a tenant of its
+  own.
