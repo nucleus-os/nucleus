@@ -5,6 +5,9 @@
   "license": "MIT",
   "main": "index.js",
   "types": "index.d.ts",
+  "bin": {
+    "nucleus-react": "./tools/nucleus-react.js"
+  },
   "files": [
     "index.js",
     "index.d.ts",
@@ -35,9 +38,14 @@
     "react-native-worklets": ">=0.8.0-0"
   },
   "dependencies": {
+    "@babel/runtime": "^7.29.7",
     "@nucleus-os/metro-resolver": "workspace:*",
     "@nucleus-os/window": "workspace:*",
-    "@rnx-kit/metro-resolver-symlinks": "^0.3.2",
+    "@react-native/babel-preset": "0.88.1",
+    "@react-native/dev-middleware": "0.88.1",
+    "@react-native/metro-config": "0.88.1",
+    "babel-plugin-react-compiler": "^1.0.0",
+    "metro": "^0.87.3",
     "ws": "^8.23.1"
   },
   "peerDependenciesMeta": {

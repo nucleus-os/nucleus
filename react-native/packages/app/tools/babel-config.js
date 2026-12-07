@@ -1,6 +1,9 @@
 'use strict';
 
-const DEFAULT_PRESET = 'module:@react-native/babel-preset';
+// Resolved from this package, which depends on both, so an application's
+// Babel configuration needs neither among its own dependencies.
+const DEFAULT_PRESET = require.resolve('@react-native/babel-preset');
+const REACT_COMPILER_PLUGIN = require.resolve('babel-plugin-react-compiler');
 
 function makeNucleusBabelConfig(options = {}) {
   const { reactCompiler = true, reanimated = true, extraPlugins = [] } = options;
@@ -11,7 +14,7 @@ function makeNucleusBabelConfig(options = {}) {
     // React Compiler should run before other plugins.
     // Configure sources to exclude node_modules from compilation.
     plugins.push([
-      'babel-plugin-react-compiler',
+      REACT_COMPILER_PLUGIN,
       {
         sources: (filename) => {
           // Only compile app code, not node_modules

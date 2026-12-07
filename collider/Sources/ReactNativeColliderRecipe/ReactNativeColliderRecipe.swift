@@ -1239,6 +1239,7 @@ package enum ReactNativeRecipeFailure: Error, CustomStringConvertible {
     case invalidBoostSpecification
     case missingHermesHostTools
     case missingICULibrary(NativeLinuxTarget)
+    case missingWorkspaces
 
     package var description: String {
         switch self {
@@ -1248,6 +1249,8 @@ package enum ReactNativeRecipeFailure: Error, CustomStringConvertible {
             "the x86_64 Hermes build requires the ARM64 host compiler artifact"
         case .missingICULibrary(let target):
             "React Native is missing Core's ICU artifact for \(target.identifier)"
+        case .missingWorkspaces:
+            "the React Native workspace manifest declares no workspaces"
         }
     }
 }
@@ -1491,13 +1494,9 @@ private struct InstallReactNativeJavaScriptDependenciesAction: ColliderAction {
             (root.appending("package.json"), "package.json"),
             (root.appending("bun.lock"), "bun.lock"),
         ]
-        // `packages/*` and `packages/*/js`, declared by the workspace itself.
-        let packages = root.appending("packages")
-        for entry in try context.files.listRecursively(packages)
-        where entry.relativePath.hasSuffix("package.json")
-            && entry.relativePath.split(separator: "/").count <= 3
-        {
-            staged.append((entry.path, "packages/\(entry.relativePath)"))
+        for member in try workspaceMembers(in: context) {
+            staged.append(
+                (root.appending(member).appending("package.json"), "\(member)/package.json"))
         }
         let patches = root.appending("patches")
         if (try? context.files.listRecursively(patches)) != nil {
@@ -1507,6 +1506,44 @@ private struct InstallReactNativeJavaScriptDependenciesAction: ColliderAction {
             }
         }
         return staged.map { (source: $0.0, relative: $0.1) }
+    }
+
+    /// The workspace's members, as the root manifest's `workspaces` patterns
+    /// name them: each `*` matches one directory, and a member is a matched
+    /// directory holding a `package.json`. The manifest is the only list, so
+    /// a new member directory is staged without this action changing.
+    private func workspaceMembers(in context: ActionContext) throws -> [String] {
+        let manifest = try JSONSerialization.jsonObject(
+            with: Data(try context.files.read(root.appending("package.json"))))
+        guard let patterns = (manifest as? [String: Any])?["workspaces"] as? [String] else {
+            throw ReactNativeRecipeFailure.missingWorkspaces
+        }
+        var members: Set<String> = []
+        for pattern in patterns {
+            var matches = [""]
+            for component in pattern.split(separator: "/").map(String.init) {
+                matches = matches.flatMap { prefix -> [String] in
+                    let directory = prefix.isEmpty ? root : root.appending(prefix)
+                    let children = (try? context.files.listDirectory(directory)) ?? []
+                    return children.compactMap { child -> String? in
+                        guard child.metadata.type == .directory else { return nil }
+                        let name = child.path.lastComponent?.string ?? ""
+                        guard component == "*" || component == name else { return nil }
+                        return prefix.isEmpty ? name : "\(prefix)/\(name)"
+                    }
+                }
+            }
+            for match in matches {
+                let entries = try context.files.listDirectory(root.appending(match))
+                if entries.contains(where: {
+                    $0.path.lastComponent?.string == "package.json"
+                        && $0.metadata.type == .regular
+                }) {
+                    members.insert(match)
+                }
+            }
+        }
+        return members.sorted()
     }
 
     func execute(in context: ActionContext) async throws {

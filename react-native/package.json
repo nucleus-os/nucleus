@@ -5,7 +5,8 @@
   "private": true,
   "workspaces": [
     "packages/*",
-    "packages/*/js"
+    "packages/*/js",
+    "test-apps/*"
   ],
   "scripts": {
     "lint": "eslint .",
@@ -39,18 +40,12 @@
     "@babel/eslint-parser": "^8.1.5",
     "@babel/plugin-syntax-flow": "^8.1.5",
     "@babel/plugin-transform-flow-strip-types": "^8.1.5",
-    "@react-native/babel-preset": "0.88.1",
-    "@react-native/metro-config": "0.88.1",
-    "@rnx-kit/metro-config": "^2.2.6",
-    "@rnx-kit/metro-resolver-symlinks": "^0.3.2",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
-    "babel-plugin-react-compiler": "^1.0.0",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "metro": "^0.87.3",
     "prettier": "^3.10.2",
     "react": "19.3.1",
     "react-native": "0.88.1",

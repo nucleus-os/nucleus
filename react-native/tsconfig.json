@@ -14,7 +14,7 @@
     "isolatedModules": true,
     "types": ["react", "react-native", "node"]
   },
-  "include": ["packages/**/*", "tools/**/*", "bundles/**/*"],
+  "include": ["packages/**/*", "test-apps/**/*"],
   "exclude": [
     "**/node_modules/**",
     "**/*.rna.js",
