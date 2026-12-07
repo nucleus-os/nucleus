@@ -288,6 +288,10 @@ container task left on macOS, delete:
   pinned package and archive inputs;
 - Rosetta foreign-executable support.
 
+With every Linux and Android compilation reading a Linux file system, delete
+`-Wno-nonportable-include-path` from the native SDK compiler configuration, so
+a misspelled include fails every platform's compilation.
+
 The SDK publishes Linux artifact bundles for x86_64 alone, and
 `check-samples-linux` runs on x86_64 alone.
 
@@ -308,6 +312,7 @@ Gate:
 - The macOS role plans no container task.
 - No store holds a Swift target SDK generation.
 - The Android build passes on the Linux role.
+- The sweep passes without `-Wno-nonportable-include-path`.
 - The published SDK carries no Linux arm64 artifact.
 
 ## Phase 8: Complete the Platform Contract

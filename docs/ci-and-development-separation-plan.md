@@ -105,8 +105,8 @@ running containers untouched.
 `/Library/Nucleus/<account>/`, with the `configuration`, `state`, `cache`, and
 `logs` roots, owned by that account at mode 0700. Its development signing
 material, Apple-container application root, and execution lease live inside it.
-This phase absorbs Phase 2 of the
-[case-sensitive build inputs plan](case-sensitive-build-inputs-plan.md).
+This phase absorbs the case-sensitive store volume that the case-sensitive
+build inputs plan, since deleted, required.
 
 A one-time host operation, in the manner of
 `relocate-authoritative-checkout.sh`, performs the move. It refuses to run while

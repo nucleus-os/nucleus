@@ -225,6 +225,10 @@ contributor setup works on Linux. The same role runs on a hosted
 
 ## Phase 3: Fetch Products by Task Identity
 
+Lands after the [npm native sources plan](npm-native-sources-plan.md), so a
+JavaScript-only lock-file change does not invalidate every fetched React Native
+native product.
+
 Every cacheable task's declared outputs become one product: an OCI artifact in
 `ghcr.io/nucleus-os/products`, tagged with its task identity, whose manifest is
 the existing `ProductArtifactManifest`. A test task publishes a pass record

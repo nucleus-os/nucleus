@@ -205,9 +205,8 @@ Linux SDK above.
 8. [Screen capture and recording](screen-recording-plan.md)
 9. [View pixel alignment](view-pixel-alignment-plan.md)
 10. [Glyph dilation](text-glyph-dilation-plan.md)
-11. Complete [case-sensitive build inputs](case-sensitive-build-inputs-plan.md):
-    stage npm native sources so JavaScript-only changes leave native builds
-    untouched, then remove the nonportable-include warning workaround.
+11. Stage [npm native sources](npm-native-sources-plan.md) so JavaScript-only
+    changes leave native builds and their fetched products untouched.
 12. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
     runtimes in the Linux Swift SDK, every sanitizer selection passing, and
     sanitizers in the protected-main sweep.
