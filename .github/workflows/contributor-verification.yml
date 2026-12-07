@@ -26,10 +26,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request supersedes the run in flight. Pushes to
-# main keep one group per revision so each one reports.
+# A newer push supersedes the run in flight: one group per pull request, and
+# one per branch for pushes. The result is advisory, so only the newest
+# revision's matters.
 concurrency:
-  group: contributor-verification-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  group: contributor-verification-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: true
 
 jobs:
