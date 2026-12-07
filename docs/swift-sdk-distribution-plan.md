@@ -301,7 +301,10 @@ macOS.
   search Skia's checkout and dependencies, `src`, the vendored Vulkan headers,
   and Vulkan Memory Allocator, in the monorepo's Linux order; one list drives
   both the discovery pass and the bundle's `headerPaths`, so a consumer
-  compiles the bridges against the directories their headers were found in. It ships
+  compiles the bridges against the directories their headers were found in.
+  The tree carries the toolchain's `<swift/bridging>` as well, at its
+  toolchain-relative path, because a stock Linux toolchain's clang does not
+  search the toolchain's own `usr/include`. It ships
   zipped beside the XCFramework in one Skia release named by both archives'
   checksums.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,

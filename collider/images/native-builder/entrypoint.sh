@@ -183,7 +183,8 @@ case "${1:-}" in
     # dependencies' relative paths. The arguments are the search path as
     # `-I <dir>` pairs, then `--` and the bridge sources, each beside its own
     # include/ tree. The bridges' Swift import annotations come from the
-    # toolchain's <swift/bridging>.
+    # toolchain's <swift/bridging>, which the bundle carries too: a stock
+    # Linux toolchain's clang does not search its own include directory.
     shift
     search=()
     while [[ "$#" -gt 0 && "$1" != "--" ]]; do
@@ -212,6 +213,7 @@ case "${1:-}" in
         case "$header" in
           /skia/*) relative="${header#/skia/}" ;;
           /skia-deps/*) relative="${header#/skia-deps/}" ;;
+          /opt/swift/usr/include/*) relative="${header#/opt/swift/usr/include/}" ;;
           *) continue ;;
         esac
         install -D --mode=0644 "$header" "/export/$relative"
