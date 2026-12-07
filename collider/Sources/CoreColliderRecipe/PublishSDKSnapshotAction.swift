@@ -64,16 +64,19 @@ package struct PublishSDKSnapshotAction: ColliderAction, ColliderActionIdentity 
             from: linuxBundle, to: work.appending(LinuxSkiaSDKBundle.directoryName))
 
         try await git(
-            ["init", "--bare", "--initial-branch=main", repository.string], in: output,
+            ["init", "--quiet", "--bare", "--initial-branch=main", repository.string],
+            in: output,
             context: context)
         let arguments = ["--git-dir", repository.string, "--work-tree", work.string]
         try await git(arguments + ["add", "--all", "--force"], in: work, context: context)
         let tree = try await git(arguments + ["write-tree"], in: work, context: context)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let version = Self.version(tree: tree)
+        // Quiet: the summary names every file, which outgrows the captured
+        // output for a whole SDK.
         try await git(
-            arguments + ["commit", "-m", "Nucleus SDK \(version)"], in: work, context: context
-        )
+            arguments + ["commit", "--quiet", "-m", "Nucleus SDK \(version)"], in: work,
+            context: context)
         try await git(
             arguments + ["tag", "-m", "Nucleus SDK \(version)", version],
             in: work, context: context)
