@@ -26,7 +26,9 @@ private func manifestJSON(
     libraries: [String] = ["libc.so.6", "libnss3.so"],
     targetNames: [String] = ["linux-arm64", "linux-x86_64", "macos-arm64"]
 ) -> String {
-    let platforms = ["linux-arm64": "linuxarm64", "linux-x86_64": "linux64", "macos-arm64": "macosarm64"]
+    let platforms = [
+        "linux-arm64": "linuxarm64", "linux-x86_64": "linux64", "macos-arm64": "macosarm64",
+    ]
     let targets = targetNames.map { name in
         """
         {"name": "\(name)", "platform": "\(platforms[name] ?? "unknown")",
@@ -62,7 +64,8 @@ private func manifestJSON(
 @Test func validationRejectsAManifestThatDisagreesWithItself() throws {
     try decoded(manifestJSON()).validate()
     #expect(throws: CEFDistributionFailure.self) {
-        try decoded(manifestJSON(cefCommit: "1234567" + String(repeating: "0", count: 33))).validate()
+        try decoded(manifestJSON(cefCommit: "1234567" + String(repeating: "0", count: 33)))
+            .validate()
     }
     #expect(throws: CEFDistributionFailure.self) {
         try decoded(manifestJSON(libraries: ["libnss3.so", "libc.so.6"])).validate()
@@ -106,8 +109,11 @@ private func manifestJSON(
             #expect(distribution.dependencies == [CEFTaskIDs.download(target)])
         } else {
             #expect(Set(distribution.dependencies).isSuperset(of: [CEFTaskIDs.unpack(target)]))
-            #expect(Set(distribution.dependencies).contains(TaskID(rawValue: "native.builder-dependencies")))
-            #expect(try task(CEFTaskIDs.unpack(target)).dependencies == [CEFTaskIDs.download(target)])
+            #expect(
+                Set(distribution.dependencies).contains(
+                    TaskID(rawValue: "native.builder-dependencies")))
+            #expect(
+                try task(CEFTaskIDs.unpack(target)).dependencies == [CEFTaskIDs.download(target)])
         }
     }
     #expect(tasks.count == 3 + 2 + 3)

@@ -49,7 +49,9 @@ package struct CEFDistribution: Decodable, Hashable, Sendable {
                 && linuxHostLibraries == linuxHostLibraries.sorted()
                 && Set(linuxHostLibraries).count == linuxHostLibraries.count
                 && linuxHostLibraries.allSatisfy {
-                    $0.range(of: #"^lib[A-Za-z0-9_.+-]+\.so(\.[0-9]+)*$"#, options: .regularExpression) != nil
+                    $0.range(
+                        of: #"^lib[A-Za-z0-9_.+-]+\.so(\.[0-9]+)*$"#, options: .regularExpression)
+                        != nil
                 },
             "linuxHostLibraries must be a sorted, unique list of shared library names")
         try require(

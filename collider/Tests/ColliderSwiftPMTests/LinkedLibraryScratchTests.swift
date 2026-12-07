@@ -16,9 +16,10 @@ import Testing
     defer { try? FileManager.default.removeItem(at: root) }
     let libraries = root.appendingPathComponent("lib")
     let scratch = root.appendingPathComponent("scratch")
-    for directory in [libraries, scratch.appendingPathComponent("out"),
-        scratch.appendingPathComponent("checkouts/dependency")]
-    {
+    for directory in [
+        libraries, scratch.appendingPathComponent("out"),
+        scratch.appendingPathComponent("checkouts/dependency"),
+    ] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
     try Data("one".utf8).write(to: libraries.appendingPathComponent("libskia.a"))
