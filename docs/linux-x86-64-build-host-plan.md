@@ -57,8 +57,19 @@ includes:
 - for Android, the NDK revision and the Swift Android artifact bundle.
 
 An image update therefore invalidates exactly the tasks whose tools or
-packages changed. A developer machine whose release or versions differ from
-the runner's builds its own products instead of fetching protected main's.
+packages changed.
+
+**Two Ubuntu releases build the graph.** Protected main builds and tests on the
+runner's Ubuntu 26.04 LTS, the link baseline every delivered product carries.
+The developer's machine runs the newest Ubuntu release, today 26.10, and builds
+and tests the same graph there with its own products, never fetching protected
+main's Linux ones. Together they confirm that the source builds and passes on
+the two most recent Ubuntu releases, not only the one CI runs. The newest
+release's evidence comes from development runs and is not a per-revision gate.
+Each new interim release moves the developer's machine forward. The runner stays
+on the LTS image GitHub ships. The runtime matrix of the
+[portability plan](linux-distribution-portability-plan.md#phase-6-qualify-one-artifact-across-distributions)
+separately runs protected main's 26.04-built artifact on the newest release.
 
 Podman runs only package qualification: the Debian, Fedora, and Arch images
 that the native packages install into, pulled by digest and run offline.
@@ -212,9 +223,10 @@ macOS role's arm64 Linux lanes keep running too.
 
 Gate:
 
-- From a fresh clone on the developer's Linux machine, `collider verify all
-  --role linux-x86_64` completes, including `gpu-headless` on lavapipe, and
+- From a fresh clone on the developer's Ubuntu 26.10 machine, `collider verify
+  all --role linux-x86_64` completes, including `gpu-headless` on lavapipe, and
   compiles no Linux task against a target Swift SDK.
+- The same command completes on a hosted `ubuntu-26.04` runner.
 - Changing the version of one declared package invalidates exactly the tasks
   that declare it.
 - Run by hand on that machine's GPU, `gpu-drm` passes:

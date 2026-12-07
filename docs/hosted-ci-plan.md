@@ -108,7 +108,10 @@ nothing to recover.
   the runner's Ubuntu in a sandbox, so the 11 GB builder image, the 8.7 GB SDK
   generations, the apt resolver, and the pinned package snapshot are deleted.
   Products link against whatever the image's Ubuntu 26.04 packages are that
-  week, and Linux developers on another release build their own.
+  week. Linux developers on another release build their own products, and the
+  maintainer's machine on the newest Ubuntu release is the graph's second
+  release, as the
+  [Linux build host plan](linux-x86-64-build-host-plan.md#invariant) states.
 - **The Mac runs no containers.** Android moves to the Linux role, and the
   Apple-container backend and the case-sensitive volume it required are
   deleted. A Mac developer builds Linux or Android on
