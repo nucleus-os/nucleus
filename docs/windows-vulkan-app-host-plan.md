@@ -1,17 +1,28 @@
 # Windows Vulkan app host plan
 
-Status: active.
+Status: deferred until the
+[Nucleus engine core plan](nucleus-engine-core-plan.md) is complete and a
+dedicated Windows 11 x86_64 machine can serve as a build host. The Linux build
+host dual-boots Windows, so it cannot be one: a build host must be available to
+protected-main CI.
 
 ## Invariant
 
-A Nucleus application builds for Windows 11 on x86_64 and arm64 from the same
+A Nucleus application builds for Windows 11 on x86_64 from the same
 `App`, `Scene`, and view source that runs on Linux, Android, and macOS. It
 renders through the Vulkan render backend produced by Phase 3 of the
 [macOS Metal app host plan](macos-metal-app-host-plan.md), presents through a
 Win32 surface swapchain, and receives windows, input, text services,
 accessibility, clipboard, menus, and run-loop ownership from Win32.
 
-The first contributor milestone builds and runs locally from PowerShell on Windows 11 x86_64 with WSL absent. The same Collider CLI owns selection, planning, and diagnostics. Physical Windows devices qualify runtime and GPU behavior. Protected-main execution and publication authority remain on the M2.
+Windows follows the build-host model of the [Linux x86_64 build host
+plan](linux-x86-64-build-host-plan.md): a Windows build host builds and tests
+Windows natively on x86_64, with a `nucleus-builder` account and a protected-main
+runner of its own, and hands the M2 a verified product bundle; neither host
+drives the other, and only the M2 signs and publishes. Windows work is developed
+on that host from PowerShell with WSL absent, and the same Collider CLI owns
+selection, planning, and diagnostics. Windows on arm64 is not a supported
+target.
 
 ## Decisions
 
@@ -27,7 +38,8 @@ The first contributor milestone builds and runs locally from PowerShell on Windo
   the rule every platform follows: each builds with its stock toolchain's C++
   standard library, as the
   [runtime architecture](nucleus-runtime-architecture.md) states.
-- **Build placement.** The native Windows role owns contributor execution. Mac-produced Windows artifacts and arm64 execution each have a separate qualification gate.
+- **Build placement.** The Windows build host builds every Windows artifact.
+  No other host cross-compiles for Windows.
 - **COM.** Win32 services implement COM interfaces through function-pointer
   vtables. That is an external C contract demanding `@convention(c)` entry
   points, so it is the permitted use of that convention. Every first-party C++
@@ -39,7 +51,9 @@ Add native Windows setup, launcher, and doctor support. Acquire and verify the
 pinned x86_64 Swift compiler and SwiftPM, Windows SDK, linker, MSVC CRT and
 STL, and native build tools. Select Windows target dependencies in the root
 manifest. Implement Windows process launch and cancellation, path handling,
-and user-local workspaces in the shared Collider engine.
+and user-local workspaces in the shared Collider engine. Provision the Windows
+build host's builder account, build store, and protected-main runner, and add
+its `verify` job beside the M2's and the Linux host's.
 
 Gate on a fresh checkout in a path containing spaces. Run setup and doctor from
 PowerShell, compile and link the portable closure, and execute a Swift/C++ test
@@ -130,22 +144,3 @@ RN samples from source with Collider. On a second Windows machine with the
 declared GPU and runtime prerequisites, a standard user installs, launches,
 updates, and removes both packages without the checkout, developer toolchain,
 or WSL.
-
-## Phase 7 — Qualify Mac-produced Windows x86_64 artifacts
-
-Status: deferred.
-
-Acquire the digest-pinned Windows SDK, MSVC CRT and STL, official Windows
-Swift runtime and modules, and matching lld-link on the Mac. Assemble the
-x86_64 target Swift SDK. Run the same product recipes through the Mac-hosted
-toolchain and qualify the resulting packages and test executables on x86_64
-Windows hardware.
-
-## Phase 8 — Qualify Windows arm64
-
-Status: deferred.
-
-Extend the Mac-produced Swift SDK, native dependency closure, tests, and MSIX
-assembly to Windows arm64. On physical arm64 Windows hardware, qualify the
-Swift and RN samples, offscreen goldens, presentation, input, accessibility,
-and install/update/remove lifecycle against those exact packages.

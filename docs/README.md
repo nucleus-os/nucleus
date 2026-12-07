@@ -180,18 +180,15 @@ Linux SDK above.
 3. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 4, packaging for Debian on x86_64 alone, and Phase 9, development
    generations beside the installed session on the Linux host.
-4. Complete [Windows application development](windows-vulkan-app-host-plan.md)
-   Phases 1 through 6. Qualify the first Win32 frame on x86_64 hardware,
-   then interaction, RN, and installation on a clean Windows machine.
-5. Complete [Collider planning latency](collider-planning-latency-plan.md):
+4. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
-6. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
+5. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
    Collider's observation output, the Swift Collider client, run navigation,
    live logs, and the task graph view on the native NucleusUI API.
-7. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+6. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    shared by the Collider UI and the game engine's debug console.
-8. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
+7. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
    pane.
 
 ### Platform completion and build performance
@@ -342,7 +339,9 @@ deferred Linux product delivery:
   engine adopts CEF.
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
-- [Windows Vulkan app host](windows-vulkan-app-host-plan.md) Phases 7 and 8 cover Mac-produced Windows artifacts and Windows arm64 qualification.
+- [Windows Vulkan app host](windows-vulkan-app-host-plan.md) waits until the
+  engine core plan is complete and a dedicated Windows x86_64 build host
+  exists.
 
 ## Research and qualification
 
