@@ -1864,12 +1864,17 @@ private let sharedGNArguments = [
 ]
 private func linuxGNArguments(_ target: NativeLinuxTarget) -> [String] {
     let sysroot = target.containerSwiftSDKRoot
+    // Skia's baseline x86-64 raster pipeline passes 8-wide vectors between
+    // static inline helpers compiled for SSE alone. `-Wpsabi` reports the ABI
+    // such a call would use across differently compiled code, which no call
+    // here crosses, once per helper and instantiation.
+    let abiWarning = target.architecture == .arm64 ? "" : #","-Wno-psabi""#
     return [
         #"target_os="linux""#,
         #"target_cpu="\#(target.architecture == .arm64 ? "arm64" : "x64")""#,
         "skia_use_partition_alloc=false",
         "skia_use_fontconfig=true",
-        #"extra_cflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"]"#,
+        #"extra_cflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"\#(abiWarning)]"#,
         #"extra_cflags_cc=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"]"#,
         #"extra_asmflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)"]"#,
         #"extra_ldflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-fuse-ld=lld","-L\#(target.containerSysrootLibraryRoot)"]"#,
