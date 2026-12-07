@@ -85,7 +85,7 @@ package struct PackageLinuxControlAdaptersAction: ColliderAction {
         ].compactMap { $0 }.joined(separator: ":")
         let assembler = assemblerSwiftPM.executable("nucleus-linux-assembler")
         execution = OCIExecution(
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: architecture,

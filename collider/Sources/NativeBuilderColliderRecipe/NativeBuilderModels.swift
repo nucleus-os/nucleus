@@ -1,14 +1,20 @@
 import ColliderCore
 import SystemPackage
 
-/// One Linux artifact lane produced inside the canonical ARM64 builder guest.
-/// The produced architecture never determines which host executables run.
+/// One Linux artifact lane, produced where the build role builds Linux: the
+/// arm64 Apple container guest on macos-arm64, the host on linux-x86_64. The
+/// produced architecture never determines which host executables run.
 package struct NativeLinuxTarget: Hashable, Sendable {
     package let architecture: PlatformArchitecture
 
     package init(architecture: PlatformArchitecture) {
         precondition(architecture == .arm64 || architecture == .x86_64)
         self.architecture = architecture
+    }
+
+    /// The target the role's Linux builder runs as.
+    package static var builder: NativeLinuxTarget {
+        NativeLinuxTarget(architecture: ExecutionPlatform.linuxBuild.architecture)
     }
 
     package var identifier: String {
@@ -29,11 +35,10 @@ package struct NativeLinuxTarget: Hashable, Sendable {
         }
     }
 
-    /// Whether producing this target inside the canonical ARM64 builder guest
-    /// is a cross compilation. The guest is always ARM64, so an ARM64 target
-    /// builds natively and an x86_64 target does not.
+    /// Whether producing this target on the role's Linux builder is a cross
+    /// compilation.
     package var isCrossCompiledInBuilder: Bool {
-        architecture == .x86_64
+        architecture != ExecutionPlatform.linuxBuild.architecture
     }
 
     /// The CPU family meson names this architecture by, which is not always

@@ -90,7 +90,7 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
         pipeline = try OCIExecutionPipeline(
             LinuxDistributionFamily.allCases.map { family in
                 OCIExecution(
-                    executionPlatform: .linuxARM64OCI,
+                    executionPlatform: .linuxBuild,
                     artifactTarget: artifactTarget,
                     imageID: assemblerOCI.imageID,
                     hostname:

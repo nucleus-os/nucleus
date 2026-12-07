@@ -198,7 +198,14 @@ extension ColliderRuntime {
             taskOutputPresentation: taskOutputPresentation ?? .verbose,
             taskOutputObserver: taskOutputObserver)
         do {
-            let outcome = try await requireOCIBackend().execute(request)
+            let outcome =
+                if let sandbox, let layout = sandbox.imageLayout {
+                    try await executeInSandbox(
+                        execution, sandbox: sandbox, layout: layout, output: output,
+                        stage: stage, operationName: operationName)
+                } else {
+                    try await requireOCIBackend().execute(request)
+                }
             let result = outcome.result.recordingExecutionContext(context)
             if let logging {
                 try? await logging.registry.record(
@@ -236,6 +243,49 @@ extension ColliderRuntime {
             if error is CancellationError { throw error }
             throw failure
         }
+    }
+}
+
+extension ColliderRuntime {
+    /// A container execution on the linux-x86_64 role: the same process, run
+    /// in the build sandbox against the image layout the host provides.
+    func executeInSandbox(
+        _ execution: OCIExecution,
+        sandbox: BubblewrapSandbox,
+        layout: LinuxImageLayout,
+        output: CommandSpec.Output,
+        stage: TaskID?,
+        operationName: String?
+    ) async throws -> OCIRuntimeExecutionOutcome {
+        for directory in sandbox.preparedDirectories(for: execution) {
+            try FileManager.default.createDirectory(
+                atPath: directory.string, withIntermediateDirectories: true)
+        }
+        let start = ContinuousClock.now
+        let result = try await execute(
+            CommandSpec(
+                executable: .path(sandbox.executable),
+                arguments: sandbox.arguments(for: execution, layout: layout) {
+                    FileManager.default.fileExists(atPath: $0.string)
+                },
+                workingDirectory: execution.hostWorkingDirectory,
+                environment: [:],
+                output: output),
+            stage: stage,
+            operationName: operationName)
+        let elapsed = ContinuousClock.now - start
+        let nanoseconds = UInt64(
+            elapsed.components.seconds * 1_000_000_000
+                + elapsed.components.attoseconds / 1_000_000_000)
+        return OCIRuntimeExecutionOutcome(
+            result: result,
+            timings: OCIExecutionTimings(
+                configurationDurationNanoseconds: 0,
+                creationDurationNanoseconds: 0,
+                bootstrapDurationNanoseconds: 0,
+                processDurationNanoseconds: nanoseconds,
+                cleanupDurationNanoseconds: 0,
+                totalDurationNanoseconds: nanoseconds))
     }
 }
 

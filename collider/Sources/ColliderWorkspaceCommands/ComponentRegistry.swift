@@ -1060,7 +1060,7 @@ package struct ComponentRegistry {
             placement: placement)
         let execution = SwiftPMExecution.oci(
             SwiftPMOCIExecution(
-                executionPlatform: .linuxARM64OCI,
+                executionPlatform: .linuxBuild,
                 artifactTarget: resolvedArtifactTarget,
                 image: builder.image,
                 inputArtifacts: [builder.swiftPMOverlay],
@@ -1226,8 +1226,8 @@ package struct ComponentRegistry {
             "swiftpm-user/cache")
         let execution = SwiftPMExecution.oci(
             SwiftPMOCIExecution(
-                executionPlatform: .linuxARM64OCI,
-                artifactTarget: .linuxARM64,
+                executionPlatform: .linuxBuild,
+                artifactTarget: .linuxBuild,
                 image: builder.image,
                 inputArtifacts: [builder.swiftPMOverlay],
                 preparationArtifacts: [assemblerView],
@@ -1245,7 +1245,7 @@ package struct ComponentRegistry {
                 buildWorkspace: PersistentWorkspaceDeclaration(
                     identity: PersistentWorkspaceIdentity(
                         key: "collider-swiftpm-tools",
-                        artifactTarget: .linuxARM64,
+                        artifactTarget: .linuxBuild,
                         role: "build"),
                     capacityBytes: 100 * 1_024 * 1_024 * 1_024),
                 hostDependencyCache: swiftPMDependencyCache,
@@ -1269,7 +1269,7 @@ package struct ComponentRegistry {
             configuration: .release,
             debugInformationFormat: SwiftDebugInformationFormat.none,
             swiftFlags: ["-use-ld=lld"],
-            target: .host(identity: "aarch64-unknown-linux-gnu"),
+            target: .host(identity: NativeLinuxTarget.builder.targetTriple),
             execution: execution,
             toolchainIdentity: "nucleus-linux-builder-swiftpm-overlay-"
                 + builder.swiftPMOverlayRevision,

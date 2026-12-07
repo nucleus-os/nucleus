@@ -44,8 +44,8 @@ struct LinuxSDKConsumer {
         let paths = ["--package-path", "/consumer", "--scratch-path", "/export/scratch"]
         func execution(_ arguments: [String]) -> OCIExecution {
             OCIExecution(
-                executionPlatform: .linuxARM64OCI,
-                artifactTarget: .linuxARM64,
+                executionPlatform: .linuxBuild,
+                artifactTarget: .linuxBuild,
                 imageID: builder.imageID,
                 hostname: "sdk-consumer",
                 workingDirectory: "/consumer",

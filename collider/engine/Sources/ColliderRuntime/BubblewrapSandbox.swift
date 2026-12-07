@@ -28,10 +28,17 @@ public struct BubblewrapSandbox: Sendable {
     public let executable: FilePath
     /// Where directory-backed persistent workspaces live in the store.
     public let workspaceRoot: FilePath
+    /// The builder image's layout, for container executions.
+    public let imageLayout: LinuxImageLayout?
 
-    public init(executable: FilePath, workspaceRoot: FilePath) {
+    public init(
+        executable: FilePath,
+        workspaceRoot: FilePath,
+        imageLayout: LinuxImageLayout? = nil
+    ) {
         self.executable = executable
         self.workspaceRoot = workspaceRoot
+        self.imageLayout = imageLayout
     }
 
     /// The host directories every sandbox reads. Ubuntu merges `/bin`, `/sbin`,
@@ -163,5 +170,106 @@ public struct BubblewrapSandbox: Sendable {
     public static func applies(to requirements: ActionRequirements) -> Bool {
         requirements.executionPlatform.environment == .native
             && requirements.executionPlatform.operatingSystem == .linux
+    }
+}
+
+/// The builder image's layout, rebuilt from the Linux host's own parts.
+///
+/// Recipes describe Linux work as container executions against the builder
+/// image's layout: Swift at `/opt/swift`, Node and Bun under `/opt`, the
+/// Android NDK at `/opt/android-ndk-r30`, the build entrypoint, and the image's
+/// environment. On the linux-x86_64 role no image exists; the sandbox binds
+/// the host's toolchains at those paths over its fresh root, so one execution
+/// description runs in either place.
+public struct LinuxImageLayout: Hashable, Sendable {
+    public struct Bind: Hashable, Sendable {
+        public let source: FilePath
+        public let target: FilePath
+
+        public init(source: FilePath, target: FilePath) {
+            self.source = source
+            self.target = target
+        }
+    }
+
+    /// Host paths bound read-only at the image's paths.
+    public let binds: [Bind]
+    /// What the image's entrypoint runs: the checkout's own copy.
+    public let entrypoint: FilePath
+    /// The image's environment, beneath each execution's own.
+    public let environment: [String: String]
+
+    /// Where the image installs its entrypoint.
+    public static let entrypointTarget: FilePath = "/opt/nucleus/bin/nucleus-build"
+
+    public init(binds: [Bind], entrypoint: FilePath, environment: [String: String]) {
+        self.binds = binds
+        self.entrypoint = entrypoint
+        self.environment = environment
+    }
+}
+
+extension BubblewrapSandbox {
+    /// The bubblewrap arguments that run a container execution against
+    /// `layout` in place of an image.
+    ///
+    /// Input mounts bind read-only and every other mount writable, at their
+    /// container targets; persistent workspaces bind their store directories.
+    /// The host's `/opt` is not visible: only the layout's toolchains are. The
+    /// network is unshared, as no container execution has any.
+    public func arguments(
+        for execution: OCIExecution,
+        layout: LinuxImageLayout,
+        exists: (FilePath) -> Bool
+    ) -> [String] {
+        var arguments: [String] = []
+        for root in Self.hostRoots where root != "/opt" && exists(root) {
+            arguments += ["--ro-bind", root.string, root.string]
+        }
+        for link in Self.mergedUsrLinks {
+            arguments += ["--symlink", link.target, link.link.string]
+        }
+        arguments += ["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+        let environment = layout.environment.merging(execution.containerEnvironment) { $1 }
+        if let home = environment["HOME"] {
+            arguments += ["--tmpfs", home]
+        }
+        for bind in layout.binds where exists(bind.source) {
+            arguments += ["--ro-bind", bind.source.string, bind.target.string]
+        }
+        arguments += [
+            "--ro-bind", layout.entrypoint.string, LinuxImageLayout.entrypointTarget.string,
+        ]
+        for mount in execution.mounts {
+            arguments += [
+                mount.isReadOnly ? "--ro-bind" : "--bind",
+                mount.source.string, mount.target,
+            ]
+        }
+        for mount in execution.persistentWorkspaceMounts {
+            arguments += [
+                mount.access == .readOnly ? "--ro-bind" : "--bind",
+                directory(for: mount.workspace).string, mount.target,
+            ]
+        }
+        arguments += ["--clearenv"]
+        for (name, value) in environment.sorted(by: { $0.key < $1.key }) {
+            arguments += ["--setenv", name, value]
+        }
+        arguments += [
+            "--unshare-all",
+            "--hostname", execution.hostname,
+            "--die-with-parent",
+            "--chdir", execution.workingDirectory,
+            "--",
+            execution.imageEntrypointOverride ?? LinuxImageLayout.entrypointTarget.string,
+        ]
+        return arguments + execution.command
+    }
+
+    /// The directories a container execution's sandbox binds that the runtime
+    /// creates first: its persistent workspaces.
+    public func preparedDirectories(for execution: OCIExecution) -> [FilePath] {
+        execution.persistentWorkspaceMounts.map { directory(for: $0.workspace) }
     }
 }

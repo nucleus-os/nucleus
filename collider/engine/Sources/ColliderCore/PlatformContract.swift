@@ -235,6 +235,22 @@ public struct BuildExecutorContext: Hashable, Sendable {
     }
 }
 
+extension ExecutionPlatform {
+    /// Where this host's role builds Linux artifacts: the Apple container
+    /// guest on macos-arm64, the host itself on linux-x86_64.
+    public static var linuxBuild: ExecutionPlatform {
+        ((try? BuildExecutorContext.current())?.linuxExecutor.platform) ?? .linuxARM64OCI
+    }
+}
+
+extension ArtifactTarget {
+    /// The Linux target this host's role builds its own Linux tools for: the
+    /// architecture of `ExecutionPlatform.linuxBuild`.
+    public static var linuxBuild: ArtifactTarget {
+        ExecutionPlatform.linuxBuild.architecture == .x86_64 ? .linuxX86_64 : .linuxARM64
+    }
+}
+
 public enum BuildRoleFailure: Error, CustomStringConvertible, Sendable {
     case noRole(RunnerPlatform)
 

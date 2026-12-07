@@ -123,7 +123,7 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                     "zstd", executable: .named("zstd"), role: .semantic),
             ],
             effects: effects,
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: publication.architecture,
@@ -354,7 +354,7 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                     submoduleClosures: source.submoduleClosures,
                     producingTask: publication.producingTask,
                     runnerPlatform: publication.producerRunner,
-                    executionPlatform: .linuxARM64OCI,
+                    executionPlatform: .linuxBuild,
                     artifactTarget: ArtifactTarget(
                         operatingSystem: .linux,
                         architecture: publication.architecture,
@@ -587,7 +587,7 @@ package struct MaterializeLinuxNativePackagePayloadAction: ColliderAction {
                     .readWrite,
                     scope: .publication(publication.outputRoot)),
             ],
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: publication.architecture,
@@ -794,7 +794,7 @@ package struct AssembleLinuxNativePackageAdapterAction: ColliderAction {
                     .read,
                     scope: .input(publication.assemblerExecutable)),
             ],
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: publication.architecture,
@@ -1543,7 +1543,7 @@ extension AssembleLinuxNativePackagesAction {
             submoduleClosures: source.submoduleClosures,
             producingTask: publication.producingTask,
             runnerPlatform: publication.producerRunner,
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: publication.architecture,

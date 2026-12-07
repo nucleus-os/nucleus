@@ -8,8 +8,10 @@ package func ociImageReference(_ identifier: String) -> String {
 package func validateOCIPlatform(
     _ platform: ExecutionPlatform
 ) throws {
-    guard platform.environment == .oci,
-        platform.operatingSystem == .linux
+    // A container execution runs in an OCI guest, or on the linux-x86_64 role
+    // natively in the build sandbox against the host's image layout.
+    guard platform.operatingSystem == .linux,
+        platform.environment == .oci || platform == .linuxX86_64Native
     else {
         throw OCIExecutorFailure.unsupportedExecutionPlatform(platform)
     }

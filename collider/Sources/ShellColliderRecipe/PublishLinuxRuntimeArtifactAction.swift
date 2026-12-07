@@ -91,7 +91,7 @@ package struct PublishLinuxRuntimeArtifactAction: ColliderAction {
             assemblerOCI.containerEnvironment["LD_LIBRARY_PATH"]
 
         execution = OCIExecution(
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: architecture,

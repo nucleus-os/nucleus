@@ -1740,8 +1740,8 @@ private struct InstallSkiaGNAction: ColliderAction {
     ) {
         self.executable = executable
         execution = OCIExecution(
-            executionPlatform: .linuxARM64OCI,
-            artifactTarget: .linuxARM64,
+            executionPlatform: .linuxBuild,
+            artifactTarget: .linuxBuild,
             imageID: builder.imageID,
             hostname: "native-gn-extract",
             workingDirectory: "/output",
@@ -1998,7 +1998,7 @@ private func skiaTask(
         entrypointMode: String = "skia-\(mode)"
     ) -> OCIExecution {
         OCIExecution(
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: artifactTarget,
             imageID: builder.imageID,
             hostname: "native-\(mode)-build",

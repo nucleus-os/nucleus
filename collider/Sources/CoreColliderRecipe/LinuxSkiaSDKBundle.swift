@@ -179,8 +179,8 @@ struct LinuxSkiaSDKBundle {
         builder: NativeOCIConfiguration
     ) -> OCIExecution {
         OCIExecution(
-            executionPlatform: .linuxARM64OCI,
-            artifactTarget: .linuxARM64,
+            executionPlatform: .linuxBuild,
+            artifactTarget: .linuxBuild,
             imageID: builder.imageID,
             hostname: hostname,
             workingDirectory: "/export",

@@ -1430,7 +1430,7 @@ private func nativeContainerOperation(
     additionalMounts: [OCIMount] = []
 ) throws -> OCIExecution {
     return OCIExecution(
-        executionPlatform: .linuxARM64OCI,
+        executionPlatform: .linuxBuild,
         artifactTarget: target.artifactTarget,
         imageID: builder.imageID,
         hostname: "native-react-build",

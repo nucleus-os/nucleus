@@ -786,7 +786,7 @@ private func nativeExecution(
             "/native-wayland/lib/pkgconfig"
     }
     return OCIExecution(
-        executionPlatform: .linuxARM64OCI,
+        executionPlatform: .linuxBuild,
         artifactTarget: target.artifactTarget,
         imageID: builder.imageID,
         hostname: "native-wayland-\(target.architecture.rawValue)",

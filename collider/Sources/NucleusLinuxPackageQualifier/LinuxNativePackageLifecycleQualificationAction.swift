@@ -103,7 +103,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
                 ActionEffect(
                     .readWrite, scope: .output(qualificationRoot)),
             ],
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: architecture,
@@ -307,7 +307,7 @@ private func assembleLifecycleFixture(
                 rawValue:
                     "linux.\(cohort.architecture.rawValue).package-lifecycle-qualification"),
             runnerPlatform: baseEnvelope.manifest.runnerPlatform,
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             artifactTarget: baseEnvelope.manifest.artifactTarget,
             toolchainIdentity: assemblerIdentity,
             builderImageIdentity: builderImageIdentity,

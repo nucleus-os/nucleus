@@ -76,14 +76,14 @@ public enum NativeBuilderColliderRecipe {
         }
         let downloads = try manifest.downloads(root: inputRoot)
         let resolverPreparation = OCIImagePreparation(
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             context: sourceContext,
             containerFile: sourceContext.appending("Resolver.Containerfile"),
             imageID: resolverImageID,
             imageName: "localhost/nucleus-apt-resolver",
             environment: environment)
         let dependencyPreparation = OCIImagePreparation(
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxBuild,
             context: dependencyContext,
             containerFile: dependencyContext.appending("Containerfile"),
             imageID: dependencyImageID,
@@ -124,14 +124,14 @@ public enum NativeBuilderColliderRecipe {
                 packageRoot: swiftBuildSource,
                 buildSystem: .native,
                 configuration: .debug,
-                target: .host(identity: "aarch64-unknown-linux-gnu"),
+                target: .host(identity: NativeLinuxTarget.builder.targetTriple),
                 toolchainIdentity: "swift-6.4-swiftbuild-"
                     + overlayManifest.swiftBuildRevision,
                 maximumParallelism: SwiftBuildContext.defaultMaximumParallelism,
                 execution: .oci(
                     SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64,
+                        executionPlatform: .linuxBuild,
+                        artifactTarget: .linuxBuild,
                         image: dependencyImage,
                         hostname: "nucleus-swiftbuild-regression",
                         hostWorkingDirectory: swiftBuildSource,
@@ -144,7 +144,7 @@ public enum NativeBuilderColliderRecipe {
                         buildWorkspace: PersistentWorkspaceDeclaration(
                             identity: PersistentWorkspaceIdentity(
                                 key: "nucleus-swiftbuild-tests",
-                                artifactTarget: .linuxARM64,
+                                artifactTarget: .linuxBuild,
                                 role: "build"),
                             capacityBytes: 50 * 1_024 * 1_024 * 1_024),
                         hostDependencyCache: cacheRoot.appending(
@@ -184,14 +184,14 @@ public enum NativeBuilderColliderRecipe {
                 packageRoot: swiftPMSource,
                 buildSystem: .native,
                 configuration: .release,
-                target: .host(identity: "aarch64-unknown-linux-gnu"),
+                target: .host(identity: NativeLinuxTarget.builder.targetTriple),
                 toolchainIdentity: "swift-6.4-"
                     + overlayManifest.swiftPackageManagerRevision,
                 maximumParallelism: SwiftBuildContext.defaultMaximumParallelism,
                 execution: .oci(
                     SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64,
+                        executionPlatform: .linuxBuild,
+                        artifactTarget: .linuxBuild,
                         image: dependencyImage,
                         hostname: "nucleus-swiftpm-overlay",
                         hostWorkingDirectory: swiftPMSource,
@@ -199,7 +199,7 @@ public enum NativeBuilderColliderRecipe {
                         buildWorkspace: PersistentWorkspaceDeclaration(
                             identity: PersistentWorkspaceIdentity(
                                 key: "nucleus-swiftpm-overlay",
-                                artifactTarget: .linuxARM64,
+                                artifactTarget: .linuxBuild,
                                 role: "build"),
                             capacityBytes: 50 * 1_024 * 1_024 * 1_024),
                         hostDependencyCache: cacheRoot.appending(
@@ -415,8 +415,8 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
             executable: assemblyScript,
             containerDirectory: "/collider-entrypoints/swiftpm-overlay")
         execution = OCIExecution(
-            executionPlatform: .linuxARM64OCI,
-            artifactTarget: .linuxARM64,
+            executionPlatform: .linuxBuild,
+            artifactTarget: .linuxBuild,
             imageID: image.path,
             hostname: "nucleus-swiftpm-overlay-artifact",
             workingDirectory: identityPathMap.executionPath(swiftPMSource),
@@ -616,7 +616,7 @@ private struct PrepareNativeBuilderDependencyImageAction: ColliderAction {
             ],
             lane: .hostExclusive,
             networkAccess: .contentAddressed,
-            executionPlatform: .linuxARM64OCI)
+            executionPlatform: .linuxBuild)
     }
 
     var environment: [String: String] { dependencyPreparation.environment }
@@ -655,8 +655,8 @@ private struct PrepareNativeBuilderDependencyImageAction: ColliderAction {
 
     private func resolverExecution() -> OCIExecution {
         OCIExecution(
-            executionPlatform: .linuxARM64OCI,
-            artifactTarget: .linuxARM64,
+            executionPlatform: .linuxBuild,
+            artifactTarget: .linuxBuild,
             imageID: resolverPreparation.imageID,
             hostname: "native-apt-resolver",
             workingDirectory: "/",
