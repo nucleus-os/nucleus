@@ -35,7 +35,9 @@ if [[ ! -f /unpacked/Release/libcef.so \
 fi
 
 find /distribution -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-cp -a /unpacked/. /distribution/
+# The entries, not the directory: /distribution is a mount whose own times
+# the container may not set, which copying `/unpacked/.` would attempt.
+find /unpacked -mindepth 1 -maxdepth 1 -exec cp -a {} /distribution/ \;
 # Nucleus renders through the GPU or not at all, so the software Vulkan
 # fallback does not ship.
 rm -f /distribution/Release/libvk_swiftshader.so /distribution/Release/vk_swiftshader_icd.json
