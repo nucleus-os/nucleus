@@ -340,16 +340,12 @@ jobs:
 
   # The Linux samples check builds the published SDK the way a Linux developer
   # does, on the Ubuntu LTS the SDK targets: the official swift.org toolchain
-  # and the distribution's development packages, on both architectures GitHub
-  # hosts.
+  # and the distribution's development packages, on x86_64, the only Linux
+  # architecture Nucleus supports.
   check-samples-linux:
     needs: [admission, publish-sdk]
     if: ${{ needs.publish-sdk.outputs.version != '' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-26.04, ubuntu-26.04-arm]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
       - name: Install the official Swift toolchain and the SDK's system packages

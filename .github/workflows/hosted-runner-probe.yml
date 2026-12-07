@@ -11,7 +11,7 @@ on:
       linux-labels:
         description: JSON array of Linux runner labels to probe
         required: true
-        default: '["ubuntu-26.04", "ubuntu-26.04-arm"]'
+        default: '["ubuntu-26.04"]'
         type: string
       macos-labels:
         description: JSON array of macOS runner labels to probe

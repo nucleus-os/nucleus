@@ -156,7 +156,7 @@ nothing to recover.
 A probe workflow runs on each candidate label and records:
 
 - free disk on `/` and any temporary volume;
-- whether `/dev/kvm` opens on `ubuntu-26.04` and `ubuntu-26.04-arm`;
+- whether `/dev/kvm` opens on `ubuntu-26.04`;
 - whether `vkms` loads on the hosted kernel, directly or from
   `linux-modules-extra`, and whether a KVM guest booting protected main's
   kernel configuration exposes `vkms` render and primary nodes;

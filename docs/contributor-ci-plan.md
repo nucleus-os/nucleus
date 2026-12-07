@@ -61,10 +61,11 @@ Residual risks are accepted and stated:
 ## Current State
 
 `.github/workflows/ci.yml` subscribes only to pushes to `main` and dispatches of
-a protected-main revision. Pull requests schedule no compute. The hosted
-`xcode-27`, `ubuntu-26.04`, and `ubuntu-26.04-arm` runners already build the
-samples against the published SDK, and the hosted `hygiene` job checks the
-React Native workspace and shell scripts.
+a protected-main revision. `.github/workflows/contributor-verification.yml`
+runs Phase 1's checks on every pull request and push to `main`; its gate has
+not yet been exercised by a fork. The hosted `xcode-27` and `ubuntu-26.04`
+runners already build the samples against the published SDK, and the hosted
+`hygiene` job checks the React Native workspace and shell scripts.
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
