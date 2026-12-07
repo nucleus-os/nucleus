@@ -38,7 +38,8 @@ jobs:
       - name: Probe the runner
         shell: bash
         run: |
-          set -uo pipefail
+          # A probe records failures rather than stopping at them.
+          set +e -uo pipefail
           summary="${GITHUB_STEP_SUMMARY}"
           section() { printf '\n### %s\n\n```\n' "$1" >> "$summary"; }
           end() { printf '```\n' >> "$summary"; }
@@ -130,7 +131,8 @@ jobs:
       - name: Probe the runner
         shell: bash
         run: |
-          set -uo pipefail
+          # A probe records failures rather than stopping at them.
+          set +e -uo pipefail
           summary="${GITHUB_STEP_SUMMARY}"
           section() { printf '\n### %s\n\n```\n' "$1" >> "$summary"; }
           end() { printf '```\n' >> "$summary"; }
