@@ -287,7 +287,14 @@ macOS.
 
 - **Manifest.** The generated `Package.swift` carries each dependency's and
   setting's platform conditions from the root manifest, so one manifest serves
-  both platforms. The root manifest states its Linux system libraries as
+  both platforms. Every edge into a target states that target's whole platform
+  set, the platforms some path from a product reaches it on, rather than only
+  the edge's own condition: swift-build's SwiftPM backend before 6.4.4 flattens
+  a product's transitive dependencies and keeps only the condition of the edge
+  that first reaches each one (swiftlang/swift-package-manager `d06a0ccca`), so
+  a single condition above the Linux host would let macOS build every Linux
+  target beneath it. The closure fails if an edge's own condition disagrees
+  with its dependency's platforms where its owner builds. The root manifest states its Linux system libraries as
   module-map `link` declarations and typed `.linkedLibrary` settings rather
   than private pkg-config files, and its experimental features as
   `.enableExperimentalFeature`, so every Linux setting the SDK closure reads

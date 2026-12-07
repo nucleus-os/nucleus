@@ -5,6 +5,17 @@ import Foundation
 /// one manifest serves on every platform it supports. The catalog's
 /// dependency edges include every platform, so the original declarations are
 /// read to carry each platform condition into the generated manifest.
+///
+/// Every edge into a dependency carries the dependency's whole platform set:
+/// the platforms on which some path from a product reaches it through edges
+/// that all include the platform. SwiftPM's swift-build backend flattens a
+/// product's transitive dependencies and keeps only the condition of the
+/// first edge that reaches each one, so a condition stated once, at the top
+/// of a platform-specific subgraph, would not reach the targets below it
+/// (swiftlang/swift-package-manager d06a0ccca, first released in 6.4.4).
+/// Stating each target's platforms on every edge into it is the same graph
+/// under any traversal; the closure fails if an edge's own condition says
+/// otherwise.
 struct SDKSourceClosure {
     static let productNames = ["Nucleus", "NucleusEngine", "NucleusFoundation"]
 
@@ -95,7 +106,8 @@ struct SDKSourceClosure {
         productTargets = pending.sorted()
 
         var visited: Set<String> = []
-        var declarations: [String: String] = [:]
+        var declared: [String: TargetDeclaration] = [:]
+        var edges: [String: [SupportedDependency]] = [:]
         var macOSEdges: [String: [String]] = [:]
         var packages: Set<String> = []
         var selected: [SwiftPackageSourceGraph.Target] = []
@@ -114,9 +126,25 @@ struct SDKSourceClosure {
             macOSEdges[name] = dependencies.filter {
                 $0.package == nil && $0.platforms.map { $0.contains(".macOS") } != false
             }.map(\.name).sorted()
+            declared[name] = declaration
+            edges[name] = dependencies
+            selected.append(target)
+        }
+        let reach = try Self.platformsReached(from: productTargets, through: edges)
+        var declarations: [String: String] = [:]
+        for (name, declaration) in declared {
+            // A dependency reached on no platform is built nowhere, and its
+            // edge says nothing.
+            let dependencies = (edges[name] ?? []).compactMap {
+                dependency -> SupportedDependency? in
+                guard let built = reach[dependency.node], !built.isEmpty else { return nil }
+                return SupportedDependency(
+                    name: dependency.name, package: dependency.package,
+                    platforms: Self.isEveryPlatform(built)
+                        ? nil : Self.platforms.map(\.swift).filter(built.contains))
+            }
             declarations[name] = try declaration.swiftSource(
                 name: name, dependencies: dependencies)
-            selected.append(target)
         }
         targets = selected.sorted { $0.name < $1.name }
         targetDeclarations = targets.compactMap { declarations[$0.name] }
@@ -131,6 +159,46 @@ struct SDKSourceClosure {
             macOSPending += macOSEdges[name] ?? []
         }
         macOSDependencies = macOSEdges.filter { macOSReached.contains($0.key) }
+    }
+
+    /// The platforms on which each target or package product is built: the
+    /// union, over paths from a product target, of the platforms every edge on
+    /// the path includes. Fails if an edge's condition, on the platforms its
+    /// owner builds for, differs from where its dependency is built, because
+    /// stating the dependency's platforms on the edge would then change the
+    /// graph.
+    private static func platformsReached(
+        from roots: [String], through edges: [String: [SupportedDependency]]
+    ) throws -> [String: Set<String>] {
+        let every = Set(platforms.map(\.swift))
+        var reach = Dictionary(uniqueKeysWithValues: roots.map { ($0, every) })
+        var pending = roots
+        while let owner = pending.popLast() {
+            let ownerPlatforms = reach[owner] ?? []
+            for edge in edges[owner] ?? [] {
+                let added = ownerPlatforms.intersection(edge.platforms.map(Set.init) ?? every)
+                let current = reach[edge.node] ?? []
+                guard !added.isSubset(of: current) else { continue }
+                reach[edge.node] = current.union(added)
+                pending.append(edge.node)
+            }
+        }
+        for (owner, ownerEdges) in edges {
+            let ownerPlatforms = reach[owner] ?? []
+            for edge in ownerEdges {
+                let stated = ownerPlatforms.intersection(edge.platforms.map(Set.init) ?? every)
+                guard stated == ownerPlatforms.intersection(reach[edge.node] ?? []) else {
+                    throw Failure.unsupportedDeclaration(
+                        "\(owner) → \(edge.name): its condition differs from \(edge.name)'s platforms"
+                    )
+                }
+            }
+        }
+        return reach
+    }
+
+    private static func isEveryPlatform(_ names: Set<String>) -> Bool {
+        names == Set(platforms.map(\.swift))
     }
 
     /// The SDK's spelling of the platforms a manifest condition names, or nil
@@ -299,6 +367,10 @@ struct SDKSourceClosure {
         let name: String
         let package: String?
         let platforms: [String]?
+
+        /// The dependency's node in the SDK's graph: a target by name, a
+        /// product by its package and name.
+        var node: String { package.map { "\($0)/\(name)" } ?? name }
 
         var swiftSource: String {
             let condition =
