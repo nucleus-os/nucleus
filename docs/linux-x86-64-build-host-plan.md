@@ -16,8 +16,7 @@ the machine that executes it. Linux arm64 is not a supported target.
 
 When the [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md)
 activates, the Linux host also builds Windows x86_64 by cross-compiling in the
-same containers, and runs Windows tests in a Windows virtual machine on its
-second GPU.
+same containers.
 
 Each host develops what it builds. Linux work is edited, built, tested, and run
 in the Linux host's own checkout; macOS and Android work on the M2. Neither
@@ -58,8 +57,9 @@ nothing else.
 The Linux machine is also a desktop. The account boundary keeps the builder
 from the developer's files and credentials; it does not contain a kernel or
 driver escape, the same residual risk the M2 accepts. Every CI GPU lane opens
-a DRM render node, which needs no DRM master and coexists with the desktop
-session. Tests that need a primary node to drive KMS outputs stay out of CI and
+the render node of the GPU that drives the desktop, which needs no DRM master
+and coexists with the desktop session. The host's other GPU is reserved for the
+user's own workloads; no build or lane opens it. Tests that need a primary node to drive KMS outputs stay out of CI and
 are qualified by hand on the same machine.
 
 Protected-main verification needs the Linux host online. While it is off, the
