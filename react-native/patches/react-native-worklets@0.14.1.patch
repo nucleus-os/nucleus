@@ -12,3 +12,27 @@ index 7bedd669477e7ac797a4c137b2b2bc9bc064eff3..fef6c6144d972d157d6f26e78ea58343
  #else
      pthread_setname_np(name.c_str());
      AsyncQueueImpl::runLoop(state);
+diff --git a/Common/cpp/worklets/RunLoop/EventLoop.cpp b/Common/cpp/worklets/RunLoop/EventLoop.cpp
+index 48d28102a01dbcb0ae766bd5e3fc94e93e133c67..a1a424f73e85a8c31448c6d2d8356a0f23dfa033 100644
+--- a/Common/cpp/worklets/RunLoop/EventLoop.cpp
++++ b/Common/cpp/worklets/RunLoop/EventLoop.cpp
+@@ -1,6 +1,7 @@
+ #include <worklets/RunLoop/EventLoop.h>
+ #include <worklets/WorkletRuntime/WorkletRuntime.h>
+ 
++#include <algorithm>
+ #include <memory>
+ #include <string>
+ #include <thread>
+diff --git a/Common/cpp/worklets/Tools/JSISerializer.cpp b/Common/cpp/worklets/Tools/JSISerializer.cpp
+index 146de04f1a312c5506de81a149006ead3f92fff3..5cc0fed23f2c08598d6527435e393c9ca1d0123b 100644
+--- a/Common/cpp/worklets/Tools/JSISerializer.cpp
++++ b/Common/cpp/worklets/Tools/JSISerializer.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <cxxabi.h>
+ 
++#include <algorithm>
+ #include <memory>
+ #include <sstream>
+ #include <string>

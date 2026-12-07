@@ -1,3 +1,15 @@
+diff --git a/Common/cpp/reanimated/CSS/common/values/CSSColor.cpp b/Common/cpp/reanimated/CSS/common/values/CSSColor.cpp
+index ef143d95868f78cd99b35ae11ce70947705a4510..0c974a82d5f28635660b337b1c396aa2860c61a3 100644
+--- a/Common/cpp/reanimated/CSS/common/values/CSSColor.cpp
++++ b/Common/cpp/reanimated/CSS/common/values/CSSColor.cpp
+@@ -2,6 +2,7 @@
+ #include <reanimated/CSS/svg/values/SVGBrush.h>
+ #include <reanimated/CSS/utils/props.h>
+ 
++#include <algorithm>
+ #include <utility>
+ 
+ #include <string>
 diff --git a/Common/cpp/reanimated/CSS/core/transition/CSSPlatformTransitionProxy.cpp b/Common/cpp/reanimated/CSS/core/transition/CSSPlatformTransitionProxy.cpp
 index eebb1a5c80a55cb2464fe7fbc7691883f5e15fa6..d66341f2a33baae7322160964a3f9ec1f3e8a2be 100644
 --- a/Common/cpp/reanimated/CSS/core/transition/CSSPlatformTransitionProxy.cpp
@@ -21,6 +33,53 @@ index eebb1a5c80a55cb2464fe7fbc7691883f5e15fa6..d66341f2a33baae7322160964a3f9ec1
  
      bool routable = allowPlatform && canRoute(propertyName, settings.easingConfig);
      if (routable && hasValue) {
+diff --git a/Common/cpp/reanimated/CSS/interpolation/operations/OperationsStyleInterpolator.cpp b/Common/cpp/reanimated/CSS/interpolation/operations/OperationsStyleInterpolator.cpp
+index 61cdc2dbc04bf73d58b51fcf3a009be1fde61b33..0937bde422567e59e00ab0c60fd3736f7b4a2f85 100644
+--- a/Common/cpp/reanimated/CSS/interpolation/operations/OperationsStyleInterpolator.cpp
++++ b/Common/cpp/reanimated/CSS/interpolation/operations/OperationsStyleInterpolator.cpp
+@@ -3,6 +3,8 @@
+ #include <reanimated/CSS/interpolation/filters/FilterOperation.h>
+ #include <reanimated/CSS/interpolation/transforms/TransformOperation.h>
+ 
++#include <algorithm>
++
+ namespace reanimated::css {
+ 
+ // OperationsStyleInterpolator implementation
+diff --git a/Common/cpp/reanimated/CSS/interpolation/transforms/TransformOperationInterpolator.cpp b/Common/cpp/reanimated/CSS/interpolation/transforms/TransformOperationInterpolator.cpp
+index 0371ab5ce8e0958fd797c2a0f6c988b04d85c2b5..79123ae80bd0c90bd884c6457dba8152cad25f1d 100644
+--- a/Common/cpp/reanimated/CSS/interpolation/transforms/TransformOperationInterpolator.cpp
++++ b/Common/cpp/reanimated/CSS/interpolation/transforms/TransformOperationInterpolator.cpp
+@@ -5,6 +5,7 @@
+ #include <reanimated/CSS/interpolation/transforms/operations/skew.h>
+ #include <reanimated/CSS/interpolation/transforms/operations/translate.h>
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <limits>
+ #include <utility>
+diff --git a/Common/cpp/reanimated/CSS/interpolation/values/ValueInterpolator.cpp b/Common/cpp/reanimated/CSS/interpolation/values/ValueInterpolator.cpp
+index ccd4d88d561309ee4eb561419494c079d4873112..0f77d093084556f236f1b5dbccd9a33b36e74109 100644
+--- a/Common/cpp/reanimated/CSS/interpolation/values/ValueInterpolator.cpp
++++ b/Common/cpp/reanimated/CSS/interpolation/values/ValueInterpolator.cpp
+@@ -1,5 +1,6 @@
+ #include <reanimated/CSS/interpolation/values/ValueInterpolator.h>
+ 
++#include <algorithm>
+ #include <memory>
+ #include <utility>
+ 
+diff --git a/Common/cpp/reanimated/CSS/utils/algorithms.cpp b/Common/cpp/reanimated/CSS/utils/algorithms.cpp
+index fa793c3ba3a373c2b085396945f1c8923cb969bc..03df48e6fd5557fb465c690ce911b7fa800a60f9 100644
+--- a/Common/cpp/reanimated/CSS/utils/algorithms.cpp
++++ b/Common/cpp/reanimated/CSS/utils/algorithms.cpp
+@@ -1,5 +1,6 @@
+ #include <reanimated/CSS/utils/algorithms.h>
+ 
++#include <algorithm>
+ #include <vector>
+ 
+ namespace reanimated::css {
 diff --git a/Common/cpp/reanimated/Tools/PlatformDepMethodsHolder.h b/Common/cpp/reanimated/Tools/PlatformDepMethodsHolder.h
 index 0dd062cce36ee06ce86ffeea7ee14c4aee4ac085..0172475a80f925fc5ba2dba4e0af095f6e1c424f 100644
 --- a/Common/cpp/reanimated/Tools/PlatformDepMethodsHolder.h
