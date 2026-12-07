@@ -20,8 +20,9 @@ Collider has two build roles, and every task belongs to exactly one:
   qualification, CEF's Linux distribution, Android with the image's official
   `linux-x86_64` NDK and swift.org's Android SDK, and Windows once the
   [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md) activates.
-  No builder image exists. Podman runs only the Debian, Fedora, and Arch
-  images that package qualification installs into.
+  No builder image exists, and Collider runs no container: package
+  qualification is a workflow matrix of `container:` jobs in Debian, Fedora,
+  and Arch images on `ubuntu-26.04`.
 
 A role job plans and executes only its own role's tasks. It fetches every task
 the other role owns, and every task whose identity protected main has already
@@ -164,7 +165,6 @@ A probe workflow runs on each candidate label and records:
   the image's AppArmor policy, and binds the canonical paths;
 - the time to install the declared Ubuntu packages, and the NDK revisions the
   image installs;
-- whether rootless Podman runs an offline qualification container;
 - whether `MTLCreateSystemDefaultDevice()` returns a device that
   `NucleusRendererMetalTests` accept, on `xcode-27` and `xcode-27-xlarge`;
 - the Xcode builds the `xcode-27` image installs.

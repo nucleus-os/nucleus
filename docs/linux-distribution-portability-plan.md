@@ -265,7 +265,8 @@ removal qualification belong to that plan; this phase remains focused on one
 unchanged runtime artifact across host distributions.
 
 Build the artifact once. Exercise that exact staged artifact in a sequential
-runtime matrix, in containers on the Linux build host, containing:
+runtime matrix of workflow `container:` jobs on hosted `ubuntu-26.04`
+runners, each image pinned by digest, containing:
 
 1. Ubuntu 26.04 LTS, the minimum supported glibc ABI;
 2. the newest Ubuntu release;

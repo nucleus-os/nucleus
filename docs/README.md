@@ -165,7 +165,7 @@ Linux SDK above.
 
 1. Phases 3 through 5 of the
    [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md): build
-   roles in place of compile-time platforms, the rootless Podman backend, and
+   roles in place of compile-time platforms, the bubblewrap build sandbox, and
    the native Linux graph, on hosted runners and the developer's Linux machine.
 2. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
    fetch products by task identity from GHCR, run protected main as hosted

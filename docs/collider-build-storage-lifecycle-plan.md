@@ -63,12 +63,10 @@ files.
 
 ## Phase 4 — Retain images by reference
 
-`cache status` classifies every Podman image in the store by the qualification
-lane that references its digest. Prune keeps the images the current graph
-references and removes every other image with its layers.
-
-Gate: after a qualification image's pinned digest changes, the store holds
-only the new image, and `cache status` reports no unknown images.
+Status: superseded. Collider holds no container image once Phase 7 of the
+[Linux x86_64 build role plan](linux-x86-64-build-host-plan.md) deletes Apple
+container; package qualification pulls its images in workflow `container:`
+jobs, which keep nothing.
 
 ## Phase 5 — Collect after every successful graph command
 

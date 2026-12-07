@@ -71,8 +71,10 @@ on the LTS image GitHub ships. The runtime matrix of the
 [portability plan](linux-distribution-portability-plan.md#phase-6-qualify-one-artifact-across-distributions)
 separately runs protected main's 26.04-built artifact on the newest release.
 
-Podman runs only package qualification: the Debian, Fedora, and Arch images
-that the native packages install into, pulled by digest and run offline.
+Collider runs no container on Linux. Package qualification installs the
+native packages into Debian, Fedora, and Arch images as workflow `container:`
+jobs on hosted `ubuntu-26.04` runners, pinned by digest; it checks what ships,
+not code under development, so it runs in CI alone.
 
 ## Hardware
 
@@ -179,14 +181,12 @@ unshares the network, PID, and IPC namespaces, runs as the invoking user with
 no added capability, and owns cancellation and log capture through Collider's
 process execution. Its persistent workspaces are Collider-owned directories in
 the store, which report allocated size and apply the declared capacity as a
-diagnostic and pruning threshold. Implement `OCIRuntimeBackend` over rootless Podman for
-package qualification alone: image pulls by digest, offline execution, bind
-mounts, cancellation, logs, and pruning.
+diagnostic and pruning threshold. The Linux role has no OCI backend.
 
 Replace operating-system-driven host augmentation with the two explicit build
 roles. Setup on Linux:
 
-- installs the declared Ubuntu packages, bubblewrap, Podman, Java, Bun, and the
+- installs the declared Ubuntu packages, bubblewrap, Java, Bun, and the
   downloader prerequisites;
 - installs the official x86_64 Swift 6.4 toolchain where the host has none;
 - creates the invoking account's store in its XDG base directories;
