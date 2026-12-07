@@ -433,9 +433,11 @@ package final class ReactScrollComponentView: ReactBaseComponentView {
         if props.pagingEnabled, viewport > 0 {
             let position = current / viewport
             let page =
-                speed > 0 ? position.rounded(.down) + 1
-                : speed < 0 ? position.rounded(.up) - 1
-                : position.rounded()
+                speed > 0
+                ? position.rounded(.down) + 1
+                : speed < 0
+                    ? position.rounded(.up) - 1
+                    : position.rounded()
             return place(page * viewport)
         }
         let base = props.disableIntervalMomentum ? current : along(proposed)

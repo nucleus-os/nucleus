@@ -176,9 +176,9 @@ Linux SDK above.
 4. Complete the CI and development separation plan with Phase 4: every
    development account fetches protected-main's attested products instead of
    building them.
-5. Complete [contributor CI](contributor-ci-plan.md): hosted checks and
-   GPU-free lanes for every pull request, then approved commits in a
-   contributor tenant on each host, with GPU lanes behind per-commit approval.
+5. Complete [contributor CI](contributor-ci-plan.md): every pull request
+   verified on GitHub-hosted runners alone, fetching protected-main's products,
+   with GPU lanes in software and hardware left to the protected-main sweep.
 6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    Linux host.

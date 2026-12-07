@@ -228,5 +228,5 @@ Gate:
 - Do not fetch first-party Swift build state, add an action cache, or add
   remote execution. Only declared products cross.
 - Do not verify contributor pull requests here. The
-  [contributor CI plan](contributor-ci-plan.md) owns that, in a tenant of its
-  own.
+  [contributor CI plan](contributor-ci-plan.md) owns that, on GitHub-hosted
+  runners alone.

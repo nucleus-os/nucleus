@@ -15,8 +15,8 @@ dispatches are unsupported. They do not schedule Nucleus compute. Any remote
 event or revision that reaches a shared entrypoint outside the declared `main`
 contract fails before checkout, Collider setup, or repository-controlled
 execution. Untrusted revisions are verified only under the
-[contributor CI plan](contributor-ci-plan.md), in a tenant of their own, never
-by this workflow or its runner group.
+[contributor CI plan](contributor-ci-plan.md), on GitHub-hosted runners, never
+by this workflow, its runner group, or any self-hosted runner.
 
 The personal M2 Ultra is the only macOS builder. Automated `main` runs execute
 in one dedicated non-admin macOS account, `nucleus-builder`, which owns the CI

@@ -6,225 +6,173 @@ is complete.
 
 ## Invariant
 
-A pull request from anyone is verified before it is merged, without its code
-reaching anything protected main, the maintainer, or the maintainer's network
-depends on. Contributor verification is advisory. Code that controls the
-machine it runs on can forge its own result, so the maintainer's review at
-merge is what admits code to protected main, and the protected-main sweep that
-follows the merge is the gate. Once merged, contributor code runs in the
-trusted CI tenant like any other revision of `main`; this plan protects only
-against code the maintainer has not yet reviewed.
+A pull request from anyone is verified before it is merged, and its code runs
+only on standard GitHub-hosted runners. No self-hosted runner, and no machine
+the maintainer owns, executes code the maintainer has not reviewed.
 
-Verification runs in tiers:
+Contributor verification is advisory. It catches what an honest contributor
+broke, quickly and at no cost to the project's hosts. The maintainer's review
+at merge admits code to protected main. The protected-main sweep that follows,
+on real hardware, is the gate, and a regression only real hardware exposes is
+caught there and reverted. When the maintainer wants hardware evidence before
+merging, they check out the reviewed pull request in their own development
+account, as they would before running any code.
 
-1. **GitHub-hosted runners.** Every pull request runs its hygiene checks,
-   Collider's host tests, and every lane that needs no GPU or physical
-   hardware, after GitHub's first-time-contributor approval and nothing else.
-   Hosted runners are discarded after each job and hold nothing of the
-   project's, so this tier needs no approval of its own. It never builds the
-   samples: a sample compiles only against a complete SDK distribution of the
-   pull request, and this tier assembles none. Most pull requests need no
-   other tier.
-2. **The contributor tenant.** Android lanes, the SDK distribution and the
-   samples built against it, and the rest of what hosted runners cannot run,
-   execute on the M2 Ultra and the Linux host in a third account,
-   `nucleus-contributor`, beside the CI and development accounts, and only for
-   an exact commit the maintainer approved.
-3. **Allowlisted contributors.** Members of the `nucleus-os/contributors` team
-   reach the contributor tenant without per-commit approval, unless the pull
-   request changes code that executes during the build. A GPU lane always
-   needs per-commit approval.
+Hosted verification is practical because it builds almost nothing from cold.
+Each hosted lane fetches protected main's attested products and compiles only
+what the pull request changed. Each lane runs the image and toolchain protected
+main used for it, so the fetched products' task identities match:
 
-No workflow that a pull request supplies can address a self-hosted runner.
-Approval binds to one commit, and a new push needs a new approval. The job that
-runs contributor code holds no token or secret.
+- the macOS lanes on `xcode-27`, with the exact Xcode build the M2 uses;
+- the Linux lanes on `ubuntu-26.04`, in the x86_64 builder image under rootless
+  Podman;
+- the Android lanes on `ubuntu-26.04-arm`, in the arm64 builder image the M2
+  uses.
+
+Hardware lanes run on software implementations: Vulkan on Mesa's lavapipe, and
+the DRM lanes against `vkms` inside a KVM guest. A lane that needs specific
+hardware behaviour, a physical device, or more than a standard hosted runner
+provides runs only in the protected-main sweep.
 
 ## Threat Model
 
-The adversary is anyone who can open a pull request, including an allowlisted
-contributor whose account is compromised. Build code is native code: Swift
-package manifests, macros, and plugins, Bun lifecycle scripts, Collider
-recipes, test binaries, and shell tools all execute on the host, not only
-inside offline containers. What they must not reach:
+The adversary is anyone who can open a pull request. Build code is native
+code: package manifests, macros, plugins, Bun lifecycle scripts, Collider
+recipes, test binaries, and shell tools all execute on the runner. The design
+keeps every one of them on a runner that GitHub discards after the job:
 
-- **The CI tenant's store.** Its caches and products feed the SDK publication
-  and, later, signing. The contributor tenant shares no store, account,
-  container service, or read access with it, exactly as development does
-  under the separation plan.
-- **The developer's data and credentials.** The account boundary keeps the
-  tenant from both, as it keeps the builder from them.
-- **The runner registration and GitHub write access.** Each contributor job
-  runs on a just-in-time ephemeral runner whose installation is root-owned. The
-  job that executes contributor code has `permissions: {}`.
-- **The local network.** The tenant reaches the internet only through a host
-  proxy that admits the origins protected main's acquisition declares. A pull
-  request cannot add an origin, reach a private address, or use the host's
-  address to contact anything else.
-- **Other contributors' results.** The tenant keeps verified products between
-  runs and discards all build state after every run, so one pull request
-  cannot poison the compiler caches or workspaces of the next.
-- **The machine's capacity.** The tenant admits work against the smallest
-  share of any store, under a hard job timeout and a disk quota, and runs only
-  when an approval or the allowlist admits it, so opening pull requests cannot
-  occupy the machine.
+- **Self-hosted runners.** A fork pull request runs its own copy of the
+  workflow, so it can name any runner label. The `nucleus` runner group admits
+  only `.github/workflows/ci.yml` on `refs/heads/main`, so a rewritten workflow
+  that targets it starts no job. No other self-hosted runner group exists.
+- **Credentials.** Workflows triggered by `pull_request` from a fork receive a
+  read-only token and no secret. No contributor workflow uses
+  `pull_request_target`.
+- **Caches.** A pull request writes GitHub Actions cache entries only in its
+  own scope and reads the base branch's. The contributor workflow also runs on
+  pushes to `main`, which writes the base entries. A pull request therefore
+  cannot poison another pull request's cache or main's.
+- **Products.** Hosted lanes fetch only products protected main attested, and
+  verify each attestation before use. A contributor run publishes, signs, and
+  attests nothing.
+- **Abuse.** GitHub requires approval before a first-time contributor's
+  workflows run.
 
 Residual risks are accepted and stated:
 
-- A kernel, firmware, hypervisor, or container escape on a host gives the
-  attacker the host. This is the same residual the CI tenant carries.
-- A GPU lane runs contributor code on the GPU that drives the maintainer's
-  desktop session, where a driver defect can expose another context's memory.
-  This is why every GPU lane needs per-commit approval.
-- A contributor result can be forged, so it is never a merge gate on its own.
+- A contributor's result can be forged, so it is never a merge gate on its own.
+- A regression visible only on real hardware is found after merge.
 
 ## Current State
 
-`.github/workflows/ci.yml` subscribes only to pushes to `main` and to dispatches
-of a protected-main revision. A hosted `admission` job rejects every other
-context before any checkout. The `nucleus` runner group is restricted to that
-workflow. Pull requests schedule no compute. The hosted `xcode-27` and
-`ubuntu-26.04` runners already build the samples against the published SDK,
-and the hosted `hygiene` job checks the React Native workspace and shell
-scripts.
+`.github/workflows/ci.yml` subscribes only to pushes to `main` and dispatches
+of a protected-main revision, and its `nucleus` runner group is restricted to
+that workflow. Pull requests schedule no compute. The hosted `xcode-27`,
+`ubuntu-26.04`, and `ubuntu-26.04-arm` runners already build the samples
+against the published SDK. The hosted `hygiene` job checks the React Native
+workspace and the shell scripts.
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
-A `contributor-checks` workflow runs on `pull_request` on hosted runners only:
-`tools/check-hygiene.sh` over the whole tree, and
-`swift test --package-path collider` and
-`swift test --package-path collider/engine` on `xcode-27`. The workflow
-definition comes from the pull request, which is safe only because it reaches
-nothing but disposable hosted runners with a read-only token and no secret.
+A `contributor-verification` workflow runs on `pull_request` and on pushes to
+`main`. On a pull request it runs:
 
-Gate: a pull request from a fork runs both jobs after GitHub's
-first-time-contributor approval. A fork pull request that rewrites the workflow
-to target the `nucleus` group, or any self-hosted label, is refused by the
-runner group without starting a job.
+- `tools/check-hygiene.sh` over the whole tree;
+- `swift test --package-path collider` and
+  `swift test --package-path collider/engine` on `xcode-27`.
 
-## Phase 2: Build and Test on Hosted Runners
+GitHub's approval for first-time contributors is enabled.
 
-Collider runs on hosted `xcode-27` and `ubuntu-26.04` runners from a contributor
-setup. It fetches protected main's attested products, so a 4-vCPU runner
-builds only what the pull request changed. Each lane declares whether it needs
-a GPU, physical hardware, the M2's Android builder, or the SDK distribution.
-The hosted job runs every lane that needs none of them, and lists the lanes it
-left to the contributor tenant. The SDK distribution and the samples check are
-always among them.
+Gate: a pull request from a fork runs both jobs after first-time approval. A
+fork pull request that rewrites any workflow to target the `nucleus` group, or
+any self-hosted label, starts no job there.
 
-Gate: a pull request that changes NucleusUI runs the macOS lanes on `xcode-27`;
-one that changes the compositor runs the GPU-free Linux lanes on
-`ubuntu-26.04`. Both fetch every fetchable product of their merge base and
-report the lanes they left to the tenant. Each lane's hosted wall time is
-recorded here.
+## Phase 2: Measure the Hosted Runners
 
-## Phase 3: Provision the Contributor Tenant
+On a standard `xcode-27`, `ubuntu-26.04`, and `ubuntu-26.04-arm` runner, install
+Collider through contributor setup. Fetch every fetchable product of main's tip
+that each runner's lanes consume. Then build a representative pull request's
+change. Record:
 
-Commissioning a contributor tenant creates `nucleus-contributor` and runs
-contributor setup as that account, exactly as commissioning the CI tenant does.
-CI-specific additions:
+- the share of fetchable tasks whose identity matches the fetched product;
+- the free disk left after the fetch and after the build;
+- each lane's wall time, cold and with compiler caches restored;
+- whether the `xcode-27` runner exposes a Metal device that the Metal lanes
+  accept.
 
-- **Store.** The tenant's store sits on a volume of its own with a quota: an
-  APFS volume in the system container on macOS, or a file system of its own on
-  Linux. Verified protected-main products persist in it, and each run checks
-  every product it uses against the product's attested digest. Persistent
-  workspaces, compiler caches, SwiftPM scratch, and task state are deleted when
-  every run ends, whatever the outcome.
-- **Capacity.** The store declares the smallest capacity share of any account
-  on the host. Its runner and container service keep the standard QoS class.
-- **Network.** Every connection the tenant makes goes through a host proxy
-  that admits the acquisition origins declared at protected main's tip, by
-  host name. Packet filtering by user ID refuses every other destination:
-  `pf` on macOS, nftables `meta skuid` on Linux.
-- **Runner.** The tenant runs just-in-time ephemeral runners in a
-  `nucleus-contributor` runner group restricted to the
-  `contributor-verification` workflow on `refs/heads/main`. Each installation
-  is root-owned, and every job has a hard timeout.
+The measurements decide which lanes Phase 3 and Phase 4 run on hosted runners.
+A lane whose fetch misses, whose disk does not fit, or which cannot finish
+inside the hosted job limit, runs only in the protected-main sweep.
 
-Gate:
+Gate: the measurements and the resulting lane assignment are recorded here.
 
-- Hostile probes running as the tenant cannot read the developer's or the
-  builder's checkout, store, or home.
-- They cannot reach a private address, a link-local address, or an origin
-  absent from main's declared list.
-- They cannot outlive their job, exceed the quota, or alter the runner
-  installation.
-- After a run that wrote into its compiler cache and workspaces, the next run
-  starts with neither.
-- A product altered in place fails digest verification and is fetched again.
+## Phase 3: Build and Test on Hosted Runners
 
-## Phase 4: Dispatch Approved Commits to the Tenant
+Collider gains contributor host roles for the three hosted runners. They run
+the lanes protected main assigns to the M2 and to the Linux host, in the same
+images and with the same toolchains, and they never publish. The Android role
+on `ubuntu-26.04-arm` runs the Android native builds in the M2's arm64 builder
+image under rootless Podman.
 
-A `contributor-verification` workflow on `main` runs on `pull_request_target`,
-so its definition always comes from `main`. Its jobs:
+Each lane declares what it needs: a GPU, a DRM primary node, physical hardware,
+or the SDK distribution. Each job runs the lanes its role can run that the pull
+request's change reaches, according to Phase 2's assignment. Compiler caches
+persist through the GitHub Actions cache, keyed by lane and toolchain. Each
+job's summary lists the lanes it left to the protected-main sweep.
 
-1. **Admission.** A hosted job captures the pull request's head commit,
-   classifies its author, and lists its changed paths, reading all of them
-   through the API as data. A change counts as build-executing when it touches
-   any of:
-   - a `Package.swift` or `Package.resolved`;
-   - `bun.lock` or a `package.json`;
-   - Collider recipes;
-   - `.github/`, `tools/`, or `collider-setup.sh`.
-2. **Approval.** When the author is not on the allowlist, or the change is
-   build-executing, the verification job declares the
-   `contributor-verification` environment, whose required reviewer is the
-   maintainer. Approving that environment approves this run, and this run's
-   commit alone. Otherwise the job runs without the environment.
-3. **Verification.** The job runs on the tenant's runner with
-   `permissions: {}`. It checks out the commit admission captured, by its full
-   hash, never "the pull request's head", and runs the lanes Phase 2 left to
-   the tenant, including the SDK distribution. It uploads Collider's run
-   summary and the SDK release as artifacts.
-4. **Samples.** A stock hosted runner per platform whose SDK release the
-   tenant produced builds the samples, as protected main's samples check does,
-   but against that release instead of a published version. The job assembles
-   the release into a local `nucleus-sdk` repository. Its manifest names the
-   binary artifacts by path, and it is tagged with the version after the
-   latest published one. A SwiftPM mirror in the check's own configuration
-   redirects the samples' `nucleus-sdk` dependency to that repository, so
-   `tools/check-samples.sh` accepts a local SDK repository in place of a
-   published version. Nothing reaches the `nucleus-sdk` repository, its
-   releases, or its documentation site.
-5. **Reporting.** A hosted job reads the run summary and the samples result as
-   data, and posts advisory commit statuses on that commit. It runs nothing
-   from the pull request.
+Gate: a pull request that changes NucleusUI runs the macOS lanes on `xcode-27`.
+One that changes the compositor runs the Linux lanes on `ubuntu-26.04`. One
+that changes the React Native runtime builds Android on `ubuntu-26.04-arm`.
+Each fetches every product Phase 2 found matching and compiles only the
+change. A pull request's cache writes are invisible to every other pull
+request.
 
-Every new push creates a new run, so it needs its own approval.
+## Phase 4: Run the GPU Lanes in Software
 
-Gate:
+The `gpu-headless` lanes run on Mesa's lavapipe Vulkan driver on
+`ubuntu-26.04`. The `gpu-drm` lanes boot a KVM guest that runs the protected-main
+kernel configuration with `vkms` loaded, and run the DRM fixtures against its
+render and primary nodes. The macOS Metal lanes run on `xcode-27` when Phase 2
+found a usable Metal device; otherwise they run only in the protected-main
+sweep. A test that asserts behaviour specific to a vendor's driver declares
+hardware and stays in the sweep.
 
-- An unapproved commit from a fork starts no job on the tenant.
-- A commit pushed after approval runs only after its own approval.
-- An allowlisted author's build-executing change waits for approval, and the
-  same author's other changes run without it.
-- The verification job's environment holds no token.
-- A pull request that changes a public API a sample uses fails its samples
-  check, and leaves `nucleus-sdk` untouched.
-- The status names the exact commit it verified.
+Gate: a pull request that breaks external-frame import fails
+`gpuDRM_externalFramesImportAndReleaseInOrder` under `vkms`. The `gpu-headless`
+lanes pass on lavapipe at main's tip. Every lane that declares hardware is
+listed as left to the sweep.
 
-## Phase 5: Admit GPU Lanes on Per-Commit Approval
+## Phase 5: Check the Samples Against the Pull Request's SDK
 
-The tenant runs the GPU lanes: Metal on the M2, and on the Linux host the
-render node of the GPU that drives the desktop. The tenant never opens the
-host's second GPU or a DRM primary node. A GPU lane requires the
-`contributor-gpu` environment for every commit, allowlisted authors included.
+The samples compile only against a complete SDK distribution, so they wait for
+the lanes that produce one. The macOS job on `xcode-27` builds the pull
+request's SDK release. A following job on a fresh `xcode-27` runner assembles
+it into a local `nucleus-sdk` repository:
 
-Gate: an allowlisted author's commit runs its non-GPU tenant lanes without
-approval and its GPU lanes only after approval. A GPU lane that opens a primary
-node or the reserved GPU fails.
+- Its manifest names the binary artifacts by path.
+- It is tagged with the version after the latest published one.
+
+A SwiftPM mirror in the check's own configuration redirects the samples'
+`nucleus-sdk` dependency to that repository, so `tools/check-samples.sh`
+accepts a local SDK repository in place of a published version. The Linux
+samples follow once Phase 7 of the
+[Swift SDK distribution plan](swift-sdk-distribution-plan.md) exports the Linux
+SDK. Nothing reaches the `nucleus-sdk` repository, its releases, or its
+documentation site.
+
+Gate: a pull request that changes a public API a sample uses fails its samples
+check, and leaves `nucleus-sdk` untouched.
 
 ## Explicit Non-Goals
 
-- Do not run contributor code in the CI tenant, the developer's account, or
-  any store either of them uses.
-- Do not run a workflow definition that a pull request supplies on a
-  self-hosted runner, or give the job that executes contributor code a token or
-  secret.
+- Do not run contributor code on a self-hosted runner or any machine the
+  maintainer owns. A lane hosted runners cannot run is verified after merge. A
+  self-hosted contributor tenant would need a plan and a threat model of its
+  own.
+- Do not use `pull_request_target`, larger hosted runners, or any secret for
+  contributor verification.
 - Do not treat a contributor result as a merge gate or a release input; only
   the protected-main sweep is either.
 - Do not let contributor runs publish, sign, or attest anything, or fetch
   anything protected main did not attest. A contributor SDK release exists only
-  as a workflow artifact and in the samples check's local repository.
-- Do not run contributor lanes in a macOS virtual machine on the M2. The M2
-  has no nested virtualization, so the Android container lanes could not run
-  there.
+  inside its workflow run.
