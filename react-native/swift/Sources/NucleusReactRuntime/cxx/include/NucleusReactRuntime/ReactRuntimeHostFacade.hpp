@@ -77,6 +77,15 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ReactRuntimeHostFacade final {
     bool blockNativeResponder{false};
   };
   ResponderState responderState(int surfaceId) const noexcept;
+  // Sends a mounted scroll view's scroll event to JavaScript. An event naming
+  // a view that is no longer a mounted scroll view is dropped.
+  RuntimeHostResult dispatchScrollEvent(
+      int tag,
+      ScrollEventType type,
+      const ScrollMetrics &metrics) noexcept;
+  // Records a mounted scroll view's content offset in its Fabric state, so
+  // layout and measurement in JavaScript see where the content is.
+  RuntimeHostResult updateScrollContentOffset(int tag, double x, double y) noexcept;
   // Drain the CallInvoker work queued outside the owner's calls (timer fires,
   // network and native-module callbacks). Each drained callback also drains
   // microtasks queued by the user code it invoked. Returns the number of

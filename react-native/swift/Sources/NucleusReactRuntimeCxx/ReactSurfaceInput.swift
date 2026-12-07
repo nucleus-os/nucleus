@@ -67,11 +67,35 @@ package struct ReactResponderState: Sendable, Equatable {
     }
 }
 
+/// A mounted scroll view's events, as React Native's `ScrollViewEventEmitter`
+/// names them.
+package enum ReactScrollEventType: Sendable, Equatable {
+    case scroll, beginDrag, endDrag, momentumBegin, momentumEnd
+}
+
+/// React Native's scroll event payload.
+package struct ReactScrollMetrics: Sendable, Equatable {
+    package var contentOffset: Point
+    package var contentSize: Size
+    package var containerSize: Size
+    package var contentInset: EdgeInsets
+    /// Points per millisecond, as UIKit reports a drag's release; `endDrag`
+    /// alone carries it.
+    package var velocity: Point = .zero
+    /// Where the content comes to rest; `endDrag` alone carries it.
+    package var targetContentOffset: Point = .zero
+    /// Monotonic seconds.
+    package var timestamp: Double
+}
+
 /// Where a surface's input goes: the runtime that renders it.
 @MainActor
 package protocol ReactSurfaceInputSink: AnyObject {
     func dispatchTouch(_ phase: ReactTouchPhase, _ input: ReactTouchInput)
     func dispatchPointer(_ phase: ReactPointerPhase, _ input: ReactPointerInput)
+    func dispatchScrollEvent(_ type: ReactScrollEventType, tag: Int, metrics: ReactScrollMetrics)
+    /// Records where a scroll view's content is in its Fabric state.
+    func updateScrollContentOffset(tag: Int, offset: Point)
     func responderState(surfaceID: Int) -> ReactResponderState
 }
 
@@ -238,25 +262,13 @@ package final class ReactSurfaceTouchHandler {
         }
     }
 
-    /// A native gesture (a scroll) wants the surface's touches. JavaScript
-    /// keeps them when it holds the responder and blocks native responders;
-    /// otherwise every active touch is cancelled in JavaScript and the
-    /// gesture may proceed.
-    package func nativeGestureWillBegin() -> Bool {
-        if let sink, sink.responderState(surfaceID: surfaceID).blockNativeResponder {
-            return false
-        }
-        for (key, touch) in activeTouches {
-            let input = touchInput(
-                identifier: touch.identifier,
-                target: touch.target,
-                location: .zero,
-                force: 0,
-                timestamp: 0)
-            sink?.dispatchTouch(.cancel, input)
-            activeTouches[key] = nil
-        }
-        return true
+    /// Whether a native gesture (a scroll) may take the surface's touches:
+    /// not while JavaScript holds the responder and blocks native responders.
+    /// A gesture that takes a touch cancels it through the scene, which sends
+    /// the view that held it a cancellation and JavaScript a touch cancel.
+    package func allowsNativeGesture() -> Bool {
+        guard let sink else { return true }
+        return !sink.responderState(surfaceID: surfaceID).blockNativeResponder
     }
 
     func pointerLeftSurface() {

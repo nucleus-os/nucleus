@@ -464,6 +464,164 @@ import Testing
         #expect(!document.needsDisplay)
         #expect(!scroll.clipView.needsDisplay)
     }
+
+    // MARK: - Insets, phases, resting offsets, and programmatic moves
+
+    @Test func contentInsetsExtendTheRangeBothWays() {
+        let scroll = makeScrollView()
+        scroll.contentInsets = EdgeInsets(top: 20, bottom: 30)
+        #expect(scroll.minimumOffset == Point(x: 0, y: -20))
+        #expect(scroll.maximumOffset == Point(x: 0, y: 330))
+
+        scroll.contentOffset = Point(x: 0, y: -500)
+        #expect(scroll.contentOffset.y == -20)
+        scroll.contentOffset = Point(x: 0, y: 500)
+        #expect(scroll.contentOffset.y == 330)
+    }
+
+    @Test func disablingScrollingStopsUserInputButNotProgrammaticMoves() {
+        let scroll = makeScrollView()
+        scroll.isScrollEnabled = false
+        #expect(
+            scroll.handleEvent(
+                Event(type: .scrollWheel, scrollDeltaY: 30, scrollSource: .finger))
+                == .notHandled)
+        #expect(scroll.contentOffset == .zero)
+
+        scroll.setContentOffset(Point(x: 0, y: 120), animated: false)
+        #expect(scroll.contentOffset.y == 120)
+    }
+
+    @Test func anAnimatedMoveReportsItsPhaseAndTarget() {
+        let scroll = makeScrollView()
+        var phases: [ScrollInteractionPhase] = []
+        scroll.onInteractionPhaseChange = { _ in phases.append(scroll.interactionPhase) }
+
+        scroll.setContentOffset(Point(x: 0, y: 200), animated: true)
+        #expect(scroll.interactionPhase == .animating)
+        #expect(scroll.restingTarget == Point(x: 0, y: 200))
+        #expect(scroll.contentOffset == .zero, "it moves on presentation frames")
+
+        _ = scroll.uiContext.advanceAnimations(predictedPresentationNanoseconds: 0)
+        _ = scroll.uiContext.advanceAnimations(
+            predictedPresentationNanoseconds: 1_000_000_000)
+        #expect(scroll.contentOffset.y == 200)
+        #expect(phases == [.animating, .idle])
+        #expect(scroll.restingTarget == nil)
+    }
+
+    /// Paging is a resting offset: a slow release past half a page still
+    /// settles on a page boundary, and the drag reports each phase.
+    @Test func aRestingOffsetSettlesADragOnAPage() {
+        let scroll = makeScrollView(content: Size(width: 100, height: 1_000))
+        scroll.restingOffset = { proposed, _ in
+            Point(x: 0, y: (proposed.y / 100).rounded() * 100)
+        }
+        var phases: [ScrollInteractionPhase] = []
+        scroll.onInteractionPhaseChange = { _ in phases.append(scroll.interactionPhase) }
+
+        _ = scroll.handleEvent(
+            Event(type: .pointerDown, location: Point(x: 50, y: 90), timestampNanoseconds: 0))
+        _ = scroll.handleEvent(
+            Event(
+                type: .pointerDragged, location: Point(x: 50, y: 20),
+                timestampNanoseconds: 1_000_000_000))
+        _ = scroll.handleEvent(
+            Event(
+                type: .pointerUp, location: Point(x: 50, y: 20),
+                timestampNanoseconds: 2_000_000_000))
+        #expect(scroll.contentOffset.y == 70)
+        #expect(scroll.restingTarget == Point(x: 0, y: 100))
+
+        _ = scroll.uiContext.advanceAnimations(predictedPresentationNanoseconds: 0)
+        _ = scroll.uiContext.advanceAnimations(
+            predictedPresentationNanoseconds: 1_000_000_000)
+        #expect(scroll.contentOffset.y == 100)
+        #expect(phases == [.dragging, .decelerating, .idle])
+    }
+
+    /// A drag that begins on a view that captures presses becomes a scroll
+    /// once it travels: the view's press is cancelled and the content moves
+    /// with the pointer from where the drag began.
+    @Test func aDragThatBeginsOnACapturingViewBecomesAScroll() {
+        let scroll = ScrollView()
+        scroll.frame = Rect(x: 0, y: 0, width: 100, height: 100)
+        let document = View()
+        document.frame = Rect(x: 0, y: 0, width: 100, height: 400)
+        let row = PressRecordingView()
+        row.frame = Rect(x: 0, y: 40, width: 100, height: 40)
+        document.addSubview(row)
+        scroll.documentView = document
+        let window = Window(title: "Scroll")
+        window.setContentView(scroll)
+        window.orderFront()
+        let scene = WindowScene(inMemoryWindows: [window])
+        scene.displayBounds = Rect(x: 0, y: 0, width: 400, height: 400)
+        scroll.layoutIfNeeded()
+
+        _ = scene.dispatchEvent(
+            Event(type: .pointerDown, location: Point(x: 50, y: 60), button: .left))
+        _ = scene.dispatchEvent(
+            Event(type: .pointerDragged, location: Point(x: 50, y: 56), button: .left))
+        #expect(row.events == [.pointerDown, .pointerDragged], "short of the takeover distance")
+        #expect(scroll.contentOffset == .zero)
+
+        _ = scene.dispatchEvent(
+            Event(type: .pointerDragged, location: Point(x: 50, y: 30), button: .left))
+        #expect(row.events == [.pointerDown, .pointerDragged, .pointerCancelled])
+        #expect(scroll.contentOffset.y == 30)
+        #expect(scroll.interactionPhase == .dragging)
+
+        _ = scene.dispatchEvent(
+            Event(type: .pointerDragged, location: Point(x: 50, y: 20), button: .left))
+        _ = scene.dispatchEvent(
+            Event(type: .pointerUp, location: Point(x: 50, y: 20), button: .left))
+        #expect(scroll.contentOffset.y == 40)
+        #expect(row.events.last == .pointerCancelled, "the row saw nothing after it")
+    }
+
+    @Test func aDisabledScrollViewLeavesTheSequenceWithTheView() {
+        let scroll = ScrollView()
+        scroll.frame = Rect(x: 0, y: 0, width: 100, height: 100)
+        let document = View()
+        document.frame = Rect(x: 0, y: 0, width: 100, height: 400)
+        let row = PressRecordingView()
+        row.frame = Rect(x: 0, y: 40, width: 100, height: 40)
+        document.addSubview(row)
+        scroll.documentView = document
+        scroll.isScrollEnabled = false
+        let window = Window(title: "Scroll")
+        window.setContentView(scroll)
+        window.orderFront()
+        let scene = WindowScene(inMemoryWindows: [window])
+        scene.displayBounds = Rect(x: 0, y: 0, width: 400, height: 400)
+        scroll.layoutIfNeeded()
+
+        _ = scene.dispatchEvent(
+            Event(type: .pointerDown, location: Point(x: 50, y: 60), button: .left))
+        _ = scene.dispatchEvent(
+            Event(type: .pointerDragged, location: Point(x: 50, y: 10), button: .left))
+        _ = scene.dispatchEvent(
+            Event(type: .pointerUp, location: Point(x: 50, y: 10), button: .left))
+        #expect(row.events == [.pointerDown, .pointerDragged, .pointerUp])
+        #expect(scroll.contentOffset == .zero)
+    }
+}
+
+/// A view that captures every pointer sequence and records what it receives.
+@MainActor
+private final class PressRecordingView: View {
+    var events: [EventType] = []
+
+    override func handleEvent(_ event: Event) -> EventHandling {
+        switch event.type {
+        case .pointerDown, .pointerDragged, .pointerUp, .pointerCancelled:
+            events.append(event.type)
+            return .capture
+        default:
+            return .notHandled
+        }
+    }
 }
 
 /// The virtualized list. Rows are recycled, which is what makes a list of ten

@@ -34,6 +34,9 @@
 #include <react/renderer/components/image/ImageProps.h>
 #include <react/renderer/components/root/RootComponentDescriptor.h>
 #include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
+#include <react/renderer/components/scrollview/ScrollViewEventEmitter.h>
+#include <react/renderer/components/scrollview/ScrollViewProps.h>
+#include <react/renderer/components/scrollview/ScrollViewState.h>
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
 #include <react/renderer/components/text/ParagraphState.h>
 #include <react/renderer/components/text/RawTextProps.h>
@@ -74,6 +77,7 @@
 #include <react/renderer/components/rnreanimated/REASharedTransitionBoundaryComponentDescriptor.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -462,6 +466,43 @@ class ReactRuntimeHostImpl final {
   }
   const JavaScriptExecutionContext &executionContext() const { return executionContext_; }
 
+  // One call from the owner. JavaScript work queued during it (Fabric's event
+  // loop, events, module callbacks) runs when the outermost call's own work
+  // finishes, as React Native runs it on the JavaScript thread's next turn,
+  // never nested inside the code that queued it.
+  class OwnerCall final {
+   public:
+    explicit OwnerCall(ReactRuntimeHostImpl &host) noexcept
+        : host_(host),
+          outermost_(!host.executionContext_.isCurrent()),
+          scope_(host.executionContext_) {}
+    ~OwnerCall() {
+      if (outermost_) {
+        host_.finishTurn();
+      }
+    }
+    OwnerCall(const OwnerCall &) = delete;
+    OwnerCall &operator=(const OwnerCall &) = delete;
+
+   private:
+    ReactRuntimeHostImpl &host_;
+    bool outermost_;
+    JavaScriptExecutionContext::Scope scope_;
+  };
+
+  OwnerCall beginOwnerCall() noexcept { return OwnerCall(*this); }
+
+  void finishTurn() noexcept {
+    if (jsInvoker_ == nullptr || jsInvoker_->isShutdown()) {
+      return;
+    }
+    try {
+      jsInvoker_->drainPending();
+    } catch (const std::exception &exception) {
+      logRuntimeHostf("finishing the owner's turn failed: %s", exception.what());
+    }
+  }
+
   std::size_t drainPendingJSCalls() {
     if (jsInvoker_ == nullptr) {
       return 0;
@@ -667,6 +708,7 @@ class ReactRuntimeHostImpl final {
     fabric_ = std::make_unique<FabricRuntime>(
         *runtime_,
         executionContext_,
+        jsInvoker_,
         std::move(textMeasure),
         animationFrameClock_,
         [errors = jsErrorHandler_](
@@ -729,6 +771,24 @@ class ReactRuntimeHostImpl final {
     }
     fabric_->dispatchPointer(phase, pointer);
     runtime_->drainMicrotasks();
+  }
+
+  void dispatchScrollEvent(
+      int tag,
+      nucleus::react::ScrollEventType type,
+      const nucleus::react::ScrollMetrics &metrics) {
+    if (fabric_ == nullptr) {
+      throw std::runtime_error("Fabric runtime is not installed");
+    }
+    fabric_->dispatchScrollEvent(tag, type, metrics);
+    runtime_->drainMicrotasks();
+  }
+
+  void updateScrollContentOffset(int tag, double x, double y) {
+    if (fabric_ == nullptr) {
+      throw std::runtime_error("Fabric runtime is not installed");
+    }
+    fabric_->updateScrollContentOffset(tag, x, y);
   }
 
   nucleus::react::ReactRuntimeHostFacade::ResponderState responderState(int surfaceId) const {
@@ -814,47 +874,48 @@ class ReactRuntimeHostImpl final {
     ConstantsFactory constantsFactory_;
   };
 
-  class ImmediateEventBeat final : public facebook::react::EventBeat {
+  // Fabric's event beat, delivering queued events on the JavaScript thread's
+  // next turn, as React Native's run-loop event beat delivers them once per
+  // turn of the UI run loop: never inside the code that dispatched them, such
+  // as React's commit emitting `onLayout`.
+  //
+  // A synchronous request is delivered the same way. React Native answers one
+  // by blocking the UI thread on the JavaScript thread; on Nucleus the owner
+  // is both, so nothing waits for it.
+  class OwnerTurnEventBeat final : public facebook::react::EventBeat {
    public:
-    ImmediateEventBeat(
+    OwnerTurnEventBeat(
         std::shared_ptr<OwnerBox> ownerBox,
         facebook::react::RuntimeScheduler &runtimeScheduler,
-        const JavaScriptExecutionContext &context)
-        : EventBeat(std::move(ownerBox), runtimeScheduler), context_(context) {}
+        std::shared_ptr<RuntimeJSCallInvoker> jsInvoker)
+        : EventBeat(ownerBox, runtimeScheduler),
+          beatOwner_(std::move(ownerBox)),
+          jsInvoker_(std::move(jsInvoker)) {}
 
     void request() const override {
-      requireOwnerCall("request");
       EventBeat::request();
-      if (isInducing_) {
+      if (induceQueued_.exchange(true)) {
         return;
       }
-      isInducing_ = true;
-      induce();
-      isInducing_ = false;
+      jsInvoker_->invokeAsync(
+          [this, ownerBox = beatOwner_](facebook::jsi::Runtime &) {
+            // The beat lives as long as the dispatcher that owns it.
+            if (ownerBox->owner.lock() == nullptr) {
+              return;
+            }
+            induceQueued_ = false;
+            induce();
+          });
     }
 
-    void requestSynchronous(facebook::react::Tag tag) const override {
-      requireOwnerCall("requestSynchronous");
-      EventBeat::requestSynchronous(tag);
-      if (isInducing_) {
-        return;
-      }
-      isInducing_ = true;
-      induce();
-      isInducing_ = false;
+    void requestSynchronous(facebook::react::Tag /*tag*/) const override {
+      request();
     }
 
    private:
-    void requireOwnerCall(const char *operation) const {
-      if (!context_.isCurrent()) {
-        throw std::runtime_error(
-            std::string("ImmediateEventBeat::") + operation +
-            " called outside the runtime owner's call");
-      }
-    }
-
-    const JavaScriptExecutionContext &context_;
-    mutable bool isInducing_{false};
+    std::shared_ptr<OwnerBox> beatOwner_;
+    std::shared_ptr<RuntimeJSCallInvoker> jsInvoker_;
+    mutable std::atomic<bool> induceQueued_{false};
   };
 
   class NucleusMountingObserver final {
@@ -870,6 +931,22 @@ class ReactRuntimeHostImpl final {
 
     void setObserver(std::shared_ptr<nucleus::react::MountingObserver> observer) {
       observer_ = std::move(observer);
+    }
+
+    // A command React dispatched to a mounted view, after the transactions
+    // already captured.
+    void dispatchCommand(
+        const facebook::react::ShadowView &shadowView,
+        const std::string &name,
+        const folly::dynamic &arguments) {
+      if (observer_ == nullptr) {
+        return;
+      }
+      observer_->didDispatchCommand(
+          static_cast<std::int32_t>(shadowView.surfaceId),
+          static_cast<std::int32_t>(shadowView.tag),
+          name,
+          folly::toJson(arguments));
     }
 
     void captureTransaction(
@@ -1075,6 +1152,9 @@ class ReactRuntimeHostImpl final {
       if (componentName == "Image" || componentName == "RCTImage") {
         return nucleus::react::MountComponentKind::Image;
       }
+      if (componentName == "ScrollView") {
+        return nucleus::react::MountComponentKind::ScrollView;
+      }
       return nucleus::react::MountComponentKind::Other;
     }
 
@@ -1093,7 +1173,8 @@ class ReactRuntimeHostImpl final {
       } else if (
           kind != nucleus::react::MountComponentKind::Root &&
           kind != nucleus::react::MountComponentKind::View &&
-          kind != nucleus::react::MountComponentKind::Image) {
+          kind != nucleus::react::MountComponentKind::Image &&
+          kind != nucleus::react::MountComponentKind::ScrollView) {
         return nullptr;
       }
       return static_cast<const facebook::react::BaseViewProps *>(shadowView.props.get());
@@ -1107,6 +1188,60 @@ class ReactRuntimeHostImpl final {
         return nullptr;
       }
       return static_cast<const facebook::react::ImageProps *>(shadowView.props.get());
+    }
+
+    // A scroll view's props and the content size its Fabric state holds.
+    static std::optional<nucleus::react::ScrollViewContent> scrollViewContent(
+        const facebook::react::ShadowView &shadowView,
+        nucleus::react::MountComponentKind kind) {
+      if (kind != nucleus::react::MountComponentKind::ScrollView || shadowView.props == nullptr) {
+        return std::nullopt;
+      }
+      const auto &props =
+          static_cast<const facebook::react::ScrollViewProps &>(*shadowView.props);
+      nucleus::react::ScrollViewContent content{};
+      if (shadowView.state != nullptr) {
+        const auto state = std::static_pointer_cast<
+            const facebook::react::ConcreteState<facebook::react::ScrollViewState>>(
+            shadowView.state);
+        const auto size = state->getData().getContentSize();
+        content.contentWidth = size.width;
+        content.contentHeight = size.height;
+      }
+      content.scrollEnabled = props.scrollEnabled;
+      content.horizontal = props.horizontal;
+      content.showsHorizontalScrollIndicator = props.showsHorizontalScrollIndicator;
+      content.showsVerticalScrollIndicator = props.showsVerticalScrollIndicator;
+      content.pagingEnabled = props.pagingEnabled;
+      content.snapToInterval = props.snapToInterval;
+      content.snapToOffsets.assign(props.snapToOffsets.begin(), props.snapToOffsets.end());
+      content.snapToStart = props.snapToStart;
+      content.snapToEnd = props.snapToEnd;
+      content.snapToAlignment = nucleus::react::SnapAlignment::Start;
+      if (props.snapToAlignment.has_value()) {
+        switch (*props.snapToAlignment) {
+          case facebook::react::ScrollViewSnapToAlignment::Start:
+            content.snapToAlignment = nucleus::react::SnapAlignment::Start;
+            break;
+          case facebook::react::ScrollViewSnapToAlignment::Center:
+            content.snapToAlignment = nucleus::react::SnapAlignment::Center;
+            break;
+          case facebook::react::ScrollViewSnapToAlignment::End:
+            content.snapToAlignment = nucleus::react::SnapAlignment::End;
+            break;
+        }
+      }
+      content.disableIntervalMomentum = props.disableIntervalMomentum;
+      content.contentInset = nucleus::react::EdgeInsets{
+          .top = props.contentInset.top,
+          .left = props.contentInset.left,
+          .bottom = props.contentInset.bottom,
+          .right = props.contentInset.right,
+      };
+      content.initialContentOffsetX = props.contentOffset.x;
+      content.initialContentOffsetY = props.contentOffset.y;
+      content.scrollEventThrottle = props.scrollEventThrottle;
+      return content;
     }
 
     static const facebook::react::RawTextProps *rawTextProps(
@@ -1563,6 +1698,9 @@ class ReactRuntimeHostImpl final {
             out.imageSource = imgProps->sources.front().uri;
           }
           break;
+        case nucleus::react::MountComponentKind::ScrollView:
+          out.scrollView = scrollViewContent(shadowView, kind);
+          break;
         case nucleus::react::MountComponentKind::Root:
         case nucleus::react::MountComponentKind::Other:
           break;
@@ -1628,9 +1766,11 @@ class ReactRuntimeHostImpl final {
         const facebook::react::ShadowNode &) override {}
 
     void schedulerDidDispatchCommand(
-        const facebook::react::ShadowView &,
-        const std::string &,
-        const folly::dynamic &) override {}
+        const facebook::react::ShadowView &shadowView,
+        const std::string &commandName,
+        const folly::dynamic &arguments) override {
+      observer_.dispatchCommand(shadowView, commandName, arguments);
+    }
 
     void schedulerDidSendAccessibilityEvent(
         const facebook::react::ShadowView &,
@@ -1674,25 +1814,26 @@ class ReactRuntimeHostImpl final {
     FabricRuntime(
         facebook::jsi::Runtime &runtime,
         const JavaScriptExecutionContext &executionContext,
+        std::shared_ptr<RuntimeJSCallInvoker> jsInvoker,
         nucleus::react::TextMeasureFunction textMeasure,
         std::shared_ptr<NucleusAnimationFrameClock> animationFrameClock,
         RuntimeJSCallInvoker::ErrorHandler reportError)
         : runtime_(runtime),
           executionContext_(executionContext),
           contextContainer_(std::make_shared<facebook::react::ContextContainer>()),
-          // An exception escaping JavaScript Fabric runs, such as an event
-          // handler's, is reported as React Native's runtime executor does.
-          runtimeExecutor_([this, reportError](
+          // React Native's runtime executor contract: work runs on the
+          // JavaScript thread's next turn, never inside the call that queued
+          // it. Fabric's event loop and the event beat rely on it.
+          jsInvoker_(std::move(jsInvoker)),
+          runtimeExecutor_([invoker = jsInvoker_, alive = std::weak_ptr<const int>(lifetime_)](
                                std::function<void(facebook::jsi::Runtime &)> &&callback) {
-            try {
-              callback(runtime_);
-            } catch (facebook::jsi::JSError &error) {
-              reportError(runtime_, error);
-            } catch (const std::exception &exception) {
-              facebook::jsi::JSError error(
-                  runtime_, std::string("Non-JS exception: ") + exception.what());
-              reportError(runtime_, error);
-            }
+            // Work still queued when this runtime is destroyed is dropped.
+            invoker->invokeAsync(
+                [alive, callback = std::move(callback)](facebook::jsi::Runtime &runtime) {
+                  if (alive.lock() != nullptr) {
+                    callback(runtime);
+                  }
+                });
           }),
           runtimeScheduler_(std::make_shared<facebook::react::RuntimeScheduler>(
               runtimeExecutor_,
@@ -1765,10 +1906,8 @@ class ReactRuntimeHostImpl final {
           .bridgelessBindingsExecutor = std::nullopt,
           .runtimeExecutor = runtimeExecutor_,
           .eventBeatFactory = [this](std::shared_ptr<facebook::react::EventBeat::OwnerBox> ownerBox) {
-            return std::make_unique<ImmediateEventBeat>(
-                std::move(ownerBox),
-                *runtimeScheduler_,
-                executionContext_);
+            return std::make_unique<OwnerTurnEventBeat>(
+                std::move(ownerBox), *runtimeScheduler_, jsInvoker_);
           },
           .commitHooks = {},
           .animationChoreographer = std::move(animationFrameClock),
@@ -1807,16 +1946,15 @@ class ReactRuntimeHostImpl final {
 
     void configureSurface(int surfaceId, double width, double height) {
       auto &surface = ensureSurface(surfaceId);
-      const auto maxWidth = static_cast<facebook::react::Float>(
-          width > 0 ? width : std::numeric_limits<facebook::react::Float>::infinity());
-      const auto maxHeight = static_cast<facebook::react::Float>(
-          height > 0 ? height : std::numeric_limits<facebook::react::Float>::infinity());
-      const auto minWidth = static_cast<facebook::react::Float>(width > 0 ? width : 0);
-      const auto minHeight = static_cast<facebook::react::Float>(height > 0 ? height : 0);
+      // The surface is exactly the size of the view that shows it, as React
+      // Native's iOS surface view constrains its surface.
+      const facebook::react::Size size{
+          .width = static_cast<facebook::react::Float>(std::max(0.0, width)),
+          .height = static_cast<facebook::react::Float>(std::max(0.0, height))};
       surface.constraintLayout(
           facebook::react::LayoutConstraints{
-              .minimumSize = {.width = minWidth, .height = minHeight},
-              .maximumSize = {.width = maxWidth, .height = maxHeight},
+              .minimumSize = size,
+              .maximumSize = size,
               .layoutDirection = facebook::react::LayoutDirection::LeftToRight},
           facebook::react::LayoutContext{});
       if (surface.getStatus() == facebook::react::SurfaceHandler::Status::Registered) {
@@ -1918,6 +2056,87 @@ class ReactRuntimeHostImpl final {
     // W3C pointer events. Fabric's pointer processor derives enter, leave,
     // over, and out from the targets of successive events, so the platform
     // reports only down, move, up, cancel, and leaving the surface.
+    // React Native's scroll events, on the emitter of the scroll view `tag`
+    // names.
+    void dispatchScrollEvent(
+        facebook::react::Tag tag,
+        nucleus::react::ScrollEventType type,
+        const nucleus::react::ScrollMetrics &metrics) {
+      const auto view = mountingObserver_.mountedView(tag);
+      if (!view.has_value() || view->eventEmitter == nullptr ||
+          view->componentName == nullptr ||
+          std::string_view(view->componentName) != "ScrollView") {
+        return;
+      }
+      const auto emitter =
+          std::static_pointer_cast<const facebook::react::ScrollViewEventEmitter>(
+              view->eventEmitter);
+      facebook::react::ScrollEvent event{};
+      event.contentOffset = {
+          .x = static_cast<facebook::react::Float>(metrics.contentOffsetX),
+          .y = static_cast<facebook::react::Float>(metrics.contentOffsetY)};
+      event.contentSize = {
+          .width = static_cast<facebook::react::Float>(metrics.contentWidth),
+          .height = static_cast<facebook::react::Float>(metrics.contentHeight)};
+      event.containerSize = {
+          .width = static_cast<facebook::react::Float>(metrics.containerWidth),
+          .height = static_cast<facebook::react::Float>(metrics.containerHeight)};
+      event.contentInset = {
+          .left = static_cast<facebook::react::Float>(metrics.insetLeft),
+          .top = static_cast<facebook::react::Float>(metrics.insetTop),
+          .right = static_cast<facebook::react::Float>(metrics.insetRight),
+          .bottom = static_cast<facebook::react::Float>(metrics.insetBottom)};
+      event.zoomScale = 1;
+      event.timestamp = static_cast<facebook::react::Float>(metrics.timestamp);
+      switch (type) {
+        case nucleus::react::ScrollEventType::Scroll:
+          emitter->onScroll(event);
+          break;
+        case nucleus::react::ScrollEventType::BeginDrag:
+          emitter->onScrollBeginDrag(event);
+          break;
+        case nucleus::react::ScrollEventType::EndDrag: {
+          facebook::react::ScrollEndDragEvent endDrag(event);
+          endDrag.velocity = {
+              .x = static_cast<facebook::react::Float>(metrics.velocityX),
+              .y = static_cast<facebook::react::Float>(metrics.velocityY)};
+          endDrag.targetContentOffset = {
+              .x = static_cast<facebook::react::Float>(metrics.targetContentOffsetX),
+              .y = static_cast<facebook::react::Float>(metrics.targetContentOffsetY)};
+          emitter->onScrollEndDrag(endDrag);
+          break;
+        }
+        case nucleus::react::ScrollEventType::MomentumBegin:
+          emitter->onMomentumScrollBegin(event);
+          break;
+        case nucleus::react::ScrollEventType::MomentumEnd:
+          emitter->onMomentumScrollEnd(event);
+          break;
+      }
+    }
+
+    // A scroll view's content offset into its Fabric state, as React Native's
+    // iOS scroll view records it, keeping the bounding rectangle layout set.
+    void updateScrollContentOffset(facebook::react::Tag tag, double x, double y) {
+      const auto view = mountingObserver_.mountedView(tag);
+      if (!view.has_value() || view->state == nullptr || view->componentName == nullptr ||
+          std::string_view(view->componentName) != "ScrollView") {
+        return;
+      }
+      const auto state = std::static_pointer_cast<
+          const facebook::react::ConcreteState<facebook::react::ScrollViewState>>(view->state);
+      const facebook::react::Point offset{
+          .x = static_cast<facebook::react::Float>(x),
+          .y = static_cast<facebook::react::Float>(y)};
+      state->updateState(
+          [offset](const facebook::react::ScrollViewState &previous)
+              -> facebook::react::StateData::Shared {
+            auto next = previous;
+            next.contentOffset = offset;
+            return std::make_shared<const facebook::react::ScrollViewState>(std::move(next));
+          });
+    }
+
     void dispatchPointer(
         nucleus::react::PointerPhase phase,
         const nucleus::react::PointerInput &input) {
@@ -2115,6 +2334,8 @@ class ReactRuntimeHostImpl final {
     facebook::jsi::Runtime &runtime_;
     const JavaScriptExecutionContext &executionContext_;
     std::shared_ptr<facebook::react::ContextContainer> contextContainer_;
+    std::shared_ptr<RuntimeJSCallInvoker> jsInvoker_;
+    const std::shared_ptr<const int> lifetime_ = std::make_shared<const int>(0);
     facebook::react::RuntimeExecutor runtimeExecutor_;
     std::shared_ptr<facebook::react::RuntimeScheduler> runtimeScheduler_;
     // A descriptor registry retains references into its provider registry. Keep
@@ -2947,7 +3168,7 @@ RuntimeHostResult ReactRuntimeHostFacade::evaluateBytecode(const std::string &pa
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->evaluateBytecode(path.c_str());
   });
 }
@@ -2959,7 +3180,7 @@ RuntimeHostResult ReactRuntimeHostFacade::evaluateJavaScriptSource(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->evaluateJavaScriptSource(source.c_str(), sourceUrl.c_str());
   });
 }
@@ -2971,7 +3192,7 @@ RuntimeHostResult ReactRuntimeHostFacade::evaluateJavaScriptForString(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     return impl_->evaluateJavaScriptForString(source.c_str(), sourceUrl.c_str());
   });
 }
@@ -2981,7 +3202,7 @@ RuntimeHostResult ReactRuntimeHostFacade::installFabric() noexcept {
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->installFabricRuntime();
   });
 }
@@ -2991,7 +3212,7 @@ RuntimeHostResult ReactRuntimeHostFacade::registerSurface(int surfaceId) noexcep
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->registerSurface(surfaceId);
   });
 }
@@ -3004,7 +3225,7 @@ RuntimeHostResult ReactRuntimeHostFacade::configureSurface(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->configureSurface(surfaceId, width, height);
   });
 }
@@ -3014,7 +3235,7 @@ RuntimeHostResult ReactRuntimeHostFacade::stopSurface(int surfaceId) noexcept {
     if (impl_ == nullptr) {
       return;
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->stopSurface(surfaceId);
   });
 }
@@ -3026,7 +3247,7 @@ RuntimeHostResult ReactRuntimeHostFacade::runApplication(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->reportingJavaScriptErrors(
         [&] { impl_->runApplication(surfaceId, appKey.c_str()); });
   });
@@ -3039,7 +3260,7 @@ RuntimeHostResult ReactRuntimeHostFacade::dispatchTouch(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->dispatchTouch(phase, touch);
   });
 }
@@ -3051,8 +3272,34 @@ RuntimeHostResult ReactRuntimeHostFacade::dispatchPointer(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->dispatchPointer(phase, pointer);
+  });
+}
+
+RuntimeHostResult ReactRuntimeHostFacade::dispatchScrollEvent(
+    int tag,
+    ScrollEventType type,
+    const ScrollMetrics &metrics) noexcept {
+  return invokeRuntimeHostEntry([this, tag, type, &metrics] {
+    if (impl_ == nullptr) {
+      throw std::runtime_error("React runtime host facade is moved-from");
+    }
+    const auto ownerCall = impl_->beginOwnerCall();
+    impl_->dispatchScrollEvent(tag, type, metrics);
+  });
+}
+
+RuntimeHostResult ReactRuntimeHostFacade::updateScrollContentOffset(
+    int tag,
+    double x,
+    double y) noexcept {
+  return invokeRuntimeHostEntry([this, tag, x, y] {
+    if (impl_ == nullptr) {
+      throw std::runtime_error("React runtime host facade is moved-from");
+    }
+    const auto ownerCall = impl_->beginOwnerCall();
+    impl_->updateScrollContentOffset(tag, x, y);
   });
 }
 
@@ -3061,7 +3308,7 @@ ReactRuntimeHostFacade::ResponderState ReactRuntimeHostFacade::responderState(
   if (impl_ == nullptr) {
     return {};
   }
-  const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+  const auto ownerCall = impl_->beginOwnerCall();
   return impl_->responderState(surfaceId);
 }
 
@@ -3070,7 +3317,7 @@ RuntimeHostResult ReactRuntimeHostFacade::drainPendingJSCalls() noexcept {
     if (impl_ == nullptr) {
       return 0u;
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     return static_cast<unsigned int>(impl_->drainPendingJSCalls());
   });
 }
@@ -3080,7 +3327,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setJSWorkWakeHandler(JSWorkWake wake) 
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->setJSWorkWakeHandler(std::move(wake));
   });
 }
@@ -3095,7 +3342,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setAnimationFrameScheduler(
         if (impl_ == nullptr) {
           throw std::runtime_error("React runtime host facade is moved-from");
         }
-        const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+        const auto ownerCall = impl_->beginOwnerCall();
         impl_->setAnimationFrameScheduler(
             std::move(requestFrame), std::move(cancelFrame));
       });
@@ -3107,7 +3354,7 @@ RuntimeHostResult ReactRuntimeHostFacade::deliverAnimationFrame(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->reportingJavaScriptErrors([&] {
       impl_->deliverAnimationFrame(static_cast<std::uint64_t>(timestampNanoseconds));
     });
@@ -3132,7 +3379,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setCommandHandler(HostCommand handler)
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->setCommandHandler(std::move(handler));
   });
 }
@@ -3145,7 +3392,7 @@ RuntimeHostResult ReactRuntimeHostFacade::callFunctionOnModule(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->reportingJavaScriptErrors(
         [&] { impl_->callFunctionOnModule(moduleName, methodName, argumentsJson); });
   });
@@ -3157,7 +3404,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setJavaScriptLogHandler(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->setJavaScriptLogHandler(std::move(handler));
   });
 }
@@ -3167,7 +3414,7 @@ RuntimeHostResult ReactRuntimeHostFacade::enableDevelopment(DevelopmentHandler h
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->enableDevelopment(std::move(handler));
   });
 }
@@ -3177,7 +3424,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setAppState(const std::string &state) 
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->setAppState(state.c_str());
   });
 }
@@ -3187,7 +3434,7 @@ unsigned int ReactRuntimeHostFacade::surfaceCount() const noexcept {
     if (impl_ == nullptr) {
       return 0u;
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     return static_cast<unsigned int>(impl_->surfaceCount());
   } catch (...) {
     return 0u;
@@ -3199,7 +3446,7 @@ FabricMountReport ReactRuntimeHostFacade::readFabricMountReport() const noexcept
     if (impl_ == nullptr) {
       return FabricMountReport{};
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     return impl_->readFabricMountReport();
   } catch (...) {
     return FabricMountReport{};
@@ -3212,7 +3459,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setMountingObserver(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->setMountingObserver(std::move(observer));
   });
 }
@@ -3223,7 +3470,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setTextMeasureFunction(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    const auto ownerCall = impl_->beginOwnerCall();
     impl_->setTextMeasureFunction(std::move(measure));
   });
 }

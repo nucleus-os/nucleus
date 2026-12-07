@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace nucleus::react {
 
@@ -22,6 +23,7 @@ enum class MountComponentKind : int {
   View = 2,
   Text = 3,
   Image = 4,
+  ScrollView = 5,
 };
 
 enum class TextAlignment : int {
@@ -132,6 +134,38 @@ struct ViewStyle {
   Cursor cursor;
 };
 
+// Where `snapToInterval` aligns a snap point within the scroll view.
+enum class SnapAlignment : int {
+  Start = 0,
+  Center = 1,
+  End = 2,
+};
+
+// The props and state of a mounted `ScrollView` that NucleusUI's scroll view
+// takes. The content size is the Fabric state's bounding rectangle of the
+// scroll view's children; `initialContentOffset` is the `contentOffset` prop,
+// which applies when the view is created.
+struct ScrollViewContent {
+  double contentWidth;
+  double contentHeight;
+  bool scrollEnabled;
+  bool horizontal;
+  bool showsHorizontalScrollIndicator;
+  bool showsVerticalScrollIndicator;
+  bool pagingEnabled;
+  double snapToInterval;
+  std::vector<double> snapToOffsets;
+  bool snapToStart;
+  bool snapToEnd;
+  SnapAlignment snapToAlignment;
+  bool disableIntervalMomentum;
+  EdgeInsets contentInset;
+  double initialContentOffsetX;
+  double initialContentOffsetY;
+  // Milliseconds between `onScroll` events; 0 sends one for every change.
+  double scrollEventThrottle;
+};
+
 struct TextAttributes {
   std::string fontFamily;
   float fontSize;
@@ -166,6 +200,8 @@ struct MountMutation {
   // resolves this through the substrate image registry; only
   // present when the mutation targets an Image component.
   std::optional<std::string> imageSource;
+  // Present when the mutation targets a `ScrollView`.
+  std::optional<ScrollViewContent> scrollView;
 };
 
 // Abstract C++ observer of Fabric mount mutations. C++ code in
@@ -173,20 +209,34 @@ struct MountMutation {
 // and, for each Fabric scheduler transaction, calls
 // `didMount(mutation)` for every mutation in the transaction followed
 // by a single `didFinishTransaction(surfaceId)` to mark the batch
-// boundary.
+// boundary. A command React dispatches to a mounted view (`scrollTo`) arrives
+// through `didDispatchCommand`, after every transaction already finished, so
+// it applies to the views those transactions mounted.
 //
 class MountingObserver {
  public:
   virtual ~MountingObserver() = default;
   virtual void didMount(const MountMutation &mutation) = 0;
   virtual void didFinishTransaction(std::int32_t surfaceId) = 0;
+  // `argumentsJson` is the command's arguments as a JSON array.
+  virtual void didDispatchCommand(
+      std::int32_t surfaceId,
+      std::int32_t tag,
+      const std::string &name,
+      const std::string &argumentsJson) = 0;
 };
 
 using MountDidMount = std::function<void(const MountMutation &mutation)>;
 using MountDidFinish = std::function<void(std::int32_t surfaceId)>;
+using MountDidDispatchCommand = std::function<void(
+    std::int32_t surfaceId,
+    std::int32_t tag,
+    const std::string &name,
+    const std::string &argumentsJson)>;
 
 std::shared_ptr<MountingObserver> makeMountingObserver(
     MountDidMount didMount,
-    MountDidFinish didFinish) noexcept;
+    MountDidFinish didFinish,
+    MountDidDispatchCommand didDispatchCommand) noexcept;
 
 } // namespace nucleus::react

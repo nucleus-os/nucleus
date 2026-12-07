@@ -1,6 +1,6 @@
 # React Native platform completion plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 is next.
+Status: active. Phases 1 through 3 are complete; Phase 4 is next.
 
 ## Invariant
 
@@ -28,19 +28,17 @@ emitters, and every command React dispatches reaches the component it names.
 ## Current state
 
 Fabric registers root, view, text, image, scroll view, layout conformance, and
-Reanimated's shared-transition boundary. Phases 1 and 2 are implemented and
-gated in part: the mount carries every resolved view prop, NucleusUI views
-take per-corner radii and per-side borders, Reanimated's synchronous updates
-reach the mounted view, and the surface root dispatches touch and pointer
-events with responder and cursor handling. Their component-view tests drive
-the mount consumer and the surface touch handler directly. The gates that
-observe `Pressable` and a Reanimated animation from JavaScript wait for the
-bundled test applications that Phase 1 of the
-[React Native SDK plan](react-native-sdk-plan.md) brings. A paragraph's
-mount still carries its string with the first fragment's attributes, an
-image only its local file path, and the scheduler delegate's command and
-accessibility-event callbacks are empty. Paragraph measurement treats
-`numberOfLines` 0 as unlimited while the mount draws one line.
+Reanimated's shared-transition boundary. Phases 1 through 3 are complete: the
+mount carries every resolved view prop, the surface root dispatches touch and
+pointer events, and a scroll view mounts as NucleusUI's `ScrollView` with its
+events, state, and commands. A surface is constrained to exactly its view's
+size, and JavaScript work queued during one of the owner's calls (Fabric's
+event loop, events, module callbacks) runs when that call's own work
+finishes, never nested inside the code that queued it, as React Native's
+JavaScript thread runs it. A paragraph's mount still carries its string with
+the first fragment's attributes, an image only its local file path, and
+paragraph measurement treats `numberOfLines` 0 as unlimited while the mount
+draws one line.
 
 ## Phase 1 — Apply every view prop
 
@@ -86,6 +84,10 @@ leaving the view, hover enter and leave, and a view with
 
 ## Phase 3 — Scroll
 
+Status: complete. `ComponentViewTests` and `ReactApplicationTests`, including
+the thousand-row `FlatList` and LogBox naming `Greeting.tsx`, passed the
+runtime lane on Linux arm64.
+
 - **Component view.** The scroll view mounts as NucleusUI's `ScrollView`, its
   content container as the document view. Content size comes from Fabric
   layout, and `contentOffset`, `horizontal`, `scrollEnabled`, indicator
@@ -101,9 +103,10 @@ leaving the view, hover enter and leave, and a view with
 - **Gestures.** A scroll that starts while JavaScript holds a press cancels
   the press unless JavaScript blocks native responders.
 
-Until this phase a scroll view and everything inside it mount nowhere: the
-mount path classifies `ScrollView` as unsupported. LogBox's source and stack
-sections are inside one, so a build error's LogBox names no file.
+`onScroll` follows the iOS throttle: a throttle of a frame or less sends
+every change, each drag and momentum boundary and each command lets the next
+event through, and when scrolling stops JavaScript learns the resting offset
+even if the throttle held back the last move.
 
 Gate: a `FlatList` of a thousand rows scrolls by wheel and drag, renders new
 rows as `onScroll` advances its window, and moves on `scrollToIndex`; a drag

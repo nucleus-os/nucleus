@@ -29,6 +29,8 @@ private final class RecordingInputSink: ReactSurfaceInputSink {
     enum Dispatch: Equatable {
         case touch(ReactTouchPhase, ReactTouchInput)
         case pointer(ReactPointerPhase, ReactPointerInput)
+        case scroll(ReactScrollEventType, tag: Int, ReactScrollMetrics)
+        case scrollState(tag: Int, Point)
     }
 
     var dispatches: [Dispatch] = []
@@ -42,8 +44,37 @@ private final class RecordingInputSink: ReactSurfaceInputSink {
         dispatches.append(.pointer(phase, input))
     }
 
+    func dispatchScrollEvent(
+        _ type: ReactScrollEventType, tag: Int, metrics: ReactScrollMetrics
+    ) {
+        dispatches.append(.scroll(type, tag: tag, metrics))
+    }
+
+    func updateScrollContentOffset(tag: Int, offset: Point) {
+        dispatches.append(.scrollState(tag: tag, offset))
+    }
+
     func responderState(surfaceID: Int) -> ReactResponderState {
         responder
+    }
+
+    /// The scroll events other than `scroll`, in order.
+    var scrollTransitions: [ReactScrollEventType] {
+        dispatches.compactMap {
+            if case .scroll(let type, _, _) = $0, type != .scroll { type } else { nil }
+        }
+    }
+
+    var scrollEvents: [(ReactScrollEventType, ReactScrollMetrics)] {
+        dispatches.compactMap {
+            if case .scroll(let type, _, let metrics) = $0 { (type, metrics) } else { nil }
+        }
+    }
+
+    var recordedOffsets: [Point] {
+        dispatches.compactMap {
+            if case .scrollState(_, let offset) = $0 { offset } else { nil }
+        }
     }
 
     var touches: [(ReactTouchPhase, ReactTouchInput)] {
@@ -96,6 +127,38 @@ private struct MountedSurface {
                 parentTag: parent ?? surfaceID,
                 childTag: tag,
                 index: Int.max))
+    }
+
+    func createScrollView(_ tag: Int, frame: Rect, props: ReactScrollViewProps) {
+        consumer.enqueue(
+            .create(
+                surfaceID: surfaceID,
+                tag: tag,
+                componentName: "ScrollView",
+                component: .scrollView(
+                    MountViewSnapshot(nativeID: "", frame: frame, style: MountViewStyle()),
+                    props)))
+        consumer.enqueue(
+            .insert(surfaceID: surfaceID, parentTag: surfaceID, childTag: tag, index: Int.max))
+    }
+
+    func command(_ tag: Int, _ name: String, _ argumentsJSON: String) {
+        consumer.didDispatchCommand(
+            surfaceID: Int32(surfaceID), tag: Int32(tag), name: name,
+            argumentsJSON: argumentsJSON)
+    }
+
+    /// Places the surface in a window scene, so input routes as it does in an
+    /// app: captured sequences, and the scroll view taking them over.
+    func presentInScene() -> WindowScene {
+        let window = Window(title: "Surface")
+        window.setContentView(context.rootView)
+        window.orderFront()
+        let scene = WindowScene(inMemoryWindows: [window])
+        scene.displayBounds = Rect(x: 0, y: 0, width: 400, height: 400)
+        context.rootView.frame = Rect(x: 0, y: 0, width: 100, height: 100)
+        context.rootView.layoutIfNeeded()
+        return scene
     }
 
     func update(_ tag: Int, frame: Rect, style: MountViewStyle) {
@@ -317,23 +380,186 @@ private struct MountedSurface {
         #expect(sink.pointers.map { $0.1.pointerID } == [2, 3, 2, 2])
     }
 
-    @Test func aNativeGestureCancelsJavaScriptTouchesUnlessTheResponderBlocksIt() throws {
+    // MARK: - ScrollView
+
+    private static func listProps(contentHeight: Double = 1_000) -> ReactScrollViewProps {
+        var props = ReactScrollViewProps()
+        props.contentSize = Size(width: 100, height: contentHeight)
+        return props
+    }
+
+    /// A scroll view of a 100-point row list, presented in a scene: the
+    /// content container (tag 11) holds rows 12 and 13.
+    /// Runs the context's animations to their end, from the last frame it
+    /// presented.
+    private static func finishAnimations(_ view: View) {
+        let start = view.uiContext.valueAnimationLastPresentationNanoseconds ?? 0
+        _ = view.uiContext.advanceAnimations(predictedPresentationNanoseconds: start)
+        _ = view.uiContext.advanceAnimations(
+            predictedPresentationNanoseconds: start + 10_000_000_000)
+    }
+
+    private static func presentList(
+        sink: RecordingInputSink, props: ReactScrollViewProps = listProps()
+    ) -> (MountedSurface, WindowScene) {
+        let surface = MountedSurface(sink: sink)
+        surface.createScrollView(10, frame: Rect(x: 0, y: 0, width: 100, height: 100), props: props)
+        surface.create(11, frame: Rect(x: 0, y: 0, width: 100, height: 1_000), in: 10)
+        surface.create(12, frame: Rect(x: 0, y: 0, width: 100, height: 100), in: 11)
+        surface.create(13, frame: Rect(x: 0, y: 100, width: 100, height: 100), in: 11)
+        surface.commit()
+        return (surface, surface.presentInScene())
+    }
+
+    private static func scrollView(_ surface: MountedSurface) throws -> ReactScrollView {
+        let component = try #require(
+            surface.context.registry.component(for: 10) as? ReactScrollComponentView)
+        return component.scrollView
+    }
+
+    @Test func theScrollViewsChildrenMountIntoItsContentSizedByFabric() throws {
+        let sink = RecordingInputSink()
+        let (surface, _) = Self.presentList(sink: sink)
+        let scroll = try Self.scrollView(surface)
+        #expect(scroll.contentSize == Size(width: 100, height: 1_000))
+        #expect(surface.view(11)?.superview === scroll.documentView)
+        #expect(scroll.maximumOffset == Point(x: 0, y: 900))
+        #expect(scroll.scrollableAxes == .vertical)
+    }
+
+    /// A drag that begins on a row is a press until it travels; then the
+    /// scroll view takes it, JavaScript sees the touch cancelled, and the
+    /// scroll reports its drag and where it came to rest.
+    @Test func aDragFromARowBecomesAScrollAndCancelsTheTouch() throws {
+        let sink = RecordingInputSink()
+        let (surface, scene) = Self.presentList(sink: sink)
+        let scroll = try Self.scrollView(surface)
+
+        _ = scene.dispatchEvent(Event(type: .pointerDown, location: Point(x: 50, y: 50)))
+        _ = scene.dispatchEvent(Event(type: .pointerDragged, location: Point(x: 50, y: 48)))
+        #expect(sink.touches.map(\.0) == [.start, .move])
+        #expect(sink.touches.first?.1.target == 12)
+
+        _ = scene.dispatchEvent(
+            Event(type: .pointerDragged, location: Point(x: 50, y: 20), timestampNanoseconds: 1))
+        #expect(sink.touches.map(\.0) == [.start, .move, .cancel])
+        #expect(scroll.contentOffset.y == 30)
+
+        _ = scene.dispatchEvent(
+            Event(
+                type: .pointerUp, location: Point(x: 50, y: 20),
+                timestampNanoseconds: 2_000_000_000))
+        #expect(sink.touches.map(\.0) == [.start, .move, .cancel], "nothing after the cancel")
+        #expect(sink.scrollTransitions == [.beginDrag, .endDrag])
+        let scrolls = sink.scrollEvents.filter { $0.0 == .scroll }
+        #expect(scrolls.last?.1.contentOffset == Point(x: 0, y: 30))
+        #expect(scrolls.last?.1.contentSize == Size(width: 100, height: 1_000))
+        #expect(scrolls.last?.1.containerSize == Size(width: 100, height: 100))
+        #expect(sink.recordedOffsets == [Point(x: 0, y: 30)])
+    }
+
+    @Test func aResponderThatBlocksNativeGesturesKeepsTheDrag() throws {
+        let sink = RecordingInputSink()
+        let (surface, scene) = Self.presentList(sink: sink)
+        let scroll = try Self.scrollView(surface)
+        sink.responder = ReactResponderState(isJSResponder: true, blockNativeResponder: true)
+
+        _ = scene.dispatchEvent(Event(type: .pointerDown, location: Point(x: 50, y: 50)))
+        _ = scene.dispatchEvent(Event(type: .pointerDragged, location: Point(x: 50, y: 10)))
+        _ = scene.dispatchEvent(Event(type: .pointerUp, location: Point(x: 50, y: 10)))
+        #expect(sink.touches.map(\.0) == [.start, .move, .end])
+        #expect(scroll.contentOffset == .zero)
+        #expect(sink.scrollTransitions.isEmpty)
+    }
+
+    @Test func theWheelScrollsTheList() throws {
+        let sink = RecordingInputSink()
+        let (surface, scene) = Self.presentList(sink: sink)
+        let scroll = try Self.scrollView(surface)
+        _ = scene.dispatchEvent(
+            Event(
+                type: .scrollWheel, location: Point(x: 50, y: 50), scrollDeltaY: 40,
+                scrollSource: .finger, scrollPhase: .changed))
+        #expect(scroll.contentOffset.y == 40)
+        #expect(sink.scrollEvents.last?.0 == .scroll)
+        #expect(sink.touches.isEmpty)
+    }
+
+    /// A command reaches the view the transactions before it mounted, in
+    /// order, even when they drain together.
+    @Test func commandsApplyAfterTheTransactionsBeforeThem() throws {
         let sink = RecordingInputSink()
         let surface = MountedSurface(sink: sink)
-        surface.create(10, frame: Rect(x: 0, y: 0, width: 100, height: 100))
+        surface.createScrollView(
+            10, frame: Rect(x: 0, y: 0, width: 100, height: 100), props: Self.listProps())
+        surface.consumer.didFinishTransaction(surfaceID: Int32(surface.surfaceID))
+        surface.drain.run()
+        let scene = surface.presentInScene()
+        defer { withExtendedLifetime(scene) {} }
+        surface.command(10, "scrollTo", "[0,250,false]")
+        surface.drain.run()
+        let scroll = try Self.scrollView(surface)
+        #expect(scroll.contentOffset.y == 250)
+        #expect(sink.recordedOffsets == [Point(x: 0, y: 250)])
+
+        surface.command(10, "scrollToEnd", "[false]")
+        surface.drain.run()
+        #expect(scroll.contentOffset.y == 900)
+
+        surface.command(10, "scrollTo", "[0,100,true]")
+        surface.drain.run()
+        #expect(scroll.interactionPhase == .animating)
+        Self.finishAnimations(scroll)
+        #expect(scroll.contentOffset.y == 100)
+        #expect(sink.scrollTransitions.last == .momentumEnd)
+        #expect(sink.recordedOffsets.last == Point(x: 0, y: 100))
+    }
+
+    @Test func theContentOffsetPropAppliesOnCreation() throws {
+        let sink = RecordingInputSink()
+        var props = Self.listProps()
+        props.initialContentOffset = Point(x: 0, y: 120)
+        let surface = MountedSurface(sink: sink)
+        surface.createScrollView(10, frame: Rect(x: 0, y: 0, width: 100, height: 100), props: props)
         surface.commit()
-        let handler = surface.context.touchHandler
+        #expect(try Self.scrollView(surface).contentOffset.y == 120)
+    }
 
-        surface.context.rootView.dispatchEvent(
-            Event(type: .touchDown, location: Point(x: 10, y: 10)))
-        sink.responder = ReactResponderState(isJSResponder: true, blockNativeResponder: true)
-        #expect(!handler.nativeGestureWillBegin())
-        #expect(sink.touches.map { $0.0 } == [.start])
+    @Test func snapToIntervalSettlesADragOnTheNextInterval() throws {
+        let sink = RecordingInputSink()
+        var props = Self.listProps()
+        props.snapToInterval = 100
+        let (surface, scene) = Self.presentList(sink: sink, props: props)
+        let scroll = try Self.scrollView(surface)
 
-        sink.responder = ReactResponderState(isJSResponder: true, blockNativeResponder: false)
-        #expect(handler.nativeGestureWillBegin())
-        #expect(sink.touches.map { $0.0 } == [.start, .cancel])
-        #expect(sink.touches.last?.1.target == 10)
+        _ = scene.dispatchEvent(
+            Event(type: .pointerDown, location: Point(x: 50, y: 90), timestampNanoseconds: 0))
+        _ = scene.dispatchEvent(
+            Event(
+                type: .pointerDragged, location: Point(x: 50, y: 60),
+                timestampNanoseconds: 1_000_000_000))
+        _ = scene.dispatchEvent(
+            Event(
+                type: .pointerUp, location: Point(x: 50, y: 60),
+                timestampNanoseconds: 2_000_000_000))
+        #expect(scroll.contentOffset.y == 30)
+        #expect(scroll.restingTarget == Point(x: 0, y: 0), "a slow release rounds to the nearest")
+        Self.finishAnimations(scroll)
+        #expect(scroll.contentOffset.y == 0)
+        #expect(sink.scrollTransitions == [.beginDrag, .endDrag, .momentumBegin, .momentumEnd])
+    }
+
+    @Test func pagingMovesOnePageInTheWheelsDirection() throws {
+        let sink = RecordingInputSink()
+        var props = Self.listProps()
+        props.pagingEnabled = true
+        let (surface, scene) = Self.presentList(sink: sink, props: props)
+        let scroll = try Self.scrollView(surface)
+        _ = scene.dispatchEvent(
+            Event(
+                type: .scrollWheel, location: Point(x: 50, y: 50), scrollDeltaY: 1,
+                scrollSource: .wheel, scrollDetentsY: 1))
+        #expect(scroll.restingTarget == Point(x: 0, y: 100))
     }
 
     @Test func hoverMovesTargetTheViewUnderThePointer() throws {

@@ -14,8 +14,12 @@ public struct ScrollIndicators: OptionSet, Sendable {
 /// The externally observable phase of one scroll interaction.
 public enum ScrollInteractionPhase: Sendable, Equatable {
     case idle
+    /// A pointer, touch, touchpad, or wheel is moving the content.
     case dragging
+    /// The content is coming to rest after a drag ended.
     case decelerating
+    /// `setContentOffset(_:animated:)` is moving the content.
+    case animating
 }
 
 /// The clipping container a scroll view scrolls.
@@ -88,13 +92,58 @@ open class ScrollView: View {
         }
     }
 
+    /// Whether the user can scroll the content by pointer, touch, touchpad,
+    /// wheel, or the indicators. Programmatic scrolling is unaffected, as with
+    /// `UIScrollView.isScrollEnabled`.
+    public var isScrollEnabled = true {
+        didSet {
+            guard !isScrollEnabled, oldValue else { return }
+            dragLocation = nil
+            dragTimestampNanoseconds = nil
+            if interactionPhase == .dragging || interactionPhase == .decelerating {
+                cancelKineticScrolling()
+                finishInteraction()
+            }
+        }
+    }
+
+    /// Scrollable space around the document, as `UIScrollView.contentInset`:
+    /// the offset ranges from `-left` and `-top` to the document's far edges
+    /// plus `right` and `bottom`.
+    public var contentInsets: EdgeInsets = .zero {
+        didSet {
+            guard contentInsets != oldValue else { return }
+            clampScrollPosition()
+        }
+    }
+
     /// Called after the scroll position changes, whatever moved it.
     public var onScroll: ((Point) -> Void)?
     package var onInternalScroll: ((Point) -> Void)?
 
-    public private(set) var interactionPhase: ScrollInteractionPhase = .idle
+    /// Called after `interactionPhase` changes, with the phase it left.
+    public var onInteractionPhaseChange: ((_ previous: ScrollInteractionPhase) -> Void)?
+
+    /// Chooses where the content comes to rest after a drag or a wheel step,
+    /// as `UIScrollViewDelegate`'s `scrollViewWillEndDragging` does: given the
+    /// offset the content would naturally stop at and the release velocity in
+    /// points per second, return the offset to settle at instead. Paging and
+    /// snap points are built on it. The result is clamped to the scrollable
+    /// range. When `nil`, content stops where it naturally would.
+    public var restingOffset: ((_ proposed: Point, _ velocity: Point) -> Point)?
+
+    public private(set) var interactionPhase: ScrollInteractionPhase = .idle {
+        didSet {
+            guard interactionPhase != oldValue else { return }
+            onInteractionPhaseChange?(oldValue)
+        }
+    }
     /// Points per second in content-offset coordinates.
     public private(set) var scrollVelocity: Point = .zero
+    /// Where the content is coming to rest while `interactionPhase` is
+    /// `.decelerating` or `.animating`; `nil` otherwise. It is set before the
+    /// phase changes, so `onInteractionPhaseChange` can read it.
+    public private(set) var restingTarget: Point?
 
     private static let indicatorThickness: Double = 4
     private static let indicatorHitThickness: Double = 12
@@ -102,6 +151,10 @@ open class ScrollView: View {
     private static let indicatorMinimumLength: Double = 24
     private static let kineticVelocityThreshold: Double = 30
     private static let kineticDeceleration: Double = 2_500
+    /// How far a captured drag travels along a scrollable axis before the
+    /// scroll view takes it from the view that captured it.
+    private static let dragTakeoverDistance: Double = 8
+    private static let settleDuration: Double = 0.25
 
     private var dragLocation: Point?
     private var dragTimestampNanoseconds: UInt64?
@@ -130,12 +183,14 @@ open class ScrollView: View {
             self?.endDirectInteraction()
         }
         verticalScrollIndicator.onDragProgress = { [weak self] progress in
-            guard let self else { return }
-            self.contentOffset.y = self.maximumOffset.y * progress
+            guard let self, self.isScrollEnabled else { return }
+            let minimum = self.minimumOffset.y
+            self.contentOffset.y = minimum + (self.maximumOffset.y - minimum) * progress
         }
         horizontalScrollIndicator.onDragProgress = { [weak self] progress in
-            guard let self else { return }
-            self.contentOffset.x = self.maximumOffset.x * progress
+            guard let self, self.isScrollEnabled else { return }
+            let minimum = self.minimumOffset.x
+            self.contentOffset.x = minimum + (self.maximumOffset.x - minimum) * progress
         }
         verticalScrollIndicator.onPage = { [weak self] direction in
             self?.page(axis: .vertical, direction: direction)
@@ -171,25 +226,65 @@ open class ScrollView: View {
         documentView?.frame.size ?? .zero
     }
 
+    /// The smallest offset: the negated leading and top content insets.
+    public var minimumOffset: Point {
+        Point(x: -contentInsets.left, y: -contentInsets.top)
+    }
+
+    /// The largest offset: where the document's far edges, plus the trailing
+    /// and bottom content insets, meet the visible area's.
     public var maximumOffset: Point {
         let visible = clipView.frame.size
         let content = contentSize
+        let minimum = minimumOffset
         return Point(
-            x: max(0, content.width - visible.width),
-            y: max(0, content.height - visible.height))
+            x: max(minimum.x, content.width - visible.width + contentInsets.right),
+            y: max(minimum.y, content.height - visible.height + contentInsets.bottom))
     }
 
     private func clampedOffset(_ offset: Point) -> Point {
+        let minimum = minimumOffset
         let maximum = maximumOffset
         let x = offset.x.isFinite ? offset.x : 0
         let y = offset.y.isFinite ? offset.y : 0
         return Point(
             x: scrollableAxes.contains(.horizontal)
-                ? min(max(0, x), maximum.x)
-                : 0,
+                ? min(max(minimum.x, x), maximum.x)
+                : minimum.x,
             y: scrollableAxes.contains(.vertical)
-                ? min(max(0, y), maximum.y)
-                : 0)
+                ? min(max(minimum.y, y), maximum.y)
+                : minimum.y)
+    }
+
+    /// Moves the content to `offset`, clamped to the scrollable range. An
+    /// animated move eases out over a quarter second in the `.animating`
+    /// phase, and a drag, wheel, or another move cancels it.
+    public func setContentOffset(_ offset: Point, animated: Bool) {
+        cancelKineticScrolling()
+        dragLocation = nil
+        dragTimestampNanoseconds = nil
+        let target = clampedOffset(offset)
+        guard animated, !uiContext.environment.reducesMotion, target != contentOffset else {
+            contentOffset = target
+            if interactionPhase != .idle { finishInteraction() }
+            return
+        }
+        animate(to: target, duration: ScrollView.settleDuration, phase: .animating)
+    }
+
+    /// Shows the indicators of every scrollable axis briefly, as
+    /// `UIScrollView.flashScrollIndicators()` does.
+    public func flashScrollIndicators() {
+        indicatorFadeGeneration &+= 1
+        for (indicator, axis) in [
+            (verticalScrollIndicator, ScrollAxis.vertical),
+            (horizontalScrollIndicator, ScrollAxis.horizontal),
+        ] where indicatorIsAvailable(axis) && indicatorVisibilityPolicy != .never {
+            indicator.isHidden = false
+            indicator.alphaValue = 1
+        }
+        guard interactionPhase == .idle, indicatorVisibilityPolicy != .always else { return }
+        fadeIndicators(duration: 0.75)
     }
 
     public func clampScrollPosition() {
@@ -256,6 +351,7 @@ open class ScrollView: View {
     // MARK: - Events
 
     open override func handleEvent(_ event: Event) -> EventHandling {
+        guard isScrollEnabled else { return .notHandled }
         switch event.type {
         case .scrollWheel:
             return handleScrollWheel(event)
@@ -282,6 +378,25 @@ open class ScrollView: View {
         default:
             return .notHandled
         }
+    }
+
+    /// Takes a drag that began on a view inside the content once it travels
+    /// far enough along an axis that can scroll.
+    open override func shouldTakeCapturedSequence(
+        _ event: Event, startedAt start: Point
+    ) -> Bool {
+        guard isScrollEnabled, dragLocation == nil else { return false }
+        let minimum = minimumOffset
+        let maximum = maximumOffset
+        let horizontal =
+            scrollableAxes.contains(.horizontal) && maximum.x > minimum.x
+            ? abs(event.location.x - start.x) : 0
+        let vertical =
+            scrollableAxes.contains(.vertical) && maximum.y > minimum.y
+            ? abs(event.location.y - start.y) : 0
+        guard max(horizontal, vertical) >= ScrollView.dragTakeoverDistance else { return false }
+        beginDrag(at: start, timestampNanoseconds: event.timestampNanoseconds)
+        return true
     }
 
     private func handleScrollWheel(_ event: Event) -> EventHandling {
@@ -321,7 +436,16 @@ open class ScrollView: View {
         } else {
             scrollVelocity = .zero
             continuousTimestampNanoseconds = nil
-            finishInteraction()
+            // A wheel notch has no velocity; its direction stands in for one,
+            // so a resting offset can step to the next page or snap point.
+            if !settle(
+                velocity: Point(
+                    x: distance.x.sign == .minus ? -1 : distance.x == 0 ? 0 : 1,
+                    y: distance.y.sign == .minus ? -1 : distance.y == 0 ? 0 : 1),
+                fling: false)
+            {
+                finishInteraction()
+            }
         }
 
         // At a bound the event remains available to an ancestor scroll view.
@@ -335,7 +459,9 @@ open class ScrollView: View {
         continuousTimestampNanoseconds = nil
         scrollVelocity = .zero
         if event.scrollMomentumPhase == .ended || event.scrollMomentumPhase == .cancelled {
-            finishInteraction()
+            if !settle(velocity: .zero, fling: false) {
+                finishInteraction()
+            }
             return .handled
         }
         interactionPhase = .decelerating
@@ -413,34 +539,50 @@ open class ScrollView: View {
     private func startKineticScrollingIfNeeded() -> Bool {
         dragLocation = nil
         dragTimestampNanoseconds = nil
+        if settle(velocity: scrollVelocity, fling: true) { return true }
+        scrollVelocity = .zero
+        finishInteraction()
+        return false
+    }
 
-        let speed =
-            (scrollVelocity.x * scrollVelocity.x
-            + scrollVelocity.y * scrollVelocity.y).squareRoot()
-        guard speed >= ScrollView.kineticVelocityThreshold,
-            !uiContext.environment.reducesMotion
-        else {
-            scrollVelocity = .zero
-            finishInteraction()
-            return false
-        }
-
-        let duration = min(
-            1,
-            max(0.15, speed / ScrollView.kineticDeceleration))
+    /// Brings the content to rest after a drag or wheel step: a fling glides
+    /// on, and `restingOffset` may move the stop. Returns whether the content
+    /// is now moving to its resting offset.
+    private func settle(velocity: Point, fling: Bool) -> Bool {
+        let speed = (velocity.x * velocity.x + velocity.y * velocity.y).squareRoot()
+        let glides =
+            fling && speed >= ScrollView.kineticVelocityThreshold
+            && !uiContext.environment.reducesMotion
         let start = contentOffset
-        let target = clampedOffset(
-            Point(
-                x: start.x + scrollVelocity.x * duration * 0.5,
-                y: start.y + scrollVelocity.y * duration * 0.5))
-        guard target != start else {
+        var duration = ScrollView.settleDuration
+        var proposed = start
+        if glides {
+            duration = min(1, max(0.15, speed / ScrollView.kineticDeceleration))
+            proposed = Point(
+                x: start.x + velocity.x * duration * 0.5,
+                y: start.y + velocity.y * duration * 0.5)
+        }
+        // A drag released too slowly to glide has no velocity to choose a
+        // direction by; a wheel step's direction stands in for one.
+        let restingVelocity = fling && !glides ? Point.zero : velocity
+        let target = clampedOffset(restingOffset?(proposed, restingVelocity) ?? proposed)
+        guard target != start else { return false }
+        cancelKineticScrolling()
+        if uiContext.environment.reducesMotion {
+            contentOffset = target
             scrollVelocity = .zero
             finishInteraction()
-            return false
+            return true
         }
+        animate(to: target, duration: duration, phase: .decelerating)
+        return true
+    }
 
-        cancelKineticScrolling()
-        interactionPhase = .decelerating
+    /// Moves the content to `target` over `duration`, easing out, in `phase`.
+    private func animate(to target: Point, duration: Double, phase: ScrollInteractionPhase) {
+        let start = contentOffset
+        restingTarget = target
+        interactionPhase = phase
         showIndicators()
         kineticGeneration &+= 1
         let generation = kineticGeneration
@@ -465,7 +607,6 @@ open class ScrollView: View {
                 self.scrollVelocity = .zero
                 self.finishInteraction()
             })
-        return true
     }
 
     private func cancelKineticScrolling() {
@@ -495,7 +636,8 @@ open class ScrollView: View {
             : indicators.contains(.horizontal)
         guard enabled else { return nil }
 
-        let travel = axis == .vertical ? maximumOffset.y : maximumOffset.x
+        let minimum = axis == .vertical ? minimumOffset.y : minimumOffset.x
+        let travel = (axis == .vertical ? maximumOffset.y : maximumOffset.x) - minimum
         guard travel > 0 else { return nil }
         let extent = axis == .vertical ? bounds.size.height : bounds.size.width
         let track = max(0, extent - ScrollView.indicatorInset * 2)
@@ -508,7 +650,7 @@ open class ScrollView: View {
         let length = min(
             track,
             max(ScrollView.indicatorMinimumLength, track * proportion))
-        let offset = axis == .vertical ? contentOffset.y : contentOffset.x
+        let offset = (axis == .vertical ? contentOffset.y : contentOffset.x) - minimum
         let progress = min(max(0, offset / travel), 1)
         let position = ScrollView.indicatorInset + (track - length) * progress
 
@@ -561,9 +703,9 @@ open class ScrollView: View {
     private func indicatorIsAvailable(_ axis: ScrollAxis) -> Bool {
         switch axis {
         case .vertical:
-            indicators.contains(.vertical) && maximumOffset.y > 0
+            indicators.contains(.vertical) && maximumOffset.y > minimumOffset.y
         case .horizontal:
-            indicators.contains(.horizontal) && maximumOffset.x > 0
+            indicators.contains(.horizontal) && maximumOffset.x > minimumOffset.x
         }
     }
 
@@ -607,6 +749,7 @@ open class ScrollView: View {
     }
 
     private func finishInteraction() {
+        restingTarget = nil
         interactionPhase = .idle
         switch indicatorVisibilityPolicy {
         case .automatic:
@@ -616,7 +759,7 @@ open class ScrollView: View {
         }
     }
 
-    private func fadeIndicators() {
+    private func fadeIndicators(duration: Double = 0.25) {
         indicatorFadeGeneration &+= 1
         let generation = indicatorFadeGeneration
         for indicator in [verticalScrollIndicator, horizontalScrollIndicator]
@@ -628,7 +771,7 @@ open class ScrollView: View {
                 to: 0,
                 options: ValueAnimationOptions(
                     timing: AnimationTiming(
-                        duration: 0.25,
+                        duration: duration,
                         curve: .bezier(.easeOut))),
                 update: { [weak self, weak indicator] alpha in
                     guard let self,
@@ -647,6 +790,7 @@ open class ScrollView: View {
     }
 
     private func beginIndicatorInteraction() {
+        guard isScrollEnabled else { return }
         cancelKineticScrolling()
         interactionPhase = .dragging
         scrollVelocity = .zero
@@ -659,6 +803,7 @@ open class ScrollView: View {
     }
 
     private func page(axis: ScrollAxis, direction: Int) {
+        guard isScrollEnabled else { return }
         beginIndicatorInteraction()
         let delta: Double
         switch axis {

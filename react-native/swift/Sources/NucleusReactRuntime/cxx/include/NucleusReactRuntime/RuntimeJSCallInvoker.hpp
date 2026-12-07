@@ -15,9 +15,11 @@
 namespace nucleus::react {
 
 // CallInvoker for a runtime whose owner calls it within its
-// `JavaScriptExecutionContext`. `invokeAsync` inside the owner's call runs
-// inline, the synchronous dispatch the TurboModules rely on; anywhere else it
-// queues the work for the owner to drain.
+// `JavaScriptExecutionContext`. `invokeAsync` always queues, as React
+// Native's JavaScript message queue does: work never runs inside the call
+// that asked for it. The owner drains the queue when each of its calls
+// finishes, and when the wake reports work that arrived between calls. Each
+// drained callback is one turn: microtasks it queued run before the next.
 //
 // `invokeSync` and `drainPending` require the owner's call in progress and
 // throw otherwise, rather than touch JSI outside it.
@@ -43,7 +45,8 @@ class RuntimeJSCallInvoker final : public facebook::react::CallInvoker {
   void invokeAsync(facebook::react::CallFunc &&func) noexcept override;
   void invokeSync(facebook::react::CallFunc &&func) override;
 
-  // Run every callback `invokeAsync` queued. Returns the number of callbacks
+  // Run every callback `invokeAsync` queued, including those the drained
+  // callbacks queue, until none remain. Returns the number of callbacks
   // drained. Must be called within the owner's call.
   std::size_t drainPending();
 

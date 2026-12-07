@@ -75,4 +75,35 @@ struct PointerInput {
   double timestamp{0};
 };
 
+// A mounted `ScrollView`'s scroll events, as React Native's
+// `ScrollViewEventEmitter` names them.
+enum class ScrollEventType : int {
+  Scroll = 0,
+  BeginDrag = 1,
+  EndDrag = 2,
+  MomentumBegin = 3,
+  MomentumEnd = 4,
+};
+
+// React Native's scroll event payload. `velocity` (points per millisecond) and
+// `targetContentOffset` are read for `EndDrag` alone.
+struct ScrollMetrics {
+  double contentOffsetX{0};
+  double contentOffsetY{0};
+  double contentWidth{0};
+  double contentHeight{0};
+  double containerWidth{0};
+  double containerHeight{0};
+  double insetTop{0};
+  double insetLeft{0};
+  double insetBottom{0};
+  double insetRight{0};
+  double velocityX{0};
+  double velocityY{0};
+  double targetContentOffsetX{0};
+  double targetContentOffsetY{0};
+  // Monotonic seconds.
+  double timestamp{0};
+};
+
 } // namespace nucleus::react

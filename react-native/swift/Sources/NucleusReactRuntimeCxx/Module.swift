@@ -100,6 +100,13 @@ private nonisolated func makeAnimationFrameCancel(
                     },
                     .init { surfaceID in
                         consumer.didFinishTransaction(surfaceID: surfaceID)
+                    },
+                    .init { surfaceID, tag, name, argumentsJSON in
+                        consumer.didDispatchCommand(
+                            surfaceID: surfaceID,
+                            tag: tag,
+                            name: String(name),
+                            argumentsJSON: String(argumentsJSON))
                     }
                 )
             ))
@@ -366,6 +373,45 @@ extension RuntimeHost: ReactSurfaceInputSink {
             case .leave: .Leave
             }
         reportInputFailure(facade.dispatchPointer(cxxPhase, pointer), kind: "pointer")
+    }
+
+    package func dispatchScrollEvent(
+        _ type: ReactScrollEventType,
+        tag: Int,
+        metrics: ReactScrollMetrics
+    ) {
+        var cxx = nucleus.react.ScrollMetrics()
+        cxx.contentOffsetX = metrics.contentOffset.x
+        cxx.contentOffsetY = metrics.contentOffset.y
+        cxx.contentWidth = metrics.contentSize.width
+        cxx.contentHeight = metrics.contentSize.height
+        cxx.containerWidth = metrics.containerSize.width
+        cxx.containerHeight = metrics.containerSize.height
+        cxx.insetTop = metrics.contentInset.top
+        cxx.insetLeft = metrics.contentInset.left
+        cxx.insetBottom = metrics.contentInset.bottom
+        cxx.insetRight = metrics.contentInset.right
+        cxx.velocityX = metrics.velocity.x
+        cxx.velocityY = metrics.velocity.y
+        cxx.targetContentOffsetX = metrics.targetContentOffset.x
+        cxx.targetContentOffsetY = metrics.targetContentOffset.y
+        cxx.timestamp = metrics.timestamp
+        let cxxType: nucleus.react.ScrollEventType =
+            switch type {
+            case .scroll: .Scroll
+            case .beginDrag: .BeginDrag
+            case .endDrag: .EndDrag
+            case .momentumBegin: .MomentumBegin
+            case .momentumEnd: .MomentumEnd
+            }
+        reportInputFailure(
+            facade.dispatchScrollEvent(CInt(tag), cxxType, cxx), kind: "scroll")
+    }
+
+    package func updateScrollContentOffset(tag: Int, offset: Point) {
+        reportInputFailure(
+            facade.updateScrollContentOffset(CInt(tag), offset.x, offset.y),
+            kind: "scroll state")
     }
 
     package func responderState(surfaceID: Int) -> ReactResponderState {

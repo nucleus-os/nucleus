@@ -311,6 +311,51 @@ struct ReactTestHost {
                 clickCount: 1))
     }
 
+    /// The scroll view of the `ScrollView` (or list) `nativeID` names.
+    func scrollView(_ nativeID: String) -> ReactScrollView? {
+        hostView(nativeID)?.subviews.lazy.compactMap { $0 as? ReactScrollView }.first
+    }
+
+    /// A drag of the primary button from the center of the view `nativeID`
+    /// names, in ten steps a second apart: slow enough that it comes to rest
+    /// where it is released.
+    func drag(_ nativeID: String, by delta: Point) throws {
+        guard let target = hostView(nativeID) else {
+            throw ReactTestFailure("no view has nativeID \(nativeID)")
+        }
+        let bounds = target.bounds
+        let start = target.convert(
+            Point(x: bounds.size.width / 2, y: bounds.size.height / 2), to: view)
+        func at(_ step: Int) -> Point {
+            Point(
+                x: start.x + delta.x * Double(step) / 10, y: start.y + delta.y * Double(step) / 10)
+        }
+        _ = scene.dispatchEvent(
+            Event(
+                type: .pointerDown, location: start, button: .left, activeButtons: [.left],
+                pointerTool: .mouse, clickCount: 1))
+        for step in 1...10 {
+            _ = scene.dispatchEvent(
+                Event(
+                    type: .pointerDragged, location: at(step),
+                    timestampNanoseconds: UInt64(step) * 1_000_000_000, button: .left,
+                    activeButtons: [.left], pointerTool: .mouse))
+        }
+        _ = scene.dispatchEvent(
+            Event(
+                type: .pointerUp, location: at(10), timestampNanoseconds: 11_000_000_000,
+                button: .left, pointerTool: .mouse, clickCount: 1))
+    }
+
+    /// Lets the runtime's main-actor work run for `duration`.
+    func run(for duration: Duration) async throws {
+        let deadline = ContinuousClock.now + duration
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+            view.layoutIfNeeded()
+        }
+    }
+
     /// The ends of the host log and the server's output, for a failure.
     var diagnostics: String {
         func tail(_ text: String) -> String {
@@ -396,6 +441,63 @@ final class ReactTestLog {
         #expect(host.text("count") == "count: 1")
     }
 
+    /// A FlatList of a thousand rows scrolls by wheel and by drag, renders the
+    /// rows scrolling brings into view, and moves on `scrollToIndex`; a drag
+    /// that begins on a pressable row scrolls without pressing it.
+    @Test func aFlatListScrollsRendersTheRowsItReachesAndJumpsToAnIndex() async throws {
+        let toolchain = try ReactTestToolchain.current()
+        let application = try toolchain.copyApplication("list")
+        let host = try ReactTestHost(
+            bundle: .bytecode(at: try toolchain.bundle(application)), moduleName: "List")
+
+        try await host.waitUntil("the list renders") {
+            host.hostView("row-0") != nil && host.text("pressed") == "pressed: none"
+        }
+        let scroll = try #require(host.scrollView("list"))
+        let listHost = try #require(host.hostView("list"))
+        let geometry =
+            "list frame \(listHost.frame), scroll frame \(scroll.frame), "
+            + "content \(scroll.contentSize), offset \(scroll.contentOffset), "
+            + "maximum \(scroll.maximumOffset)"
+        #expect(
+            host.hostView("row-600") == nil, "the list renders a window of its rows: \(geometry)")
+        #expect(scroll.contentSize.height == 40_000)
+
+        // The wheel: forty steps of 250 points reach row 250.
+        let over = scroll.convert(Point(x: 100, y: 100), to: host.view)
+        for _ in 0..<40 {
+            _ = host.scene.dispatchEvent(
+                Event(
+                    type: .scrollWheel, location: over, scrollDeltaY: 250, scrollSource: .finger,
+                    scrollPhase: .changed))
+        }
+        _ = host.scene.dispatchEvent(
+            Event(type: .scrollWheel, location: over, scrollSource: .finger, scrollPhase: .ended))
+        #expect(
+            scroll.contentOffset.y == 10_000,
+            "\(scroll.contentOffset), \(scroll.frame), max \(scroll.maximumOffset)")
+        try await host.waitUntil("scrolling renders the rows it reaches") {
+            host.hostView("row-252") != nil
+        }
+
+        // A drag that begins on a row scrolls the list and presses nothing.
+        try host.drag("row-252", by: Point(x: 0, y: -100))
+        #expect(scroll.contentOffset.y == 10_100)
+        try await host.run(for: .milliseconds(500))
+        #expect(host.text("pressed") == "pressed: none")
+
+        // A press that doesn't travel still presses the row it lands on.
+        try host.press("row-255")
+        try await host.waitUntil("the row's press reaches JavaScript") {
+            host.text("pressed") == "pressed: 255"
+        }
+
+        try host.press("jump")
+        try await host.waitUntil("scrollToIndex moves the list and renders the row") {
+            scroll.contentOffset.y == 36_000 && host.hostView("row-900") != nil
+        }
+    }
+
     @Test func aServedApplicationRefreshesInPlaceShowsBuildErrorsAndReloads() async throws {
         let toolchain = try ReactTestToolchain.current()
         let application = try toolchain.copyApplication("counter")
@@ -422,13 +524,15 @@ final class ReactTestLog {
         #expect(host.text("count") == "count: 1")
 
         // A build error shows LogBox over the application until the file
-        // builds again. Its source section, which names the file, is inside a
-        // scroll view and mounts with Phase 3 of the platform completion plan.
+        // builds again, its source section, inside a scroll view, naming the
+        // file.
         try "export function Greeting( {\n".write(to: greeting, atomically: true, encoding: .utf8)
         try await host.waitUntil("LogBox shows the build error", timeout: .seconds(120)) {
             guard host.surfaces.count == 2 else { return false }
             let texts = host.texts(in: host.surfaces[1])
-            return texts.contains("Syntax Error") && texts.contains("Unexpected token")
+            return texts.contains("Syntax Error")
+                && texts.contains { $0.contains("Unexpected token") }
+                && texts.contains { $0.contains("Greeting.tsx") }
         }
         try original.write(to: greeting, atomically: true, encoding: .utf8)
         try await host.waitUntil("LogBox hides once the file builds", timeout: .seconds(120)) {

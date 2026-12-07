@@ -14,6 +14,7 @@ package enum MountComponentKind: Sendable {
     case view
     case text
     case image
+    case scrollView
     case other
 
     init(_ kind: nucleus.react.MountComponentKind) {
@@ -26,6 +27,8 @@ package enum MountComponentKind: Sendable {
             self = .text
         case .Image:
             self = .image
+        case .ScrollView:
+            self = .scrollView
         case .Other:
             self = .other
         @unknown default:
@@ -34,7 +37,7 @@ package enum MountComponentKind: Sendable {
     }
 
     var isCreatable: Bool {
-        self == .view || self == .text || self == .image
+        self == .view || self == .text || self == .image || self == .scrollView
     }
 }
 
@@ -112,6 +115,7 @@ package enum MountComponentSnapshot: Sendable {
     case image(
         MountViewSnapshot,
         source: String?)
+    case scrollView(MountViewSnapshot, ReactScrollViewProps)
     case other
 
     package var kind: MountComponentKind {
@@ -120,6 +124,7 @@ package enum MountComponentSnapshot: Sendable {
         case .view: .view
         case .text: .text
         case .image: .image
+        case .scrollView: .scrollView
         case .other: .other
         }
     }
@@ -129,7 +134,8 @@ package enum MountComponentSnapshot: Sendable {
         case .root(let snapshot),
             .view(let snapshot),
             .text(let snapshot, _, _),
-            .image(let snapshot, _):
+            .image(let snapshot, _),
+            .scrollView(let snapshot, _):
             snapshot
         case .other:
             nil
@@ -146,7 +152,7 @@ package enum MountComponentSnapshot: Sendable {
             result.text = UInt64(text.utf8.count)
         case .image(_, let source):
             result.image = UInt64(source?.utf8.count ?? 0)
-        case .root, .view, .other:
+        case .root, .view, .scrollView, .other:
             break
         }
         return result
@@ -170,6 +176,13 @@ package enum MountEvent: Sendable {
         surfaceID: Int,
         tag: Int,
         component: MountComponentSnapshot)
+    /// A command React dispatched to the view `tag` names, with its arguments
+    /// as a JSON array.
+    case command(
+        surfaceID: Int,
+        tag: Int,
+        name: String,
+        argumentsJSON: String)
 
     package init(_ mutation: borrowing nucleus.react.MountMutation) {
         let surfaceID = Int(mutation.surfaceId)
@@ -220,7 +233,8 @@ package enum MountEvent: Sendable {
             .delete(let surfaceID, _),
             .insert(let surfaceID, _, _, _),
             .remove(let surfaceID, _),
-            .update(let surfaceID, _, _):
+            .update(let surfaceID, _, _),
+            .command(let surfaceID, _, _, _):
             surfaceID
         }
     }
@@ -234,7 +248,7 @@ package enum MountEvent: Sendable {
             return result
         case .update(_, _, let component):
             return component.copiedBytes
-        case .delete, .insert, .remove:
+        case .delete, .insert, .remove, .command:
             return MountCopiedBytes()
         }
     }
@@ -268,6 +282,10 @@ extension MountComponentSnapshot {
             self = .image(
                 view,
                 source: mutation.swiftImageSource)
+        case .scrollView:
+            self = .scrollView(
+                view,
+                mutation.scrollView.value.map(ReactScrollViewProps.init) ?? ReactScrollViewProps())
         case .other:
             self = .other
         }
@@ -577,6 +595,30 @@ package final class MountConsumer: Sendable {
 
     package func didFinishTransaction(surfaceID: Int32) {
         let id = Int(surfaceID)
+        completeBatch(surfaceID: id) { state in
+            state.pending.removeValue(forKey: id) ?? []
+        }
+    }
+
+    /// Queues a command after every transaction already finished, so it
+    /// reaches the views they mount, as React Native's iOS mounting manager
+    /// orders commands after pending mounts.
+    package func didDispatchCommand(
+        surfaceID: Int32,
+        tag: Int32,
+        name: String,
+        argumentsJSON: String
+    ) {
+        let id = Int(surfaceID)
+        let command = MountEvent.command(
+            surfaceID: id, tag: Int(tag), name: name, argumentsJSON: argumentsJSON)
+        completeBatch(surfaceID: id) { _ in [command] }
+    }
+
+    private func completeBatch(
+        surfaceID id: Int,
+        events: (inout IncomingState) -> [MountEvent]
+    ) {
         let shouldSchedule = incoming.withLock { state in
             guard state.activeSurfaces.contains(id) else {
                 state.pending.removeValue(forKey: id)
@@ -586,7 +628,7 @@ package final class MountConsumer: Sendable {
             let batch = CompletedBatch(
                 surfaceID: id,
                 generation: state.generations[id, default: 0],
-                events: state.pending.removeValue(forKey: id) ?? []
+                events: events(&state)
             )
             state.completedBatches.append(batch)
             state.inFlightBatchCounts[id, default: 0] += 1
@@ -947,7 +989,7 @@ package final class MountConsumer: Sendable {
             else {
                 return
             }
-            parent.view.insertSubview(child.view, at: index)
+            parent.mountChild(child.view, at: index)
         case .update(_, let tag, let snapshot):
             if let child = registry.component(for: tag),
                 snapshot.kind != .other
@@ -960,6 +1002,9 @@ package final class MountConsumer: Sendable {
             }
         case .delete(_, let tag):
             registry.unregister(tag: tag)
+        case .command(_, let tag, let name, let argumentsJSON):
+            registry.component(for: tag)?.receiveCommand(
+                name, arguments: ReactCommandArguments(json: argumentsJSON))
         }
     }
 }
@@ -1044,6 +1089,11 @@ package protocol ReactComponentView: AnyObject {
 
     func apply(_ snapshot: MountComponentSnapshot)
     func updateEnvironment(_ environment: ReactSurfaceEnvironment)
+    /// Places a child component's view at `index` among the views this
+    /// component's children mount into.
+    func mountChild(_ child: View, at index: Int)
+    /// Runs a command React dispatched to this view, such as `scrollTo`.
+    func receiveCommand(_ name: String, arguments: ReactCommandArguments)
 }
 
 @MainActor
@@ -1085,6 +1135,14 @@ package class ReactBaseComponentView: ReactComponentView {
     package func updateEnvironment(_ environment: ReactSurfaceEnvironment) {
         self.environment = environment
     }
+
+    package func mountChild(_ child: View, at index: Int) {
+        view.insertSubview(child, at: index)
+    }
+
+    /// A view without commands ignores them, as React Native's iOS component
+    /// views do for a command they don't define.
+    package func receiveCommand(_ name: String, arguments: ReactCommandArguments) {}
 
     private func applyStyle(_ style: MountViewStyle) {
         let old = appliedStyle
@@ -1192,6 +1250,10 @@ package enum ReactComponentViewFactory {
                 componentName: componentName,
                 nativeID: nativeID,
                 paragraphView: ReactParagraphView(reactTag: tag))
+        case .scrollView:
+            component = ReactScrollComponentView(
+                tag: tag, componentName: componentName, nativeID: nativeID,
+                touchHandler: touchHandler)
         case .root, .view, .other:
             component = ReactViewComponentView(
                 tag: tag,

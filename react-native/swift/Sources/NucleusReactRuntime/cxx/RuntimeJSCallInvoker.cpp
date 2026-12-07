@@ -28,6 +28,7 @@ RuntimeJSCallInvoker::RuntimeJSCallInvoker(
 void RuntimeJSCallInvoker::run(facebook::react::CallFunc &func) {
   try {
     func(runtime_);
+    runtime_.drainMicrotasks();
   } catch (facebook::jsi::JSError &error) {
     errorHandler_(runtime_, error);
   } catch (const std::exception &exception) {
@@ -40,10 +41,6 @@ void RuntimeJSCallInvoker::run(facebook::react::CallFunc &func) {
 void RuntimeJSCallInvoker::invokeAsync(
     facebook::react::CallFunc &&func) noexcept {
   if (shutdown_.load(std::memory_order_acquire)) {
-    return;
-  }
-  if (context_.isCurrent()) {
-    run(func);
     return;
   }
   std::shared_ptr<const JSWorkWake> wake;
@@ -74,17 +71,21 @@ std::size_t RuntimeJSCallInvoker::drainPending() {
   if (!context_.isCurrent()) {
     throwOutsideOwnerCall("drainPending");
   }
-  std::deque<facebook::react::CallFunc> pending;
-  {
-    std::lock_guard<std::mutex> lock(queueMutex_);
-    pending.swap(queue_);
-  }
   std::size_t drained = 0;
-  for (auto &func : pending) {
-    run(func);
-    ++drained;
+  while (true) {
+    std::deque<facebook::react::CallFunc> pending;
+    {
+      std::lock_guard<std::mutex> lock(queueMutex_);
+      pending.swap(queue_);
+    }
+    if (pending.empty()) {
+      return drained;
+    }
+    for (auto &func : pending) {
+      run(func);
+      ++drained;
+    }
   }
-  return drained;
 }
 
 void RuntimeJSCallInvoker::setWakeHandler(JSWorkWake wake) {

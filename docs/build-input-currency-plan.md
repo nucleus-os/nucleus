@@ -681,7 +681,7 @@ headers; application and library native code compiles with `RN_STRICT_API`,
 as Phase 5 of the [React Native SDK plan](react-native-sdk-plan.md) requires.
 
 `EventBeat::requestSynchronous()` is no longer virtual; platforms override
-`requestSynchronous(Tag)`, and Nucleus's immediate event beat does.
+`requestSynchronous(Tag)`, and Nucleus's event beat does.
 
 Gate: the React Native lanes build and test, and protected-main verification
 passes.

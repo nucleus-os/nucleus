@@ -758,4 +758,18 @@ open class View: Responder, Accessible, ~Sendable {
         semanticHitTest(point)
     }
 
+    /// Whether this view takes a pointer or touch sequence that one of its
+    /// descendants captured, the way a scroll view takes a drag that began
+    /// on a button inside it.
+    ///
+    /// The scene asks the capturing view's ancestors, nearest first, with
+    /// every move of the sequence before delivering it. `event` and `start`,
+    /// where the sequence began, are in this view's coordinates. When a view
+    /// returns `true`, the capturing view receives a cancellation, and this
+    /// view receives `event` and the rest of the sequence. The default
+    /// returns `false`.
+    open func shouldTakeCapturedSequence(_ event: Event, startedAt start: Point) -> Bool {
+        false
+    }
+
 }

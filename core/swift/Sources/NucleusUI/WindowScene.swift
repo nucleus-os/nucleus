@@ -49,11 +49,14 @@ public final class WindowScene: ~Sendable {
     private final class CaptureRecord {
         weak var window: Window?
         weak var view: View?
+        /// Where the sequence began, for an ancestor deciding to take it.
+        let startSceneLocation: Point
         var lastSceneLocation: Point
 
         init(window: Window, view: View, lastSceneLocation: Point) {
             self.window = window
             self.view = view
+            self.startSceneLocation = lastSceneLocation
             self.lastSceneLocation = lastSceneLocation
         }
     }
@@ -443,6 +446,16 @@ public final class WindowScene: ~Sendable {
                 captures[key] = nil
                 return .handled
             }
+            if event.type == .pointerDragged || event.type == .touchMoved,
+                let taker = ancestorTakingSequence(
+                    capturedBy: view, in: window, event: event, record: capture)
+            {
+                cancelCapturedSequence(key: key, record: capture)
+                capture.view = taker
+                let hit = WindowHitTestResult(window: window, view: taker)
+                let local = convert(event.location, toViewIn: hit)
+                return normalized(taker.deliverEventRoute(event.relocated(to: local)).handling)
+            }
             let hit = WindowHitTestResult(window: window, view: view)
             let local = convert(event.location, toViewIn: hit)
             let route = view.deliverEventRoute(event.relocated(to: local))
@@ -535,21 +548,46 @@ public final class WindowScene: ~Sendable {
         let victims = captures.filter(shouldCancel)
         for (key, record) in victims {
             captures[key] = nil
-            guard let window = record.window, let view = record.view else {
-                continue
-            }
-            let hit = WindowHitTestResult(window: window, view: view)
-            let local = convert(record.lastSceneLocation, toViewIn: hit)
-            var event = Event(
-                type: key.kind == .pointer
-                    ? .pointerCancelled
-                    : .touchCancelled,
-                location: local,
-                deviceID: key.deviceID,
-                sequenceID: key.sequenceID)
-            event.activeButtons = []
-            _ = view.deliverEvent(event)
+            cancelCapturedSequence(key: key, record: record)
         }
+    }
+
+    /// Delivers the cancellation of a captured sequence to the view that
+    /// captured it.
+    private func cancelCapturedSequence(key: SequenceKey, record: CaptureRecord) {
+        guard let window = record.window, let view = record.view else { return }
+        let hit = WindowHitTestResult(window: window, view: view)
+        let local = convert(record.lastSceneLocation, toViewIn: hit)
+        var event = Event(
+            type: key.kind == .pointer
+                ? .pointerCancelled
+                : .touchCancelled,
+            location: local,
+            deviceID: key.deviceID,
+            sequenceID: key.sequenceID)
+        event.activeButtons = []
+        _ = view.deliverEvent(event)
+    }
+
+    /// The nearest ancestor of `view` that takes its captured sequence at
+    /// this move, if any.
+    private func ancestorTakingSequence(
+        capturedBy view: View,
+        in window: Window,
+        event: Event,
+        record: CaptureRecord
+    ) -> View? {
+        var node = view.parentView
+        while let ancestor = node {
+            let hit = WindowHitTestResult(window: window, view: ancestor)
+            let local = event.relocated(to: convert(event.location, toViewIn: hit))
+            let start = convert(record.startSceneLocation, toViewIn: hit)
+            if ancestor.shouldTakeCapturedSequence(local, startedAt: start) {
+                return ancestor
+            }
+            node = ancestor.parentView
+        }
+        return nil
     }
 
     private func sequenceKey(for event: Event) -> SequenceKey? {
