@@ -120,6 +120,9 @@ jobs:
             docker.io/library/debian:stable-slim sh -c 'ls /probe && ! getent hosts github.com'
           end
 
+          # The log carries the findings too, where `gh run view --log` reads them.
+          cat "$summary"
+
   macos:
     strategy:
       fail-fast: false
@@ -175,3 +178,5 @@ jobs:
           section 'Virtualization'
           record sysctl -n kern.hv_support kern.hv_vmm_present
           end
+
+          cat "$summary"
