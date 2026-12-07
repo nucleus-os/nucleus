@@ -446,7 +446,9 @@ package final class MountSurfaceContext {
     /// The surface's root component view, which its host places in a scene.
     package let rootView: ReactRootView
     package let registry: ViewComponentViewRegistry
-    package var environment: ReactSurfaceEnvironment
+    /// The environment every component view of the surface lays out in;
+    /// `updateEnvironment` changes it.
+    package private(set) var environment: ReactSurfaceEnvironment
     package var onMaterialize: ((ViewComponentViewRegistry) -> Void)?
     /// Hit-tests input on the surface's views and sends it to `inputSink`.
     package let touchHandler: ReactSurfaceTouchHandler
@@ -466,6 +468,16 @@ package final class MountSurfaceContext {
         touchHandler.rootView = rootView
         self.rootView = rootView
         self.touchHandler = touchHandler
+    }
+
+    /// Applies `environment` to every component view of the surface, and to
+    /// the ones it creates from now on.
+    package func updateEnvironment(_ environment: ReactSurfaceEnvironment) {
+        guard environment != self.environment else { return }
+        self.environment = environment
+        for component in registry.components {
+            component.updateEnvironment(environment)
+        }
     }
 }
 
@@ -701,6 +713,18 @@ package final class MountConsumer: Sendable {
             )
         }
         Trace.plot("swift.rn.mounting.events", UInt64(events.count))
+        // A drain runs from a main-actor hop the JavaScript thread scheduled,
+        // outside any construction scope; the views it creates belong to the
+        // context of the surface's root.
+        context.rootView.uiContext.construct {
+            materialize(events, in: context)
+        }
+        context.onMaterialize?(registry)
+    }
+
+    @MainActor
+    private func materialize(_ events: [MountEvent], in context: MountSurfaceContext) {
+        let registry = context.registry
         Trace.zone("rn.mounting.materialize", color: Trace.Color.yellow) {
             if let removal = applyPureRemovalBatch(events, to: registry) {
                 incoming.withLock {
@@ -714,7 +738,6 @@ package final class MountConsumer: Sendable {
                 }
             }
         }
-        context.onMaterialize?(registry)
     }
 
     /// Fabric teardown transactions contain only remove/delete mutations. Their
@@ -913,6 +936,7 @@ package final class MountConsumer: Sendable {
                 componentName: componentName,
                 snapshot: snapshot,
                 touchHandler: context.touchHandler)
+            component.updateEnvironment(context.environment)
             component.apply(snapshot)
             registry.register(component)
         case .insert(
@@ -1051,6 +1075,7 @@ package class ReactBaseComponentView: ReactComponentView {
     package func apply(_ snapshot: MountComponentSnapshot) {
         guard let snapshot = snapshot.viewSnapshot else { return }
         nativeID = snapshot.nativeID
+        hostView.nativeID = snapshot.nativeID
         view.frame = snapshot.frame
         if let style = snapshot.style {
             applyStyle(style)

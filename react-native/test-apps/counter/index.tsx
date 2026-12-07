@@ -9,11 +9,11 @@ function Counter() {
     <View style={styles.root}>
       <Greeting />
       <Pressable
-        testID="increment"
+        nativeID="increment"
         style={styles.button}
         onPress={() => setCount((value) => value + 1)}
       >
-        <Text>{`count: ${count}`}</Text>
+        <Text nativeID="count">{`count: ${count}`}</Text>
       </Pressable>
     </View>
   );

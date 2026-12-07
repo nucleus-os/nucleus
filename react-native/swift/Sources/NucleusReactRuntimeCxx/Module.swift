@@ -40,6 +40,19 @@ private nonisolated func makeAnimationFrameRequest(
     unsafe .init { handler() }
 }
 
+/// Runs on the JS thread: the request is copied out of the borrowed C++
+/// value before the hop to the main actor.
+private nonisolated func makeDevelopmentHandler(
+    _ handler: @escaping @MainActor @Sendable (ReactDevelopmentRequest) -> Void
+) -> nucleus.react.DevelopmentHandler {
+    unsafe .init { request in
+        let value = ReactDevelopmentRequest(request)
+        Task { @MainActor in
+            handler(value)
+        }
+    }
+}
+
 private nonisolated func makeAnimationFrameCancel(
     _ handler: @escaping @Sendable () -> Void
 ) -> nucleus.react.ReactRuntimeHostFacade.AnimationFrameCancel {
@@ -225,6 +238,26 @@ private nonisolated func makeAnimationFrameCancel(
                         handler(commandValue, argsJsonValue)
                     }
                 }))
+    }
+
+    /// Calls `method` on the JavaScript module registered as `module` through
+    /// `RN$registerCallableModule`, with `arguments` encoded as a JSON array.
+    package func callFunctionOnModule(
+        _ module: String,
+        method: String,
+        argumentsJSON: String
+    ) throws {
+        try requireSuccess(
+            facade.callFunctionOnModule(
+                std.string(module), std.string(method), std.string(argumentsJSON)))
+    }
+
+    /// Registers React Native's development modules. Their requests arrive on
+    /// the main actor, after the JavaScript call that raised them returns.
+    package func enableDevelopment(
+        _ handler: @escaping @MainActor @Sendable (ReactDevelopmentRequest) -> Void
+    ) throws {
+        try requireSuccess(unsafe facade.enableDevelopment(makeDevelopmentHandler(handler)))
     }
 
     package var surfaceCount: UInt32 {

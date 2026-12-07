@@ -1,5 +1,5 @@
 import { Text } from 'react-native';
 
 export function Greeting() {
-  return <Text testID="greeting">Hello</Text>;
+  return <Text nativeID="greeting">Hello</Text>;
 }

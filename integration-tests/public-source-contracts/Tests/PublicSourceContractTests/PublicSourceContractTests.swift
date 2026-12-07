@@ -18,5 +18,6 @@ func deploymentProductsExposeTheirSupportedContracts() {
     #expect(makeSessionMilestone() == .compositorReady)
     _ = makeDesktopConfiguration()
     _ = makePortableViewHierarchy
-    _ = makeReactRuntimeHost
+    _ = makeReactView
+    _ = makeBytecodeBundle()
 }

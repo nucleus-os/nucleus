@@ -97,6 +97,9 @@ package enum ReactPointerEvents: Sendable, Equatable {
 @MainActor
 package class ReactHostView: View {
     package let reactTag: Int
+    /// The component's `nativeID` prop, which React Native defines so that
+    /// native code can find the view it names.
+    package internal(set) var nativeID = ""
     weak var touchHandler: ReactSurfaceTouchHandler?
     package var pointerEvents: ReactPointerEvents = .auto
     package var hitSlop: EdgeInsets = .zero

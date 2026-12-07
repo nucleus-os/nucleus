@@ -15,6 +15,7 @@
 #include <NucleusReactRuntime/TurboModuleRegistry.hpp>
 
 #include "NucleusBlobModules.hpp"
+#include "NucleusDevelopmentModules.hpp"
 
 #include <hermes/hermes.h>
 #include <folly/dynamic.h>
@@ -405,6 +406,73 @@ class ReactRuntimeHostImpl final {
 
   void setCommandHandler(HostCommandHandler::HostCommand handler) {
     commandHandler_->set(std::move(handler));
+  }
+
+  // Bridgeless `callFunctionOnModule`: the module is the value its
+  // registered factory returns, resolved on first call and kept until the
+  // name is registered again.
+  void callFunctionOnModule(
+      const std::string &moduleName,
+      const std::string &methodName,
+      const std::string &argumentsJson) {
+    auto resolved = resolvedCallableModules_.find(moduleName);
+    if (resolved == resolvedCallableModules_.end()) {
+      auto factory = callableModules_.find(moduleName);
+      if (factory == callableModules_.end()) {
+        throw std::runtime_error(
+            "callable module " + moduleName + " is not registered");
+      }
+      auto module = factory->second.call(*runtime_);
+      if (!module.isObject()) {
+        throw std::runtime_error(
+            "callable module " + moduleName + " did not return an object");
+      }
+      resolved = resolvedCallableModules_
+                     .emplace(moduleName, module.getObject(*runtime_))
+                     .first;
+    }
+    auto &module = resolved->second;
+    auto method = module.getPropertyAsFunction(*runtime_, methodName.c_str());
+    auto arguments = argumentsJson.empty() ? folly::dynamic::array()
+                                           : folly::parseJson(argumentsJson);
+    if (!arguments.isArray()) {
+      throw std::invalid_argument("callable module arguments must be a JSON array");
+    }
+    std::vector<facebook::jsi::Value> values;
+    values.reserve(arguments.size());
+    for (const auto &argument : arguments) {
+      values.push_back(facebook::jsi::valueFromDynamic(*runtime_, argument));
+    }
+    method.callWithThis(
+        *runtime_,
+        module,
+        static_cast<const facebook::jsi::Value *>(values.data()),
+        values.size());
+    runtime_->drainMicrotasks();
+  }
+
+  // Registers React Native's development modules against `handler`. Called
+  // before the development bundle evaluates; a runtime that never enables
+  // development has no `DevSettings`, `LogBox`, or `DevLoadingView`, as in a
+  // release build.
+  void enableDevelopment(nucleus::react::DevelopmentHandler handler) {
+    auto shared = std::make_shared<const nucleus::react::DevelopmentHandler>(
+        std::move(handler));
+    turboModuleRegistry_.add(
+        "DevSettings",
+        [shared](std::shared_ptr<facebook::react::CallInvoker> invoker) {
+          return std::make_shared<NucleusDevSettingsModule>(std::move(invoker), shared);
+        });
+    turboModuleRegistry_.add(
+        "LogBox",
+        [shared](std::shared_ptr<facebook::react::CallInvoker> invoker) {
+          return std::make_shared<NucleusLogBoxModule>(std::move(invoker), shared);
+        });
+    turboModuleRegistry_.add(
+        "DevLoadingView",
+        [shared](std::shared_ptr<facebook::react::CallInvoker> invoker) {
+          return std::make_shared<NucleusDevLoadingViewModule>(std::move(invoker), shared);
+        });
   }
 
   void setAppState(const char *state) {
@@ -1902,7 +1970,7 @@ class ReactRuntimeHostImpl final {
         *runtime_,
         propName,
         1,
-        [this](
+        [this, level = std::string(name)](
             facebook::jsi::Runtime &runtime,
             const facebook::jsi::Value &,
             const facebook::jsi::Value *args,
@@ -1914,7 +1982,7 @@ class ReactRuntimeHostImpl final {
             }
             message += args[i].toString(runtime).utf8(runtime);
           }
-          logRuntimeHostf("console.%s: %s", "message", message.c_str());
+          logRuntimeHostf("console.%s: %s", level.c_str(), message.c_str());
           return facebook::jsi::Value::undefined();
         });
       console.setProperty(*runtime_, name, std::move(log));
@@ -2130,6 +2198,7 @@ class ReactRuntimeHostImpl final {
           }
           auto name = args[0].asString(runtime).utf8(runtime);
           auto factory = args[1].getObject(runtime).getFunction(runtime);
+          resolvedCallableModules_.erase(name);
           callableModules_.erase(name);
           callableModules_.emplace(std::move(name), std::move(factory));
           return facebook::jsi::Value::undefined();
@@ -2138,6 +2207,37 @@ class ReactRuntimeHostImpl final {
         *runtime_,
         "RN$registerCallableModule",
         std::move(registerCallableModule));
+  }
+
+  // `globalEvalWithSourceUrl(source, sourceURL)`: evaluates source in the
+  // global scope under a URL, so the stack traces and source maps of code
+  // Metro's HMR client injects name the module it came from.
+  void installGlobalEvalBinding() {
+    auto name = facebook::jsi::PropNameID::forAscii(*runtime_, "globalEvalWithSourceUrl");
+    runtime_->global().setProperty(
+        *runtime_,
+        name,
+        facebook::jsi::Function::createFromHostFunction(
+            *runtime_,
+            name,
+            2,
+            [](facebook::jsi::Runtime &runtime,
+               const facebook::jsi::Value &,
+               const facebook::jsi::Value *args,
+               std::size_t count) -> facebook::jsi::Value {
+              if (count < 1 || !args[0].isString()) {
+                throw facebook::jsi::JSError(
+                    runtime, "globalEvalWithSourceUrl requires a source string");
+              }
+              auto source = args[0].asString(runtime).utf8(runtime);
+              std::string sourceURL;
+              if (count > 1 && args[1].isString()) {
+                sourceURL = args[1].asString(runtime).utf8(runtime);
+              }
+              return runtime.evaluateJavaScript(
+                  std::make_shared<facebook::jsi::StringBuffer>(std::move(source)),
+                  sourceURL);
+            }));
   }
 
   facebook::jsi::Function makeDefaultErrorHandler() {
@@ -2347,6 +2447,7 @@ class ReactRuntimeHostImpl final {
     installTurboModuleBinding();
     global.setProperty(*runtime_, "RN$Bridgeless", true);
     installCallableModuleBinding();
+    installGlobalEvalBinding();
     auto nativeModuleProxy = facebook::jsi::Object(*runtime_);
     auto sourceCode = facebook::jsi::Object(*runtime_);
     auto getConstantsName = facebook::jsi::PropNameID::forAscii(*runtime_, "getConstants");
@@ -2603,6 +2704,7 @@ class ReactRuntimeHostImpl final {
       std::make_shared<HostCommandHandler>();
   std::unique_ptr<FabricRuntime> fabric_;
   std::unordered_map<std::string, facebook::jsi::Function> callableModules_;
+  std::unordered_map<std::string, facebook::jsi::Object> resolvedCallableModules_;
   std::optional<facebook::jsi::Function> errorHandler_;
   std::shared_ptr<nucleus::react::MountingObserver> mountingObserver_;
   std::shared_ptr<DisplayMetricsState> displayMetricsState_;
@@ -2904,6 +3006,27 @@ RuntimeHostResult ReactRuntimeHostFacade::setCommandHandler(HostCommand handler)
       throw std::runtime_error("React runtime host facade is moved-from");
     }
     impl_->setCommandHandler(std::move(handler));
+  });
+}
+
+RuntimeHostResult ReactRuntimeHostFacade::callFunctionOnModule(
+    const std::string &moduleName,
+    const std::string &methodName,
+    const std::string &argumentsJson) noexcept {
+  return invokeRuntimeHostEntry([this, &moduleName, &methodName, &argumentsJson] {
+    if (impl_ == nullptr) {
+      throw std::runtime_error("React runtime host facade is moved-from");
+    }
+    impl_->callFunctionOnModule(moduleName, methodName, argumentsJson);
+  });
+}
+
+RuntimeHostResult ReactRuntimeHostFacade::enableDevelopment(DevelopmentHandler handler) noexcept {
+  return invokeRuntimeHostEntry([this, handler = std::move(handler)]() mutable {
+    if (impl_ == nullptr) {
+      throw std::runtime_error("React runtime host facade is moved-from");
+    }
+    impl_->enableDevelopment(std::move(handler));
   });
 }
 

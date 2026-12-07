@@ -84,7 +84,11 @@ public enum ReactNativeColliderRecipe {
             root: root,
             cacheRoot: context.cacheRoot,
             environment: context.environment)
-        var tasks = [javascript.task, codegen.task] + boost.tasks
+        let testTree = try assembleJavaScriptTestTree(
+            root: root,
+            cacheRoot: context.cacheRoot,
+            dependencies: javascript.nodeModules)
+        var tasks = [javascript.task, codegen.task, testTree.task] + boost.tasks
         var bootstrapRoots: Set<TaskID> = []
         var nativeSDKs: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
         var hermesHostTools: ArtifactReference?
@@ -144,13 +148,16 @@ public enum ReactNativeColliderRecipe {
                 runtime: cxx)
             tasks += [hermes.task, support.task, cxx.task, sdk.task]
             bootstrapRoots.insert(sdk.task.id)
-            nativeSDKs[target] = sdk.outputs
+            var outputs = sdk.outputs
+            outputs.append(testTree.tree)
+            nativeSDKs[target] = outputs
         }
         func producers(_ matches: (String) -> Bool) -> Set<StorageProducer> {
             Set(tasks.compactMap { matches($0.id.rawValue) ? .task($0.id) : nil })
         }
         let javascriptProducers = producers { $0 == "rn.javascript-dependencies" }
         let codegenProducers = producers { $0 == "rn.codegen" }
+        let testTreeProducers = producers { $0 == "rn.javascript-test-tree" }
         let boostProducers = producers {
             $0 == "rn.boost-download" || $0 == "rn.boost"
         }
@@ -172,6 +179,15 @@ public enum ReactNativeColliderRecipe {
                 producers: javascriptProducers,
                 storageClass: .incremental,
                 root: ReactNativeColliderRecipe.javaScriptWorkspace(
+                    cacheRoot: context.cacheRoot),
+                safetyRoot: context.cacheRoot,
+                retentionPolicy: .singleWorkingSet),
+            StorageDeclaration(
+                id: "rn-javascript-test-tree",
+                owner: descriptor.id,
+                producers: testTreeProducers,
+                storageClass: .incremental,
+                root: ReactNativeColliderRecipe.javaScriptTestTree(
                     cacheRoot: context.cacheRoot),
                 safetyRoot: context.cacheRoot,
                 retentionPolicy: .singleWorkingSet),
@@ -227,6 +243,39 @@ public enum ReactNativeColliderRecipe {
     /// and lives in declared storage, so no build writes the tree it reads.
     package static func javaScriptWorkspace(cacheRoot: FilePath) -> FilePath {
         cacheRoot.appending("js-workspace")
+    }
+
+    /// The installed workspace with every member's sources in place: what
+    /// tests bundle and serve React Native applications from. It is separate
+    /// from the workspace the native build reads, so a JavaScript change
+    /// reaches the tests without reinstalling or rebuilding anything native.
+    package static func javaScriptTestTree(cacheRoot: FilePath) -> FilePath {
+        cacheRoot.appending("js-test-tree")
+    }
+
+    package static func assembleJavaScriptTestTree(
+        root: FilePath,
+        cacheRoot: FilePath,
+        dependencies: ArtifactReference
+    ) throws -> (task: TaskDeclaration, tree: ArtifactReference) {
+        let output = javaScriptTestTree(cacheRoot: cacheRoot)
+        var builder = TaskBuilder(
+            id: TaskID(rawValue: "rn.javascript-test-tree"),
+            component: ComponentID(rawValue: "rn"))
+        builder.consume(dependencies)
+        let tree: ArtifactReference = try builder.output(
+            "javascript-test-tree",
+            path: output,
+            validation: .nonEmptyDirectory)
+        let task = builder.build(
+            inputs: [.sourceCheckout(root)],
+            locks: [.checkout("rn-javascript-test-tree")],
+            action: try AnyColliderAction(
+                AssembleJavaScriptTestTreeAction(
+                    root: root,
+                    workspace: javaScriptWorkspace(cacheRoot: cacheRoot),
+                    output: output)))
+        return (task, tree)
     }
 
     /// Generated JavaScript-side sources, derived from the workspace and the
@@ -1508,42 +1557,8 @@ private struct InstallReactNativeJavaScriptDependenciesAction: ColliderAction {
         return staged.map { (source: $0.0, relative: $0.1) }
     }
 
-    /// The workspace's members, as the root manifest's `workspaces` patterns
-    /// name them: each `*` matches one directory, and a member is a matched
-    /// directory holding a `package.json`. The manifest is the only list, so
-    /// a new member directory is staged without this action changing.
     private func workspaceMembers(in context: ActionContext) throws -> [String] {
-        let manifest = try JSONSerialization.jsonObject(
-            with: Data(try context.files.read(root.appending("package.json"))))
-        guard let patterns = (manifest as? [String: Any])?["workspaces"] as? [String] else {
-            throw ReactNativeRecipeFailure.missingWorkspaces
-        }
-        var members: Set<String> = []
-        for pattern in patterns {
-            var matches = [""]
-            for component in pattern.split(separator: "/").map(String.init) {
-                matches = matches.flatMap { prefix -> [String] in
-                    let directory = prefix.isEmpty ? root : root.appending(prefix)
-                    let children = (try? context.files.listDirectory(directory)) ?? []
-                    return children.compactMap { child -> String? in
-                        guard child.metadata.type == .directory else { return nil }
-                        let name = child.path.lastComponent?.string ?? ""
-                        guard component == "*" || component == name else { return nil }
-                        return prefix.isEmpty ? name : "\(prefix)/\(name)"
-                    }
-                }
-            }
-            for match in matches {
-                let entries = try context.files.listDirectory(root.appending(match))
-                if entries.contains(where: {
-                    $0.path.lastComponent?.string == "package.json"
-                        && $0.metadata.type == .regular
-                }) {
-                    members.insert(match)
-                }
-            }
-        }
-        return members.sorted()
+        try reactNativeWorkspaceMembers(root: root, in: context)
     }
 
     func execute(in context: ActionContext) async throws {
@@ -1575,6 +1590,101 @@ private struct InstallReactNativeJavaScriptDependenciesAction: ColliderAction {
         guard result.succeeded else {
             throw result.executionFailure(
                 reason: "JavaScript dependency installation failed")
+        }
+    }
+}
+
+/// The workspace's members, as the root manifest's `workspaces` patterns
+/// name them: each `*` matches one directory, and a member is a matched
+/// directory holding a `package.json`. The manifest is the only list, so a
+/// new member directory is found without any action changing.
+private func reactNativeWorkspaceMembers(
+    root: FilePath,
+    in context: ActionContext
+) throws -> [String] {
+    let manifest = try JSONSerialization.jsonObject(
+        with: Data(try context.files.read(root.appending("package.json"))))
+    guard let patterns = (manifest as? [String: Any])?["workspaces"] as? [String] else {
+        throw ReactNativeRecipeFailure.missingWorkspaces
+    }
+    var members: Set<String> = []
+    for pattern in patterns {
+        var matches = [""]
+        for component in pattern.split(separator: "/").map(String.init) {
+            matches = matches.flatMap { prefix -> [String] in
+                let directory = prefix.isEmpty ? root : root.appending(prefix)
+                let children = (try? context.files.listDirectory(directory)) ?? []
+                return children.compactMap { child -> String? in
+                    guard child.metadata.type == .directory else { return nil }
+                    let name = child.path.lastComponent?.string ?? ""
+                    guard component == "*" || component == name else { return nil }
+                    return prefix.isEmpty ? name : "\(prefix)/\(name)"
+                }
+            }
+        }
+        for match in matches {
+            let entries = try context.files.listDirectory(root.appending(match))
+            if entries.contains(where: {
+                $0.path.lastComponent?.string == "package.json"
+                    && $0.metadata.type == .regular
+            }) {
+                members.insert(match)
+            }
+        }
+    }
+    return members.sorted()
+}
+
+/// Assembles the JavaScript test tree: the installed workspace, whose
+/// members hold only their manifests, with each member's sources copied in.
+/// Node and Metro resolve a symbolic link to its real path, so the tree is a
+/// copy rather than links into the installed workspace: a link would resolve
+/// back to members that hold nothing but manifests.
+private struct AssembleJavaScriptTestTreeAction: ColliderAction {
+    struct Identity: ColliderActionIdentity {
+        let root: FilePath
+        let workspace: FilePath
+        let output: FilePath
+
+        func encode(into encoder: inout IdentityEncoder) {
+            encoder.append(path: root)
+            encoder.append(path: workspace)
+            encoder.append(path: output)
+        }
+    }
+
+    static let kind: ActionKind = "rn.assemble-javascript-test-tree"
+
+    let root: FilePath
+    let workspace: FilePath
+    let output: FilePath
+
+    var identity: Identity { Identity(root: root, workspace: workspace, output: output) }
+
+    var requirements: ActionRequirements {
+        ActionRequirements(
+            effects: [
+                ActionEffect(.read, scope: .checkout(root)),
+                ActionEffect(.read, scope: .scratch(workspace)),
+                ActionEffect(.readWrite, scope: .scratch(output)),
+            ],
+            lane: .hostExclusive,
+            executionPlatform: .macOSARM64Native)
+    }
+
+    func execute(in context: ActionContext) async throws {
+        try? context.files.remove(output)
+        try context.files.copyTree(from: workspace, to: output)
+        for member in try reactNativeWorkspaceMembers(root: root, in: context) {
+            let source = root.appending(member)
+            for entry in try context.files.listRecursively(source)
+            where entry.metadata.type == .regular
+                && !entry.relativePath.split(separator: "/").contains("node_modules")
+            {
+                try context.files.copy(
+                    from: entry.path,
+                    to: output.appending(member).appending(entry.relativePath))
+            }
         }
     }
 }

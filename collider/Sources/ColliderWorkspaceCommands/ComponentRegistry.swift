@@ -1086,6 +1086,16 @@ package struct ComponentRegistry {
                             ReactNativeColliderRecipe.codegenRoot(
                                 cacheRoot: context.cacheRoot)),
                         access: .readOnly),
+                    // The React Native applications tests bundle and serve,
+                    // with the dependencies they resolve; React Native's
+                    // native SDK carries it, so it exists wherever that does.
+                    OCIMount(
+                        source: ReactNativeColliderRecipe.javaScriptTestTree(
+                            cacheRoot: context.cacheRoot),
+                        target: placement.executionPath(
+                            ReactNativeColliderRecipe.javaScriptTestTree(
+                                cacheRoot: context.cacheRoot)),
+                        access: .readOnly),
                     OCIMount(
                         source: builder.swiftSDKRoot,
                         target: guestSDKRoot,
@@ -1146,6 +1156,10 @@ package struct ComponentRegistry {
                     "CCACHE_DIR": "/ccache",
                     "HOME": "/home/nucleus-build",
                     "NUCLEUS_NATIVE_SDK_ROOT": placement.executionPath(nativeSDK),
+                    "NUCLEUS_REACT_TEST_TREE": placement.executionPath(
+                        ReactNativeColliderRecipe.javaScriptTestTree(
+                            cacheRoot: context.cacheRoot)),
+                    "NUCLEUS_NODE": "/opt/node/bin/node",
                     "NUCLEUS_TARGET_LIBRARY_PATH": [
                         guestTargetSDK + "/usr/lib/swift/linux",
                         placement.executionPath(waylandSDK.appending("lib")),

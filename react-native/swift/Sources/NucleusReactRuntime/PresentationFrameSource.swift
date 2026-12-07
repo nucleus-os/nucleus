@@ -1,17 +1,6 @@
-public import NucleusAppHostProtocols
+import NucleusAppHostProtocols
 import NucleusDiagnostics
 import NucleusReactRuntimeCxx
-
-extension Host {
-    /// Drives this runtime's native and JavaScript animations from one platform
-    /// presentation source. Replacing the source cancels its outstanding
-    /// one-shot callback before arming the replacement.
-    public func setPresentationFrameSource(
-        _ source: any NucleusPresentationFrameSource
-    ) throws {
-        try requireHost().setPresentationFrameSource(source)
-    }
-}
 
 extension RuntimeHost {
     package func setPresentationFrameSource(

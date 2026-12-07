@@ -7,14 +7,56 @@ import NIOWebSocket
 import NucleusReactRuntimeCxxBridge
 import Synchronization
 
+/// What a `ReactWebSocket` reports, on its event loop.
+package struct ReactWebSocketEvents: Sendable {
+    /// The connection opened, or failed with the message.
+    package var didConnect: @Sendable (_ connected: Bool, _ error: String) -> Void
+    package var didReceiveText: @Sendable (String) -> Void
+    package var didReceiveBinary: @Sendable ([UInt8]) -> Void
+    /// The connection closed, once, with the reason.
+    package var didClose: @Sendable (String) -> Void
+
+    package init(
+        didConnect: @escaping @Sendable (_ connected: Bool, _ error: String) -> Void,
+        didReceiveText: @escaping @Sendable (String) -> Void,
+        didReceiveBinary: @escaping @Sendable ([UInt8]) -> Void = { _ in },
+        didClose: @escaping @Sendable (String) -> Void
+    ) {
+        self.didConnect = didConnect
+        self.didReceiveText = didReceiveText
+        self.didReceiveBinary = didReceiveBinary
+        self.didClose = didClose
+    }
+}
+
+/// React Native's networking module's C++ callbacks, which the runtime calls
+/// from any thread.
+private struct NetworkWebSocketCallbacks: @unchecked Sendable {
+    let value: nucleus.react.NetworkWebSocketCallbacks
+}
+
 extension ReactNetworkTransport {
     func createWebSocket(
         callbacks: nucleus.react.NetworkWebSocketCallbacks
     ) -> nucleus.react.NetworkWebSocket {
+        let callbacks = NetworkWebSocketCallbacks(value: callbacks)
         let socket = ReactWebSocket(
-            eventLoopGroup: MultiThreadedEventLoopGroup.singleton,
-            callbacks: callbacks
-        )
+            events: ReactWebSocketEvents(
+                didConnect: { connected, error in
+                    callbacks.value.didConnect(connected, std.string(error))
+                },
+                didReceiveText: { text in
+                    callbacks.value.didReceiveText(std.string(text))
+                },
+                didReceiveBinary: { bytes in
+                    var cxxBytes = nucleus.react.NetworkBytes()
+                    cxxBytes.reserve(bytes.count)
+                    for byte in bytes { cxxBytes.push_back(byte) }
+                    callbacks.value.didReceiveBinary(cxxBytes)
+                },
+                didClose: { reason in
+                    callbacks.value.didClose(std.string(reason))
+                }))
         return unsafe nucleus.react.NetworkWebSocket(
             .init { [socket] url in socket.connect(url: String(url)) },
             .init { [socket] text in socket.send(text: String(text)) },
@@ -25,7 +67,9 @@ extension ReactNetworkTransport {
     }
 }
 
-@safe private final class ReactWebSocket: @unchecked Sendable {
+/// A WebSocket client on SwiftNIO: React Native's `WebSocket` module and the
+/// development server connection both use it.
+@safe package final class ReactWebSocket: @unchecked Sendable {
     private static let maximumMessageBytes = 16 * 1024 * 1024
 
     private struct State {
@@ -37,22 +81,22 @@ extension ReactNetworkTransport {
     }
 
     private let eventLoopGroup: MultiThreadedEventLoopGroup
-    private let callbacks: nucleus.react.NetworkWebSocketCallbacks
+    private let events: ReactWebSocketEvents
     private let state = Mutex(State())
 
-    init(
-        eventLoopGroup: MultiThreadedEventLoopGroup,
-        callbacks: consuming nucleus.react.NetworkWebSocketCallbacks
+    package init(
+        events: ReactWebSocketEvents,
+        eventLoopGroup: MultiThreadedEventLoopGroup = .singleton
     ) {
         self.eventLoopGroup = eventLoopGroup
-        self.callbacks = callbacks
+        self.events = events
     }
 
     deinit {
         close(reason: "runtime shutdown")
     }
 
-    func connect(url value: String) {
+    package func connect(url value: String) {
         guard
             let url = URL(string: value),
             let scheme = url.scheme?.lowercased(),
@@ -123,7 +167,7 @@ extension ReactNetworkTransport {
         }
     }
 
-    func send(text: String) {
+    package func send(text: String) {
         guard let channel = state.withLock({ $0.channel }) else { return }
         let frame = WebSocketFrame(
             fin: true,
@@ -133,7 +177,7 @@ extension ReactNetworkTransport {
         channel.writeAndFlush(frame, promise: nil)
     }
 
-    func send(bytes: [UInt8]) {
+    package func send(bytes: [UInt8]) {
         guard bytes.count <= Self.maximumMessageBytes,
             let channel = state.withLock({ $0.channel })
         else { return }
@@ -145,7 +189,7 @@ extension ReactNetworkTransport {
         channel.writeAndFlush(frame, promise: nil)
     }
 
-    func ping() {
+    package func ping() {
         guard let channel = state.withLock({ $0.channel }) else { return }
         let frame = WebSocketFrame(
             fin: true,
@@ -155,7 +199,7 @@ extension ReactNetworkTransport {
         channel.writeAndFlush(frame, promise: nil)
     }
 
-    func close(reason: String) {
+    package func close(reason: String) {
         let channel = state.withLock { state -> Channel? in
             guard !state.closeRequested else { return nil }
             state.closeRequested = true
@@ -271,7 +315,7 @@ extension ReactNetworkTransport {
             closeProtocolError(context: context)
             return
         }
-        callbacks.didReceiveText(std.string(text))
+        events.didReceiveText(text)
     }
 
     private func deliverBinary(_ data: ByteBuffer, context: ChannelHandlerContext) {
@@ -281,10 +325,7 @@ extension ReactNetworkTransport {
         }
         let bytes =
             data.getBytes(at: data.readerIndex, length: data.readableBytes) ?? []
-        var cxxBytes = nucleus.react.NetworkBytes()
-        cxxBytes.reserve(bytes.count)
-        for byte in bytes { cxxBytes.push_back(byte) }
-        callbacks.didReceiveBinary(cxxBytes)
+        events.didReceiveBinary(bytes)
     }
 
     private func closeProtocolError(context: ChannelHandlerContext) {
@@ -308,7 +349,7 @@ extension ReactNetworkTransport {
             return true
         }
         guard report else { return }
-        callbacks.didClose(std.string(reason))
+        events.didClose(reason)
     }
 
     private func didUpgrade(_ channel: Channel) {
@@ -325,7 +366,7 @@ extension ReactNetworkTransport {
     }
 
     private func reportConnection(_ connected: Bool, error: String) {
-        callbacks.didConnect(connected, std.string(error))
+        events.didConnect(connected, error)
     }
 }
 

@@ -1,7 +1,12 @@
 # React Native SDK plan
 
-Status: active. Phases 1 and 2 run in in-memory scenes on every lane that
-builds React Native and proceed beside Phases 1 and 2 of the
+Status: active. Phases 1 and 2 are implemented: `ReactView` and
+`ReactBundle` are the public runtime surface, `Host` is deleted, and
+`ReactApplicationTests` carries both gates over the `counter` test
+application; their first CI run is the evidence still to record. Phase 2's
+symbolication of logged exceptions through `/symbolicate` remains. Phases 1
+and 2 run in in-memory scenes on every lane that builds React Native and
+proceed beside Phases 1 and 2 of the
 [React Native platform completion plan](react-native-platform-completion-plan.md),
 whose JavaScript-driven gates they serve. Phase 3 onward follows the rest of
 that plan, Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-plan.md),
@@ -94,7 +99,7 @@ and the JavaScript package manager's install is required.
 The monorepo gains the public API, on both application hosts.
 
 - `ReactView` is a NucleusUI view that owns one runtime surface: it creates
-  the `Host`, evaluates its `ReactBundle`, registers a surface whose root is
+  the runtime, evaluates its `ReactBundle`, registers a surface whose root is
   the view's own `View` (the `MountSurfaceContext.rootView` the mount
   consumer already fills), sizes it from the view's layout, and runs the
   named `AppRegistry` component. Display metrics, appearance, application
@@ -112,8 +117,8 @@ The monorepo gains the public API, on both application hosts.
   public-source contract client moves to `ReactView`. Only first-party targets
   import `NucleusReactRuntimeCxx`, so its whole API becomes `package` and it
   leaves the SDK's public surface.
-- Both types carry doc comments, and a new `NucleusReactRuntime.docc` catalog
-  carries an article that runs an application from a scene.
+- Both types carry doc comments, and `ReactView`'s shows an application
+  placed in a window: the SDK's published documentation is its doc comments.
 - **`nucleus-react`.** `@nucleus-os/app/tools/metro-config` configures an
   application from its own root: the project root is the application,
   `node_modules` resolves from there through Bun's and npm's layouts alike,
@@ -122,11 +127,14 @@ The monorepo gains the public API, on both application hosts.
   the result with the `hermesc` it is given, writing the bytecode and its
   source map.
 - **Test applications.** `react-native/test-apps/*` are members of the
-  JavaScript workspace. Collider assembles a test tree from the installed
-  `node_modules`, the `@nucleus-os` package sources, and the test
-  applications, and passes its path and Node to the React Native test
-  targets. Tests bundle an application with `nucleus-react bundle` and the
-  SDK's `hermesc` before loading it.
+  JavaScript workspace. Collider's `rn.javascript-test-tree` copies the
+  installed workspace and fills each member with its sources, apart from the
+  workspace the native build reads, so a JavaScript change reaches the tests
+  without rebuilding anything native. The Linux SwiftPM lanes mount it and
+  name it and Node in `NUCLEUS_REACT_TEST_TREE` and `NUCLEUS_NODE`. Tests
+  find views by React Native's `nativeID` prop, which each host view carries,
+  and bundle an application with `nucleus-react bundle` and the SDK's
+  `hermesc` before loading it.
 
 Gate: on every lane that builds React Native, a test presents an in-memory
 scene holding a `ReactView` over a bundled test application and observes the
@@ -143,8 +151,7 @@ application needs to.
   `nucleus` with Metro's multipart progress, shows the progress in a native
   banner, and evaluates the bundle as source under its URL, which
   `SourceCode` reports as the script URL. A bundle Metro cannot build shows a
-  native error view naming Metro's message and file, and loads again when the
-  server reports a change or the user reloads.
+  native error view naming Metro's message and file until the next reload.
 - **Fast Refresh.** After the bundle evaluates, the view calls
   `HMRClient.setup` through the runtime's callable modules; React Native's
   own HMR client joins Metro's `/hot` socket and applies updates through

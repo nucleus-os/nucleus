@@ -6,6 +6,7 @@
 #include <string>
 #include <swift/bridging>
 
+#include <NucleusReactRuntime/Development.hpp>
 #include <NucleusReactRuntime/MountingObserver.hpp>
 #include <NucleusReactRuntime/NetworkTransport.hpp>
 #include <NucleusReactRuntime/ReactRuntimeHost.hpp>
@@ -106,6 +107,17 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ReactRuntimeHostFacade final {
   // Replacing a handler, or destroying the runtime, retires the previous callable after no
   // invocation can still reference it.
   RuntimeHostResult setCommandHandler(HostCommand handler) noexcept;
+  // Calls `methodName` on the JavaScript module registered under `moduleName`
+  // through `RN$registerCallableModule`, with `argumentsJson`, a JSON array,
+  // as its arguments; on the JS thread.
+  RuntimeHostResult callFunctionOnModule(
+      const std::string &moduleName,
+      const std::string &methodName,
+      const std::string &argumentsJson) noexcept;
+  // Registers React Native's development modules, which raise their requests
+  // through `handler` on the JS thread. Call before the development bundle
+  // evaluates.
+  RuntimeHostResult enableDevelopment(DevelopmentHandler handler) noexcept;
   RuntimeHostResult setAppState(const std::string &state) noexcept;
   unsigned int surfaceCount() const noexcept;
   FabricMountReport readFabricMountReport() const noexcept;
