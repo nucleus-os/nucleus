@@ -19,6 +19,9 @@ if [[ -z "$root" ]]; then
   echo "collider: not inside a Nucleus workspace (no clone at or above $PWD)" >&2
   exit 1
 fi
+# The clone's identity below is its path, so a clone reached through a symbolic
+# link is the same clone: resolve it, as the builder launcher does.
+root="$(cd "$root" && pwd -P)"
 
 export NUCLEUS_WORKSPACE_ROOT="$root"
 host_env="$root/tools/host-env.sh"
