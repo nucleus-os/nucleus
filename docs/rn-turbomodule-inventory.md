@@ -32,7 +32,8 @@ Ordinary timer globals use the runtime timer registry. Animation-frame demand fo
 1. `ImageLoader` lands with Phase 6 of the [React Native platform completion plan](react-native-platform-completion-plan.md), over the Nucleus image pipeline and cache.
 2. The modules the `@nucleus-os` JavaScript packages already call: `WindowManager` and `Zoom` (`@nucleus-os/window`), `ContextMenuManager`, `AppMenuManager`, and the `OverlayHostView` component behind `Modal`, each over the NucleusUI window, menu, and popover services.
 3. Appearance, clipboard, linking, keyboard, and accessibility receive owning platform services before registration; accessibility projects component props into the NucleusUI accessibility tree.
-4. Development support (Metro loading, Fast Refresh, error overlays, reload) lands as one capability in Phase 2 of the [React Native SDK plan](react-native-sdk-plan.md), never as silent stubs. `PerfOverlay` joins it or its callers are removed.
+4. Development support (Metro loading, Fast Refresh, error overlays, reload) lands as one capability in Phase 2 of the [React Native SDK plan](react-native-sdk-plan.md), never as silent stubs. The JavaScript-only developer menu and `PerfOverlay`, which called `DevMenu` and `PerfOverlay` modules no native code registered, are removed.
+5. The [development mode plan](react-native-development-mode-plan.md) completes `DevSettings`, registers `DevMenu` with a native developer menu, and adds the element inspector and React Native DevTools.
 
 ## Registration rule
 

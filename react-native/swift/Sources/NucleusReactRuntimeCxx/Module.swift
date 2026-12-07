@@ -40,7 +40,7 @@ private nonisolated func makeAnimationFrameRequest(
     unsafe .init { handler() }
 }
 
-/// Runs on the JS thread: the request is copied out of the borrowed C++
+/// Runs within a runtime call: the request is copied out of the borrowed C++
 /// value before the hop to the main actor.
 private nonisolated func makeDevelopmentHandler(
     _ handler: @escaping @MainActor @Sendable (ReactDevelopmentRequest) -> Void
@@ -50,6 +50,16 @@ private nonisolated func makeDevelopmentHandler(
         Task { @MainActor in
             handler(value)
         }
+    }
+}
+
+/// Runs within a runtime call: the entry is copied out of the borrowed C++
+/// value before `handler` sees it.
+private nonisolated func makeJavaScriptLogHandler(
+    _ handler: @escaping @Sendable (ReactJavaScriptLog) -> Void
+) -> nucleus.react.JavaScriptLogHandler {
+    unsafe .init { entry in
+        handler(ReactJavaScriptLog(entry))
     }
 }
 
@@ -198,10 +208,9 @@ private nonisolated func makeAnimationFrameCancel(
             facade.deliverAnimationFrame(timestampNanoseconds))
     }
 
-    /// Thread-safe. Schedules a JS-thread dispatch of a device event with the
-    /// given name and optional JSON-encoded payload. The dispatch runs the next
-    /// time `drainPendingJSCalls` runs on the JS thread, or immediately if
-    /// called on the JS thread.
+    /// Thread-safe. Queues a device event with the given name and optional
+    /// JSON-encoded payload; it is delivered the next time
+    /// `drainPendingJSCalls` runs.
     package func emitDeviceEvent(name: String, payloadJson: String = "") throws {
         try requireSuccess(
             facade.emitDeviceEvent(
@@ -214,7 +223,7 @@ private nonisolated func makeAnimationFrameCancel(
     }
 
     /// Install the JS→native command handler. JS initiates
-    /// `NucleusHostCommand.invoke(command, argsJson)` on the JS thread; Swift
+    /// `NucleusHostCommand.invoke(command, argsJson)` within a runtime call; Swift
     /// receives the copied values asynchronously on `MainActor`. The runtime
     /// owns the closure and drops it once no in-flight invocation can still
     /// reference it, so replacing the handler or tearing the runtime down
@@ -229,7 +238,7 @@ private nonisolated func makeAnimationFrameCancel(
         try requireSuccess(
             unsafe facade.setCommandHandler(
                 .init { command, argsJson in
-                    // Runs on the JS thread. Both parameters borrow locals the
+                    // Runs within a runtime call. Both parameters borrow locals the
                     // TurboModule call destroys on return, so copy them before
                     // the task rather than capturing the references.
                     let commandValue = String(command)
@@ -250,6 +259,14 @@ private nonisolated func makeAnimationFrameCancel(
         try requireSuccess(
             facade.callFunctionOnModule(
                 std.string(module), std.string(method), std.string(argumentsJSON)))
+    }
+
+    /// Sends `console` output and the exceptions JavaScript reports to
+    /// `handler`, on the JavaScript thread.
+    package func setJavaScriptLogHandler(
+        _ handler: @escaping @Sendable (ReactJavaScriptLog) -> Void
+    ) throws {
+        try requireSuccess(unsafe facade.setJavaScriptLogHandler(makeJavaScriptLogHandler(handler)))
     }
 
     /// Registers React Native's development modules. Their requests arrive on

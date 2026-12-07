@@ -1,7 +1,4 @@
+import NucleusLinuxReactor
 import NucleusShellRuntime
 
-#if canImport(Glibc)
-import Glibc
-#endif
-
-exit(await runShell())
+LinuxMainRunLoop.run { await runShell() }

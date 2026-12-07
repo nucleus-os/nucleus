@@ -58,7 +58,10 @@ verification below.
 
 Every other plan lands through the sweep, so its latency comes first.
 
-1. Complete the [sweep latency plan](sweep-latency-plan.md): identify host
+1. Complete the [Collider complete failure reporting plan](collider-complete-failure-reporting-plan.md):
+   a failed task blocks only its dependents, a Swift package build reports
+   every failing module, and one red run shows every breakage.
+2. Complete the [sweep latency plan](sweep-latency-plan.md): identify host
    Swift work and tests by what they read, size and admit container work
    concurrently within the machine, retire the remaining forced tasks, and
    shrink the fixed cost of a CI run.
@@ -102,13 +105,16 @@ Linux SDK above.
 3. Complete the [React Native platform completion plan](react-native-platform-completion-plan.md):
    every view prop, input to JavaScript, scrolling, faithful text, text
    editing, and image loading, on the lanes that build React Native.
-4. Complete Phases 7 and 8 of the
+4. Complete the [React Native development mode plan](react-native-development-mode-plan.md):
+   every development module method, the developer menu, the element
+   inspector, and React Native DevTools against the running Hermes runtime.
+5. Complete Phases 7 and 8 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
    pasteboard, accessibility, and menus, then React Native on macOS.
-5. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
+6. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
    fork with its core on macOS and Linux, installed in the React Native
    runtime, and the `@Nucleus` platform with NucleusUI hybrid views.
-6. Complete the [React Native SDK plan](react-native-sdk-plan.md): the
+7. Complete the [React Native SDK plan](react-native-sdk-plan.md): the
    exported native stack and `hermesc`, the bundling plugin, application and
    library modules and views through Nitro, lockstep npm publication, and the
    `react-native-basics` sample.

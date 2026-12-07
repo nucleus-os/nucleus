@@ -1,8 +1,8 @@
 /**
  * Nucleus dev AppContainer shim.
  *
- * Based on upstream AppContainer-dev, with Nucleus-only overlays for LogBox and
- * DevMenu rendered inside the root surface.
+ * Based on upstream AppContainer-dev, with the Nucleus LogBox overlay rendered
+ * inside the root surface.
  */
 
 import ReactNativeStyleAttributes from 'react-native/Libraries/Components/View/ReactNativeStyleAttributes';
@@ -17,7 +17,6 @@ import * as React from 'react';
 import {useRef} from 'react';
 
 import LogBoxOverlay from '../../src/private/devsupport/logbox/LogBoxOverlay.nucleus';
-import DevMenuOverlay from '../../src/private/devsupport/devmenu/DevMenuOverlay.nucleus';
 
 const {useEffect, useState} = React;
 
@@ -181,7 +180,6 @@ const AppContainer = ({
 
         {!internal_excludeLogBox && <LogBoxNotificationContainer />}
         {!internal_excludeLogBox && <LogBoxOverlay />}
-        <DevMenuOverlay />
       </View>
     </RootTagContext.Provider>
   );

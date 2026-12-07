@@ -11,28 +11,21 @@ import NucleusLayers
 package final class WaylandRouterTestFixture {
     private let server: NucleusCompositorServer
     private let windowManager: WindowManager
-    private let host: RouterHost
+    /// The runtime as the render server drives it, outputs included.
+    package let wayland: WaylandRuntime
     package let runtime: WaylandRouterRuntime
 
     package init?() {
         let server = NucleusCompositorServer()
         let windowManager = WindowManager(server: server)
-        let host = RouterHost(
-            server: server,
-            windowManager: windowManager)
+        let wayland = WaylandRuntime(server: server, windowManager: windowManager)
         let sink = InMemoryCommitSink()
-        let author = WindowSceneAuthor(
-            commitSinkFactory: { sink })
-        guard
-            let runtime = WaylandRouterRuntime(
-                author: author,
-                host: host)
-        else { return nil }
+        wayland.activateRouter(author: WindowSceneAuthor(commitSinkFactory: { sink }))
+        guard let runtime = wayland.routerRuntime else { return nil }
 
         self.server = server
         self.windowManager = windowManager
-        self.host = host
+        self.wayland = wayland
         self.runtime = runtime
-        host.install(runtime)
     }
 }

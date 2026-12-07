@@ -128,24 +128,6 @@ let reactNativeHostCxxSettings: [CXXSetting] = [
     .unsafeFlags(["-DSK_VULKAN"], .when(platforms: [.linux, .android])),
 ]
 
-/// Skia's Linux archives, for a test bundle whose Metal- or macOS-only sources
-/// compile to nothing on Linux while its renderer dependencies still link.
-let skiaLinuxTestLinkerSettings: [LinkerSetting] = [
-    .unsafeFlags(
-        [
-            "-Xlinker", "--start-group", "-lskia",
-            "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu", "-lsvg",
-            "-lskcms",
-            "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-            "-ljpeg12",
-            "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
-            "-ldng_sdk",
-            "-lpiex",
-            "-Xlinker", "--end-group", "-ldl",
-            "-lpthread", "-lm",
-        ], .when(platforms: [.linux, .android]))
-]
-
 let reactNativeRuntimeLinkerSettings: [LinkerSetting] = [
     .unsafeFlags(
         [
@@ -531,6 +513,7 @@ let targets: [Target] =
             name: "NucleusCompositor",
             dependencies: [
                 "NucleusRenderServerRuntime", "NucleusFoundation", "NucleusSessionProtocol",
+                "NucleusLinuxReactor",
             ],
             path: "compositor/compositor/Sources/NucleusCompositor",
             linkerSettings: [
@@ -650,6 +633,8 @@ let targets: [Target] =
             path: "core/swift/Sources/NucleusSkiaGraphite/cxx",
             cxxSettings: skiaCxxSettings + [skiaMacOSSourceHeaders],
             linkerSettings: [
+                // Skia's archives, so every product that reaches the bridge
+                // links them: an application, a test bundle, or a harness.
                 .unsafeFlags(
                     [
                         "-Xlinker", "--start-group", "-lskia", "-lskshaper", "-lskparagraph",
@@ -660,9 +645,10 @@ let targets: [Target] =
                         "-lwebp_sse41",
                         "-lexpat",
                         "-lzlib", "-lwuffs", "-ldng_sdk", "-lpiex", "-Xlinker", "--end-group",
-                        "-lvulkan",
-                        "-landroid", "-llog", "-lz", "-ldl", "-lm",
-                    ], .when(platforms: [.android])),
+                    ], .when(platforms: [.linux, .android])),
+                .unsafeFlags(
+                    ["-lvulkan", "-landroid", "-llog", "-lz", "-ldl", "-lm"],
+                    .when(platforms: [.android])),
                 // The system libraries Skia's Linux archives reference: Vulkan
                 // for Graphite, fontconfig and FreeType for its font manager.
                 .linkedLibrary("vulkan", .when(platforms: [.linux])),
@@ -782,8 +768,7 @@ let targets: [Target] =
                 "NucleusApp", "NucleusUI",
                 .target(name: "NucleusMacHost", condition: .when(platforms: [.macOS])),
             ],
-            path: "core/platform-macos/Tests/NucleusMacHostTests",
-            linkerSettings: skiaLinuxTestLinkerSettings),
+            path: "core/platform-macos/Tests/NucleusMacHostTests"),
         .testTarget(
             name: "NucleusRendererTests",
             dependencies: [
@@ -842,8 +827,7 @@ let targets: [Target] =
                 .target(
                     name: "NucleusRendererMetalTestSupport", condition: .when(platforms: [.macOS])),
             ],
-            path: "core/swift/Tests/NucleusRendererMetalTests",
-            linkerSettings: skiaLinuxTestLinkerSettings),
+            path: "core/swift/Tests/NucleusRendererMetalTests"),
         .testTarget(
             name: "NucleusDiagnosticsTests", dependencies: ["NucleusFoundation"],
             path: "core/swift/Tests/NucleusDiagnosticsTests"),
@@ -1064,7 +1048,8 @@ let targets: [Target] =
             name: "NucleusControlServiceTests", dependencies: ["NucleusControlService"],
             path: "ipc/control-service-core/Tests/NucleusControlServiceTests"),
         .executableTarget(
-            name: "NucleusControlServiceExecutable", dependencies: ["NucleusControlService"],
+            name: "NucleusControlServiceExecutable",
+            dependencies: ["NucleusControlService", "NucleusLinuxReactor"],
             path: "ipc/control-service/Sources/NucleusControlServiceExecutable"),
         .target(name: "NucleusIPCTransportC", path: "ipc/transport/Sources/NucleusIPCTransportC"),
         .target(
@@ -1247,7 +1232,7 @@ let targets: [Target] =
         .testTarget(
             name: "NucleusReactRuntimeFabricTests",
             dependencies: [
-                "NucleusAppHostProtocols",
+                "NucleusAppHostProtocols", "NucleusDiagnostics",
                 "NucleusReactRuntime",
                 "NucleusReactRuntimeCxxBridge",
                 "NucleusReactRuntimeHostCxx", "NucleusReactRuntimeCxx",
@@ -1340,7 +1325,7 @@ let targets: [Target] =
             dependencies: ["NucleusWindowClientHost"],
             path: "shell/SanitizerHarnesses/NucleusShellThreadSanitizerHarness"),
         .executableTarget(
-            name: "NucleusShell", dependencies: ["NucleusShellRuntime"],
+            name: "NucleusShell", dependencies: ["NucleusShellRuntime", "NucleusLinuxReactor"],
             path: "shell/Sources/NucleusShell"),
         .target(
             name: "NucleusShellAuthWire", path: "shell/auth-wire/Sources/NucleusShellAuthWire"),

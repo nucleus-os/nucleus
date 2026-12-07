@@ -19,7 +19,7 @@ struct LinuxHostPresentationTests {
         let runtime = fixture.runtime
         // One 1920x1080 logical output at 1.5x, so the window renders at a
         // fractional scale.
-        unsafe runtime.addOutput(
+        unsafe fixture.wayland.addOutput(
             7, 0, 0, 600, 340, 2880, 1620, 60_000, 2, 1920, 1080, 1.5, nil, nil)
 
         var sockets: [Int32] = [-1, -1]
@@ -68,6 +68,13 @@ struct LinuxHostPresentationTests {
         #expect(
             last.scale == 1.5,
             "the window did not render at the output's scale:\n\(transcript)")
+        // Frames run on the main actor, between the host loop's reactor
+        // waits; the main run loop keeps every one on the main thread, as
+        // AppKit's does on macOS.
+        let framesOffMainThread = frames.filter { !$0.isOnMainThread }.count
+        #expect(
+            framesOffMainThread == 0,
+            "main-actor work ran off the main thread:\n\(transcript)")
         #expect(terminated, "\(transcript)")
         let status = try #require(exitStatus, "the application did not exit:\n\(transcript)")
         // WIFEXITED with status 0: the host shut down through its own loop.
@@ -78,20 +85,23 @@ struct LinuxHostPresentationTests {
         var width: Int
         var height: Int
         var scale: Float
+        var isOnMainThread: Bool
     }
 
-    /// Parse `frame N size WxH scale S` lines.
+    /// Parse `frame N size WxH scale S thread main|worker` lines.
     private func frameLines(_ transcript: String) -> [FrameLine] {
         transcript.split(separator: "\n").compactMap { line in
             let words = line.split(separator: " ")
-            guard words.count == 6, words[0] == "frame", words[2] == "size",
-                words[4] == "scale"
+            guard words.count == 8, words[0] == "frame", words[2] == "size",
+                words[4] == "scale", words[6] == "thread"
             else { return nil }
             let extent = words[3].split(separator: "x")
             guard extent.count == 2, let width = Int(extent[0]), let height = Int(extent[1]),
                 let scale = Float(words[5])
             else { return nil }
-            return FrameLine(width: width, height: height, scale: scale)
+            return FrameLine(
+                width: width, height: height, scale: scale,
+                isOnMainThread: words[7] == "main")
         }
     }
 
@@ -101,7 +111,7 @@ struct LinuxHostPresentationTests {
         waylandSocket: Int32,
         standardOutput: Int32
     ) throws -> pid_t {
-        var actions = posix_spawn_file_actions_t()
+        var actions = unsafe posix_spawn_file_actions_t()
         unsafe posix_spawn_file_actions_init(&actions)
         defer { unsafe posix_spawn_file_actions_destroy(&actions) }
         unsafe posix_spawn_file_actions_adddup2(&actions, waylandSocket, 3)
@@ -115,8 +125,8 @@ struct LinuxHostPresentationTests {
         let argv = unsafe [strdup(path)] + [nil]
         let envp = unsafe environment.map { unsafe strdup($0) } + [nil]
         defer {
-            for pointer in unsafe argv { unsafe free(pointer) }
-            for pointer in unsafe envp { unsafe free(pointer) }
+            for unsafe pointer in unsafe argv { unsafe free(pointer) }
+            for unsafe pointer in unsafe envp { unsafe free(pointer) }
         }
         var pid: pid_t = 0
         let result = unsafe posix_spawn(&pid, path, &actions, nil, argv, envp)
@@ -138,7 +148,7 @@ struct LinuxHostPresentationTests {
         var collected: [UInt8] = []
         var buffer = [UInt8](repeating: 0, count: 4096)
         while true {
-            let count = unsafe buffer.withUnsafeMutableBytes {
+            let count = buffer.withUnsafeMutableBytes {
                 unsafe read(descriptor, $0.baseAddress, $0.count)
             }
             guard count > 0 else { break }

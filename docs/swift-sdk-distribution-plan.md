@@ -155,9 +155,10 @@ Status: complete. Protected-main run 47703404228 verified `a8dce04b` and its
 `publish-sdk` job published `nucleus-os/nucleus-sdk` `0.1.0` with the Skia
 release `nucleus-skia-970d2a0ed873d177`. The release bundle is
 `sdk.release`: the generated tree with a manifest naming Skia by URL and
-checksum, the Skia archives, and `release.json`, which `collider package sdk
---output` copies out of the build store and
-`tools/publish-nucleus-sdk.py` publishes. The publisher is the GitHub App
+checksum, the Skia archives, and `release.json`. `collider verify all`
+builds it, documentation included, so a release that fails to assemble fails
+the sweep; `collider package sdk --output` then copies it out of the build
+store and `tools/publish-nucleus-sdk.py` publishes it. The publisher is the GitHub App
 `nucleus-sdk-publish`, installed only on `nucleus-os/nucleus-sdk` with
 contents write: its client ID is the repository variable
 `NUCLEUS_SDK_PUBLISHER_CLIENT_ID`, whose absence skips assembly and

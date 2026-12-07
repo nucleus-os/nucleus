@@ -7,6 +7,7 @@
 #include <swift/bridging>
 
 #include <NucleusReactRuntime/Development.hpp>
+#include <NucleusReactRuntime/JavaScriptLog.hpp>
 #include <NucleusReactRuntime/MountingObserver.hpp>
 #include <NucleusReactRuntime/NetworkTransport.hpp>
 #include <NucleusReactRuntime/ReactRuntimeHost.hpp>
@@ -26,6 +27,11 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RuntimeHostResult {
   static RuntimeHostResult failure(const char *message) noexcept;
 };
 
+// One React runtime and its owner's interface to it. The owner makes one call
+// at a time, on any thread: each call runs within the runtime's
+// `JavaScriptExecutionContext`, so work the call causes runs inline and work
+// arriving from elsewhere waits for `drainPendingJSCalls`. `emitDeviceEvent`
+// and `setDisplayMetrics` are thread-safe and queue rather than run.
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ReactRuntimeHostFacade final {
  public:
   explicit ReactRuntimeHostFacade(NetworkTransport networkTransport) noexcept;
@@ -54,7 +60,7 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ReactRuntimeHostFacade final {
   RuntimeHostResult configureSurface(int surfaceId, double width, double height) noexcept;
   RuntimeHostResult stopSurface(int surfaceId) noexcept;
   RuntimeHostResult runApplication(int surfaceId, const std::string &appKey) noexcept;
-  // Input for a running surface, on the JS thread. A touch updates the
+  // Input for a running surface. A touch updates the
   // surface's active touches and dispatches `topTouchStart`, `topTouchMove`,
   // `topTouchEnd`, or `topTouchCancel` with `touches`, `changedTouches`, and
   // `targetTouches`, as React Native's iOS surface touch handler does. A
@@ -71,15 +77,14 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ReactRuntimeHostFacade final {
     bool blockNativeResponder{false};
   };
   ResponderState responderState(int surfaceId) const noexcept;
-  // Drain cross-thread CallInvoker work queued by `invokeAsync` (timer
-  // fires, native-module callbacks). Each drained callback also drains
-  // microtasks queued by the user code it invoked. Must be called on
-  // the JS thread (i.e. the thread that constructed this facade).
-  // Returns the number of callbacks drained.
+  // Drain the CallInvoker work queued outside the owner's calls (timer fires,
+  // network and native-module callbacks). Each drained callback also drains
+  // microtasks queued by the user code it invoked. Returns the number of
+  // callbacks drained.
   RuntimeHostResult drainPendingJSCalls() noexcept;
   using JSWorkWake = std::function<void()>;
-  // Installs a thread-safe wake invoked when cross-thread JS work first enters
-  // an empty invoker queue. Replacing the wake, or shutting the runtime down,
+  // Installs a thread-safe wake invoked when queued JS work first enters an
+  // empty invoker queue; the owner answers it with `drainPendingJSCalls`. Replacing the wake, or shutting the runtime down,
   // retires the previous callable once every in-flight signal has released it.
   RuntimeHostResult setJSWorkWakeHandler(JSWorkWake wake) noexcept;
   using AnimationFrameRequest = std::function<bool()>;
@@ -94,13 +99,12 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ReactRuntimeHostFacade final {
   // source. Regressing timestamps are clamped to the last delivered value.
   RuntimeHostResult deliverAnimationFrame(
       unsigned long long timestampNanoseconds) noexcept;
-  // Thread-safe. Schedules a JS-thread call to the global device-event
-  // emitter with `name` and the optionally JSON-encoded `payloadJson`. The
+  // Thread-safe. Queues a call to the global device-event emitter with `name` and the optionally JSON-encoded `payloadJson`. The
   // event is dropped if the JS-side emitter is not installed yet.
   RuntimeHostResult emitDeviceEvent(const std::string &name, const std::string &payloadJson) noexcept;
   // The JS→native command seam (counterpart to emitDeviceEvent). Installs the callable the
   // `NucleusHostCommand` TurboModule forwards `invoke(command, argsJson)` to; the embedding
-  // host routes it to its native services. `handler` runs on the JS thread; the Swift
+  // host routes it to its native services. `handler` runs within an owner call; the Swift
   // closure copies its inputs and schedules the typed handler on MainActor.
   using HostCommand =
       std::function<void(const std::string &command, const std::string &argsJson)>;
@@ -109,13 +113,16 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ReactRuntimeHostFacade final {
   RuntimeHostResult setCommandHandler(HostCommand handler) noexcept;
   // Calls `methodName` on the JavaScript module registered under `moduleName`
   // through `RN$registerCallableModule`, with `argumentsJson`, a JSON array,
-  // as its arguments; on the JS thread.
+  // as its arguments.
   RuntimeHostResult callFunctionOnModule(
       const std::string &moduleName,
       const std::string &methodName,
       const std::string &argumentsJson) noexcept;
+  // Installs the handler `console` output and reported exceptions reach,
+  // within an owner call. Until one is installed they are dropped.
+  RuntimeHostResult setJavaScriptLogHandler(JavaScriptLogHandler handler) noexcept;
   // Registers React Native's development modules, which raise their requests
-  // through `handler` on the JS thread. Call before the development bundle
+  // through `handler` within an owner call. Call before the development bundle
   // evaluates.
   RuntimeHostResult enableDevelopment(DevelopmentHandler handler) noexcept;
   RuntimeHostResult setAppState(const std::string &state) noexcept;

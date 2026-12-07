@@ -10,6 +10,14 @@ The application runs under any compositor that implements xdg-shell, the
 Nucleus compositor included, and its windows, input, text input, clipboard,
 and external images behave as they do on macOS.
 
+The main actor is the main thread, as it is under AppKit. Every Nucleus process
+on Linux that runs the main actor (an application, the shell, the compositor,
+the control service) enters it through `LinuxMainRunLoop`, which services
+libdispatch's main queue on the main thread through the run-loop interface
+CoreFoundation uses. None calls `dispatchMain()`, which on Linux parks the
+main thread and lets worker threads drain the main queue, so consecutive main
+actor jobs would run on different threads.
+
 The shell drives `NucleusDesktopHost` from its own loop and never goes
 through `App.main()`. The application host is built on the same
 `NucleusDesktopHost`, renderer, and reactor, so the shell and a standalone
@@ -30,7 +38,8 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   close requests that end the scene. The swapchain renders at the logical
   size times the compositor's preferred scale and the surface's viewport
   displays it at the logical size, so fractional scales are sharp.
-- `run()` drives the shell's loop on the main queue: the io_uring reactor
+- `run()` drives the shell's loop on the main actor, on the main run loop: the
+  io_uring reactor
   waits on the Wayland display, the eventfd render wake, and a signalfd for
   SIGINT and SIGTERM, and a frame renders when something changed, paced to
   the fastest output's refresh. Each frame samples every scene's
@@ -46,7 +55,8 @@ process connected to the compositor's Wayland runtime through
 `WAYLAND_SOCKET`, observes it run frames in a configured window at the
 output's 1.5 fractional scale, and sees it exit with status 0 on SIGTERM. The
 application is a separate process because connection setup and Vulkan
-swapchain creation block on the compositor the test serves. Reading back the
+swapchain creation block on the compositor the test serves. Every frame the
+application reports ran on the main thread. Reading back the
 presented pixels needs a compositor fixture that composites client buffers,
 and lands with Phase 3's DMA-BUF import.
 

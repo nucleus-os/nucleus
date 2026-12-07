@@ -112,6 +112,63 @@ package struct ReactDevelopmentServer: Sendable, Equatable {
     }
 }
 
+extension ReactDevelopmentServer {
+    /// Maps `stack`, whose frames name places in the development bundle, to
+    /// the application's sources through the server's source map. Frames the
+    /// server marks as React Native's own internals are left out, as LogBox
+    /// collapses them.
+    package func symbolicate(
+        _ stack: [ReactJavaScriptStackFrame],
+        using client: HTTPClient = .shared
+    ) async throws -> [ReactJavaScriptStackFrame] {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = host
+        components.port = port
+        components.path = "/symbolicate"
+        var request = HTTPClientRequest(url: components.url!.absoluteString)
+        request.method = .POST
+        request.headers.add(name: "Content-Type", value: "application/json")
+        let frames: [[String: Any]] = stack.map { frame in
+            var entry: [String: Any] = ["file": frame.file, "methodName": frame.methodName]
+            entry["lineNumber"] = frame.lineNumber ?? NSNull()
+            entry["column"] = frame.column ?? NSNull()
+            return entry
+        }
+        request.body = .bytes(
+            ByteBuffer(bytes: try JSONSerialization.data(withJSONObject: ["stack": frames])))
+        let response = try await client.execute(request, timeout: .seconds(30))
+        var body = try await response.body.collect(upTo: 16 * 1024 * 1024)
+        let bytes = body.readBytes(length: body.readableBytes) ?? []
+        guard response.status == .ok,
+            let object = try JSONSerialization.jsonObject(with: Data(bytes)) as? [String: Any],
+            let symbolicated = object["stack"] as? [[String: Any]]
+        else {
+            throw ReactSymbolicationError(
+                status: Int(response.status.code),
+                response: String(decoding: bytes, as: UTF8.self))
+        }
+        return symbolicated.compactMap { frame in
+            guard frame["collapse"] as? Bool != true else { return nil }
+            return ReactJavaScriptStackFrame(
+                file: frame["file"] as? String ?? "",
+                methodName: frame["methodName"] as? String ?? "",
+                lineNumber: frame["lineNumber"] as? Int,
+                column: frame["column"] as? Int)
+        }
+    }
+}
+
+/// A stack the development server could not symbolicate.
+package struct ReactSymbolicationError: Error, Sendable, CustomStringConvertible {
+    package let status: Int
+    package let response: String
+
+    package var description: String {
+        "the development server could not symbolicate the stack (\(status)): \(response)"
+    }
+}
+
 /// A development bundle the server could not build or serve.
 package struct ReactBundleLoadError: Error, Sendable, Equatable, CustomStringConvertible {
     /// Metro's message, without terminal escapes.

@@ -795,13 +795,22 @@ package struct ComponentRegistry {
         // proves they assemble and qualify into the cohorts actually
         // delivered, and a lane no automated run selects is one whose breakage
         // is found by whoever next tries to ship. It is last because it
-        // consumes what the other two produce.
+        // consumes what the other two produce. The SDK release, its
+        // documentation included, is one of those packages: `package sdk`
+        // only copies out what the sweep already built.
         requests.append(
             ComponentEntrypointRequest(
                 entrypoint: LinuxEntrypoints.packageRuntime,
                 selection: "linux-runtime"))
+        requests.append(sdkReleaseRequest)
         return requests
     }
+
+    /// The SDK release bundle: the XCFramework, the Linux Skia bundle, and the
+    /// documentation, assembled into what publication uploads.
+    static let sdkReleaseRequest = ComponentEntrypointRequest(
+        entrypoint: CoreEntrypoints.sdkRelease,
+        selection: CoreColliderRecipe.descriptor.canonicalName)
 
     func generate(
         _ selection: String,
@@ -893,9 +902,11 @@ package struct ComponentRegistry {
             controls: controls)
     }
 
-    /// Builds the SDK release bundle and copies it to `output`, which
-    /// protected main uploads for the publication job. The bundle stays in the
-    /// build store; the copy is the only thing that leaves it.
+    /// Copies the SDK release bundle to `output`, which protected main uploads
+    /// for the publication job. The verification sweep builds the bundle, so
+    /// after one this plans only clean tasks; run alone, it builds what the
+    /// bundle needs first. The bundle stays in the build store; the copy is
+    /// the only thing that leaves it.
     func packageSDK(output: FilePath, controls: TaskControls) async throws {
         let catalog = try await componentCatalog()
         guard
@@ -906,11 +917,7 @@ package struct ComponentRegistry {
         }
         try await context.execute(
             catalog: catalog,
-            requests: [
-                ComponentEntrypointRequest(
-                    entrypoint: CoreEntrypoints.sdkRelease,
-                    selection: CoreColliderRecipe.descriptor.canonicalName)
-            ],
+            requests: [Self.sdkReleaseRequest],
             controls: controls)
         guard !controls.dryRun else { return }
         let files = context.runtime.actionFileSystem()
@@ -1505,6 +1512,7 @@ package struct ComponentRegistry {
             environment["SWIFT"] ?? "/usr/bin/swift")
         let artifactID = try swiftTargetSDKArtifactID(
             inputsFile: inputsFile,
+            inputs: inputs,
             validationFixture: fixture,
             ndkIdentity: android.ndk,
             xcodeIdentity: try ArtifactHasher.digest(file: swiftExecutable).description,

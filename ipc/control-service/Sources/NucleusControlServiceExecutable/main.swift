@@ -1,4 +1,4 @@
-import Glibc
 import NucleusControlService
+import NucleusLinuxReactor
 
-exit(await runControlService())
+LinuxMainRunLoop.run { await runControlService() }

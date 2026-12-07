@@ -14,6 +14,9 @@
 // is replaced when the surface commits a new buffer and dropped at surface teardown.
 // A pending flip retains its buffer until KMS reports that the replacement latched.
 
+#if canImport(Glibc)
+import Glibc
+#endif
 import NucleusCompositorDrmC
 internal import NucleusRenderer
 internal import NucleusRendererVulkan

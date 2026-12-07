@@ -164,9 +164,12 @@ public final class ReactView: View {
     private func startInContext(_ evaluate: (ReactApplicationInstance) throws -> Void) {
         do {
             let handle = handle
+            let server: ReactDevelopmentServer? =
+                if case .developmentServer(let server) = bundle.source { server } else { nil }
             let instance = try ReactApplicationInstance(
                 owner: self,
-                development: bundle.isDevelopment
+                development: bundle.isDevelopment,
+                log: ReactJavaScriptLogger(moduleName: moduleName, server: server)
             ) { request in
                 handle.view?.handle(request)
             }
@@ -257,10 +260,12 @@ final class ReactApplicationInstance {
     init(
         owner: View,
         development: Bool,
+        log: ReactJavaScriptLogger,
         developmentHandler: @escaping @MainActor @Sendable (ReactDevelopmentRequest) -> Void
     ) throws {
         self.owner = owner
         runtime = try RuntimeHost()
+        try runtime.setJavaScriptLogHandler { entry in log.log(entry) }
         frameSource = ViewPresentationFrameSource(view: owner)
         try runtime.setJSWorkWakeHandler { [weak self] in
             Task { @MainActor in self?.drainPendingWork() }

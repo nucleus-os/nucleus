@@ -584,10 +584,13 @@ package final class LinuxHostReactor {
 
         let ring: IORing
         do {
-            // MainActor serializes ring mutation, but its jobs may resume on a
-            // different Linux task after suspension. IORING_SETUP_SINGLE_ISSUER
-            // promises the kernel a stable task identity, so using it here makes
-            // a valid actor hop fail the next io_uring_enter with EEXIST.
+            // MainActor serializes ring mutation. Under `LinuxMainRunLoop` its
+            // jobs all run on the main thread, but a process that drives the
+            // main actor through `dispatchMain()`, as an async test runner
+            // does, resumes them on different Linux tasks after suspension.
+            // IORING_SETUP_SINGLE_ISSUER promises the kernel a stable task
+            // identity, so using it here would make a valid actor hop fail the
+            // next io_uring_enter with EEXIST.
             ring = try IORing(queueDepth: queueDepth)
         } catch let error {
             throw .system(

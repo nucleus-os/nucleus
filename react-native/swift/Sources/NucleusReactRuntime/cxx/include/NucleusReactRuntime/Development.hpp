@@ -8,7 +8,7 @@ namespace nucleus::react {
 
 // What a development module asks of the view running the application. React
 // Native's development modules (`DevSettings`, `LogBox`, `DevLoadingView`)
-// raise these on the JS thread; the host answers them on its UI.
+// raise these within the runtime owner's call; the host answers them on its UI.
 enum class DevelopmentRequestKind {
   // Replace the runtime and load the bundle again; `message` is the reason.
   Reload,

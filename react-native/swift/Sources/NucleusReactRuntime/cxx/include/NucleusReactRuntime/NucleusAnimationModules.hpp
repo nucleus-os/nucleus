@@ -2,12 +2,13 @@
 
 #include <functional>
 #include <memory>
-#include <thread>
 
 #include <ReactCommon/CallInvoker.h>
 #include <ReactCommon/TurboModule.h>
 #include <jsi/jsi.h>
 #include <react/renderer/uimanager/UIManager.h>
+
+#include <NucleusReactRuntime/JavaScriptExecutionContext.hpp>
 
 namespace nucleus::react {
 
@@ -25,7 +26,8 @@ public:
       facebook::jsi::Runtime &runtime,
       std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
       std::shared_ptr<NucleusAnimationFrameClock> frameClock,
-      std::thread::id jsThreadId, UIManagerProvider uiManagerProvider);
+      const JavaScriptExecutionContext &executionContext,
+      UIManagerProvider uiManagerProvider);
   ~NucleusAnimationModules();
 
   NucleusAnimationModules(const NucleusAnimationModules &) = delete;

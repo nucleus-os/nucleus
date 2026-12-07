@@ -9,6 +9,9 @@
 // listener struct libseat retains a pointer to, so it is a reference type with
 // explicit teardown.
 
+#if canImport(Glibc)
+import Glibc
+#endif
 import NucleusCompositorInputC
 
 @MainActor

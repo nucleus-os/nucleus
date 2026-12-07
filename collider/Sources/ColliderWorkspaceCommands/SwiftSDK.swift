@@ -13,6 +13,7 @@ import Darwin
 
 func swiftTargetSDKArtifactID(
     inputsFile: FilePath,
+    inputs: SwiftTargetSDKInputs,
     validationFixture: FilePath,
     ndkIdentity: String,
     xcodeIdentity: String,
@@ -20,6 +21,9 @@ func swiftTargetSDKArtifactID(
 ) throws -> String {
     var encoder = IdentityEncoder()
     encoder.append(bytes: try ArtifactHasher.digest(file: inputsFile).bytes)
+    for file in try SwiftTargetSDKColliderRecipe.assembledLinuxBundleFiles(inputs) {
+        encoder.append(bytes: file)
+    }
     encoder.append(bytes: try ArtifactHasher.digest(tree: validationFixture).bytes)
     encoder.append(ndkIdentity)
     encoder.append(xcodeIdentity)

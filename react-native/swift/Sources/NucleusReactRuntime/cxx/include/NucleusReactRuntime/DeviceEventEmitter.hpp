@@ -13,7 +13,8 @@ namespace nucleus::react {
 class RuntimeJSCallInvoker;
 
 // Thread-safe facade around RCTDeviceEventEmitter. Any thread may call
-// `emit`; the dispatch hops to the JS thread via the supplied invoker.
+// `emit`; the dispatch is queued for the runtime's owner through the supplied
+// invoker.
 //
 // The emitter resolves the JS-side emit function lazily on the first call.
 // It uses the React Native runtime contract at
@@ -45,7 +46,8 @@ class DeviceEventEmitter final {
   std::optional<facebook::jsi::Function> emitFn_;
   std::atomic<bool> shutdown_{false};
 
-  // Must be called on the JS thread. Returns nullptr if the resolution fails.
+  // Must be called within the owner's call. Returns nullptr if the resolution
+  // fails.
   facebook::jsi::Function *resolveEmitFn();
 };
 

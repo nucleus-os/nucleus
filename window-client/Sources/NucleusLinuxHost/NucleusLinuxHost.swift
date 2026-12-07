@@ -10,7 +10,6 @@
 // present each window's swapchain.
 
 #if os(Linux)
-import Dispatch
 import Foundation
 import Glibc
 package import NucleusApp
@@ -21,7 +20,7 @@ import NucleusLinuxReactor
 import NucleusRenderHost
 import NucleusRenderModel
 package import NucleusUI
-package import NucleusWindowClientContracts
+internal import NucleusWindowClientContracts
 package import NucleusWindowClientHost
 import NucleusWindowClientProcessC
 import NucleusWindowClientRender
@@ -157,16 +156,16 @@ package final class NucleusLinuxHost: PlatformAppHost {
         requestRender()
     }
 
-    /// Run the event loop on the main queue until the last window closes, the
-    /// compositor disconnects, or the process receives SIGINT or SIGTERM, then
-    /// exit with the loop's status. Does not return.
+    /// Run the event loop on the main actor, which the main run loop keeps on
+    /// the main thread, until the last window closes, the compositor
+    /// disconnects, or the process receives SIGINT or SIGTERM, then exit with
+    /// the loop's status. Does not return.
     package func run() {
-        Task { @MainActor in
+        LinuxMainRunLoop.run {
             while await self.turn() {}
             self.shutdown()
-            exit(self.exitStatus)
+            return self.exitStatus
         }
-        dispatchMain()
     }
 
     // MARK: Event loop

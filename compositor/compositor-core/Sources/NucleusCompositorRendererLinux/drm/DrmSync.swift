@@ -12,6 +12,9 @@
 //     wraps the `_IOWR`/`_IOW`
 //     request numbers Swift can't fold).
 
+#if canImport(Glibc)
+import Glibc
+#endif
 import NucleusCompositorDrmC
 
 // MARK: - Fence fd owner

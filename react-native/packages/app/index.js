@@ -11,7 +11,6 @@ function getPlatformInfo() {
 
 // Re-export Window APIs
 const Window = require('./Libraries/Window');
-const PerfOverlay = require('./Libraries/DevSupport/PerfOverlay.nucleus.js');
 const ContextMenu = require('./Libraries/ContextMenu');
 const AppMenuLib = require('./Libraries/AppMenu');
 const NativeEvents = require('./Libraries/NativeEvents');
@@ -29,8 +28,6 @@ module.exports = {
   useWindowContext: Window.useWindowContext,
   Zoom: Window.Zoom,
   ZOOM_CHANGED_EVENT: Window.ZOOM_CHANGED_EVENT,
-  // Dev/Perf
-  PerfOverlay,
   // Context Menu
   ContextMenuManager: ContextMenu.ContextMenuManager,
   ContextMenu: ContextMenu.ContextMenu,

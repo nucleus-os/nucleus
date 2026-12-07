@@ -1,7 +1,8 @@
 // An ordinary `@main` application that the Linux host gate launches against a
 // test compositor. It reports, once per line on standard output, what a real
 // application can observe of its presentation: the frames it was asked to
-// draw, its window's configured size, and the scale its window renders at.
+// draw, its window's configured size, the scale its window renders at, and
+// whether its main-actor code runs on the main thread.
 
 import Foundation
 import Nucleus
@@ -41,8 +42,11 @@ final class FixtureRootView: View {
         setNeedsLayout()
         let size = bounds.size
         let scale = window?.surfaceAssociation?.transform.backingScaleFactor.value ?? 0
-        print(
-            "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale)")
-        fflush(stdout)
+        let thread = Thread.isMainThread ? "main" : "worker"
+        // Unbuffered, so the harness reads each frame as it happens.
+        FileHandle.standardOutput.write(
+            Data(
+                "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread)\n"
+                    .utf8))
     }
 }

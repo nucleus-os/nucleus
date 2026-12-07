@@ -156,7 +156,8 @@ jobs:
         run: collider check protected-main-source
       - name: Verify the catalog
         run: collider verify all
-      # Publication receives the verified export; it never builds one. Every
+      # Publication receives the verified release; it never builds one. The
+      # sweep built it, so this only copies it out of the build store. Every
       # verified revision hands one over, and publication itself decides
       # whether that revision is still main's tip.
       - name: Assemble the SDK release

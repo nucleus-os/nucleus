@@ -1,6 +1,5 @@
 #include <NucleusReactRuntime/RuntimeJSCallInvoker.hpp>
 
-#include <cstdio>
 #include <exception>
 #include <stdexcept>
 #include <string>
@@ -10,48 +9,41 @@ namespace nucleus::react {
 
 namespace {
 
-[[noreturn]] void throwInvokerOutOfThread(const char *context) {
+[[noreturn]] void throwOutsideOwnerCall(const char *context) {
   throw std::runtime_error(
       std::string("RuntimeJSCallInvoker::") + context +
-      " called from non-JS thread");
-}
-
-void runOrLogException(
-    const char *context,
-    facebook::react::CallFunc &func,
-    facebook::jsi::Runtime &runtime) {
-  try {
-    func(runtime);
-  } catch (const std::exception &exception) {
-    std::fprintf(
-        stderr,
-        "RuntimeJSCallInvoker::%s exception: %s\n",
-        context,
-        exception.what());
-    std::fflush(stderr);
-  } catch (...) {
-    std::fprintf(
-        stderr,
-        "RuntimeJSCallInvoker::%s unknown exception\n",
-        context);
-    std::fflush(stderr);
-  }
+      " called outside the runtime owner's call");
 }
 
 } // namespace
 
 RuntimeJSCallInvoker::RuntimeJSCallInvoker(
     facebook::jsi::Runtime &runtime,
-    std::thread::id jsThreadId)
-    : runtime_(runtime), jsThreadId_(jsThreadId) {}
+    const JavaScriptExecutionContext &context,
+    ErrorHandler errorHandler)
+    : runtime_(runtime),
+      context_(context),
+      errorHandler_(std::move(errorHandler)) {}
+
+void RuntimeJSCallInvoker::run(facebook::react::CallFunc &func) {
+  try {
+    func(runtime_);
+  } catch (facebook::jsi::JSError &error) {
+    errorHandler_(runtime_, error);
+  } catch (const std::exception &exception) {
+    facebook::jsi::JSError error(
+        runtime_, std::string("Non-JS exception: ") + exception.what());
+    errorHandler_(runtime_, error);
+  }
+}
 
 void RuntimeJSCallInvoker::invokeAsync(
     facebook::react::CallFunc &&func) noexcept {
   if (shutdown_.load(std::memory_order_acquire)) {
     return;
   }
-  if (std::this_thread::get_id() == jsThreadId_) {
-    runOrLogException("invokeAsync", func, runtime_);
+  if (context_.isCurrent()) {
+    run(func);
     return;
   }
   std::shared_ptr<const JSWorkWake> wake;
@@ -72,15 +64,15 @@ void RuntimeJSCallInvoker::invokeAsync(
 }
 
 void RuntimeJSCallInvoker::invokeSync(facebook::react::CallFunc &&func) {
-  if (std::this_thread::get_id() != jsThreadId_) {
-    throwInvokerOutOfThread("invokeSync");
+  if (!context_.isCurrent()) {
+    throwOutsideOwnerCall("invokeSync");
   }
   func(runtime_);
 }
 
 std::size_t RuntimeJSCallInvoker::drainPending() {
-  if (std::this_thread::get_id() != jsThreadId_) {
-    throwInvokerOutOfThread("drainPending");
+  if (!context_.isCurrent()) {
+    throwOutsideOwnerCall("drainPending");
   }
   std::deque<facebook::react::CallFunc> pending;
   {
@@ -89,7 +81,7 @@ std::size_t RuntimeJSCallInvoker::drainPending() {
   }
   std::size_t drained = 0;
   for (auto &func : pending) {
-    runOrLogException("drainPending", func, runtime_);
+    run(func);
     ++drained;
   }
   return drained;

@@ -1004,7 +1004,7 @@ private final class TestPresentationFrameSource:
         #expect(replacement.requestCount == 1)
     }
 
-    @Test func jsThreadCommandDeliveryHopsToMainActor() async throws {
+    @Test func commandDeliveryHopsToMainActor() async throws {
         let hbc = try Self.makeTinyBytecode(
             source:
                 """

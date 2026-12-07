@@ -3479,3 +3479,23 @@ func askingToRebuildThePackagesSelectsThePackages() async throws {
                     rawValue: "linux.\(architecture.rawValue).package-product-publication")))
     }
 }
+
+@Test func theVerificationSweepBuildsEverythingSDKPackagingCopiesOut() async throws {
+    let catalog = try await sharedFixtureCatalog()
+    let planner = ColliderPlanner()
+    let packaging = Set(
+        try planner.selectedTasks(
+            in: catalog,
+            requests: [ComponentRegistry.sdkReleaseRequest]))
+    let sweep = Set(
+        try planner.selectedTasks(
+            in: catalog,
+            requests: ComponentRegistry.verificationRequests(selection: "all")))
+
+    // Selection names the requested tasks; the release consumes the
+    // documentation and the bundles, so they are planned with it.
+    #expect(packaging.contains(CoreTaskIDs.sdkRelease))
+    #expect(
+        packaging.subtracting(sweep).isEmpty,
+        "\(packaging.subtracting(sweep).map(\.rawValue).sorted())")
+}

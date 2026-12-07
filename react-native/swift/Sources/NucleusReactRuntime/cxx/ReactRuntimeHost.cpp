@@ -1,5 +1,7 @@
 #include <NucleusReactRuntime/DeviceEventEmitter.hpp>
 #include <NucleusReactRuntime/HostCommandBridge.hpp>
+#include <NucleusReactRuntime/JavaScriptExecutionContext.hpp>
+#include <NucleusReactRuntime/JavaScriptLog.hpp>
 #include <NucleusReactRuntime/MountingObserver.hpp>
 #include <NucleusReactRuntime/NucleusDeviceInfoModule.hpp>
 #include <NucleusReactRuntime/NucleusPlatformTimerRegistry.hpp>
@@ -50,6 +52,7 @@
 #include <react/renderer/core/ShadowNode.h>
 #include <react/renderer/mounting/MountingCoordinator.h>
 #include <react/coremodules/AppStateModule.h>
+#include <jserrorhandler/JsErrorHandler.h>
 #include <react/logging/NativeExceptionsManager.h>
 #include <react/nativemodule/webperformance/NativePerformance.h>
 #include <react/nativemodule/core/ReactCommon/TurboModuleBinding.h>
@@ -98,9 +101,12 @@ class NucleusReactNativeFeatureFlags final
     : public facebook::react::ReactNativeFeatureFlagsDefaults {
  public:
   bool useSharedAnimatedBackend() override { return true; }
+  // Every uncaught exception takes React Native's C++ pipeline, where the
+  // host's listener sees its stack before LogBox claims it.
+  bool useAlwaysAvailableJSErrorHandling() override { return true; }
 };
 
-void enableSharedAnimationBackend() {
+void installFeatureFlags() {
   static std::once_flag once;
   std::call_once(once, [] {
     facebook::react::ReactNativeFeatureFlags::override(
@@ -121,6 +127,108 @@ void logRuntimeHost(const char *message) {
   std::fflush(stderr);
 #endif
 }
+
+// An exception JavaScript reported through `NativeExceptionsManager`. Its
+// message already carries React's component stack.
+nucleus::react::JavaScriptLogEntry javaScriptLogEntry(
+    const facebook::react::JsErrorHandler::ProcessedError &error) {
+  nucleus::react::JavaScriptLogEntry entry;
+  entry.level = nucleus::react::JavaScriptLogLevel::Error;
+  entry.isException = true;
+  entry.message = error.message;
+  entry.isFatal = error.isFatal;
+  entry.stack.reserve(error.stack.size());
+  for (const auto &frame : error.stack) {
+    entry.stack.push_back(nucleus::react::JavaScriptStackFrame{
+        frame.file.value_or(""),
+        frame.methodName,
+        frame.lineNumber.value_or(-1),
+        frame.column.value_or(-1)});
+  }
+  return entry;
+}
+
+// The same, from the error data `JsErrorHandler` hands its listeners.
+nucleus::react::JavaScriptLogEntry javaScriptLogEntry(
+    facebook::jsi::Runtime &runtime, const facebook::jsi::Value &data) {
+  nucleus::react::JavaScriptLogEntry entry;
+  entry.level = nucleus::react::JavaScriptLogLevel::Error;
+  entry.isException = true;
+  if (!data.isObject()) {
+    return entry;
+  }
+  auto string = [&runtime](const facebook::jsi::Object &object, const char *name) {
+    auto value = object.getProperty(runtime, name);
+    return value.isString() ? value.getString(runtime).utf8(runtime) : std::string();
+  };
+  auto integer = [&runtime](const facebook::jsi::Object &object, const char *name) {
+    auto value = object.getProperty(runtime, name);
+    return value.isNumber() ? static_cast<int>(value.getNumber()) : -1;
+  };
+  auto error = data.getObject(runtime);
+  entry.message = string(error, "message");
+  auto isFatal = error.getProperty(runtime, "isFatal");
+  entry.isFatal = isFatal.isBool() && isFatal.getBool();
+  auto stack = error.getProperty(runtime, "stack");
+  if (stack.isObject() && stack.getObject(runtime).isArray(runtime)) {
+    auto frames = stack.getObject(runtime).getArray(runtime);
+    const auto count = frames.size(runtime);
+    entry.stack.reserve(count);
+    for (std::size_t index = 0; index < count; ++index) {
+      auto frame = frames.getValueAtIndex(runtime, index);
+      if (!frame.isObject()) {
+        continue;
+      }
+      auto object = frame.getObject(runtime);
+      entry.stack.push_back(nucleus::react::JavaScriptStackFrame{
+          string(object, "file"),
+          string(object, "methodName"),
+          integer(object, "lineNumber"),
+          integer(object, "column")});
+    }
+  }
+  return entry;
+}
+
+bool isTruthy(facebook::jsi::Runtime &runtime, const facebook::jsi::Value &value) {
+  auto boolean = runtime.global().getPropertyAsFunction(runtime, "Boolean");
+  return boolean.call(runtime, value).getBool();
+}
+
+// A global JavaScript cannot reassign, as React Native's runtime defines its
+// `RN$` bindings.
+void defineReadOnlyGlobal(
+    facebook::jsi::Runtime &runtime, const char *name, facebook::jsi::Value value) {
+  auto descriptor = facebook::jsi::Object(runtime);
+  descriptor.setProperty(runtime, "value", std::move(value));
+  descriptor.setProperty(runtime, "writable", false);
+  auto object = runtime.global().getPropertyAsObject(runtime, "Object");
+  object.getPropertyAsFunction(runtime, "defineProperty")
+      .call(
+          runtime,
+          runtime.global(),
+          facebook::jsi::String::createFromAscii(runtime, name),
+          std::move(descriptor));
+}
+
+// Where `console` output and reported exceptions go: the embedding host's
+// handler, which it may install or replace while the runtime runs. Every
+// entry is raised within the runtime owner's call.
+struct JavaScriptLogState {
+  std::mutex mutex;
+  nucleus::react::JavaScriptLogHandler handler;
+
+  void emit(const nucleus::react::JavaScriptLogEntry &entry) {
+    nucleus::react::JavaScriptLogHandler current;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      current = handler;
+    }
+    if (current) {
+      current(entry);
+    }
+  }
+};
 
 template <typename... Args>
 void logRuntimeHostf(const char *format, Args... args) {
@@ -257,13 +365,33 @@ class ReactRuntimeHostImpl final {
                 .withMicrotaskQueue(true)
                 .withIntl(true)
                 .build())) {
-    enableSharedAnimationBackend();
+    // Construction runs JavaScript and installs bindings: it is the owner's
+    // first call.
+    const JavaScriptExecutionContext::Scope ownerCall(executionContext_);
+    installFeatureFlags();
     logRuntimeHostf("ReactRuntimeHostImpl constructed this=%p runtime=%p", this, runtime_.get());
     if (runtime_ == nullptr) {
       throw std::runtime_error("failed to create Hermes runtime");
     }
-    jsThreadId_ = std::this_thread::get_id();
-    jsInvoker_ = std::make_shared<RuntimeJSCallInvoker>(*runtime_, jsThreadId_);
+    // React Native's C++ error pipeline, which every uncaught exception
+    // takes. The host's listener logs each one, before LogBox, registered
+    // later, takes it over in development. What remains is the default
+    // action, which on Nucleus is that log.
+    jsErrorHandler_ = std::make_shared<facebook::react::JsErrorHandler>(
+        [](facebook::jsi::Runtime &,
+           const facebook::react::JsErrorHandler::ProcessedError &) {});
+    jsErrorHandler_->registerErrorListener(
+        [log = javaScriptLog_](
+            facebook::jsi::Runtime &runtime, facebook::jsi::Value data) {
+          log->emit(javaScriptLogEntry(runtime, data));
+        });
+    jsInvoker_ = std::make_shared<RuntimeJSCallInvoker>(
+        *runtime_,
+        executionContext_,
+        [errors = jsErrorHandler_](
+            facebook::jsi::Runtime &runtime, facebook::jsi::JSError &error) {
+          errors->handleError(runtime, error, true);
+        });
     installBlobCollectorProvider(*runtime_, blobStore_);
     animationFrameClock_ =
         std::make_shared<NucleusAnimationFrameClock>(*runtime_);
@@ -276,7 +404,7 @@ class ReactRuntimeHostImpl final {
     sourceCodeState_ = std::make_shared<SourceCodeState>();
     appStateState_ = std::make_shared<AppStateState>();
     // TimerManager owns ordinary timer globals. Timer fires arrive on the
-    // registry's worker thread and route back to the JS thread via
+    // registry's worker thread and are queued for the owner through
     // `jsInvoker_`. Each dispatched callback drains microtasks so React's
     // commit phase observes Promise resolutions queued by user code. The
     // presentation clock replaces TimerManager's requestAnimationFrame
@@ -298,15 +426,14 @@ class ReactRuntimeHostImpl final {
                 rt.drainMicrotasks();
               });
         });
-    logRuntimeHost("installConsole begin");
-    installConsole();
-    logRuntimeHost("installConsole end");
+    installNativeLoggingHook();
     logRuntimeHost("installHostRuntimeBindings begin");
     installHostRuntimeBindings();
     logRuntimeHost("installHostRuntimeBindings end");
   }
 
   ~ReactRuntimeHostImpl() {
+    const JavaScriptExecutionContext::Scope ownerCall(executionContext_);
     // Retire presentation callbacks and the timer worker before any other
     // shutdown so neither can race the JS queue or runtime teardown. Both
     // registries hold jsi::Functions that must be destroyed while runtime_
@@ -333,7 +460,7 @@ class ReactRuntimeHostImpl final {
   std::shared_ptr<DeviceEventEmitter> deviceEventEmitter() const {
     return deviceEventEmitter_;
   }
-  std::thread::id jsThreadId() const { return jsThreadId_; }
+  const JavaScriptExecutionContext &executionContext() const { return executionContext_; }
 
   std::size_t drainPendingJSCalls() {
     if (jsInvoker_ == nullptr) {
@@ -368,6 +495,7 @@ class ReactRuntimeHostImpl final {
     runtime_->evaluateJavaScript(
         buffer, sourceUrl == nullptr ? "" : sourceUrl);
     runtime_->drainMicrotasks();
+    markRuntimeReady();
   }
 
   std::string evaluateJavaScriptForString(const char *source, const char *sourceUrl) {
@@ -497,6 +625,32 @@ class ReactRuntimeHostImpl final {
     runtime_->evaluateJavaScript(bytecode, path);
     runtime_->drainMicrotasks();
     logRuntimeHost("evaluateJavaScript end");
+    markRuntimeReady();
+  }
+
+  // Once the bundle has run, JavaScript reports errors through its own
+  // `ExceptionsManager` pipeline, as React Native's runtime decides.
+  void setJavaScriptLogHandler(nucleus::react::JavaScriptLogHandler handler) {
+    std::lock_guard<std::mutex> lock(javaScriptLog_->mutex);
+    javaScriptLog_->handler = std::move(handler);
+  }
+
+  // Runs `body`, which calls into JavaScript, reporting an exception that
+  // escapes it as a fatal JavaScript error, as React Native's runtime
+  // executor does for every call it makes.
+  template <typename Body>
+  void reportingJavaScriptErrors(Body &&body) {
+    try {
+      body();
+    } catch (facebook::jsi::JSError &error) {
+      jsErrorHandler_->handleError(*runtime_, error, true);
+    }
+  }
+
+  void markRuntimeReady() {
+    if (!jsErrorHandler_->hasHandledFatalError()) {
+      jsErrorHandler_->setRuntimeReady();
+    }
   }
 
   void installFabricRuntime() {
@@ -512,9 +666,13 @@ class ReactRuntimeHostImpl final {
     auto textMeasure = std::move(textMeasure_);
     fabric_ = std::make_unique<FabricRuntime>(
         *runtime_,
-        jsThreadId_,
+        executionContext_,
         std::move(textMeasure),
-        animationFrameClock_);
+        animationFrameClock_,
+        [errors = jsErrorHandler_](
+            facebook::jsi::Runtime &runtime, facebook::jsi::JSError &error) {
+          errors->handleError(runtime, error, true);
+        });
     if (mountingObserver_ != nullptr) {
       fabric_->setMountingObserver(mountingObserver_);
     }
@@ -661,12 +819,11 @@ class ReactRuntimeHostImpl final {
     ImmediateEventBeat(
         std::shared_ptr<OwnerBox> ownerBox,
         facebook::react::RuntimeScheduler &runtimeScheduler,
-        std::thread::id jsThreadId)
-        : EventBeat(std::move(ownerBox), runtimeScheduler),
-          jsThreadId_(jsThreadId) {}
+        const JavaScriptExecutionContext &context)
+        : EventBeat(std::move(ownerBox), runtimeScheduler), context_(context) {}
 
     void request() const override {
-      assertOnJSThread("request");
+      requireOwnerCall("request");
       EventBeat::request();
       if (isInducing_) {
         return;
@@ -677,7 +834,7 @@ class ReactRuntimeHostImpl final {
     }
 
     void requestSynchronous(facebook::react::Tag tag) const override {
-      assertOnJSThread("requestSynchronous");
+      requireOwnerCall("requestSynchronous");
       EventBeat::requestSynchronous(tag);
       if (isInducing_) {
         return;
@@ -688,16 +845,15 @@ class ReactRuntimeHostImpl final {
     }
 
    private:
-    void assertOnJSThread(const char *context) const {
-      if (std::this_thread::get_id() == jsThreadId_) {
-        return;
+    void requireOwnerCall(const char *operation) const {
+      if (!context_.isCurrent()) {
+        throw std::runtime_error(
+            std::string("ImmediateEventBeat::") + operation +
+            " called outside the runtime owner's call");
       }
-      throw std::runtime_error(
-          std::string("ImmediateEventBeat::") + context +
-          " called from non-JS thread");
     }
 
-    std::thread::id jsThreadId_;
+    const JavaScriptExecutionContext &context_;
     mutable bool isInducing_{false};
   };
 
@@ -1517,18 +1673,31 @@ class ReactRuntimeHostImpl final {
    public:
     FabricRuntime(
         facebook::jsi::Runtime &runtime,
-        std::thread::id jsThreadId,
+        const JavaScriptExecutionContext &executionContext,
         nucleus::react::TextMeasureFunction textMeasure,
-        std::shared_ptr<NucleusAnimationFrameClock> animationFrameClock)
+        std::shared_ptr<NucleusAnimationFrameClock> animationFrameClock,
+        RuntimeJSCallInvoker::ErrorHandler reportError)
         : runtime_(runtime),
-          jsThreadId_(jsThreadId),
+          executionContext_(executionContext),
           contextContainer_(std::make_shared<facebook::react::ContextContainer>()),
-          runtimeExecutor_([this](
+          // An exception escaping JavaScript Fabric runs, such as an event
+          // handler's, is reported as React Native's runtime executor does.
+          runtimeExecutor_([this, reportError](
                                std::function<void(facebook::jsi::Runtime &)> &&callback) {
-            callback(runtime_);
+            try {
+              callback(runtime_);
+            } catch (facebook::jsi::JSError &error) {
+              reportError(runtime_, error);
+            } catch (const std::exception &exception) {
+              facebook::jsi::JSError error(
+                  runtime_, std::string("Non-JS exception: ") + exception.what());
+              reportError(runtime_, error);
+            }
           }),
           runtimeScheduler_(std::make_shared<facebook::react::RuntimeScheduler>(
-              runtimeExecutor_)),
+              runtimeExecutor_,
+              facebook::react::HighResTimeStamp::now,
+              reportError)),
           delegate_(
               mountingObserver_,
               [this](facebook::react::Tag tag, const folly::dynamic &props) {
@@ -1599,7 +1768,7 @@ class ReactRuntimeHostImpl final {
             return std::make_unique<ImmediateEventBeat>(
                 std::move(ownerBox),
                 *runtimeScheduler_,
-                jsThreadId_);
+                executionContext_);
           },
           .commitHooks = {},
           .animationChoreographer = std::move(animationFrameClock),
@@ -1944,7 +2113,7 @@ class ReactRuntimeHostImpl final {
     }
 
     facebook::jsi::Runtime &runtime_;
-    std::thread::id jsThreadId_;
+    const JavaScriptExecutionContext &executionContext_;
     std::shared_ptr<facebook::react::ContextContainer> contextContainer_;
     facebook::react::RuntimeExecutor runtimeExecutor_;
     std::shared_ptr<facebook::react::RuntimeScheduler> runtimeScheduler_;
@@ -1962,35 +2131,44 @@ class ReactRuntimeHostImpl final {
         surfaces_;
   };
 
-  void installConsole() {
-    auto console = facebook::jsi::Object(*runtime_);
-    auto installConsoleMethod = [this, &console](const char *name) {
-      auto propName = facebook::jsi::PropNameID::forAscii(*runtime_, name);
-      auto log = facebook::jsi::Function::createFromHostFunction(
+  // React Native's `console` polyfill builds every console method on
+  // `nativeLoggingHook(message, level)`, formatting the arguments itself, as
+  // React Native's own runtimes provide it.
+  void installNativeLoggingHook() {
+    auto hook = facebook::jsi::Function::createFromHostFunction(
         *runtime_,
-        propName,
-        1,
-        [this, level = std::string(name)](
+        facebook::jsi::PropNameID::forAscii(*runtime_, "nativeLoggingHook"),
+        2,
+        [log = javaScriptLog_](
             facebook::jsi::Runtime &runtime,
             const facebook::jsi::Value &,
             const facebook::jsi::Value *args,
             std::size_t count) -> facebook::jsi::Value {
-          std::string message;
-          for (std::size_t i = 0; i < count; ++i) {
-            if (i != 0) {
-              message += " ";
-            }
-            message += args[i].toString(runtime).utf8(runtime);
+          nucleus::react::JavaScriptLogEntry entry;
+          if (count > 0) {
+            entry.message = args[0].toString(runtime).utf8(runtime);
           }
-          logRuntimeHostf("console.%s: %s", level.c_str(), message.c_str());
+          const int level = count > 1 && args[1].isNumber()
+              ? static_cast<int>(args[1].asNumber())
+              : 1;
+          switch (level) {
+            case 0:
+              entry.level = nucleus::react::JavaScriptLogLevel::Trace;
+              break;
+            case 2:
+              entry.level = nucleus::react::JavaScriptLogLevel::Warning;
+              break;
+            case 3:
+              entry.level = nucleus::react::JavaScriptLogLevel::Error;
+              break;
+            default:
+              entry.level = nucleus::react::JavaScriptLogLevel::Info;
+              break;
+          }
+          log->emit(entry);
           return facebook::jsi::Value::undefined();
         });
-      console.setProperty(*runtime_, name, std::move(log));
-    };
-    installConsoleMethod("log");
-    installConsoleMethod("warn");
-    installConsoleMethod("error");
-    runtime_->global().setProperty(*runtime_, "console", std::move(console));
+    runtime_->global().setProperty(*runtime_, "nativeLoggingHook", std::move(hook));
   }
 
 
@@ -2019,7 +2197,7 @@ class ReactRuntimeHostImpl final {
         *runtime_,
         std::static_pointer_cast<facebook::react::CallInvoker>(jsInvoker_),
         animationFrameClock_,
-        jsThreadId_,
+        executionContext_,
         [this]() -> std::shared_ptr<facebook::react::UIManager> {
           return fabric_ == nullptr ? nullptr : fabric_->uiManager();
         });
@@ -2118,19 +2296,16 @@ class ReactRuntimeHostImpl final {
         [](std::shared_ptr<facebook::react::CallInvoker> invoker) {
           return std::make_shared<facebook::react::NativePerformance>(std::move(invoker));
         });
-    // Portable `ExceptionsManager`: routes JS errors to our
-    // host-runtime logger. JsErrorHandler::ParsedError is logged
-    // verbatim; richer formatting (LogBox surface, sourcemaps) lands
-    // when DevSupport does.
+    // Portable `ExceptionsManager`: each exception JavaScript reports reaches
+    // the host's log with its parsed stack, which a development host
+    // symbolicates against the server's source map.
     turboModuleRegistry_.add(
         "ExceptionsManager",
-        [](std::shared_ptr<facebook::react::CallInvoker> invoker) {
+        [log = javaScriptLog_](std::shared_ptr<facebook::react::CallInvoker> invoker) {
           facebook::react::JsErrorHandler::OnJsError onError =
-              [](facebook::jsi::Runtime & /*runtime*/,
-                 const facebook::react::JsErrorHandler::ProcessedError &error) {
-                logRuntimeHostf(
-                    "ExceptionsManager: %s",
-                    error.message.c_str());
+              [log](facebook::jsi::Runtime & /*runtime*/,
+                    const facebook::react::JsErrorHandler::ProcessedError &error) {
+                log->emit(javaScriptLogEntry(error));
               };
           return std::make_shared<facebook::react::NativeExceptionsManager>(
               std::move(onError), std::move(invoker));
@@ -2240,207 +2415,139 @@ class ReactRuntimeHostImpl final {
             }));
   }
 
-  facebook::jsi::Function makeDefaultErrorHandler() {
-    auto handlerName =
-        facebook::jsi::PropNameID::forAscii(*runtime_, "defaultErrorHandler");
-    return facebook::jsi::Function::createFromHostFunction(
-        *runtime_,
-        handlerName,
-        2,
-        [](
-            facebook::jsi::Runtime &runtime,
-            const facebook::jsi::Value &,
-            const facebook::jsi::Value *args,
-            std::size_t count) -> facebook::jsi::Value {
-          if (count > 0) {
-            auto message = args[0].toString(runtime).utf8(runtime);
-            logRuntimeHostf("ErrorUtils: %s", message.c_str());
-          }
-          return facebook::jsi::Value::undefined();
-        });
-  }
-
-  void dispatchErrorToHandler(
-      facebook::jsi::Runtime &runtime,
-      const facebook::jsi::Value &error,
-      bool isFatal) {
-    if (!errorHandler_.has_value()) {
-      auto message = error.toString(runtime).utf8(runtime);
-      logRuntimeHostf("Unhandled JS error: %s", message.c_str());
-      return;
-    }
-    facebook::jsi::Value handlerArgs[] = {
-        facebook::jsi::Value(runtime, error),
-        facebook::jsi::Value(isFatal)};
-    errorHandler_->call(
-        runtime,
-        static_cast<const facebook::jsi::Value *>(handlerArgs),
-        static_cast<std::size_t>(2));
-  }
-
-  void installErrorUtilsBinding() {
-    auto errorUtils = facebook::jsi::Object(*runtime_);
-
-    auto setGlobalHandlerName =
-        facebook::jsi::PropNameID::forAscii(*runtime_, "setGlobalHandler");
-    errorUtils.setProperty(
-        *runtime_,
-        "setGlobalHandler",
-        facebook::jsi::Function::createFromHostFunction(
-            *runtime_,
-            setGlobalHandlerName,
-            1,
-            [this](
-                facebook::jsi::Runtime &runtime,
-                const facebook::jsi::Value &,
-                const facebook::jsi::Value *args,
-                std::size_t count) -> facebook::jsi::Value {
-              if (count == 0 || !args[0].isObject() ||
-                  !args[0].getObject(runtime).isFunction(runtime)) {
-                throw facebook::jsi::JSError(
-                    runtime,
-                    "ErrorUtils.setGlobalHandler requires a function");
-              }
-              errorHandler_.emplace(args[0].getObject(runtime).getFunction(runtime));
-              return facebook::jsi::Value::undefined();
-            }));
-
-    auto getGlobalHandlerName =
-        facebook::jsi::PropNameID::forAscii(*runtime_, "getGlobalHandler");
-    errorUtils.setProperty(
-        *runtime_,
-        "getGlobalHandler",
-        facebook::jsi::Function::createFromHostFunction(
-            *runtime_,
-            getGlobalHandlerName,
-            0,
-            [this](
-                facebook::jsi::Runtime &runtime,
-                const facebook::jsi::Value &,
-                const facebook::jsi::Value *,
-                std::size_t) -> facebook::jsi::Value {
-              if (errorHandler_.has_value()) {
-                return facebook::jsi::Value(runtime, *errorHandler_);
-              }
-              auto handler = makeDefaultErrorHandler();
-              return facebook::jsi::Value(runtime, handler);
-            }));
-
-    auto makeReportFunction = [this](
-                                  const char *name,
-                                  bool isFatal) {
+  // React Native's error-handling bindings, as its own runtime installs them:
+  // JavaScript reports uncaught exceptions into `jsErrorHandler_`, and LogBox
+  // registers there to show them.
+  void installErrorHandlingBindings() {
+    auto &runtime = *runtime_;
+    auto function = [&runtime](
+                        const char *name,
+                        unsigned int parameters,
+                        facebook::jsi::HostFunctionType body) {
       return facebook::jsi::Function::createFromHostFunction(
-          *runtime_,
-          facebook::jsi::PropNameID::forAscii(*runtime_, name),
-          1,
-          [this, isFatal](
-              facebook::jsi::Runtime &runtime,
-              const facebook::jsi::Value &,
-              const facebook::jsi::Value *args,
-              std::size_t count) -> facebook::jsi::Value {
-            if (count > 0) {
-              dispatchErrorToHandler(runtime, args[0], isFatal);
-            }
-            return facebook::jsi::Value::undefined();
-          });
+          runtime,
+          facebook::jsi::PropNameID::forAscii(runtime, name),
+          parameters,
+          std::move(body));
     };
-    errorUtils.setProperty(*runtime_, "reportError", makeReportFunction("reportError", false));
-    errorUtils.setProperty(
-        *runtime_,
-        "reportFatalError",
-        makeReportFunction("reportFatalError", true));
-
-    auto applyName = facebook::jsi::PropNameID::forAscii(*runtime_, "applyWithGuard");
-    auto applyWithGuard = facebook::jsi::Function::createFromHostFunction(
-        *runtime_,
-        applyName,
-        3,
-        [this](
-            facebook::jsi::Runtime &runtime,
-            const facebook::jsi::Value &,
-            const facebook::jsi::Value *args,
-            std::size_t count) -> facebook::jsi::Value {
-          if (count == 0 || !args[0].isObject() ||
-              !args[0].getObject(runtime).isFunction(runtime)) {
-            return facebook::jsi::Value::undefined();
-          }
-
-          auto function = args[0].getObject(runtime).getFunction(runtime);
-          std::vector<facebook::jsi::Value> callArgs;
-          if (count > 2 && args[2].isObject()) {
-            auto argsObject = args[2].getObject(runtime);
-            if (argsObject.isArray(runtime)) {
-              auto array = argsObject.getArray(runtime);
-              const auto length = array.length(runtime);
-              callArgs.reserve(length);
-              for (std::size_t i = 0; i < length; ++i) {
-                callArgs.emplace_back(array.getValueAtIndex(runtime, i));
-              }
-            }
-          }
-
-          try {
-            if (count > 1 && args[1].isObject()) {
-              auto thisObject = args[1].getObject(runtime);
-              return function.callWithThis(
-                  runtime,
-                  thisObject,
-                  static_cast<const facebook::jsi::Value *>(callArgs.data()),
-                  callArgs.size());
-            }
-            return function.call(
-                runtime,
-                static_cast<const facebook::jsi::Value *>(callArgs.data()),
-                callArgs.size());
-          } catch (const facebook::jsi::JSError &error) {
-            dispatchErrorToHandler(runtime, error.value(), true);
-            return facebook::jsi::Value::undefined();
-          }
-        });
-    errorUtils.setProperty(*runtime_, "applyWithGuard", std::move(applyWithGuard));
-    errorUtils.setProperty(
-        *runtime_,
-        "applyWithGuardIfNeeded",
-        errorUtils.getPropertyAsFunction(*runtime_, "applyWithGuard"));
-    errorUtils.setProperty(
-        *runtime_,
-        "guard",
-        facebook::jsi::Function::createFromHostFunction(
-            *runtime_,
-            facebook::jsi::PropNameID::forAscii(*runtime_, "guard"),
-            1,
-            [](
-                facebook::jsi::Runtime &runtime,
-                const facebook::jsi::Value &,
-                const facebook::jsi::Value *args,
-                std::size_t count) -> facebook::jsi::Value {
-              if (count > 0) {
-                return facebook::jsi::Value(runtime, args[0]);
-              }
-              return facebook::jsi::Value::undefined();
-            }));
-    errorUtils.setProperty(
-        *runtime_,
-        "inGuard",
-        facebook::jsi::Function::createFromHostFunction(
-            *runtime_,
-            facebook::jsi::PropNameID::forAscii(*runtime_, "inGuard"),
+    defineReadOnlyGlobal(
+        runtime,
+        "RN$useAlwaysAvailableJSErrorHandling",
+        facebook::jsi::Value(
+            facebook::react::ReactNativeFeatureFlags::useAlwaysAvailableJSErrorHandling()));
+    defineReadOnlyGlobal(
+        runtime,
+        "RN$isRuntimeReady",
+        function(
+            "isRuntimeReady",
             0,
-            [](
+            [errors = jsErrorHandler_](
                 facebook::jsi::Runtime &,
                 const facebook::jsi::Value &,
                 const facebook::jsi::Value *,
-                std::size_t) -> facebook::jsi::Value {
-              return facebook::jsi::Value(false);
+                std::size_t) { return facebook::jsi::Value(errors->isRuntimeReady()); }));
+    defineReadOnlyGlobal(
+        runtime,
+        "RN$hasHandledFatalException",
+        function(
+            "hasHandledFatalException",
+            0,
+            [errors = jsErrorHandler_](
+                facebook::jsi::Runtime &,
+                const facebook::jsi::Value &,
+                const facebook::jsi::Value *,
+                std::size_t) { return facebook::jsi::Value(errors->hasHandledFatalError()); }));
+    defineReadOnlyGlobal(
+        runtime,
+        "RN$notifyOfFatalException",
+        function(
+            "notifyOfFatalException",
+            0,
+            [errors = jsErrorHandler_](
+                facebook::jsi::Runtime &,
+                const facebook::jsi::Value &,
+                const facebook::jsi::Value *,
+                std::size_t) {
+              errors->notifyOfFatalError();
+              return facebook::jsi::Value::undefined();
             }));
-
-    runtime_->global().setProperty(*runtime_, "ErrorUtils", std::move(errorUtils));
+    defineReadOnlyGlobal(
+        runtime,
+        "RN$inExceptionHandler",
+        function(
+            "inExceptionHandler",
+            0,
+            [errors = jsErrorHandler_](
+                facebook::jsi::Runtime &,
+                const facebook::jsi::Value &,
+                const facebook::jsi::Value *,
+                std::size_t) { return facebook::jsi::Value(errors->inErrorHandler()); }));
+    defineReadOnlyGlobal(
+        runtime,
+        "RN$handleException",
+        function(
+            "handleException",
+            3,
+            [errors = jsErrorHandler_](
+                facebook::jsi::Runtime &runtime,
+                const facebook::jsi::Value &,
+                const facebook::jsi::Value *args,
+                std::size_t count) {
+              if (count < 2) {
+                throw facebook::jsi::JSError(
+                    runtime,
+                    "handleException requires 3 arguments: error, isFatal, logToConsole (optional)");
+              }
+              const bool isFatal = isTruthy(runtime, args[1]);
+              if (!facebook::react::ReactNativeFeatureFlags::
+                      useAlwaysAvailableJSErrorHandling() &&
+                  errors->isRuntimeReady()) {
+                return facebook::jsi::Value(false);
+              }
+              facebook::jsi::JSError error(
+                  runtime, facebook::jsi::Value(runtime, args[0]));
+              if (count == 2) {
+                errors->handleError(runtime, error, isFatal);
+              } else {
+                errors->handleError(runtime, error, isFatal, isTruthy(runtime, args[2]));
+              }
+              return facebook::jsi::Value(true);
+            }));
+    defineReadOnlyGlobal(
+        runtime,
+        "RN$registerExceptionListener",
+        function(
+            "registerExceptionListener",
+            1,
+            [listeners = std::vector<std::shared_ptr<facebook::jsi::Function>>(),
+             errors = jsErrorHandler_](
+                facebook::jsi::Runtime &runtime,
+                const facebook::jsi::Value &,
+                const facebook::jsi::Value *args,
+                std::size_t count) mutable {
+              if (count < 1 || !args[0].isObject() ||
+                  !args[0].getObject(runtime).isFunction(runtime)) {
+                throw facebook::jsi::JSError(
+                    runtime, "registerExceptionListener requires a function");
+              }
+              auto listener = std::make_shared<facebook::jsi::Function>(
+                  args[0].getObject(runtime).getFunction(runtime));
+              listeners.push_back(listener);
+              errors->registerErrorListener(
+                  [weakListener = std::weak_ptr<facebook::jsi::Function>(listener)](
+                      facebook::jsi::Runtime &runtime, facebook::jsi::Value data) {
+                    if (auto listener = weakListener.lock()) {
+                      listener->call(runtime, data);
+                    }
+                  });
+              return facebook::jsi::Value::undefined();
+            }));
   }
 
   void installHostRuntimeBindings() {
     auto global = runtime_->global();
     global.setProperty(*runtime_, "global", global);
-    installErrorUtilsBinding();
+    installErrorHandlingBindings();
     installUIManagerInteropBindings();
     installNativeComponentAvailabilityBindings();
     registerCoreTurboModules();
@@ -2682,6 +2789,9 @@ class ReactRuntimeHostImpl final {
     sourceCodeState_->scriptURL = std::move(url);
   }
 
+  // Declared first so it outlives everything that refers to it: the call
+  // invoker, Fabric's event beats, and the animation modules.
+  JavaScriptExecutionContext executionContext_;
   // Declared before `runtime_` so it outlives the JS runtime. The
   // TurboModuleBinding lambda installed on the runtime captures a raw
   // pointer to the registry; the registry must remain valid until that
@@ -2694,7 +2804,6 @@ class ReactRuntimeHostImpl final {
   // jsi::Functions before the runtime.
   std::unique_ptr<facebook::react::TimerManager> timerManager_;
   std::shared_ptr<NucleusAnimationFrameClock> animationFrameClock_;
-  std::thread::id jsThreadId_{};
   std::shared_ptr<RuntimeJSCallInvoker> jsInvoker_;
   std::shared_ptr<DeviceEventEmitter> deviceEventEmitter_;
   std::unique_ptr<NucleusAnimationModules> animationModules_;
@@ -2705,11 +2814,12 @@ class ReactRuntimeHostImpl final {
   std::unique_ptr<FabricRuntime> fabric_;
   std::unordered_map<std::string, facebook::jsi::Function> callableModules_;
   std::unordered_map<std::string, facebook::jsi::Object> resolvedCallableModules_;
-  std::optional<facebook::jsi::Function> errorHandler_;
   std::shared_ptr<nucleus::react::MountingObserver> mountingObserver_;
   std::shared_ptr<DisplayMetricsState> displayMetricsState_;
   std::shared_ptr<SourceCodeState> sourceCodeState_;
   std::shared_ptr<AppStateState> appStateState_;
+  std::shared_ptr<JavaScriptLogState> javaScriptLog_ = std::make_shared<JavaScriptLogState>();
+  std::shared_ptr<facebook::react::JsErrorHandler> jsErrorHandler_;
   nucleus::react::TextMeasureFunction textMeasure_;
 };
 
@@ -2837,6 +2947,7 @@ RuntimeHostResult ReactRuntimeHostFacade::evaluateBytecode(const std::string &pa
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->evaluateBytecode(path.c_str());
   });
 }
@@ -2848,6 +2959,7 @@ RuntimeHostResult ReactRuntimeHostFacade::evaluateJavaScriptSource(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->evaluateJavaScriptSource(source.c_str(), sourceUrl.c_str());
   });
 }
@@ -2859,6 +2971,7 @@ RuntimeHostResult ReactRuntimeHostFacade::evaluateJavaScriptForString(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     return impl_->evaluateJavaScriptForString(source.c_str(), sourceUrl.c_str());
   });
 }
@@ -2868,6 +2981,7 @@ RuntimeHostResult ReactRuntimeHostFacade::installFabric() noexcept {
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->installFabricRuntime();
   });
 }
@@ -2877,6 +2991,7 @@ RuntimeHostResult ReactRuntimeHostFacade::registerSurface(int surfaceId) noexcep
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->registerSurface(surfaceId);
   });
 }
@@ -2889,6 +3004,7 @@ RuntimeHostResult ReactRuntimeHostFacade::configureSurface(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->configureSurface(surfaceId, width, height);
   });
 }
@@ -2898,6 +3014,7 @@ RuntimeHostResult ReactRuntimeHostFacade::stopSurface(int surfaceId) noexcept {
     if (impl_ == nullptr) {
       return;
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->stopSurface(surfaceId);
   });
 }
@@ -2909,7 +3026,9 @@ RuntimeHostResult ReactRuntimeHostFacade::runApplication(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    impl_->runApplication(surfaceId, appKey.c_str());
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    impl_->reportingJavaScriptErrors(
+        [&] { impl_->runApplication(surfaceId, appKey.c_str()); });
   });
 }
 
@@ -2920,6 +3039,7 @@ RuntimeHostResult ReactRuntimeHostFacade::dispatchTouch(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->dispatchTouch(phase, touch);
   });
 }
@@ -2931,6 +3051,7 @@ RuntimeHostResult ReactRuntimeHostFacade::dispatchPointer(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->dispatchPointer(phase, pointer);
   });
 }
@@ -2940,6 +3061,7 @@ ReactRuntimeHostFacade::ResponderState ReactRuntimeHostFacade::responderState(
   if (impl_ == nullptr) {
     return {};
   }
+  const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
   return impl_->responderState(surfaceId);
 }
 
@@ -2948,6 +3070,7 @@ RuntimeHostResult ReactRuntimeHostFacade::drainPendingJSCalls() noexcept {
     if (impl_ == nullptr) {
       return 0u;
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     return static_cast<unsigned int>(impl_->drainPendingJSCalls());
   });
 }
@@ -2957,6 +3080,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setJSWorkWakeHandler(JSWorkWake wake) 
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->setJSWorkWakeHandler(std::move(wake));
   });
 }
@@ -2971,6 +3095,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setAnimationFrameScheduler(
         if (impl_ == nullptr) {
           throw std::runtime_error("React runtime host facade is moved-from");
         }
+        const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
         impl_->setAnimationFrameScheduler(
             std::move(requestFrame), std::move(cancelFrame));
       });
@@ -2982,8 +3107,10 @@ RuntimeHostResult ReactRuntimeHostFacade::deliverAnimationFrame(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    impl_->deliverAnimationFrame(
-        static_cast<std::uint64_t>(timestampNanoseconds));
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    impl_->reportingJavaScriptErrors([&] {
+      impl_->deliverAnimationFrame(static_cast<std::uint64_t>(timestampNanoseconds));
+    });
   });
 }
 
@@ -3005,6 +3132,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setCommandHandler(HostCommand handler)
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->setCommandHandler(std::move(handler));
   });
 }
@@ -3017,7 +3145,20 @@ RuntimeHostResult ReactRuntimeHostFacade::callFunctionOnModule(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
-    impl_->callFunctionOnModule(moduleName, methodName, argumentsJson);
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    impl_->reportingJavaScriptErrors(
+        [&] { impl_->callFunctionOnModule(moduleName, methodName, argumentsJson); });
+  });
+}
+
+RuntimeHostResult ReactRuntimeHostFacade::setJavaScriptLogHandler(
+    JavaScriptLogHandler handler) noexcept {
+  return invokeRuntimeHostEntry([this, handler = std::move(handler)]() mutable {
+    if (impl_ == nullptr) {
+      throw std::runtime_error("React runtime host facade is moved-from");
+    }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
+    impl_->setJavaScriptLogHandler(std::move(handler));
   });
 }
 
@@ -3026,6 +3167,7 @@ RuntimeHostResult ReactRuntimeHostFacade::enableDevelopment(DevelopmentHandler h
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->enableDevelopment(std::move(handler));
   });
 }
@@ -3035,6 +3177,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setAppState(const std::string &state) 
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->setAppState(state.c_str());
   });
 }
@@ -3044,6 +3187,7 @@ unsigned int ReactRuntimeHostFacade::surfaceCount() const noexcept {
     if (impl_ == nullptr) {
       return 0u;
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     return static_cast<unsigned int>(impl_->surfaceCount());
   } catch (...) {
     return 0u;
@@ -3055,6 +3199,7 @@ FabricMountReport ReactRuntimeHostFacade::readFabricMountReport() const noexcept
     if (impl_ == nullptr) {
       return FabricMountReport{};
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     return impl_->readFabricMountReport();
   } catch (...) {
     return FabricMountReport{};
@@ -3067,6 +3212,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setMountingObserver(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->setMountingObserver(std::move(observer));
   });
 }
@@ -3077,6 +3223,7 @@ RuntimeHostResult ReactRuntimeHostFacade::setTextMeasureFunction(
     if (impl_ == nullptr) {
       throw std::runtime_error("React runtime host facade is moved-from");
     }
+    const JavaScriptExecutionContext::Scope ownerCall(impl_->executionContext());
     impl_->setTextMeasureFunction(std::move(measure));
   });
 }

@@ -1,4 +1,5 @@
 import Foundation
+import NucleusDiagnostics
 import NucleusReactRuntime
 import NucleusReactRuntimeCxx
 internal import NucleusUI
@@ -40,8 +41,12 @@ struct ReactTestToolchain {
         tree.appendingPathComponent("packages/app/tools/nucleus-react.js").path
     }
 
-    /// A writable copy of the test application `name`: its own files, with
-    /// its installed dependencies linked from the tree.
+    /// A writable copy of the test application `name`: its own files, and a
+    /// `node_modules` laid out as Bun's isolated install lays out an
+    /// application's, a directory of links to where each dependency really
+    /// lives. Metro serves only files under the project root or a watch
+    /// folder, so the copy cannot link the tree's `node_modules` directory
+    /// itself: the links inside it would sit outside every watch folder.
     func copyApplication(_ name: String) throws -> URL {
         let files = FileManager.default
         let source = tree.appendingPathComponent("test-apps/\(name)")
@@ -52,12 +57,30 @@ struct ReactTestToolchain {
             let from = source.appendingPathComponent(entry)
             let to = copy.appendingPathComponent(entry)
             if entry == "node_modules" {
-                try files.createSymbolicLink(at: to, withDestinationURL: from)
+                try linkDependencies(from: from, to: to)
             } else {
                 try files.copyItem(at: from, to: to)
             }
         }
         return copy
+    }
+
+    /// Links each package in `source`, a `node_modules` directory, from
+    /// `destination` to the package's real directory. A scope directory is
+    /// recreated and its packages linked one by one.
+    private func linkDependencies(from source: URL, to destination: URL) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: destination, withIntermediateDirectories: true)
+        for entry in try files.contentsOfDirectory(atPath: source.path) {
+            let from = source.appendingPathComponent(entry)
+            let to = destination.appendingPathComponent(entry)
+            if entry.hasPrefix("@") {
+                try linkDependencies(from: from, to: to)
+            } else {
+                try files.createSymbolicLink(
+                    at: to, withDestinationURL: from.resolvingSymlinksInPath())
+            }
+        }
     }
 
     /// Bundles `application` to Hermes bytecode with `nucleus-react bundle`.
@@ -294,6 +317,32 @@ struct ReactTestHost {
     }
 }
 
+/// The host log, written to a file while a test runs.
+final class ReactTestLog {
+    let url: URL
+    private let handle: FileHandle
+
+    init() throws {
+        url = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "nucleus-react-log-\(UUID().uuidString)")
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
+            throw ReactTestFailure("could not create \(url.path)")
+        }
+        handle = try FileHandle(forWritingTo: url)
+        NucleusLogging.redirect(toFileDescriptor: handle.fileDescriptor)
+    }
+
+    var contents: String {
+        (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
+
+    deinit {
+        NucleusLogging.resetToStandardError()
+        try? handle.close()
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
 @MainActor
 @Suite(.serialized) struct ReactApplicationTests {
     @Test func aBundledApplicationRunsLaysOutAndAnswersAPress() async throws {
@@ -369,10 +418,60 @@ struct ReactTestHost {
         withExtendedLifetime(server) {}
     }
 
+    @Test func aServedApplicationLogsConsoleOutputAndSymbolicatedExceptions() async throws {
+        let toolchain = try ReactTestToolchain.current()
+        let application = try toolchain.copyApplication("counter")
+        try """
+        export function Thrower(): never {
+          console.warn('Thrower renders');
+          throw new Error('Thrower failed');
+        }
+
+        """.write(
+            to: application.appendingPathComponent("Thrower.tsx"), atomically: true,
+            encoding: .utf8)
+        let index = application.appendingPathComponent("index.tsx")
+        try (try String(contentsOf: index, encoding: .utf8))
+            .replacingOccurrences(
+                of: "import { Greeting } from './Greeting';",
+                with: "import { Greeting } from './Greeting';\nimport { Thrower } from './Thrower';"
+            )
+            .replacingOccurrences(
+                of: "      <Greeting />",
+                with: "      <Greeting />\n      {count > 0 ? <Thrower /> : null}"
+            )
+            .write(to: index, atomically: true, encoding: .utf8)
+        let log = try ReactTestLog()
+        let server = try await toolchain.serve(application)
+        let host = ReactTestHost(
+            bundle: .developmentServer(server.origin), moduleName: "Counter")
+
+        try await host.waitUntil("the served counter renders", timeout: .seconds(300)) {
+            host.text("count") == "count: 0"
+        }
+        try host.press("increment")
+        // The exception's stack names the application's source, not the
+        // bundle: the development server symbolicated it.
+        try await host.waitUntil("the exception is logged", timeout: .seconds(60)) {
+            log.contents.split(separator: "\n").contains { $0.contains("at Thrower (") }
+        }
+        let lines = log.contents.split(separator: "\n")
+        #expect(lines.contains { $0.contains("[warning][react-native] Counter: Thrower renders") })
+        #expect(
+            lines.contains {
+                $0.contains("[error][react-native] Counter: ") && $0.contains("Thrower failed")
+            })
+        let frame = try #require(lines.first { $0.contains("at Thrower (") })
+        #expect(frame.contains("Thrower.tsx:3:"))
+        withExtendedLifetime(server) {}
+    }
+
     @Test func aServerThatCannotBuildTheBundleShowsItsError() async throws {
         let toolchain = try ReactTestToolchain.current()
         let application = try toolchain.copyApplication("counter")
-        try "import { Missing } from './Missing';\n".write(
+        // A side-effect import: an import whose bindings go unused is removed by
+        // the TypeScript transform before Metro resolves it.
+        try "import './Missing';\n".write(
             to: application.appendingPathComponent("index.tsx"), atomically: true,
             encoding: .utf8)
         let server = try await toolchain.serve(application)

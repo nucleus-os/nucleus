@@ -6,9 +6,10 @@ extension RuntimeHost {
     package func setPresentationFrameSource(
         _ source: any NucleusPresentationFrameSource
     ) throws {
-        // ReactRuntimeHost invokes these synchronous C++ callbacks only on its
-        // owning JS thread. RuntimeHost is main-actor-owned, so this is the
-        // explicit actor boundary for the C++ callback seam.
+        // ReactRuntimeHost invokes these synchronous C++ callbacks only within
+        // its owner's calls, and RuntimeHost, the owner, is main-actor
+        // isolated, so this is the explicit actor boundary for the C++
+        // callback seam.
         try setAnimationFrameScheduler(
             request: { [weak self, weak source] in
                 MainActor.assumeIsolated {

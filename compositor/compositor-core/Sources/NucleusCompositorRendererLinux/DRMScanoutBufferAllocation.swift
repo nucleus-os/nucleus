@@ -18,6 +18,9 @@
 // raw BO pointer and the plane layout. The caller packages them into an
 // `OutputBufferOwner` via `makeOwner`, which captures the three destroy verbs.
 
+#if canImport(Glibc)
+import Glibc
+#endif
 import NucleusCompositorDrmC
 internal import NucleusRenderer
 internal import NucleusRendererVulkan

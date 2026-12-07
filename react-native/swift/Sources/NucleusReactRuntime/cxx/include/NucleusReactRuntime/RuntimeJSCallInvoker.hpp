@@ -6,24 +6,34 @@
 #include <functional>
 #include <mutex>
 #include <memory>
-#include <thread>
 
 #include <ReactCommon/CallInvoker.h>
 #include <jsi/jsi.h>
 
+#include <NucleusReactRuntime/JavaScriptExecutionContext.hpp>
+
 namespace nucleus::react {
 
-// CallInvoker that posts cross-thread `invokeAsync` calls onto a queue drained
-// on the JS thread. Same-thread `invokeAsync` runs inline to preserve the
-// synchronous-dispatch behavior the existing TurboModules rely on.
+// CallInvoker for a runtime whose owner calls it within its
+// `JavaScriptExecutionContext`. `invokeAsync` inside the owner's call runs
+// inline, the synchronous dispatch the TurboModules rely on; anywhere else it
+// queues the work for the owner to drain.
 //
-// `invokeSync` always asserts the caller is on the JS thread; misuse aborts
-// rather than risking JSI access from another thread.
+// `invokeSync` and `drainPending` require the owner's call in progress and
+// throw otherwise, rather than touch JSI outside it.
+//
+// An exception escaping an `invokeAsync` callback reaches `errorHandler` as a
+// fatal JavaScript error, as React Native's own runtime executor reports it;
+// a C++ exception arrives wrapped as a `jsi::JSError`.
 class RuntimeJSCallInvoker final : public facebook::react::CallInvoker {
  public:
+  using ErrorHandler =
+      std::function<void(facebook::jsi::Runtime &runtime, facebook::jsi::JSError &error)>;
+
   RuntimeJSCallInvoker(
       facebook::jsi::Runtime &runtime,
-      std::thread::id jsThreadId);
+      const JavaScriptExecutionContext &context,
+      ErrorHandler errorHandler);
 
   RuntimeJSCallInvoker(const RuntimeJSCallInvoker &) = delete;
   RuntimeJSCallInvoker &operator=(const RuntimeJSCallInvoker &) = delete;
@@ -33,14 +43,14 @@ class RuntimeJSCallInvoker final : public facebook::react::CallInvoker {
   void invokeAsync(facebook::react::CallFunc &&func) noexcept override;
   void invokeSync(facebook::react::CallFunc &&func) override;
 
-  // Run every callback queued by cross-thread `invokeAsync`. Returns the
-  // number of callbacks drained. Must be called on the JS thread.
+  // Run every callback `invokeAsync` queued. Returns the number of callbacks
+  // drained. Must be called within the owner's call.
   std::size_t drainPending();
 
   using JSWorkWake = std::function<void()>;
 
   // Install the embedding host's thread-safe event-loop wake. A transition
-  // from an empty cross-thread queue to a non-empty queue signals once. The
+  // from an empty queue to a non-empty one signals once. The
   // wake is held through a `shared_ptr`, so replacing or clearing it retires
   // the previous callable only after every in-flight signal has released it.
   void setWakeHandler(JSWorkWake wake);
@@ -53,11 +63,12 @@ class RuntimeJSCallInvoker final : public facebook::react::CallInvoker {
     return shutdown_.load(std::memory_order_acquire);
   }
 
-  std::thread::id jsThreadId() const noexcept { return jsThreadId_; }
-
  private:
+  void run(facebook::react::CallFunc &func);
+
   facebook::jsi::Runtime &runtime_;
-  std::thread::id jsThreadId_;
+  const JavaScriptExecutionContext &context_;
+  ErrorHandler errorHandler_;
   std::mutex queueMutex_;
   std::deque<facebook::react::CallFunc> queue_;
   std::shared_ptr<const JSWorkWake> wake_;

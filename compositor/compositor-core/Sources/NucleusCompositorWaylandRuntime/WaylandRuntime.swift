@@ -49,6 +49,10 @@ package final class WaylandRuntime {
         runtime.idle.noteUserInput(atMs: monotonicNowNs() / 1_000_000)
     }
 
+    /// The router graph `activateRouter(author:)` constructed, or nil before it
+    /// ran or when construction failed.
+    package var routerRuntime: WaylandRouterRuntime? { host.runtime }
+
     /// Retire scene-owned transition resources before the render service tears
     /// down. Idempotent and safe when router bring-up never completed.
     package func prepareShutdown() {

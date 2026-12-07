@@ -244,6 +244,20 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         directoryName: "swift-sdk")
     private static let component = descriptor.id
 
+    /// The files assembly writes into the Linux bundle from Collider's own
+    /// definitions rather than from a download: its manifest, its Swift SDK
+    /// metadata, and its toolset. A generation's identity covers them, so a
+    /// change to any of them assembles a new generation.
+    package static func assembledLinuxBundleFiles(
+        _ inputs: SwiftTargetSDKInputs
+    ) throws -> [[UInt8]] {
+        [
+            try linuxArtifactBundleManifest(inputs),
+            try linuxSwiftSDKMetadata(inputs),
+            AssembleSwiftTargetSDKsAction.linuxToolset,
+        ]
+    }
+
     public static func makeComponent(
         in context: RecipeContext
     ) throws -> ComponentDefinition {
@@ -1680,12 +1694,14 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
     /// The toolset every Linux target variant names. LLD links, because GNU
     /// ld drops `SHF_GNU_RETAIN` from the relocatable links SwiftPM makes and
     /// the final link's section garbage collection then discards Swift runtime
-    /// metadata; C++ links the distribution's libstdc++.
+    /// metadata; C++ links the distribution's libstdc++. That is a link
+    /// option: a compile option would reach every C++ compilation, where it
+    /// is unused, and fail the targets that treat warnings as errors.
     static var linuxToolset: [UInt8] {
         Array(
             """
             {
-              "cxxCompiler" : {
+              "linker" : {
                 "extraCLIOptions" : [
                   "-lstdc++"
                 ]

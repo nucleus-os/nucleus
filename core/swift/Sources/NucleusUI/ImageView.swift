@@ -301,18 +301,29 @@ public final class ImageView: View, ~Sendable {
         guard destination.size.width > 0, destination.size.height > 0 else { return }
 
         let resolvedTint = tint.map { resolve($0) }
+        let radii = cornerRadius.fitted(to: destination.size)
+        func drawImage() {
+            if radii.isUniform {
+                context.draw(
+                    image, in: destination, cornerRadius: radii.topLeft,
+                    tint: resolvedTint, saturation: saturation)
+                return
+            }
+            context.saveGState()
+            var corners = Path()
+            corners.addRoundedRect(destination, radii: radii)
+            context.clip(to: corners)
+            context.draw(image, in: destination, tint: resolvedTint, saturation: saturation)
+            context.restoreGState()
+        }
         if contentMode == .cover {
             // Cover overflows the frame by construction, so the frame must clip.
             context.saveGState()
             context.clip(to: Rect(origin: .zero, size: bounds.size))
-            context.draw(
-                image, in: destination, cornerRadius: cornerRadius,
-                tint: resolvedTint, saturation: saturation)
+            drawImage()
             context.restoreGState()
             return
         }
-        context.draw(
-            image, in: destination, cornerRadius: cornerRadius,
-            tint: resolvedTint, saturation: saturation)
+        drawImage()
     }
 }

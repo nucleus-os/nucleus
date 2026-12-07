@@ -3,8 +3,7 @@
 Status: active. Phases 1 and 2 are implemented: `ReactView` and
 `ReactBundle` are the public runtime surface, `Host` is deleted, and
 `ReactApplicationTests` carries both gates over the `counter` test
-application; their first CI run is the evidence still to record. Phase 2's
-symbolication of logged exceptions through `/symbolicate` remains. Phases 1
+application; their first CI run is the evidence still to record. Phases 1
 and 2 run in in-memory scenes on every lane that builds React Native and
 proceed beside Phases 1 and 2 of the
 [React Native platform completion plan](react-native-platform-completion-plan.md),
@@ -208,13 +207,24 @@ application needs to.
   development delegate: reload, the loading banner, and the LogBox surface.
   The runtime implements their codegen specifications itself, because React
   Native's C++ platform versions depend on its dev-server helper and
-  OpenSSL.
+  OpenSSL. The [development mode plan](react-native-development-mode-plan.md)
+  completes the rest of `DevSettings` and adds the developer menu, the
+  element inspector, and React Native DevTools.
 - **Errors and logs.** `LogBox.show` starts React Native's `LogBox` surface
   in a layer above the application's surface in the same view, and
   `LogBox.hide` stops it: a JavaScript error, warning, or failed update shows
   the message, the symbolicated stack, and the file, and clears when a fix
-  applies. `console` output reaches the host log, and an exception's stack is
-  symbolicated through Metro's `/symbolicate` before it is logged.
+  applies.
+- **Host log.** React Native's `console` polyfill writes through
+  `nativeLoggingHook`, which logs each line at its level. The runtime takes
+  React Native's always-available error pipeline
+  (`useAlwaysAvailableJSErrorHandling`, whose release value is on): every
+  uncaught exception, whether JavaScript reports it through
+  `RN$handleException` or it escapes a native call into JavaScript, passes
+  through one `JsErrorHandler`. A native listener on it logs the exception
+  with its parsed stack before LogBox, registered after it, takes the error
+  in development; from a Metro server that stack is first symbolicated
+  through `/symbolicate`, so its frames name the application's sources.
 - **Reload.** The view joins Metro's `/message` socket and reloads on its
   `reload` command, on `DevSettings.reload`, and on Command-R or Control-R.
   Reloading replaces the runtime and remounts the surface. When the socket
@@ -225,7 +235,9 @@ presents a `ReactView` loading from it, edits a component's source, and
 observes the mounted tree change with its state preserved. It then introduces
 a syntax error, observes the LogBox surface naming the file, fixes it, and
 observes the surface stop. A `reload` sent through `/message` remounts the
-application with its initial state.
+application with its initial state. A component that warns and then throws
+logs the warning at its level and the exception with a frame naming its
+source file and line.
 
 ## Phase 3 — Export the React Native native stack
 

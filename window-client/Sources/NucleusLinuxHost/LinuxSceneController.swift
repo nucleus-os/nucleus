@@ -10,11 +10,11 @@
 // compositor maps nothing.
 
 #if os(Linux)
-import NucleusApp
+internal import NucleusApp
 import NucleusDiagnostics
-import NucleusUI
-import NucleusWindowClientContracts
-import NucleusWindowClientHost
+internal import NucleusUI
+internal import NucleusWindowClientContracts
+internal import NucleusWindowClientHost
 import NucleusWindowClientRender
 import NucleusWindowClientWayland
 import WaylandClientDispatch
