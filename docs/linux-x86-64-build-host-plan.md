@@ -1,6 +1,6 @@
 # Linux x86_64 Build Host Plan
 
-Status: active. Phases 1 through 3 are complete; Phase 4 is next. Phase 6 is
+Status: active. Phases 1 through 3 are complete; Phase 4 is in progress. Phase 6 is
 superseded by the [hosted CI plan](hosted-ci-plan.md).
 
 ## Invariant
@@ -174,38 +174,54 @@ executions leave with containers in Phases 5 and 7.
 
 ## Phase 4: Implement the Linux Sandbox and Setup
 
-Implement the Linux build executor over bubblewrap, as the Linux role's native
-executor's backend. It mounts the host root read-only, binds the checkout and the store at their canonical paths, the
-action's declared outputs and workspaces writable, and a private `/tmp`. It
-unshares the network, PID, and IPC namespaces, runs as the invoking user with
-no added capability, and owns cancellation and log capture through Collider's
-process execution. Its persistent workspaces are Collider-owned directories in
-the store, which report allocated size and apply the declared capacity as a
-diagnostic and pruning threshold. The Linux role has no OCI backend.
+Status: active. The sandbox, the image layout, the host-environment record,
+setup, and the doctor's checks are implemented; the gate runs next on the
+hosted runner.
 
-Replace operating-system-driven host augmentation with the two explicit build
-roles. Setup on Linux:
+The Linux role's executor is bubblewrap over the host. Every command a native
+Linux action runs sees the host's `/usr`, `/etc`, and `/opt` read-only over a
+fresh root, a private `/tmp`, `/dev`, and `/proc`, and exactly the paths its
+effects declare: read effects read-only, every other effect writable. It
+unshares every namespace, the network included unless the action declares
+network access, and runs as the invoking user with no added capability.
+Cancellation and log capture are Collider's ordinary process execution.
+Persistent workspaces are directories in the store, one per workspace
+identity. A runtime with no sandbox refuses native Linux actions. The Linux
+role has no OCI backend.
 
-- installs the declared Ubuntu packages, bubblewrap, Java, Bun, and the
-  downloader prerequisites;
-- installs the official x86_64 Swift 6.4 toolchain where the host has none;
-- creates the invoking account's store in its XDG base directories;
-- installs no Nucleus product.
+Recipes describe Linux work as container executions against the builder
+image's layout, and on this role they run unchanged in the sandbox. The
+host's `/opt` is hidden; the image layout is rebuilt from host parts instead:
+the host's Swift at `/opt/swift`, the pinned Node and Bun under `/opt`, the
+Android NDK at `/opt/android-ndk-r30`, the checkout's `entrypoint.sh` at
+`/opt/nucleus-build/bin/nucleus-build`, and the image's environment beneath
+each execution's own. Input mounts bind read-only at their container targets,
+exports and workspaces writable. Recipes name the role's Linux platform,
+builder target, and builder triple, so the macOS role keeps its identities.
 
-Every account develops through that setup and runs `collider` in-process
-against its own store. A hosted runner runs the same setup.
+In place of the builder image, the role records its host environment: the
+Ubuntu release, the Swift frontend's digest, the NDK's `source.properties`
+digest, and the installed version of every package
+`tools/linux-packages.txt` declares. The record re-runs every time and its
+digest is the image ID, so a changed package or toolchain changes every
+dependent identity.
+
+Setup on Linux requires Ubuntu x86_64, initializes absent submodules,
+installs the packages `tools/linux-packages.txt` declares (bubblewrap among
+them) and swift.org's pinned Swift 6.4 where the host has none, builds
+Collider, and installs the launcher. The store lives in the account's XDG
+base directories. Host tools carry linux-x86_64 builds keyed by role. On this
+role `collider doctor` checks Swift 6.4, the SwiftPM driver, the declared
+packages, and that bubblewrap creates the sandbox's namespaces. Every account
+develops through that setup, and a hosted runner runs the same setup.
 
 Gate:
 
-- A fresh Ubuntu 26.04 installation, a fresh Ubuntu 26.10 installation, and a
-  hosted `ubuntu-26.04` runner complete setup and `collider doctor` from an
-  ordinary account.
-- A sandboxed action sees the checkout and store only at their canonical paths,
-  writes nothing undeclared, and reaches no network.
-- The persistent-workspace tests pass against directory-backed storage.
-- The sandbox's and the qualification backend's lifecycle and cancellation
-  tests pass without sudo, privileged containers, loop devices, leaked
-  processes, or leaked workspaces.
+- A fresh Ubuntu 26.10 installation and a hosted `ubuntu-26.04` runner
+  complete setup and `collider doctor` from an ordinary account.
+- A sandboxed command writes only what it declares and reaches no network.
+- Both Collider packages' tests pass on the hosted runner.
+- `collider verify all --dry-run` plans the Linux graph on the hosted runner.
 
 ## Phase 5: Build the Linux Graph Natively
 
