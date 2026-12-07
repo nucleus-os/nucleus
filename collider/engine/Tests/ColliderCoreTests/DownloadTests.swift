@@ -43,7 +43,13 @@ private struct StubHTTPExchange {
     var requests: [URLRequest] = []
 }
 
-private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
+// swift-corelibs-foundation marks URLProtocol's Sendable conformance
+// unavailable; Darwin's Foundation leaves it to the subclass.
+#if os(macOS)
+extension StubURLProtocol: @unchecked Sendable {}
+#endif
+
+private final class StubURLProtocol: URLProtocol {
     static let exchange = Mutex(StubHTTPExchange())
 
     override class func canInit(with request: URLRequest) -> Bool { true }
