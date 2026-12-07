@@ -14,6 +14,11 @@ hardware. No host builds Linux for an architecture it does not run, so a build
 tool -- a Swift macro, a package plugin, a code generator -- always builds for
 the machine that executes it. Linux arm64 is not a supported target.
 
+When the [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md)
+activates, the Linux host also builds Windows x86_64 by cross-compiling in the
+same containers, and runs Windows tests in a Windows virtual machine on its
+second GPU.
+
 Each host develops what it builds. Linux work is edited, built, tested, and run
 in the Linux host's own checkout; macOS and Android work on the M2. Neither
 host drives the other: there is no remote execution, source upload, or build

@@ -1,28 +1,32 @@
 # Windows Vulkan app host plan
 
-Status: deferred until the
-[Nucleus engine core plan](nucleus-engine-core-plan.md) is complete and a
-dedicated Windows 11 x86_64 machine can serve as a build host. The Linux build
-host dual-boots Windows, so it cannot be one: a build host must be available to
-protected-main CI.
+Status: deferred until the [Nucleus engine core plan](nucleus-engine-core-plan.md)
+and the [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md) are
+complete.
 
 ## Invariant
 
-A Nucleus application builds for Windows 11 on x86_64 from the same
-`App`, `Scene`, and view source that runs on Linux, Android, and macOS. It
-renders through the Vulkan render backend produced by Phase 3 of the
+A Nucleus application builds for Windows 11 on x86_64 from the same `App`,
+`Scene`, and view source that runs on Linux, Android, and macOS. It renders
+through the Vulkan render backend produced by Phase 3 of the
 [macOS Metal app host plan](macos-metal-app-host-plan.md), presents through a
 Win32 surface swapchain, and receives windows, input, text services,
-accessibility, clipboard, menus, and run-loop ownership from Win32.
+accessibility, clipboard, menus, and run-loop ownership from Win32. Windows on
+arm64 is not a supported target.
 
-Windows follows the build-host model of the [Linux x86_64 build host
-plan](linux-x86-64-build-host-plan.md): a Windows build host builds and tests
-Windows natively on x86_64, with a `nucleus-builder` account and a protected-main
-runner of its own, and hands the M2 a verified product bundle; neither host
-drives the other, and only the M2 signs and publishes. Windows work is developed
-on that host from PowerShell with WSL absent, and the same Collider CLI owns
-selection, planning, and diagnostics. Windows on arm64 is not a supported
-target.
+The Linux build host builds Windows. Its x86_64 builder containers
+cross-compile every Windows artifact for `x86_64-unknown-windows-msvc`: the
+same architecture as the host, a different operating system, so a build tool in
+the Windows graph builds for and runs on Linux. Windows tests run on Windows: a
+Windows 11 virtual machine on the same host, under KVM, with the GPU the Linux
+desktop does not drive passed through by VFIO, is the Windows test executor. It
+starts from a pinned snapshot for each run, receives the built artifacts, runs
+offline, returns results and logs, and reverts, as a container does. Windows
+work is developed on the Linux host; the M2 neither builds nor drives it, and
+alone signs and publishes, from the product bundle the Linux host hands it.
+
+Wine and Proton are not Windows, so nothing they run qualifies a Windows
+artifact, and they are not used.
 
 ## Decisions
 
@@ -38,43 +42,79 @@ target.
   the rule every platform follows: each builds with its stock toolchain's C++
   standard library, as the
   [runtime architecture](nucleus-runtime-architecture.md) states.
-- **Build placement.** The Windows build host builds every Windows artifact.
-  No other host cross-compiles for Windows.
+- **Toolchain.** The builder compiles C and C++ with `clang-cl` and links with
+  `lld-link` from its LLVM. Host actions acquire the Windows SDK and the MSVC
+  CRT and STL from Microsoft's distribution after accepting its license, pinned
+  by digest, and the Swift runtime and Windows SDK modules from the official
+  swift.org Windows toolchain release of the pinned Swift version. Collider
+  assembles them into a Windows target Swift SDK the Linux Swift compiler
+  builds against. Microsoft's headers and import libraries stay in the build
+  store; a package carries only the runtime DLLs Microsoft licenses for
+  redistribution.
+- **Why cross-compile.** The Windows build then runs in the Linux host's
+  offline containers, beside the Linux build, with the same acquisition,
+  identity, and caching, and no Windows machine joins CI. Chromium builds
+  Windows from Linux the same way. swift.org publishes no Windows Swift SDK for
+  Linux hosts, so the assembled SDK is Nucleus's own, and Phase 2 qualifies it
+  before anything else depends on it. If Swift's Windows C++ interoperability or
+  runtime cannot be built that way, the build moves into the Windows virtual
+  machine with the official native toolchain, and this plan is rewritten at
+  that gate.
+- **Test executor.** Collider owns the virtual machine as it owns containers:
+  image, snapshot, artifact and result transfer, cancellation, and logs. The
+  guest has no network beyond the transfer channel and no credentials. Its
+  Windows license is the user's.
+- **Clean machines.** Installation, update, and removal are qualified on a
+  GitHub-hosted Windows runner, a machine that has never seen the build.
+- **Interactive behavior.** Narrator, the IME candidate UI, and touchpad
+  scrolling are qualified by the user on the host's dual-boot Windows
+  installation, against the same artifacts.
 - **COM.** Win32 services implement COM interfaces through function-pointer
   vtables. That is an external C contract demanding `@convention(c)` entry
   points, so it is the permitted use of that convention. Every first-party C++
   seam still uses `std::function`.
 
-## Phase 1 — Establish the Windows target toolchain
+## Phase 1 — Add the Windows test executor
 
-Add native Windows setup, launcher, and doctor support. Acquire and verify the
-pinned x86_64 Swift compiler and SwiftPM, Windows SDK, linker, MSVC CRT and
-STL, and native build tools. Select Windows target dependencies in the root
-manifest. Implement Windows process launch and cancellation, path handling,
-and user-local workspaces in the shared Collider engine. Provision the Windows
-build host's builder account, build store, and protected-main runner, and add
-its `verify` job beside the M2's and the Linux host's.
+Add a Collider backend that runs Windows test executables in a Windows 11 x86_64
+virtual machine on the Linux build host: KVM, the second GPU bound to `vfio-pci`
+and passed through, and a pinned guest image Collider builds once from the
+user's installation media with an unattended setup, the GPU driver, and a guest
+agent. Each run restores the snapshot, copies the artifacts in, runs them, and
+copies results and logs out. Test lanes declare a Windows execution platform
+and the planner places them on this backend.
 
-Gate on a fresh checkout in a path containing spaces. Run setup and doctor from
-PowerShell, compile and link the portable closure, and execute a Swift/C++ test
-with MSVC runtime validation. Cancel a build, verify its subprocesses exit,
-and run it again.
+Gate: a Collider test task runs a Vulkan device-query executable in the guest,
+which reports the passed-through GPU with Vulkan 1.3 and the Win32 external
+memory and semaphore extensions; the guest cannot reach any network beyond the
+transfer channel; cancellation stops the guest; and the next run starts from
+the unmodified snapshot.
 
-## Phase 2 — Build Skia for Windows
+## Phase 2 — Assemble the Windows target SDK
 
-Host actions build Skia for `target_os="win"` on native x86_64 with
-clang-cl and the acquired Windows inputs. The configuration enables Graphite
-with Vulkan and the DirectWrite font manager, and disables fontconfig and
-FreeType. Stage the render SDK under the host-local Windows x86_64 target root.
+Acquire the Windows SDK, MSVC CRT and STL, and the official Swift Windows
+runtime and modules on the host, and assemble the Windows target Swift SDK and
+a `clang-cl` toolset. Select Windows target dependencies in the root manifest.
 
-`TextRegistry.cpp` creates its platform font manager with
-`SkFontMgr_New_DirectWrite` on Windows.
+Gate: in the offline builder container, a Swift package with a C++ target over
+the MSVC STL and Swift/C++ interoperability in both directions cross-compiles
+and links for `x86_64-unknown-windows-msvc` with upstream SwiftBuild, a Swift
+macro in its graph builds for Linux, and its test executable passes in the
+Windows test executor with MSVC runtime validation.
 
-Gate: the Skia and Graphite test executables build locally. On Windows
-hardware, the user's run of the offscreen Vulkan golden tests matches the
-Linux geometry golden images.
+## Phase 3 — Build Skia for Windows
 
-## Phase 3 — Add Win32 swapchain presentation to the Vulkan backend
+The builder cross-compiles Skia for `target_os="win"` with `clang-cl` and the
+acquired Windows inputs, with Graphite on Vulkan and the DirectWrite font
+manager, and without fontconfig and FreeType. The render SDK stages under the
+Windows x86_64 target root. `TextRegistry.cpp` creates its platform font manager
+with `SkFontMgr_New_DirectWrite` on Windows.
+
+Gate: the Skia and Graphite tests and the offscreen Vulkan golden tests pass in
+the Windows test executor, and the goldens match the Linux geometry golden
+images.
+
+## Phase 4 — Add Win32 swapchain presentation to the Vulkan backend
 
 `NucleusRendererVulkan` gains a Win32 presenter modeled on the Android
 swapchain presenter. It:
@@ -86,17 +126,14 @@ swapchain presenter. It:
 
 Vendor drivers implement the swapchain with DXGI flip-model presentation. The
 Linux-only DMA-BUF, DRM syncobj, and GBM paths remain absent from Windows
-builds.
+builds. The presenter connects to a minimal `PlatformAppHost` in
+`core/platform-windows/`.
 
-Connect the presenter to a minimal `PlatformAppHost` in
-`core/platform-windows/`. Launch the Swift sample through Collider from
-PowerShell and present its first Nucleus frame.
+Gate: the presenter passes the presentation-backend contract tests in the
+Windows test executor, and on the dual-boot installation the user qualifies the
+Swift sample's live resize, multi-monitor DPI, minimize, restore, and teardown.
 
-Gate: the presenter passes the presentation-backend contract tests. On
-physical x86_64 Windows hardware, qualify live resize, multi-monitor DPI,
-minimize, restore, and teardown.
-
-## Phase 4 — Complete the Win32 platform host
+## Phase 5 — Complete the Win32 platform host
 
 Extend the same `NucleusWindowsHost` with desktop services.
 
@@ -111,7 +148,7 @@ Extend the same `NucleusWindowsHost` with desktop services.
   `AccessibilityTreeSnapshot` and `AccessibilityTreeUpdate`. Secure content is
   redacted before projection.
 - **Clipboard and drag and drop.** These use OLE data objects and drop targets.
-- **Menus.** Use the shared scene command vocabulary for native window menus. Establish that portable vocabulary here if the macOS menu adapter is still pending.
+- **Menus.** Native window menus use the shared scene command vocabulary.
 - **Cursor and appearance.** Cursor shapes, dark mode, and the accent color
   come from the system.
 
@@ -119,28 +156,31 @@ On Windows the `Nucleus` umbrella resolves this host as the default for
 `App.main()`.
 
 Gate: the input, text-store, accessibility, and clipboard translators pass
-behavior tests in the native Windows test suite. The user qualifies Narrator, the
-IME candidate UI, and touchpad scrolling on a sample application.
+their behavior tests in the Windows test executor, and on the dual-boot
+installation the user qualifies Narrator, the IME candidate UI, and touchpad
+scrolling on a sample application.
 
-## Phase 5 — Run React Native on Windows
+## Phase 6 — Run React Native on Windows
 
-Host actions build Hermes, ReactCommon, the React C++ platform, folly, glog,
-fmt, double-conversion, yoga, worklets, and Reanimated with clang-cl against
-the MSVC STL, for Windows x86_64. `NucleusReactRuntime` mounts into
+The builder cross-compiles Hermes, ReactCommon, the React C++ platform, folly,
+glog, fmt, double-conversion, yoga, Worklets, and Reanimated with `clang-cl`
+against the MSVC STL for Windows x86_64. `NucleusReactRuntime` mounts into
 `NucleusWindowsHost`.
 
-Gate: the React Native runtime tests run on Windows hardware, and the user runs
-the React Native reference application.
+Gate: the React Native runtime tests pass in the Windows test executor, and the
+user runs the React Native reference application on the dual-boot installation.
 
-## Phase 6 — Package and sign
+## Phase 7 — Verify, package, and publish
 
-A Collider assembly action produces an MSIX package with the executable,
-required Swift runtime and native DLLs, Hermes bytecode, fonts, assets, and notices. Authenticode signing belongs to the
-release signing authority. Locally dirty or non-`main` packages never qualify
-for delivery.
+The Linux host's protected-main sweep builds Windows and runs every Windows
+test lane in the executor. A Collider assembly action on the Linux host
+produces an MSIX package with the executable, the Swift runtime and native
+DLLs, Hermes bytecode, fonts, assets, and notices, and it travels to the M2 in
+the Linux host's product bundle. The M2's release signing authority signs it
+with Authenticode and publishes it. Locally dirty or non-`main` packages never
+qualify for delivery.
 
-Gate: a fresh x86_64 developer machine builds, tests, and packages the Swift and
-RN samples from source with Collider. On a second Windows machine with the
-declared GPU and runtime prerequisites, a standard user installs, launches,
-updates, and removes both packages without the checkout, developer toolchain,
-or WSL.
+Gate: protected-main verification builds and tests Windows on the Linux host;
+the signed MSIX packages of the Swift and React Native samples install, launch,
+update, and uninstall as a standard user on a GitHub-hosted Windows runner
+with no checkout, developer toolchain, or WSL.

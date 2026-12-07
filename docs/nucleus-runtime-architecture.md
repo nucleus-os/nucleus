@@ -7,7 +7,8 @@ This document is a current architecture reference, not an implementation diary.
 - Nucleus supports exactly two desktop platforms: macOS 27 or newer on Apple
   silicon, and Ubuntu 26.04 LTS or newer on x86_64. Android supports arm64.
   Windows 11 on x86_64 is planned and deferred by the
-  [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md). Intel Macs,
+  [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md), built on the
+  Linux build host. Intel Macs,
   Linux and Windows on arm64, and other Linux distributions are not supported
   targets; the [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md)
   retires the Linux arm64 build.
