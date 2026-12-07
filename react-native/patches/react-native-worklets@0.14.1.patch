@@ -36,3 +36,15 @@ index 146de04f1a312c5506de81a149006ead3f92fff3..5cc0fed23f2c08598d6527435e393c9c
  #include <memory>
  #include <sstream>
  #include <string>
+diff --git a/Common/cpp/worklets/Tools/WorkletsJSIUtils.cpp b/Common/cpp/worklets/Tools/WorkletsJSIUtils.cpp
+index a6428cb51cca92d71dd69394701dac78ae46d24b..c8efae67b52c0504ab14dfa6e5704ec8b79a643a 100644
+--- a/Common/cpp/worklets/Tools/WorkletsJSIUtils.cpp
++++ b/Common/cpp/worklets/Tools/WorkletsJSIUtils.cpp
+@@ -6,6 +6,7 @@
+ #include <sstream>
+ #include <string>
+ #include <vector>
++#include <iterator>
+ 
+ using namespace facebook;
+ 
