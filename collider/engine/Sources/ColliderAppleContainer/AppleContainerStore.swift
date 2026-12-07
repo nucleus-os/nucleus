@@ -1,3 +1,4 @@
+#if os(macOS)
 import ColliderCore
 import ColliderRuntime
 import ContainerPersistence
@@ -426,3 +427,4 @@ extension AppleContainerStore {
         let mounts: [Mount]
     }
 }
+#endif

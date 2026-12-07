@@ -1,3 +1,4 @@
+#if os(macOS)
 import ColliderCore
 import ColliderRuntime
 import Foundation
@@ -222,3 +223,4 @@ private struct StoreFixture {
         _ = try AppleContainerLifecycle.parsedRegistryScheme()
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if os(macOS)
 import ColliderCore
 import ColliderRuntime
 import Foundation
@@ -1133,4 +1134,5 @@ private func collectAppleContainerOutput(
     }
     return captured
 }
+#endif
 #endif

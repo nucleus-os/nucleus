@@ -203,7 +203,8 @@ let package = Package(
                 "NativeBuilderColliderRecipe",
                 .product(
                     name: "ContainerizationArchive",
-                    package: "containerization"),
+                    package: "containerization",
+                    condition: .when(platforms: [.macOS])),
             ]),
         .target(
             name: "VulkanColliderRecipe",

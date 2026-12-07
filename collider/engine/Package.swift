@@ -30,14 +30,25 @@ let package = Package(
             dependencies: [
                 "ColliderCore",
                 "ColliderRuntime",
-                .product(name: "ContainerAPIClient", package: "container"),
-                .product(name: "ContainerBuild", package: "container"),
-                .product(name: "ContainerCommands", package: "container"),
-                .product(name: "ContainerResource", package: "container"),
-                .product(name: "Containerization", package: "containerization"),
+                .product(
+                    name: "ContainerAPIClient", package: "container",
+                    condition: .when(platforms: [.macOS])),
+                .product(
+                    name: "ContainerBuild", package: "container",
+                    condition: .when(platforms: [.macOS])),
+                .product(
+                    name: "ContainerCommands", package: "container",
+                    condition: .when(platforms: [.macOS])),
+                .product(
+                    name: "ContainerResource", package: "container",
+                    condition: .when(platforms: [.macOS])),
+                .product(
+                    name: "Containerization", package: "containerization",
+                    condition: .when(platforms: [.macOS])),
                 .product(
                     name: "ContainerizationOCI",
-                    package: "containerization"),
+                    package: "containerization",
+                    condition: .when(platforms: [.macOS])),
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "SystemPackage", package: "swift-system"),
@@ -109,7 +120,8 @@ let package = Package(
         .testTarget(
             name: "ColliderCoreTests",
             dependencies: [
-                "ColliderAppleContainer", "ColliderCore", "ColliderDownloads",
+                .target(name: "ColliderAppleContainer", condition: .when(platforms: [.macOS])),
+                "ColliderCore", "ColliderDownloads",
                 "ColliderEngine",
                 "ColliderPersistence", "ColliderPlanning", "ColliderRuntime",
             ],

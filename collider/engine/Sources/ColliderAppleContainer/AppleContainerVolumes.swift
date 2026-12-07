@@ -1,3 +1,4 @@
+#if os(macOS)
 import ColliderCore
 import ColliderRuntime
 import ContainerAPIClient
@@ -444,3 +445,4 @@ extension SHA256Digest {
         return String(decoding: result, as: UTF8.self)
     }
 }
+#endif

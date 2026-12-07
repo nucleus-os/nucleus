@@ -1,5 +1,7 @@
 import ColliderCore
+#if os(macOS)
 import ContainerizationArchive
+#endif
 import Foundation
 import NativeBuilderColliderRecipe
 import SystemPackage
@@ -1509,15 +1511,23 @@ private struct AssembleLinuxSysrootAction: ColliderAction, ColliderActionIdentit
         for (index, package) in packages.enumerated() {
             let unpacked = staging.appending("package-\(index)")
             try files.createDirectory(unpacked)
+            #if os(macOS)
             _ = try ArchiveReader(file: URL(fileURLWithPath: package.string))
                 .extractContents(to: URL(fileURLWithPath: unpacked.string))
+            #else
+            throw AssembleLinuxSysrootFailure.unsupportedRole
+            #endif
             guard
                 let data = try files.listDirectory(unpacked).first(where: {
                     $0.path.lastComponent?.string.hasPrefix("data.tar") == true
                 })
             else { throw AssembleLinuxSysrootFailure.invalidPackage(package) }
+            #if os(macOS)
             let rejected = try ArchiveReader(file: URL(fileURLWithPath: data.path.string))
                 .extractContents(to: URL(fileURLWithPath: root.string))
+            #else
+            let rejected: [String] = []
+            #endif
             guard rejected.isEmpty else {
                 throw AssembleLinuxSysrootFailure.rejectedEntries(package, rejected)
             }
@@ -1577,9 +1587,12 @@ private let sanitizedSDKPackageExclusions: [String] =
 private enum AssembleLinuxSysrootFailure: Error, CustomStringConvertible {
     case invalidPackage(FilePath)
     case rejectedEntries(FilePath, [String])
+    case unsupportedRole
 
     var description: String {
         switch self {
+        case .unsupportedRole:
+            "the Linux target sysroot is assembled only on the macos-arm64 build role"
         case .invalidPackage(let path):
             "not a Debian package: \(path)"
         case .rejectedEntries(let path, let entries):

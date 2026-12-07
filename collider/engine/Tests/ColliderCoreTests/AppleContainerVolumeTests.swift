@@ -1,3 +1,4 @@
+#if os(macOS)
 import ColliderCore
 import ColliderRuntime
 import ContainerResource
@@ -463,3 +464,4 @@ func appleContainerPersistentWorkspaceSurvivesContainersAndCancellation() async 
         throw error
     }
 }
+#endif
