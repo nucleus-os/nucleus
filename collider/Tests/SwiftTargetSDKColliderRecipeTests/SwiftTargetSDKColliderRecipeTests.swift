@@ -335,7 +335,7 @@ import Testing
         // Linux links the system's C++ standard library, which the official
         // runtime and its C++ overlay are built against, and FoundationXML
         // binds the system's libxml2.
-        #expect(target.ubuntuPackages.contains { $0.path.contains("libstdc++-16-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libstdc++-15-dev_") })
         #expect(target.ubuntuPackages.contains { $0.path.contains("libstdc++6_") })
         #expect(target.ubuntuPackages.contains { $0.path.contains("libxml2-16_") })
         #expect(target.ubuntuPackages.allSatisfy { !$0.path.contains("/libc++") })

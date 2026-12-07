@@ -393,12 +393,12 @@
           "sha256": "b9b5ce1528ac7f885c8ff7dc2314c89c2ba5dd973c2a793dc4cf5d02d74b3810"
         },
         {
-          "path": "pool/universe/g/gcc-16/libgcc-16-dev_16-20260322-1ubuntu1_arm64.deb",
-          "sha256": "d74e6d8efb4f9cf7c3bdc67094a87027434e13b850ae36b49ffd4c8b13ee0efe"
+          "path": "pool/main/g/gcc-15/libgcc-15-dev_15.2.0-16ubuntu1_arm64.deb",
+          "sha256": "d088c97ff459ab243eb369666dfc43b92f278556e45d72c2def4d7657d728fe4"
         },
         {
-          "path": "pool/universe/g/gcc-16/libstdc++-16-dev_16-20260322-1ubuntu1_arm64.deb",
-          "sha256": "8501f617b2f9ee839a21e8b2a2008b3c9fe1f5636a92234877edc1b47123d6ab"
+          "path": "pool/main/g/gcc-15/libstdc++-15-dev_15.2.0-16ubuntu1_arm64.deb",
+          "sha256": "f3a53cb1834a15fda5b509332a0f473ca4f1f0dd9a04da355c939df449914f9b"
         },
         {
           "path": "pool/universe/s/seatd/libseat-dev_0.9.2-2_arm64.deb",
@@ -807,12 +807,12 @@
           "sha256": "10084666f747247550c3e82f9a12cbfd9184c19241a42eb34d8893ecb8e03b35"
         },
         {
-          "path": "pool/universe/g/gcc-16/libgcc-16-dev_16-20260322-1ubuntu1_amd64.deb",
-          "sha256": "985f6c28bd64a4b955909ef6e40f0baf09a8330a36e784b7570c9d05d762e4ed"
+          "path": "pool/main/g/gcc-15/libgcc-15-dev_15.2.0-16ubuntu1_amd64.deb",
+          "sha256": "32fa5bde1891f46fd4f422e466c863fb78e834b634e1aa08211c8eea68870af5"
         },
         {
-          "path": "pool/universe/g/gcc-16/libstdc++-16-dev_16-20260322-1ubuntu1_amd64.deb",
-          "sha256": "504b95ff8f6d911bce6a36890ed79a813d30fcacc52b2deec26939098bb5382b"
+          "path": "pool/main/g/gcc-15/libstdc++-15-dev_15.2.0-16ubuntu1_amd64.deb",
+          "sha256": "9a400597b1db45cf51238c9eb556e211ec092d363cfb7ebebac627750ba56433"
         },
         {
           "path": "pool/universe/s/seatd/libseat-dev_0.9.2-2_amd64.deb",

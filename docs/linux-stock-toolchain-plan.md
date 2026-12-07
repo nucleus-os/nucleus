@@ -45,7 +45,13 @@ what they replace is deleted with them.
   links: each platform's toolchain selects its own, and the runtime ELF
   ownership check already fails on any library no contract owns. The
   libstdc++ floor is Ubuntu 26.04's, the same release that sets the glibc
-  baseline of 2.43.
+  baseline of 2.43. The floor is the link-time library of the release's
+  default compiler, GCC 15, not its newest runtime: Ubuntu ships each GCC's
+  own `libstdc++.so` in its `gcc/<triple>/<version>` directory, so a stock
+  `swift build` links only the symbols GCC 15 defines, even though the
+  installed `libstdc++.so.6` is GCC 16's. The target sysroot therefore carries
+  `libgcc-15-dev` and `libstdc++-15-dev` with GCC 16's runtime packages, and
+  every prebuilt C++ library the SDK ships compiles against GCC 15's headers.
 - **SDK.** Host acquisition pins the official Swift 6.4.3 Ubuntu 26.04
   toolchain archives for aarch64 and x86_64. Collider assembles each triple
   itself: the pinned Ubuntu 26.04 packages, which carry libstdc++ and libgcc

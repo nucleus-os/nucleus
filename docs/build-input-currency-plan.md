@@ -434,7 +434,10 @@ No toolchain component stays behind the newest the distribution or upstream
 ships. The target sysroot moves from LLVM 18's libc++, libc++abi, and libunwind
 to LLVM 22's (`libc++-22-dev`, `libc++1`, `libc++abi-22-dev`, `libc++abi1`,
 `libunwind-22-dev`, `llvm-libunwind1`) and from `libgcc-13-dev` to
-`libgcc-16-dev`, matching the GCC 16 runtime it already ships. The builder
+`libgcc-15-dev` and `libstdc++-15-dev`, the development packages of 26.04's
+default compiler: newer GCC development packages would let SDK binaries use
+symbols a stock toolchain cannot link (see the
+[stock toolchain plan](linux-stock-toolchain-plan.md)). The builder
 installs `llvm-22-dev` by explicit version for the standalone Swift runtime's
 LLVM CMake package, because the unversioned `llvm-dev` follows the distribution
 default. LLVM 22's runtime packages ship only multiarch paths, so the builder
