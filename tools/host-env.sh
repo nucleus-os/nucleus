@@ -10,10 +10,13 @@ else
 fi
 nucleus_workspace_root="$(cd "$(dirname "$nucleus_host_env_source")/.." && pwd)"
 
-if [[ "$(uname -s)" != Darwin ]]; then
-  echo "error: Collider currently requires a macOS host; Linux host support is not implemented" >&2
-  return 69 2>/dev/null || exit 69
-fi
+case "$(uname -s)/$(uname -m)" in
+  Darwin/arm64 | Linux/x86_64) ;;
+  *)
+    echo "error: Collider runs on the macos-arm64 and linux-x86_64 build roles; this host is $(uname -s)/$(uname -m)" >&2
+    return 69 2>/dev/null || exit 69
+    ;;
+esac
 
 source "$nucleus_workspace_root/tools/host-platform-env.sh"
 
@@ -37,15 +40,34 @@ fi
 nucleus_source_id="${nucleus_source_digest%% *}"
 nucleus_source_id="${nucleus_source_id:0:24}"
 export NUCLEUS_SWIFT_SOURCE_ID="$nucleus_source_id"
-nucleus_swiftc="$(xcrun --find swiftc 2>/dev/null)" || {
-  echo "error: full Xcode 27 with Swift 6.4 must be selected" >&2
-  return 127 2>/dev/null || exit 127
-}
-if ! "$nucleus_swiftc" --version 2>/dev/null \
-    | grep -Fq "Apple Swift version 6.4"; then
-  echo "error: the selected Xcode does not provide Apple Swift 6.4" >&2
+if [[ "$(uname -s)" == Darwin ]]; then
+  nucleus_swiftc="$(xcrun --find swiftc 2>/dev/null)" || {
+    echo "error: full Xcode 27 with Swift 6.4 must be selected" >&2
+    return 127 2>/dev/null || exit 127
+  }
+  nucleus_swift_version="Apple Swift version 6.4"
+else
+  # The host's Swift: a hosted runner's image provides one, and
+  # collider-setup.sh installs swift.org's into this prefix where the host has
+  # none.
+  nucleus_swift_prefix="${XDG_DATA_HOME:-$HOME/.local/share}/nucleus/swift"
+  if [[ -x "$nucleus_swift_prefix/usr/bin/swiftc" ]]; then
+    nucleus_swiftc="$nucleus_swift_prefix/usr/bin/swiftc"
+  else
+    nucleus_swiftc="$(command -v swiftc 2>/dev/null)" || {
+      echo "error: Swift 6.4 is not installed; collider-setup.sh installs it" >&2
+      return 127 2>/dev/null || exit 127
+    }
+    nucleus_swiftc="$(readlink -f "$nucleus_swiftc")"
+  fi
+  nucleus_swift_version="Swift version 6.4"
+  unset nucleus_swift_prefix
+fi
+if ! "$nucleus_swiftc" --version 2>/dev/null | grep -Fq "$nucleus_swift_version"; then
+  echo "error: $nucleus_swiftc does not provide Swift 6.4" >&2
   return 127 2>/dev/null || exit 127
 fi
+unset nucleus_swift_version
 nucleus_toolchain="$(cd "$(dirname "$nucleus_swiftc")/.." && pwd)"
 
 export SWIFT_TOOLCHAIN="$nucleus_toolchain"

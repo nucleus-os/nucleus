@@ -125,10 +125,13 @@ struct WorkspaceDoctor {
     private func selectedPrerequisites(
         scope: DoctorScope
     ) -> [HostPrerequisite] {
+        let role = (try? BuildExecutorContext.current())?.role
         var all =
-            runtimePrerequisites + swiftSDKPrerequisites
-            + androidPrerequisites + cefPrerequisites
-        if (try? BuildExecutorContext.current())?.role == .macOSARM64
+            role == .linuxX86_64
+            ? linuxRolePrerequisites
+            : runtimePrerequisites + swiftSDKPrerequisites
+                + androidPrerequisites + cefPrerequisites
+        if role == .macOSARM64
             || scope == .ciMacOSBuilder
         {
             all += macOSBuilderPrerequisites
@@ -139,6 +142,73 @@ struct WorkspaceDoctor {
             : all.filter { $0.scope == scope.rawValue }
         var seen: Set<String> = []
         return selected.filter { seen.insert($0.id).inserted }
+    }
+
+    /// What the linux-x86_64 role builds from: Swift 6.4, the declared Ubuntu
+    /// packages, and a working build sandbox.
+    private var linuxRolePrerequisites: [HostPrerequisite] {
+        [swiftVersion(scope: "runtime"), hostSwiftPMDriver(scope: "runtime")]
+            + executables(["git", "tar", "python3", "unzip", "bwrap"], scope: "runtime")
+            + [linuxPackages(scope: "runtime"), buildSandbox(scope: "runtime")]
+    }
+
+    private func linuxPackages(scope: String) -> HostPrerequisite {
+        HostPrerequisite(
+            id: "linux-packages",
+            scope: scope,
+            description: "the Ubuntu packages tools/linux-packages.txt declares",
+            remediation: "run collider-setup.sh, which installs them"
+        ) {
+            guard
+                let declared = try? String(
+                    contentsOfFile: context.root.appending("tools/linux-packages.txt").string,
+                    encoding: .utf8)
+            else { return nil }
+            let packages = declared.split(separator: "\n").map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            guard
+                let output = try? await context.run(
+                    "dpkg-query",
+                    ["--show", "--showformat=${Package} ${db:Status-Status}\n"] + packages,
+                    capture: true)
+            else { return nil }
+            let installed = output.split(separator: "\n").filter { $0.hasSuffix(" installed") }
+            guard installed.count == packages.count else { return nil }
+            return "\(packages.count) packages installed"
+        }
+    }
+
+    private func buildSandbox(scope: String) -> HostPrerequisite {
+        HostPrerequisite(
+            id: "build-sandbox",
+            scope: scope,
+            description: "bubblewrap creates the build sandbox's namespaces",
+            remediation:
+                "Ubuntu's AppArmor policy must let bwrap create user namespaces; "
+                + "the bubblewrap package installs that profile"
+        ) {
+            let sandbox = BubblewrapSandbox(
+                executable: "/usr/bin/bwrap",
+                workspaceRoot: context.cacheRoot.appending("workspaces"))
+            let probe = CommandSpec(
+                executable: .named("true"),
+                arguments: [],
+                workingDirectory: "/",
+                environment: [:])
+            let requirements = ActionRequirements(
+                effects: [],
+                executionPlatform: .linuxX86_64Native,
+                artifactTarget: .linuxX86_64)
+            let wrapped = sandbox.wrapping(probe, requirements: requirements) {
+                FileManager.default.fileExists(atPath: $0.string)
+            }
+            guard
+                (try? await context.run(
+                    sandbox.executable.string, wrapped.arguments, capture: true)) != nil
+            else { return nil }
+            return "\(sandbox.executable) with every namespace unshared"
+        }
     }
 
     private var macOSBuilderPrerequisites: [HostPrerequisite] {

@@ -21,6 +21,23 @@
           "redirectOrigins": [
             "https://nodejs.org"
           ]
+        },
+        "linux-x86_64": {
+          "url": "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.xz",
+          "sha256": "9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1",
+          "format": "tar",
+          "binaryDirectory": "node-v26.14.0-linux-x64/bin",
+          "executables": [
+            "node",
+            "npm",
+            "npx"
+          ],
+          "mediaTypes": [
+            "application/x-xz"
+          ],
+          "redirectOrigins": [
+            "https://nodejs.org"
+          ]
         }
       }
     },
@@ -33,6 +50,23 @@
           "sha256": "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10",
           "format": "zip",
           "binaryDirectory": "bun-darwin-aarch64",
+          "executables": [
+            "bun"
+          ],
+          "mediaTypes": [
+            "application/octet-stream"
+          ],
+          "redirectOrigins": [
+            "https://github.com",
+            "https://objects.githubusercontent.com",
+            "https://release-assets.githubusercontent.com"
+          ]
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip",
+          "sha256": "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb",
+          "format": "zip",
+          "binaryDirectory": "bun-linux-x64",
           "executables": [
             "bun"
           ],

@@ -3,16 +3,21 @@
 #
 #   ./collider-setup.sh
 #
-# It validates Xcode on the supported macOS host, builds the optimized
-# `collider` binary, and installs the `collider` launcher on your PATH. Re-run
-# it any time to repair the tool installation. Workspace readiness and build
-# artifacts belong to Collider itself.
+# On macOS it validates Xcode. On Linux it installs the Ubuntu packages the
+# linux-x86_64 build role builds from (tools/linux-packages.txt) and swift.org's
+# Swift where the host has none. Then it builds the optimized `collider` binary
+# and installs the `collider` launcher on your PATH. Re-run it any time to
+# repair the tool installation. Workspace readiness and build artifacts belong
+# to Collider itself.
 set -euo pipefail
 
-if [[ "$(uname -s)" != Darwin ]]; then
-  echo "error: Collider setup currently requires macOS; Linux host support is not implemented" >&2
-  exit 69
-fi
+case "$(uname -s)/$(uname -m)" in
+  Darwin/arm64 | Linux/x86_64) ;;
+  *)
+    echo "error: Collider runs on the macos-arm64 and linux-x86_64 build roles; this host is $(uname -s)/$(uname -m)" >&2
+    exit 69
+    ;;
+esac
 
 case "${1:-}" in
   "" | --repair | --force) ;;
@@ -52,21 +57,48 @@ initialize_missing_submodules
 # True when the selected Xcode compiler resolves.
 toolchain_present() { ( source "$host_env" ) >/dev/null 2>&1; }
 
-# 1. Validate the macOS host compiler. `collider build swift-sdk --rebuild`
-#    separately creates Linux and Android target artifacts in the pinned native
-#    Linux/arm64 builder image.
+# 1. On Linux, install the build role's packages and, where the host has no
+#    Swift 6.4, swift.org's toolchain into the account's prefix.
+if [[ "$(uname -s)" == Linux ]]; then
+  if [[ ! -r /etc/os-release ]] || ! grep -qx 'ID=ubuntu' /etc/os-release; then
+    echo "error: the linux-x86_64 build role runs on Ubuntu 26.04 or newer" >&2
+    exit 69
+  fi
+  mapfile -t packages < <(grep -v -e '^#' -e '^$' "$root/tools/linux-packages.txt")
+  missing=()
+  for package in "${packages[@]}"; do
+    status="$(dpkg-query --show --showformat='${db:Status-Status}' "$package" 2>/dev/null)" || true
+    [[ "$status" == installed ]] || missing+=("$package")
+  done
+  if ((${#missing[@]} > 0)); then
+    echo "collider-setup: installing ${#missing[@]} Ubuntu packages..." >&2
+    sudo apt-get update --quiet
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes \
+      --no-install-recommends --quiet "${missing[@]}"
+  fi
+  if ! toolchain_present; then
+    echo "collider-setup: installing swift.org's Swift 6.4..." >&2
+    "$root/tools/install-swift-toolchain-linux.sh" \
+      "$root/swift-sdk/target-sdk-inputs.json" \
+      "${XDG_DATA_HOME:-$HOME/.local/share}/nucleus/swift"
+  fi
+fi
+
+# 2. Validate the host compiler.
 if ! toolchain_present; then
-  echo "error: full Xcode 27 with Swift 6.4 must be selected" >&2
+  # Show the host environment's own reason.
+  # shellcheck source=tools/host-env.sh
+  ( source "$host_env" ) || true
   exit 127
 fi
 
-# 2. Build the optimized collider binary with the native host compiler. The
+# 3. Build the optimized collider binary with the native host compiler. The
 #    workspace launcher also records the exact source/toolchain fingerprint it
 #    built so the first installed invocation starts current.
 echo "collider-setup: building collider (release)..." >&2
 COLLIDER_REFRESH_ONLY=1 "$root/tools/collider-launcher.sh"
 
-# 3. Install / repair the `collider` launcher on PATH.
+# 4. Install / repair the `collider` launcher on PATH.
 install_launcher() {
   local bin_dir="${XDG_BIN_HOME:-$HOME/.local/bin}"
   local target="$bin_dir/collider"

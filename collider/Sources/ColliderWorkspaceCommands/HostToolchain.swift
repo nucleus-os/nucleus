@@ -42,12 +42,9 @@ struct HostToolManifest: Decodable {
 
     /// The single supported host today. A second one adds a key here rather
     /// than a second resolution mechanism.
+    /// The build role this host serves, which keys each tool's download.
     static var platformKey: String {
-        #if arch(arm64)
-        "macos-arm64"
-        #else
-        "macos-x86_64"
-        #endif
+        (try? BuildExecutorContext.current().role.rawValue) ?? "unsupported-host"
     }
 
     static func load(root: FilePath) throws -> HostToolManifest {
