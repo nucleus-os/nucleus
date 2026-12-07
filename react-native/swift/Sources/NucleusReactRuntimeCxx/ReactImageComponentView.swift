@@ -1,41 +1,28 @@
 package import NucleusUI
 
 /// Fabric image projection onto the same retained request/cache lifecycle used
-/// by native `ImageView`.
+/// by native `ImageView`. The image fills a host view that carries the
+/// component's view props and receives its input.
 @MainActor
-package final class ReactImageComponentView: ReactComponentView {
-    package let tag: Int
-    package let componentName: String
-    package private(set) var nativeID: String
-    package let view: View
-    private let imageView: ImageView
-    private var environment: ReactSurfaceEnvironment
+package final class ReactImageComponentView: ReactBaseComponentView {
+    package let imageView: ImageView
     private var currentSource: String?
 
-    init(
-        tag: Int,
-        componentName: String,
-        nativeID: String,
-        imageView: ImageView
-    ) {
-        self.tag = tag
-        self.componentName = componentName
-        self.nativeID = nativeID
-        self.view = imageView
+    init(tag: Int, componentName: String, nativeID: String) {
+        let imageView = ImageView()
+        imageView.isHitTestingEnabled = false
+        let hostView = ReactHostView(reactTag: tag)
+        hostView.addSubview(imageView)
         self.imageView = imageView
-        self.environment = ReactSurfaceEnvironment()
+        super.init(
+            tag: tag, componentName: componentName, nativeID: nativeID, hostView: hostView)
     }
 
-    package func apply(_ snapshot: MountComponentSnapshot) {
-        guard
-            case .image(
-                let viewSnapshot,
-                let nextSource) = snapshot
-        else { return }
-        nativeID = viewSnapshot.nativeID
-        view.frame = viewSnapshot.frame
-        imageView.requestBackingScaleFactor =
-            environment.backingScaleFactor
+    package override func apply(_ snapshot: MountComponentSnapshot) {
+        super.apply(snapshot)
+        guard case .image(_, let nextSource) = snapshot else { return }
+        imageView.frame = Rect(origin: .zero, size: view.frame.size)
+        imageView.requestBackingScaleFactor = environment.backingScaleFactor
         if nextSource != currentSource {
             currentSource = nextSource
             imageView.source =
@@ -46,12 +33,9 @@ package final class ReactImageComponentView: ReactComponentView {
         imageView.layoutIfNeeded()
     }
 
-    package func updateEnvironment(
-        _ environment: ReactSurfaceEnvironment
-    ) {
-        self.environment = environment
-        imageView.requestBackingScaleFactor =
-            environment.backingScaleFactor
+    package override func updateEnvironment(_ environment: ReactSurfaceEnvironment) {
+        super.updateEnvironment(environment)
+        imageView.requestBackingScaleFactor = environment.backingScaleFactor
         imageView.layoutIfNeeded()
     }
 

@@ -63,7 +63,9 @@ public final class VisualEffectView: View, ~Sendable {
         didSet { syncBackdrop() }
     }
 
-    public override var cornerRadius: Double {
+    /// The material rounds its region uniformly, by the largest of the four
+    /// radii; the view's own background and border follow each corner.
+    public override var cornerRadius: CornerRadius {
         didSet { syncBackdrop() }
     }
 
@@ -146,7 +148,7 @@ public final class VisualEffectView: View, ~Sendable {
                 )
             ))
         self.appearance = appearance
-        self.cornerRadius = max(0, cornerRadius)
+        self.cornerRadius = CornerRadius(cornerRadius)
         isAccessibilityElement = false
         applyBackdrop()
     }
@@ -180,7 +182,7 @@ public final class VisualEffectView: View, ~Sendable {
             blendingMode: blendingMode,
             state: state,
             isEmphasized: isEmphasized,
-            cornerRadius: cornerRadius,
+            cornerRadius: cornerRadius.largest,
             opacity: materialOpacity,
             appearance: appearance ?? effectiveAppearance,
             maskImage: maskImage

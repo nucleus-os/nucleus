@@ -28,13 +28,19 @@ emitters, and every command React dispatches reaches the component it names.
 ## Current state
 
 Fabric registers root, view, text, image, scroll view, layout conformance, and
-Reanimated's shared-transition boundary. The mount carries only a view's frame
-and background color, a paragraph's string with its first fragment's
-attributes, and an image's local file path. No native input reaches
-JavaScript. The scheduler delegate's command, responder, accessibility-event,
-and synchronous-update callbacks are empty, so view commands and Reanimated's
-UI-thread updates do nothing. Paragraph measurement treats `numberOfLines` 0 as
-unlimited while the mount draws one line.
+Reanimated's shared-transition boundary. Phases 1 and 2 are implemented and
+gated in part: the mount carries every resolved view prop, NucleusUI views
+take per-corner radii and per-side borders, Reanimated's synchronous updates
+reach the mounted view, and the surface root dispatches touch and pointer
+events with responder and cursor handling. Their component-view tests drive
+the mount consumer and the surface touch handler directly. The gates that
+observe `Pressable` and a Reanimated animation from JavaScript wait for
+Metro-built test bundles, which Phase 2 of the
+[React Native SDK plan](react-native-sdk-plan.md) brings. A paragraph's
+mount still carries its string with the first fragment's attributes, an
+image only its local file path, and the scheduler delegate's command and
+accessibility-event callbacks are empty. Paragraph measurement treats
+`numberOfLines` 0 as unlimited while the mount draws one line.
 
 ## Phase 1 — Apply every view prop
 

@@ -149,6 +149,42 @@ public struct Path: Sendable, Equatable {
         close()
     }
 
+    /// A rounded rectangle whose corners each take their own radius from
+    /// `radii`. The radii are scaled down together when adjacent corners would
+    /// overlap, as CSS `border-radius` specifies; a zero radius leaves its
+    /// corner square.
+    public mutating func addRoundedRect(_ rect: Rect, radii: CornerRadius) {
+        guard rect.isFinite, !rect.isEmpty else { return }
+        let r = radii.fitted(to: rect.size)
+        let x = rect.origin.x
+        let y = rect.origin.y
+        let w = rect.size.width
+        let h = rect.size.height
+
+        move(to: Point(x: x + r.topLeft, y: y))
+        addLine(to: Point(x: x + w - r.topRight, y: y))
+        if r.topRight > 0 {
+            let d = r.topRight * 2
+            addArc(in: Rect(x: x + w - d, y: y, width: d, height: d), start: -90, sweep: 90)
+        }
+        addLine(to: Point(x: x + w, y: y + h - r.bottomRight))
+        if r.bottomRight > 0 {
+            let d = r.bottomRight * 2
+            addArc(in: Rect(x: x + w - d, y: y + h - d, width: d, height: d), start: 0, sweep: 90)
+        }
+        addLine(to: Point(x: x + r.bottomLeft, y: y + h))
+        if r.bottomLeft > 0 {
+            let d = r.bottomLeft * 2
+            addArc(in: Rect(x: x, y: y + h - d, width: d, height: d), start: 90, sweep: 90)
+        }
+        addLine(to: Point(x: x, y: y + r.topLeft))
+        if r.topLeft > 0 {
+            let d = r.topLeft * 2
+            addArc(in: Rect(x: x, y: y, width: d, height: d), start: 180, sweep: 90)
+        }
+        close()
+    }
+
     public mutating func addEllipse(in rect: Rect) {
         guard rect.isFinite, !rect.isEmpty else { return }
         addArc(in: rect, start: 0, sweep: 360)

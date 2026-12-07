@@ -218,7 +218,7 @@ private final class MenuPanelView: View {
             state: .active,
             cornerRadius: MenuMetrics.cornerRadius)
         super.init()
-        cornerRadius = MenuMetrics.cornerRadius
+        cornerRadius = CornerRadius(MenuMetrics.cornerRadius)
         shadow = Shadow(
             offsetX: 0,
             offsetY: 8,

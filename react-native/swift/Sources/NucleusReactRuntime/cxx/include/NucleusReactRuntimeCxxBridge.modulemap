@@ -3,6 +3,7 @@ module NucleusReactRuntimeCxxBridge {
   header "NucleusReactRuntime/ReactRuntimeHostFacade.hpp"
   header "NucleusReactRuntime/NetworkTransport.hpp"
   header "NucleusReactRuntime/MountingObserver.hpp"
+  header "NucleusReactRuntime/SurfaceInput.hpp"
   header "NucleusReactRuntime/TextLayoutManager.hpp"
   // RuntimeJSCallInvoker, DeviceEventEmitter, and TurboModuleRegistry are
   // C++-internal: they include React Native headers that Swift's interop

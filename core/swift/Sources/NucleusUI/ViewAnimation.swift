@@ -476,7 +476,7 @@ extension View {
         case .opacity:
             alphaValue = value
         case .cornerRadius:
-            cornerRadius = value
+            cornerRadius = CornerRadius(value)
         case .positionX:
             frame = Rect(
                 x: value,

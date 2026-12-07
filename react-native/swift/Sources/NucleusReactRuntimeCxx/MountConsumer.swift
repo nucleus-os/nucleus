@@ -41,18 +41,70 @@ package enum MountComponentKind: Sendable {
 package struct MountViewSnapshot: Sendable {
     package let nativeID: String
     package let frame: Rect
+    /// The resolved view props; absent for the root, whose view the host owns.
+    package let style: MountViewStyle?
 
-    package init(nativeID: String, frame: Rect) {
+    package init(nativeID: String, frame: Rect, style: MountViewStyle? = nil) {
         self.nativeID = nativeID
         self.frame = frame
+        self.style = style
+    }
+}
+
+/// A mounted view's resolved `ViewProps`, translated once in C++ from Fabric's
+/// props and applied to its NucleusUI view by the mount and by Reanimated's
+/// synchronous updates alike.
+package struct MountViewStyle: Sendable, Equatable {
+    package var opacity: Double
+    package var transform: Transform
+    package var backgroundColor: Color?
+    package var cornerRadius: CornerRadius
+    package var border: Border
+    package var clipsToBounds: Bool
+    package var shadow: Shadow
+    package var pointerEvents: ReactPointerEvents
+    package var hitSlop: EdgeInsets
+    package var backfaceHidden: Bool
+    package var cursor: Cursor?
+
+    /// The props of a view React Native has not styled, which are a fresh
+    /// NucleusUI view's own.
+    package init(
+        opacity: Double = 1,
+        transform: Transform = .identity,
+        backgroundColor: Color? = nil,
+        cornerRadius: CornerRadius = .zero,
+        border: Border = .none,
+        clipsToBounds: Bool = false,
+        shadow: Shadow = .none,
+        pointerEvents: ReactPointerEvents = .auto,
+        hitSlop: EdgeInsets = .zero,
+        backfaceHidden: Bool = false,
+        cursor: Cursor? = nil
+    ) {
+        self.opacity = opacity
+        self.transform = transform
+        self.backgroundColor = backgroundColor
+        self.cornerRadius = cornerRadius
+        self.border = border
+        self.clipsToBounds = clipsToBounds
+        self.shadow = shadow
+        self.pointerEvents = pointerEvents
+        self.hitSlop = hitSlop
+        self.backfaceHidden = backfaceHidden
+        self.cursor = cursor
+    }
+
+    /// Whether the view shows its back to the viewer and asked to hide it: its
+    /// transform turns the plane's normal away.
+    var hidesBackface: Bool {
+        backfaceHidden && transform.m22 < 0
     }
 }
 
 package enum MountComponentSnapshot: Sendable {
     case root(MountViewSnapshot)
-    case view(
-        MountViewSnapshot,
-        backgroundColor: MountEventColor?)
+    case view(MountViewSnapshot)
     case text(
         MountViewSnapshot,
         text: String,
@@ -75,7 +127,7 @@ package enum MountComponentSnapshot: Sendable {
     var viewSnapshot: MountViewSnapshot? {
         switch self {
         case .root(let snapshot),
-            .view(let snapshot, _),
+            .view(let snapshot),
             .text(let snapshot, _, _),
             .image(let snapshot, _):
             snapshot
@@ -199,14 +251,13 @@ extension MountComponentSnapshot {
         }
         let view = MountViewSnapshot(
             nativeID: mutation.swiftNativeID,
-            frame: mutation.swiftFrame)
+            frame: mutation.swiftFrame,
+            style: mutation.style.value.map(MountViewStyle.init))
         switch kind {
         case .root:
             self = .root(view)
         case .view:
-            self = .view(
-                view,
-                backgroundColor: mutation.swiftBackgroundColor)
+            self = .view(view)
         case .text:
             self = .text(
                 view,
@@ -219,6 +270,94 @@ extension MountComponentSnapshot {
                 source: mutation.swiftImageSource)
         case .other:
             self = .other
+        }
+    }
+}
+
+extension MountViewStyle {
+    init(_ style: nucleus.react.ViewStyle) {
+        let m = style.transform
+        let cornerRadius = CornerRadius(
+            topLeft: style.radiusTopLeft,
+            topRight: style.radiusTopRight,
+            bottomRight: style.radiusBottomRight,
+            bottomLeft: style.radiusBottomLeft)
+        self.init(
+            opacity: style.opacity,
+            transform: Transform(
+                m00: m.m11, m01: m.m12, m02: m.m13, m03: m.m14,
+                m10: m.m21, m11: m.m22, m12: m.m23, m13: m.m24,
+                m20: m.m31, m21: m.m32, m22: m.m33, m23: m.m34,
+                m30: m.m41, m31: m.m42, m32: m.m43, m33: m.m44),
+            backgroundColor: style.backgroundColor.value.map(Color.init(react:)),
+            cornerRadius: cornerRadius,
+            border: Border(
+                top: .init(
+                    width: style.borderTop.width, color: Color(react: style.borderTop.color)),
+                right: .init(
+                    width: style.borderRight.width, color: Color(react: style.borderRight.color)),
+                bottom: .init(
+                    width: style.borderBottom.width, color: Color(react: style.borderBottom.color)),
+                left: .init(
+                    width: style.borderLeft.width, color: Color(react: style.borderLeft.color))),
+            clipsToBounds: style.clipsToBounds,
+            shadow: style.shadow.value.map {
+                Shadow(
+                    offsetX: $0.offsetX,
+                    offsetY: $0.offsetY,
+                    blurRadius: $0.blurRadius,
+                    cornerRadius: cornerRadius.largest,
+                    opacity: Double($0.color.alpha),
+                    color: Color($0.color.red, $0.color.green, $0.color.blue, 1))
+            } ?? .none,
+            pointerEvents: ReactPointerEvents(style.pointerEvents),
+            hitSlop: EdgeInsets(
+                top: style.hitSlop.top,
+                left: style.hitSlop.left,
+                bottom: style.hitSlop.bottom,
+                right: style.hitSlop.right),
+            backfaceHidden: style.backfaceHidden,
+            cursor: Cursor(react: style.cursor))
+    }
+}
+
+extension Color {
+    fileprivate init(react color: nucleus.react.Color) {
+        self.init(color.red, color.green, color.blue, color.alpha)
+    }
+}
+
+extension ReactPointerEvents {
+    fileprivate init(_ value: nucleus.react.PointerEvents) {
+        switch value {
+        case .Auto: self = .auto
+        case .None: self = .none
+        case .BoxNone: self = .boxNone
+        case .BoxOnly: self = .boxOnly
+        @unknown default: self = .auto
+        }
+    }
+}
+
+extension Cursor {
+    /// `nil` for `auto`, which inherits the cursor of the view beneath.
+    fileprivate init?(react cursor: nucleus.react.Cursor) {
+        switch cursor {
+        case .Auto: return nil
+        case .Arrow: self = .arrow
+        case .PointingHand: self = .pointingHand
+        case .Text: self = .text
+        case .Crosshair: self = .crosshair
+        case .NotAllowed: self = .notAllowed
+        case .Grab: self = .grab
+        case .Grabbing: self = .grabbing
+        case .ResizeLeftRight: self = .resizeLeftRight
+        case .ResizeUpDown: self = .resizeUpDown
+        case .ResizeNorthWestSouthEast: self = .resizeNorthWestSouthEast
+        case .ResizeNorthEastSouthWest: self = .resizeNorthEastSouthWest
+        case .Wait: self = .wait
+        case .Help: self = .help
+        @unknown default: return nil
         }
     }
 }
@@ -304,21 +443,29 @@ package struct TextAttributesSnapshot: Sendable {
 @MainActor
 package final class MountSurfaceContext {
     package let surfaceID: Int
-    package let rootView: View
+    /// The surface's root component view, which its host places in a scene.
+    package let rootView: ReactRootView
     package let registry: ViewComponentViewRegistry
     package var environment: ReactSurfaceEnvironment
     package var onMaterialize: ((ViewComponentViewRegistry) -> Void)?
+    /// Hit-tests input on the surface's views and sends it to `inputSink`.
+    package let touchHandler: ReactSurfaceTouchHandler
 
     package init(
         surfaceID: Int,
-        rootView: View,
         registry: ViewComponentViewRegistry,
-        environment: ReactSurfaceEnvironment
+        environment: ReactSurfaceEnvironment,
+        inputSink: (any ReactSurfaceInputSink)? = nil
     ) {
         self.surfaceID = surfaceID
-        self.rootView = rootView
         self.registry = registry
         self.environment = environment
+        let rootView = ReactRootView(reactTag: surfaceID)
+        let touchHandler = ReactSurfaceTouchHandler(surfaceID: surfaceID, sink: inputSink)
+        rootView.touchHandler = touchHandler
+        touchHandler.rootView = rootView
+        self.rootView = rootView
+        self.touchHandler = touchHandler
     }
 }
 
@@ -563,7 +710,7 @@ package final class MountConsumer: Sendable {
                 }
             } else {
                 for event in events {
-                    apply(event, to: registry)
+                    apply(event, in: context)
                 }
             }
         }
@@ -751,7 +898,8 @@ package final class MountConsumer: Sendable {
     }
 
     @MainActor
-    private func apply(_ event: MountEvent, to registry: ViewComponentViewRegistry) {
+    private func apply(_ event: MountEvent, in context: MountSurfaceContext) {
+        let registry = context.registry
         switch event {
         case .create(
             _, let tag, let componentName,
@@ -763,7 +911,8 @@ package final class MountConsumer: Sendable {
             let component = ReactComponentViewFactory.make(
                 tag: tag,
                 componentName: componentName,
-                snapshot: snapshot)
+                snapshot: snapshot,
+                touchHandler: context.touchHandler)
             component.apply(snapshot)
             registry.register(component)
         case .insert(
@@ -808,16 +957,6 @@ package struct MountEventColor: Sendable, Equatable {
 extension nucleus.react.MountMutation {
     fileprivate var swiftFrame: Rect {
         Rect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
-    }
-
-    fileprivate var swiftBackgroundColor: MountEventColor? {
-        guard let color = backgroundColor.value else { return nil }
-        return MountEventColor(
-            red: color.red,
-            green: color.green,
-            blue: color.blue,
-            alpha: color.alpha
-        )
     }
 
     fileprivate var swiftNativeID: String {
@@ -889,18 +1028,23 @@ package class ReactBaseComponentView: ReactComponentView {
     package let componentName: String
     package private(set) var nativeID: String
     package let view: View
+    let hostView: ReactHostView
     var environment: ReactSurfaceEnvironment
+    /// The style last applied, so an update touches only the props it
+    /// changes. It starts as a fresh view's own props.
+    private var appliedStyle = MountViewStyle()
 
     init(
         tag: Int,
         componentName: String,
         nativeID: String,
-        view: View
+        hostView: ReactHostView
     ) {
         self.tag = tag
         self.componentName = componentName
         self.nativeID = nativeID
-        self.view = view
+        self.view = hostView
+        self.hostView = hostView
         self.environment = ReactSurfaceEnvironment()
     }
 
@@ -908,34 +1052,64 @@ package class ReactBaseComponentView: ReactComponentView {
         guard let snapshot = snapshot.viewSnapshot else { return }
         nativeID = snapshot.nativeID
         view.frame = snapshot.frame
+        if let style = snapshot.style {
+            applyStyle(style)
+        }
     }
 
     package func updateEnvironment(_ environment: ReactSurfaceEnvironment) {
         self.environment = environment
     }
 
+    private func applyStyle(_ style: MountViewStyle) {
+        let old = appliedStyle
+        guard style != old else { return }
+        appliedStyle = style
+        if style.opacity != old.opacity {
+            view.alphaValue = style.opacity
+        }
+        if style.transform != old.transform {
+            view.transform = style.transform
+        }
+        if style.hidesBackface != old.hidesBackface {
+            view.isHidden = style.hidesBackface
+        }
+        if style.backgroundColor != old.backgroundColor {
+            view.backgroundColor = style.backgroundColor
+        }
+        if style.cornerRadius != old.cornerRadius {
+            view.cornerRadius = style.cornerRadius
+        }
+        if style.border != old.border {
+            view.border = style.border
+        }
+        if style.clipsToBounds != old.clipsToBounds {
+            view.clipsToBounds = style.clipsToBounds
+        }
+        if style.shadow != old.shadow {
+            view.shadow = style.shadow
+        }
+        if style.pointerEvents != old.pointerEvents {
+            hostView.pointerEvents = style.pointerEvents
+        }
+        if style.hitSlop != old.hitSlop {
+            hostView.hitSlop = style.hitSlop
+        }
+        if style.cursor != old.cursor {
+            hostView.cursor = style.cursor
+        }
+    }
 }
 
 @MainActor
 package final class ReactRootComponentView: ReactBaseComponentView {
-    init(tag: Int, view: View) {
-        super.init(tag: tag, componentName: "RootView", nativeID: "", view: view)
+    init(tag: Int, view: ReactRootView) {
+        super.init(tag: tag, componentName: "RootView", nativeID: "", hostView: view)
     }
 }
 
 @MainActor
-package final class ReactViewComponentView: ReactBaseComponentView {
-    package override func apply(_ snapshot: MountComponentSnapshot) {
-        super.apply(snapshot)
-        guard case .view(_, let backgroundColor) = snapshot
-        else { return }
-        if let color = backgroundColor {
-            view.backgroundColor = Color(color.red, color.green, color.blue, color.alpha)
-        } else {
-            view.backgroundColor = nil
-        }
-    }
-}
+package final class ReactViewComponentView: ReactBaseComponentView {}
 
 @MainActor
 package final class ReactParagraphComponentView: ReactBaseComponentView {
@@ -945,7 +1119,7 @@ package final class ReactParagraphComponentView: ReactBaseComponentView {
     init(tag: Int, componentName: String, nativeID: String, paragraphView: ReactParagraphView) {
         self.paragraphView = paragraphView
         super.init(
-            tag: tag, componentName: componentName, nativeID: nativeID, view: paragraphView)
+            tag: tag, componentName: componentName, nativeID: nativeID, hostView: paragraphView)
     }
 
     package override func apply(_ snapshot: MountComponentSnapshot) {
@@ -971,40 +1145,37 @@ package final class ReactParagraphComponentView: ReactBaseComponentView {
 
 @MainActor
 package enum ReactComponentViewFactory {
-    static func root(tag: Int, view: View) -> any ReactComponentView {
+    static func root(tag: Int, view: ReactRootView) -> any ReactComponentView {
         ReactRootComponentView(tag: tag, view: view)
     }
 
     static func make(
         tag: Int,
         componentName: String,
-        snapshot: MountComponentSnapshot
-    ) -> any ReactComponentView {
-        if snapshot.kind == .image {
-            return ReactImageComponentView(
+        snapshot: MountComponentSnapshot,
+        touchHandler: ReactSurfaceTouchHandler
+    ) -> ReactBaseComponentView {
+        let nativeID = snapshot.viewSnapshot?.nativeID ?? ""
+        let component: ReactBaseComponentView
+        switch snapshot.kind {
+        case .image:
+            component = ReactImageComponentView(
+                tag: tag, componentName: componentName, nativeID: nativeID)
+        case .text:
+            component = ReactParagraphComponentView(
                 tag: tag,
                 componentName: componentName,
-                nativeID:
-                    snapshot.viewSnapshot?.nativeID ?? "",
-                imageView: ImageView()
-            )
-        }
-        if snapshot.kind == .text {
-            return ReactParagraphComponentView(
+                nativeID: nativeID,
+                paragraphView: ReactParagraphView(reactTag: tag))
+        case .root, .view, .other:
+            component = ReactViewComponentView(
                 tag: tag,
                 componentName: componentName,
-                nativeID:
-                    snapshot.viewSnapshot?.nativeID ?? "",
-                paragraphView: ReactParagraphView()
-            )
+                nativeID: nativeID,
+                hostView: ReactHostView(reactTag: tag))
         }
-        return ReactViewComponentView(
-            tag: tag,
-            componentName: componentName,
-            nativeID:
-                snapshot.viewSnapshot?.nativeID ?? "",
-            view: View()
-        )
+        component.hostView.touchHandler = touchHandler
+        return component
     }
 }
 

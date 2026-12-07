@@ -114,8 +114,12 @@ extension ViewLayerPublisher {
             styleChanged = true
         }
         if state.cornerRadius != snapshot.cornerRadius {
+            let radii = snapshot.cornerRadius
             styleUpdate.cornerRadii = CornerRadii(
-                uniform: Float(snapshot.cornerRadius)
+                tl: Float(radii.topLeft),
+                tr: Float(radii.topRight),
+                br: Float(radii.bottomRight),
+                bl: Float(radii.bottomLeft)
             )
             state.cornerRadius = snapshot.cornerRadius
             styleChanged = true

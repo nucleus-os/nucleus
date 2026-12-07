@@ -34,7 +34,7 @@ extension View {
             height: maxY - minY)
     }
 
-    func convertFromParent(_ point: Point) -> Point {
+    package func convertFromParent(_ point: Point) -> Point {
         let ownFrame = frame
         var local = Point(
             x: point.x - ownFrame.origin.x,
@@ -59,7 +59,7 @@ extension View {
             y: local.y + frame.origin.y)
     }
 
-    private func transformAboutAnchor() -> AffineTransform? {
+    package func transformAboutAnchor() -> AffineTransform? {
         guard storedTransform != .identity else { return nil }
         let size = frame.size
         let anchorX = size.width * 0.5

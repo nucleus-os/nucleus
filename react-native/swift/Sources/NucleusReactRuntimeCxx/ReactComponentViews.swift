@@ -10,7 +10,7 @@ import NucleusUIEmbedder
 /// plain `View`, because RN had no way to author content — the reason the
 /// parallel commit path existed at all.
 @MainActor
-final class ReactParagraphView: View {
+final class ReactParagraphView: ReactHostView {
     private var textRuns: [TextRun] = []
     private var alignment: TextAlignment = .leading
     private var lineBreakMode: LineBreakMode = .byClipping

@@ -12,7 +12,7 @@ extension ViewLayerPublisher {
         var boundsOrigin: Point
         var clipsToBounds: Bool
         var transform: Transform
-        var cornerRadius: Double
+        var cornerRadius: CornerRadius
         var shadow: Shadow?
         var backdropGroup: BackdropGroup
         var backdropMaterial: BackdropMaterial?

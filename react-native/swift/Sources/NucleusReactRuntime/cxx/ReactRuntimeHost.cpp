@@ -487,6 +487,31 @@ class ReactRuntimeHostImpl final {
     runtime_->drainMicrotasks();
   }
 
+  void dispatchTouch(nucleus::react::TouchPhase phase, const nucleus::react::TouchInput &touch) {
+    if (fabric_ == nullptr) {
+      throw std::runtime_error("Fabric runtime is not installed");
+    }
+    fabric_->dispatchTouch(phase, touch);
+    runtime_->drainMicrotasks();
+  }
+
+  void dispatchPointer(
+      nucleus::react::PointerPhase phase,
+      const nucleus::react::PointerInput &pointer) {
+    if (fabric_ == nullptr) {
+      throw std::runtime_error("Fabric runtime is not installed");
+    }
+    fabric_->dispatchPointer(phase, pointer);
+    runtime_->drainMicrotasks();
+  }
+
+  nucleus::react::ReactRuntimeHostFacade::ResponderState responderState(int surfaceId) const {
+    if (fabric_ == nullptr) {
+      return {};
+    }
+    return fabric_->responderState(surfaceId);
+  }
+
   std::size_t surfaceCount() const {
     if (fabric_ == nullptr) {
       return 0;
@@ -642,6 +667,7 @@ class ReactRuntimeHostImpl final {
       transactionCount_ += 1;
       std::size_t mutationIndex = 0;
       for (const auto &mutation : mutations) {
+        recordMountedView(mutation);
         const auto &shadowView = activeShadowView(mutation);
         logRuntimeHostf(
             "captureTransaction mutation[%zu] type=%s tag=%d parent=%d component=%s props=%p",
@@ -664,7 +690,62 @@ class ReactRuntimeHostImpl final {
           eventCount_);
     }
 
+    // The latest mounted shadow view of a live tag: the event emitter that
+    // input targets, and the props Reanimated's synchronous updates clone.
+    std::optional<facebook::react::ShadowView> mountedView(facebook::react::Tag tag) const {
+      std::lock_guard<std::mutex> lock(viewsMutex_);
+      auto found = views_.find(tag);
+      if (found == views_.end()) {
+        return std::nullopt;
+      }
+      return found->second;
+    }
+
+    // Applies props React Native updated outside a commit (Reanimated's
+    // UI-thread animation) to the mounted view through the same translation
+    // as a committed update, as one single-mutation transaction.
+    void applySynchronousUpdate(const facebook::react::ShadowView &shadowView) {
+      {
+        std::lock_guard<std::mutex> lock(viewsMutex_);
+        auto found = views_.find(shadowView.tag);
+        if (found == views_.end()) {
+          return;
+        }
+        found->second = shadowView;
+      }
+      if (observer_ == nullptr) {
+        return;
+      }
+      nucleus::react::MountMutation out{};
+      out.surfaceId = static_cast<std::int32_t>(shadowView.surfaceId);
+      out.type = nucleus::react::MountEventType::Update;
+      out.tag = shadowView.tag;
+      out.parentTag = -1;
+      out.oldTag = shadowView.tag;
+      out.newTag = shadowView.tag;
+      out.index = -1;
+      fillComponentContent(out, shadowView, false);
+      observer_->didMount(out);
+      observer_->didFinishTransaction(out.surfaceId);
+    }
+
    private:
+    void recordMountedView(const facebook::react::ShadowViewMutation &mutation) {
+      std::lock_guard<std::mutex> lock(viewsMutex_);
+      switch (mutation.type) {
+        case facebook::react::ShadowViewMutation::Create:
+        case facebook::react::ShadowViewMutation::Update:
+          views_[mutation.newChildShadowView.tag] = mutation.newChildShadowView;
+          break;
+        case facebook::react::ShadowViewMutation::Delete:
+          views_.erase(mutation.oldChildShadowView.tag);
+          break;
+        case facebook::react::ShadowViewMutation::Insert:
+        case facebook::react::ShadowViewMutation::Remove:
+          break;
+      }
+    }
+
     enum class EventType : int {
       Create = 1,
       Delete = 2,
@@ -960,20 +1041,168 @@ class ReactRuntimeHostImpl final {
       return payload;
     }
 
-    static std::optional<facebook::react::ColorComponents> backgroundColor(
-        const facebook::react::ShadowView &shadowView,
-        nucleus::react::MountComponentKind kind) {
-      if (kind != nucleus::react::MountComponentKind::View) {
-        return std::nullopt;
+    static nucleus::react::Color colorValue(
+        const facebook::react::SharedColor &color,
+        nucleus::react::Color fallback) {
+      if (!color) {
+        return fallback;
       }
-      const auto *props = viewProps(shadowView, kind);
-      if (props == nullptr) {
-        return std::nullopt;
+      const auto components = facebook::react::colorComponentsFromColor(color);
+      return nucleus::react::Color{
+          .red = components.red,
+          .green = components.green,
+          .blue = components.blue,
+          .alpha = components.alpha,
+      };
+    }
+
+    static nucleus::react::Cursor cursorValue(facebook::react::Cursor cursor) {
+      using facebook::react::Cursor;
+      switch (cursor) {
+        case Cursor::Auto:
+          return nucleus::react::Cursor::Auto;
+        case Cursor::Pointer:
+          return nucleus::react::Cursor::PointingHand;
+        case Cursor::Text:
+          return nucleus::react::Cursor::Text;
+        case Cursor::Crosshair:
+        case Cursor::Cell:
+          return nucleus::react::Cursor::Crosshair;
+        case Cursor::NotAllowed:
+        case Cursor::NoDrop:
+          return nucleus::react::Cursor::NotAllowed;
+        case Cursor::Grab:
+        case Cursor::Move:
+        case Cursor::AllScroll:
+          return nucleus::react::Cursor::Grab;
+        case Cursor::Grabbing:
+          return nucleus::react::Cursor::Grabbing;
+        case Cursor::ColResize:
+        case Cursor::EResize:
+        case Cursor::WResize:
+        case Cursor::EWResize:
+          return nucleus::react::Cursor::ResizeLeftRight;
+        case Cursor::RowResize:
+        case Cursor::NResize:
+        case Cursor::SResize:
+        case Cursor::NSResize:
+          return nucleus::react::Cursor::ResizeUpDown;
+        case Cursor::NWResize:
+        case Cursor::SEResize:
+        case Cursor::NWSEResize:
+          return nucleus::react::Cursor::ResizeNorthWestSouthEast;
+        case Cursor::NEResize:
+        case Cursor::SWResize:
+        case Cursor::NESWResize:
+          return nucleus::react::Cursor::ResizeNorthEastSouthWest;
+        case Cursor::Wait:
+        case Cursor::Progress:
+          return nucleus::react::Cursor::Wait;
+        case Cursor::Help:
+          return nucleus::react::Cursor::Help;
+        case Cursor::Default:
+        case Cursor::Alias:
+        case Cursor::ContextMenu:
+        case Cursor::Copy:
+        case Cursor::None:
+        case Cursor::Url:
+        case Cursor::ZoomIn:
+        case Cursor::ZoomOut:
+          return nucleus::react::Cursor::Arrow;
       }
-      if (!facebook::react::isColorMeaningful(props->backgroundColor)) {
-        return std::nullopt;
+      return nucleus::react::Cursor::Auto;
+    }
+
+    static nucleus::react::PointerEvents pointerEventsValue(
+        facebook::react::PointerEventsMode mode) {
+      switch (mode) {
+        case facebook::react::PointerEventsMode::Auto:
+          return nucleus::react::PointerEvents::Auto;
+        case facebook::react::PointerEventsMode::None:
+          return nucleus::react::PointerEvents::None;
+        case facebook::react::PointerEventsMode::BoxNone:
+          return nucleus::react::PointerEvents::BoxNone;
+        case facebook::react::PointerEventsMode::BoxOnly:
+          return nucleus::react::PointerEvents::BoxOnly;
       }
-      return facebook::react::colorComponentsFromColor(props->backgroundColor);
+      return nucleus::react::PointerEvents::Auto;
+    }
+
+    // The one translation of `ViewProps` into what NucleusUI draws and hit
+    // tests. Borders resolve as React Native's iOS views do: an unset color
+    // is black and every border style draws solid. An elliptical corner
+    // (a percentage radius on a non-square view) rounds by its smaller axis.
+    // iOS-style `shadow*` props apply when no outer `boxShadow` is set; their
+    // `shadowRadius` is a Core Animation radius, half the CSS blur radius.
+    static nucleus::react::ViewStyle resolveViewStyle(
+        const facebook::react::BaseViewProps &props,
+        const facebook::react::LayoutMetrics &layoutMetrics) {
+      constexpr nucleus::react::Color black{.red = 0, .green = 0, .blue = 0, .alpha = 1};
+      nucleus::react::ViewStyle style{};
+      style.opacity = props.opacity;
+
+      const auto transform = props.resolveTransform(layoutMetrics);
+      const auto &matrix = transform.matrix;
+      style.transform = nucleus::react::Transform3D{
+          matrix[0], matrix[1], matrix[2], matrix[3],
+          matrix[4], matrix[5], matrix[6], matrix[7],
+          matrix[8], matrix[9], matrix[10], matrix[11],
+          matrix[12], matrix[13], matrix[14], matrix[15],
+      };
+
+      if (facebook::react::isColorMeaningful(props.backgroundColor)) {
+        style.backgroundColor = colorValue(props.backgroundColor, black);
+      }
+
+      const auto border = props.resolveBorderMetrics(layoutMetrics);
+      style.borderTop = {border.borderWidths.top, colorValue(border.borderColors.top, black)};
+      style.borderRight = {border.borderWidths.right, colorValue(border.borderColors.right, black)};
+      style.borderBottom = {border.borderWidths.bottom, colorValue(border.borderColors.bottom, black)};
+      style.borderLeft = {border.borderWidths.left, colorValue(border.borderColors.left, black)};
+      auto radius = [](const facebook::react::CornerRadii &corner) {
+        return static_cast<double>(std::min(corner.horizontal, corner.vertical));
+      };
+      style.radiusTopLeft = radius(border.borderRadii.topLeft);
+      style.radiusTopRight = radius(border.borderRadii.topRight);
+      style.radiusBottomRight = radius(border.borderRadii.bottomRight);
+      style.radiusBottomLeft = radius(border.borderRadii.bottomLeft);
+
+      style.clipsToBounds = props.getClipsContentToBounds();
+
+      for (const auto &shadow : props.boxShadow) {
+        if (shadow.inset) {
+          continue;
+        }
+        style.shadow = nucleus::react::Shadow{
+            .offsetX = shadow.offsetX,
+            .offsetY = shadow.offsetY,
+            .blurRadius = shadow.blurRadius,
+            .color = colorValue(shadow.color, black),
+        };
+        break;
+      }
+      if (!style.shadow.has_value() && props.shadowOpacity > 0) {
+        auto color = colorValue(props.shadowColor, black);
+        color.alpha *= std::clamp(static_cast<float>(props.shadowOpacity), 0.0f, 1.0f);
+        style.shadow = nucleus::react::Shadow{
+            .offsetX = props.shadowOffset.width,
+            .offsetY = props.shadowOffset.height,
+            .blurRadius = props.shadowRadius * 2.0,
+            .color = color,
+        };
+      }
+
+      style.pointerEvents = pointerEventsValue(props.pointerEvents);
+      style.hitSlop = nucleus::react::EdgeInsets{
+          .top = props.hitSlop.top,
+          .left = props.hitSlop.left,
+          .bottom = props.hitSlop.bottom,
+          .right = props.hitSlop.right,
+      };
+      style.backfaceHidden =
+          props.backfaceVisibility == facebook::react::BackfaceVisibility::Hidden;
+      style.cursor = cursorValue(props.cursor);
+      return style;
     }
 
     void emitEvent(
@@ -995,7 +1224,7 @@ class ReactRuntimeHostImpl final {
       auto snapshot = buildMountMutation(
           surfaceId, mutation, shadowView);
       logRuntimeHostf(
-          "emitEvent payload type=%s tag=%d component=%s frame=(%.1f,%.1f %.1fx%.1f) background=%d text_len=%zu",
+          "emitEvent payload type=%s tag=%d component=%s frame=(%.1f,%.1f %.1fx%.1f) style=%d text_len=%zu",
           typeName(mutation.type),
           tagOrMissing(shadowView),
           shadowView.componentName == nullptr ? "" : shadowView.componentName,
@@ -1003,7 +1232,7 @@ class ReactRuntimeHostImpl final {
           snapshot.frame.y,
           snapshot.frame.width,
           snapshot.frame.height,
-          snapshot.backgroundColor.has_value() ? 1 : 0,
+          snapshot.style.has_value() ? 1 : 0,
           snapshot.text.has_value() ? snapshot.text->size() : 0);
       observer_->didMount(snapshot);
       logRuntimeHostf(
@@ -1032,16 +1261,29 @@ class ReactRuntimeHostImpl final {
           mutation.type != facebook::react::ShadowViewMutation::Update) {
         return out;
       }
+      fillComponentContent(
+          out,
+          shadowView,
+          mutation.type == facebook::react::ShadowViewMutation::Create);
+      return out;
+    }
+
+    // The component's kind, name (on create), and resolved content: what a
+    // create or update applies to the mounted NucleusUI view.
+    static void fillComponentContent(
+        nucleus::react::MountMutation &out,
+        const facebook::react::ShadowView &shadowView,
+        bool isCreate) {
       const auto kind = mountComponentKind(shadowView);
       out.componentKind = kind;
-      if (mutation.type == facebook::react::ShadowViewMutation::Create &&
+      if (isCreate &&
           kind != nucleus::react::MountComponentKind::Root &&
           kind != nucleus::react::MountComponentKind::Other &&
           shadowView.componentName != nullptr) {
         out.componentName = shadowView.componentName;
       }
       if (kind == nucleus::react::MountComponentKind::Other) {
-        return out;
+        return;
       }
       const auto *props = viewProps(shadowView, kind);
       if (props != nullptr && !props->nativeId.empty()) {
@@ -1054,19 +1296,12 @@ class ReactRuntimeHostImpl final {
           .width = frame.size.width,
           .height = frame.size.height,
       };
+      if (props != nullptr && kind != nucleus::react::MountComponentKind::Root) {
+        out.style = resolveViewStyle(*props, shadowView.layoutMetrics);
+      }
       switch (kind) {
-        case nucleus::react::MountComponentKind::View: {
-          const auto color = backgroundColor(shadowView, kind);
-          if (color.has_value()) {
-            out.backgroundColor = nucleus::react::Color{
-                .red = color->red,
-                .green = color->green,
-                .blue = color->blue,
-                .alpha = color->alpha,
-            };
-          }
+        case nucleus::react::MountComponentKind::View:
           break;
-        }
         case nucleus::react::MountComponentKind::Text: {
           const auto text = textContent(shadowView, kind);
           if (!text.empty()) {
@@ -1108,7 +1343,6 @@ class ReactRuntimeHostImpl final {
         case nucleus::react::MountComponentKind::Other:
           break;
       }
-      return out;
     }
 
     static nucleus::react::MountEventType mountEventType(EventType type) {
@@ -1129,12 +1363,24 @@ class ReactRuntimeHostImpl final {
     std::size_t transactionCount_{0};
     std::size_t eventCount_{0};
     std::shared_ptr<nucleus::react::MountingObserver> observer_;
+    mutable std::mutex viewsMutex_;
+    std::unordered_map<facebook::react::Tag, facebook::react::ShadowView> views_;
   };
 
   class FabricSchedulerDelegate final : public facebook::react::SchedulerDelegate {
    public:
-    explicit FabricSchedulerDelegate(NucleusMountingObserver &observer)
-        : observer_(observer) {}
+    using SynchronousUpdate =
+        std::function<void(facebook::react::Tag, const folly::dynamic &)>;
+    using ResponderChange =
+        std::function<void(facebook::react::SurfaceId, bool, bool)>;
+
+    FabricSchedulerDelegate(
+        NucleusMountingObserver &observer,
+        SynchronousUpdate synchronousUpdate,
+        ResponderChange responderChange)
+        : observer_(observer),
+          synchronousUpdate_(std::move(synchronousUpdate)),
+          responderChange_(std::move(responderChange)) {}
 
     void schedulerDidFinishTransaction(
         const std::shared_ptr<const facebook::react::MountingCoordinator> &mountingCoordinator) override {
@@ -1167,13 +1413,17 @@ class ReactRuntimeHostImpl final {
         const std::string &) override {}
 
     void schedulerDidSetIsJSResponder(
-        const facebook::react::ShadowView &,
-        bool,
-        bool) override {}
+        const facebook::react::ShadowView &shadowView,
+        bool isJSResponder,
+        bool blockNativeResponder) override {
+      responderChange_(shadowView.surfaceId, isJSResponder, blockNativeResponder);
+    }
 
     void schedulerShouldSynchronouslyUpdateViewOnUIThread(
-        facebook::react::Tag,
-        const folly::dynamic &) override {}
+        facebook::react::Tag tag,
+        const folly::dynamic &props) override {
+      synchronousUpdate_(tag, props);
+    }
 
     void schedulerDidUpdateShadowTree(
         const std::unordered_map<facebook::react::Tag, folly::dynamic> &) override {}
@@ -1191,6 +1441,8 @@ class ReactRuntimeHostImpl final {
 
    private:
     NucleusMountingObserver &observer_;
+    SynchronousUpdate synchronousUpdate_;
+    ResponderChange responderChange_;
   };
 
   class FabricRuntime final {
@@ -1209,7 +1461,16 @@ class ReactRuntimeHostImpl final {
           }),
           runtimeScheduler_(std::make_shared<facebook::react::RuntimeScheduler>(
               runtimeExecutor_)),
-          delegate_(mountingObserver_) {
+          delegate_(
+              mountingObserver_,
+              [this](facebook::react::Tag tag, const folly::dynamic &props) {
+                synchronouslyUpdateView(tag, props);
+              },
+              [this](facebook::react::SurfaceId surfaceId, bool isJSResponder, bool blockNativeResponder) {
+                auto &state = inputState_[surfaceId];
+                state.isJSResponder = isJSResponder;
+                state.blockNativeResponder = isJSResponder && blockNativeResponder;
+              }) {
       logRuntimeHostf("FabricRuntime ctor begin this=%p runtime=%p", this, &runtime_);
       installMinimalAppRegistryBinding();
       logRuntimeHost("FabricRuntime minimal AppRegistry installed");
@@ -1335,6 +1596,7 @@ class ReactRuntimeHostImpl final {
       }
       stopSurface(*found->second);
       surfaces_.erase(found);
+      inputState_.erase(id);
     }
 
     std::size_t surfaceCount() const {
@@ -1345,7 +1607,208 @@ class ReactRuntimeHostImpl final {
       return scheduler_->getUIManager();
     }
 
+    // React Native's iOS surface touch handler, one touch at a time: the
+    // touch joins or leaves the surface's active touches, and its target's
+    // emitter receives `touches` (every active touch, less an ending one),
+    // `changedTouches` (this one), and `targetTouches` (the active touches on
+    // the same emitter).
+    void dispatchTouch(nucleus::react::TouchPhase phase, const nucleus::react::TouchInput &input) {
+      auto &surface = inputState_[input.surfaceId];
+      facebook::react::Touch touch{};
+      touch.pagePoint = {.x = static_cast<facebook::react::Float>(input.pageX),
+                         .y = static_cast<facebook::react::Float>(input.pageY)};
+      touch.offsetPoint = {.x = static_cast<facebook::react::Float>(input.offsetX),
+                           .y = static_cast<facebook::react::Float>(input.offsetY)};
+      touch.screenPoint = {.x = static_cast<facebook::react::Float>(input.screenX),
+                           .y = static_cast<facebook::react::Float>(input.screenY)};
+      touch.identifier = input.identifier;
+      touch.force = input.force;
+      touch.timestamp = static_cast<facebook::react::Float>(input.timestamp);
+      touch.timeStamp = facebook::react::HighResTimeStamp::now();
+
+      if (phase == nucleus::react::TouchPhase::Start) {
+        auto emitter = touchEmitter(input.target);
+        if (emitter == nullptr) {
+          return;
+        }
+        touch.target = input.target;
+        surface.touches[input.identifier] = ActiveTouch{.touch = touch, .emitter = std::move(emitter)};
+      } else {
+        auto found = surface.touches.find(input.identifier);
+        if (found == surface.touches.end()) {
+          return;
+        }
+        touch.target = found->second.touch.target;
+        found->second.touch = touch;
+      }
+
+      const auto &active = surface.touches.at(input.identifier);
+      const auto emitter = active.emitter;
+      const bool ends = phase == nucleus::react::TouchPhase::End ||
+          phase == nucleus::react::TouchPhase::Cancel;
+      facebook::react::TouchEvent event{};
+      event.changedTouches.insert(active.touch);
+      for (const auto &[identifier, other] : surface.touches) {
+        if (ends && identifier == input.identifier) {
+          continue;
+        }
+        event.touches.insert(other.touch);
+      }
+      for (const auto &[identifier, other] : surface.touches) {
+        if (other.emitter == emitter) {
+          event.targetTouches.insert(other.touch);
+        }
+      }
+      if (ends) {
+        surface.touches.erase(input.identifier);
+      }
+      switch (phase) {
+        case nucleus::react::TouchPhase::Start:
+          emitter->onTouchStart(std::move(event));
+          break;
+        case nucleus::react::TouchPhase::Move:
+          emitter->onTouchMove(std::move(event));
+          break;
+        case nucleus::react::TouchPhase::End:
+          emitter->onTouchEnd(std::move(event));
+          break;
+        case nucleus::react::TouchPhase::Cancel:
+          emitter->onTouchCancel(std::move(event));
+          break;
+      }
+    }
+
+    // W3C pointer events. Fabric's pointer processor derives enter, leave,
+    // over, and out from the targets of successive events, so the platform
+    // reports only down, move, up, cancel, and leaving the surface.
+    void dispatchPointer(
+        nucleus::react::PointerPhase phase,
+        const nucleus::react::PointerInput &input) {
+      auto emitter = touchEmitter(input.target);
+      if (emitter == nullptr) {
+        return;
+      }
+      auto &surface = inputState_[input.surfaceId];
+      facebook::react::PointerEvent event{};
+      event.pointerId = input.pointerId;
+      event.pressure = input.pressure;
+      switch (input.kind) {
+        case nucleus::react::PointerKind::Mouse:
+          event.pointerType = "mouse";
+          break;
+        case nucleus::react::PointerKind::Pen:
+          event.pointerType = "pen";
+          break;
+        case nucleus::react::PointerKind::Touch:
+          event.pointerType = "touch";
+          break;
+      }
+      event.clientPoint = {.x = static_cast<facebook::react::Float>(input.clientX),
+                           .y = static_cast<facebook::react::Float>(input.clientY)};
+      event.screenPoint = {.x = static_cast<facebook::react::Float>(input.screenX),
+                           .y = static_cast<facebook::react::Float>(input.screenY)};
+      event.offsetPoint = {.x = static_cast<facebook::react::Float>(input.offsetX),
+                           .y = static_cast<facebook::react::Float>(input.offsetY)};
+      event.width = 1;
+      event.height = 1;
+      event.tiltX = 0;
+      event.tiltY = 0;
+      event.detail = 0;
+      event.buttons = input.buttons;
+      event.tangentialPressure = 0;
+      event.twist = 0;
+      event.ctrlKey = input.ctrlKey;
+      event.shiftKey = input.shiftKey;
+      event.altKey = input.altKey;
+      event.metaKey = input.metaKey;
+      event.isPrimary = true;
+      event.button = input.button;
+      event.timeStamp = facebook::react::HighResTimeStamp::now();
+
+      switch (phase) {
+        case nucleus::react::PointerPhase::Down:
+          surface.pointerDownTargets[input.pointerId] = input.target;
+          emitter->onPointerDown(event);
+          break;
+        case nucleus::react::PointerPhase::Move:
+          emitter->onPointerMove(event);
+          break;
+        case nucleus::react::PointerPhase::Up: {
+          auto down = surface.pointerDownTargets.find(input.pointerId);
+          const bool clicks =
+              down != surface.pointerDownTargets.end() && down->second == input.target;
+          if (down != surface.pointerDownTargets.end()) {
+            surface.pointerDownTargets.erase(down);
+          }
+          emitter->onPointerUp(event);
+          if (clicks) {
+            event.detail = 1;
+            emitter->onClick(event);
+          }
+          break;
+        }
+        case nucleus::react::PointerPhase::Cancel:
+          surface.pointerDownTargets.erase(input.pointerId);
+          emitter->onPointerCancel(event);
+          break;
+        case nucleus::react::PointerPhase::Leave:
+          emitter->onPointerLeave(event);
+          break;
+      }
+    }
+
+    nucleus::react::ReactRuntimeHostFacade::ResponderState responderState(int surfaceId) const {
+      auto found = inputState_.find(static_cast<facebook::react::SurfaceId>(surfaceId));
+      if (found == inputState_.end()) {
+        return {};
+      }
+      return {
+          .isJSResponder = found->second.isJSResponder,
+          .blockNativeResponder = found->second.blockNativeResponder,
+      };
+    }
+
    private:
+    struct ActiveTouch {
+      facebook::react::Touch touch;
+      facebook::react::SharedTouchEventEmitter emitter;
+    };
+
+    struct SurfaceInputState {
+      std::unordered_map<int, ActiveTouch> touches;
+      std::unordered_map<int, facebook::react::Tag> pointerDownTargets;
+      bool isJSResponder{false};
+      bool blockNativeResponder{false};
+    };
+
+    facebook::react::SharedTouchEventEmitter touchEmitter(facebook::react::Tag tag) const {
+      const auto view = mountingObserver_.mountedView(tag);
+      if (!view.has_value() || view->eventEmitter == nullptr) {
+        return nullptr;
+      }
+      return std::static_pointer_cast<const facebook::react::TouchEventEmitter>(view->eventEmitter);
+    }
+
+    // Reanimated's UI-thread prop updates, as React Native's iOS mounting
+    // manager applies them: the props clone from the view's latest props and
+    // reach the mounted view through the same translation as a commit.
+    void synchronouslyUpdateView(facebook::react::Tag tag, const folly::dynamic &props) {
+      auto view = mountingObserver_.mountedView(tag);
+      if (!view.has_value() || view->props == nullptr) {
+        return;
+      }
+      const auto *descriptor =
+          scheduler_->findComponentDescriptorByHandle_DO_NOT_USE_THIS_IS_BROKEN(
+              view->componentHandle);
+      if (descriptor == nullptr) {
+        return;
+      }
+      facebook::react::PropsParserContext context{view->surfaceId, *contextContainer_};
+      view->props = descriptor->cloneProps(
+          context, view->props, facebook::react::RawProps(props));
+      mountingObserver_.applySynchronousUpdate(*view);
+    }
+
     facebook::react::SurfaceHandler &ensureSurface(int surfaceId) {
       const auto id = static_cast<facebook::react::SurfaceId>(surfaceId);
       auto found = surfaces_.find(id);
@@ -1422,6 +1885,7 @@ class ReactRuntimeHostImpl final {
     std::vector<std::shared_ptr<facebook::react::ComponentDescriptorProviderRegistry>>
         providerRegistries_;
     NucleusMountingObserver mountingObserver_;
+    std::unordered_map<facebook::react::SurfaceId, SurfaceInputState> inputState_;
     FabricSchedulerDelegate delegate_;
     std::unique_ptr<facebook::react::Scheduler> scheduler_;
     std::unordered_map<
@@ -2345,6 +2809,36 @@ RuntimeHostResult ReactRuntimeHostFacade::runApplication(
     }
     impl_->runApplication(surfaceId, appKey.c_str());
   });
+}
+
+RuntimeHostResult ReactRuntimeHostFacade::dispatchTouch(
+    TouchPhase phase,
+    const TouchInput &touch) noexcept {
+  return invokeRuntimeHostEntry([this, phase, &touch] {
+    if (impl_ == nullptr) {
+      throw std::runtime_error("React runtime host facade is moved-from");
+    }
+    impl_->dispatchTouch(phase, touch);
+  });
+}
+
+RuntimeHostResult ReactRuntimeHostFacade::dispatchPointer(
+    PointerPhase phase,
+    const PointerInput &pointer) noexcept {
+  return invokeRuntimeHostEntry([this, phase, &pointer] {
+    if (impl_ == nullptr) {
+      throw std::runtime_error("React runtime host facade is moved-from");
+    }
+    impl_->dispatchPointer(phase, pointer);
+  });
+}
+
+ReactRuntimeHostFacade::ResponderState ReactRuntimeHostFacade::responderState(
+    int surfaceId) const noexcept {
+  if (impl_ == nullptr) {
+    return {};
+  }
+  return impl_->responderState(surfaceId);
 }
 
 RuntimeHostResult ReactRuntimeHostFacade::drainPendingJSCalls() noexcept {

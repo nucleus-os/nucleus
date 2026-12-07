@@ -153,7 +153,7 @@ open class Button: Control, ~Sendable {
         var path = Path()
         path.addRoundedRect(
             Rect(origin: .zero, size: bounds.size),
-            radius: max(6, cornerRadius))
+            radii: cornerRadius.map { max(6, $0) })
         context.fillColor = resolve(color)
         context.fill(path)
     }

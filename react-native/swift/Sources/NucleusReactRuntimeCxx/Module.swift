@@ -1,4 +1,5 @@
 import CxxStdlib
+import NucleusFoundation
 import NucleusReactRuntimeCxxBridge
 import NucleusTextRenderingBridge
 
@@ -254,5 +255,85 @@ private nonisolated func makeAnimationFrameCancel(
 
     nonisolated package static func hermesIntlDateTimeFormatWorks() -> Bool {
         nucleus.react.ReactRuntimeHostFacade.hermesIntlDateTimeFormatWorks()
+    }
+}
+
+extension RuntimeHost: ReactSurfaceInputSink {
+    package func dispatchTouch(_ phase: ReactTouchPhase, _ input: ReactTouchInput) {
+        var touch = nucleus.react.TouchInput()
+        touch.surfaceId = Int32(input.surfaceID)
+        touch.target = Int32(input.target)
+        touch.identifier = Int32(input.identifier)
+        touch.pageX = input.page.x
+        touch.pageY = input.page.y
+        touch.offsetX = input.offset.x
+        touch.offsetY = input.offset.y
+        touch.screenX = input.page.x
+        touch.screenY = input.page.y
+        touch.force = Float(input.force)
+        touch.timestamp = input.timestamp
+        let cxxPhase: nucleus.react.TouchPhase =
+            switch phase {
+            case .start: .Start
+            case .move: .Move
+            case .end: .End
+            case .cancel: .Cancel
+            }
+        reportInputFailure(facade.dispatchTouch(cxxPhase, touch), kind: "touch")
+    }
+
+    package func dispatchPointer(_ phase: ReactPointerPhase, _ input: ReactPointerInput) {
+        var pointer = nucleus.react.PointerInput()
+        pointer.surfaceId = Int32(input.surfaceID)
+        pointer.target = Int32(input.target)
+        pointer.pointerId = Int32(input.pointerID)
+        pointer.kind =
+            switch input.kind {
+            case .mouse: .Mouse
+            case .pen: .Pen
+            case .touch: .Touch
+            }
+        pointer.clientX = input.client.x
+        pointer.clientY = input.client.y
+        pointer.offsetX = input.offset.x
+        pointer.offsetY = input.offset.y
+        pointer.screenX = input.client.x
+        pointer.screenY = input.client.y
+        pointer.pressure = Float(input.pressure)
+        pointer.button = Int32(input.button)
+        pointer.buttons = Int32(input.buttons)
+        pointer.ctrlKey = input.modifiers.contains(.control)
+        pointer.shiftKey = input.modifiers.contains(.shift)
+        pointer.altKey = input.modifiers.contains(.option)
+        pointer.metaKey = input.modifiers.contains(.command)
+        pointer.timestamp = input.timestamp
+        let cxxPhase: nucleus.react.PointerPhase =
+            switch phase {
+            case .down: .Down
+            case .move: .Move
+            case .up: .Up
+            case .cancel: .Cancel
+            case .leave: .Leave
+            }
+        reportInputFailure(facade.dispatchPointer(cxxPhase, pointer), kind: "pointer")
+    }
+
+    package func responderState(surfaceID: Int) -> ReactResponderState {
+        let state = facade.responderState(CInt(surfaceID))
+        return ReactResponderState(
+            isJSResponder: state.isJSResponder,
+            blockNativeResponder: state.blockNativeResponder)
+    }
+
+    /// Input is fire-and-forget, as on every React Native platform: a handler
+    /// that throws reports through the runtime's error handling, and the
+    /// failure is logged rather than returned to the scene that delivered it.
+    private func reportInputFailure(
+        _ result: nucleus.react.RuntimeHostResult,
+        kind: String
+    ) {
+        guard !result.succeeded else { return }
+        NucleusLogger(subsystem: "react-runtime").error(
+            "\(kind) input dispatch failed: \(runtimeHostErrorMessage(result))")
     }
 }

@@ -67,7 +67,7 @@ extension View {
     }
 
     @discardableResult
-    public func cornerRadius(_ radius: Double) -> Self {
+    public func cornerRadius(_ radius: CornerRadius) -> Self {
         cornerRadius = radius
         return self
     }

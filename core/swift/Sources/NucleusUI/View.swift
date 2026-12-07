@@ -408,9 +408,6 @@ open class View: Responder, Accessible, ~Sendable {
     public var style: ViewStyle {
         get { storedStyle }
         set {
-            precondition(
-                newValue.cornerRadius.isFinite,
-                "a view style corner radius must be finite")
             guard newValue != storedStyle else { return }
             storedStyle = newValue
             recordMutation(.style)
@@ -428,20 +425,21 @@ open class View: Responder, Accessible, ~Sendable {
         }
     }
 
-    public var cornerRadius: Double {
+    /// The radius of each corner of this view's background, border, and
+    /// clip. Corresponds to `CALayer.cornerRadius`, extended to CSS's four
+    /// independent corners: assigning a number rounds every corner equally.
+    public var cornerRadius: CornerRadius {
         get { storedStyle.cornerRadius }
         set {
-            precondition(
-                newValue.isFinite,
-                "a view corner radius must be finite")
-            let value = max(0, newValue)
-            guard value != storedStyle.cornerRadius else { return }
-            storedStyle.cornerRadius = value
+            guard newValue != storedStyle.cornerRadius else { return }
+            storedStyle.cornerRadius = newValue
             recordMutation(.style)
             setNeedsDisplay()
         }
     }
 
+    /// The border drawn inside this view's bounds, each side with its own
+    /// width and color, following `cornerRadius`.
     public var border: Border {
         get { storedStyle.border }
         set {
@@ -620,7 +618,7 @@ open class View: Responder, Accessible, ~Sendable {
                 y: 1,
                 width: max(0, bounds.size.width - 2),
                 height: max(0, bounds.size.height - 2)),
-            radius: max(2, cornerRadius))
+            radii: cornerRadius.map { max(2, $0) })
         context.strokeColor = resolve(.role(.primary))
         context.lineWidth = 2
         context.stroke(path)

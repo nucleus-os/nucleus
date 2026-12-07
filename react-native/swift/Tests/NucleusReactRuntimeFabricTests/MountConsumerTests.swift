@@ -50,7 +50,6 @@ private func mountTestContext(
 ) -> MountSurfaceContext {
     MountSurfaceContext(
         surfaceID: surfaceID,
-        rootView: View(),
         registry: ViewComponentViewRegistry(),
         environment: ReactSurfaceEnvironment())
 }
@@ -172,8 +171,7 @@ private func verifyMountLifecycle() -> Int32 {
                         nativeID: "old",
                         frame: Rect(
                             x: 0, y: 0,
-                            width: 10, height: 10)),
-                    backgroundColor: nil)))
+                            width: 10, height: 10)))))
         consumer.didFinishTransaction(
             surfaceID: Int32(surfaceID))
         consumer.unregisterContext(
@@ -188,8 +186,7 @@ private func verifyMountLifecycle() -> Int32 {
                         nativeID: "stale",
                         frame: Rect(
                             x: 0, y: 0,
-                            width: 1, height: 1)),
-                    backgroundColor: nil)))
+                            width: 1, height: 1)))))
 
         let replacement = mountTestContext(
             surfaceID: surfaceID)
@@ -215,8 +212,7 @@ private func verifyMountLifecycle() -> Int32 {
                         nativeID: "new",
                         frame: Rect(
                             x: 1, y: 2,
-                            width: 30, height: 40)),
-                    backgroundColor: nil)))
+                            width: 30, height: 40)))))
         consumer.didFinishTransaction(
             surfaceID: Int32(surfaceID))
         guard scheduler.runNext()
@@ -304,10 +300,9 @@ private func verifyMountEventPayload() -> Int32 {
                     nativeID: viewNativeID,
                     frame: Rect(
                         x: 0, y: 0,
-                        width: 100, height: 80)),
-                backgroundColor: MountEventColor(
-                    red: 1, green: 0,
-                    blue: 0, alpha: 1))))
+                        width: 100, height: 80),
+                    style: MountViewStyle(
+                        backgroundColor: Color(1, 0, 0, 1))))))
     consumer.enqueue(
         .create(
             surfaceID: surfaceID,
@@ -357,7 +352,7 @@ private func verifyMountEventPayload() -> Int32 {
             for: 611) is ReactParagraphComponentView,
         context.registry.component(
             for: 612) is ReactImageComponentView,
-        (context.registry.component(for: 612)?.view as? ImageView)?
+        (context.registry.component(for: 612) as? ReactImageComponentView)?.imageView
             .source == .resource("/tmp/image.png"),
         context.registry.component(
             for: 610)?.nativeID == viewNativeID,
@@ -438,8 +433,7 @@ private func verifyMountEventPayload() -> Int32 {
                     nativeID: updatedNativeID,
                     frame: Rect(
                         x: 7, y: 8,
-                        width: 90, height: 70)),
-                backgroundColor: nil)))
+                        width: 90, height: 70)))))
     consumer.enqueue(
         .update(
             surfaceID: surfaceID,
@@ -459,7 +453,7 @@ private func verifyMountEventPayload() -> Int32 {
     guard
         context.registry.component(
             for: 610)?.nativeID == updatedNativeID,
-        (context.registry.component(for: 612)?.view as? ImageView)?
+        (context.registry.component(for: 612) as? ReactImageComponentView)?.imageView
             .source == nil,
         metrics.copiedComponentNameBytes
             == copyMetricsBeforeStructural.0,

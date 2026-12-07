@@ -9,6 +9,7 @@
 #include <NucleusReactRuntime/MountingObserver.hpp>
 #include <NucleusReactRuntime/NetworkTransport.hpp>
 #include <NucleusReactRuntime/ReactRuntimeHost.hpp>
+#include <NucleusReactRuntime/SurfaceInput.hpp>
 #include <NucleusReactRuntime/TextLayoutManager.hpp>
 
 namespace nucleus::react {
@@ -52,6 +53,23 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ReactRuntimeHostFacade final {
   RuntimeHostResult configureSurface(int surfaceId, double width, double height) noexcept;
   RuntimeHostResult stopSurface(int surfaceId) noexcept;
   RuntimeHostResult runApplication(int surfaceId, const std::string &appKey) noexcept;
+  // Input for a running surface, on the JS thread. A touch updates the
+  // surface's active touches and dispatches `topTouchStart`, `topTouchMove`,
+  // `topTouchEnd`, or `topTouchCancel` with `touches`, `changedTouches`, and
+  // `targetTouches`, as React Native's iOS surface touch handler does. A
+  // pointer dispatches the W3C pointer event, from which Fabric derives enter,
+  // leave, over, and out; an up on the view that took the down also
+  // dispatches `click`. Input naming a view that is no longer mounted is
+  // dropped.
+  RuntimeHostResult dispatchTouch(TouchPhase phase, const TouchInput &touch) noexcept;
+  RuntimeHostResult dispatchPointer(PointerPhase phase, const PointerInput &pointer) noexcept;
+  // Whether JavaScript holds the touch responder on `surfaceId`, and whether
+  // it blocks native gestures from taking the touch.
+  struct ResponderState {
+    bool isJSResponder{false};
+    bool blockNativeResponder{false};
+  };
+  ResponderState responderState(int surfaceId) const noexcept;
   // Drain cross-thread CallInvoker work queued by `invokeAsync` (timer
   // fires, native-module callbacks). Each drained callback also drains
   // microtasks queued by the user code it invoked. Must be called on

@@ -398,7 +398,7 @@ package final class ViewLayerPublisher: ~Sendable {
                     boundsOrigin: .zero,
                     clipsToBounds: false,
                     transform: .identity,
-                    cornerRadius: 0,
+                    cornerRadius: .zero,
                     shadow: nil,
                     backdropGroup: .none,
                     backdropMaterial: snapshot.layerKind == .backdrop ? initialBackdrop : nil,

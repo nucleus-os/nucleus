@@ -89,13 +89,12 @@ private func mountWorkload(
                 let scheduler = BenchmarkMountScheduler()
                 let consumer = MountConsumer(
                     scheduleDrain: scheduler.schedule)
-                let root = View()
                 let registry = ViewComponentViewRegistry()
                 let context = MountSurfaceContext(
                     surfaceID: surfaceID,
-                    rootView: root,
                     registry: registry,
                     environment: ReactSurfaceEnvironment())
+                let root = context.rootView
                 var phases = BenchmarkPhaseRecorder()
                 phases.measure("setup") {
                     consumer.registerContext(context)
@@ -116,8 +115,7 @@ private func mountWorkload(
                                             x: 0,
                                             y: Double(index),
                                             width: 100,
-                                            height: 1)),
-                                    backgroundColor: nil)))
+                                            height: 1)))))
                         consumer.enqueue(
                             .insert(
                                 surfaceID: surfaceID,
@@ -151,8 +149,7 @@ private func mountWorkload(
                                             x: 1,
                                             y: Double(index),
                                             width: 101,
-                                            height: 1)),
-                                    backgroundColor: nil)))
+                                            height: 1)))))
                     }
                     consumer.didFinishTransaction(
                         surfaceID: Int32(surfaceID))

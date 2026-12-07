@@ -102,8 +102,8 @@ public final class ProgressIndicator: View, ~Sendable {
 
         // Fully rounded unless told otherwise: half the short side.
         let radius = barCornerRadius ?? (min(size.width, size.height) / 2)
-        cornerRadius = radius
-        fill.cornerRadius = radius
+        cornerRadius = CornerRadius(radius)
+        fill.cornerRadius = CornerRadius(radius)
 
         // The fill is always the full bar; only the window onto it moves.
         fill.frame = Rect(origin: .zero, size: size)
