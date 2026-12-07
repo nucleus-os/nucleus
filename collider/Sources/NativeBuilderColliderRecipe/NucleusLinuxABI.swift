@@ -9,15 +9,19 @@ public enum NucleusLinuxABI {
 
     /// The oldest glibc a Nucleus artifact may require.
     ///
-    /// Ubuntu 26.10 is both the target distribution and the release the
-    /// target sysroot is built from, so the floor is that release's glibc.
+    /// Ubuntu 26.04 LTS is both the target distribution and the release the
+    /// target sysroot and builders are built from, so the floor is that
+    /// release's glibc.
     /// A payload links against the sysroot's symbol versions and needs them
     /// wherever it runs; holding the declared floor below the sysroot would
     /// only move the failure from validation to the user's machine.
-    public static let minimumGlibcVersion = "2.44"
+    public static let minimumGlibcVersion = "2.43"
     public static let sdkDirectoryName =
         "nucleus-linux-glibc-\(minimumGlibcVersion).sdk"
 
+    /// The official Swift runtime's libraries, which a payload ships. The C++
+    /// standard library is the system's libstdc++, the one that runtime and
+    /// its C++ overlay are built against, so it is host-owned like glibc.
     private static let artifactOwnedSONames: Set<String> = [
         "libBlocksRuntime.so",
         "libFoundation.so",
@@ -27,11 +31,7 @@ public enum NucleusLinuxABI {
         "libXCTest.so",
         "lib_FoundationICU.so",
         "lib_TestingInterop.so",
-        "libc++.so.1",
-        "libc++abi.so.1",
         "libdispatch.so",
-        "libunwind.so.1",
-        "libxml2.so.16",
     ]
 
     package static let hostOwnedSONames: Set<String> = [
@@ -43,7 +43,7 @@ public enum NucleusLinuxABI {
         "libbsd.so.0",
         "libbz2.so.1.0",
         "libcap.so.2",
-        "libcrypto.so.4",
+        "libcrypto.so.3",
         "libcurl.so.4",
         "libdl.so.2",
         "libdrm.so.2",
@@ -73,10 +73,10 @@ public enum NucleusLinuxABI {
         "librt.so.1",
         "libseat.so.1",
         "libssh.so.4",
-        "libssl.so.4",
+        "libssl.so.3",
+        "libstdc++.so.6",
         "libsystemd.so.0",
         "libudev.so.1",
-        "libupki_openssl.so.1",
         "libutil.so.1",
         "libvulkan.so.1",
         "libwacom.so.9",
@@ -92,6 +92,7 @@ public enum NucleusLinuxABI {
         "libxcb-randr.so.0",
         "libxcb.so.1",
         "libxkbcommon.so.0",
+        "libxml2.so.16",
         "libz.so.1",
         "libzstd.so.1",
         "linux-vdso.so.1",

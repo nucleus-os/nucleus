@@ -503,14 +503,12 @@ private func executeWithSwiftPM(
         to: package.appendingPathComponent("Package.swift"))
 
     let observedRuntime = directory.appendingPathComponent("runtime-source-identity")
-    let observedGenerator = directory.appendingPathComponent("generator-source-identity")
     let swift = tools.appendingPathComponent("swift")
     let script = """
         #!/bin/sh
         set -eu
         \(fakeSwiftBinPathResponse)
         printf '%s' "${NUCLEUS_SWIFT_SOURCE_ID-unset}" > "\(observedRuntime.path)"
-        printf '%s' "${NUCLEUS_SWIFT_SDK_GENERATOR_SOURCE_ID-unset}" > "\(observedGenerator.path)"
         mkdir -p "\(scratch.path)"
         """
     try Data(script.utf8).write(to: swift)
@@ -538,7 +536,6 @@ private func executeWithSwiftPM(
                 environment: [
                     "PATH": "\(tools.path):/usr/bin:/bin",
                     "NUCLEUS_SWIFT_SOURCE_ID": "target-sdk-source",
-                    "NUCLEUS_SWIFT_SDK_GENERATOR_SOURCE_ID": "generator-source",
                 ])
         ])
 
@@ -549,9 +546,6 @@ private func executeWithSwiftPM(
 
     #expect(
         try String(contentsOf: observedRuntime, encoding: .utf8)
-            == "unset")
-    #expect(
-        try String(contentsOf: observedGenerator, encoding: .utf8)
             == "unset")
 }
 

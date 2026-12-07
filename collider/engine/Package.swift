@@ -114,7 +114,6 @@ let package = Package(
                 "ColliderAppleContainer", "ColliderCore", "ColliderDownloads",
                 "ColliderEngine",
                 "ColliderPersistence", "ColliderPlanning", "ColliderRuntime",
-                .product(name: "Crypto", package: "swift-crypto"),
             ],
             resources: [
                 .copy("Resources/ToolchainValidationFixtures")

@@ -1,5 +1,5 @@
 import Glibc
-import NucleusShellSignalC
+import NucleusWindowClientProcessC
 import Testing
 
 @testable import NucleusWindowClientRuntime
@@ -107,18 +107,18 @@ import Testing
     }
 
     @Test func rendererWakeWritesCoalesceIntoOnePollTurn() {
-        let fd = nucleus_shell_create_render_wake_fd()
+        let fd = nucleus_window_client_create_render_wake_fd()
         #expect(fd >= 0)
         defer { close(fd) }
-        #expect(nucleus_shell_signal_render_wake(fd) != 0)
-        #expect(nucleus_shell_signal_render_wake(fd) != 0)
-        #expect(nucleus_shell_signal_render_wake(fd) != 0)
+        #expect(nucleus_window_client_signal_render_wake(fd) != 0)
+        #expect(nucleus_window_client_signal_render_wake(fd) != 0)
+        #expect(nucleus_window_client_signal_render_wake(fd) != 0)
 
         var descriptor = pollfd(
             fd: fd, events: Int16(POLLIN), revents: 0)
         let signaledEventCount = unsafe poll(&descriptor, 1, 0)
         #expect(signaledEventCount == 1)
-        #expect(nucleus_shell_consume_render_wake(fd) == 1)
+        #expect(nucleus_window_client_consume_render_wake(fd) == 1)
         descriptor.revents = 0
         let drainedEventCount = unsafe poll(&descriptor, 1, 0)
         #expect(drainedEventCount == 0)

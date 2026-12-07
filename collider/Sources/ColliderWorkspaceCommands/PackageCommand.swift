@@ -6,7 +6,7 @@ package struct PackageArtifacts: AsyncParsableCommand {
     package static let configuration = CommandConfiguration(
         commandName: "package",
         abstract: "Assemble native Nucleus distribution packages.",
-        subcommands: [PackageLinuxRuntime.self, PackageMacOSSDK.self])
+        subcommands: [PackageLinuxRuntime.self, PackageSDK.self])
 
     package init() {}
 }
@@ -24,17 +24,17 @@ private struct PackageLinuxRuntime: TaskControlledCommand {
     }
 }
 
-private struct PackageMacOSSDK: TaskControlledCommand {
+private struct PackageSDK: TaskControlledCommand {
     static let configuration = CommandConfiguration(
-        commandName: "macos-sdk",
-        abstract: "Assemble the macOS SDK release bundle and copy it out of the build store.")
+        commandName: "sdk",
+        abstract: "Assemble the SDK release bundle and copy it out of the build store.")
 
     @OptionGroup var taskOptions: TaskControlOptions
     @Option(help: "The directory to create with the release bundle.")
     var output: String
 
     mutating func run(in context: WorkspaceContext) async throws {
-        try await ComponentRegistry(context: context).packageMacOSSDK(
+        try await ComponentRegistry(context: context).packageSDK(
             output: resolveWorkspacePath(output, relativeTo: context.root),
             controls: taskOptions.controls)
     }

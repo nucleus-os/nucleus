@@ -3,9 +3,9 @@ import ColliderCore
 /// How a meson build for a Linux target is configured inside the builder
 /// guest, and how a build directory is kept matched to that configuration.
 ///
-/// Meson needs the target sysroot in four places: the compiler launch
-/// arguments, `sys_root` for pkg-config, the libc++ include root, and the
-/// libc++ library root. All four derive from `NucleusLinuxABI.sdkDirectoryName`
+/// Meson needs the target sysroot in three places: the compiler launch
+/// arguments, `sys_root` for pkg-config, and the sysroot library root that
+/// precedes the guest fallback. All three derive from `NucleusLinuxABI.sdkDirectoryName`
 /// here, because checking a machine file into the worktree wrote them a second
 /// time as literals and moving the ABI baseline moved only the derived copy.
 /// The compiler then took `--sysroot` from the file and `-isystem` from the
@@ -46,24 +46,14 @@ package enum MesonToolchain {
 
             [built-in options]
             c_args = \(mesonArray(fallbackIncludeArguments(for: target)))
-            cpp_args = \(mesonArray(compilerArguments(for: target) + fallbackIncludeArguments(for: target)))
+            cpp_args = \(mesonArray(fallbackIncludeArguments(for: target)))
             c_link_args = \(mesonArray(cLinkArguments(for: target) + fallbackLibraryArguments(for: target)))
-            cpp_link_args = \(mesonArray(cxxLinkArguments(for: target) + fallbackLibraryArguments(for: target)))
+            cpp_link_args = \(mesonArray(cLinkArguments(for: target) + fallbackLibraryArguments(for: target)))
             """
     }
 
-    private static func compilerArguments(
-        for target: NativeLinuxTarget
-    ) -> [String] {
-        ["-stdlib=libc++", "-nostdinc++", "-isystem" + target.containerLibCXXIncludeRoot]
-    }
-
     private static func cLinkArguments(for target: NativeLinuxTarget) -> [String] {
-        ["-fuse-ld=lld", "-L" + target.containerLibCXXLibraryRoot]
-    }
-
-    private static func cxxLinkArguments(for target: NativeLinuxTarget) -> [String] {
-        ["-stdlib=libc++"] + cLinkArguments(for: target)
+        ["-fuse-ld=lld", "-L" + target.containerSysrootLibraryRoot]
     }
 
     // The builder guest carries headers and libraries for both target

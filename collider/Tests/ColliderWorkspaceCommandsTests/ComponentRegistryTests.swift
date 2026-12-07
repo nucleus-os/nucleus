@@ -2757,7 +2757,7 @@ private func artifactInput(
     let sysroot = target.containerSwiftSDKRoot
     let crossFile = MesonToolchain.crossFile(for: target)
 
-    // The four places meson needs the sysroot. A checked-in file supplied some
+    // The three places meson needs the sysroot. A checked-in file supplied some
     // of them as literals, so moving the ABI baseline moved only the rest and
     // the compiler searched a sysroot that no longer existed.
     #expect(
@@ -2767,11 +2767,11 @@ private func artifactInput(
         crossFile.contains(
             "cpp = ['clang++', '--target=\(target.targetTriple)', '--sysroot=\(sysroot)']"))
     #expect(crossFile.contains("sys_root = '\(sysroot)'"))
-    #expect(crossFile.contains("-isystem\(target.containerLibCXXIncludeRoot)"))
-    #expect(crossFile.contains("-L\(target.containerLibCXXLibraryRoot)"))
+    #expect(crossFile.contains("-L\(target.containerSysrootLibraryRoot)"))
+    #expect(!crossFile.contains("libc++"))
     // The guest's own multiarch tree is a fallback, so the sysroot decides
     // what a product links against wherever it carries the library at all.
-    let sysrootLibrary = crossFile.range(of: "-L\(target.containerLibCXXLibraryRoot)")
+    let sysrootLibrary = crossFile.range(of: "-L\(target.containerSysrootLibraryRoot)")
     let guestLibrary = crossFile.range(of: "-L/usr/lib/\(target.gnuArchitecture)'")
     #expect(sysrootLibrary != nil)
     #expect(guestLibrary != nil)

@@ -36,27 +36,28 @@ code paths to this plan.
 
 The compositor, window manager, shell, and session protocol are Linux-facing and
 contain no essential Ubuntu product architecture. Collider now declares glibc
-2.44 as the minimum Linux ABI and classifies the supported ELF closure by SONAME
+2.43 as the minimum Linux ABI and classifies the supported ELF closure by SONAME
 as either artifact-owned or host-owned. Unknown dependencies fail staging and
 validation.
 
-The baseline is 2.44 because Ubuntu 26.10 is the target distribution and the
-release the target sysroot is built from: a payload binds the sysroot's symbol
-versions and requires them wherever it runs. A distribution older than that is
-not supported, which excludes Ubuntu 26.04 LTS and earlier, Debian 13, and
-RHEL 10. The host-owned TLS closure is OpenSSL 4 (`libssl.so.4`,
-`libcrypto.so.4`) with Ubuntu's `libupki_openssl.so.1`, because 26.10's curl
-links both.
+The baseline is 2.43 because Ubuntu 26.04 LTS is the target distribution and
+the release the builders and target sysroot are built from: a payload binds the
+sysroot's symbol versions and requires them wherever it runs. An LTS baseline
+is the one developers run, the one GitHub hosts runners for, and the one
+swift.org publishes toolchains for. A distribution older than that is not
+supported, which excludes Ubuntu 24.04 LTS and earlier, Debian 13, and
+RHEL 10. The host-owned TLS closure is OpenSSL 3 (`libssl.so.3`,
+`libcrypto.so.3`), which 26.04's curl links.
 
-- the target Swift SDK is published as `nucleus-linux-glibc-2.44.sdk` beneath
+- the target Swift SDK is published as `nucleus-linux-glibc-2.43.sdk` beneath
   each architecture triple;
-- Ubuntu 26.10 packages remain pinned SDK assembly inputs but do not appear
+- Ubuntu 26.04 packages remain pinned SDK assembly inputs but do not appear
   in installed SDK paths or metadata;
-- SDK and runtime validation reject glibc imports newer than `GLIBC_2.44`;
-- libc++, libc++abi, libunwind, the Swift runtime, and Nucleus-owned native
-  libraries are artifact-owned;
-- glibc, graphics, input, seat, PAM, and service-manager libraries are
-  host-owned by explicit SONAME;
+- SDK and runtime validation reject glibc imports newer than `GLIBC_2.43`;
+- the official Swift runtime and Nucleus-owned native libraries are
+  artifact-owned;
+- glibc, libstdc++, libgcc, graphics, input, seat, PAM, and service-manager
+  libraries are host-owned by explicit SONAME;
 - runtime staging uses the ownership contract regardless of the dependency's
   filesystem location;
 - host actions resolve and acquire the exact SwiftPM and Bun dependency closures;
@@ -85,12 +86,11 @@ supported distribution.
 
 Classify runtime dependencies into exactly two groups:
 
-1. Artifact-owned libraries ship in the Nucleus runtime. This includes the Swift
-   runtime, libc++, libc++abi, libunwind, and native libraries built and owned by
-   Nucleus.
+1. Artifact-owned libraries ship in the Nucleus runtime. This includes the
+   official Swift runtime and native libraries built and owned by Nucleus.
 2. Host-owned libraries remain external because they represent the operating
    system, hardware stack, or security policy. This includes glibc and its dynamic
-   loader, Vulkan drivers, DRM and GBM device integration, udev, libinput,
+   loader, the libstdc++ and libgcc that Ubuntu 26.04 sets the floor for, Vulkan drivers, DRM and GBM device integration, udev, libinput,
    libseat providers, PAM modules, and other explicitly named platform libraries.
 
 Record the required SONAME and ABI expectations for every host-owned library.
@@ -113,8 +113,8 @@ The SDK contains:
 
 - the declared glibc baseline and dynamic-loader contract;
 - current headers for the required Linux, Wayland, Vulkan, and graphics APIs;
-- the Nucleus-built Swift target runtime and overlays;
-- libc++, libc++abi, and libunwind for the target architecture; and
+- the official swift.org Swift target runtime and overlays;
+- libstdc++ and libgcc for the target architecture; and
 - link-time representations of every explicitly host-owned library.
 
 Package archives may remain pinned source material for SDK assembly, but their
@@ -251,8 +251,8 @@ Current progress: the ARM64 Linux product and test graph passes in the canonical
 builder. `collider build linux-runtime` now publishes the staged runtime as a
 content-addressed, host-visible generation together with its distribution package
 manifests. Its ELF closure is assembled from direct `DT_NEEDED` entries, resolves
-the target SDK before the bootstrap toolchain, contains libc++ rather than
-libstdc++, and passes relocation and offline host-integration validation. No
+the target SDK before the bootstrap toolchain, binds the host's libstdc++
+without carrying a C++ standard library, and passes relocation and offline host-integration validation. No
 cross-distribution result is claimed yet. Every matrix environment consumes this
 published output by digest; none invokes SwiftPM, a native build action, or an
 external network.

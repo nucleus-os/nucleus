@@ -19,49 +19,17 @@ import Testing
         FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString).path)
     defer { try? FileManager.default.removeItem(atPath: temporary.string) }
-    var nativeBuilder = TaskBuilder(
-        id: TaskID(rawValue: "fixture.native-builder"),
-        component: ComponentID(rawValue: "native"))
-    let nativeBuilderImage: ArtifactReference = try nativeBuilder.output(
-        "image-id",
-        path: temporary.appending("native-builder-image-id"),
-        validation: .regularFile)
     let linuxTargets = inputs.linuxTargets.map { target in
         SwiftLinuxTargetBuildConfiguration(
             target: target,
-            runtimeBuildWorkspace: PersistentWorkspaceDeclaration(
-                identity: PersistentWorkspaceIdentity(
-                    key: "swift-target-runtime-intermediates",
-                    artifactTarget: target.architecture.artifactTarget,
-                    role: "build"),
-                capacityBytes: 200 * 1_024 * 1_024 * 1_024,
-                filesystem: .ext4,
-                journal: .writeback64MiB),
-            runtimeCompilerCacheWorkspace: PersistentWorkspaceDeclaration(
-                identity: PersistentWorkspaceIdentity(
-                    key: "swift-target-runtime-ccache",
-                    artifactTarget: target.architecture.artifactTarget,
-                    role: "compiler-cache"),
-                capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-                filesystem: .ext4,
-                journal: .writeback64MiB),
-            runtimeInstall: temporary.appending(
-                "runtime-\(target.architecture.rawValue)/install"),
-            sysroot: temporary.appending(
-                "runtime-\(target.architecture.rawValue)/sysroot"))
+            toolchain: temporary.appending(
+                "linux-toolchains/\(target.architecture.rawValue)"))
     }
     let configuration = SwiftTargetSDKGenerationConfiguration(
         inputs: inputs,
         inputsFile: inputsFile,
         androidAPILevel: 24,
         downloadRoot: temporary.appending("downloads"),
-        generatorSource: root.appending("swift-sdk/source/swift-sdk-generator"),
-        generatorScratch: temporary.appending("generator"),
-        sourceWorkspace: root.appending("swift-sdk/source"),
-        sourceID: "fixture-source-id",
-        runtimeBuilderContext: root.appending(
-            "swift-sdk/runtime-build-container"),
-        runtimeBuilderBaseImage: nativeBuilderImage,
         linuxTargets: linuxTargets,
         pkgConfigDirectory: root.appending("swift-sdk/pkgconfig"),
         candidate: temporary.appending("candidate"),
@@ -71,8 +39,6 @@ import Testing
         ndkRoot: temporary.appending("ndk"),
         validationFixture: root.appending(
             "swift-sdk/validation/AndroidSDKConsumer"),
-        validator: root.appending(
-            "swift-sdk/validate-target-sdk-artifacts.sh"),
         swiftExecutable: FilePath("/usr/bin/swift"),
         sdkDiscoveryRoot: temporary.appending("swift-sdks"),
         displacedRoot: temporary.appending("displaced"),
@@ -93,7 +59,8 @@ import Testing
             == configuration.active.appending("toolchain/usr/bin/swift"))
     #expect(
         result.tasks.filter { $0.id.rawValue.hasPrefix("swift-sdk.download-") }.count
-            == 2 + inputs.linuxTargets.flatMap(\.allUbuntuPackages).count)
+            == 2 + inputs.linuxTargets.count
+            + inputs.linuxTargets.flatMap(\.ubuntuPackages).count)
     #expect(
         !result.tasks.contains { $0.id.rawValue == "swift-sdk.download-linux-target" })
     let ubuntuDownloads = result.tasks.filter { task in
@@ -102,95 +69,48 @@ import Testing
         else { return false }
         return action.kind == "swift-sdk.download-input"
     }
-    #expect(ubuntuDownloads.count == inputs.linuxTargets.flatMap(\.allUbuntuPackages).count)
-    #expect(result.tasks.contains { $0.id.rawValue == "swift-sdk.build-sdk-generator" })
-    #expect(
-        result.tasks.contains { $0.id.rawValue == "swift-sdk.build-linux-arm64-runtime" })
-    #expect(
-        result.tasks.contains { $0.id.rawValue == "swift-sdk.build-linux-x86_64-runtime" })
-    let runtimeTasks = result.tasks.filter {
-        $0.id.rawValue.hasPrefix("swift-sdk.build-linux-")
+    #expect(ubuntuDownloads.count == inputs.linuxTargets.flatMap(\.ubuntuPackages).count)
+    // Nucleus compiles no Swift runtime: each target unpacks the official
+    // toolchain it downloads, and nothing in the graph runs in a container.
+    for target in linuxTargets {
+        let architecture = target.target.architecture.rawValue
+        let unpack = try #require(
+            result.tasks.first {
+                $0.id.rawValue == "swift-sdk.unpack-linux-\(architecture)-toolchain"
+            })
+        #expect(
+            unpack.dependencies
+                == [TaskID(rawValue: "swift-sdk.download-linux-\(architecture)-toolchain")])
+        #expect(unpack.action?.kind == ActionKind(rawValue: "swift-sdk.unpack-linux-toolchain"))
     }
-    #expect(
-        runtimeTasks.map(\.locks) == [
-            [.checkout("swift-linux-arm64-runtime")],
-            [.checkout("swift-linux-x86_64-runtime")],
-        ])
-    #expect(result.tasks.contains { $0.id.rawValue == "swift-sdk.assemble-target-sdks" })
-    #expect(result.tasks.contains { $0.id.rawValue == "swift-sdk.validate-target-sdks" })
+    #expect(!result.tasks.contains { $0.id.rawValue.hasSuffix("-runtime") })
+    var executions: [OCIExecution] = []
+    for task in result.tasks {
+        executions += try await ociExecutions(in: task.action)
+    }
+    #expect(executions.isEmpty)
     #expect(
         result.tasks.filter {
             $0.id.rawValue.hasPrefix("swift-sdk.validate-")
                 && $0.id.rawValue.hasSuffix("-consumer")
         }.count == 4)
-    var executions: [OCIExecution] = []
-    for task in result.tasks {
-        executions += try await ociExecutions(in: task.action)
-    }
-    #expect(executions.count == 2)
-    #expect(executions.allSatisfy { $0.executionPlatform == .linuxARM64OCI })
-    #expect(executions.allSatisfy { $0.resourceLimits == .build })
-    #expect(Set(executions.map(\.artifactTarget)) == [.linuxARM64, .linuxX86_64])
-    #expect(
-        executions.allSatisfy {
-            Set($0.persistentWorkspaceMounts.map(\.target)) == ["/build", "/ccache"]
-        })
-    let runtimeWorkspaceIdentities = executions.map {
-        Set($0.persistentWorkspaceMounts.map(\.workspace.identity))
-    }
-    #expect(runtimeWorkspaceIdentities.count == 2)
-    #expect(runtimeWorkspaceIdentities[0].isDisjoint(with: runtimeWorkspaceIdentities[1]))
-    for task in runtimeTasks {
-        let action = try #require(task.action)
-        let execution = try #require(try await ociExecutions(in: action).first)
-        #expect(
-            Set(action.requirements.persistentWorkspaceEffects.map(\.workspace.identity))
-                == Set(execution.persistentWorkspaceMounts.map(\.workspace.identity)))
-    }
 
-    for target in linuxTargets {
-        let architecture = target.target.architecture
-        let sysroot = try #require(
-            result.tasks.first {
-                $0.id.rawValue
-                    == "swift-sdk.prepare-linux-\(architecture.rawValue)-libcxx-sysroot"
-            })
-        #expect(sysroot.dependencies.count == target.target.runtimeUbuntuPackages.count)
-        #expect(
-            sysroot.dependencies.allSatisfy {
-                $0.rawValue.hasPrefix(
-                    "swift-sdk.download-ubuntu-\(architecture.rawValue)-")
-            })
-        guard let sysrootAction = sysroot.action else {
-            Issue.record("sysroot preparation must be a recipe-owned action")
-            return
-        }
-        #expect(
-            sysrootAction.kind
-                == ActionKind(rawValue: "swift-sdk.prepare-linux-sysroot"))
-        #expect(
-            sysrootAction.requirements.effects.contains(
-                ActionEffect(
-                    .readWrite,
-                    scope: .output(target.sysroot.removingLastComponent()))))
-    }
-
-    let generator = try #require(
-        result.tasks.first { $0.id.rawValue == "swift-sdk.build-sdk-generator" })
-    guard let generatorAction = generator.action else {
-        Issue.record("SDK generator compilation must be a recipe-owned action")
-        return
-    }
-    #expect(
-        generatorAction.kind
-            == ActionKind(rawValue: "swift-sdk.build-generator"))
-    let generatorLock = TaskLock.shared(
-        configuration.generatorScratch.appending(".collider.lock"))
-    #expect(generator.locks == [generatorLock])
-
+    // Each architecture's pinned packages become one sysroot, which the
+    // assembly lays the toolchain's target half over.
     let assembly = try #require(
         result.tasks.first { $0.id.rawValue == "swift-sdk.assemble-target-sdks" })
-    #expect(assembly.locks == [generatorLock])
+    for target in linuxTargets {
+        let architecture = target.target.architecture.rawValue
+        let sysroot = try #require(
+            result.tasks.first { $0.id.rawValue == "swift-sdk.ubuntu-\(architecture)-sysroot" })
+        #expect(sysroot.action?.kind == ActionKind(rawValue: "swift-sdk.assemble-linux-sysroot"))
+        #expect(
+            sysroot.dependencies.count == target.target.ubuntuPackages.count
+                && sysroot.dependencies.allSatisfy {
+                    $0.rawValue.hasPrefix("swift-sdk.download-ubuntu-")
+                })
+        #expect(assembly.dependencies.contains(sysroot.id))
+    }
     guard let assemblyAction = assembly.action else {
         Issue.record("SDK assembly must be a recipe-owned action")
         return
@@ -207,7 +127,7 @@ import Testing
     for target in linuxTargets {
         #expect(
             assemblyAction.requirements.effects.contains(
-                ActionEffect(.read, scope: .input(target.runtimeInstall))))
+                ActionEffect(.read, scope: .input(target.toolchain))))
     }
 
     let consumerValidations = result.tasks.filter {
@@ -233,26 +153,6 @@ import Testing
                 $0.rawValue.hasPrefix("swift-sdk.validate-")
                     && $0.rawValue.hasSuffix("-consumer")
             })
-    }
-
-    let validation = try #require(
-        result.tasks.first { $0.id.rawValue == "swift-sdk.validate-target-sdks" })
-    guard let validationAction = validation.action else {
-        Issue.record("SDK validation must be a recipe-owned action")
-        return
-    }
-    #expect(
-        validationAction.kind
-            == ActionKind(rawValue: "swift-sdk.validate-target-sdk-artifacts"))
-    #expect(validation.outputs.count == 1)
-    #expect(
-        validationAction.requirements.effects.contains(
-            ActionEffect(
-                .write,
-                scope: .output(
-                    configuration.candidate.appending("validation/.validated")))))
-    for consumer in consumerValidations {
-        #expect(validation.dependencies.contains(consumer.id))
     }
 
     let activeSDKRoot = configuration.generation.appending("swift-sdks/fixture")
@@ -348,12 +248,13 @@ import Testing
         activatedByGeneration.assessmentPolicy == activatedByReuse.assessmentPolicy)
     #expect(activatedByGeneration.action?.kind == activatedByReuse.action?.kind)
 
-    // The generation still has to be validated before it is activated, and the
-    // reuse path has nothing to wait for.
+    // The generation's consumers must all build before it is activated, and
+    // the reuse path has nothing to wait for.
     #expect(activatedByReuse.orderingDependencies.isEmpty)
     #expect(activatedByReuse.executionDependencies.isEmpty)
-    #expect(activatedByGeneration.orderingDependencies.count == 1)
-    #expect(activatedByGeneration.executionDependencies.count == 1)
+    #expect(
+        Set(activatedByGeneration.executionDependencies)
+            == Set(consumerValidations.map(\.id)))
 
     // Exactly one task in the component names the active artifact. The run
     // record keys that by component, so a second claimant makes the recorded
@@ -407,47 +308,54 @@ import Testing
     #expect(inputs.linuxBundleID == "nucleus-swift-6.4-linux")
     #expect(inputs.linuxTargets.map(\.architecture) == [.arm64, .amd64])
     for target in inputs.linuxTargets {
-        #expect(target.runtimeUbuntuPackages.count == 16)
-        #expect(target.sdkUbuntuPackages.count == 89)
+        #expect(target.ubuntuPackages.count == 101)
+        #expect(target.swiftToolchain.sha256.count == 64)
+        #expect(
+            target.swiftToolchain.url.hasPrefix(
+                "https://download.swift.org/swift-6.4.3-release/"))
         // The sysroot is closed under dependency, and the closure is transitive
         // rather than one level deep. Payload assembly walks the whole dynamic
         // graph and requires every undefined symbol in it to be defined
         // somewhere in it, so it descends into host-provided libraries too:
         // their exports are what satisfy the artifacts.
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libbsd0_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libmd0_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libbsd0_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libmd0_") })
         // libwayland needs libffi; libinput needs libevdev, libmtdev, and
         // libwacom; libwacom reaches libgudev and libglib; libcurl reaches its
         // TLS and Kerberos closure; and pam.pc requires audit.pc, which
         // requires libcap-ng.pc.
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libffi8_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libevdev2_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libwacom9_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libaudit-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libcap-ng-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libgssapi-krb5-2_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libffi8_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libevdev2_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libwacom9_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libaudit-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libcap-ng-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libgssapi-krb5-2_") })
         // Built from the release the builder image runs.
-        #expect(target.runtimeUbuntuPackages.contains { $0.path.contains("libc6_2.44") })
-        #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libstdc++") })
-        #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libicu") })
-        #expect(target.allUbuntuPackages.allSatisfy { !$0.path.contains("libxml2") })
-        #expect(target.runtimeUbuntuPackages.contains { $0.path.contains("libc++-22-dev") })
-        #expect(target.runtimeUbuntuPackages.contains { $0.path.contains("liblzma5_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libvulkan-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libvulkan1_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libpam0g-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libpam0g_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libdrm-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libdrm2_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libgbm-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libgbm1_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libsystemd-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libsystemd0_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("x11proto-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libexpat1-dev_") })
-        #expect(target.sdkUbuntuPackages.contains { $0.path.contains("libzstd-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libc6_2.43") })
+        // Linux links the system's C++ standard library, which the official
+        // runtime and its C++ overlay are built against, and FoundationXML
+        // binds the system's libxml2.
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libstdc++-16-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libstdc++6_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libxml2-16_") })
+        #expect(target.ubuntuPackages.allSatisfy { !$0.path.contains("/libc++") })
+        #expect(target.ubuntuPackages.allSatisfy { !$0.path.contains("libicu") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("liblzma5_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libvulkan-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libvulkan1_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libpam0g-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libpam0g_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libdrm-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libdrm2_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libgbm-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libgbm1_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libsystemd-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libsystemd0_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("x11proto-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libexpat1-dev_") })
+        #expect(target.ubuntuPackages.contains { $0.path.contains("libzstd-dev_") })
         #expect(
-            target.allUbuntuPackages.allSatisfy {
+            target.ubuntuPackages.allSatisfy {
                 $0.path.hasSuffix("_\(target.architecture.debianArchitecture).deb")
                     || $0.path.hasSuffix("_all.deb")
             })
@@ -459,14 +367,14 @@ import Testing
     // a package and loses the file when a new one publishes, so a package that
     // named a live pool host would stop resolving without anything here
     // changing -- and the recorded hash would then describe a file nobody can
-    // obtain. The timestamp being a single declared field is what keeps 210
+    // obtain. The timestamp being a single declared field is what keeps 204
     // packages from drifting onto different archives, which is the state the
     // builder image reached while installing from two snapshots at once.
     #expect(inputs.ubuntuSnapshot.hasSuffix("Z"))
     let resolved = inputs.linuxTargets
-        .flatMap(\.allUbuntuPackages)
+        .flatMap(\.ubuntuPackages)
         .map { inputs.url(for: $0) }
-    #expect(resolved.count == 210)
+    #expect(resolved.count == 202)
     #expect(
         resolved.allSatisfy {
             $0.hasPrefix("https://snapshot.ubuntu.com/ubuntu/\(inputs.ubuntuSnapshot)/pool/")

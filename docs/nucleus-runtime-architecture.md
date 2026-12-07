@@ -216,15 +216,23 @@ official arm64 compiler through `SWIFTPM_CUSTOM_BIN_DIR`. Both Linux target lane
 therefore run the arm64 host compiler and SwiftPM process natively; x86_64
 remains only a target triple and target SDK, not a translated host compiler.
 
-The Swift target-SDK workspace is one immutable generation graph. Collider
-validates the pinned source gitlinks, prepares exact Linux sysroots, builds the
-Linux/arm64 target runtime natively in the Apple-container builder, cross-builds
-the Linux/amd64 target runtime in that same arm64 environment, and assembles one
-relocatable Linux Swift SDK with both target variants. It also installs the
-official Android Swift SDK artifact and validates Linux and Android consumers
-for both architectures. Unchanged tasks reuse their declared outputs; source
-identity changes invalidate only dependent tasks. Every C++ closure links
-libc++, and validation rejects `libstdc++` and `GLIBCXX` dependencies.
+The Swift target-SDK workspace is one immutable generation graph. Nucleus
+compiles no Swift runtime: Collider unpacks the official swift.org runtime for
+each Linux architecture, lays it over that architecture's pinned Ubuntu 26.04
+sysroot, and assembles one relocatable Linux Swift SDK with both target
+variants. It also installs the official Android Swift SDK artifact and
+cross-links Linux and Android consumers for both architectures before
+activating a generation. Unchanged tasks reuse their declared outputs.
+
+Every platform builds with its stock Swift toolchain and that toolchain's own
+C++ standard library: libc++ on Apple platforms and Android, libstdc++ on
+Linux, and the MSVC STL on Windows. Swift's C++ interoperability is built
+against each platform's library, so a native dependency links the same one.
+On Linux, libstdc++ and libgcc are host-owned libraries like glibc, with the
+same Ubuntu 26.04 LTS floor; a payload carries the Swift runtime and Nucleus-owned
+libraries, never a C++ standard library. Chromium and CEF are the exception
+inside their own boundary: CEF links its private libc++ and exposes only a C
+ABI.
 
 ## Verification boundary
 

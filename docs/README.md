@@ -70,6 +70,21 @@ Every other plan lands through the sweep, so its latency comes first.
    published SDK version carries a DocC site of the supported surface on the
    SDK repository's GitHub Pages.
 
+### Linux SDK
+
+The published SDK builds on Linux with a stock Swift toolchain, as on macOS.
+
+1. Complete the [Linux stock toolchain plan](linux-stock-toolchain-plan.md):
+   Linux builds with libstdc++ and the official Swift runtimes, and Nucleus
+   stops compiling its own.
+2. Complete the [Linux application host plan](linux-app-host-plan.md):
+   `App.main()` launches a standard Wayland client with input, text input,
+   clipboard, and DMA-BUF external images.
+3. Complete Phase 7 of the
+   [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the Linux
+   manifest closure, the static-library artifact bundle, and Linux consumer
+   and samples checks.
+
 ### Upstream convergence
 
 1. Phase 1 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md):

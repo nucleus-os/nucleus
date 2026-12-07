@@ -153,14 +153,12 @@ func nativeBuilderAPTIndexDownloads(
     }
 }
 
-/// The `SHA512` file list of a signed `InRelease`.
-///
-/// Ubuntu 26.10 stopped publishing the `MD5Sum`, `SHA1`, and `SHA256` lists,
-/// so SHA-512 is the only digest that ties an index to the signed release.
+/// The `SHA256` file list of a signed `InRelease`, which ties each package
+/// index to the signed release.
 private func ubuntuSnapshotIndexRecords(
     _ inRelease: String
 ) throws -> [String: (digest: ArtifactDigest, size: Int64)] {
-    guard let section = inRelease.range(of: "\nSHA512:\n") else {
+    guard let section = inRelease.range(of: "\nSHA256:\n") else {
         throw NativeBuilderInputFailure.invalidPackageIndex
     }
     var records: [String: (digest: ArtifactDigest, size: Int64)] = [:]
@@ -170,7 +168,7 @@ private func ubuntuSnapshotIndexRecords(
         guard fields.count == 3,
             let size = Int64(fields[1]),
             size >= 0,
-            let digest = ArtifactDigest(sha512Hex: String(fields[0]))
+            let digest = ArtifactDigest(sha256Hex: String(fields[0]))
         else {
             throw NativeBuilderInputFailure.invalidPackageIndex
         }
@@ -195,7 +193,7 @@ func nativeBuilderPackageDownloads(
         else {
             throw NativeBuilderInputFailure.invalidPackageClosure
         }
-        guard let digest = ArtifactDigest(sha512Hex: String(fields[3])) else {
+        guard let digest = ArtifactDigest(sha256Hex: String(fields[3])) else {
             throw NativeBuilderInputFailure.invalidPackageClosure
         }
         return NativeBuilderDownload(

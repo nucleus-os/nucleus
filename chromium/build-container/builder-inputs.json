@@ -2,16 +2,16 @@
   "ubuntuSnapshot": "20261205T000000Z",
   "aptRepositories": [
     {
-      "suite": "stonking",
-      "inReleaseSHA256": "432b0f2ad42b2a997e2b373f5b61cabb3e80b3c5348cd0ff4b9cfc4df2e3d8fb"
+      "suite": "resolute",
+      "inReleaseSHA256": "45f95ce276cdba3e41870516a130e03c58b8b7a79e9546b0efe9e526d255740c"
     },
     {
-      "suite": "stonking-updates",
-      "inReleaseSHA256": "0c326adc536c5e2b2661c83f71fdbe561e889d18bf6082bd4b9e3acf91447216"
+      "suite": "resolute-updates",
+      "inReleaseSHA256": "9d01464975deebc9b073138a967340b030352ec9c1b36c4c8e3da3c4367e5fbd"
     },
     {
-      "suite": "stonking-security",
-      "inReleaseSHA256": "74a28c0821d6baa352ffde7837b6363518afe3cfe58ae04c95879ce56bc25854"
+      "suite": "resolute-security",
+      "inReleaseSHA256": "708a5272dd84a0c95d469156c9225d8c9976149565876fe5ec24c5d18d4fd9e6"
     }
   ]
 }

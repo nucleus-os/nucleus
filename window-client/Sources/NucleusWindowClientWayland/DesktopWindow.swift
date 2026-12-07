@@ -5,10 +5,12 @@ package import WaylandClientDispatch
 
 @MainActor
 public final class NucleusDesktopWindow {
-    let surface: WaylandProxy<WlSurfaceClient>
+    package let surface: WaylandProxy<WlSurfaceClient>
     fileprivate let xdgSurface: WaylandProxy<XdgSurfaceClient>
     private let toplevel: WaylandProxy<XdgToplevelClient>
     private var alpha: WaylandProxy<WpAlphaModifierSurfaceV1Client>?
+    private var fractionalScale: WaylandProxy<WpFractionalScaleV1Client>?
+    private var viewport: WaylandProxy<WpViewportClient>?
     private var pendingWidth: Int32 = 0
     private var pendingHeight: Int32 = 0
     private var presentationFrameCallback: WaylandProxy<WlCallbackClient>?
@@ -38,6 +40,14 @@ public final class NucleusDesktopWindow {
                 alpha = try alphaModifier.getSurface(
                     surface: surface)
             }
+            // Both exist before the first commit, so the compositor can send
+            // the preferred scale with the initial configure.
+            if let manager = client.fractionalScale, let viewporter = client.viewporter {
+                let fractionalScale = try manager.getFractionalScale(surface: surface)
+                try fractionalScale.installListener(self)
+                self.fractionalScale = fractionalScale
+                viewport = try viewporter.getViewport(surface: surface)
+            }
             try xdgSurface.installListener(self)
             try toplevel.installListener(self)
             try toplevel.setTitle(title: configuration.title)
@@ -58,6 +68,10 @@ public final class NucleusDesktopWindow {
             try? alpha.destroy()
             self.alpha = nil
         }
+        try? fractionalScale?.destroy()
+        fractionalScale = nil
+        try? viewport?.destroy()
+        viewport = nil
         try? toplevel.destroy()
         try? xdgSurface.destroy()
         try? surface.destroy()
@@ -77,6 +91,27 @@ public final class NucleusDesktopWindow {
                 width: width,
                 height: height)
             try surface.commit()
+        } catch {
+            throw .protocolFailure
+        }
+    }
+
+    /// Display the surface's buffer at this logical size, whatever its pixel
+    /// size. A window rendering at a fractional preferred scale attaches a
+    /// buffer of the logical size times that scale and sets the logical size
+    /// here. Takes effect with the next commit, which presenting a buffer
+    /// makes.
+    ///
+    /// Throws `capabilityUnavailable` when the compositor lacks
+    /// `wp_viewporter` or `wp_fractional_scale_manager_v1`.
+    public func setDestinationSize(
+        width: Int32,
+        height: Int32
+    ) throws(NucleusDesktopWindowError) {
+        guard let viewport else { throw .capabilityUnavailable }
+        guard width > 0, height > 0 else { throw .protocolFailure }
+        do {
+            try viewport.setDestination(width: width, height: height)
         } catch {
             throw .protocolFailure
         }
@@ -197,6 +232,14 @@ public final class NucleusDesktopWindow {
                 observedMonotonicNanoseconds: observedNanoseconds))
     }
 
+    package func preferredScale(
+        _ proxy: WaylandBorrowedProxy<WpFractionalScaleV1Client>,
+        scale: UInt32
+    ) {
+        guard scale > 0 else { return }
+        onEvent?(.preferredScale(Double(scale) / 120))
+    }
+
     package func configureBounds(
         _ proxy: WaylandBorrowedProxy<XdgToplevelClient>,
         width: Int32,
@@ -211,7 +254,8 @@ public final class NucleusDesktopWindow {
 
 extension NucleusDesktopWindow: NucleusPresentationFrameSource {}
 extension NucleusDesktopWindow:
-    WlCallbackEvents, XdgSurfaceEvents, XdgToplevelEvents
+    WlCallbackEvents, XdgSurfaceEvents, XdgToplevelEvents,
+    WpFractionalScaleV1Events
 {}
 
 @MainActor

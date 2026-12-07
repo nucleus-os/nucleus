@@ -12,7 +12,7 @@ package import NucleusSessionProtocol
 import NucleusShellAuth
 internal import NucleusShellProduct
 package import NucleusShellServices
-import NucleusShellSignalC
+import NucleusWindowClientProcessC
 package import NucleusUI
 import NucleusUIEmbedder
 internal import NucleusWindowClientHost
@@ -77,7 +77,7 @@ package final class ShellHost {
     let client: NucleusDesktopConnection
     let engine: NucleusWindowClientRenderEngine
     let desktopHost: NucleusDesktopHost
-    let renderWake: ShellRenderWakeSink
+    let renderWake: NucleusDesktopRenderWakeSink
     let reactor: LinuxHostReactor
     let resourceHost: SwiftResourceHost
     let retainedStore: RetainedTreeStore
@@ -159,13 +159,13 @@ package final class ShellHost {
         // Block process-exit signals before Vulkan/Wayland initialization can
         // create worker threads; they inherit the mask and signalfd remains the
         // sole delivery path.
-        let exitSignalFD = nucleus_shell_create_exit_signal_fd()
+        let exitSignalFD = nucleus_window_client_create_exit_signal_fd()
         guard exitSignalFD >= 0 else { return nil }
         var closeLocalSignalFD = true
         defer { if closeLocalSignalFD { close(exitSignalFD) } }
         let clockFormatStyle = ShellFormatting.clockStyle()
         let actionDispatcher = ShellActionDispatcher()
-        guard let renderWake = ShellRenderWakeSink() else { return nil }
+        guard let renderWake = NucleusDesktopRenderWakeSink() else { return nil }
         guard
             let desktopHost = NucleusDesktopHost(
                 configuration: .init(

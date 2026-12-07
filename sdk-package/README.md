@@ -15,7 +15,18 @@ Products:
 - `NucleusFoundation`: shared low-level utilities.
 
 Every target that imports a product needs `.interoperabilityMode(.Cxx)`, and the package needs
-`cxxLanguageStandard: .cxx20`. Published for macOS 27 on Apple silicon with Swift 6.4.
+`cxxLanguageStandard: .cxx20`. One package serves both platforms, each built with its stock
+Swift 6.4 toolchain and plain `swift build`:
+
+- macOS 27 on Apple silicon, with Xcode.
+- Linux on arm64 and x86_64 with glibc 2.43 or newer (Ubuntu 26.04 LTS or newer), with the official
+  swift.org toolchain and the distribution's development packages for the system libraries the
+  SDK links:
+
+  ```sh
+  sudo apt install libwayland-dev libvulkan-dev libxkbcommon-dev libfontconfig-dev \
+    libfreetype-dev libsystemd-dev zlib1g-dev
+  ```
 
 - API documentation: <https://nucleus-os.github.io/nucleus-sdk/>
 - Samples: <https://github.com/nucleus-os/samples>

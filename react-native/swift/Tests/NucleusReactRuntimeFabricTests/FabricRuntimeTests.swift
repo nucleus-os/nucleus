@@ -353,18 +353,10 @@ private final class TestPresentationFrameSource:
                 ])
         }
         let hermesc = "\(nativeSDKRoot)/rn/lib/rn/hermes/bin/hermesc"
-        // hermesc links libc++ (clang default); put its dir on the loader path —
-        // the same fix Collider's Hermes task applies during the build-time
-        // hermesc invocation.
-        var env = ProcessInfo.processInfo.environment
-        if let dir = try libcxxDir() {
-            env["LD_LIBRARY_PATH"] = [dir, env["LD_LIBRARY_PATH"]].compactMap { $0 }.joined(
-                separator: ":")
-        }
         let result = try SpawnedCommand.run(
             executable: hermesc,
             arguments: ["-emit-binary", "-out", hbc, js],
-            environment: env)
+            environment: ProcessInfo.processInfo.environment)
         guard result.status == 0 else {
             throw NSError(
                 domain: "FabricRuntimeTests", code: 1,
@@ -1119,21 +1111,5 @@ private final class TestPresentationFrameSource:
         #expect(accepted)
 
         host = nil
-    }
-
-    /// `dirname $(clang++ -print-file-name=libc++.so.1)` — the toolchain libc++.
-    static func libcxxDir() throws -> String? {
-        let result = try SpawnedCommand.run(
-            executable: "/usr/bin/env",
-            arguments: [
-                "clang++",
-                "-print-file-name=libc++.so.1",
-            ],
-            environment: ProcessInfo.processInfo.environment,
-            captureOutput: true)
-        guard result.status == 0 else { return nil }
-        return result.output.isEmpty
-            ? nil
-            : (result.output as NSString).deletingLastPathComponent
     }
 }

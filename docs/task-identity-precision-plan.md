@@ -134,8 +134,8 @@ on the identity of the task that publishes that directory.
 
 Achieved state: the Swift SDK artifact exposes a native-sysroot facet with an
 identity of its own, alongside the full bundle. The facet is named by a digest
-over what determines the native half -- every target's Ubuntu package set, the
-first-party pkg-config files, and the SDK generator revision -- and excludes what
+over what determines the native half -- every target's Ubuntu package set and the
+first-party pkg-config files -- and excludes what
 determines only the Swift half: the snapshot, the Swift source closure, the host
 Xcode, the runtime builder context and preset, and the validation inputs, which
 determine neither half. C and C++ tasks consume the facet. Swift compilation and

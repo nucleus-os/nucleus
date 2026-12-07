@@ -238,7 +238,7 @@ development builds, the editor, or cooking alone need. A server export contains
 only simulation contributions and runs headless.
 
 Gate: an exported game runs on a clean macOS install and on a clean Ubuntu
-26.10 install with no developer tools present.
+26.04 install with no developer tools present.
 
 ## Phase 11 — Publish the tool and the editor
 

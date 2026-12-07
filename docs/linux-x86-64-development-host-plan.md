@@ -311,7 +311,7 @@ immutable OCI digest. Tags remain discovery aliases and never enter identity.
 
 Gate: an x86_64 Linux host pulls the image by digest and completes network-
 disabled representative Swift, C, and C++ builds with the declared glibc and
-libc++ contracts.
+libstdc++ contracts.
 
 ## Phase 6: Publish and Resolve Contributor Build Inputs
 
@@ -469,8 +469,7 @@ checks, normalized base directories, target/sysroot identity, and exact compiler
 inputs. Separate action mappings wherever the Mac and Linux compiler executable
 contents differ.
 
-Measure Skia, Wayland, React Native, Hermes, and Swift target-runtime compile
-populations. For components where ccache misses substantial
+Measure Skia, Wayland, React Native, and Hermes compile populations. For components where ccache misses substantial
 cacheable work such as archive, code-generation, or link actions, introduce an
 REAPI compiler/action wrapper under the native build system. Do not replace
 CMake or Ninja and do not wrap actions whose complete input and output closure

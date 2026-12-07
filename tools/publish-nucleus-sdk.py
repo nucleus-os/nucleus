@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""Publish one protected-main macOS SDK release bundle to nucleus-os/nucleus-sdk.
+"""Publish one protected-main SDK release bundle to nucleus-os/nucleus-sdk.
 
-The bundle is what `collider package macos-sdk` copies out of the build store:
+The bundle is what `collider package sdk` copies out of the build store:
 
-    package/                      the generated SwiftPM package tree
-    NucleusSkia.xcframework.zip   the Skia binary the manifest downloads
-    docs.tar.gz                   the DocC site, its base path's version a placeholder
-    release.json                  repository, binary release tag, asset, checksum,
-                                  docs version placeholder
+    package/                              the generated SwiftPM package tree
+    NucleusSkia.xcframework.zip           the macOS Skia binary the manifest downloads
+    NucleusSkiaLinux.artifactbundle.zip   the Linux Skia binary the manifest downloads
+    docs.tar.gz                           the DocC site, its base path's version a placeholder
+    release.json                          repository, binary release tag, each asset
+                                          and its checksum, docs version placeholder
 
 Publication is idempotent and ordered so a consumer never sees a version that
 cannot resolve:
 
 1. A tree identical to the latest version's publishes nothing.
 2. The tree is committed on `main` and pushed.
-3. The Skia release named in release.json is created if it does not exist.
-   Releases are keyed by the zip's checksum, so versions built from the same
-   Skia share one asset.
-4. The asset is downloaded through its public URL and its checksum compared.
+3. The Skia release named in release.json is created with every asset if it
+   does not exist. Releases are keyed by the assets' checksums, so versions
+   built from the same Skia share one release.
+4. Each asset is downloaded through its public URL and its checksum compared.
 5. Only then is the annotated version tag `0.N.0` pushed.
 6. The version's documentation joins the `gh-pages` branch, which GitHub
    Pages serves: the newest DOCS_KEPT versions' sites, a root page
@@ -134,34 +135,38 @@ def gh(*args, token, capture=False, check=True):
     return result
 
 
-def ensure_binary_release(record, zip_path, target, token):
+def ensure_binary_release(record, bundle, target, token):
     repository, tag = record["repository"], record["binaryTag"]
     if gh("release", "view", tag, "--repo", repository, token=token, check=False).returncode == 0:
         print(f"Skia release {tag} already published")
         return
+    notes = "Skia for every SDK version whose manifest names these checksums:\n\n" + "\n".join(
+        f"- `{asset['name']}`: `{asset['checksum']}`" for asset in record["assets"]
+    )
     gh(
-        "release", "create", tag, str(zip_path),
+        "release", "create", tag, *(str(bundle / asset["name"]) for asset in record["assets"]),
         "--repo", repository,
         "--target", target,
-        "--title", f"NucleusSkia {record['checksum'][:16]}",
-        "--notes", f"NucleusSkia.xcframework for every SDK version whose manifest names checksum {record['checksum']}.",
+        "--title", f"NucleusSkia {tag.removeprefix('nucleus-skia-')}",
+        "--notes", notes,
         token=token,
     )
     print(f"published Skia release {tag}")
 
 
-def verify_asset(record):
-    url = (
-        f"https://github.com/{record['repository']}/releases/download/"
-        f"{record['binaryTag']}/{record['asset']}"
-    )
-    digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=300) as response:
-        while chunk := response.read(1 << 20):
-            digest.update(chunk)
-    if digest.hexdigest() != record["checksum"]:
-        raise SystemExit(f"{url} does not match checksum {record['checksum']}")
-    print(f"verified {url}")
+def verify_assets(record):
+    for asset in record["assets"]:
+        url = (
+            f"https://github.com/{record['repository']}/releases/download/"
+            f"{record['binaryTag']}/{asset['name']}"
+        )
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(url, timeout=600) as response:
+            while chunk := response.read(1 << 20):
+                digest.update(chunk)
+        if digest.hexdigest() != asset["checksum"]:
+            raise SystemExit(f"{url} does not match checksum {asset['checksum']}")
+        print(f"verified {url}")
 
 
 def version_key(name):
@@ -254,7 +259,7 @@ def publish_docs(record, docs, version, remote, token):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("bundle", type=Path, help="directory collider package macos-sdk wrote")
+    parser.add_argument("bundle", type=Path, help="directory collider package sdk wrote")
     parser.add_argument("--revision", required=True, help="the monorepo revision the bundle came from")
     parser.add_argument("--remote", default=None, help="SDK repository URL (defaults to release.json's)")
     parser.add_argument("--skip-releases", action="store_true", help="push git state only (tests)")
@@ -269,10 +274,11 @@ def main():
     missing = [name for name in record["packageEntries"] if not (package / name).exists()]
     if missing:
         raise SystemExit(f"the release bundle lost {', '.join(missing)} on the way here")
-    zip_path = options.bundle / record["asset"]
     docs_archive = options.bundle / "docs.tar.gz"
-    if hashlib.sha256(zip_path.read_bytes()).hexdigest() != record["checksum"]:
-        raise SystemExit(f"{zip_path} does not match release.json")
+    for asset in record["assets"]:
+        path = options.bundle / asset["name"]
+        if hashlib.sha256(path.read_bytes()).hexdigest() != asset["checksum"]:
+            raise SystemExit(f"{path} does not match release.json")
     token = os.environ.get("GH_TOKEN", "")
     if not options.skip_releases and not token:
         raise SystemExit("GH_TOKEN is required")
@@ -298,8 +304,8 @@ def main():
         commit = repository.git("rev-parse", "HEAD", capture=True)
         repository.git("push", "--quiet", "origin", "HEAD:refs/heads/main")
         if not options.skip_releases:
-            ensure_binary_release(record, zip_path, commit, token)
-            verify_asset(record)
+            ensure_binary_release(record, options.bundle, commit, token)
+            verify_assets(record)
         repository.git("tag", "--annotate", version, "-m", f"Nucleus SDK {version}\n\nGenerated from {source}.")
         repository.git("push", "--quiet", "origin", f"refs/tags/{version}")
         print(f"published {version} at {commit} from {source}")

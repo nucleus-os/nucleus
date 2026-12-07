@@ -1,0 +1,167 @@
+#if os(Linux)
+import Glibc
+import NucleusCompositorWaylandRuntime
+import NucleusRenderServerTestSupport
+import Testing
+
+/// Launches a real `@main` application through `App.main()` against the
+/// compositor's Wayland runtime and holds it to the Linux host contract: its
+/// scene becomes an xdg-shell toplevel, the compositor's configure and
+/// fractional scale reach its window, frames run, and SIGTERM ends it
+/// cleanly. The application is a separate process because Wayland's
+/// connection setup and Vulkan's swapchain creation block on the compositor,
+/// which this process serves.
+@MainActor
+@Suite(.serialized)
+struct LinuxHostPresentationTests {
+    @Test func gpuHeadless_anAppPresentsAScaledToplevelAndExitsOnTermination() throws {
+        let fixture = try #require(WaylandRouterTestFixture())
+        let runtime = fixture.runtime
+        // One 1920x1080 logical output at 1.5x, so the window renders at a
+        // fractional scale.
+        unsafe runtime.addOutput(
+            7, 0, 0, 600, 340, 2880, 1620, 60_000, 2, 1920, 1080, 1.5, nil, nil)
+
+        var sockets: [Int32] = [-1, -1]
+        try #require(
+            unsafe socketpair(
+                AF_UNIX, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0,
+                &sockets) == 0)
+        try #require(runtime.attachClient(fileDescriptor: sockets[0]))
+        var output: [Int32] = [-1, -1]
+        try #require(unsafe pipe2(&output, O_CLOEXEC | O_NONBLOCK) == 0)
+
+        let child = try spawnFixture(waylandSocket: sockets[1], standardOutput: output[1])
+        close(sockets[1])
+        close(output[1])
+        defer { close(output[0]) }
+
+        var transcript = ""
+        var exitStatus: Int32?
+        var terminated = false
+        let deadline = monotonicNanoseconds() + 60_000_000_000
+        while exitStatus == nil, monotonicNanoseconds() < deadline {
+            runtime.dispatchClientsNonBlocking()
+            transcript += readAvailable(output[0])
+            if !terminated, frameLines(transcript).count >= 3 {
+                kill(child, SIGTERM)
+                terminated = true
+            }
+            var status: Int32 = 0
+            if unsafe waitpid(child, &status, WNOHANG) == child {
+                exitStatus = status
+            } else {
+                usleep(2_000)
+            }
+        }
+        if exitStatus == nil {
+            kill(child, SIGKILL)
+            var status: Int32 = 0
+            _ = unsafe waitpid(child, &status, 0)
+        }
+        transcript += readAvailable(output[0])
+
+        let frames = frameLines(transcript)
+        #expect(frames.count >= 3, "the application never ran three frames:\n\(transcript)")
+        let last = try #require(frames.last, "\(transcript)")
+        #expect(last.width > 0 && last.height > 0, "\(transcript)")
+        #expect(last.scale == 1.5, "the window did not render at the output's scale:\n\(transcript)")
+        #expect(terminated, "\(transcript)")
+        let status = try #require(exitStatus, "the application did not exit:\n\(transcript)")
+        // WIFEXITED with status 0: the host shut down through its own loop.
+        #expect(status & 0x7f == 0 && (status >> 8) & 0xff == 0, "exit status \(status)")
+    }
+
+    private struct FrameLine {
+        var width: Int
+        var height: Int
+        var scale: Float
+    }
+
+    /// Parse `frame N size WxH scale S` lines.
+    private func frameLines(_ transcript: String) -> [FrameLine] {
+        transcript.split(separator: "\n").compactMap { line in
+            let words = line.split(separator: " ")
+            guard words.count == 6, words[0] == "frame", words[2] == "size",
+                words[4] == "scale"
+            else { return nil }
+            let extent = words[3].split(separator: "x")
+            guard extent.count == 2, let width = Int(extent[0]), let height = Int(extent[1]),
+                let scale = Float(words[5])
+            else { return nil }
+            return FrameLine(width: width, height: height, scale: scale)
+        }
+    }
+
+    /// Start the fixture with the Wayland connection as descriptor 3, named
+    /// by `WAYLAND_SOCKET` the way a compositor hands a client its socket.
+    private func spawnFixture(
+        waylandSocket: Int32,
+        standardOutput: Int32
+    ) throws -> pid_t {
+        var actions = posix_spawn_file_actions_t()
+        unsafe posix_spawn_file_actions_init(&actions)
+        defer { unsafe posix_spawn_file_actions_destroy(&actions) }
+        unsafe posix_spawn_file_actions_adddup2(&actions, waylandSocket, 3)
+        unsafe posix_spawn_file_actions_adddup2(&actions, standardOutput, STDOUT_FILENO)
+
+        let path = fixturePath()
+        var environment = ProcessEnvironment.current.filter {
+            !$0.hasPrefix("WAYLAND_DISPLAY=") && !$0.hasPrefix("WAYLAND_SOCKET=")
+        }
+        environment.append("WAYLAND_SOCKET=3")
+        let argv = unsafe [strdup(path)] + [nil]
+        let envp = unsafe environment.map { unsafe strdup($0) } + [nil]
+        defer {
+            for pointer in unsafe argv { unsafe free(pointer) }
+            for pointer in unsafe envp { unsafe free(pointer) }
+        }
+        var pid: pid_t = 0
+        let result = unsafe posix_spawn(&pid, path, &actions, nil, argv, envp)
+        try #require(result == 0, "posix_spawn \(path) failed: \(result)")
+        return pid
+    }
+
+    private func fixturePath() -> String {
+        let executable = CommandLine.arguments[0]
+        let directory = String(executable[..<executable.lastIndex(of: "/")!])
+        let candidates = [
+            "\(directory)/NucleusLinuxHostFixtureApp",
+            "\(directory)/../NucleusLinuxHostFixtureApp",
+        ]
+        return candidates.first { unsafe access($0, X_OK) == 0 } ?? candidates[0]
+    }
+
+    private func readAvailable(_ descriptor: Int32) -> String {
+        var collected: [UInt8] = []
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = unsafe buffer.withUnsafeMutableBytes {
+                unsafe read(descriptor, $0.baseAddress, $0.count)
+            }
+            guard count > 0 else { break }
+            collected += buffer[0..<count]
+        }
+        return String(decoding: collected, as: UTF8.self)
+    }
+
+    private func monotonicNanoseconds() -> UInt64 {
+        var value = timespec(tv_sec: 0, tv_nsec: 0)
+        unsafe clock_gettime(CLOCK_MONOTONIC, &value)
+        return UInt64(value.tv_sec) * 1_000_000_000 + UInt64(value.tv_nsec)
+    }
+}
+
+/// The test process's environment as `NAME=value` strings.
+private enum ProcessEnvironment {
+    static var current: [String] {
+        var entries: [String] = []
+        var cursor = unsafe environ
+        while let entry = unsafe cursor.pointee {
+            entries.append(unsafe String(cString: entry))
+            unsafe cursor += 1
+        }
+        return entries
+    }
+}
+#endif

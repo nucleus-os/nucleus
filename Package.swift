@@ -334,7 +334,7 @@ let targets: [Target] =
             ], path: "compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime",
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"]),
+                .enableExperimentalFeature("Lifetimes"),
             ]),
         .target(
             name: "NucleusRenderServerTestSupport",
@@ -362,7 +362,7 @@ let targets: [Target] =
             sources: ["Support/NucleusRenderServerTestSupport/WaylandRouterTestFixture.swift"],
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"]),
+                .enableExperimentalFeature("Lifetimes"),
             ]),
         .target(
             name: "NucleusCompositorRendererLinux",
@@ -409,7 +409,7 @@ let targets: [Target] =
                 "NucleusSessionProtocol", "NucleusIPCTransport", "NucleusIPCTransportC", "Tracy",
             ], path: "compositor/compositor-core/Sources/NucleusRenderServerRuntime",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .executableTarget(
             name: "NucleusRenderServerThreadSanitizerHarness",
@@ -430,7 +430,7 @@ let targets: [Target] =
             dependencies: ["NucleusRenderServerRuntime", "NucleusConfig"],
             path: "compositor/compositor-core/Tests/NucleusRenderServerRuntimeTests",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .testTarget(
             name: "NucleusCompositorRendererLinuxTests",
@@ -504,7 +504,7 @@ let targets: [Target] =
             ],
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"]),
+                .enableExperimentalFeature("Lifetimes"),
             ]),
         .testTarget(
             name: "NucleusCompositorPolicyTests",
@@ -577,8 +577,8 @@ let targets: [Target] =
             name: "Nucleus",
             dependencies: [
                 "NucleusApp", "NucleusUI", "NucleusFoundation",
-                .target(name: "NucleusRenderSystemC", condition: .when(platforms: [.linux])),
                 .target(name: "NucleusMacHost", condition: .when(platforms: [.macOS])),
+                .target(name: "NucleusLinuxHost", condition: .when(platforms: [.linux])),
                 .target(name: "NucleusMetal", condition: .when(platforms: [.macOS])),
                 .target(name: "NucleusDmaBuf", condition: .when(platforms: [.linux])),
             ],
@@ -607,9 +607,6 @@ let targets: [Target] =
         .target(
             name: "NucleusLayers", dependencies: ["NucleusTypes", "NucleusFoundation"],
             path: "core/swift/Sources/NucleusLayers"),
-        .systemLibrary(
-            name: "NucleusRenderSystemC", path: "core/swiftpm/cmodules/NucleusRenderSystemC",
-            pkgConfig: linuxPkgConfig("nucleus-render-system")),
         .target(
             name: "NucleusTextBackendNative", path: "core/render-cxx/skia",
             cxxSettings: skiaCxxSettings + [skiaMacOSSourceHeaders]),
@@ -650,9 +647,6 @@ let targets: [Target] =
             ]),
         .target(
             name: "NucleusSkiaGraphiteBridge",
-            dependencies: [
-                .target(name: "NucleusRenderSystemC", condition: .when(platforms: [.linux]))
-            ],
             path: "core/swift/Sources/NucleusSkiaGraphite/cxx",
             cxxSettings: skiaCxxSettings + [skiaMacOSSourceHeaders],
             linkerSettings: [
@@ -668,7 +662,13 @@ let targets: [Target] =
                         "-lzlib", "-lwuffs", "-ldng_sdk", "-lpiex", "-Xlinker", "--end-group",
                         "-lvulkan",
                         "-landroid", "-llog", "-lz", "-ldl", "-lm",
-                    ], .when(platforms: [.android]))
+                    ], .when(platforms: [.android])),
+                // The system libraries Skia's Linux archives reference: Vulkan
+                // for Graphite, fontconfig and FreeType for its font manager.
+                .linkedLibrary("vulkan", .when(platforms: [.linux])),
+                .linkedLibrary("fontconfig", .when(platforms: [.linux])),
+                .linkedLibrary("freetype", .when(platforms: [.linux])),
+                .linkedLibrary("z", .when(platforms: [.linux])),
             ] + skiaAppleLinkerSettings),
         .target(
             name: "NucleusTextRenderingBridge",
@@ -974,6 +974,19 @@ let targets: [Target] =
             name: "NucleusFoundation",
             dependencies: ["NucleusTypes", "NucleusDiagnostics", "NucleusAppHostProtocols"],
             path: "foundation/Sources/NucleusFoundation"),
+        .executableTarget(
+            name: "NucleusLinuxHostFixtureApp",
+            dependencies: ["Nucleus"],
+            path: "integration-tests/window-client-conformance/Fixtures/NucleusLinuxHostFixtureApp"),
+        .testTarget(
+            name: "NucleusLinuxHostIntegrationTests",
+            dependencies: [
+                "NucleusLinuxHostFixtureApp", "NucleusCompositorWaylandRuntime",
+                "NucleusRenderServerTestSupport",
+            ],
+            path:
+                "integration-tests/window-client-conformance/Tests/NucleusLinuxHostIntegrationTests"
+        ),
         .testTarget(
             name: "NucleusWindowClientPasteboardIntegrationTests",
             dependencies: [
@@ -1064,7 +1077,7 @@ let targets: [Target] =
             name: "NucleusLinuxPrimitives", dependencies: ["NucleusLinuxPrimitivesC"],
             path: "platform-linux/Sources/NucleusLinuxPrimitives",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .target(
             name: "NucleusLinuxPrimitivesC", path: "platform-linux/Sources/NucleusLinuxPrimitivesC"),
@@ -1075,13 +1088,12 @@ let targets: [Target] =
                 .product(name: "SystemPackage", package: "swift-system"),
             ], path: "platform-linux/Sources/NucleusLinuxReactor",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .target(
             name: "NucleusLinuxReactorC", path: "platform-linux/Sources/NucleusLinuxReactorC"),
         .systemLibrary(
-            name: "NucleusLinuxDBusC", path: "platform-linux/Sources/NucleusLinuxDBusC",
-            pkgConfig: linuxPkgConfig("libsystemd")),
+            name: "NucleusLinuxDBusC", path: "platform-linux/Sources/NucleusLinuxDBusC"),
         .target(
             name: "NucleusLinuxDBus", dependencies: ["NucleusLinuxDBusC", "NucleusLinuxReactor"],
             path: "platform-linux/Sources/NucleusLinuxDBus"),
@@ -1098,20 +1110,20 @@ let targets: [Target] =
             dependencies: ["NucleusLinuxReactor", "NucleusLinuxReactorC"],
             path: "platform-linux/SanitizerHarnesses/NucleusLinuxThreadSanitizerHarness",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .testTarget(
             name: "NucleusLinuxPrimitivesTests",
             dependencies: ["NucleusLinuxPrimitives", "NucleusLinuxPrimitivesC"],
             path: "platform-linux/Tests/NucleusLinuxPrimitivesTests",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .testTarget(
             name: "NucleusLinuxReactorTests", dependencies: ["NucleusLinuxReactor"],
             path: "platform-linux/Tests/NucleusLinuxReactorTests",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .testTarget(
             name: "NucleusLinuxDBusTests", dependencies: ["NucleusLinuxDBus"],
@@ -1160,7 +1172,7 @@ let targets: [Target] =
                 "NucleusThemeAssetIO",
             ], path: "platform-linux/desktop/Benchmarks/NucleusLinuxBenchmarks",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .testTarget(
             name: "NucleusLinuxAccessibilityTests",
@@ -1324,7 +1336,8 @@ let targets: [Target] =
             dependencies: ["NucleusShellAuthWire", "NucleusShellPamC"],
             path: "shell/Sources/NucleusShellPamHelper"),
         .executableTarget(
-            name: "NucleusShellThreadSanitizerHarness", dependencies: ["NucleusShellRuntime"],
+            name: "NucleusShellThreadSanitizerHarness",
+            dependencies: ["NucleusWindowClientHost"],
             path: "shell/SanitizerHarnesses/NucleusShellThreadSanitizerHarness"),
         .executableTarget(
             name: "NucleusShell", dependencies: ["NucleusShellRuntime"],
@@ -1334,8 +1347,6 @@ let targets: [Target] =
         .testTarget(
             name: "NucleusShellAuthWireTests", dependencies: ["NucleusShellAuthWire"],
             path: "shell/auth-wire/Tests/NucleusShellInputTests"),
-        .target(
-            name: "NucleusShellSignalC", path: "shell/shell-kit/Sources/NucleusShellSignalC"),
         .target(
             name: "NucleusShellProcessC", path: "shell/shell-kit/Sources/NucleusShellProcessC"),
         .target(
@@ -1348,7 +1359,7 @@ let targets: [Target] =
                 "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
             ], path: "shell/shell-kit/Sources/NucleusShellProduct",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .target(
             name: "NucleusShellServices",
@@ -1380,7 +1391,8 @@ let targets: [Target] =
                 "NucleusWindowClientRuntime",
                 "NucleusWindowClientWayland", "NucleusWindowClientPasteboard",
                 "NucleusWindowClientRender",
-                "NucleusWindowClientInput", "NucleusWindowClientHost", "NucleusShellSignalC",
+                "NucleusWindowClientInput", "NucleusWindowClientHost",
+                "NucleusWindowClientProcessC",
                 "NucleusShellProduct", "NucleusShellAuth", "NucleusShellServices",
                 "NucleusLinuxPrimitives",
                 "NucleusLinuxPrimitivesC", "NucleusLinuxReactor", "NucleusLinuxReactorC",
@@ -1402,7 +1414,7 @@ let targets: [Target] =
                 "NucleusWindowClientWayland",
                 "NucleusWindowClientPasteboard", "NucleusWindowClientRender",
                 "NucleusWindowClientInput",
-                "NucleusWindowClientHost", "NucleusShellSignalC",
+                "NucleusWindowClientHost", "NucleusWindowClientProcessC",
             ], path: "shell/shell-kit/Tests/NucleusShellLoopTests"),
         .testTarget(
             name: "NucleusShellServicesTests",
@@ -1444,8 +1456,7 @@ let targets: [Target] =
         .testTarget(
             name: "TracyTests", dependencies: ["Tracy"], path: "swift-tracy/Tests/TracyTests"),
         .systemLibrary(
-            name: "VulkanC", path: "swift-vulkan/Sources/VulkanC",
-            pkgConfig: linuxPkgConfig("vulkan")),
+            name: "VulkanC", path: "swift-vulkan/Sources/VulkanC"),
         .target(
             name: "Vulkan", dependencies: ["VulkanC"], path: "swift-vulkan/Sources/Vulkan"),
         .executableTarget(
@@ -1468,8 +1479,7 @@ let targets: [Target] =
             name: "WaylandServerC", path: "swift-wayland/Sources/WaylandServerC",
             pkgConfig: linuxPkgConfig("wayland-server")),
         .systemLibrary(
-            name: "WaylandClientC", path: "swift-wayland/Sources/WaylandClientC",
-            pkgConfig: linuxPkgConfig("wayland-client")),
+            name: "WaylandClientC", path: "swift-wayland/Sources/WaylandClientC"),
         .target(
             name: "WaylandServer",
             dependencies: [
@@ -1478,7 +1488,7 @@ let targets: [Target] =
             ], path: "swift-wayland/Sources/WaylandServer",
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"]),
+                .enableExperimentalFeature("Lifetimes"),
             ]),
         .target(
             name: "WaylandServerDispatch",
@@ -1489,7 +1499,7 @@ let targets: [Target] =
             ], path: "swift-wayland/Sources/WaylandServerDispatch",
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"]),
+                .enableExperimentalFeature("Lifetimes"),
             ]),
         .target(
             name: "WaylandClientDispatch",
@@ -1499,14 +1509,14 @@ let targets: [Target] =
             ], path: "swift-wayland/Sources/WaylandClientDispatch",
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"]),
+                .enableExperimentalFeature("Lifetimes"),
             ]),
         .target(
             name: "WaylandClient", dependencies: ["WaylandClientC", "WaylandClientDispatch"],
             path: "swift-wayland/Sources/WaylandClient",
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"]),
+                .enableExperimentalFeature("Lifetimes"),
             ]),
         .testTarget(
             name: "WaylandClientCTests",
@@ -1528,13 +1538,13 @@ let targets: [Target] =
                 "WaylandProtocolsC",
             ], path: "swift-wayland/Tests/WaylandServerTests",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .testTarget(
             name: "WaylandClientTests", dependencies: ["WaylandClient", "WaylandClientDispatch"],
             path: "swift-wayland/Tests/WaylandClientTests",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .testTarget(
             name: "WaylandLoopbackTests",
@@ -1543,7 +1553,7 @@ let targets: [Target] =
                 "WaylandProtocolTypes", "WaylandProtocolsC",
             ], path: "swift-wayland/Tests/WaylandLoopbackTests",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .systemLibrary(
             name: "WaylandUtilC", path: "swift-wayland/protocol-runtime/Sources/WaylandUtilC"),
@@ -1564,8 +1574,7 @@ let targets: [Target] =
                 "NucleusThemeAssetIO",
             ], path: "window-client/Sources/NucleusWindowClientRuntime"),
         .systemLibrary(
-            name: "NucleusWindowClientXkbC", path: "window-client/Sources/NucleusWindowClientXkbC",
-            pkgConfig: linuxPkgConfig("xkbcommon")),
+            name: "NucleusWindowClientXkbC", path: "window-client/Sources/NucleusWindowClientXkbC"),
         .systemLibrary(
             name: "NucleusWindowClientVulkanWaylandC",
             path: "window-client/Sources/NucleusWindowClientVulkanWaylandC"),
@@ -1580,7 +1589,7 @@ let targets: [Target] =
             ], path: "window-client/Sources/NucleusWindowClientWayland",
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"]),
+                .enableExperimentalFeature("Lifetimes"),
             ]),
         .target(
             name: "NucleusWindowClientPasteboard",
@@ -1595,14 +1604,14 @@ let targets: [Target] =
                 "NucleusUIEmbedder",
             ], path: "window-client/Sources/NucleusWindowClientPasteboard",
             swiftSettings: [
-                .unsafeFlags(["-enable-experimental-feature", "Lifetimes"])
+                .enableExperimentalFeature("Lifetimes")
             ]),
         .target(
             name: "NucleusWindowClientRender",
             dependencies: [
                 "NucleusAppHostProtocols", "NucleusFoundation", "NucleusWindowClientRuntime",
                 "NucleusWindowClientWayland",
-                "WaylandClientDispatch", "Nucleus", "NucleusApp", "NucleusAppHostBundle",
+                "WaylandClientDispatch", "NucleusApp", "NucleusAppHostBundle",
                 "NucleusDmaBuf",
                 "NucleusLayers",
                 "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
@@ -1629,9 +1638,22 @@ let targets: [Target] =
             dependencies: [
                 "NucleusAppHostBundle", "NucleusAppHostProtocols", "NucleusDiagnostics",
                 "NucleusLinuxReactor", "NucleusRenderModel", "NucleusTextBackend", "NucleusUI",
-                "NucleusWindowClientContracts", "NucleusWindowClientRender",
-                "NucleusWindowClientWayland",
+                "NucleusWindowClientContracts", "NucleusWindowClientProcessC",
+                "NucleusWindowClientRender", "NucleusWindowClientWayland",
             ], path: "window-client/Sources/NucleusWindowClientHost"),
+        .target(
+            name: "NucleusWindowClientProcessC",
+            path: "window-client/Sources/NucleusWindowClientProcessC"),
+        .target(
+            name: "NucleusLinuxHost",
+            dependencies: [
+                "NucleusApp", "NucleusAppHostProtocols", "NucleusDiagnostics", "NucleusLayers",
+                "NucleusLinuxReactor", "NucleusRenderHost", "NucleusRenderModel", "NucleusUI",
+                "NucleusWindowClientContracts", "NucleusWindowClientHost",
+                "NucleusWindowClientProcessC", "NucleusWindowClientRender",
+                "NucleusWindowClientRuntime", "NucleusWindowClientWayland",
+                "WaylandClientDispatch",
+            ], path: "window-client/Sources/NucleusLinuxHost"),
         .testTarget(
             name: "NucleusWindowClientWaylandTests", dependencies: ["NucleusWindowClientWayland"],
             path: "window-client/Tests/NucleusWindowClientWaylandTests"),

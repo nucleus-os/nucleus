@@ -48,7 +48,6 @@ Desktop.ini
 *.node
 /core/build/
 /core/.gradle-out/
-/swift-sdk/source/build/
 
 # Android build and source state
 /core/android/.gradle/

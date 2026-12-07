@@ -1,11 +1,13 @@
 import Dispatch
 import Glibc
 package import NucleusAppHostProtocols
-import NucleusShellSignalC
+import NucleusWindowClientProcessC
 import Synchronization
 
-/// Thread-safe eventfd wake owned by the shell event loop.
-package final class ShellRenderWakeSink: AsyncRenderWakeSink {
+/// Thread-safe eventfd wake owned by a Wayland client's event loop: the
+/// renderer signals it from any thread when asynchronous render work
+/// completes, and the loop polls its descriptor.
+package final class NucleusDesktopRenderWakeSink: AsyncRenderWakeSink {
     private struct State: Sendable {
         var fileDescriptor: Int32
     }
@@ -17,7 +19,7 @@ package final class ShellRenderWakeSink: AsyncRenderWakeSink {
     }
 
     package init?() {
-        let fd = nucleus_shell_create_render_wake_fd()
+        let fd = nucleus_window_client_create_render_wake_fd()
         guard fd >= 0 else { return nil }
         state = Mutex(State(fileDescriptor: fd))
     }
@@ -31,14 +33,14 @@ package final class ShellRenderWakeSink: AsyncRenderWakeSink {
             guard state.fileDescriptor >= 0 else { return }
             // Serialize the syscall with close so a late producer cannot write
             // through a recycled descriptor number.
-            _ = nucleus_shell_signal_render_wake(state.fileDescriptor)
+            _ = nucleus_window_client_signal_render_wake(state.fileDescriptor)
         }
     }
 
     package func drain() -> Bool {
         state.withLock { state in
             guard state.fileDescriptor >= 0 else { return false }
-            return nucleus_shell_consume_render_wake(state.fileDescriptor) > 0
+            return nucleus_window_client_consume_render_wake(state.fileDescriptor) > 0
         }
     }
 
@@ -51,14 +53,14 @@ package final class ShellRenderWakeSink: AsyncRenderWakeSink {
     }
 }
 
-package func runShellThreadSanitizerHarness() {
+package func runDesktopRenderWakeThreadSanitizerHarness() {
     let producerCount = 8
     let requestsPerProducer = 2_048
     var exercisedDescriptorReuse = false
 
     for _ in 0..<64 {
-        guard let sink = ShellRenderWakeSink() else {
-            fatalError("failed to create shell render wake sink")
+        guard let sink = NucleusDesktopRenderWakeSink() else {
+            fatalError("failed to create the render wake sink")
         }
         let originalDescriptor = sink.fileDescriptor
         let group = DispatchGroup()
@@ -79,19 +81,19 @@ package func runShellThreadSanitizerHarness() {
         group.wait()
         sink.shutdown()
 
-        let replacement = nucleus_shell_create_render_wake_fd()
+        let replacement = nucleus_window_client_create_render_wake_fd()
         precondition(replacement >= 0)
         exercisedDescriptorReuse =
             exercisedDescriptorReuse
             || replacement == originalDescriptor
         for _ in 0..<256 { sink.signalRenderWork() }
         precondition(
-            nucleus_shell_consume_render_wake(replacement) == 0,
-            "a late shell render wake targeted a recycled descriptor")
+            nucleus_window_client_consume_render_wake(replacement) == 0,
+            "a late render wake targeted a recycled descriptor")
         close(replacement)
     }
 
     precondition(
         exercisedDescriptorReuse,
-        "shell render-wake stress did not exercise descriptor-number reuse")
+        "render-wake stress did not exercise descriptor-number reuse")
 }

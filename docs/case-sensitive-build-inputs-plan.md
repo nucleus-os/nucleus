@@ -24,7 +24,7 @@ native compilation.
 ## Phase 1 — Qualify case sensitivity through container mounts
 
 Status: complete. Apple `container` 1.7.1's virtiofs mounts preserve the source
-volume's name comparison: inside an Ubuntu 26.10 container, a file under
+volume's name comparison: inside an Ubuntu 26.04 container, a file under
 `ReactCommon/react/` on a case-sensitive APFS image does not resolve as
 `ReactCommon/React/`, and on a case-insensitive image it does. The
 case-insensitive behavior is what let reanimated 4.8.1's

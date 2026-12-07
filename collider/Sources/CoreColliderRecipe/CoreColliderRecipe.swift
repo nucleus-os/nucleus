@@ -7,11 +7,11 @@ package enum CoreEntrypoints {
     package static let androidBuild = ComponentEntrypointID(rawValue: "android.build")
     package static let androidNative = ComponentEntrypointID(rawValue: "android.native")
     package static let androidVerify = ComponentEntrypointID(rawValue: "android.verify")
-    package static let macSDKConsumer = ComponentEntrypointID(rawValue: "sdk.consumer")
-    package static let macSDKExport = ComponentEntrypointID(rawValue: "sdk.build")
+    package static let sdkConsumer = ComponentEntrypointID(rawValue: "sdk.consumer")
+    package static let sdkExport = ComponentEntrypointID(rawValue: "sdk.build")
     /// What protected main publishes: the release bundle `collider package
-    /// macos-sdk` copies out of the build store.
-    package static let macSDKRelease = ComponentEntrypointID(rawValue: "sdk.release")
+    /// sdk` copies out of the build store.
+    package static let sdkRelease = ComponentEntrypointID(rawValue: "sdk.release")
     /// The DocC site of the SDK's supported surface, as the release carries it.
     package static let macSDKDocs = ComponentEntrypointID(rawValue: "sdk.docs")
 }
@@ -21,7 +21,7 @@ package enum CoreTaskIDs {
     package static let gnInstall = TaskID(rawValue: "core.gn-install")
     package static let sources = TaskID(rawValue: "core.sources")
     package static let skiaSourceView = TaskID(rawValue: "core.skia-source-view")
-    package static let macOSSDKRelease = TaskID(rawValue: "sdk.release.macos-arm64")
+    package static let sdkRelease = TaskID(rawValue: "sdk.release")
     package static let macOSSDKDocs = TaskID(rawValue: "sdk.docs.macos-arm64")
     package static let androidNativeSDK = TaskID(rawValue: "core.native-sdk.android-arm64")
     package static let androidSkia = TaskID(rawValue: "core.skia.android-arm64")
@@ -121,6 +121,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         var roots: Set<TaskID> = []
         var linuxICULibraries: [NativeLinuxTarget: ArtifactReference] = [:]
         var nativeSDKs: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
+        var linuxSkia: [NativeLinuxTarget: ArtifactReference] = [:]
         for architecture in PlatformArchitecture.allCases {
             let target = NativeLinuxTarget(architecture: architecture)
             let sdkRoot = native.nativeSDK(for: target)
@@ -140,6 +141,7 @@ public enum CoreColliderRecipe: ColliderComponent {
             tasks += [skia.task, sdk.task]
             roots.insert(sdk.task.id)
             linuxICULibraries[target] = skia.icuLibrary
+            linuxSkia[target] = skia.buildDirectory
             nativeSDKs[target] = sdk.outputs
         }
         let androidToolchain = try AndroidToolchainVersions.load(
@@ -223,7 +225,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         let textBridge = packageRoot.appending("core/render-cxx/skia")
         let sdkArchiveTask = sdkArchive.build(
             inputs: [skiaHeaderRoots[0], graphiteBridge, textBridge].map { .sourceCheckout($0) },
-            locks: [.checkout("core-macos-sdk")],
+            locks: [.checkout("core-sdk")],
             action: try AnyColliderAction(
                 AssembleMacOSSkiaArchiveAction(
                     source: macOSSkia.buildDirectory.path,
@@ -236,59 +238,84 @@ public enum CoreColliderRecipe: ColliderComponent {
                         textBridge.appending("skia_text_backend.cpp"),
                     ],
                     archives: skiaArchives(for: .macOS))))
-        let sdkClosure = try MacOSSDKSourceClosure(graph: macOSSwiftPM.sourceGraph)
+        let sdkClosure = try SDKSourceClosure(graph: macOSSwiftPM.sourceGraph)
+        let linuxSkiaBundle = try LinuxSkiaSDKBundle(
+            component: descriptor.id,
+            root: context.buildRoot.appending("sdk/linux"),
+            skia: linuxSkia,
+            externalSources: sources.externalSources,
+            headerRoots: (skiaHeaderRoots[0], skiaHeaderRoots[1]),
+            bridgeSources: [
+                graphiteBridge.appending("Graphite.cpp"),
+                textBridge.appending("TextRegistry.cpp"),
+                textBridge.appending("skia_text_backend.cpp"),
+            ],
+            builder: native.builder,
+            lock: .checkout("core-sdk"))
         // The SDK's documentation and consumer build with the host's Xcode,
         // which planning identifies through the `/usr/bin` shim.
         let hostSwift = ArtifactInput.tool(.path("/usr/bin/swift"))
-        let sdkTree = MacOSSDKPackageTree(
+        let sdkTree = SDKPackageTree(
             sources: sdkClosure.targets.map {
-                MacOSSDKPackageTree.Source(name: $0.name, path: $0.path)
+                SDKPackageTree.Source(name: $0.name, path: $0.path)
             },
             tracyHeaders: macOSSwiftPM.context.packageRoot.appending(
                 "swift-tracy/third-party/tracy/public"),
-            packageFiles: macOSSwiftPM.context.packageRoot.appending("sdk-package"))
+            packageFiles: macOSSwiftPM.context.packageRoot.appending("sdk-package"),
+            resolved: macOSSwiftPM.context.packageRoot.appending("Package.resolved"),
+            packages: sdkClosure.packageDependencies)
         let snapshotPath = archivePath.removingLastComponent().appending("snapshot")
         var sdkSnapshot = TaskBuilder(
-            id: TaskID(rawValue: "sdk.export.macos-arm64"), component: descriptor.id)
+            id: TaskID(rawValue: "sdk.export"), component: descriptor.id)
         sdkSnapshot.consume(framework)
+        sdkSnapshot.consume(linuxSkiaBundle.bundle)
         let snapshot: ArtifactReference = try sdkSnapshot.output(
             "snapshot", path: snapshotPath, validation: .nonEmptyDirectory)
         let sdkSnapshotTask = sdkSnapshot.build(
-            inputs: sdkTree.inputs.map { .sourceCheckout($0) },
-            locks: [.checkout("core-macos-sdk")],
+            inputs: sdkTree.artifactInputs,
+            locks: [.checkout("core-sdk")],
             action: try AnyColliderAction(
-                PublishMacOSSDKSnapshotAction(
-                    tree: sdkTree, framework: framework.path,
-                    output: snapshotPath, manifest: sdkClosure.manifest)))
+                PublishSDKSnapshotAction(
+                    tree: sdkTree, targetDeclarations: sdkClosure.targetDeclarations,
+                    framework: framework.path,
+                    linuxBundle: linuxSkiaBundle.bundle.path, output: snapshotPath)))
         let docsWorkspace = context.buildRoot.appending("sdk/docs-macos-arm64")
         var sdkDocs = TaskBuilder(id: CoreTaskIDs.macOSSDKDocs, component: descriptor.id)
         sdkDocs.consume(snapshot)
         let docsAction = BuildMacOSSDKDocsAction(
             snapshot: snapshot.path, sources: sdkTree.sources,
-            productTargets: sdkClosure.productTargets, dependencies: sdkClosure.dependencies,
+            productTargets: sdkClosure.productTargets, dependencies: sdkClosure.macOSDependencies,
             workspace: docsWorkspace)
         let docs: ArtifactReference = try sdkDocs.output(
             "workspace", path: docsWorkspace, validation: .nonEmptyDirectory)
         let sdkDocsTask = sdkDocs.build(
-            inputs: sdkTree.inputs.map { .sourceCheckout($0) } + [hostSwift],
-            locks: [.checkout("core-macos-sdk")],
+            inputs: sdkTree.artifactInputs + [hostSwift],
+            locks: [.checkout("core-sdk")],
             action: try AnyColliderAction(docsAction))
         let releasePath = archivePath.removingLastComponent().appending("release")
         var sdkRelease = TaskBuilder(
-            id: CoreTaskIDs.macOSSDKRelease, component: descriptor.id)
+            id: CoreTaskIDs.sdkRelease, component: descriptor.id)
         sdkRelease.consume(zip)
         sdkRelease.consume(checksum)
+        sdkRelease.consume(linuxSkiaBundle.zip)
+        sdkRelease.consume(linuxSkiaBundle.checksum)
         sdkRelease.consume(docs)
         let _: ArtifactReference = try sdkRelease.output(
             "release", path: releasePath, validation: .nonEmptyDirectory)
         let sdkReleaseTask = sdkRelease.build(
-            inputs: sdkTree.inputs.map { .sourceCheckout($0) },
-            locks: [.checkout("core-macos-sdk")],
+            inputs: sdkTree.artifactInputs,
+            locks: [.checkout("core-sdk")],
             action: try AnyColliderAction(
-                AssembleMacOSSDKReleaseAction(
+                AssembleSDKReleaseAction(
                     tree: sdkTree, targetDeclarations: sdkClosure.targetDeclarations,
-                    zip: zip.path, checksum: checksum.path, docs: docsAction.archive,
-                    output: releasePath)))
+                    binaries: [
+                        .init(
+                            name: "NucleusSkia", zip: zip.path, checksum: checksum.path),
+                        .init(
+                            name: LinuxSkiaSDKBundle.name, zip: linuxSkiaBundle.zip.path,
+                            checksum: linuxSkiaBundle.checksum.path),
+                    ],
+                    docs: docsAction.archive, output: releasePath)))
         let consumerFixture = packageRoot.appending("integration-tests/sdk-consumer")
         let consumerWorkspace = context.buildRoot.appending("sdk/consumer-macos-arm64")
         var sdkConsumer = TaskBuilder(
@@ -305,13 +332,20 @@ public enum CoreColliderRecipe: ColliderComponent {
                     name: "host-operating-system",
                     value: ProcessInfo.processInfo.operatingSystemVersionString),
             ],
-            locks: [.checkout("core-macos-sdk")],
+            locks: [.checkout("core-sdk")],
             action: try AnyColliderAction(
                 BuildMacOSSDKConsumerAction(
                     fixture: consumerFixture, snapshot: snapshot.path, workspace: consumerWorkspace)
             ))
+        let linuxConsumer = try LinuxSDKConsumer(
+            component: descriptor.id,
+            fixture: consumerFixture,
+            snapshot: snapshot,
+            workspace: context.buildRoot.appending("sdk/consumer-linux"),
+            builder: native.builder,
+            lock: .checkout("core-sdk"))
         tasks +=
-            macOSTools.tasks + [
+            macOSTools.tasks + linuxSkiaBundle.tasks + linuxConsumer.tasks + [
                 androidSkia.task, androidNativeSDK.task, androidHost.task,
                 androidValidation.task, androidBuild, macOSSkia.task, macOSNativeSDK.task,
                 macOSTest, sdkArchiveTask, sdkSnapshotTask, sdkDocsTask,
@@ -322,12 +356,14 @@ public enum CoreColliderRecipe: ColliderComponent {
         }
         var storage: [StorageDeclaration] = [
             StorageDeclaration(
-                id: "core-macos-sdk-export",
+                id: "core-sdk-export",
                 owner: descriptor.id,
-                producers: [
-                    .task(sdkArchiveTask.id), .task(sdkSnapshotTask.id), .task(sdkDocsTask.id),
-                    .task(sdkReleaseTask.id), .task(sdkConsumerTask.id),
-                ],
+                producers: Set(
+                    ([
+                        sdkArchiveTask, sdkSnapshotTask, sdkDocsTask, sdkReleaseTask,
+                        sdkConsumerTask,
+                    ]
+                        + linuxSkiaBundle.tasks + linuxConsumer.tasks).map { .task($0.id) }),
                 storageClass: .published,
                 root: context.buildRoot.appending("sdk"),
                 safetyRoot: context.buildRoot,
@@ -434,9 +470,10 @@ public enum CoreColliderRecipe: ColliderComponent {
                     roots: [androidBuild.id]),
                 ComponentEntrypoint(id: .testDefault, roots: [macOSTest.id]),
                 ComponentEntrypoint(
-                    id: CoreEntrypoints.macSDKConsumer, roots: [sdkConsumerTask.id]),
-                ComponentEntrypoint(id: CoreEntrypoints.macSDKExport, roots: [sdkSnapshotTask.id]),
-                ComponentEntrypoint(id: CoreEntrypoints.macSDKRelease, roots: [sdkReleaseTask.id]),
+                    id: CoreEntrypoints.sdkConsumer,
+                    roots: Set([sdkConsumerTask.id] + linuxConsumer.tasks.map(\.id))),
+                ComponentEntrypoint(id: CoreEntrypoints.sdkExport, roots: [sdkSnapshotTask.id]),
+                ComponentEntrypoint(id: CoreEntrypoints.sdkRelease, roots: [sdkReleaseTask.id]),
                 ComponentEntrypoint(id: CoreEntrypoints.macSDKDocs, roots: [sdkDocsTask.id]),
             ],
             storage: storage)
@@ -1764,12 +1801,12 @@ private let ninjaTargets = ["skia", "skshaper", "skparagraph", "skunicode", "svg
 /// Which Skia a target receives. The container targets render through Vulkan
 /// and rasterize glyphs with FreeType; the macOS host renders through Metal and
 /// takes fonts and glyphs from CoreText.
-private enum SkiaPlatform {
+enum SkiaPlatform {
     case container
     case macOS
 }
 
-private func skiaArchives(for platform: SkiaPlatform) -> [String] {
+func skiaArchives(for platform: SkiaPlatform) -> [String] {
     [
         "libskia.a", "libskshaper.a", "libskparagraph.a",
         "libskunicode_core.a", "libskunicode_icu.a", "libsvg.a",
@@ -1784,7 +1821,7 @@ private func skiaArchives(for platform: SkiaPlatform) -> [String] {
         ]
 }
 
-private let requiredArchives = skiaArchives(for: .container)
+let requiredArchives = skiaArchives(for: .container)
 
 /// The arguments every target shares, in the order the container builds have
 /// always spelled them: the joined string is part of their task identity.
@@ -1833,9 +1870,9 @@ private func linuxGNArguments(_ target: NativeLinuxTarget) -> [String] {
         "skia_use_partition_alloc=false",
         "skia_use_fontconfig=true",
         #"extra_cflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"]"#,
-        #"extra_cflags_cc=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-nostdinc++","-isystem\#(target.containerLibCXXIncludeRoot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"]"#,
+        #"extra_cflags_cc=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"]"#,
         #"extra_asmflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)"]"#,
-        #"extra_ldflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-stdlib=libc++","-fuse-ld=lld","-L\#(target.containerLibCXXLibraryRoot)"]"#,
+        #"extra_ldflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-fuse-ld=lld","-L\#(target.containerSysrootLibraryRoot)"]"#,
         #"cc="/usr/bin/clang""#,
         #"cxx="/usr/bin/clang++""#,
     ] + commonGNArguments
@@ -2358,7 +2395,7 @@ private enum SkiaSourceViewFailure: Error, CustomStringConvertible {
     }
 }
 
-private struct RunSkiaBuildAction: ColliderAction {
+struct RunSkiaBuildAction: ColliderAction {
     static let kind: ActionKind = "core.build-skia"
 
     let pipeline: OCIExecutionPipeline

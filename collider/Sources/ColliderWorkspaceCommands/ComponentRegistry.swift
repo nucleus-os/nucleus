@@ -174,8 +174,7 @@ package struct ComponentRegistry {
         let swiftSDKConfiguration = try swiftTargetSDKGenerationConfiguration(
             environment: recipeEnvironment,
             android: androidToolchain,
-            inputs: targetSDKInputs,
-            runtimeBuilderBaseImage: nativeBuilder.configuration.image)
+            inputs: targetSDKInputs)
         let swiftTargetSDK = try SwiftTargetSDKColliderRecipe.prepare(
             swiftSDKConfiguration,
             reuseActiveGeneration: !forceSwiftSDKGeneration)
@@ -516,7 +515,7 @@ package struct ComponentRegistry {
                 destinations: [
                     ComponentEntrypointReference(
                         component: core,
-                        entrypoint: CoreEntrypoints.macSDKConsumer)
+                        entrypoint: CoreEntrypoints.sdkConsumer)
                 ]),
             ComponentEntrypointRoute(
                 spelling: "sdk",
@@ -524,7 +523,7 @@ package struct ComponentRegistry {
                 destinations: [
                     ComponentEntrypointReference(
                         component: core,
-                        entrypoint: CoreEntrypoints.macSDKExport)
+                        entrypoint: CoreEntrypoints.sdkExport)
                 ]),
             ComponentEntrypointRoute(
                 spelling: "sdk-docs",
@@ -656,7 +655,7 @@ package struct ComponentRegistry {
         expose(CoreEntrypoints.androidBuild, to: ["core"])
         expose(CoreEntrypoints.androidNative, to: ["core"])
         expose(CoreEntrypoints.androidVerify, to: ["core"])
-        expose(CoreEntrypoints.macSDKRelease, to: ["core"])
+        expose(CoreEntrypoints.sdkRelease, to: ["core"])
         expose(.build, to: ["swift-sdk"])
         return requests
     }
@@ -911,22 +910,22 @@ package struct ComponentRegistry {
             controls: controls)
     }
 
-    /// Builds the macOS SDK release bundle and copies it to `output`, which
+    /// Builds the SDK release bundle and copies it to `output`, which
     /// protected main uploads for the publication job. The bundle stays in the
     /// build store; the copy is the only thing that leaves it.
-    func packageMacOSSDK(output: FilePath, controls: TaskControls) async throws {
+    func packageSDK(output: FilePath, controls: TaskControls) async throws {
         let catalog = try await componentCatalog()
         guard
-            let release = catalog.tasks.first(where: { $0.id == CoreTaskIDs.macOSSDKRelease }),
+            let release = catalog.tasks.first(where: { $0.id == CoreTaskIDs.sdkRelease }),
             release.outputs.count == 1
         else {
-            throw WorkspaceFailure.message("the macOS SDK release is not in this catalog")
+            throw WorkspaceFailure.message("the SDK release is not in this catalog")
         }
         try await context.execute(
             catalog: catalog,
             requests: [
                 ComponentEntrypointRequest(
-                    entrypoint: CoreEntrypoints.macSDKRelease,
+                    entrypoint: CoreEntrypoints.sdkRelease,
                     selection: CoreColliderRecipe.descriptor.canonicalName)
             ],
             controls: controls)
@@ -937,7 +936,7 @@ package struct ComponentRegistry {
         }
         try files.copyTree(from: release.outputs[0].path, to: output)
         try context.console.diagnostic(
-            "macOS SDK release → \(CommandConsole.render(path: output.string))")
+            "SDK release → \(CommandConsole.render(path: output.string))")
     }
 
     func runAndroid(
@@ -1469,20 +1468,10 @@ package struct ComponentRegistry {
     private func swiftTargetSDKGenerationConfiguration(
         environment: [String: String],
         android: AndroidToolchainVersions,
-        inputs: SwiftTargetSDKInputs,
-        runtimeBuilderBaseImage: ArtifactReference
+        inputs: SwiftTargetSDKInputs
     ) throws -> SwiftTargetSDKGenerationConfiguration {
         let recipeRoot = context.layout.swiftSDK
         let inputsFile = recipeRoot.appending("target-sdk-inputs.json")
-        let sourceID =
-            environment["NUCLEUS_SWIFT_SOURCE_ID"].flatMap {
-                $0.isEmpty ? nil : $0
-            } ?? "swift-6.4-source"
-        let generatorSource = recipeRoot.appending("source/swift-sdk-generator")
-        let generatorSourceID =
-            environment["NUCLEUS_SWIFT_SDK_GENERATOR_SOURCE_ID"].flatMap {
-                $0.isEmpty ? nil : $0
-            } ?? sourceID
         let ndkRoot = try android.ndkRoot(
             environment: environment,
             validate: false,
@@ -1492,72 +1481,31 @@ package struct ComponentRegistry {
             hostBuildRoot: context.hostBuildRoot)
         let fixture = context.root.appending(
             "swift-sdk/validation/AndroidSDKConsumer")
-        let validator = recipeRoot.appending("validate-target-sdk-artifacts.sh")
-        let runtimeBuilderContext = recipeRoot.appending("runtime-build-container")
-        let runtimePreset = recipeRoot.appending(
-            "nucleus-target-runtime-presets.ini")
         let pkgConfigDirectory = recipeRoot.appending("pkgconfig")
         let swiftExecutable = FilePath(
             environment["SWIFT"] ?? "/usr/bin/swift")
         let artifactID = try swiftTargetSDKArtifactID(
             inputsFile: inputsFile,
             validationFixture: fixture,
-            validator: validator,
             ndkIdentity: android.ndk,
             xcodeIdentity: try ArtifactHasher.digest(file: swiftExecutable).description,
-            sourceID: sourceID,
-            runtimeBuilderContext: runtimeBuilderContext,
-            runtimePreset: runtimePreset,
-            pkgConfigDirectory: pkgConfigDirectory,
-            generatorSourceID: generatorSourceID)
-        let linuxTargets = try inputs.linuxTargets.map { target in
-            let buildID = try swiftTargetRuntimeBuildID(
-                inputs: inputs,
+            pkgConfigDirectory: pkgConfigDirectory)
+        let linuxTargets = inputs.linuxTargets.map { target in
+            SwiftLinuxTargetBuildConfiguration(
                 target: target,
-                sourceID: sourceID,
-                runtimeBuilderContext: runtimeBuilderContext,
-                runtimePreset: runtimePreset)
-            let root = paths.artifactRoot.appending(
-                "runtime-inputs/\(target.architecture.rawValue)/\(buildID)")
-            return SwiftLinuxTargetBuildConfiguration(
-                target: target,
-                runtimeBuildWorkspace: PersistentWorkspaceDeclaration(
-                    identity: PersistentWorkspaceIdentity(
-                        key: "swift-target-runtime-intermediates",
-                        artifactTarget: target.architecture.artifactTarget,
-                        role: "build"),
-                    capacityBytes: 200 * 1_024 * 1_024 * 1_024,
-                    filesystem: .ext4,
-                    journal: .writeback64MiB),
-                runtimeCompilerCacheWorkspace: PersistentWorkspaceDeclaration(
-                    identity: PersistentWorkspaceIdentity(
-                        key: "swift-target-runtime-ccache",
-                        artifactTarget: target.architecture.artifactTarget,
-                        role: "compiler-cache"),
-                    capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-                    filesystem: .ext4,
-                    journal: .writeback64MiB,
-                    retentionPolicy: .toolManagedLimit(
-                        maximumBytes: 50 * 1_024 * 1_024 * 1_024)),
-                runtimeInstall: root.appending("install"),
-                sysroot: root.appending("sysroot"))
+                toolchain: paths.artifactRoot.appending(
+                    "linux-toolchains/\(target.architecture.rawValue)/"
+                        + String(target.swiftToolchain.sha256.prefix(24))))
         }
         let generation = paths.artifactRoot.appending("generations/\(artifactID)")
         let nativeSysrootID = try swiftTargetSDKNativeSysrootID(
             inputs: inputs,
-            pkgConfigDirectory: pkgConfigDirectory,
-            generatorSourceID: generatorSourceID)
+            pkgConfigDirectory: pkgConfigDirectory)
         return SwiftTargetSDKGenerationConfiguration(
             inputs: inputs,
             inputsFile: inputsFile,
             androidAPILevel: android.minimumSDK,
             downloadRoot: paths.downloadRoot,
-            generatorSource: generatorSource,
-            generatorScratch: paths.generatorScratch,
-            sourceWorkspace: recipeRoot.appending("source"),
-            sourceID: sourceID,
-            runtimeBuilderContext: runtimeBuilderContext,
-            runtimeBuilderBaseImage: runtimeBuilderBaseImage,
             linuxTargets: linuxTargets,
             pkgConfigDirectory: pkgConfigDirectory,
             candidate: paths.artifactRoot.appending(
@@ -1568,13 +1516,10 @@ package struct ComponentRegistry {
                 "native-sysroots/\(nativeSysrootID)"),
             ndkRoot: ndkRoot,
             validationFixture: fixture,
-            validator: validator,
             swiftExecutable: swiftExecutable,
             sdkDiscoveryRoot: paths.artifactRoot.appending("discovery"),
             displacedRoot: paths.artifactRoot.appending("displaced/\(artifactID)"),
-            environment: swiftTargetSDKTaskEnvironment(
-                environment,
-                runtimeSourceID: sourceID))
+            environment: environment)
     }
 
 }

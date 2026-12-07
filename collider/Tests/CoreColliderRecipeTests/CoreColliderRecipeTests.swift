@@ -312,11 +312,11 @@ private func runGit(_ arguments: [String]) throws -> String {
 /// A local export's version is above every published one and differs whenever
 /// its contents do.
 @Test func macOSSDKSnapshotVersionsFollowTheirContents() {
-    let first = PublishMacOSSDKSnapshotAction.version(
+    let first = PublishSDKSnapshotAction.version(
         tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
     #expect(first == "0.9999.1266834886")
-    #expect(PublishMacOSSDKSnapshotAction.version(tree: "ffffffff00") == "0.9999.4294967295")
-    #expect(first != PublishMacOSSDKSnapshotAction.version(tree: "4b825dc7"))
+    #expect(PublishSDKSnapshotAction.version(tree: "ffffffff00") == "0.9999.4294967295")
+    #expect(first != PublishSDKSnapshotAction.version(tree: "4b825dc7"))
 }
 
 /// The site documents what the products re-export, each module under its own
@@ -340,7 +340,7 @@ private func runGit(_ arguments: [String]) throws -> String {
     try write("@_exported import UI\n", "Metal2D/M.swift")
     let root = FilePath(directory.path)
     let sources = ["Facade", "UI", "Types", "Hidden", "Metal2D"].map {
-        MacOSSDKPackageTree.Source(name: $0, path: root.appending($0))
+        SDKPackageTree.Source(name: $0, path: root.appending($0))
     }
     let action = BuildMacOSSDKDocsAction(
         snapshot: root.appending("snapshot"), sources: sources,
@@ -357,10 +357,11 @@ private func runGit(_ arguments: [String]) throws -> String {
     #expect(BuildMacOSSDKDocsAction.reexports(in: "// @_exported import Nope\n") == [])
 }
 
-/// A release names Skia by URL and checksum, so SwiftPM resolves the published
-/// tag with nothing but the network; the tree and zip are what the publisher
-/// uploads unchanged.
-@Test func macOSSDKReleaseNamesTheSkiaAssetByURLAndChecksum() async throws {
+/// A release names each Skia archive by URL and checksum, so SwiftPM resolves
+/// the published tag with nothing but the network; the tree and zips are what
+/// the publisher uploads unchanged. Package dependencies are required from the
+/// versions the monorepo resolves.
+@Test func sdkReleaseNamesEachSkiaAssetByURLAndChecksum() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-sdk-release-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -378,18 +379,35 @@ private func runGit(_ arguments: [String]) throws -> String {
     try write("zip", "build/NucleusSkia.xcframework.zip")
     let digest = String(repeating: "ab", count: 32)
     try write(digest + "\n", "build/NucleusSkia.xcframework.zip.sha256")
+    try write("linux", "build/NucleusSkiaLinux.artifactbundle.zip")
+    let linuxDigest = String(repeating: "cd", count: 32)
+    try write(linuxDigest + "\n", "build/NucleusSkiaLinux.artifactbundle.zip.sha256")
     try write("site", "docs/site.tar.gz")
+    try write(
+        """
+        {"pins": [{"identity": "swift-system", "kind": "remoteSourceControl",
+          "location": "https://github.com/apple/swift-system.git",
+          "state": {"revision": "abc", "version": "1.9.0"}}], "version": 3}
+        """, "Package.resolved")
 
     let root = FilePath(directory.path)
     let output = root.appending("release")
-    let action = AssembleMacOSSDKReleaseAction(
-        tree: MacOSSDKPackageTree(
+    let action = AssembleSDKReleaseAction(
+        tree: SDKPackageTree(
             sources: [.init(name: "Nucleus", path: root.appending("src/Nucleus"))],
             tracyHeaders: root.appending("tracy"),
-            packageFiles: root.appending("package-files")),
+            packageFiles: root.appending("package-files"),
+            resolved: root.appending("Package.resolved"), packages: ["swift-system"]),
         targetDeclarations: [".target(name: \"Nucleus\", dependencies: [])"],
-        zip: root.appending("build/NucleusSkia.xcframework.zip"),
-        checksum: root.appending("build/NucleusSkia.xcframework.zip.sha256"),
+        binaries: [
+            .init(
+                name: "NucleusSkia", zip: root.appending("build/NucleusSkia.xcframework.zip"),
+                checksum: root.appending("build/NucleusSkia.xcframework.zip.sha256")),
+            .init(
+                name: "NucleusSkiaLinux",
+                zip: root.appending("build/NucleusSkiaLinux.artifactbundle.zip"),
+                checksum: root.appending("build/NucleusSkiaLinux.artifactbundle.zip.sha256")),
+        ],
         docs: root.appending("docs/site.tar.gz"), output: output)
     let files = ColliderRuntime().actionFileSystem()
     let context = ActionContext(
@@ -403,13 +421,22 @@ private func runGit(_ arguments: [String]) throws -> String {
 
     let manifest = try String(
         contentsOfFile: output.appending("package/Package.swift").string, encoding: .utf8)
-    let url =
-        "https://github.com/nucleus-os/nucleus-sdk/releases/download/"
-        + "nucleus-skia-abababababababab/NucleusSkia.xcframework.zip"
+    let tag = AssembleSDKReleaseAction.binaryTag(checksums: [digest, linuxDigest])
+    #expect(tag.hasPrefix("nucleus-skia-") && tag.count == "nucleus-skia-".count + 16)
+    let base = "https://github.com/nucleus-os/nucleus-sdk/releases/download/\(tag)/"
     #expect(
         manifest.contains(
-            ".binaryTarget(name: \"NucleusSkia\", url: \"\(url)\", checksum: \"\(digest)\")"))
+            ".binaryTarget(name: \"NucleusSkia\", url: \"\(base)NucleusSkia.xcframework.zip\", "
+                + "checksum: \"\(digest)\")"))
+    #expect(
+        manifest.contains(
+            ".binaryTarget(name: \"NucleusSkiaLinux\", "
+                + "url: \"\(base)NucleusSkiaLinux.artifactbundle.zip\", checksum: \"\(linuxDigest)\")"
+        ))
     #expect(!manifest.contains("path: \"NucleusSkia.xcframework\""))
+    #expect(
+        manifest.contains(
+            ".package(url: \"https://github.com/apple/swift-system.git\", from: \"1.9.0\")"))
     #expect(manifest.contains(".target(name: \"Nucleus\", dependencies: [])"))
     #expect(
         FileManager.default.fileExists(
@@ -430,9 +457,9 @@ private func runGit(_ arguments: [String]) throws -> String {
         )
             == Data("zip".utf8))
     let record = try JSONDecoder().decode(
-        AssembleMacOSSDKReleaseAction.Record.self,
+        AssembleSDKReleaseAction.Record.self,
         from: Data(contentsOf: URL(fileURLWithPath: output.appending("release.json").string)))
-    #expect(record.binaryTag == "nucleus-skia-abababababababab")
+    #expect(record.binaryTag == tag)
     #expect(
         record.packageEntries == [
             ".claude-plugin", "Package.swift", "README.md", "Sources", "skills",
@@ -441,7 +468,11 @@ private func runGit(_ arguments: [String]) throws -> String {
     #expect(
         try String(contentsOfFile: output.appending("docs.tar.gz").string, encoding: .utf8)
             == "site")
-    #expect(record.checksum == digest)
+    #expect(
+        record.assets == [
+            .init(name: "NucleusSkia.xcframework.zip", checksum: digest),
+            .init(name: "NucleusSkiaLinux.artifactbundle.zip", checksum: linuxDigest),
+        ])
     #expect(record.repository == "nucleus-os/nucleus-sdk")
 
     // Re-running replaces the bundle rather than merging into it.

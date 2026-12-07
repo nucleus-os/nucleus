@@ -49,8 +49,15 @@ let package = Package(
 )
 ```
 
-- Published for macOS 27 on Apple silicon with Swift 6.4 (Xcode). Linux follows once the SDK is
-  published for it; keep app code to Nucleus's API so it carries over.
+- One package serves macOS 27 on Apple silicon (Xcode's Swift 6.4) and Linux on arm64 and x86_64
+  with glibc 2.43 or newer, such as Ubuntu 26.04 LTS (the official swift.org Swift 6.4 toolchain). Linux builds need the
+  development packages for the libraries the SDK links: `libwayland-dev libvulkan-dev
+  libxkbcommon-dev libfontconfig-dev libfreetype-dev libsystemd-dev zlib1g-dev`, without which the
+  link fails on a missing `-lwayland-client`, `-lvulkan`, or similar. Keep app code to Nucleus's API
+  and put platform frameworks such as Metal behind `#if canImport(Metal)` so it builds on both.
+- On Linux, `App.main()` opens Wayland windows through any compositor with xdg-shell, viewporter,
+  and fractional-scale support; the window renders with Vulkan at the compositor's preferred
+  scale. Input, text input, the clipboard, and external images on Linux are still to come.
 - Depend with `from:`, not `exact:`. Versions are `0.N.0` tags, one per protected-main revision
   that changed the SDK.
 - Developing against a local Nucleus checkout: its local SDK exports are versioned `0.9999.<n>`,

@@ -28,13 +28,13 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
     private static let environment = ["PATH": "/usr/bin:/bin"]
 
     let snapshot: FilePath
-    let sources: [MacOSSDKPackageTree.Source]
+    let sources: [SDKPackageTree.Source]
     let productTargets: [String]
     let dependencies: [String: [String]]
     let workspace: FilePath
 
     package init(
-        snapshot: FilePath, sources: [MacOSSDKPackageTree.Source],
+        snapshot: FilePath, sources: [SDKPackageTree.Source],
         productTargets: [String], dependencies: [String: [String]], workspace: FilePath
     ) {
         self.snapshot = snapshot
@@ -181,7 +181,7 @@ package struct BuildMacOSSDKDocsAction: ColliderAction, ColliderActionIdentity {
     }
 
     private var hostManifest: String {
-        let products = MacOSSDKSourceClosure.productNames.map {
+        let products = SDKSourceClosure.productNames.map {
             "                .product(name: \"\($0)\", package: \"nucleus-sdk\"),"
         }.joined(separator: "\n")
         return """

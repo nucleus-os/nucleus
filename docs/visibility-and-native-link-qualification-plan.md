@@ -28,7 +28,8 @@ client relies on first-party package visibility or testability.
 Run the complete root build and test graph, sanitizer harnesses, dynamic-library
 resolution checks, Android packaging, and both Linux runtime link validations.
 Verify C/C++ linkage names, `noexcept` containment, opaque-handle ownership, and
-libc++ closure at the actual executable and dynamic-library boundaries.
+each platform's C++ standard library closure at the actual executable and
+dynamic-library boundaries.
 
 Gate: every shipped product links and loads with only its declared native SDK
 artifacts and no external consumer requires an undeclared Swift symbol.

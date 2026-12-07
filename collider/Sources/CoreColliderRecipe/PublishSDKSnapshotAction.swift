@@ -1,22 +1,24 @@
 import ColliderCore
 import SystemPackage
 
-/// Commits the generated SDK package, with the Skia XCFramework beside it, to a
-/// bare repository a SwiftPM mirror can point the SDK's URL at.
+/// Commits the generated SDK package, with the Skia XCFramework and the Linux
+/// Skia artifact bundle beside it, to a bare repository a SwiftPM mirror can
+/// point the SDK's URL at.
 ///
 /// The snapshot's version is `0.9999.<n>`, where `n` comes from the commit's
 /// tree. Its minor is above every version the publisher assigns, so a game's
 /// `from:` requirement written against any published version accepts it, and
 /// its patch differs whenever its contents do, so SwiftPM never sees one
 /// version with two contents. `swift package update` picks up a new export.
-package struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
-    package static let kind: ActionKind = "core.publish-macos-sdk-snapshot"
+package struct PublishSDKSnapshotAction: ColliderAction, ColliderActionIdentity {
+    package static let kind: ActionKind = "core.publish-sdk-snapshot"
     private static let git = CommandSpec.Executable.path("/usr/bin/git")
 
-    let tree: MacOSSDKPackageTree
+    let tree: SDKPackageTree
+    let targetDeclarations: [String]
     let framework: FilePath
+    let linuxBundle: FilePath
     let output: FilePath
-    let manifest: String
 
     package static let localMinor = 9999
 
@@ -29,9 +31,10 @@ package struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIden
 
     package func encode(into encoder: inout IdentityEncoder) {
         tree.encode(into: &encoder)
+        encoder.appendSequence(targetDeclarations) { $0.append($1) }
         encoder.append(path: framework)
+        encoder.append(path: linuxBundle)
         encoder.append(path: output)
-        encoder.append(manifest)
         encoder.append("0.\(Self.localMinor)")
     }
 
@@ -40,6 +43,7 @@ package struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIden
             tools: [ActionToolRequirement("git", executable: Self.git, role: .semantic)],
             effects: tree.inputs.map { ActionEffect(.read, scope: .input($0)) } + [
                 ActionEffect(.read, scope: .input(framework)),
+                ActionEffect(.read, scope: .input(linuxBundle)),
                 ActionEffect(.readWrite, scope: .output(output)),
             ],
             executionPlatform: .macOSARM64Native)
@@ -51,8 +55,13 @@ package struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIden
         }
         let work = output.appending("package")
         let repository = output.appending("nucleus-sdk.git")
+        let manifest = SDKSourceClosure.snapshotManifest(
+            targetDeclarations: targetDeclarations,
+            packages: try tree.packageDependencies(files: context.files))
         try tree.write(manifest: manifest, to: work, files: context.files)
         try context.files.copyTree(from: framework, to: work.appending("NucleusSkia.xcframework"))
+        try context.files.copyTree(
+            from: linuxBundle, to: work.appending(LinuxSkiaSDKBundle.directoryName))
 
         try await git(
             ["init", "--bare", "--initial-branch=main", repository.string], in: output,
@@ -63,10 +72,10 @@ package struct PublishMacOSSDKSnapshotAction: ColliderAction, ColliderActionIden
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let version = Self.version(tree: tree)
         try await git(
-            arguments + ["commit", "-m", "Nucleus macOS SDK \(version)"], in: work, context: context
+            arguments + ["commit", "-m", "Nucleus SDK \(version)"], in: work, context: context
         )
         try await git(
-            arguments + ["tag", "-m", "Nucleus macOS SDK \(version)", version],
+            arguments + ["tag", "-m", "Nucleus SDK \(version)", version],
             in: work, context: context)
         try context.files.remove(work)
         try context.files.write(Array("\(version)\n".utf8), to: output.appending("version"))

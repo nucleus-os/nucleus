@@ -4,9 +4,11 @@ import SystemPackage
 /// The generated SDK package's source tree: every target's sources under
 /// `Sources/`, Tracy's public headers beside the bridge that compiles them, the
 /// package files (`sdk-package/`: the README and the agent skill with its
-/// plugin manifests) at the root, and the manifest. Snapshots and releases write the same tree and differ only in
-/// how the manifest names the Skia binary target.
-package struct MacOSSDKPackageTree: Hashable, Sendable {
+/// plugin manifests) at the root, and the manifest. Snapshots and releases
+/// write the same tree and differ only in how the manifest names the Skia
+/// binary targets. The monorepo's `Package.resolved` sets the version each
+/// package dependency is required from.
+package struct SDKPackageTree: Hashable, Sendable {
     package struct Source: Hashable, Sendable {
         let name: String
         let path: FilePath
@@ -20,14 +22,33 @@ package struct MacOSSDKPackageTree: Hashable, Sendable {
     let sources: [Source]
     let tracyHeaders: FilePath
     let packageFiles: FilePath
+    let resolved: FilePath
+    /// The identities of the packages whose products the SDK depends on.
+    let packages: [String]
 
-    package init(sources: [Source], tracyHeaders: FilePath, packageFiles: FilePath) {
+    package init(
+        sources: [Source], tracyHeaders: FilePath, packageFiles: FilePath,
+        resolved: FilePath, packages: [String]
+    ) {
         self.sources = sources
         self.tracyHeaders = tracyHeaders
         self.packageFiles = packageFiles
+        self.resolved = resolved
+        self.packages = packages
     }
 
-    var inputs: [FilePath] { sources.map(\.path) + [tracyHeaders, packageFiles] }
+    var inputs: [FilePath] { sources.map(\.path) + [tracyHeaders, packageFiles, resolved] }
+
+    /// What a task that writes the tree reads.
+    var artifactInputs: [ArtifactInput] {
+        (sources.map(\.path) + [tracyHeaders, packageFiles]).map { .sourceCheckout($0) }
+            + [.file(resolved)]
+    }
+
+    /// The package dependencies the manifest declares.
+    func packageDependencies(files: ActionFileSystem) throws -> [SDKPackageDependency] {
+        try SDKPackageDependency.resolved(try files.read(resolved), identities: packages)
+    }
 
     func encode(into encoder: inout IdentityEncoder) {
         encoder.appendSequence(sources) { encoder, source in
@@ -36,6 +57,8 @@ package struct MacOSSDKPackageTree: Hashable, Sendable {
         }
         encoder.append(path: tracyHeaders)
         encoder.append(path: packageFiles)
+        encoder.append(path: resolved)
+        encoder.appendSequence(packages) { $0.append($1) }
     }
 
     func write(manifest: String, to root: FilePath, files: ActionFileSystem) throws {

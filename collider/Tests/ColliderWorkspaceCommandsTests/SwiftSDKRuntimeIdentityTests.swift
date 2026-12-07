@@ -5,133 +5,59 @@ import Testing
 
 @testable import ColliderWorkspaceCommands
 
-@Test func targetSDKTaskEnvironmentUsesRuntimeSourceIdentity() {
-    let environment = swiftTargetSDKTaskEnvironment(
-        [
-            "NUCLEUS_SWIFT_SOURCE_ID": "checkout-source",
-            "NUCLEUS_BUILD_JOBS": "12",
-        ],
-        runtimeSourceID: "runtime-source")
+private let recipe = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .appendingPathComponent("swift-sdk", isDirectory: true)
 
-    #expect(environment["NUCLEUS_SWIFT_SOURCE_ID"] == "runtime-source")
-    #expect(environment["NUCLEUS_BUILD_JOBS"] == "12")
+private func recipePath(_ relative: String) -> FilePath {
+    FilePath(recipe.appendingPathComponent(relative).path)
 }
 
-@Test func targetRuntimeIdentityChangesOnlyWithRuntimeInputs() throws {
-    let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-    let recipe = root.appendingPathComponent("swift-sdk", isDirectory: true)
-    let inputs = try SwiftTargetSDKInputs.load(
-        from: FilePath(recipe.appendingPathComponent("target-sdk-inputs.json").path))
-    let builder = FilePath(
-        recipe.appendingPathComponent("runtime-build-container", isDirectory: true).path)
-    let preset = FilePath(
-        recipe.appendingPathComponent("nucleus-target-runtime-presets.ini").path)
-    let arm64 = try #require(
-        inputs.linuxTargets.first { $0.architecture == .arm64 })
-    let amd64 = try #require(
-        inputs.linuxTargets.first { $0.architecture == .amd64 })
+@Test func nativeSysrootIdentityIgnoresTheSwiftToolchain() throws {
+    let inputs = try SwiftTargetSDKInputs.load(from: recipePath("target-sdk-inputs.json"))
+    let pkgConfig = recipePath("pkgconfig")
+    func replacing(
+        _ architecture: SwiftTargetSDKInputs.LinuxArchitecture,
+        with change: (SwiftTargetSDKInputs.LinuxTarget) -> SwiftTargetSDKInputs.LinuxTarget
+    ) throws -> SwiftTargetSDKInputs {
+        var json =
+            try JSONSerialization.jsonObject(
+                with: JSONEncoder().encode(inputs)) as! [String: Any]
+        let targets = inputs.linuxTargets.map {
+            $0.architecture == architecture ? change($0) : $0
+        }
+        json["linuxTargets"] = try JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(targets))
+        return try JSONDecoder().decode(
+            SwiftTargetSDKInputs.self,
+            from: JSONSerialization.data(withJSONObject: json))
+    }
+    let otherToolchain = try replacing(.arm64) {
+        .init(
+            architecture: $0.architecture,
+            swiftToolchain: .init(
+                maximumResponseSize: $0.swiftToolchain.maximumResponseSize,
+                sha256: String(repeating: "0", count: 64),
+                url: $0.swiftToolchain.url),
+            ubuntuPackages: $0.ubuntuPackages)
+    }
+    let fewerPackages = try replacing(.arm64) {
+        .init(
+            architecture: $0.architecture,
+            swiftToolchain: $0.swiftToolchain,
+            ubuntuPackages: Array($0.ubuntuPackages.dropLast()))
+    }
 
-    let first = try swiftTargetRuntimeBuildID(
-        inputs: inputs,
-        target: arm64,
-        sourceID: "source-a",
-        runtimeBuilderContext: builder,
-        runtimePreset: preset)
-    let repeated = try swiftTargetRuntimeBuildID(
-        inputs: inputs,
-        target: arm64,
-        sourceID: "source-a",
-        runtimeBuilderContext: builder,
-        runtimePreset: preset)
-    let changedSource = try swiftTargetRuntimeBuildID(
-        inputs: inputs,
-        target: arm64,
-        sourceID: "source-b",
-        runtimeBuilderContext: builder,
-        runtimePreset: preset)
-    let otherArchitecture = try swiftTargetRuntimeBuildID(
-        inputs: inputs,
-        target: amd64,
-        sourceID: "source-a",
-        runtimeBuilderContext: builder,
-        runtimePreset: preset)
-    let sdkPackagesChanged = try swiftTargetRuntimeBuildID(
-        inputs: inputs,
-        target: SwiftTargetSDKInputs.LinuxTarget(
-            architecture: arm64.architecture,
-            runtimeUbuntuPackages: arm64.runtimeUbuntuPackages,
-            sdkUbuntuPackages: amd64.sdkUbuntuPackages),
-        sourceID: "source-a",
-        runtimeBuilderContext: builder,
-        runtimePreset: preset)
-    let runtimePackagesChanged = try swiftTargetRuntimeBuildID(
-        inputs: inputs,
-        target: SwiftTargetSDKInputs.LinuxTarget(
-            architecture: arm64.architecture,
-            runtimeUbuntuPackages: amd64.runtimeUbuntuPackages,
-            sdkUbuntuPackages: arm64.sdkUbuntuPackages),
-        sourceID: "source-a",
-        runtimeBuilderContext: builder,
-        runtimePreset: preset)
-
+    let first = try swiftTargetSDKNativeSysrootID(
+        inputs: inputs, pkgConfigDirectory: pkgConfig)
     #expect(first.count == 24)
-    #expect(repeated == first)
-    #expect(changedSource != first)
-    #expect(otherArchitecture != first)
-    #expect(sdkPackagesChanged == first)
-    #expect(runtimePackagesChanged != first)
-}
-
-@Test func targetSDKArtifactIdentityIncludesGeneratorSource() throws {
-    let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-    let recipe = root.appendingPathComponent("swift-sdk", isDirectory: true)
-    let inputs = FilePath(recipe.appendingPathComponent("target-sdk-inputs.json").path)
-    let fixture = FilePath(
-        root.appendingPathComponent(
-            "swift-sdk/validation/AndroidSDKConsumer",
-            isDirectory: true
-        ).path)
-    let validator = FilePath(
-        recipe.appendingPathComponent("validate-target-sdk-artifacts.sh").path)
-    let builder = FilePath(
-        recipe.appendingPathComponent("runtime-build-container", isDirectory: true).path)
-    let preset = FilePath(
-        recipe.appendingPathComponent("nucleus-target-runtime-presets.ini").path)
-    let pkgConfig = FilePath(
-        recipe.appendingPathComponent("pkgconfig", isDirectory: true).path)
-
-    let first = try swiftTargetSDKArtifactID(
-        inputsFile: inputs,
-        validationFixture: fixture,
-        validator: validator,
-        ndkIdentity: "ndk-fixture",
-        xcodeIdentity: "Xcode fixture",
-        sourceID: "runtime-source",
-        runtimeBuilderContext: builder,
-        runtimePreset: preset,
-        pkgConfigDirectory: pkgConfig,
-        generatorSourceID: "generator-a")
-    let changedGenerator = try swiftTargetSDKArtifactID(
-        inputsFile: inputs,
-        validationFixture: fixture,
-        validator: validator,
-        ndkIdentity: "ndk-fixture",
-        xcodeIdentity: "Xcode fixture",
-        sourceID: "runtime-source",
-        runtimeBuilderContext: builder,
-        runtimePreset: preset,
-        pkgConfigDirectory: pkgConfig,
-        generatorSourceID: "generator-b")
-
-    #expect(first.count == 24)
-    #expect(changedGenerator != first)
-
+    #expect(
+        try swiftTargetSDKNativeSysrootID(
+            inputs: otherToolchain, pkgConfigDirectory: pkgConfig) == first)
+    #expect(
+        try swiftTargetSDKNativeSysrootID(
+            inputs: fewerPackages, pkgConfigDirectory: pkgConfig) != first)
 }

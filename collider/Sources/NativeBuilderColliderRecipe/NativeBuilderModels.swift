@@ -57,11 +57,10 @@ package struct NativeLinuxTarget: Hashable, Sendable {
             + targetTriple + "/" + NucleusLinuxABI.sdkDirectoryName
     }
 
-    package var containerLibCXXIncludeRoot: String {
-        containerSwiftSDKRoot + "/usr/include/c++/v1"
-    }
-
-    package var containerLibCXXLibraryRoot: String {
+    /// The sysroot's multiarch library directory. Native links name it
+    /// explicitly, ahead of the guest's own multiarch fallback, so the sysroot
+    /// decides what a product links against wherever it carries the library.
+    package var containerSysrootLibraryRoot: String {
         containerSwiftSDKRoot + "/usr/lib/" + gnuArchitecture
     }
 

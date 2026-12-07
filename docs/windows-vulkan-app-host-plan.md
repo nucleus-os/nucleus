@@ -23,9 +23,10 @@ The first contributor milestone builds and runs locally from PowerShell on Windo
   `VK_KHR_win32_surface`, `VK_KHR_external_memory_win32`, and
   `VK_KHR_external_semaphore_win32`. Device creation fails without them.
 - **C++ runtime.** Windows links the MSVC STL and the Universal CRT, because
-  Swift's Windows C++ interoperability is built against the MSVC STL. Collider's
-  C++ runtime validation becomes per target. Linux, Android, and macOS assert
-  libc++. Windows asserts the MSVC STL and rejects libc++.
+  Swift's Windows C++ interoperability is built against the MSVC STL. This is
+  the rule every platform follows: each builds with its stock toolchain's C++
+  standard library, as the
+  [runtime architecture](nucleus-runtime-architecture.md) states.
 - **Build placement.** The native Windows role owns contributor execution. Mac-produced Windows artifacts and arm64 execution each have a separate qualification gate.
 - **COM.** Win32 services implement COM interfaces through function-pointer
   vtables. That is an external C contract demanding `@convention(c)` entry

@@ -40,6 +40,10 @@ set(RN_DEFS
     -DFOLLY_NO_CONFIG=1 -DFOLLY_MOBILE=0 -DFOLLY_CFG_NO_COROUTINES=1
     -DFOLLY_HAVE_CLOCK_GETTIME=1 -DFOLLY_HAVE_PTHREAD=1 -DFMT_USE_CONSTEVAL=0)
 set(RN_WARN -Wno-unused-parameter -Wno-comma -Wno-sign-compare)
+# ReactCommon names the fixed-width integer types in headers that reach
+# <cstdint> only through libc++'s transitive includes; libstdc++ does not
+# provide it that way, so every React Native unit includes it first.
+set(RN_PRELUDE -include cstdint)
 
 # Dependency include dirs every RN C++ unit needs.
 set(DEP_INCLUDES
@@ -191,21 +195,21 @@ rn_glob(RC_SRC "${RC}" "${RN_EXCLUDE_PATTERNS}"
     react/runtime react/runtime/hermes react/runtime/nativeviewconfig react/utils
     reactperflogger/fusebox reactperflogger/reactperflogger runtimeexecutor/platform/cxx/ReactCommon)
 add_library(react_native STATIC ${RC_SRC})
-target_compile_options(react_native PRIVATE -fexceptions -frtti ${RN_DEFS} ${RN_WARN})
+target_compile_options(react_native PRIVATE -fexceptions -frtti ${RN_PRELUDE} ${RN_DEFS} ${RN_WARN})
 target_include_directories(react_native PUBLIC ${RN_INCLUDES} ${DEP_INCLUDES})
 
 # ── react_cxx_platform ────────────────────────────────────────────────────────
 rn_glob(RCXXP_SRC "${RCXXP}" "${RCXXP_EXCLUDE_PATTERNS}"
     react/coremodules react/devsupport react/http react/io react/logging react/threading)
 add_library(react_cxx_platform STATIC ${RCXXP_SRC})
-target_compile_options(react_cxx_platform PRIVATE -fexceptions -frtti ${RN_DEFS} ${RN_WARN})
+target_compile_options(react_cxx_platform PRIVATE -fexceptions -frtti ${RN_PRELUDE} ${RN_DEFS} ${RN_WARN})
 target_include_directories(react_cxx_platform PUBLIC ${RN_INCLUDES} ${DEP_INCLUDES})
 
 # ── yogacore ──────────────────────────────────────────────────────────────────
 rn_glob(YOGA_SRC "${RC}/yoga" "${RN_EXCLUDE_PATTERNS}"
     yoga yoga/algorithm yoga/config yoga/debug yoga/event yoga/node)
 add_library(yogacore STATIC ${YOGA_SRC})
-target_compile_options(yogacore PRIVATE -fexceptions -frtti ${RN_DEFS} ${RN_WARN})
+target_compile_options(yogacore PRIVATE -fexceptions -frtti ${RN_PRELUDE} ${RN_DEFS} ${RN_WARN})
 target_include_directories(yogacore PUBLIC ${RC}/yoga ${DEP_INCLUDES})
 
 # ── React Native Worklets ───────────────────────────────────────────────────
@@ -213,7 +217,7 @@ file(GLOB_RECURSE WORKLETS_SRC CONFIGURE_DEPENDS
     "${WORKLETS_ROOT}/Common/cpp/worklets/*.cpp")
 add_library(worklets STATIC ${WORKLETS_SRC})
 target_compile_options(worklets PRIVATE
-    -fexceptions -frtti ${RN_DEFS} ${RN_WARN}
+    -fexceptions -frtti ${RN_PRELUDE} ${RN_DEFS} ${RN_WARN}
     -DNUCLEUS=1 -DWORKLETS_VERSION=0.14.1)
 target_include_directories(worklets PUBLIC
     ${WORKLETS_ROOT}/Common/cpp ${RN_INCLUDES} ${DEP_INCLUDES})
@@ -231,7 +235,7 @@ add_library(reanimated STATIC
     ${REANIMATED_CODEGEN_SRC}
     ${REANIMATED_NATIVE_VIEW_SRC})
 target_compile_options(reanimated PRIVATE
-    -fexceptions -frtti ${RN_DEFS} ${RN_WARN}
+    -fexceptions -frtti ${RN_PRELUDE} ${RN_DEFS} ${RN_WARN}
     -DNUCLEUS=1 -DREANIMATED_VERSION=4.8.1
     "-DREANIMATED_FEATURE_FLAGS=[RUNTIME_TEST_FLAG:false][DISABLE_COMMIT_PAUSING_MECHANISM:false][ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS:false][IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS:false][EXPERIMENTAL_CSS_ANIMATIONS_FOR_SVG_COMPONENTS:true][IOS_CSS_CORE_ANIMATION:false][ANDROID_CSS_PLATFORM_TRANSITIONS:false][USE_COMMIT_HOOK_ONLY_FOR_REACT_COMMITS:true][ENABLE_SHARED_ELEMENT_TRANSITIONS:true][USE_LEGACY_LAYOUT_ANIMATIONS_PROXY:false][FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS:false][USE_ANIMATION_BACKEND:true]")
 target_include_directories(reanimated PUBLIC

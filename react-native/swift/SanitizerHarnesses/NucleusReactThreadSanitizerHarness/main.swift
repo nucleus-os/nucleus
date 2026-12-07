@@ -64,13 +64,6 @@ enum NucleusReactThreadSanitizerHarness {
         try "setTimeout(function () {}, 1);\n"
             .write(to: source, atomically: true, encoding: .utf8)
 
-        var childEnvironment = environment
-        if let libcxx = try libcxxDirectory(environment: environment) {
-            childEnvironment["LD_LIBRARY_PATH"] = [
-                libcxx,
-                environment["LD_LIBRARY_PATH"],
-            ].compactMap { $0 }.joined(separator: ":")
-        }
         let hermesc = nativeSDKRoot + "/rn/lib/rn/hermes/bin/hermesc"
         let result = try spawn(
             executable: hermesc,
@@ -79,29 +72,12 @@ enum NucleusReactThreadSanitizerHarness {
                 "-out", bytecode.path,
                 source.path,
             ],
-            environment: childEnvironment)
+            environment: environment)
         guard result.status == 0 else {
             throw HarnessFailure.process(
                 "hermesc exited with \(result.status)")
         }
         return bytecode.path
-    }
-
-    private static func libcxxDirectory(
-        environment: [String: String]
-    ) throws -> String? {
-        let result = try spawn(
-            executable: "/usr/bin/env",
-            arguments: [
-                "clang++",
-                "-print-file-name=libc++.so.1",
-            ],
-            environment: environment,
-            captureOutput: true)
-        guard result.status == 0, !result.output.isEmpty else {
-            return nil
-        }
-        return (result.output as NSString).deletingLastPathComponent
     }
 
     private static func spawn(

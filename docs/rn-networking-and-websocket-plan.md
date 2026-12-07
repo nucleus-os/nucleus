@@ -119,6 +119,7 @@ Run one contract suite on Linux/arm64, Linux/x86_64, and Android/arm64. Measure
 large-transfer memory, callback latency, idle wakeups, cancellation latency, and
 teardown cleanliness.
 
-Gate: all targets expose the same RN behavior, use libc++, validate TLS through
+Gate: all targets expose the same RN behavior, link their platform's C++
+standard library, validate TLS through
 their declared trust store, and leave no worker, socket, request, callback, or
 temporary blob resource after runtime shutdown.

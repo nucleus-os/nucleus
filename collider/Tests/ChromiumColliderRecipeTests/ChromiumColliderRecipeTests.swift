@@ -10,28 +10,14 @@ import Testing
     let records = try chromiumUbuntuSnapshotIndexRecords(
         """
 
-        SHA512:
-         cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e 0 main/debian-installer/binary-arm64/Packages
-         \(String(repeating: "0123456789abcdef", count: 8)) 42 main/binary-arm64/Packages.gz
+        SHA256:
+         e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0 main/debian-installer/binary-arm64/Packages
+         0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef 42 main/binary-arm64/Packages.gz
         Description: fixture
         """)
 
     #expect(records["main/debian-installer/binary-arm64/Packages"]?.size == 0)
     #expect(records["main/binary-arm64/Packages.gz"]?.size == 42)
-    #expect(records["main/binary-arm64/Packages.gz"]?.digest.algorithm == .sha512)
-}
-
-@Test func ubuntuSnapshotIndexRequiresTheSignedSHA512List() {
-    // Ubuntu 26.10 signs only SHA-512; a release carrying only SHA-256 is not
-    // one this resolver can tie its indexes to.
-    #expect(throws: (any Error).self) {
-        try chromiumUbuntuSnapshotIndexRecords(
-            """
-
-            SHA256:
-             e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0 main/binary-arm64/Packages
-            """)
-    }
 }
 
 @Test func depotToolsMaterializesItsDeclaredCommitAndRejectsTrackedChanges() async throws {

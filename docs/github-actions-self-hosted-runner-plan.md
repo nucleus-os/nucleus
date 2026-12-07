@@ -169,7 +169,7 @@ later by self-hosted `main`. There is no GitHub-hosted overlay workflow or
 separately published overlay release.
 
 The same graph no longer creates entrypoint-only variants of the native image
-for Chromium or Swift target-runtime work. Those actions mount
+for Chromium work. Those actions mount
 their hashed operational entrypoint read-only and reuse the dependency image.
 Entrypoint changes therefore preserve the shared image layers and avoid repeated
 Apple Container import and unpack costs. Collider also verifies that every

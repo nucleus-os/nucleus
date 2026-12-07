@@ -75,6 +75,11 @@ public struct NucleusDesktopPopupConfiguration: Sendable, Equatable {
 public enum NucleusDesktopWindowEvent: Sendable, Equatable {
     case configured(width: Int32, height: Int32, serial: UInt32)
     case closeRequested
+    /// The compositor's preferred scale for the window's surface, such as
+    /// `1.25` or `2`. Render the next buffer at the logical size times this
+    /// scale and display it at the logical size with
+    /// `NucleusDesktopWindow.setDestinationSize(width:height:)`.
+    case preferredScale(Double)
 }
 
 public enum NucleusDesktopPopupEvent: Sendable, Equatable {

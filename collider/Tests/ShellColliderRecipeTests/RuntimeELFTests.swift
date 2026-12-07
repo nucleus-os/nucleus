@@ -45,16 +45,16 @@ import Testing
 }
 
 @Test func linuxABIContractRejectsUnknownDependencies() {
-    #expect(NucleusLinuxABI.minimumGlibcVersion == "2.44")
+    #expect(NucleusLinuxABI.minimumGlibcVersion == "2.43")
     #expect(NucleusLinuxABI.owner(ofSONAME: "libswiftCore.so") == .artifact)
-    #expect(NucleusLinuxABI.owner(ofSONAME: "libc++.so.1") == .artifact)
     #expect(NucleusLinuxABI.owner(ofSONAME: "libvulkan.so.1") == .host)
-    #expect(NucleusLinuxABI.owner(ofSONAME: "libstdc++.so.6") == nil)
-    // The artifact carries the libxml2 the target SDK builds, so the SONAME it
-    // owns follows that submodule. The 2.15 series produces `.so.16`; an
-    // artifact still importing the `.so.2` the 2.11 series produced is an
-    // unknown dependency rather than a satisfied one.
-    #expect(NucleusLinuxABI.owner(ofSONAME: "libxml2.so.16") == .artifact)
+    // Linux uses the system's C++ standard library, so libstdc++ belongs to the
+    // host and an artifact importing libc++ has a dependency nothing owns.
+    #expect(NucleusLinuxABI.owner(ofSONAME: "libstdc++.so.6") == .host)
+    #expect(NucleusLinuxABI.owner(ofSONAME: "libc++.so.1") == nil)
+    #expect(NucleusLinuxABI.owner(ofSONAME: "libc++abi.so.1") == nil)
+    // The official runtime's FoundationXML links the system's libxml2.
+    #expect(NucleusLinuxABI.owner(ofSONAME: "libxml2.so.16") == .host)
     #expect(NucleusLinuxABI.owner(ofSONAME: "libxml2.so.2") == nil)
 }
 
@@ -63,11 +63,11 @@ import Testing
         "0000 DF *UND* 0000 (GLIBC_2.38) fmod",
         artifact: "older")
     try validateGlibcImports(
-        "0000 DF *UND* 0000 (GLIBC_2.44) remainder",
+        "0000 DF *UND* 0000 (GLIBC_2.43) remainder",
         artifact: "baseline")
     #expect(throws: RuntimeELFFailure.self) {
         try validateGlibcImports(
-            "0000 DF *UND* 0000 (GLIBC_2.45) future",
+            "0000 DF *UND* 0000 (GLIBC_2.44) future",
             artifact: "future")
     }
 }
@@ -172,7 +172,7 @@ import Testing
     let bytes = try #require(reportBytes.withLock { $0 })
     let report = try JSONDecoder().decode(RuntimeELFReport.self, from: Data(bytes))
     #expect(report.staged == false)
-    #expect(report.minimumGlibcVersion == "2.44")
+    #expect(report.minimumGlibcVersion == "2.43")
     #expect(report.executables.count == 7)
     #expect(report.executables.map(\.name).contains("NucleusCompositor"))
     #expect(

@@ -34,42 +34,6 @@
 [submodule "swift-tracy/third-party/tracy"]
 	path = swift-tracy/third-party/tracy
 	url = https://github.com/nucleus-os/tracy.git
-[submodule "swift-sdk/source/libxml2"]
-	path = swift-sdk/source/libxml2
-	url = https://github.com/gnome/libxml2.git
-[submodule "swift-sdk/source/swift"]
-	path = swift-sdk/source/swift
-	url = git@github.com:nucleus-os/swift.git
-	branch = nucleus-6.4.3
-[submodule "swift-sdk/source/swift-collections"]
-	path = swift-sdk/source/swift-collections
-	url = https://github.com/apple/swift-collections.git
-[submodule "swift-sdk/source/swift-corelibs-foundation"]
-	path = swift-sdk/source/swift-corelibs-foundation
-	url = https://github.com/swiftlang/swift-corelibs-foundation.git
-[submodule "swift-sdk/source/swift-corelibs-libdispatch"]
-	path = swift-sdk/source/swift-corelibs-libdispatch
-	url = https://github.com/swiftlang/swift-corelibs-libdispatch.git
-[submodule "swift-sdk/source/swift-corelibs-xctest"]
-	path = swift-sdk/source/swift-corelibs-xctest
-	url = https://github.com/swiftlang/swift-corelibs-xctest.git
-[submodule "swift-sdk/source/swift-experimental-string-processing"]
-	path = swift-sdk/source/swift-experimental-string-processing
-	url = https://github.com/swiftlang/swift-experimental-string-processing.git
-[submodule "swift-sdk/source/swift-foundation"]
-	path = swift-sdk/source/swift-foundation
-	url = git@github.com:nucleus-os/swift-foundation.git
-	branch = nucleus-6.4.3
-[submodule "swift-sdk/source/swift-foundation-icu"]
-	path = swift-sdk/source/swift-foundation-icu
-	url = https://github.com/swiftlang/swift-foundation-icu.git
-[submodule "swift-sdk/source/swift-sdk-generator"]
-	path = swift-sdk/source/swift-sdk-generator
-	url = git@github.com:nucleus-os/swift-sdk-generator.git
-	branch = nucleus-6.4.3
-[submodule "swift-sdk/source/swift-testing"]
-	path = swift-sdk/source/swift-testing
-	url = https://github.com/swiftlang/swift-testing.git
 [submodule "swift-sdk/source/swift-build"]
 	path = swift-sdk/source/swift-build
 	url = git@github.com:nucleus-os/swift-build.git

@@ -124,7 +124,7 @@ discovery links have been validated or repaired, so no consumer can bypass
 discovery repair by following an otherwise reusable generation marker.
 
 Operational specialization does not create entrypoint-only child images.
-Chromium build and artifact tools and the Swift target-runtime builder select hashed, read-only mounted entrypoints
+Chromium build and artifact tools select hashed, read-only mounted entrypoints
 over their reusable dependency image. `OCIExecution` identity covers the mount
 and explicit entrypoint override. The task input covers the script bytes. This
 keeps an entrypoint edit out of the image store and prevents Apple Container

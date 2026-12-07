@@ -14,26 +14,16 @@ import Darwin
 func swiftTargetSDKArtifactID(
     inputsFile: FilePath,
     validationFixture: FilePath,
-    validator: FilePath,
     ndkIdentity: String,
     xcodeIdentity: String,
-    sourceID: String,
-    runtimeBuilderContext: FilePath,
-    runtimePreset: FilePath,
-    pkgConfigDirectory: FilePath,
-    generatorSourceID: String
+    pkgConfigDirectory: FilePath
 ) throws -> String {
     var encoder = IdentityEncoder()
     encoder.append(bytes: try ArtifactHasher.digest(file: inputsFile).bytes)
     encoder.append(bytes: try ArtifactHasher.digest(tree: validationFixture).bytes)
-    encoder.append(bytes: try ArtifactHasher.digest(file: validator).bytes)
     encoder.append(ndkIdentity)
     encoder.append(xcodeIdentity)
-    encoder.append(sourceID)
-    encoder.append(bytes: try ArtifactHasher.digest(tree: runtimeBuilderContext).bytes)
-    encoder.append(bytes: try ArtifactHasher.digest(file: runtimePreset).bytes)
     encoder.append(bytes: try ArtifactHasher.digest(tree: pkgConfigDirectory).bytes)
-    encoder.append(generatorSourceID)
     return shortenedDigest(ArtifactHasher.digest(bytes: encoder.bytes))
 }
 
@@ -41,30 +31,28 @@ func swiftTargetSDKArtifactID(
 ///
 /// Every C and C++ consumer of the Swift SDK reads the sysroot and nothing else
 /// from it: the compiler and linker resolve inside the builder image, and the
-/// bundle supplies `--sysroot`, the libc++ include root, and the libc++ library
-/// directory. `usr/lib/swift` and `usr/lib/swift_static` share that directory
+/// bundle supplies `--sysroot`, whose libstdc++ and glibc they compile and link
+/// against. `usr/lib/swift` and `usr/lib/swift_static` share that directory
 /// with the native content but are read by no such build.
 ///
-/// So this digest covers the Ubuntu packages every target unpacks, the
-/// first-party pkg-config files staged beside them, and the generator revision
-/// that lays the bundle out. It deliberately omits what determines only the
-/// Swift half -- the snapshot, the source closure, the host Xcode, the runtime
-/// builder context and preset -- and the validation inputs, which determine
+/// So this digest covers the Ubuntu packages every target unpacks and the
+/// first-party pkg-config files staged beside them. It deliberately omits what determines only the
+/// Swift half -- the snapshot, the official toolchains, and the host Xcode --
+/// and the validation inputs, which determine
 /// neither half. A change to any of those leaves the native sysroot identical,
 /// which is the claim `docs/task-identity-precision-plan.md` requires a snapshot
 /// rebase to verify by diffing the two generations with the Swift directories
 /// excluded.
 func swiftTargetSDKNativeSysrootID(
     inputs: SwiftTargetSDKInputs,
-    pkgConfigDirectory: FilePath,
-    generatorSourceID: String
+    pkgConfigDirectory: FilePath
 ) throws -> String {
     var encoder = IdentityEncoder()
     for target in inputs.linuxTargets.sorted(by: {
         $0.architecture.rawValue < $1.architecture.rawValue
     }) {
         encoder.append(target.architecture.rawValue)
-        for package in target.allUbuntuPackages {
+        for package in target.ubuntuPackages {
             // The resolved URL rather than the pool path, so an identity still
             // moves when the snapshot the packages are fetched from moves.
             encoder.append(inputs.url(for: package))
@@ -72,27 +60,6 @@ func swiftTargetSDKNativeSysrootID(
         }
     }
     encoder.append(bytes: try ArtifactHasher.digest(tree: pkgConfigDirectory).bytes)
-    encoder.append(generatorSourceID)
-    return shortenedDigest(ArtifactHasher.digest(bytes: encoder.bytes))
-}
-
-func swiftTargetRuntimeBuildID(
-    inputs: SwiftTargetSDKInputs,
-    target: SwiftTargetSDKInputs.LinuxTarget,
-    sourceID: String,
-    runtimeBuilderContext: FilePath,
-    runtimePreset: FilePath,
-) throws -> String {
-    var encoder = IdentityEncoder()
-    encoder.append(inputs.snapshot)
-    encoder.append(target.architecture.rawValue)
-    for package in target.runtimeUbuntuPackages {
-        encoder.append(inputs.url(for: package))
-        encoder.append(package.sha256)
-    }
-    encoder.append(sourceID)
-    encoder.append(bytes: try ArtifactHasher.digest(tree: runtimeBuilderContext).bytes)
-    encoder.append(bytes: try ArtifactHasher.digest(file: runtimePreset).bytes)
     return shortenedDigest(ArtifactHasher.digest(bytes: encoder.bytes))
 }
 

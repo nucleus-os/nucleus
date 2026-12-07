@@ -152,6 +152,57 @@ case "${1:-}" in
     done
     exit 0
     ;;
+  skia-sdk-library)
+    # One static library from a Skia build's archives, for the SDK's Linux
+    # artifact bundle. llvm-ar writes the symbol index for any ELF target, so
+    # the arm64 builder merges the x86_64 archives too.
+    shift
+    if [[ ! -d /build || ! -d /export || ! -w /export || "$#" -eq 0 ]]; then
+      echo "error: skia-sdk-library requires build and export roots plus archive names" >&2
+      exit 64
+    fi
+    find /export -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    {
+      echo "create /export/libNucleusSkia.a"
+      for archive in "$@"; do
+        if [[ "$archive" == */* || ! -f "/build/$archive" ]]; then
+          echo "error: missing Skia archive: $archive" >&2
+          exit 66
+        fi
+        echo "addlib /build/$archive"
+      done
+      echo "save"
+      echo "end"
+    } > /tmp/skia-sdk-library.mri
+    llvm-ar -M < /tmp/skia-sdk-library.mri
+    exit 0
+    ;;
+  skia-sdk-headers)
+    # The Skia headers the SDK's bridges include on Linux, found by the
+    # compiler rather than listed, copied under the Skia checkout or its
+    # dependencies' relative paths. Each argument is a bridge source whose
+    # directory holds its own include/ tree.
+    shift
+    if [[ ! -d /skia || ! -d /skia-deps || ! -d /export || ! -w /export || "$#" -eq 0 ]]; then
+      echo "error: skia-sdk-headers requires Skia, dependency, and export roots plus bridge sources" >&2
+      exit 64
+    fi
+    find /export -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    for bridge in "$@"; do
+      clang++ -std=c++20 -DSK_GRAPHITE -DSK_VULKAN -DNDEBUG -DSK_GAMMA_APPLY_TO_A8 \
+        -DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1 -MM -MT bridge -MF /tmp/bridge.d \
+        -I "$(dirname "$bridge")/include" -I /skia -I /skia-deps "$bridge"
+      sed -e 's/^bridge://' -e 's/\\$//' /tmp/bridge.d | tr ' ' '\n' | while read -r header; do
+        case "$header" in
+          /skia/*) relative="${header#/skia/}" ;;
+          /skia-deps/*) relative="${header#/skia-deps/}" ;;
+          *) continue ;;
+        esac
+        install -D --mode=0644 "$header" "/export/$relative"
+      done
+    done
+    exit 0
+    ;;
   react-native)
     if [[ ! -d /build || ! -w /build ]]; then
       echo "error: /build is not the writable external native build root" >&2
@@ -187,7 +238,7 @@ case "${1:-}" in
     shift
     ;;
   *)
-    echo "error: expected builder mode: swiftpm, javascript, wayland-generate, extract-gn, skia-linux, skia-android, skia-export, react-native, or wayland" >&2
+    echo "error: expected builder mode: swiftpm, javascript, wayland-generate, extract-gn, skia-linux, skia-android, skia-export, skia-sdk-library, skia-sdk-headers, react-native, or wayland" >&2
     exit 64
     ;;
 esac

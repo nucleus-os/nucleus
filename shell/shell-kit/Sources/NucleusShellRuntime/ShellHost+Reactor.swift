@@ -3,7 +3,7 @@ import NucleusLinuxDBus
 import NucleusLinuxReactor
 import NucleusShellAuth
 internal import NucleusShellServices
-import NucleusShellSignalC
+import NucleusWindowClientProcessC
 internal import NucleusUI
 internal import NucleusWindowClientInput
 import NucleusWindowClientPasteboard
@@ -209,7 +209,7 @@ extension ShellHost {
                 continue
             case .exitSignal:
                 if result.isTerminal || result.isReadable {
-                    _ = nucleus_shell_consume_exit_signal(exitSignalFD)
+                    _ = nucleus_window_client_consume_exit_signal(exitSignalFD)
                     outcome.shouldStop = true
                 }
             case .renderWake:

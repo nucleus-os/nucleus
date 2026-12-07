@@ -1,8 +1,8 @@
-import NucleusShellRuntime
+import NucleusWindowClientHost
 
 @main
 struct NucleusShellThreadSanitizerHarness {
     static func main() {
-        runShellThreadSanitizerHarness()
+        runDesktopRenderWakeThreadSanitizerHarness()
     }
 }

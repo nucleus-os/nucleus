@@ -27,14 +27,14 @@ done
 awk -v snapshot="$snapshot" '
     BEGIN { RS=""; FS="\n" }
     {
-        filename=""; size=""; sha512=""
+        filename=""; size=""; sha256=""
         for (i = 1; i <= NF; i++) {
             if ($i ~ /^Filename: /) filename=substr($i, 11)
             if ($i ~ /^Size: /) size=substr($i, 7)
-            if ($i ~ /^SHA512: /) sha512=substr($i, 9)
+            if ($i ~ /^SHA256: /) sha256=substr($i, 9)
         }
-        if (filename != "" && size != "" && sha512 != "") {
-            print "https://snapshot.ubuntu.com/ubuntu/" snapshot "/" filename "\t" size "\t" sha512
+        if (filename != "" && size != "" && sha256 != "") {
+            print "https://snapshot.ubuntu.com/ubuntu/" snapshot "/" filename "\t" size "\t" sha256
         }
     }
 ' "$lists"/*_Packages | sort -u > "$catalog"
@@ -68,7 +68,7 @@ sed -n "s/^'\([^']*\)'.*/\1/p" /output/install-uris.txt \
         url=$(printf '%b' "$escaped_url")
         record=$(awk -F '\t' -v url="$url" '$1 == url { print; exit }' "$catalog")
         if test -z "$record"; then
-            printf 'apt selected %s, which no indexed SHA512 record describes\n' "$url" >&2
+            printf 'apt selected %s, which no indexed SHA256 record describes\n' "$url" >&2
             exit 1
         fi
         printf 'install\t%s\n' "$record"

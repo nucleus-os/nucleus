@@ -185,8 +185,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
             arguments: [lock.string])
         var hostEnvironment = environment
         hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
-        hostEnvironment.removeValue(
-            forKey: "NUCLEUS_SWIFT_SDK_GENERATOR_SOURCE_ID")
         let command = CommandSpec(
             executable: .named("swift"),
             arguments: [
@@ -438,8 +436,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
         case .host:
             var hostEnvironment = environment
             hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
-            hostEnvironment.removeValue(
-                forKey: "NUCLEUS_SWIFT_SDK_GENERATOR_SOURCE_ID")
             processes = operations.enumerated().map { index, operation in
                 let results =
                     recordsTestResults
@@ -536,8 +532,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
         case .host:
             var hostEnvironment = environment
             hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
-            hostEnvironment.removeValue(
-                forKey: "NUCLEUS_SWIFT_SDK_GENERATOR_SOURCE_ID")
             binPathQuery = SwiftPMProcess(
                 stageName: "swift-package.products-publication",
                 execution: .host(

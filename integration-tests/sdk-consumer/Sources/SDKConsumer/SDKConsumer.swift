@@ -1,4 +1,6 @@
+#if os(macOS)
 import Metal
+#endif
 import Nucleus
 
 @main
@@ -10,6 +12,25 @@ struct SDKConsumer: App {
     }
 }
 
+#if os(Linux)
+/// On Linux the consumer is plain NucleusUI: its build links Skia from the
+/// SDK's artifact bundle and the host's system libraries.
+@MainActor
+private final class ConsumerView: View {
+    private let marker = View()
+
+    override init() {
+        super.init()
+        backgroundColor = Color(0.12, 0.48, 0.70, 1)
+        marker.backgroundColor = Color(0.9, 0.5, 0.1, 1)
+        addSubview(marker)
+    }
+
+    override func layout() {
+        marker.frame = Rect(x: 16, y: 16, width: 64, height: 64)
+    }
+}
+#else
 @MainActor
 private final class ConsumerView: View {
     private let image = ExternalImageView()
@@ -102,3 +123,4 @@ private final class Producer {
         case encoder
     }
 }
+#endif

@@ -154,9 +154,9 @@ path in its committed sources.
 Status: complete. Protected-main run 47703404228 verified `a8dce04b` and its
 `publish-sdk` job published `nucleus-os/nucleus-sdk` `0.1.0` with the Skia
 release `nucleus-skia-970d2a0ed873d177`. The release bundle is
-`sdk.release.macos-arm64`: the generated tree with a manifest naming Skia by
-URL and checksum, the XCFramework zip, and `release.json`, which `collider
-package macos-sdk --output` copies out of the build store and
+`sdk.release`: the generated tree with a manifest naming Skia by URL and
+checksum, the Skia archives, and `release.json`, which `collider package sdk
+--output` copies out of the build store and
 `tools/publish-nucleus-sdk.py` publishes. The publisher is the GitHub App
 `nucleus-sdk-publish`, installed only on `nucleus-os/nucleus-sdk` with
 contents write: its client ID is the repository variable
@@ -277,18 +277,43 @@ published version.
 
 ## Phase 7 — Linux SDK
 
-Status: deferred until the engine's Vulkan backend builds a Linux consumer.
+Status: active; follows the [Linux stock toolchain plan](linux-stock-toolchain-plan.md)
+and Phase 1 of the [Linux application host plan](linux-app-host-plan.md).
 
-The export gains `linux-arm64` and `linux-x86_64`: the render SDK's archives
-as static-library artifact bundles, `NucleusDesktop` as a product, and Linux
-sources in the generated tree. The Phase 3 consumer gains a Linux build on the
-container lanes.
+The published package builds on Linux with the official swift.org Swift 6.4
+toolchain and plain `swift build`, from the same manifest and repository as
+macOS.
 
-The samples check gains a Linux job per architecture on GitHub-hosted Ubuntu
-with the Swift 6.4 toolchain, building every sample that declares Linux
-support: `ui-basics` from the start, and `cutaway` once its renderer runs on
-the engine's Vulkan backend.
+- **Manifest.** The generated `Package.swift` carries each dependency's and
+  setting's platform conditions from the root manifest, so one manifest serves
+  both platforms. The root manifest states its Linux system libraries as
+  module-map `link` declarations and typed `.linkedLibrary` settings rather
+  than private pkg-config files, and its experimental features as
+  `.enableExperimentalFeature`, so every Linux setting the SDK closure reads
+  is one the SDK can carry. Package dependencies the closure reaches
+  (`swift-collections`, `swift-system`) are required `from:` the versions the
+  monorepo resolves.
+- **Native libraries.** `NucleusSkiaLinux.artifactbundle` is a SwiftPM
+  static-library artifact bundle: one `libNucleusSkia.a` per architecture,
+  merged by `llvm-ar` from the archives the monorepo's Linux builds link, and
+  one header tree the compiler discovers from the SDK's bridges. It ships
+  zipped beside the XCFramework in one Skia release named by both archives'
+  checksums.
+- **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
+  with `NucleusLinuxHost` as the default host. `NucleusEngine` on Linux
+  carries engine math, GPU, and profiling; its Vulkan backend joins with
+  Phase 6 of the [engine core plan](nucleus-engine-core-plan.md).
+- **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
+  on the host against the exported snapshot, then builds it offline in the
+  arm64 builder with the image's official toolchain and runs the engine
+  client.
+- **Samples.** After each publication, `check-samples-linux` builds every
+  sample that declares Linux support directly on GitHub-hosted Ubuntu 26.04
+  runners for arm64 and x86_64, with the pinned official toolchain
+  that `tools/install-swift-toolchain-linux.sh` installs. A sample's
+  `platforms` file limits where it builds; `cutaway` is macOS-only until its
+  renderer runs on the engine's Vulkan backend.
 
-Gate: the consumer builds on both Linux architectures against the export and,
-after the next publication, against the published tag, and the Linux samples
-check passes against that tag.
+Gate: the consumer builds on arm64 Linux against the export, and after the
+next publication the Linux samples check passes on both architectures against
+the published tag.

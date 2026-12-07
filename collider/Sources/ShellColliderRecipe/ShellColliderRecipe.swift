@@ -265,8 +265,6 @@ private struct BuildTracyReceiversAction: ColliderAction {
                     "-B", toolBuild.string,
                     "-DCMAKE_BUILD_TYPE=Release",
                     "-DDOWNLOAD_CAPSTONE=ON",
-                    "-DCMAKE_CXX_FLAGS=-stdlib=libc++",
-                    "-DCMAKE_EXE_LINKER_FLAGS=-stdlib=libc++ -static-libgcc",
                 ],
                 context: context)
             try await run(

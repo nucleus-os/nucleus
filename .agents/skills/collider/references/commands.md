@@ -218,7 +218,7 @@ Arguments and options:
 Subcommands:
 
 - `linux-runtime`: Assemble the complete Linux runtime package cohort.
-- `macos-sdk`: Assemble the macOS SDK release bundle and copy it out of the build store.
+- `sdk`: Assemble the SDK release bundle and copy it out of the build store.
 
 ## `collider package linux-runtime`
 
@@ -243,11 +243,11 @@ Arguments and options:
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
-## `collider package macos-sdk`
+## `collider package sdk`
 
-Assemble the macOS SDK release bundle and copy it out of the build store.
+Assemble the SDK release bundle and copy it out of the build store.
 
-Usage: `collider package macos-sdk [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] --output <output> [--version] [--help]`
+Usage: `collider package sdk [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] --output <output> [--version] [--help]`
 
 Arguments and options:
 

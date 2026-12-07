@@ -1,0 +1,78 @@
+# Linux application host plan
+
+Status: active.
+
+## Invariant
+
+On Linux, `@main struct MyApp: App` launches a standard Wayland client with no
+host-installation code, exactly as it launches an AppKit application on macOS.
+The application runs under any compositor that implements xdg-shell, the
+Nucleus compositor included, and its windows, input, text input, clipboard,
+and external images behave as they do on macOS.
+
+The shell drives `NucleusDesktopHost` from its own loop and never goes
+through `App.main()`. The application host is built on the same
+`NucleusDesktopHost`, renderer, and reactor, so the shell and a standalone
+application share one Wayland client stack.
+
+## Phase 1 — Present scenes as xdg-shell windows
+
+Status: active.
+
+`NucleusLinuxHost` conforms to `PlatformAppHost` over `NucleusDesktopHost`, in
+the window-client layer beside `NucleusWindowClientHost`, and `Nucleus`
+selects it as the default host on Linux the way it selects `NucleusMacHost` on
+macOS. It hard-requires xdg-shell, `wp_viewporter`, and
+`wp_fractional_scale_manager_v1`, which every current compositor provides.
+
+- Each presented scene is one `NucleusDesktopWindow`: title and application
+  ID (the executable's name) from the request, configure and resize, and
+  close requests that end the scene. The swapchain renders at the logical
+  size times the compositor's preferred scale and the surface's viewport
+  displays it at the logical size, so fractional scales are sharp.
+- `run()` drives the shell's loop on the main queue: the io_uring reactor
+  waits on the Wayland display, the eventfd render wake, and a signalfd for
+  SIGINT and SIGTERM, and a frame renders when something changed, paced to
+  the fastest output's refresh. Each frame samples every scene's
+  `requestFrames` callbacks at the predicted presentation time. The process
+  exits when its last window closes, on a signal, or when the compositor
+  goes away.
+- Rendering uses `NucleusWindowClientRenderEngine` on Vulkan, as the shell
+  does. The shell and the host share the render wake and the signal
+  descriptors from the window-client layer.
+
+Gate: a `gpuHeadless_` test launches a real `@main` application as a child
+process connected to the compositor's Wayland runtime through
+`WAYLAND_SOCKET`, observes it run frames in a configured window at the
+output's 1.5 fractional scale, and sees it exit with status 0 on SIGTERM. The
+application is a separate process because connection setup and Vulkan
+swapchain creation block on the compositor the test serves. Reading back the
+presented pixels needs a compositor fixture that composites client buffers,
+and lands with Phase 3's DMA-BUF import.
+
+## Phase 2 — Input, text input, clipboard, and cursor
+
+Status: planned.
+
+Seat input from `NucleusWindowClientInput` reaches NucleusUI as the same
+`Event` values the macOS host produces: pointer, scroll, pinch, and keys with
+xkb keymaps and repeat. Text input uses text-input-v3, the clipboard uses
+`NucleusWindowClientPasteboard`, and cursors use cursor-shape-v1.
+
+Gate: integration tests drive each input path through the headless
+compositor's virtual seat and observe the view tree's responses.
+
+## Phase 3 — External images over DMA-BUF
+
+Status: planned.
+
+`ExternalImageView` presents frames a producer renders outside NucleusUI as
+DMA-BUF imports with explicit synchronization, the Linux counterpart of the
+macOS Metal shared-event path. The producer API mirrors `MetalImageFrame`:
+the frame names its buffer, the point composition may sample it, and the
+point the producer may reuse it.
+
+Gate: a test producer's frames composite between sibling views and are
+released after the composition that sampled them, as the macOS external-image
+tests require, and the compositor fixture reads back the pixels of an
+application window, which completes Phase 1's gate.

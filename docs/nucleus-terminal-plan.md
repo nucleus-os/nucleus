@@ -41,12 +41,12 @@ much faster than the scalar path, and Highway and simdutf choose the widest
 instruction set the running CPU supports, so the baseline CPU target costs the
 fast path nothing. The macOS arm64
 build runs on the host. The Linux arm64 and x86_64 builds run in the native
-builder container with `-Dtarget=<architecture>-linux-gnu.2.44`, matching the
+builder container with `-Dtarget=<architecture>-linux-gnu.2.43`, matching the
 Nucleus glibc floor. Every build uses a new, empty `ZIG_GLOBAL_CACHE_DIR`,
 because a Zig 0.17 cache holding a package archive can crash the build. The
 fast path uses the bundled simdutf and Highway, never `-fsys=simdutf` or
 `-fsys=highway`: the bundled copies depend on no C++ standard library, so the
-single-libc++ rule holds without exception. Nucleus
+archive links into each platform's C++ closure unchanged. Nucleus
 links the static library, so no SONAME is installed or packaged.
 
 Gate: all three targets build from a cold store with container networking
@@ -54,7 +54,7 @@ disabled, and a rebuild with unchanged inputs reuses every task. Each archive
 contains the simdutf and Highway code paths, and a parse benchmark over a
 recorded output stream runs at the SIMD build's throughput on every target. Each archive
 references no C++ standard library symbol, the Linux archives bind no glibc
-symbol newer than 2.44, and the root package links each archive with no
+symbol newer than 2.43, and the root package links each archive with no
 duplicate or unresolved symbol.
 
 ## Phase 2 — Wrap the core and implement the session

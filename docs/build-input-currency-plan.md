@@ -18,12 +18,6 @@ supported build path produces.
 The following inputs are current against upstream and move only with the
 contract that pins them.
 
-- `swift-sdk/source/libxml2` at `v2.15.4`, deliberately ahead of the `v2.11.5`
-  upstream's `utils/update_checkout/update-checkout-config.json` pins. That pin
-  governs Windows and the Android SDK; Linux toolchains link the distribution's
-  libxml2, so upstream carries no Linux consumer of it. Ours is one: the target
-  SDK links the copy this submodule builds, and Ubuntu 26.10 ships the same
-  2.15.4 under the `libxml2.so.16` SONAME the 2.15 series produces.
 - The five React Native C++ submodules: folly `2024.11.18.00`, glog `0.3.5`,
   fmt `12.1.0`, double-conversion `1.1.6`, fast_float `8.0.0`. These match both
   React Native 0.87's and 0.88's `gradle/libs.versions.toml` exactly and follow
@@ -401,7 +395,10 @@ CMake 4.5.1, and no `llvm-project` checkout. `collider build swift-sdk --rebuild
 produced both architectures from the release sources, and protected-main run 47646555775 at `6b3a6d4b` completed the full catalog (128 tasks: 96 executed, 32 already valid, none failed).
 Packaging no longer runs under fakeroot: every package format declares root
 ownership itself, and 26.10's fakeroot crashes inside Foundation's directory
-enumeration.
+enumeration. The Ubuntu 26.10 baseline is superseded: Nucleus targets Ubuntu
+26.04 LTS at glibc 2.43, as the
+[portability plan](linux-distribution-portability-plan.md) records, and its
+apt chain verifies by SHA-256, the digest 26.04 signs.
 
 The builder images, the Chromium build container, and the target sysroot move
 to Ubuntu 26.10 at one `snapshot.ubuntu.com` timestamp. The Swift closure

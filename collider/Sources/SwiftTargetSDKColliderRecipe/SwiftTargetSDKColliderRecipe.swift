@@ -8,26 +8,15 @@ public struct SwiftTargetSDKStoragePaths: Equatable, Sendable {
     public let cacheRoot: FilePath
     public let artifactRoot: FilePath
     public let downloadRoot: FilePath
-    public let generatorScratch: FilePath
     public let rebuildLock: FilePath
 
     public init(cacheRoot: FilePath, hostBuildRoot: FilePath) {
         self.cacheRoot = cacheRoot
         artifactRoot = cacheRoot.appending("swift-target-sdks")
         downloadRoot = cacheRoot.appending("downloads/swift-target-sdks")
-        generatorScratch = hostBuildRoot.appending("work/swift-sdk-generator")
         rebuildLock = hostBuildRoot.appending(
             "state/locks/swift-target-sdk-rebuild.lock")
     }
-}
-
-public func swiftTargetSDKTaskEnvironment(
-    _ environment: [String: String],
-    runtimeSourceID: String
-) -> [String: String] {
-    var environment = environment
-    environment["NUCLEUS_SWIFT_SOURCE_ID"] = runtimeSourceID
-    return environment
 }
 
 public struct SwiftTargetSDKInputs: Codable, Equatable, Sendable {
@@ -75,6 +64,12 @@ public struct SwiftTargetSDKInputs: Codable, Equatable, Sendable {
         public let maximumResponseSize: Int64
         public let sha256: String
         public let url: String
+
+        public init(maximumResponseSize: Int64, sha256: String, url: String) {
+            self.maximumResponseSize = maximumResponseSize
+            self.sha256 = sha256
+            self.url = url
+        }
     }
 
     /// One Ubuntu package, named by where it sits in the archive pool rather
@@ -102,23 +97,21 @@ public struct SwiftTargetSDKInputs: Codable, Equatable, Sendable {
         }
     }
 
+    /// One Linux target: the official swift.org toolchain whose runtime the
+    /// SDK carries, and the Ubuntu packages its sysroot is assembled from.
     public struct LinuxTarget: Codable, Equatable, Sendable {
         public let architecture: LinuxArchitecture
-        public let runtimeUbuntuPackages: [UbuntuPackage]
-        public let sdkUbuntuPackages: [UbuntuPackage]
+        public let swiftToolchain: Input
+        public let ubuntuPackages: [UbuntuPackage]
 
         public init(
             architecture: LinuxArchitecture,
-            runtimeUbuntuPackages: [UbuntuPackage],
-            sdkUbuntuPackages: [UbuntuPackage]
+            swiftToolchain: Input,
+            ubuntuPackages: [UbuntuPackage]
         ) {
             self.architecture = architecture
-            self.runtimeUbuntuPackages = runtimeUbuntuPackages
-            self.sdkUbuntuPackages = sdkUbuntuPackages
-        }
-
-        public var allUbuntuPackages: [UbuntuPackage] {
-            runtimeUbuntuPackages + sdkUbuntuPackages
+            self.swiftToolchain = swiftToolchain
+            self.ubuntuPackages = ubuntuPackages
         }
     }
 
@@ -150,23 +143,15 @@ public struct SwiftTargetSDKInputs: Codable, Equatable, Sendable {
 
 public struct SwiftLinuxTargetBuildConfiguration: Sendable {
     public let target: SwiftTargetSDKInputs.LinuxTarget
-    public let runtimeBuildWorkspace: PersistentWorkspaceDeclaration
-    public let runtimeCompilerCacheWorkspace: PersistentWorkspaceDeclaration
-    public let runtimeInstall: FilePath
-    public let sysroot: FilePath
+    /// Where the runtime half of the target's official toolchain is unpacked.
+    public let toolchain: FilePath
 
     public init(
         target: SwiftTargetSDKInputs.LinuxTarget,
-        runtimeBuildWorkspace: PersistentWorkspaceDeclaration,
-        runtimeCompilerCacheWorkspace: PersistentWorkspaceDeclaration,
-        runtimeInstall: FilePath,
-        sysroot: FilePath
+        toolchain: FilePath
     ) {
         self.target = target
-        self.runtimeBuildWorkspace = runtimeBuildWorkspace
-        self.runtimeCompilerCacheWorkspace = runtimeCompilerCacheWorkspace
-        self.runtimeInstall = runtimeInstall
-        self.sysroot = sysroot
+        self.toolchain = toolchain
     }
 }
 
@@ -175,12 +160,6 @@ public struct SwiftTargetSDKGenerationConfiguration: RecipeConfiguration {
     public let inputsFile: FilePath
     public let androidAPILevel: UInt32
     public let downloadRoot: FilePath
-    public let generatorSource: FilePath
-    public let generatorScratch: FilePath
-    public let sourceWorkspace: FilePath
-    public let sourceID: String
-    public let runtimeBuilderContext: FilePath
-    public let runtimeBuilderBaseImage: ArtifactReference
     public let linuxTargets: [SwiftLinuxTargetBuildConfiguration]
     public let pkgConfigDirectory: FilePath
     public let candidate: FilePath
@@ -191,7 +170,6 @@ public struct SwiftTargetSDKGenerationConfiguration: RecipeConfiguration {
     public let nativeSysroot: FilePath
     public let ndkRoot: FilePath
     public let validationFixture: FilePath
-    public let validator: FilePath
     public let swiftExecutable: FilePath
     public let sdkDiscoveryRoot: FilePath
     public let displacedRoot: FilePath
@@ -202,12 +180,6 @@ public struct SwiftTargetSDKGenerationConfiguration: RecipeConfiguration {
         inputsFile: FilePath,
         androidAPILevel: UInt32,
         downloadRoot: FilePath,
-        generatorSource: FilePath,
-        generatorScratch: FilePath,
-        sourceWorkspace: FilePath,
-        sourceID: String,
-        runtimeBuilderContext: FilePath,
-        runtimeBuilderBaseImage: ArtifactReference,
         linuxTargets: [SwiftLinuxTargetBuildConfiguration],
         pkgConfigDirectory: FilePath,
         candidate: FilePath,
@@ -216,7 +188,6 @@ public struct SwiftTargetSDKGenerationConfiguration: RecipeConfiguration {
         nativeSysroot: FilePath,
         ndkRoot: FilePath,
         validationFixture: FilePath,
-        validator: FilePath,
         swiftExecutable: FilePath,
         sdkDiscoveryRoot: FilePath,
         displacedRoot: FilePath,
@@ -226,12 +197,6 @@ public struct SwiftTargetSDKGenerationConfiguration: RecipeConfiguration {
         self.inputsFile = inputsFile
         self.androidAPILevel = androidAPILevel
         self.downloadRoot = downloadRoot
-        self.generatorSource = generatorSource
-        self.generatorScratch = generatorScratch
-        self.sourceWorkspace = sourceWorkspace
-        self.sourceID = sourceID
-        self.runtimeBuilderContext = runtimeBuilderContext
-        self.runtimeBuilderBaseImage = runtimeBuilderBaseImage
         self.linuxTargets = linuxTargets
         self.pkgConfigDirectory = pkgConfigDirectory
         self.candidate = candidate
@@ -240,7 +205,6 @@ public struct SwiftTargetSDKGenerationConfiguration: RecipeConfiguration {
         self.nativeSysroot = nativeSysroot
         self.ndkRoot = ndkRoot
         self.validationFixture = validationFixture
-        self.validator = validator
         self.swiftExecutable = swiftExecutable
         self.sdkDiscoveryRoot = sdkDiscoveryRoot
         self.displacedRoot = displacedRoot
@@ -414,7 +378,7 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         tasks: [TaskDeclaration]
     ) -> [StorageDeclaration] {
         let artifactRoot = configuration.active.removingLastComponent()
-        let runtimeInputs = artifactRoot.appending("runtime-inputs")
+        let linuxToolchains = artifactRoot.appending("linux-toolchains")
         func producers(_ matches: (String) -> Bool, runtime: String) -> Set<StorageProducer> {
             let resolved = Set(
                 tasks.compactMap { matches($0.id.rawValue) ? StorageProducer.task($0.id) : nil })
@@ -478,13 +442,13 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
                 safetyRoot: artifactRoot,
                 retentionPolicy: .singleWorkingSet),
             StorageDeclaration(
-                id: "swift-target-sdk-runtime-inputs",
+                id: "swift-target-sdk-linux-toolchains",
                 owner: descriptor.id,
                 producers: writableProducers(
-                    in: runtimeInputs,
-                    runtime: "swift-sdk-runtime-inputs"),
+                    in: linuxToolchains,
+                    runtime: "swift-sdk-linux-toolchains"),
                 storageClass: .incremental,
-                root: runtimeInputs,
+                root: linuxToolchains,
                 safetyRoot: artifactRoot,
                 retentionPolicy: .singleWorkingSet),
             StorageDeclaration(
@@ -505,16 +469,6 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
                 // build's leftovers.
                 interruptedCandidateNaming: DirectoryNamePattern(
                     rawValue: #"^\.candidate-[0-9a-f]{24}$"#)),
-            StorageDeclaration(
-                id: "swift-sdk-generator-build",
-                owner: descriptor.id,
-                producers: producers(
-                    { $0 == "swift-sdk.build-sdk-generator" },
-                    runtime: "swift-sdk-rebuild"),
-                storageClass: .incremental,
-                root: configuration.generatorScratch,
-                safetyRoot: configuration.generatorScratch.removingLastComponent(),
-                retentionPolicy: .singleWorkingSet),
         ]
     }
 
@@ -534,31 +488,22 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         }
 
         let downloads = try downloadTasks(configuration)
-        let sanitizedPackages = try downloads.linux.map {
-            try sanitizeLinuxPackagesTask(configuration, downloads: $0)
+        let sysroots = try downloads.linux.map {
+            try linuxSysrootTask(configuration, downloads: $0)
         }
-        let sysroots = try configuration.linuxTargets.map { target in
-            try linuxSysrootTask(
-                configuration,
+        let toolchains = try configuration.linuxTargets.map { target in
+            try linuxToolchainTask(
                 target: target,
-                downloads: try linuxDownloads(
+                archive: try linuxDownloads(
                     for: target.target.architecture,
-                    in: downloads))
+                    in: downloads
+                ).toolchain)
         }
-        let runtimes = try zip(configuration.linuxTargets, sysroots).map { target, sysroot in
-            try linuxRuntimeTask(
-                configuration,
-                target: target,
-                builderImage: configuration.runtimeBuilderBaseImage,
-                sysroot: sysroot.artifact)
-        }
-        let generator = try generatorTask(configuration)
         let assembly = try assemblyTask(
             configuration,
             downloads: downloads,
-            sanitizedPackages: sanitizedPackages,
-            generator: generator,
-            runtimes: runtimes)
+            sysroots: sysroots,
+            toolchains: toolchains)
         let validation = try validationTasks(configuration, assembly: assembly)
         let activation = try activationTask(configuration, after: validation)
         let discoveries = try discoveryTasks(configuration, activation: activation)
@@ -570,9 +515,9 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
 
         let tasks =
             downloads.tasks
-            + sanitizedPackages.map(\.task)
-            + sysroots.map(\.task) + runtimes.map(\.task)
-            + [generator.task, assembly.task] + validation.tasks + [activation.task]
+            + sysroots.map(\.task)
+            + toolchains.map(\.task)
+            + [assembly.task] + validation.tasks + [activation.task]
             + discoveries.map(\.task)
             + [ready.task, facet.task]
         return SwiftTargetSDKTaskSet(
@@ -602,19 +547,9 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         let artifact: ArtifactReference
     }
 
-    private struct SysrootArtifact {
+    private struct ToolchainArtifact {
         let task: TaskDeclaration
-        let artifact: ArtifactReference
-    }
-
-    private struct RuntimeArtifact {
-        let task: TaskDeclaration
-        let install: ArtifactReference
-    }
-
-    private struct GeneratorArtifact {
-        let task: TaskDeclaration
-        let executable: ExecutableReference
+        let root: ArtifactReference
     }
 
     private struct AssemblyArtifacts {
@@ -626,7 +561,7 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
 
     private struct ValidationArtifacts {
         let tasks: [TaskDeclaration]
-        let marker: ArtifactReference
+        let executables: [ExecutableReference]
     }
 
     private struct ActivationArtifact {
@@ -652,37 +587,35 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
 
     private struct LinuxDownloads {
         let architecture: SwiftTargetSDKInputs.LinuxArchitecture
-        let runtimePackages: [DownloadArtifact]
-        let sdkPackages: [DownloadArtifact]
+        let toolchain: DownloadArtifact
+        let packages: [DownloadArtifact]
 
         var tasks: [TaskDeclaration] {
-            (runtimePackages + sdkPackages).map(\.task)
+            [toolchain.task] + packages.map(\.task)
         }
 
         var allPackages: [ArtifactReference] {
-            (runtimePackages + sdkPackages).map(\.artifact)
+            packages.map(\.artifact)
         }
     }
 
-    private struct SanitizedLinuxPackages {
+    private struct LinuxSysroot {
         let architecture: SwiftTargetSDKInputs.LinuxArchitecture
         let task: TaskDeclaration
-        let packages: [ArtifactReference]
+        let root: ArtifactReference
     }
 
     private static func validate(_ inputs: SwiftTargetSDKInputs) throws {
         guard !inputs.snapshot.isEmpty,
             !inputs.ubuntuSnapshot.isEmpty,
             inputs.linuxTargets.allSatisfy({
-                $0.allUbuntuPackages.allSatisfy { $0.path.hasPrefix("pool/") }
+                $0.ubuntuPackages.allSatisfy { $0.path.hasPrefix("pool/") }
             }),
             inputs.linuxTargets.map(\.architecture).sorted(by: { $0.rawValue < $1.rawValue })
                 == SwiftTargetSDKInputs.LinuxArchitecture.allCases.sorted(by: {
                     $0.rawValue < $1.rawValue
                 }),
-            inputs.linuxTargets.allSatisfy({
-                !$0.runtimeUbuntuPackages.isEmpty && !$0.sdkUbuntuPackages.isEmpty
-            })
+            inputs.linuxTargets.allSatisfy({ !$0.ubuntuPackages.isEmpty })
         else {
             throw SwiftTargetSDKRecipeFailure.invalidInput(
                 "Swift target SDK inputs are incomplete")
@@ -701,28 +634,26 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
             input: configuration.inputs.artifacts.androidSDK,
             destination: configuration.downloadRoot.appending("android-sdk.tar.gz"))
         let linux = try configuration.inputs.linuxTargets.map { target in
-            func tasks(
-                for packages: [SwiftTargetSDKInputs.UbuntuPackage],
-                role: String
-            ) throws -> [DownloadArtifact] {
-                try packages.enumerated().map { index, package in
-                    try downloadTask(
-                        id:
-                            "swift-sdk.download-ubuntu-\(target.architecture.rawValue)-\(role)-\(index)",
-                        input: SwiftTargetSDKInputs.Input(
-                            maximumResponseSize: 32 * 1_024 * 1_024,
-                            sha256: package.sha256,
-                            url: configuration.inputs.url(for: package)),
-                        destination: configuration.downloadRoot.appending(
-                            "ubuntu/\(target.architecture.rawValue)/\(package.fileName)"))
-                }
+            let architecture = target.architecture.rawValue
+            let toolchain = try downloadTask(
+                id: "swift-sdk.download-linux-\(architecture)-toolchain",
+                input: target.swiftToolchain,
+                destination: configuration.downloadRoot.appending(
+                    "swift-linux-\(architecture).tar.gz"))
+            let packages = try target.ubuntuPackages.enumerated().map { index, package in
+                try downloadTask(
+                    id: "swift-sdk.download-ubuntu-\(architecture)-\(index)",
+                    input: SwiftTargetSDKInputs.Input(
+                        maximumResponseSize: 32 * 1_024 * 1_024,
+                        sha256: package.sha256,
+                        url: configuration.inputs.url(for: package)),
+                    destination: configuration.downloadRoot.appending(
+                        "ubuntu/\(architecture)/\(package.fileName)"))
             }
-            let runtimeTasks = try tasks(for: target.runtimeUbuntuPackages, role: "runtime")
-            let sdkTasks = try tasks(for: target.sdkUbuntuPackages, role: "sdk")
             return LinuxDownloads(
                 architecture: target.architecture,
-                runtimePackages: runtimeTasks,
-                sdkPackages: sdkTasks)
+                toolchain: toolchain,
+                packages: packages)
         }
         return Downloads(
             host: host,
@@ -784,245 +715,79 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         return DownloadArtifact(task: task, artifact: artifact)
     }
 
-    private static func sanitizeLinuxPackagesTask(
+    private static func linuxSysrootTask(
         _ configuration: SwiftTargetSDKGenerationConfiguration,
         downloads: LinuxDownloads
-    ) throws -> SanitizedLinuxPackages {
-        let inputs = downloads.allPackages
+    ) throws -> LinuxSysroot {
+        let packages = downloads.allPackages
         let outputRoot = configuration.downloadRoot.appending(
-            "sanitized/\(downloads.architecture.rawValue)")
+            "sysroot/\(downloads.architecture.rawValue)")
         var builder = TaskBuilder(
             id: TaskID(
-                rawValue:
-                    "swift-sdk.sanitize-ubuntu-\(downloads.architecture.rawValue)-packages"),
+                rawValue: "swift-sdk.ubuntu-\(downloads.architecture.rawValue)-sysroot"),
             component: component)
-        for input in inputs {
-            builder.consume(input)
+        for package in packages {
+            builder.consume(package)
         }
-        let outputs: [ArtifactReference] = try inputs.enumerated().map {
-            index, _ in
-            try builder.output(
-                OutputSlotID(rawValue: "package-\(index)"),
-                path: outputRoot.appending("package-\(index).deb"),
-                validation: .regularFile)
-        }
+        let root: ArtifactReference = try builder.output(
+            "sysroot",
+            path: outputRoot.appending("root"),
+            validation: .nonEmptyDirectory)
         let task = builder.build(
             inputs: [],
             assessmentPolicy: .incremental,
             action: try AnyColliderAction(
-                SanitizeLinuxSDKPackagesAction(
-                    inputs: inputs.map(\.path),
-                    outputRoot: outputRoot,
-                    outputs: outputs.map(\.path),
-                    environment: configuration.environment)))
-        return SanitizedLinuxPackages(
+                AssembleLinuxSysrootAction(
+                    packages: packages.map(\.path),
+                    outputRoot: outputRoot)))
+        return LinuxSysroot(
             architecture: downloads.architecture,
             task: task,
-            packages: outputs)
+            root: root)
     }
 
-    private static func linuxSysrootTask(
-        _ configuration: SwiftTargetSDKGenerationConfiguration,
+    /// Unpacks the runtime half of a target's official Linux toolchain, the
+    /// part a target SDK carries. The compiler and host tools stay in the
+    /// archive.
+    private static func linuxToolchainTask(
         target: SwiftLinuxTargetBuildConfiguration,
-        downloads: LinuxDownloads
-    ) throws -> SysrootArtifact {
+        archive: DownloadArtifact
+    ) throws -> ToolchainArtifact {
         let architecture = target.target.architecture
         var builder = TaskBuilder(
             id: TaskID(
-                rawValue:
-                    "swift-sdk.prepare-linux-\(architecture.rawValue)-libcxx-sysroot"),
+                rawValue: "swift-sdk.unpack-linux-\(architecture.rawValue)-toolchain"),
             component: component)
-        for package in downloads.runtimePackages {
-            builder.consume(package.artifact)
-        }
-        let artifact: ArtifactReference = try builder.output(
-            "sysroot",
-            path: target.sysroot,
+        builder.consume(archive.artifact)
+        let root: ArtifactReference = try builder.output(
+            "toolchain",
+            path: target.toolchain,
             validation: .nonEmptyDirectory)
+        let _: ArtifactReference = try builder.output(
+            "swift-core-runtime",
+            path: target.toolchain.appending("usr/lib/swift/linux/libswiftCore.so"),
+            validation: .regularFile)
         let task = builder.build(
             inputs: [],
-            locks: [.checkout("swift-linux-\(architecture.rawValue)-runtime-inputs")],
+            locks: [.checkout("swift-target-sdk-linux-toolchains")],
             assessmentPolicy: .incremental,
-            action:
-                try AnyColliderAction(
-                    PrepareLinuxSysrootAction(
-                        sysroot: target.sysroot,
-                        architecture: architecture.gnuArchitecture,
-                        packages: downloads.runtimePackages.map(\.artifact.path),
-                        environment: configuration.environment)))
-        return SysrootArtifact(task: task, artifact: artifact)
-    }
-
-    private static func linuxRuntimeTask(
-        _ configuration: SwiftTargetSDKGenerationConfiguration,
-        target: SwiftLinuxTargetBuildConfiguration,
-        builderImage: ArtifactReference,
-        sysroot: ArtifactReference
-    ) throws -> RuntimeArtifact {
-        let architecture = target.target.architecture
-        let runtimeLibrary = target.runtimeInstall.appending(
-            "usr/lib/swift/linux/libswiftCore.so")
-        let swiftTestingModule = target.runtimeInstall.appending(
-            "usr/lib/swift/linux/Testing.swiftmodule/\(architecture.triple).swiftinterface")
-        let swiftTestingLibrary = target.runtimeInstall.appending(
-            "usr/lib/swift/linux/libTesting.so")
-        let mounts = [
-            OCIMount(
-                source: configuration.sourceWorkspace,
-                target: "/src",
-                access: .readOnly),
-            OCIMount(
-                source: configuration.inputsFile.removingLastComponent(),
-                target: "/recipe",
-                access: .readOnly),
-            OCIMount(
-                source: configuration.runtimeBuilderContext,
-                target: "/runtime-builder",
-                access: .readOnly),
-            OCIMount(
-                source: target.sysroot,
-                target: "/target-sysroot",
-                access: .readOnly),
-            OCIMount(
-                boundedExport: target.runtimeInstall,
-                target: "/output"),
-        ]
-        var containerEnvironment = [
-            "CCACHE_BASEDIR": "/",
-            "CCACHE_DIR": "/ccache",
-            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
-            "NUCLEUS_TARGET_ARCHITECTURE": architecture.swiftBuildArchitecture,
-            "NUCLEUS_TARGET_GNU_ARCHITECTURE": architecture.gnuArchitecture,
-            "NUCLEUS_TARGET_TRIPLE": architecture.triple,
-        ]
-        // A job count must not be planted here. This environment reaches the
-        // task identity, so a value derived from the host would give the same
-        // runtime build a different identity on every differently sized
-        // machine and nothing either produced could be shared. The entrypoint
-        // reads the processor count of the container it is already inside,
-        // which is the allocation, and needs nothing passed in. An explicit
-        // value still wins, for a machine that has to be told something else.
-        if let jobs = configuration.environment["NUCLEUS_BUILD_JOBS"],
-            !jobs.isEmpty
-        {
-            containerEnvironment["NUCLEUS_BUILD_JOBS"] = jobs
-        }
-        var taskBuilder = TaskBuilder(
-            id: TaskID(
-                rawValue: "swift-sdk.build-linux-\(architecture.rawValue)-runtime"),
-            component: component)
-        taskBuilder.consume(sysroot)
-        taskBuilder.consume(builderImage)
-        let install: ArtifactReference = try taskBuilder.output(
-            "runtime-install",
-            path: target.runtimeInstall,
-            validation: .nonEmptyDirectory)
-        let _: ArtifactReference = try taskBuilder.output(
-            "swift-core-runtime",
-            path: runtimeLibrary,
-            validation: .regularFile)
-        let _: ArtifactReference = try taskBuilder.output(
-            "swift-testing-module",
-            path: swiftTestingModule,
-            validation: .regularFile)
-        let _: ArtifactReference = try taskBuilder.output(
-            "swift-testing-runtime",
-            path: swiftTestingLibrary,
-            validation: .regularFile)
-        let task = taskBuilder.build(
-            inputs: [
-                .file(
-                    configuration.inputsFile.removingLastComponent().appending(
-                        "nucleus-target-runtime-presets.ini")),
-                .file(
-                    configuration.runtimeBuilderContext.appending(
-                        "entrypoint.sh")),
-                .file(
-                    configuration.runtimeBuilderContext.appending(
-                        "nucleus-target-swiftc")),
-                .string(name: "swift-source-gitlinks", value: configuration.sourceID),
-            ],
-            locks: [.checkout("swift-linux-\(architecture.rawValue)-runtime")],
-            assessmentPolicy: .incremental,
-            action:
-                try AnyColliderAction(
-                    BuildSwiftLinuxRuntimeAction(
-                        install: target.runtimeInstall,
-                        execution: OCIExecution(
-                            executionPlatform: .linuxARM64OCI,
-                            artifactTarget: architecture.artifactTarget,
-                            imageID: builderImage.path,
-                            hostname: "swift-linux-\(architecture.rawValue)-runtime",
-                            workingDirectory: "/src",
-                            hostWorkingDirectory: configuration.sourceWorkspace,
-                            mounts: mounts,
-                            persistentWorkspaceMounts: [
-                                OCIPersistentWorkspaceMount(
-                                    workspace: target.runtimeBuildWorkspace,
-                                    target: "/build",
-                                    access: .readWrite),
-                                OCIPersistentWorkspaceMount(
-                                    workspace: target.runtimeCompilerCacheWorkspace,
-                                    target: "/ccache",
-                                    access: .readWrite),
-                            ],
-                            userPolicy: .builder,
-                            capabilityPolicy: .dropAll,
-                            privilegePolicy: .prohibitAcquisition,
-                            processFilesystemPolicy: .standard,
-                            resourceLimits: .build,
-                            containerEnvironment: containerEnvironment,
-                            imageEntrypointOverride: "/runtime-builder/entrypoint.sh",
-                            command: ["--reconfigure"],
-                            environment: configuration.environment,
-                            output: .logged)))
-        )
-        return RuntimeArtifact(task: task, install: install)
-    }
-
-    private static func generatorTask(
-        _ configuration: SwiftTargetSDKGenerationConfiguration
-    ) throws -> GeneratorArtifact {
-        let executable = configuration.generatorScratch.appending(
-            "release/swift-sdk-generator")
-        var environment = configuration.environment
-        environment.removeValue(forKey: "SWIFTCI_USE_LOCAL_DEPS")
-        var builder = TaskBuilder(
-            id: TaskID(rawValue: "swift-sdk.build-sdk-generator"),
-            component: component)
-        let artifact: ExecutableReference = try builder.executableOutput(
-            "executable",
-            path: executable)
-        let task = builder.build(
-            inputs: [
-                .sourceCheckout(configuration.generatorSource),
-                .file(configuration.swiftExecutable),
-            ],
-            locks: [
-                .shared(configuration.generatorScratch.appending(".collider.lock"))
-            ],
-            action:
-                try AnyColliderAction(
-                    BuildSwiftSDKGeneratorAction(
-                        swift: configuration.swiftExecutable,
-                        source: configuration.generatorSource,
-                        scratch: configuration.generatorScratch,
-                        environment: environment)))
-        return GeneratorArtifact(task: task, executable: artifact)
+            action: try AnyColliderAction(
+                UnpackSwiftLinuxToolchainAction(
+                    archive: archive.artifact.path,
+                    toolchain: target.toolchain)))
+        return ToolchainArtifact(task: task, root: root)
     }
 
     private static func assemblyTask(
         _ configuration: SwiftTargetSDKGenerationConfiguration,
         downloads: Downloads,
-        sanitizedPackages: [SanitizedLinuxPackages],
-        generator: GeneratorArtifact,
-        runtimes: [RuntimeArtifact]
+        sysroots: [LinuxSysroot],
+        toolchains: [ToolchainArtifact]
     ) throws -> AssemblyArtifacts {
         let hostToolchain = configuration.candidate.appending("toolchain")
         let sdkRoot = configuration.candidate.appending("swift-sdks")
         let androidBundle = "\(configuration.inputs.androidBundleID).artifactbundle"
         let linuxBundle = "\(configuration.inputs.linuxBundleID).artifactbundle"
-        let generatorExecutable = generator.executable.path
 
         var hostEnvironment = configuration.environment
         hostEnvironment["ANDROID_NDK_HOME"] = configuration.ndkRoot.string
@@ -1035,20 +800,20 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         for target in configuration.linuxTargets {
             let architecture = target.target.architecture
             guard
-                let targetPackages = sanitizedPackages.first(where: {
+                let sysroot = sysroots.first(where: {
                     $0.architecture == architecture
                 })
             else {
                 throw SwiftTargetSDKRecipeFailure.invalidInput(
-                    "missing sanitized Linux packages for \(architecture.rawValue)")
+                    "missing the Linux sysroot for \(architecture.rawValue)")
             }
             assemblyTargets.append(
                 SwiftSDKAssemblyTarget(
                     architecture: architecture.rawValue,
                     gnuArchitecture: architecture.gnuArchitecture,
                     triple: architecture.triple,
-                    runtimeInstall: target.runtimeInstall,
-                    packages: targetPackages.packages.map(\.path)))
+                    toolchain: target.toolchain,
+                    sysroot: sysroot.root.path))
         }
         let manifest = try linuxArtifactBundleManifest(configuration.inputs)
         let metadata = try linuxSwiftSDKMetadata(configuration.inputs)
@@ -1059,14 +824,11 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         for artifact in downloads.artifacts {
             builder.consume(artifact)
         }
-        for packages in sanitizedPackages {
-            for artifact in packages.packages {
-                builder.consume(artifact)
-            }
+        for sysroot in sysroots {
+            builder.consume(sysroot.root)
         }
-        builder.consume(generator.executable)
-        for runtime in runtimes {
-            builder.consume(runtime.install)
+        for toolchain in toolchains {
+            builder.consume(toolchain.root)
         }
         let hostSwift: ExecutableReference = try builder.executableOutput(
             "host-swift",
@@ -1085,9 +847,7 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
                 .file(configuration.ndkRoot.appending("source.properties")),
                 .sourceCheckout(configuration.pkgConfigDirectory),
             ],
-            locks: [
-                .shared(configuration.generatorScratch.appending(".collider.lock"))
-            ],
+            locks: [.checkout("swift-target-sdk-assembly")],
             action:
                 try AnyColliderAction(
                     AssembleSwiftTargetSDKsAction(
@@ -1095,7 +855,6 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
                         hostArchive: downloads.host.artifact.path,
                         androidArchive: downloads.android.artifact.path,
                         ndkRoot: configuration.ndkRoot,
-                        generator: generatorExecutable,
                         snapshot: configuration.inputs.snapshot,
                         linuxBundleID: configuration.inputs.linuxBundleID,
                         androidBundleID: configuration.inputs.androidBundleID,
@@ -1256,39 +1015,14 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
             executables.append(executable)
         }
 
-        var verificationBuilder = TaskBuilder(
-            id: TaskID(rawValue: "swift-sdk.validate-target-sdks"),
-            component: component)
-        verificationBuilder.consume(assembly.linuxSDK)
-        for executable in executables {
-            verificationBuilder.consume(executable)
-        }
-        let marker: ArtifactReference = try verificationBuilder.output(
-            "validation-marker",
-            path: validationRoot.appending(".validated"),
-            validation: .regularFile)
-        tasks.append(
-            verificationBuilder.build(
-                inputs: [.file(configuration.validator)],
-                locks: [.checkout("swift-target-sdk-generations")],
-                action: try AnyColliderAction(
-                    ValidateSwiftTargetSDKArtifactsAction(
-                        linuxSDK: assembly.linuxSDK.path,
-                        validationRoot: validationRoot,
-                        validator: configuration.validator,
-                        linuxSDKDirectoryName: NucleusLinuxABI.sdkDirectoryName,
-                        minimumGlibcVersion: NucleusLinuxABI.minimumGlibcVersion,
-                        executablePaths: executables.map(\.path),
-                        marker: marker.path,
-                        environment: environment))))
-        return ValidationArtifacts(tasks: tasks, marker: marker)
+        return ValidationArtifacts(tasks: tasks, executables: executables)
     }
 
     /// The task that asserts which generation is the active Swift SDK.
     ///
     /// One generation has one identity, whichever path established it. The
     /// generation directory is named by a digest over everything that defines
-    /// it -- the pinned inputs, the generator source, the validator, the NDK
+    /// it -- the pinned inputs, the generator source, the NDK
     /// and host toolchain -- so that name, carried here by the marker's output
     /// path, is what identifies the assertion. Producing the generation in this
     /// run rather than finding it already published is a difference in the work
@@ -1306,8 +1040,8 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
         var builder = TaskBuilder(
             id: TaskID(rawValue: "swift-sdk.activate-target-sdks"),
             component: component)
-        if let validation {
-            builder.after(validation.marker.ordering)
+        for executable in validation?.executables ?? [] {
+            builder.after(executable.artifact.ordering)
         }
         let marker: ArtifactReference = try builder.output(
             "generation-marker",
@@ -1404,38 +1138,81 @@ public enum SwiftTargetSDKColliderRecipe: ColliderComponent {
     }
 }
 
-private struct BuildSwiftLinuxRuntimeAction: ColliderAction {
+private struct UnpackSwiftLinuxToolchainAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
-        let install: FilePath
-        let execution: OCIExecution
+        let archive: FilePath
+        let toolchain: FilePath
 
         func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: install)
-            encoder.append(nested: OCIExecutionActionIdentity(execution))
+            encoder.append(path: archive)
+            encoder.append(path: toolchain)
+            encoder.appendSequence(UnpackSwiftLinuxToolchainAction.members) {
+                $0.append($1)
+            }
         }
     }
 
-    static let kind: ActionKind = "swift-sdk.build-linux-runtime"
+    static let kind: ActionKind = "swift-sdk.unpack-linux-toolchain"
 
-    let install: FilePath
-    let execution: OCIExecution
+    /// The toolchain's target half: the Swift runtime, its static and
+    /// resource directories, and the headers a target SDK carries.
+    static let members = [
+        "usr/include",
+        "usr/lib/clang",
+        "usr/lib/swift",
+        "usr/lib/swift_static",
+    ]
+
+    let archive: FilePath
+    let toolchain: FilePath
 
     var identity: Identity {
-        Identity(
-            install: install,
-            execution: execution)
+        Identity(archive: archive, toolchain: toolchain)
     }
 
     var requirements: ActionRequirements {
-        ociActionRequirements(execution: execution)
+        ActionRequirements(
+            tools: [
+                ActionToolRequirement(
+                    "tar",
+                    executable: .path(FilePath("/usr/bin/tar")),
+                    role: .operational)
+            ],
+            effects: [
+                ActionEffect(.read, scope: .input(archive)),
+                ActionEffect(
+                    .readWrite,
+                    scope: .output(toolchain.removingLastComponent())),
+            ],
+            executionPlatform: .macOSARM64Native)
     }
 
-    var environment: [String: String] { execution.environment }
-
+    /// The archive's single top-level directory is the release name, which
+    /// `--strip-components` removes so the result is rooted at `usr`.
     func execute(in context: ActionContext) async throws {
-        try context.files.remove(install)
-        try context.files.createDirectory(install)
-        try await context.containers.run(execution)
+        let parent = toolchain.removingLastComponent()
+        try context.files.createDirectory(parent)
+        let staging = parent.appending(".toolchain-staging")
+        try context.files.remove(staging)
+        defer { try? context.files.remove(staging) }
+        try context.files.createDirectory(staging)
+        let result = try await context.commands.execute(
+            CommandSpec(
+                executable: .path(FilePath("/usr/bin/tar")),
+                arguments: [
+                    "-xzf", archive.string, "-C", staging.string,
+                    "--strip-components", "1",
+                ]
+                    + Self.members.flatMap { ["--include", "*/\($0)"] },
+                workingDirectory: parent,
+                environment: [:],
+                output: .logged))
+        guard result.succeeded else {
+            throw result.executionFailure(
+                reason: "unpacking the official Linux toolchain failed")
+        }
+        try context.files.remove(toolchain)
+        try context.files.move(from: staging, to: toolchain)
     }
 }
 
@@ -1576,8 +1353,8 @@ private struct SwiftSDKAssemblyTarget: Hashable, Sendable {
     let architecture: String
     let gnuArchitecture: String
     let triple: String
-    let runtimeInstall: FilePath
-    let packages: [FilePath]
+    let toolchain: FilePath
+    let sysroot: FilePath
 }
 
 package struct PublishSwiftSDKDiscoveryAction: ColliderAction {
@@ -1678,137 +1455,91 @@ private func linuxTripleSwiftSDKMetadata(
     return Array(data)
 }
 
-private struct SanitizeLinuxSDKPackagesAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let inputs: [FilePath]
-        let outputRoot: FilePath
-        let outputs: [FilePath]
+/// Lays one architecture's pinned Ubuntu packages out as a compiler sysroot:
+/// every package's payload merged into one tree, without the contents a
+/// sysroot must not carry, with absolute symbolic links made relative to the
+/// sysroot and `lib` and `lib64` pointing into `usr` as on the distribution.
+private struct AssembleLinuxSysrootAction: ColliderAction, ColliderActionIdentity {
+    static let kind: ActionKind = "swift-sdk.assemble-linux-sysroot"
 
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.appendSequence(inputs) { $0.append(path: $1) }
-            encoder.append(path: outputRoot)
-            encoder.appendSequence(outputs) { $0.append(path: $1) }
-        }
-    }
-
-    static let kind: ActionKind = "swift-sdk.sanitize-linux-packages"
-
-    let inputs: [FilePath]
+    let packages: [FilePath]
     let outputRoot: FilePath
-    let outputs: [FilePath]
-    let environment: [String: String]
 
-    var identity: Identity {
-        Identity(
-            inputs: inputs,
-            outputRoot: outputRoot,
-            outputs: outputs)
+    var identity: Self { self }
+
+    var root: FilePath { outputRoot.appending("root") }
+
+    func encode(into encoder: inout IdentityEncoder) {
+        encoder.appendSequence(packages) { $0.append(path: $1) }
+        encoder.append(path: outputRoot)
+        encoder.appendSequence(sanitizedSDKPackageExclusions) { $0.append($1) }
     }
 
     var requirements: ActionRequirements {
         ActionRequirements(
-            effects: inputs.map { ActionEffect(.read, scope: .input($0)) }
+            effects: packages.map { ActionEffect(.read, scope: .input($0)) }
                 + [ActionEffect(.readWrite, scope: .output(outputRoot))],
             executionPlatform: .macOSARM64Native)
     }
 
+    /// Unpacks in process because the payload is `data.tar.zst` and macOS
+    /// `tar` decompresses zstd by running an external `zstd` the task PATH
+    /// does not carry. Each package's payload merges into the one root, the
+    /// later entry winning, as `dpkg` would install them.
     func execute(in context: ActionContext) async throws {
-        guard inputs.count == outputs.count else {
-            throw SwiftTargetSDKRecipeFailure.invalidInput(
-                "Linux SDK sanitizer input/output count differs")
-        }
-        if let output = outputs.first {
-            try context.files.createDirectory(output.removingLastComponent())
-        }
-        for (input, output) in zip(inputs, outputs) {
-            try sanitize(input, to: output, files: context.files)
-        }
-    }
-
-    /// Rewrites a Debian package without the contents a compiler sysroot must
-    /// not carry.
-    ///
-    /// Manual pages are never compiler inputs, and the eight netfilter
-    /// target/match interfaces below exist in both cases, which collide on the
-    /// case-insensitive filesystem macOS uses by default. Nucleus exposes none
-    /// of them; the rest of the kernel UAPI stays intact.
-    ///
-    /// Done in process because the payload is `data.tar.zst` and macOS `tar`
-    /// decompresses zstd by running an external `zstd` the task PATH does not
-    /// carry. The `ar` container is written directly rather than shelled out
-    /// to: its format is fixed, and writing it here lets every field that has
-    /// no meaning for a build artifact be zero, so the same input produces the
-    /// same bytes.
-    private func sanitize(
-        _ input: FilePath,
-        to output: FilePath,
-        files: ActionFileSystem
-    ) throws {
-        let staging = output.removingLastComponent()
-            .appending(".sanitize-\(output.lastComponent?.string ?? "package")")
-        try files.remove(staging)
-        defer { try? files.remove(staging) }
-        let unpacked = staging.appending("package")
-        let root = staging.appending("root")
-        try files.createDirectory(unpacked)
+        let files = context.files
+        try files.remove(outputRoot)
+        let staging = outputRoot.appending(".packages")
+        try files.createDirectory(staging)
         try files.createDirectory(root)
-
-        _ = try ArchiveReader(file: URL(fileURLWithPath: input.string))
-            .extractContents(to: URL(fileURLWithPath: unpacked.string))
-        let members = try files.listRecursively(unpacked).map(\.path)
-        func member(_ prefix: String) throws -> FilePath {
+        for (index, package) in packages.enumerated() {
+            let unpacked = staging.appending("package-\(index)")
+            try files.createDirectory(unpacked)
+            _ = try ArchiveReader(file: URL(fileURLWithPath: package.string))
+                .extractContents(to: URL(fileURLWithPath: unpacked.string))
             guard
-                let found = members.first(where: {
-                    $0.lastComponent?.string.hasPrefix(prefix) == true
+                let data = try files.listDirectory(unpacked).first(where: {
+                    $0.path.lastComponent?.string.hasPrefix("data.tar") == true
                 })
-            else { throw SanitizeLinuxSDKPackageFailure.invalidPackage(input) }
-            return found
+            else { throw AssembleLinuxSysrootFailure.invalidPackage(package) }
+            let rejected = try ArchiveReader(file: URL(fileURLWithPath: data.path.string))
+                .extractContents(to: URL(fileURLWithPath: root.string))
+            guard rejected.isEmpty else {
+                throw AssembleLinuxSysrootFailure.rejectedEntries(package, rejected)
+            }
+            try files.remove(unpacked)
         }
-        let control = try member("control.tar")
-        let data = try member("data.tar")
-        let debianBinary = try member("debian-binary")
-
-        _ = try ArchiveReader(file: URL(fileURLWithPath: data.string))
-            .extractContents(to: URL(fileURLWithPath: root.string))
+        try files.remove(staging)
         for excluded in sanitizedSDKPackageExclusions {
             try files.remove(root.appending(excluded))
         }
-
-        let rebuilt = staging.appending("data.tar.gz")
-        let writer = try ArchiveWriter(
-            configuration: ArchiveWriterConfiguration(
-                format: .paxRestricted, filter: .gzip))
-        try writer.open(file: URL(fileURLWithPath: rebuilt.string))
-        try writer.archiveDirectory(URL(fileURLWithPath: root.string))
-        try writer.finishEncoding()
-
-        var container = Array("!<arch>\n".utf8)
-        for (name, path) in [
-            ("debian-binary", debianBinary),
-            (control.lastComponent?.string ?? "control.tar", control),
-            ("data.tar.gz", rebuilt),
-        ] {
-            let bytes = try files.read(path)
-            container += arMemberHeader(name: name, size: bytes.count)
-            container += bytes
-            if bytes.count % 2 == 1 { container.append(0x0a) }
+        try relativizeAbsoluteSymbolicLinks(files: files)
+        for directory in ["lib", "lib64"]
+        where try files.metadataWithoutFollowingSymlinks(for: root.appending(directory)) == nil
+            && files.metadataWithoutFollowingSymlinks(
+                for: root.appending("usr/\(directory)")) != nil
+        {
+            try files.replaceSymlink(at: root.appending(directory), target: "usr/\(directory)")
         }
-        try files.remove(output)
-        try files.write(container, to: output)
     }
 
-    /// A fixed-width `ar` member header. Every field a build artifact has no
-    /// use for is zero, so the same input produces the same archive.
-    private func arMemberHeader(name: String, size: Int) -> [UInt8] {
-        func padded(_ value: String, _ width: Int) -> String {
-            value.count >= width
-                ? String(value.prefix(width))
-                : value + String(repeating: " ", count: width - value.count)
+    /// Packages link into the filesystem they install into; inside a sysroot
+    /// such a link must resolve beneath the sysroot. Links into `/etc` name
+    /// host configuration no compiler reads, so they are dropped.
+    private func relativizeAbsoluteSymbolicLinks(files: ActionFileSystem) throws {
+        for entry in try files.listRecursively(root)
+        where entry.metadata.type == .symbolicLink {
+            let target = try files.readSymbolicLink(entry.path)
+            guard target.hasPrefix("/") else { continue }
+            if target == "/etc" || target.hasPrefix("/etc/") {
+                try files.remove(entry.path)
+                continue
+            }
+            let depth = FilePath(entry.relativePath).removingLastComponent().components.count
+            try files.replaceSymlink(
+                at: entry.path,
+                target: String(repeating: "../", count: depth) + target.dropFirst())
         }
-        let header =
-            padded(name, 16) + padded("0", 12) + padded("0", 6) + padded("0", 6)
-            + padded("100644", 8) + padded(String(size), 10) + "`\n"
-        return Array(header.utf8)
     }
 }
 
@@ -1829,13 +1560,17 @@ private let sanitizedSDKPackageExclusions: [String] =
         "HL", "hl",
     ].map { "usr/include/linux/netfilter_ipv6/ip6t_\($0).h" }
 
-private enum SanitizeLinuxSDKPackageFailure: Error, CustomStringConvertible {
+private enum AssembleLinuxSysrootFailure: Error, CustomStringConvertible {
     case invalidPackage(FilePath)
+    case rejectedEntries(FilePath, [String])
 
     var description: String {
         switch self {
         case .invalidPackage(let path):
             "not a Debian package: \(path)"
+        case .rejectedEntries(let path, let entries):
+            "\(path) has entries that would leave the sysroot: "
+                + entries.prefix(5).joined(separator: ", ")
         }
     }
 }
@@ -1846,7 +1581,6 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
         let hostArchive: FilePath
         let androidArchive: FilePath
         let ndkRoot: FilePath
-        let generator: FilePath
         let snapshot: String
         let linuxBundleID: String
         let androidBundleID: String
@@ -1860,7 +1594,6 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
             encoder.append(path: hostArchive)
             encoder.append(path: androidArchive)
             encoder.append(path: ndkRoot)
-            encoder.append(path: generator)
             encoder.append(snapshot)
             encoder.append(linuxBundleID)
             encoder.append(androidBundleID)
@@ -1868,11 +1601,12 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
                 targetEncoder.append(target.architecture)
                 targetEncoder.append(target.gnuArchitecture)
                 targetEncoder.append(target.triple)
-                targetEncoder.append(path: target.runtimeInstall)
-                targetEncoder.appendSequence(target.packages) { $0.append(path: $1) }
+                targetEncoder.append(path: target.toolchain)
+                targetEncoder.append(path: target.sysroot)
             }
             encoder.append(bytes: linuxManifest)
             encoder.append(bytes: linuxMetadata)
+            encoder.append(bytes: AssembleSwiftTargetSDKsAction.linuxToolset)
             encoder.append(path: pkgConfigDirectory)
         }
     }
@@ -1883,7 +1617,6 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
     let hostArchive: FilePath
     let androidArchive: FilePath
     let ndkRoot: FilePath
-    let generator: FilePath
     let snapshot: String
     let linuxBundleID: String
     let androidBundleID: String
@@ -1899,7 +1632,6 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
             hostArchive: hostArchive,
             androidArchive: androidArchive,
             ndkRoot: ndkRoot,
-            generator: generator,
             snapshot: snapshot,
             linuxBundleID: linuxBundleID,
             androidBundleID: androidBundleID,
@@ -1910,10 +1642,7 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
     }
 
     var requirements: ActionRequirements {
-        let packagePaths = Set(targets.flatMap(\.packages)).sorted {
-            $0.string < $1.string
-        }
-        return ActionRequirements(
+        ActionRequirements(
             tools: [
                 ActionToolRequirement(
                     "pkgutil",
@@ -1928,10 +1657,6 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
                     executable: .path(FilePath("/usr/bin/tar")),
                     role: .operational),
                 ActionToolRequirement(
-                    "swift-sdk-generator",
-                    executable: .taskOutput(generator),
-                    role: .operational),
-                ActionToolRequirement(
                     "android-sdk-setup",
                     executable: .taskOutput(androidSetupScript),
                     role: .operational),
@@ -1940,17 +1665,42 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
                 ActionEffect(.read, scope: .input(hostArchive)),
                 ActionEffect(.read, scope: .input(androidArchive)),
                 ActionEffect(.read, scope: .input(ndkRoot)),
-                ActionEffect(.read, scope: .input(generator)),
                 ActionEffect(.read, scope: .input(pkgConfigDirectory)),
                 ActionEffect(.readWrite, scope: .output(candidate)),
             ]
-                + targets.map {
-                    ActionEffect(.read, scope: .input($0.runtimeInstall))
-                }
-                + packagePaths.map {
-                    ActionEffect(.read, scope: .input($0))
+                + targets.flatMap {
+                    [
+                        ActionEffect(.read, scope: .input($0.toolchain)),
+                        ActionEffect(.read, scope: .input($0.sysroot)),
+                    ]
                 },
             executionPlatform: .macOSARM64Native)
+    }
+
+    /// The toolset every Linux target variant names. LLD links, because GNU
+    /// ld drops `SHF_GNU_RETAIN` from the relocatable links SwiftPM makes and
+    /// the final link's section garbage collection then discards Swift runtime
+    /// metadata; C++ links the distribution's libstdc++.
+    static var linuxToolset: [UInt8] {
+        Array(
+            """
+            {
+              "cxxCompiler" : {
+                "extraCLIOptions" : [
+                  "-lstdc++"
+                ]
+              },
+              "schemaVersion" : "1.0",
+              "swiftCompiler" : {
+                "extraCLIOptions" : [
+                  "-Xlinker",
+                  "-R/usr/lib/swift/linux/",
+                  "-use-ld=lld"
+                ]
+              }
+            }
+
+            """.utf8)
     }
 
     private var sdkRoot: FilePath { candidate.appending("swift-sdks") }
@@ -1966,7 +1716,6 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
             "\(snapshot)-osx-package.pkg/Payload")
         let expandedHostPayload = candidate.appending("host-payload")
         let hostToolchain = candidate.appending("toolchain")
-        let generatedLinux = candidate.appending("generated-linux")
         let finalLinuxBundle = sdkRoot.appending(linuxBundle)
         let finalLinuxSDK = finalLinuxBundle.appending("swift-linux")
 
@@ -1997,66 +1746,25 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
         try context.files.createDirectory(finalLinuxSDK)
 
         for target in targets {
-            let generatedTarget = generatedLinux.appending(target.architecture)
-            let temporarySDKName = "\(linuxBundleID)-\(target.architecture)"
-            let generatedTripleRoot = generatedTarget.appending(
-                "Bundles/\(linuxBundle)/\(temporarySDKName)/\(target.triple)")
-            // The generator names its output for the release it built from,
-            // which is the release the builder image runs.
-            let generatedTargetRoot = generatedTripleRoot.appending(
-                "ubuntu-stonking.sdk")
             let finalTripleRoot = finalLinuxSDK.appending(target.triple)
             let finalTargetRoot = finalTripleRoot.appending(
                 NucleusLinuxABI.sdkDirectoryName)
             try context.files.createDirectory(finalTripleRoot)
-            var arguments = [
-                "make-linux-sdk",
-                "--no-host-toolchain",
-                "--target", target.triple,
-                "--distribution-name", "ubuntu",
-                "--distribution-version", "26.10",
-                "--swift-version", snapshot,
-                "--target-swift-package-path", target.runtimeInstall.string,
-                "--sdk-name", temporarySDKName,
-                "--bundle-name", linuxBundleID,
-                "--bundle-version", snapshot,
-                "--output-path", generatedTarget.string,
-            ]
-            for package in target.packages {
-                arguments += ["--target-system-package-path", package.string]
+            // The sysroot first, then the toolchain's target half merged over
+            // its `usr`: the Swift runtime, its resource directories, and the
+            // toolchain's headers.
+            for (source, destination) in [
+                (target.sysroot, finalTargetRoot),
+                (target.toolchain.appending("usr"), finalTargetRoot.appending("usr")),
+            ] {
+                try await run(
+                    executable: .path(FilePath("/usr/bin/ditto")),
+                    arguments: ["--noacl", source.string, destination.string],
+                    workingDirectory: candidate,
+                    context: context)
             }
-            try await run(
-                executable: .taskOutput(generator),
-                arguments: arguments,
-                workingDirectory: candidate,
-                context: context)
-            try await run(
-                executable: .path(FilePath("/usr/bin/ditto")),
-                arguments: [
-                    "--noacl",
-                    generatedTargetRoot.string,
-                    finalTargetRoot.string,
-                ],
-                workingDirectory: candidate,
-                context: context)
-            try await run(
-                executable: .path(FilePath("/usr/bin/ditto")),
-                arguments: [
-                    "--noacl",
-                    generatedTripleRoot.appending("toolset.json").string,
-                    finalTripleRoot.appending("toolset.json").string,
-                ],
-                workingDirectory: candidate,
-                context: context)
-            try await run(
-                executable: .path(FilePath("/usr/bin/ditto")),
-                arguments: [
-                    "--noacl",
-                    target.runtimeInstall.appending("usr").string,
-                    finalTargetRoot.appending("usr").string,
-                ],
-                workingDirectory: candidate,
-                context: context)
+            try context.files.write(
+                Self.linuxToolset, to: finalTripleRoot.appending("toolset.json"))
             // These `.pc` files are the only staged content read from the
             // checkout, which carries an inheritable entry denying the builder
             // write and delete. Carried onto the copy, that entry leaves the
@@ -2121,68 +1829,6 @@ private struct AssembleSwiftTargetSDKsAction: ColliderAction {
                 output: .logged))
         guard result.succeeded else {
             throw result.executionFailure(reason: "Swift SDK assembly failed")
-        }
-    }
-}
-
-private struct BuildSwiftSDKGeneratorAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let swift: FilePath
-        let source: FilePath
-        let scratch: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: swift)
-            encoder.append(path: source)
-            encoder.append(path: scratch)
-            encoder.append("swift-sdk-generator")
-            encoder.append("release")
-        }
-    }
-
-    static let kind: ActionKind = "swift-sdk.build-generator"
-
-    let swift: FilePath
-    let source: FilePath
-    let scratch: FilePath
-    let environment: [String: String]
-
-    var identity: Identity {
-        Identity(swift: swift, source: source, scratch: scratch)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "swift",
-                    executable: .path(swift),
-                    role: .semantic)
-            ],
-            effects: [
-                ActionEffect(.read, scope: .checkout(source)),
-                ActionEffect(.readWrite, scope: .scratch(scratch)),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: .path(swift),
-                arguments: [
-                    "build",
-                    "--package-path", source.string,
-                    "--scratch-path", scratch.string,
-                    "--disable-automatic-resolution",
-                    "-c", "release",
-                    "--product", "swift-sdk-generator",
-                ],
-                workingDirectory: source,
-                environment: environment,
-                output: .logged))
-        guard result.succeeded else {
-            throw result.executionFailure(reason: "Swift SDK generator build failed")
         }
     }
 }
@@ -2328,234 +1974,6 @@ private struct ValidateSwiftTargetSDKConsumerAction: ColliderAction {
             throw SwiftSDKValidationFailure.invalidBinPath(value)
         }
         return path
-    }
-}
-
-private struct ValidateSwiftTargetSDKArtifactsAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let linuxSDK: FilePath
-        let validationRoot: FilePath
-        let validator: FilePath
-        let linuxSDKDirectoryName: String
-        let minimumGlibcVersion: String
-        let executablePaths: [FilePath]
-        let marker: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: linuxSDK)
-            encoder.append(path: validationRoot)
-            encoder.append(path: validator)
-            encoder.append(linuxSDKDirectoryName)
-            encoder.append(minimumGlibcVersion)
-            encoder.appendSequence(executablePaths) { $0.append(path: $1) }
-            encoder.append(path: marker)
-        }
-    }
-
-    static let kind: ActionKind = "swift-sdk.validate-target-sdk-artifacts"
-
-    let linuxSDK: FilePath
-    let validationRoot: FilePath
-    let validator: FilePath
-    let linuxSDKDirectoryName: String
-    let minimumGlibcVersion: String
-    let executablePaths: [FilePath]
-    let marker: FilePath
-    let environment: [String: String]
-
-    var identity: Identity {
-        Identity(
-            linuxSDK: linuxSDK,
-            validationRoot: validationRoot,
-            validator: validator,
-            linuxSDKDirectoryName: linuxSDKDirectoryName,
-            minimumGlibcVersion: minimumGlibcVersion,
-            executablePaths: executablePaths,
-            marker: marker)
-    }
-
-    var requirements: ActionRequirements {
-        var effects = [
-            ActionEffect(.read, scope: .input(linuxSDK)),
-            ActionEffect(.read, scope: .input(validator)),
-            ActionEffect(.write, scope: .output(marker)),
-        ]
-        effects += executablePaths.map {
-            ActionEffect(.read, scope: .input($0))
-        }
-        return ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "sdk-validator",
-                    executable: .path(validator),
-                    role: .operational)
-            ],
-            effects: effects,
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        try validateCaseInsensitiveRepresentability()
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: .path(validator),
-                arguments: [
-                    linuxSDK.string,
-                    linuxSDKDirectoryName,
-                    minimumGlibcVersion,
-                ] + executablePaths.map(\.string),
-                workingDirectory: validationRoot,
-                environment: environment,
-                output: .logged))
-        guard result.succeeded else {
-            throw result.executionFailure(reason: "Swift SDK validation failed")
-        }
-        try context.files.write(Array("validated\n".utf8), to: marker)
-    }
-
-    private func validateCaseInsensitiveRepresentability() throws {
-        let root = URL(fileURLWithPath: linuxSDK.string, isDirectory: true)
-        guard
-            let enumerator = FileManager.default.enumerator(
-                at: root,
-                includingPropertiesForKeys: nil,
-                options: [],
-                errorHandler: { _, _ in false })
-        else {
-            throw SwiftTargetSDKRecipeFailure.invalidInput(
-                "cannot enumerate Linux Swift SDK at \(linuxSDK)")
-        }
-        var paths: [String: String] = [:]
-        for case let url as URL in enumerator {
-            let relative = String(url.path.dropFirst(root.path.count + 1))
-            let folded = relative.lowercased()
-            if let existing = paths[folded], existing != relative {
-                throw SwiftTargetSDKRecipeFailure.invalidInput(
-                    "Linux Swift SDK has case-distinct paths '\(existing)' and "
-                        + "'\(relative)'")
-            }
-            paths[folded] = relative
-        }
-    }
-}
-
-private struct PrepareLinuxSysrootAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let sysroot: FilePath
-        let architecture: String
-        let packages: [FilePath]
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: sysroot)
-            encoder.append(architecture)
-            encoder.appendSequence(packages) { $0.append(path: $1) }
-        }
-    }
-
-    static let kind: ActionKind = "swift-sdk.prepare-linux-sysroot"
-
-    let sysroot: FilePath
-    let architecture: String
-    let packages: [FilePath]
-    let environment: [String: String]
-
-    var identity: Identity {
-        Identity(
-            sysroot: sysroot,
-            architecture: architecture,
-            packages: packages)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            effects: packages.map {
-                ActionEffect(.read, scope: .input($0))
-            } + [
-                ActionEffect(
-                    .readWrite,
-                    scope: .output(sysroot.removingLastComponent()))
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    /// Unpacks the pinned Debian packages into the target sysroot.
-    ///
-    /// The payloads are `data.tar.zst`, and macOS `tar` decompresses zstd by
-    /// running an external `zstd`, which the task PATH does not carry and
-    /// should not: a deterministic transformation of already-pinned inputs has
-    /// no reason to depend on what a host happens to have installed.
-    /// `ContainerizationArchive` reads both the outer `ar` container and the
-    /// compressed payload in process, so this behaves the same on any host and
-    /// gains whatever compression that library supports.
-    func execute(in context: ActionContext) async throws {
-        let workingDirectory = sysroot.removingLastComponent()
-        try context.files.createDirectory(workingDirectory)
-        let staging = workingDirectory.appending(".sysroot-staging")
-        try context.files.remove(staging)
-        defer { try? context.files.remove(staging) }
-        let root = staging.appending("root")
-        try context.files.createDirectory(root)
-
-        for package in packages {
-            let unpacked = staging.appending("package")
-            try context.files.remove(unpacked)
-            try context.files.createDirectory(unpacked)
-            _ = try ArchiveReader(file: URL(fileURLWithPath: package.string))
-                .extractContents(to: URL(fileURLWithPath: unpacked.string))
-            guard
-                let payload = try context.files.listRecursively(unpacked).first(
-                    where: {
-                        $0.path.lastComponent?.string.hasPrefix("data.tar") == true
-                    })
-            else {
-                throw PrepareLinuxSysrootFailure.missingPayload(package)
-            }
-            _ = try ArchiveReader(file: URL(fileURLWithPath: payload.path.string))
-                .extractContents(to: URL(fileURLWithPath: root.string))
-            try context.files.remove(unpacked)
-        }
-
-        // The packages assume the distribution's merged-/usr root links, which
-        // no payload owns itself.
-        for (link, target) in [("lib", "usr/lib"), ("lib64", "usr/lib64")] {
-            try FileManager.default.createSymbolicLink(
-                atPath: root.appending(link).string,
-                withDestinationPath: target)
-        }
-
-        for entry in try context.files.listRecursively(root) {
-            guard let name = entry.path.lastComponent?.string else { continue }
-            if name.hasPrefix("libstdc++") || name.hasPrefix("libstdcxx") {
-                throw PrepareLinuxSysrootFailure.forbiddenLibraries(entry.path)
-            }
-        }
-        for required in [
-            root.appending("usr/include/c++/v1"),
-            root.appending("usr/lib/\(architecture)/libc++.so.1"),
-        ] where try context.files.metadataWithoutFollowingSymlinks(for: required) == nil {
-            throw PrepareLinuxSysrootFailure.missingSysrootContents(required)
-        }
-
-        try context.files.remove(sysroot)
-        try context.files.move(from: root, to: sysroot)
-    }
-
-}
-
-private enum PrepareLinuxSysrootFailure: Error, CustomStringConvertible {
-    case missingPayload(FilePath)
-    case forbiddenLibraries(FilePath)
-    case missingSysrootContents(FilePath)
-
-    var description: String {
-        switch self {
-        case .missingPayload(let package):
-            "Debian package carries no data payload: \(package)"
-        case .forbiddenLibraries(let path):
-            "Linux target sysroot contains forbidden libstdc++ files: \(path)"
-        case .missingSysrootContents(let path):
-            "Linux target sysroot is missing required contents: \(path)"
-        }
     }
 }
 
