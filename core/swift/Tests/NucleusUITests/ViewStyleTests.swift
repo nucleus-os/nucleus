@@ -5,7 +5,7 @@ import Testing
 import enum NucleusTypes.PaintCommandKind
 
 @MainActor
-@Suite struct ViewStyleTests {
+@Suite(.uiContext) struct ViewStyleTests {
     private func kinds(_ style: ViewStyle, width: Double = 40, height: Double = 20)
         -> [PaintCommandKind]
     {
