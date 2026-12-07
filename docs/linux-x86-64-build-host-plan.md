@@ -4,18 +4,25 @@ Status: active. Phases 1 and 2 are complete; Phase 3 is next.
 
 ## Invariant
 
-Nucleus builds on two trusted hosts, and each builds natively for its own
-architecture. The M2 Ultra owns macOS, Linux arm64, and Android, assembles the
-release, and alone signs and publishes. An x86_64 Ubuntu machine owns Linux
-x86_64: it builds the x86_64 graph in x86_64 containers with x86_64 tools,
-runs its tests, and runs the GPU lanes on its own hardware. No host
-cross-compiles Linux for an architecture it does not run, so a build tool --
-a Swift macro, a package plugin, a code generator -- always builds for the
-machine that executes it.
+Nucleus targets macOS on Apple silicon and Ubuntu 26.04 LTS or newer on
+x86_64, and builds on two trusted hosts, each doing everything it can on its
+own architecture. The M2 Ultra owns macOS and Android, assembles the release,
+and alone signs and publishes. An x86_64 Ubuntu machine owns Linux: it builds
+the Linux graph in x86_64 containers with x86_64 tools, runs every Linux test
+lane, release gate, and package qualifier, and runs the GPU lanes on its own
+hardware. No host builds Linux for an architecture it does not run, so a build
+tool -- a Swift macro, a package plugin, a code generator -- always builds for
+the machine that executes it. Linux arm64 is not a supported target.
+
+Each host develops what it builds. Linux work is edited, built, tested, and run
+in the Linux host's own checkout; macOS and Android work on the M2. Neither
+host drives the other: there is no remote execution, source upload, or build
+delegation between them, and work that spans both reconciles in protected-main
+CI.
 
 Protected-main CI runs on both hosts at once. Each host's runner executes
 `collider verify all`, which plans exactly the tasks its host role owns, so
-the two sweeps share no task and run in parallel. The x86_64 sweep hands its
+the two sweeps share no task and run in parallel. The Linux sweep hands its
 finished products to the M2 as an immutable product bundle; the M2 verifies
 every digest and the bundle's provenance before the release consumes it. A
 revision is verified when both sweeps pass.
@@ -25,7 +32,8 @@ its SwiftPM and SwiftBuild databases, Ninja and CMake trees, compiler caches,
 persistent workspaces, and Collider task state, and neither ever reads,
 copies, or mounts the other's. The hosts build disjoint target sets, so there
 is no cross-host action cache: no compile action on one host ever has a twin
-on the other.
+on the other. The M2 keeps its Apple-container backend only for the Android
+native builds, which run in its arm64 builder image.
 
 The Linux host's containers are distribution-independent. Ubuntu 26.10 on the
 machine supplies Collider's prerequisites and rootless Podman; the x86_64
@@ -50,7 +58,7 @@ session. Tests that need a primary node to drive KMS outputs stay out of CI and
 are qualified by hand on the same machine.
 
 Protected-main verification needs the Linux host online. While it is off, the
-x86_64 sweep waits in GitHub's queue and the revision stays unverified; the
+Linux sweep waits in GitHub's queue and the revision stays unverified; the
 M2's sweep and the M2-only publication steps that do not consume x86_64
 products proceed.
 
@@ -65,7 +73,9 @@ Collider runs only on macOS arm64:
 - Doctor includes macOS-only Swift SDK prerequisites; and
 - build recipes and `SwiftPMOCIExecution` assume an arm64 Linux guest.
 
-The M2 builds Linux x86_64 by cross-compiling in its arm64 guest. Swift build
+The M2 builds Linux natively for arm64 and cross-compiles x86_64 in its arm64
+guest; the Linux release gates, the runtime lane, and both package cohorts run
+there. Swift build
 tools in that graph build for the arm64 host: the x86_64 build tree of
 2026-12-07 holds a `Release-linux-aarch64` product directory with swift-syntax
 and `BinaryParsingMacros`, the macro of `apple/swift-binary-parsing` 0.0.4,
@@ -160,16 +170,18 @@ containers, loop devices, container networking, leaked processes, or leaked
 workspaces; and a graph command from the developer account runs as the
 builder.
 
-## Phase 5: Build the Linux x86_64 Graph Natively
+## Phase 5: Build the Linux Graph Natively
 
 Add the x86_64 native-builder image from the arm64 image's pinned Ubuntu 26.04
 snapshot, with no foreign-architecture layer; the Linux builder builds it
 locally from host-acquired inputs with exact digests. The overlay driver, the
 Swift build, the Linux Swift target SDK's x86_64 runtime, the `render`, `rn`,
-and `wayland` native SDKs, CEF, and every x86_64 test lane build and run there
-with x86_64 tools. The planner places each Linux x86_64 task on the Linux
-builder role and rejects arm64, macOS, and Android requests there, naming the
-M2 lane that owns them.
+and `wayland` native SDKs, CEF, every Linux test lane, the release gates, the
+Linux runtime and its Debian package cohort, and `collider run` development
+generations build and run there with x86_64 tools. The planner places each
+Linux task on the Linux builder role and rejects macOS and Android requests
+there, naming the M2 lane that owns them. Until Phase 7, the M2's arm64 Linux
+lanes keep running too.
 
 Gate: from a fresh checkout with the M2 offline, the Linux builder completes
 `collider verify all` for its role, including `gpu-headless` and `gpu-drm` on
@@ -195,13 +207,14 @@ assembles the SDK from the M2's products and the imported x86_64 products; a
 tampered bundle fails import; and the run's wall time is recorded against run
 47825541951.
 
-## Phase 7: Retire the Cross-Build
+## Phase 7: Retire Linux on the M2 and Linux arm64
 
-Delete every Linux x86_64 task, toolset, and lane from the M2's role, and the
-x86_64 cross configuration of its Linux Swift builds. The Linux Swift target
-SDK keeps an x86_64 triple only where the
-[Swift SDK distribution plan](swift-sdk-distribution-plan.md) publishes it to
-consumers.
+Delete every Linux task, toolset, lane, and package cohort from the M2's role:
+the Linux arm64 build and the x86_64 cross-build, the Linux arm64 sysroot and
+native SDKs, and the arm64 Linux Swift target SDK triple. The M2's arm64
+builder image keeps only what the Android native builds use. The SDK publishes
+Linux artifact bundles for x86_64 alone, and `check-samples-linux` runs on
+x86_64 alone.
 
 With no Linux build compiling a host tool for a foreign architecture, return
 `swift-sdk/source/swift-build` to upstream `swiftlang/swift-build` at the
@@ -212,7 +225,8 @@ the SwiftPM fork's "Keep cross-build flags off host tools" commit, and delete
 rebases name only the forks that remain.
 
 Gate: protected-main verification passes on both hosts with upstream
-SwiftBuild, and the M2's sweep plans no Linux x86_64 task.
+SwiftBuild, the M2's sweep plans no Linux task, and the published SDK carries
+no Linux arm64 artifact.
 
 ## Phase 8: Complete the Platform Contract
 
@@ -230,10 +244,11 @@ two-host matrix, and no cross-build or single-host path remains.
 ## Explicit Non-Goals
 
 - Do not move signing, release assembly, or publication off the M2.
-- Do not build arm64 on the Linux host, or run any architecture through
-  emulation on either host.
+- Do not build Linux arm64, or run any architecture through emulation on
+  either host.
+- Do not drive one host's builds or tests from the other.
 - Do not share, synchronize, network-mount, or restore build state between
   hosts; only verified product bundles cross.
 - Do not add a cross-host action cache, remote execution, or a remote worker.
-- Do not make the Linux host's distribution the runtime or link baseline of a
-  Nucleus product.
+- Do not make the Linux host's Ubuntu release the runtime or link baseline of a
+  Nucleus product; Ubuntu 26.04 LTS is.

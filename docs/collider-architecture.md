@@ -309,9 +309,10 @@ Collider worker daemon or endpoint, or remote execution service: the M2 builds
 only its own checkout, and no Linux machine acts as its runner, gateway, or
 build worker. The [Linux x86_64 build host](linux-x86-64-build-host-plan.md)
 is a second trusted builder with its own checkout, builder account, build
-store, and protected-main runner. It owns the Linux x86_64 graph and builds it
-natively, while the M2 owns macOS, Linux arm64, and Android; the two share only
-verified product bundles, and only the M2 signs and publishes.
+store, and protected-main runner. It owns the Linux graph and builds it
+natively, and Linux work is developed there; the M2 owns macOS and Android.
+Neither host drives the other: they share only verified product bundles,
+protected-main CI reconciles them, and only the M2 signs and publishes.
 
 `./collider-setup.sh` validates Xcode, builds the optimized Collider, and
 installs the `collider` shim on a fresh macOS clone; Linux setup fails until the

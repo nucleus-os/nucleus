@@ -327,11 +327,10 @@ macOS.
   client.
 - **Samples.** After each publication, `check-samples-linux` builds every
   sample that declares Linux support directly on GitHub-hosted Ubuntu 26.04
-  runners for arm64 and x86_64, with the pinned official toolchain
+  x86_64 runners, with the pinned official toolchain
   that `tools/install-swift-toolchain-linux.sh` installs. A sample's
   `platforms` file limits where it builds; `cutaway` is macOS-only until its
   renderer runs on the engine's Vulkan backend.
 
-Gate: the consumer builds on arm64 Linux against the export, and after the
-next publication the Linux samples check passes on both architectures against
-the published tag.
+Gate: the consumer builds on Linux against the export, and after the next
+publication the Linux samples check passes against the published tag.

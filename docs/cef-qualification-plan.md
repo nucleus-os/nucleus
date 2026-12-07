@@ -7,14 +7,14 @@ target consumes CEF, so nothing delivered depends on this qualification.
 
 Nucleus embeds CEF's official binary distribution and builds no Chromium.
 `cef/distribution.json` pins one CEF release: its version, the CEF and Chromium
-commits its README states, and for Linux arm64, Linux x86_64, and macOS arm64
+commits its README states, and for Linux x86_64 and macOS arm64
 the minimal distribution's SHA-1 from CEF's index and its SHA-256. The `cef`
 component acquires each archive on the host by SHA-256 and checks that its
 README names both pinned commits. It packages each distribution without
 SwiftShader, strips debug information from the Linux `libcef.so`, and checks
 that `libcef.so` needs only the declared host libraries and the target's
 loader. Then it links an external consumer against every package: on Linux in
-the native builder for each architecture, and on macOS on the host, where the
+the native builder, and on macOS on the host, where the
 consumer also runs. Every protected-main sweep repeats that artifact
 qualification.
 

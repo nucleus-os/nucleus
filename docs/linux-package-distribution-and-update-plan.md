@@ -8,15 +8,16 @@ Collider builds, tests, stages private development generations, and produces
 Linux package and repository artifacts. Collider never installs, upgrades,
 rolls back, or removes the Nucleus product on a user system.
 
-APT, DNF, and pacman are the only authorities that install, activate, upgrade,
+Nucleus supports Ubuntu 26.04 LTS and newer Ubuntu releases on x86_64, and
+APT is the only authority that installs, activates, upgrades,
 roll back, or remove system-owned Nucleus files and optional capabilities.
 Nucleus does not ship a parallel installer, generation store, updater,
 background package client, or distribution-independent replacement for the
 host package manager.
 
-Every distribution package consumes the same immutable Nucleus runtime payload
-for its architecture. Distribution adapters add dependency metadata and native
-host integration; they do not rebuild, patch, or select a different runtime.
+Every package consumes the same immutable x86_64 Nucleus runtime payload. The
+Debian adapter adds dependency metadata and native host integration; it does
+not rebuild, patch, or select a different runtime.
 Repository metadata is published atomically, package versions are immutable,
 and ordinary system upgrades keep Nucleus current after one explicit repository
 enrollment.
@@ -34,28 +35,21 @@ verification.
 
 ## Product and Tool Boundaries
 
-The macOS development host owns official source orchestration, dual-architecture
-Linux artifact production, signing, and publication through Collider and Apple
-containers. It does not model a Linux installation prefix as a product
-deployment.
-
-The [Linux x86_64 build host](linux-x86-64-build-host-plan.md) builds the x86_64
-graph and hands the M2 verified product bundles; it publishes nothing, and its
-bundles are build products, not native packages, repository objects, release
-channels, or an alternate product updater.
+The [Linux x86_64 build host](linux-x86-64-build-host-plan.md) builds the Linux
+runtime and its package cohort and hands the M2 verified product bundles; the
+M2 signs and publishes. Neither host models a Linux installation prefix as a
+product deployment.
 
 The boundaries are:
 
 - `collider build` produces immutable architecture artifacts;
 - `collider run` builds or reuses a checkout-private development generation on
-  a Linux development host;
-- `collider dev-deploy linux-runtime` transfers that generation from the macOS build
-  host to a declared Linux development target without installing it;
+  the Linux build host, from its own checkout;
 - `collider package` produces native packages and repository snapshots;
 - protected release automation signs a validated cohort, publishes its package
   objects to the active immutable backend, then publishes its repository
   metadata;
-- APT, DNF, or pacman installs and updates Nucleus on Linux; and
+- APT installs and updates Nucleus on Linux; and
 - installing or removing an optional native package activates or deactivates
   its capability declaration as part of the package-manager transaction.
 
@@ -91,7 +85,7 @@ repository snapshots remain pending.
 
 Immutable releases are enabled for `nucleus-os/nucleus`. Existing runtime
 publications fit below GitHub's per-asset limit. Final native package assembly
-must enforce that limit for every architecture and package family rather than
+must enforce that limit for every package rather than
 relying on those preliminary measurements.
 
 ## Package Cohort
@@ -104,12 +98,12 @@ One release publishes a version-matched package cohort:
 - `nucleus-development-host` contains only the host capability dependencies
   needed to run user-owned development generations;
 - `nucleus` is the complete-installation meta-package; and
-- the family-specific Nucleus repository and keyring package enrolls the machine
+- the Nucleus repository and keyring package enrolls the machine
   and carries signing-key transitions.
 
 Packages whose runtime contracts cannot drift require the exact matching Nucleus
-release. Architecture-neutral integration and enrollment packages are `all` or
-`noarch`; runtime payloads are published for arm64 and x86_64.
+release. Architecture-neutral integration and enrollment packages are `all`;
+runtime payloads are published for x86_64.
 
 ## Version Contract
 
@@ -137,11 +131,8 @@ qualification over the final bytes. A source revision or digest does not appear
 in the public version; the release index binds the version to the full revision,
 input manifests, payload digests, package digests, and qualification records.
 
-Package-family mappings preserve canonical ordering:
-
-- Debian uses `YYYY.MM.DD.N` as the package version;
-- RPM uses `YYYY.MM.DD.N` as `Version` and `1` as `Release`; and
-- Arch uses `YYYY.MM.DD.N` as `pkgver` and `1` as `pkgrel`.
+Debian packages use `YYYY.MM.DD.N` as the package version, which preserves
+canonical ordering.
 
 The release index, package metadata, immutable asset names, repository paths,
 snapshot metadata, provenance, and GitHub release tag all carry the reserved
@@ -169,7 +160,7 @@ redirect to a versioned asset in an immutable GitHub Release, and after the
 object-store cutover by streaming the content-addressed R2 object. It performs
 no signing, publication, package selection, or mutation.
 
-Nightly state is one small R2 object per package family and architecture. It
+Nightly state is one small R2 object. It
 names an immutable repository snapshot by digest. Publication uploads and
 verifies the complete snapshot before replacing that nightly object with one
 atomic write. The Worker reads nightly state through its R2 binding
@@ -178,7 +169,7 @@ the snapshot digest and may be cached indefinitely. A client therefore observes
 one complete old or new snapshot, never a partially uploaded directory or a
 stale cached nightly mapping.
 
-Package asset names include package family, version, and architecture and are
+Package asset names include version and architecture and are
 never reused. The GitHub release tag identifies the immutable Nucleus version
 and build, never the mutable nightly pointer. A release is created as a draft,
 receives the complete cohort, passes digest and size verification, and is
@@ -199,13 +190,10 @@ release-index digests, nightly-state model, and package-manager configuration do
 not change. The R2 publisher refuses to overwrite an existing digest key; signature
 and digest verification turn any storage substitution into a loud failure.
 
-Repository paths are family- and architecture-aware beneath the one nightly
-channel:
+The repository lives beneath the one nightly channel:
 
 ```text
 packages.nucleus-os.org/apt/nightly/
-packages.nucleus-os.org/rpm/nightly/
-packages.nucleus-os.org/arch/nightly/$arch/
 ```
 
 ## Publication Backend Matrix
@@ -214,7 +202,7 @@ packages.nucleus-os.org/arch/nightly/$arch/
 |---|---|---|
 | Package and repository signatures | Protected signing environment | Release signer only |
 | Repository HTTP origin | Cloudflare Worker at `packages.nucleus-os.org` | Infrastructure deployment only |
-| Signed APT, RPM, and pacman snapshots and nightly state objects | Repository-metadata R2 bucket | Repository-metadata publisher only |
+| Signed APT snapshots and nightly state objects | Repository-metadata R2 bucket | Repository-metadata publisher only |
 | Package objects before object-store cutover | Immutable GitHub Releases | GitHub release-object publisher only |
 | Package objects from the cutover cohort onward | Package-object R2 bucket | R2 package-object publisher only |
 | Build intermediates and compiler caches | Local Collider storage | Owning build identity only |
@@ -227,23 +215,13 @@ repository-metadata publisher receives
 to the metadata bucket and no signing or GitHub write permission. After
 object-store cutover, the R2 package-object publisher receives Object Read &
 Write access only to the object bucket and no signing credential. Build and
-qualification runners receive none of these authorities. Worker deployment uses a separate infrastructure identity and its runtime
-bucket bindings are read-only.
+qualification runners receive none of these authorities. Worker deployment
+uses a separate infrastructure identity and its runtime bucket bindings are
+read-only.
 
 APT receives deb822 source configuration, a repository-scoped `Signed-By`
 keyring, and signed `InRelease` metadata. It never uses `apt-key` or a globally
 trusted third-party key.
-
-DNF receives a `nucleus-release` RPM that installs the repository configuration
-and public key. Package signature checking and repository-metadata signature
-checking are both mandatory. RPM-family dependency wrappers may differ between
-Fedora, RHEL-compatible, and openSUSE environments while carrying the same
-runtime payload.
-
-Pacman receives a Nucleus keyring, mirror configuration, signed packages, and a
-signed repository database generated by `repo-add`. Its repository requires
-trusted package and database signatures. Each architecture has a separate
-repository database.
 
 The release root key remains offline. A constrained release-signing subkey signs
 packages and metadata. A replacement key lands in the already trusted keyring
@@ -294,6 +272,20 @@ package cohort and qualification while still running reachability retention;
 empty-cache dependency resolution selected the pinned forks without an identity
 warning; and retention reduced package/product storage to two generations per
 architecture with zero interrupted candidates.
+
+## Phase 4: Narrow Packaging to Debian on x86_64
+
+Status: active.
+
+Delete the RPM and Arch package adapters, their archive assemblers and
+qualifiers, their family cohorts and product-artifact envelopes, and the
+isolated RPM and pacman lifecycle roots, so `collider package linux-runtime`
+emits only the Debian cohort. The arm64 cohort leaves with the M2's Linux
+build in Phase 7 of the
+[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md).
+
+Gate: `collider package linux-runtime` emits and qualifies only `.deb`
+packages, and no RPM or pacman code, fixture, or package dependency remains.
 
 ## Phase 5: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
@@ -350,8 +342,6 @@ Add deterministic repository assembly over that immutable versioned package
 set. Produce:
 
 - APT `Packages`, `Release`, and `InRelease` metadata;
-- RPM `repodata` plus package and metadata signatures;
-- pacman database, files database, package signatures, and database signature;
 - enrollment packages, public key material, checksums, and provenance; and
 - a machine-readable release index tying every file to the source, toolchain,
   architecture artifact, package cohort, and nightly publication state.
@@ -362,7 +352,7 @@ package download. The signing job can read the reservation and final package
 artifacts but cannot allocate a version or publish externally. Unsigned local
 test snapshots are a distinct test fixture and cannot satisfy a release gate.
 
-Generate the family-specific repository enrollment and keyring packages here,
+Generate the repository enrollment and keyring package here,
 from the public half of the explicit signing identity. They carry repository
 configuration, the active public key, and the key-transition contract and are
 themselves members of the signed snapshot.
@@ -424,7 +414,7 @@ the package-object R2 bucket.
 
 The repository-metadata publisher uploads the complete signed snapshot beneath
 its digest in the metadata R2 bucket, reads it back for verification, and writes
-the family/architecture nightly object last. That final atomic object write is
+the nightly object last. That final atomic object write is
 the visibility point. The publisher has no package-object or Worker deployment
 credential. A published package version is never replaced.
 
@@ -446,9 +436,9 @@ the trusted release index.
 
 Status: deferred until Nucleus is distributed to Linux users, after Phase 7.
 
-Publish only nightly repository snapshots. Enroll clean Debian/Ubuntu,
-Fedora/RHEL-family, and Arch-family systems through the nightly repository
-package or documented trust bootstrap. Qualify on arm64 and x86_64:
+Publish only nightly repository snapshots. Enroll clean Ubuntu 26.04 LTS and
+current Ubuntu release systems through the nightly repository package or
+documented trust bootstrap. Qualify on x86_64:
 
 1. clean repository enrollment and installation;
 2. ordinary package-manager upgrade between two same-day cohorts and from the
@@ -469,71 +459,54 @@ publication state. Nucleus OS images carry the nightly repository configuration
 and keyring at image creation, so their first update uses the ordinary package
 manager without a bootstrap step.
 
-Gate: a nightly-enrolled system remains current through ordinary `apt upgrade`,
-`dnf upgrade`, or `pacman -Syu`; no Nucleus updater or Collider command
+Gate: a nightly-enrolled system remains current through ordinary `apt upgrade`;
+no Nucleus updater or Collider command
 participates, and the publication surface contains no beta or stable channel.
 
-## Phase 9: Add Non-Installed Remote Development Generations
+## Phase 9: Run Development Generations Beside the Installed Session
 
-Add `collider dev-deploy linux-runtime` on macOS after the production artifact,
-qualification, package, and update contracts are complete. It selects one target
-architecture and one existing runtime build selection, including debug, release,
-Tracy, or a sanitizer, then builds or reuses the matching validated development
-generation. The generation identity includes the complete Git working-copy
-identity, toolchain and native dependency identities, architecture,
-optimization, and instrumentation selection. Deploying uncommitted work
-therefore cannot be mistaken for a qualified product artifact or repository
-release.
+Status: deferred until Phase 5 of the
+[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md) builds the
+Linux graph on the Linux host.
+
+`collider run` on the Linux build host builds or reuses a development
+generation from that host's own checkout, after the production artifact,
+qualification, package, and update contracts are complete. It selects one
+runtime build selection, including debug, release, Tracy, or a sanitizer. The
+generation identity includes the complete Git working-copy identity, toolchain
+and native dependency identities, optimization, and instrumentation selection,
+so uncommitted work cannot be mistaken for a qualified product artifact or
+repository release.
 
 Development generation assembly belongs to the platform-neutral Linux artifact
 graph, not `ColliderLinuxOperations`. It reuses the portable product-artifact
 identity, file-tree digest, executable metadata, and local validation primitives
 from the self-hosted CI plan while remaining a distinct unsigned artifact type
-with no qualification or publication authority. macOS composes it from
-cross-built Linux outputs without executing a target ELF binary. The task graph
-rebuilds only invalidated inputs: a compositor edit does not rebuild Chromium,
-a target SDK, or an unchanged native dependency. `--no-build` republishes
-an already validated matching generation when only transfer must be repeated.
+with no qualification or publication authority. The task graph rebuilds only
+invalidated inputs: a compositor edit does not rebuild a target SDK or an
+unchanged native dependency. This path invokes no CI job, release signer,
+native package assembly, repository publication, or package-manager refresh.
 
-The intended inner-loop command is:
-
-```sh
-collider dev-deploy linux-runtime \
-  --host <ssh-config-alias> \
-  --architecture <arm64|x86_64> \
-  --optimize <debug|release>
-```
-
-This path invokes no CI job, release signer, native package assembly,
-repository publication, or package-manager refresh. It consumes the established
-artifact contract without entering the production pipeline.
-
-Use the host's standard SSH configuration and `rsync` transport. Do not add a
-Collider daemon, worker, remote scheduler, source checkout, source upload, or
-custom artifact protocol on the Linux target. The macOS host performs every
-network operation; build containers remain offline.
-
-Transfer into a temporary directory below the remote user's development store:
+Publish the generation from the builder's store into a temporary directory
+below the developer's development store:
 
 ```text
 ${XDG_STATE_HOME:-$HOME/.local/state}/nucleus/development/
   <workspace-identity>/generations/<digest>/
 ```
 
-Use the preceding generation as an `rsync --link-dest` basis so unchanged files
-become hard links and changed files alone cross the network. Validate the
-transferred manifest and file digests before atomically renaming the temporary
-directory and replacing the workspace's `current` symlink. A failed or
-interrupted transfer leaves both the previous current generation and the
+Files unchanged from the preceding generation become hard links to it. Validate
+the published manifest and file digests before atomically renaming the
+temporary directory and replacing the workspace's `current` symlink. A failed
+or interrupted publication leaves both the previous current generation and the
 package-managed Nucleus installation untouched.
 
-The development store is mode `0700`, deployment refuses symlinks that escape
-it, and the generation is not signed as a release. Its authenticity comes from
-the authenticated SSH connection and its user-owned destination; its integrity
-comes from the validated generation manifest. It is never admitted into a
+The development store is mode `0700`, publication refuses symlinks that escape
+it, and the generation is not signed as a release. Its integrity comes from the
+validated generation manifest. It is never admitted into a
 package repository or a system-owned installation prefix.
 
-The deployed generation carries a self-contained
+The generation carries a self-contained
 `nucleus-development-session` launcher. A stable user-level symlink points to
 the workspace's current launcher; no package-managed executable interprets a
 private development manifest or private same-build protocol. The launcher sets
@@ -541,7 +514,7 @@ workspace-specific configuration, data, state, cache, runtime, socket, and log
 roots so the development session cannot read or mutate the installed nightly
 session's operational state by accident.
 
-Deployment never launches the compositor remotely. The developer switches to a
+`collider run` never launches the compositor. The developer switches to a
 free local virtual terminal, logs in normally, and invokes the development
 launcher there. Logind or the selected seat provider transfers DRM and input
 ownership as the active VT changes; the package-managed session and development
@@ -558,8 +531,8 @@ Retain the current generation, a bounded number of prior generations, and every
 generation held by a live session lease. Pruning takes the generation's lease
 lock non-blockingly and cannot remove files from a running session.
 
-Gate: a Linux desktop can run signed nightly packages on its primary VT, receive
-a local dirty debug or release generation directly from the M2 Ultra, run that
+Gate: the Linux build host can run signed nightly packages on its primary VT,
+build a dirty debug or release generation from its checkout, run that
 generation on another VT, switch between them through normal seat handling, and
 remove every development generation without changing package-manager state or
 installed Nucleus state.

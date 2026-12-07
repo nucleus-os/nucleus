@@ -173,27 +173,25 @@ Linux SDK above.
 
 1. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md)
    against the qualified nightly lifecycle.
-2. Complete [Linux distribution Phase 9](linux-package-distribution-and-update-plan.md)
-   for non-installed development generations.
-3. Complete [macOS remote development](macos-remote-development-plan.md)
-   Phases 2 through 6 through private access, session continuity, admission,
-   presentation-target qualification, and cutover.
-4. Complete the [Linux x86_64 build host](linux-x86-64-build-host-plan.md):
-   the rootless Linux backend, the native x86_64 graph, protected-main CI on
-   both hosts, and retiring the M2's x86_64 cross-build with the swift-build
-   fork.
-5. Complete [Windows application development](windows-vulkan-app-host-plan.md)
+2. Complete the [Linux x86_64 build host](linux-x86-64-build-host-plan.md):
+   the rootless Linux backend, the native Linux graph on the Ubuntu host,
+   protected-main CI on both hosts, and retiring Linux from the M2 with
+   Linux arm64 and the swift-build fork.
+3. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+   Phase 4, packaging for Debian on x86_64 alone, and Phase 9, development
+   generations beside the installed session on the Linux host.
+4. Complete [Windows application development](windows-vulkan-app-host-plan.md)
    Phases 1 through 6. Qualify the first Win32 frame on x86_64 hardware,
    then interaction, RN, and installation on a clean Windows machine.
-6. Complete [Collider planning latency](collider-planning-latency-plan.md):
+5. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
-7. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
+6. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
    Collider's observation output, the Swift Collider client, run navigation,
    live logs, and the task graph view on the native NucleusUI API.
-8. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+7. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    shared by the Collider UI and the game engine's debug console.
-9. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
+8. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
    pane.
 
 ### Platform completion and build performance

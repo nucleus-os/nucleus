@@ -5,11 +5,11 @@ Status: deferred
 ## Invariant
 
 Nightly remains the only active Nucleus package repository channel until its
-installation, update, recovery, rollback, signing-key transition, retention,
-and publication contracts are qualified across both architectures and every
-supported package family. The initial repository implementation contains no
-beta or stable enrollment package, metadata path, mutable channel object,
-publisher credential, promotion command, or support promise.
+installation, update, recovery, rollback, signing-key transition, retention, and
+publication contracts are qualified on x86_64 Ubuntu. The initial repository
+implementation contains no beta or stable enrollment package, metadata path,
+mutable channel object, publisher credential, promotion command, or support
+promise.
 
 When this plan activates, beta and stable reuse exact immutable package objects
 and signed repository snapshots already published and qualified through the
@@ -48,8 +48,7 @@ can mutate only its declared metadata pointers.
 Select a qualified nightly release index and publish beta metadata that names
 the same package-object digests and signed snapshot contents. Qualify clean
 enrollment, update, interruption recovery, downgrade, key transition, removal,
-and reinstallation on beta across both architectures and every supported
-package family.
+and reinstallation on beta on x86_64 Ubuntu.
 
 Gate: the beta cohort is byte-identical to its nightly source cohort, no build or
 signing action runs during promotion, and beta clients observe either the
@@ -60,7 +59,7 @@ previous complete snapshot or the promoted complete snapshot.
 Select a qualified beta release index and publish stable metadata that names the
 same package-object digests and signed snapshot contents. Apply the stable
 support and rollback-retention contract, then qualify the complete native update
-lifecycle on both architectures and every supported package family.
+lifecycle on x86_64 Ubuntu.
 
 Gate: nightly, beta, and stable provenance resolves to one immutable cohort;
 stable publication performs no compilation, signing, package assembly, or

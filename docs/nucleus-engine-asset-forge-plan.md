@@ -139,7 +139,7 @@ refused.
 
 Model server packages gain their manifest, installation with `nucleus-forge
 servers add`, and verification of their locks. Collider builds `nucleus-forge`
-for Linux x86_64 and arm64 with systemd user units and for macOS arm64 with
+for Linux x86_64 with systemd user units and for macOS arm64 with
 launchd agents. `nucleus-forge doctor` reports GPUs by UUID, driver and
 CUDA versions, memory, disk, the firewall state, model server environments,
 models, lanes, enrolled devices, and store integrity. `nucleus-forge envs

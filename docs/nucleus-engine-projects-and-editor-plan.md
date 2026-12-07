@@ -232,8 +232,8 @@ at resolution.
 ## Phase 10 — Export games
 
 `nucleus export --target macos-arm64` produces a signed, notarized
-application bundle, and `--target linux-arm64` and `--target linux-x86_64`
-produce Linux packages through the Nucleus Linux packaging library. Each
+application bundle, and `--target linux-x86_64` produces a Debian package
+through the Nucleus Linux packaging library. Each
 contains the engine binary, the project's and its addons' game modules, the
 Hermes bytecode bundles, and the cooked asset packs, and nothing that
 development builds, the editor, or cooking alone need. A server export contains

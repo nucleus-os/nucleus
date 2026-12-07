@@ -4,6 +4,11 @@ This document is a current architecture reference, not an implementation diary.
 
 ## Invariants
 
+- Nucleus supports exactly two desktop platforms: macOS 27 or newer on Apple
+  silicon, and Ubuntu 26.04 LTS or newer on x86_64. Android supports arm64.
+  Intel Macs, Linux on arm64, and other Linux distributions are not supported
+  targets; the [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md)
+  retires the Linux arm64 build.
 - The root `Package.swift` owns every first-party runtime target.
 - Collider is a separate build-tool package with a reusable engine at `collider/engine/`.
 - Runtime processes exchange typed capabilities and narrow protocols, not ambient global state or unvalidated dictionaries.

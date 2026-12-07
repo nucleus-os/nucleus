@@ -188,7 +188,7 @@ forward pipeline, its frames matching its built-in path's.
   traced to the writes that produced it. Exported games build without it.
 
 Gate: a recorded input stream replays to identical per-tick world-state hashes
-on macOS arm64, Linux arm64, and Linux x86_64; extraction tests verify snapshot
+on macOS arm64 and Linux x86_64; extraction tests verify snapshot
 isolation; the headless world runs on the Linux test lanes; re-simulating to an
 arbitrary tick from the journal reproduces that tick's recorded world-state
 hash; an entity 300 km from the origin moves without jitter; a character walks

@@ -214,7 +214,7 @@ suspend without allowing a death to be undone.
 Gate: a sweep over a thousand seeds of a sample module set produces stages that
 all pass their checks, a deliberately broken module set produces failing seeds
 that reproduce identically on every platform, and the same seed builds a
-byte-identical scene on macOS arm64, Linux arm64, and Linux x86_64; a run
+byte-identical scene on macOS arm64 and Linux x86_64; a run
 suspended mid-stage and resumed reaches the same per-tick world-state hashes as
 the same run played without suspending.
 

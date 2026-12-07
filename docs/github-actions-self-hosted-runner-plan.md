@@ -65,11 +65,9 @@ and existing Collider commands. Collider owns dependency planning, offline
 Apple-container execution, persistent workspaces, artifacts, logs,
 cancellation, cache validity, and host-wide execution admission.
 
-Remote development is defined by the
-[macOS Remote Development Plan](macos-remote-development-plan.md). Automated CI
-never uses the authoritative development checkout. Local execution reads it in
-place without uploading or copying it into a second source authority and does
-not introduce a Collider worker daemon, source-snapshot service, or
+Automated CI never uses the authoritative development checkout. Local execution
+reads it in place without uploading or copying it into a second source authority
+and does not introduce a Collider worker daemon, source-snapshot service, or
 remote-execution protocol.
 
 ## Current State
@@ -208,7 +206,7 @@ The M2 Ultra roles are:
   for an explicitly initiated local build;
 - the [Linux x86_64 build host](linux-x86-64-build-host-plan.md) has its own
   `nucleus-builder` account, build store, and protected-main runner under the
-  same contract, owns the Linux x86_64 graph, and hands the M2 only verified
+  same contract, owns the Linux graph, and hands the M2 only verified
   product bundles;
 - native Linux and physical GPU/DRM qualifiers receive only immutable artifact
   bundles and emit digest-bound qualification records; and

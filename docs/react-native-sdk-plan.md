@@ -72,7 +72,7 @@ and the JavaScript package manager's install is required.
 - **The SDK ships `hermesc`.** The npm `hermes-compiler` package's binaries
   come from a different Hermes build and do not cover every Linux
   architecture. The compiler built by the React Native recipe is exported as
-  an executable artifact bundle for macOS arm64 and Linux arm64 and x86_64.
+  an executable artifact bundle for macOS arm64 and Linux x86_64.
 - **The dependency fixes stay in the native build.** The Reanimated and
   Worklets Bun patches change only their C++ sources, which compile into the
   shipped native libraries. Applications install those packages unpatched.
@@ -253,7 +253,7 @@ source file and line.
   output as Skia's is.
   Both ship zipped in one Release named by their checksums.
 - **Compiler.** `NucleusHermesCompiler.artifactbundle` holds `hermesc` for
-  macOS arm64 and Linux arm64 and x86_64, as an executable binary target.
+  macOS arm64 and Linux x86_64, as an executable binary target.
 - **Manifest.** The binary target replaces `reactNativeRuntimeLinkerSettings`:
   the root manifest states the remaining system libraries as typed
   `.linkedLibrary` settings, so the closure carries no `unsafeFlags`. The
@@ -262,7 +262,7 @@ source file and line.
   resolves.
 
 Gate: Collider host tests cover the extended closure and manifest; on macOS
-and on arm64 Linux the consumer fixture resolves the export, builds a target
+and on Linux the consumer fixture resolves the export, builds a target
 that imports `NucleusReactRuntime`, and compiles a C++ target that includes
 every umbrella header with `RN_STRICT_API` defined.
 
@@ -294,7 +294,7 @@ every umbrella header with `RN_STRICT_API` defined.
   installs those tarballs, builds through the plugin, and runs its bundle in
   a `ReactView` headlessly.
 
-Gate: on macOS and on arm64 Linux the consumer installs the packed packages,
+Gate: on macOS and on Linux the consumer installs the packed packages,
 `swift build` produces its bytecode, and its test observes the application's
 tree mounted.
 
@@ -315,7 +315,7 @@ An application, and a library it installs, extends React Native through Nitro.
 - **Libraries.** The plugin follows the target's dependencies into library
   packages under `node_modules` exactly as into the application's own.
 
-Gate: on macOS and on arm64 Linux the consumer fixture's application declares
+Gate: on macOS and on Linux the consumer fixture's application declares
 a module and a view in its local package and installs a packed library that
 ships a Swift and a C++ hybrid object for Nucleus. Its test calls a
 synchronous method, awaits a promise, passes a callback, observes a thrown
@@ -339,7 +339,7 @@ application's `tsc` passes over the generated declarations.
 
 Gate: on a machine with no Nucleus checkout, the consumer fixture installs the
 published packages, resolves the published tag, builds, and runs on macOS and
-arm64 Linux.
+Linux.
 
 ## Phase 7 — The `react-native-basics` sample
 
@@ -354,8 +354,8 @@ version. It carries no `platforms` file.
 
 `tools/check-samples.sh` runs `bun install --frozen-lockfile` in a sample that
 holds a `package.json` before resolving it, and the samples jobs on macOS and
-both Linux architectures install the pinned Bun and Node.
+Linux install the pinned Bun and Node.
 
 Gate: after the next publication the samples check passes on macOS and on
-Linux arm64 and x86_64, and the user runs the sample on the Mac and under the
+Linux x86_64, and the user runs the sample on the Mac and under the
 Nucleus compositor.

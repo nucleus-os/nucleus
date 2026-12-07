@@ -55,11 +55,11 @@ tick's fixed time. An ESLint configuration shipped with the engine rejects
 `Math.random`, `Date`, and `Math`'s transcendental functions in gameplay
 sources.
 
-Gate: a recorded input stream run through a gameplay bundle replays to
-identical per-tick world-state hashes on macOS arm64, Linux arm64, and Linux
-x86_64; a system updating 100,000 entities' positions spends no more than one
-copy in and one copy out per column, measured through Tracy; the lint
-configuration rejects each forbidden API.
+Gate: a recorded input stream run through a gameplay bundle replays to identical
+per-tick world-state hashes on macOS arm64 and Linux x86_64; a system updating
+100,000 entities' positions spends no more than one copy in and one copy out per
+column, measured through Tracy; the lint configuration rejects each forbidden
+API.
 
 ## Phase 2 — Reload gameplay without losing state
 

@@ -85,7 +85,7 @@ fork it owns.
   dispatcher on its JavaScript thread, so `NitroModulesProxy` exists before
   the application's bundle runs.
 
-Gate: on macOS arm64, Linux arm64, and Linux x86_64, Nitro's standalone
+Gate: on macOS and Linux, Nitro's standalone
 TypeScript suite passes in a host test over Hermes against its C++ test
 objects, and a React Native test application resolves a C++ hybrid object
 through `NitroModulesProxy`.
@@ -107,7 +107,7 @@ through `NitroModulesProxy`.
 
 Gate: the standalone suite passes against the Swift test objects declared for
 Nucleus, and the React Native test views, ported to `@Nucleus`, mount, take
-props, and send events on macOS arm64, Linux arm64, and Linux x86_64.
+props, and send events on macOS and Linux.
 
 ## Phase 3 — First-party modules on Nitro
 

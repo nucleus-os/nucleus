@@ -34,7 +34,7 @@ implemented. This plan owns only the remaining cross-boundary qualification.
 Status: active.
 
 Build the render SDK from the pinned upstream Skia commit for every supported
-artifact target: macOS/arm64, Linux/arm64, Linux/x86_64, and Android/arm64.
+artifact target: macOS/arm64, Linux/x86_64, and Android/arm64.
 Validate Graphite/Vulkan features, exported symbols, each platform's C++
 standard library linkage, relocation,
 and absence of source-tree artifact reach-through.

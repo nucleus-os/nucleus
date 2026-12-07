@@ -40,8 +40,8 @@ SIMD fast path is required: its simdutf and Highway code parses terminal output
 much faster than the scalar path, and Highway and simdutf choose the widest
 instruction set the running CPU supports, so the baseline CPU target costs the
 fast path nothing. The macOS arm64
-build runs on the host. The Linux arm64 and x86_64 builds run in the native
-builder container with `-Dtarget=<architecture>-linux-gnu.2.43`, matching the
+build runs on the host. The Linux build runs in the native builder container
+with `-Dtarget=x86_64-linux-gnu.2.43`, matching the
 Nucleus glibc floor. Every build uses a new, empty `ZIG_GLOBAL_CACHE_DIR`,
 because a Zig 0.17 cache holding a package archive can crash the build. The
 fast path uses the bundled simdutf and Highway, never `-fsys=simdutf` or

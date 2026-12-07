@@ -19,7 +19,7 @@ Every target that imports a product needs `.interoperabilityMode(.Cxx)`, and the
 Swift 6.4 toolchain and plain `swift build`:
 
 - macOS 27 on Apple silicon, with Xcode.
-- Linux on arm64 and x86_64 with glibc 2.43 or newer (Ubuntu 26.04 LTS or newer), with the official
+- Ubuntu 26.04 LTS or newer on x86_64, with the official
   swift.org toolchain and the distribution's development packages for the system libraries the
   SDK links:
 

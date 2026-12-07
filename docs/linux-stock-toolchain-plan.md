@@ -8,7 +8,7 @@ Every platform builds Nucleus with its stock Swift toolchain and that
 toolchain's own C++ standard library: libc++ on Apple platforms and Android,
 the MSVC STL on Windows, and libstdc++ on Linux. Nucleus compiles no Swift
 runtime of its own. The Linux Swift SDK carries the official swift.org runtime
-for each architecture over the Ubuntu 26.04 LTS sysroot, so a third-party
+for x86_64 over the Ubuntu 26.04 LTS sysroot, so a third-party
 application builds against the published Nucleus SDK with `swift build` and any
 stock Swift 6.4 toolchain, exactly as on macOS.
 

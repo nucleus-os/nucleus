@@ -23,7 +23,7 @@ SDK's compiler release when the SDK is assembled.
 
 Gate: `collider build swift-sdk` produces an SDK in which a sanitized test
 product for each sanitizer compiles, links, and reports a deliberate fault on
-Linux arm64 and Linux x86_64.
+Linux.
 
 ## Phase 2 — Run every sanitizer selection clean
 
@@ -35,7 +35,7 @@ Fabric text measurement, because a release build compiled per file crashed that
 test product with a segmentation fault while those suites were running.
 Every report the lanes produce is fixed at its cause.
 
-Gate: all three selections pass on Linux arm64.
+Gate: all three selections pass on Linux.
 
 ## Phase 3 — Run sanitizers on protected main
 
