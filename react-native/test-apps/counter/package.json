@@ -6,7 +6,7 @@
   "dependencies": {
     "@nucleus-os/app": "workspace:*",
     "react": "19.3.1",
-    "react-native": "0.88.1",
+    "react-native": "0.89.0-rc.5",
     "react-native-reanimated": "4.8.1",
     "react-native-worklets": "0.14.1"
   }

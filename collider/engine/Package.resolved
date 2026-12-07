@@ -1,5 +1,5 @@
 {
-  "originHash" : "87a5c0513d7de72a4b1f0295700301b46511d3b43e4b4be962d4da26d1b7ed6c",
+  "originHash" : "22b2a64ba777c3b5ae89a74efb55e4a7cc9c5506d5732771d41f226839552ce2",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -13,9 +13,10 @@
     {
       "identity" : "containerization",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/nucleus-os/containerization.git",
+      "location" : "https://github.com/apple/containerization.git",
       "state" : {
-        "revision" : "8b3f718754e6db4f4720e4b54320bbd996226bba"
+        "revision" : "baf212e5a8e432e539beee325050aa26443a154d",
+        "version" : "0.54.0"
       }
     },
     {

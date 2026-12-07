@@ -86,6 +86,23 @@ set(RN_INCLUDES
     ${RC}/jsitooling
     ${RCXXP})
 
+# Each ReactCommon module that publishes an umbrella header keeps it in its own
+# `React/` directory, and React Native's sources include it as
+# `<React/Module.h>`, so every such module directory is an include root, as
+# React Native's own CMake adds it. The platform directories hold Apple and
+# Android umbrellas this build does not compile.
+file(GLOB_RECURSE RN_COMMON_HEADERS CONFIGURE_DEPENDS "${RC}/*.h")
+foreach(header ${RN_COMMON_HEADERS})
+    if(NOT header MATCHES "/React/[^/]+\\.h$"
+            OR header MATCHES "/platform/" OR header MATCHES "/tests/")
+        continue()
+    endif()
+    get_filename_component(umbrella_dir "${header}" DIRECTORY)
+    get_filename_component(module_dir "${umbrella_dir}" DIRECTORY)
+    list(APPEND RN_INCLUDES ${module_dir})
+endforeach()
+list(REMOVE_DUPLICATES RN_INCLUDES)
+
 # Files RN excludes from the host build.
 set(RN_EXCLUDE_PATTERNS "jsilib-windows.cpp" "OSCompatWindows.cpp")
 # Additional ReactCxxPlatform exclusions (no packager / dev-server in-process).
@@ -183,7 +200,8 @@ rn_glob(RC_SRC "${RC}" "${RN_EXCLUDE_PATTERNS}"
     react/renderer/components/textinput/platform/ios/react/renderer/components/iostextinput
     react/renderer/components/unimplementedview react/renderer/components/view
     react/renderer/consistency react/renderer/core react/renderer/css react/renderer/debug
-    react/renderer/dom react/renderer/element react/renderer/graphics react/renderer/imagemanager
+    react/renderer/dom react/renderer/element react/renderer/graphics
+    react/renderer/graphics/platform/cxx/react/renderer/graphics react/renderer/imagemanager
     react/renderer/imagemanager/platform/cxx/react/renderer/imagemanager react/renderer/leakchecker
     react/renderer/mapbuffer react/renderer/mounting react/renderer/mounting/internal
     react/renderer/mounting/stubs react/renderer/observers/events react/renderer/observers/intersection

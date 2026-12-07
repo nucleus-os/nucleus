@@ -1,3 +1,15 @@
+diff --git a/Common/cpp/worklets/Compat/StableApi.cpp b/Common/cpp/worklets/Compat/StableApi.cpp
+index e8f2caf8864da13ea18afb5d7806cbd326142808..cfd288912a3e353afa9df07455a885ff0141d918 100644
+--- a/Common/cpp/worklets/Compat/StableApi.cpp
++++ b/Common/cpp/worklets/Compat/StableApi.cpp
+@@ -27,6 +27,7 @@
+ #include <worklets/WorkletRuntime/WorkletRuntime.h>
+ 
+ #include <memory>
++#include <stdexcept>
+ 
+ namespace worklets {
+ 
 diff --git a/Common/cpp/worklets/RunLoop/AsyncQueueImpl.cpp b/Common/cpp/worklets/RunLoop/AsyncQueueImpl.cpp
 index 7bedd669477e7ac797a4c137b2b2bc9bc064eff3..fef6c6144d972d157d6f26e78ea58343fa1b91e2 100644
 --- a/Common/cpp/worklets/RunLoop/AsyncQueueImpl.cpp
@@ -24,18 +36,31 @@ index 48d28102a01dbcb0ae766bd5e3fc94e93e133c67..a1a424f73e85a8c31448c6d2d8356a0f
  #include <memory>
  #include <string>
  #include <thread>
+diff --git a/Common/cpp/worklets/Tools/FeatureFlags.h b/Common/cpp/worklets/Tools/FeatureFlags.h
+index ccd02d9269584b352f34404c48713ccb27cd282b..3bb3556a7540d1f98c0b5eb6ff2ce994da1a0e9c 100644
+--- a/Common/cpp/worklets/Tools/FeatureFlags.h
++++ b/Common/cpp/worklets/Tools/FeatureFlags.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include <stdexcept>
+ #include <string>
+ #include <unordered_map>
+ 
 diff --git a/Common/cpp/worklets/Tools/JSISerializer.cpp b/Common/cpp/worklets/Tools/JSISerializer.cpp
-index 146de04f1a312c5506de81a149006ead3f92fff3..5cc0fed23f2c08598d6527435e393c9ca1d0123b 100644
+index 146de04f1a312c5506de81a149006ead3f92fff3..178e0128a55965333eb001ec4808bdd592f0cdef 100644
 --- a/Common/cpp/worklets/Tools/JSISerializer.cpp
 +++ b/Common/cpp/worklets/Tools/JSISerializer.cpp
-@@ -2,6 +2,7 @@
+@@ -2,8 +2,10 @@
  
  #include <cxxabi.h>
  
 +#include <algorithm>
  #include <memory>
  #include <sstream>
++#include <stdexcept>
  #include <string>
+ #include <vector>
+ 
 diff --git a/Common/cpp/worklets/Tools/WorkletsJSIUtils.cpp b/Common/cpp/worklets/Tools/WorkletsJSIUtils.cpp
 index a6428cb51cca92d71dd69394701dac78ae46d24b..c8efae67b52c0504ab14dfa6e5704ec8b79a643a 100644
 --- a/Common/cpp/worklets/Tools/WorkletsJSIUtils.cpp

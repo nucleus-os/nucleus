@@ -1,6 +1,7 @@
 # Build input currency
 
-Status: complete. Phase 14 is superseded by the
+Status: active. Phase 18 (React Native 0.89) is in progress. Phase 14 is
+superseded by the
 [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md), which owns the Chromium, CEF, and core Skia moves.
 
 ## Invariant
@@ -197,8 +198,8 @@ commit -- and no Node 20 deprecation warning appears in the run.
 Status: complete
 
 The builder host's Apple container runtime, the `third-party/container` fork
-Collider links, and the `nucleus-os/containerization` fork move together. The
-host runtime serves the API the linked client speaks, and the fork's
+Collider links, and the containerization release that fork pins move together.
+The host runtime serves the API the linked client speaks, and the fork's
 `scVersion` feeds `CZ_VERSION` and therefore the `vminit` image tag, so the
 guest agent moves with the library rather than being pinned separately. This is
 the substrate every Linux task executes on, so it moves as its own phase with
@@ -213,19 +214,17 @@ Achieved state:
 - `tools/macos-builder/contract.json` pins container 1.7.1 at
   `a15b46097aa4c2325da13c1fb5192b9274aab083` with the Apple-signed, notarized
   installer's SHA-256, which matches the release asset's published digest.
-- The container fork is 1.7.1 plus four Nucleus commits on its
+- The container fork is 1.7.1 plus three Nucleus changes on its
   `nucleus-1.7.1` branch: XPC file-descriptor ownership, offline BuildKit
-  builders, terminal-resize task observation, and the containerization fork
-  pin. Upstream moved `container build` into a CLI plugin, so offline builder
+  builders, and terminal-resize task observation. Upstream moved `container build` into a CLI plugin, so offline builder
   support now lives where builder startup does, in `ContainerBuild`'s
   `Builder.start` and `ContainerCommands`' `BuildOptions`. An offline builder
   compares its absent resolver configuration against empty rather than against
   the system defaults 1.7.1 merges into the online builder; otherwise every
   offline build would see a changed builder and recreate it.
-- The containerization fork is 0.54.0, the version 1.7.1 pins, plus its three
-  reproducible-ext4 commits on `nucleus-reproducible-ext4-0.54.0`. The source
-  image path never configures a journal, so the formatter's remaining clock
-  read in journal setup is unreachable from it.
+- Collider and the container fork link upstream containerization 0.54.0, the
+  version 1.7.1 pins. The `nucleus-os/containerization` fork, which made ext4
+  formatting reproducible for the source images, was deleted with them.
 - Collider builds images through `BuildOptions.runLinuxBuild` and loads system
   configuration through `ClientHealthCheck`, the library entry points the
   plugin itself uses.
@@ -641,6 +640,48 @@ Android container runtime, which Nucleus no longer builds.
 
 Gate: the compositor and Tracy-instrumented lanes build and test, and
 protected-main verification passes.
+
+## Phase 18: React Native 0.89
+
+Status: active. The move is made; the React Native lanes and protected-main
+verification have yet to pass on it.
+
+React Native and its `@react-native` packages move to 0.89.0-rc.5, with the
+canonical gitlink at the release commit `a4d413ac`. Hermes moves to
+`hermes-v260318099.0.9`, and the `hermes-compiler` override names the same
+release, exactly what rc.5 depends on. Metro moves to the 0.88 line at 0.88.1,
+which 0.89's metro-config requires. React stays at 19.3.1, and the five C++
+submodules stay where they are, because rc.5's `libs.versions.toml` names the
+same versions. Reanimated 4.8.1 and worklets 0.14.1 already declare React
+Native 0.87 through 0.89, so they stay. 0.89's headers no longer reach
+`<cstddef>` and `<cmath>` for two Reanimated CSS sources, and whether GCC 16's
+`<string>` defines the standard exception types depends on the compiler's
+feature macros, so the Reanimated and worklets patches include those headers
+in every file that uses them.
+
+Worklets declares `@react-native/metro-config` as an unversioned peer, which
+Bun satisfies with the newest stable release, 0.88.1, and that pulls a second,
+0.87 Metro into the graph. The workspace overrides that peer to 0.89.0-rc.5, so
+one Metro and one set of `@react-native` packages remain.
+`@nucleus-os/metro-resolver` depends on `metro-resolver` `^0.88.1`, the Metro
+it runs inside, instead of an open range.
+
+React Native 0.89 publishes a C++ stable API: each ReactCommon module with
+public headers keeps an umbrella header in its own `React/` directory, and
+React Native's own sources include those as `<React/Module.h>`. Every such
+module directory is therefore an include root, as React Native's CMake declares
+it: the native build finds them by glob, and the consumer search paths in
+Collider name them. The native build also compiles the C++ platform's new
+`PlatformColorParser.cpp`. The stable API's guards stay inert in the native
+build and the runtime host, which are the platform and include private
+headers; application and library native code compiles with `RN_STRICT_API`,
+as Phase 5 of the [React Native SDK plan](react-native-sdk-plan.md) requires.
+
+`EventBeat::requestSynchronous()` is no longer virtual; platforms override
+`requestSynchronous(Tag)`, and Nucleus's immediate event beat does.
+
+Gate: the React Native lanes build and test, and protected-main verification
+passes.
 
 ## Warnings the sweep emits that are not defects
 

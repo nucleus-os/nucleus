@@ -82,9 +82,9 @@ task; editing one asset re-cooks only that asset.
 
 ## Phase 3 — Generate the command surface
 
-Commands are declared with the scripting plan's binding macros: a command is a
-method of an `@ScriptModule` marked as a command, with `@ScriptValue`
-arguments and result and the contexts it runs in. A command changes the world
+Commands are declared in Nitro specs, as Phase 4 of the
+[Nitro plan](nitro-plan.md) provides: a command is a method marked as a
+command, with structure arguments and result and the contexts it runs in. A command changes the world
 only through world commands, so the world journal records its component writes
 and its undo needs no hand-written inverse. `nucleus` generates from the
 project's and its addons' declarations:

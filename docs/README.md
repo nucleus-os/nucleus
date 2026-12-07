@@ -91,20 +91,27 @@ A React Native application builds against the published SDK and npm packages
 on macOS and Linux, shown by a sample in `nucleus-os/samples`. It follows the
 Linux SDK above.
 
-1. Phases 1 and 2 of the [React Native SDK plan](react-native-sdk-plan.md),
+1. Phase 18 of the [build input currency plan](build-input-currency-plan.md):
+   React Native 0.89, Hermes, and Metro 0.88, before the work below builds on
+   them.
+2. Phases 1 and 2 of the [React Native SDK plan](react-native-sdk-plan.md),
    beside Phases 1 and 2 of the
    [React Native platform completion plan](react-native-platform-completion-plan.md):
    `ReactView` over bundled test applications, then the Metro development
    loop with Fast Refresh and LogBox.
-2. Complete the [React Native platform completion plan](react-native-platform-completion-plan.md):
+3. Complete the [React Native platform completion plan](react-native-platform-completion-plan.md):
    every view prop, input to JavaScript, scrolling, faithful text, text
    editing, and image loading, on the lanes that build React Native.
-3. Complete Phases 7 and 8 of the
+4. Complete Phases 7 and 8 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
    pasteboard, accessibility, and menus, then React Native on macOS.
-4. Complete the [React Native SDK plan](react-native-sdk-plan.md): the
-   exported native stack and `hermesc`, the bundling plugin, lockstep npm
-   publication, and the `react-native-basics` sample.
+5. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
+   fork with its core on macOS and Linux, installed in the React Native
+   runtime, and the `@Nucleus` platform with NucleusUI hybrid views.
+6. Complete the [React Native SDK plan](react-native-sdk-plan.md): the
+   exported native stack and `hermesc`, the bundling plugin, application and
+   library modules and views through Nitro, lockstep npm publication, and the
+   `react-native-basics` sample.
 
 ### Upstream convergence
 
@@ -119,28 +126,29 @@ Linux SDK above.
 1. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
    asset, bake, and renderer port,
    the world runtime, the Vulkan backend with Slang, and physics and audio.
-2. Complete [engine scripting](nucleus-engine-scripting-plan.md): the Swift
-   binding macros, first-party React Native modules on them, the deterministic
-   TypeScript gameplay runtime, state-preserving reload, and React Native UI
-   over the world.
-3. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
+2. Complete the [Nitro plan](nitro-plan.md): first-party modules on Nitro,
+   then engine contexts, commands, and the editor proxy.
+3. Complete [engine scripting](nucleus-engine-scripting-plan.md): the
+   deterministic TypeScript gameplay runtime, state-preserving reload, and
+   React Native UI over the world.
+4. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
    layouts derived from component schemas, TypeScript shader functions
    translated to Slang, and declarative compute passes, materials, and post
    effects with shader reload.
-4. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
+5. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
    the `nucleus` project tool on Collider's engine libraries, one generated
    command surface for the editor, the CLI, MCP, and agent skills, the
    scenario, time-travel, and capture verification loop, the runtime-hosting
    editor with agent change review, addons, export, and published tools, with
    Cutaway and Homo Infinitus as projects.
-5. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+6. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
    skeletal animation and its control with first-person view models, piloted
    walking machines, driven vehicles, and buoyant aircraft; navigation and
    crowds; combat queries and abilities; visual effects; a simulated wind
    field and environment, streamed terrain, cloud, translucent growth, and
    thermal view rendering; spatial audio with dialogue; and seeded stage
    generation with sweeps over seeds, proven in a playable generated run.
-6. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+7. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
    procedural modeling in TypeScript, look-development captures and metrics,
    spatial queries and rule placement, scene checks, variant contact sheets,
    and art direction.

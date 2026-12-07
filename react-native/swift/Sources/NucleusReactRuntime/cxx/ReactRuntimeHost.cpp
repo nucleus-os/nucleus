@@ -676,9 +676,9 @@ class ReactRuntimeHostImpl final {
       isInducing_ = false;
     }
 
-    void requestSynchronous() const override {
+    void requestSynchronous(facebook::react::Tag tag) const override {
       assertOnJSThread("requestSynchronous");
-      EventBeat::requestSynchronous();
+      EventBeat::requestSynchronous(tag);
       if (isInducing_) {
         return;
       }

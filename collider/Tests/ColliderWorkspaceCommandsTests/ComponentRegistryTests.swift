@@ -1127,10 +1127,30 @@ private func fixtureReactNativeNodeModules(
 }
 
 @Test func reactNativeDependencyInstallRunsOnHostForLinuxMultiarch() async throws {
-    let root = FilePath("/workspace/react-native")
+    // A workspace whose manifest names its members by pattern: one matched
+    // directory is a member, the other holds no manifest and is not.
+    let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "collider-react-native-install-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: temporary) }
+    let rootURL = temporary.appendingPathComponent("react-native", isDirectory: true)
+    let sources: [String: String] = [
+        "package.json": #"{"workspaces": ["packages/*"]}"#,
+        "bun.lock": "{}",
+        "packages/app/package.json": #"{"name": "@nucleus-os/app"}"#,
+        "packages/notes/README.md": "not a member",
+        "patches/react@19.3.1.patch": "patch",
+    ]
+    for (relative, contents) in sources {
+        let file = rootURL.appendingPathComponent(relative)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(contents.utf8).write(to: file)
+    }
+    let root = FilePath(rootURL.path)
+    let cacheRoot = FilePath(temporary.appendingPathComponent("cache").path)
     let task = try ReactNativeColliderRecipe.installJavaScriptDependencies(
         root: root,
-        cacheRoot: FilePath("/cache"),
+        cacheRoot: cacheRoot,
         environment: ["PATH": "/usr/bin"]
     ).task
     let action = try #require(task.action)
@@ -1138,9 +1158,24 @@ private func fixtureReactNativeNodeModules(
     #expect(action.requirements.artifactTarget == nil)
     #expect(action.requirements.networkAccess == .unrestricted)
 
+    let staged = Mutex<[String]>([])
     let execution = try await recordActionExecution(
         action,
+        files: ColliderRuntime().actionFileSystem(),
         commandResult: { command in
+            // bun runs in a workspace staged from exactly the manifests it
+            // resolves the lockfile from, never in the checkout.
+            let workspace = command.workingDirectory
+            #expect(!workspace.starts(with: root))
+            let entries =
+                FileManager.default.enumerator(atPath: workspace.string)?.allObjects
+                as? [String] ?? []
+            let files = entries.filter { relative in
+                let file = URL(fileURLWithPath: workspace.appending(relative).string)
+                return (try? file.resourceValues(forKeys: [.isRegularFileKey]))?
+                    .isRegularFile == true
+            }
+            staged.withLock { $0 = files.sorted() }
             #expect(command.executable == .named("bun"))
             #expect(command.arguments.contains("--os"))
             #expect(command.arguments.contains("linux"))
@@ -1151,6 +1186,11 @@ private func fixtureReactNativeNodeModules(
             return CommandResult(status: 0)
         })
     #expect(execution.ociExecutions.isEmpty)
+    #expect(
+        staged.withLock { $0 } == [
+            "bun.lock", "package.json", "packages/app/package.json",
+            "patches/react@19.3.1.patch",
+        ])
 }
 
 @Test func androidToolchainCatalogDrivesColliderVersionsAndNDKSelection() throws {

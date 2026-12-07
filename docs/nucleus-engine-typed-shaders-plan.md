@@ -33,7 +33,7 @@ declares GPU work; the engine executes it.
 The UI's custom shaders remain Skia runtime effects; this plan covers engine
 rendering only. It requires Slang from Phase 6 of the
 [engine core plan](nucleus-engine-core-plan.md) and the TypeScript component
-schemas from Phase 3 of the
+schemas from Phase 1 of the
 [engine scripting plan](nucleus-engine-scripting-plan.md).
 
 ## Phase 1 — Derive GPU layouts from schemas

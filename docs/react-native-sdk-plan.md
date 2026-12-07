@@ -12,6 +12,9 @@ whose JavaScript-driven gates they serve. Phase 3 onward follows the rest of
 that plan, Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-plan.md),
 Phases 1 and 2 of the [Linux application host plan](linux-app-host-plan.md),
 and Phase 7 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
+Phase 5, application native modules and views, also follows Phases 1 and
+2 of the [Nitro plan](nitro-plan.md), whose Nucleus platform it publishes; the
+SDK is not published without it.
 
 ## Invariant
 
@@ -24,7 +27,14 @@ and the JavaScript package manager's install is required.
 
 - `NucleusReactRuntime` is a product of the published SDK on both platforms.
   Its public surface is a NucleusUI view that runs a React Native application
-  in any scene, and the bundle source that view loads.
+  in any scene, the bundle source that view loads, and the declarations an
+  application extends React Native with.
+- An application extends React Native natively. It declares native modules
+  and native views as Nitro specs implemented in its own Swift or C++, and it
+  installs React Native libraries whose Nitro specs carry a Nucleus
+  implementation, in development and in shipped builds alike. JavaScript
+  types and native interfaces are generated from the same spec, so the two
+  cannot disagree.
 - The React Native native stack ships as binary targets beside Skia: an
   XCFramework on macOS, static-library artifact bundles on Linux, one GitHub
   Release per checksum.
@@ -35,8 +45,8 @@ and the JavaScript package manager's install is required.
 - The `@nucleus-os` npm packages publish from the same protected-main revision
   as the SDK, at the SDK's version. The SDK carries a manifest of the exact
   JavaScript versions its native code was built against: `@nucleus-os/app`,
-  `react`, `react-native`, `react-native-reanimated`, and
-  `react-native-worklets`. The plugin fails a build whose installed version of
+  `react`, `react-native`, `react-native-reanimated`,
+  `react-native-worklets`, and the fork's Nitro packages. The plugin fails a build whose installed version of
   any of them differs.
 
 ## Decisions
@@ -88,11 +98,46 @@ and the JavaScript package manager's install is required.
 - **Bundling runs on Node.** Metro supports Node, and every React Native
   developer has it. Node is a consumer prerequisite alongside Swift and the
   package manager; the monorepo's own tooling stays on Bun.
-- **Native modules stay first party.** The application uses the core
-  components and Reanimated, whose native halves ship in the SDK. Native
-  modules an application defines itself arrive with the Swift binding macros
-  of the [engine scripting plan](nucleus-engine-scripting-plan.md); this plan
-  adds no third-party codegen path.
+- **Native extensions are Nitro specs.** Nitro, built from the fork the
+  [Nitro plan](nitro-plan.md) owns, is the one way native code becomes
+  callable from JavaScript, so `NitroModules` is a product of the SDK and the
+  fork's JavaScript packages publish beside `@nucleus-os/app`. A module or
+  view is a `.nitro.ts` spec with a `@Nucleus` implementation in Swift or
+  C++; a view's implementation is a NucleusUI view. An application aliases
+  `nitro-core` and `react-native-nitro-modules` to the fork's packages, so
+  libraries that import Nitro by its upstream names resolve the fork.
+- **Implementations live in local packages.** An application's own modules
+  and views live in a SwiftPM package inside the application, whose targets
+  Nitrogen generates with the C++ interoperability Nitro's Swift bridge
+  needs. The application target depends on that package and never enables
+  C++ interoperability itself.
+- **Generated code is checked in and verified.** Nitrogen's output is
+  committed beside the specs, as Nitro libraries ship it, so the editor,
+  `tsc`, Metro, and SwiftPM read it without a generation step.
+  `ReactBundlePlugin` regenerates it in its work directory and fails the
+  build, naming the file, when the checked-in output differs from its spec.
+- **Registration follows the target graph.** `ReactBundlePlugin` collects the
+  Nitro registrations of the application target's recursive dependencies,
+  which the bundle it produces carries to `ReactView`; a development-server
+  bundle takes the same registrations. An application never lists its modules
+  by hand, and every module and view it links is available to its JavaScript.
+- **Libraries reach Nucleus through Nitro.** A React Native library supports
+  Nucleus by declaring `@Nucleus` implementations in its Nitro specs; its npm
+  package carries the SwiftPM package Nitrogen generates, and the
+  application depends on it by path, `.package(path: "node_modules/<library>")`,
+  which resolves because installing JavaScript dependencies precedes the
+  build. A library built on TurboModules or Fabric codegen supports Nucleus by
+  moving to Nitro; the SDK has no second path for it. Libraries without a
+  Nucleus implementation do not run on Nucleus.
+- **Native code outside the runtime uses React Native's stable C++ API.**
+  Every C++ target an application or library compiles against React Native,
+  including Nitrogen's generated view code, defines `RN_STRICT_API`, and
+  `RN_ALLOW_FRAMEWORKS` only where that code includes framework-tier
+  headers. The SDK's headers
+  satisfy that: no header a consumer includes reaches a private React Native
+  header. React Native's own sources and the runtime host are the platform and
+  define neither, as React Native's iOS and Android platforms define
+  `RN_BUILDING`.
 
 ## Phase 1 — Run a React Native application in any scene
 
@@ -191,7 +236,9 @@ application with its initial state.
   `libNucleusReactNative.a`: `NucleusReactNative.xcframework` on macOS and
   `NucleusReactNativeLinux.artifactbundle` with one archive per Linux
   architecture. The header tree is the transitive include closure of the
-  bridge sources, taken from the compiler's dependency output as Skia's is.
+  bridge sources, of React Native's public C++ API (every module umbrella
+  header), and of Nitro's core headers, taken from the compiler's dependency
+  output as Skia's is.
   Both ship zipped in one Release named by their checksums.
 - **Compiler.** `NucleusHermesCompiler.artifactbundle` holds `hermesc` for
   macOS arm64 and Linux arm64 and x86_64, as an executable binary target.
@@ -203,8 +250,9 @@ application with its initial state.
   resolves.
 
 Gate: Collider host tests cover the extended closure and manifest; on macOS
-and on arm64 Linux the consumer fixture resolves the export and builds a
-target that imports `NucleusReactRuntime`.
+and on arm64 Linux the consumer fixture resolves the export, builds a target
+that imports `NucleusReactRuntime`, and compiles a C++ target that includes
+every umbrella header with `RN_STRICT_API` defined.
 
 ## Phase 4 — Bundle JavaScript in the consumer's build
 
@@ -238,7 +286,34 @@ Gate: on macOS and on arm64 Linux the consumer installs the packed packages,
 `swift build` produces its bytecode, and its test observes the application's
 tree mounted.
 
-## Phase 5 — Publish the runtime with the SDK
+## Phase 5 — Application native modules and views
+
+An application, and a library it installs, extends React Native through Nitro.
+
+- **Products.** `NitroModules` joins the SDK's products and the supported
+  public products in `AGENTS.md`, and the Phase 3 export carries it. The SDK
+  version manifest names the fork's `@nucleus-os/nitro-core`,
+  `@nucleus-os/nitrogen`, and `@nucleus-os/react-native-nitro-modules`.
+- **Application packages.** The application template's local package holds
+  its specs, its Swift and C++ implementations, and Nitrogen's committed
+  output; `nucleus-react` runs Nitrogen for it.
+- **Bundling.** `ReactBundlePlugin` runs Nitrogen over every spec in the
+  target's dependency graph, fails on stale checked-in output, and collects
+  the registrations it carries to `ReactView`.
+- **Libraries.** The plugin follows the target's dependencies into library
+  packages under `node_modules` exactly as into the application's own.
+
+Gate: on macOS and on arm64 Linux the consumer fixture's application declares
+a module and a view in its local package and installs a packed library that
+ships a Swift and a C++ hybrid object for Nucleus. Its test calls a
+synchronous method, awaits a promise, passes a callback, observes a thrown
+Swift error as a JavaScript `Error`, observes a hybrid object released after
+its JavaScript wrapper is collected, updates a view prop, receives a view
+event in JavaScript, and observes the view sized by its content. Editing a
+spec without regenerating fails `swift build` naming the stale file, and the
+application's `tsc` passes over the generated declarations.
+
+## Phase 6 — Publish the runtime with the SDK
 
 - The `publish-sdk` job publishes the React Native Release once per checksum,
   as it does Skia, and publishes the three npm packages at the version it
@@ -246,18 +321,21 @@ tree mounted.
   environment. The packages publish before the version tag is pushed, so no
   tag names a version npm does not serve.
 - The `nucleus-sdk` skill in `sdk-package/skills` teaches the `ReactView`
-  application shape, the plugin, and the version coupling.
+  application shape, the plugin, the version coupling, declaring Nitro
+  modules and views for Nucleus, and shipping a library's Nucleus
+  implementation.
 
 Gate: on a machine with no Nucleus checkout, the consumer fixture installs the
 published packages, resolves the published tag, builds, and runs on macOS and
 arm64 Linux.
 
-## Phase 6 — The `react-native-basics` sample
+## Phase 7 — The `react-native-basics` sample
 
 `nucleus-os/samples` gains `react-native-basics`, the React Native
 counterpart of `ui-basics`: text, `TextInput`, `Pressable` controls, a
 `ScrollView` list, and a Reanimated animation in a `Window` from
-`@nucleus-os/window`. Its `Package.swift` depends on `nucleus-sdk` and applies
+`@nucleus-os/window`, beside a Nitro module and a Nitro view the sample
+implements in its own Swift and uses from its JavaScript. Its `Package.swift` depends on `nucleus-sdk` and applies
 `ReactBundlePlugin`; its `package.json` and committed `bun.lock` pin `react`,
 `react-native`, Reanimated, and the `@nucleus-os` packages at the SDK's
 version. It carries no `platforms` file.

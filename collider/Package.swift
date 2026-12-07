@@ -6,9 +6,7 @@ var packageDependencies: [Package.Dependency] = [
     .package(name: "Nucleus", path: ".."),
     .package(url: "https://github.com/apple/swift-async-algorithms.git", exact: "1.1.7"),
     .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
-    .package(
-        url: "https://github.com/nucleus-os/containerization.git",
-        revision: "8b3f718754e6db4f4720e4b54320bbd996226bba"),
+    .package(url: "https://github.com/apple/containerization.git", exact: "0.54.0"),
 ]
 let nucleusSessionDependencies: [Target.Dependency] = [
     .product(

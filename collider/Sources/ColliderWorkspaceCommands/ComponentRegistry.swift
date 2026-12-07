@@ -1393,6 +1393,23 @@ package struct ComponentRegistry {
             reactCommon.appending("react/renderer/components/text/platform/cxx"),
             reactCommon.appending("react/renderer/textlayoutmanager/platform/cxx"),
             reactCommon.appending("reactperflogger"),
+            // The ReactCommon modules that publish an umbrella header in a
+            // `React/` directory, which React Native's own headers include as
+            // `<React/Module.h>`: each module directory is an include root, as
+            // React Native's CMake declares it. The React Native CMake build
+            // finds the same directories by glob.
+            reactCommon.appending("cxxreact"),
+            reactCommon.appending("react/bridging"),
+            reactCommon.appending("react/debug"),
+            reactCommon.appending("react/renderer/componentregistry"),
+            reactCommon.appending("react/renderer/components/image"),
+            reactCommon.appending("react/renderer/components/view"),
+            reactCommon.appending("react/renderer/core"),
+            reactCommon.appending("react/renderer/debug"),
+            reactCommon.appending("react/renderer/graphics"),
+            reactCommon.appending("react/renderer/mapbuffer"),
+            reactCommon.appending("react/timing"),
+            reactCommon.appending("react/utils"),
         ]
         let executionPath = placement.executionPath
         let icuIncludeFlags = [icu.appending("common"), icu.appending("i18n")]

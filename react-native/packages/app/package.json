@@ -33,7 +33,7 @@
   },
   "peerDependencies": {
     "react": "19.3.1",
-    "react-native": "0.88.1",
+    "react-native": "0.89.0-rc.5",
     "react-native-reanimated": ">=4.0.0",
     "react-native-worklets": ">=0.8.0-0"
   },
@@ -41,11 +41,11 @@
     "@babel/runtime": "^7.29.7",
     "@nucleus-os/metro-resolver": "workspace:*",
     "@nucleus-os/window": "workspace:*",
-    "@react-native/babel-preset": "0.88.1",
-    "@react-native/dev-middleware": "0.88.1",
-    "@react-native/metro-config": "0.88.1",
+    "@react-native/babel-preset": "0.89.0-rc.5",
+    "@react-native/dev-middleware": "0.89.0-rc.5",
+    "@react-native/metro-config": "0.89.0-rc.5",
     "babel-plugin-react-compiler": "^1.0.0",
-    "metro": "^0.87.3",
+    "metro": "^0.88.1",
     "ws": "^8.23.1"
   },
   "peerDependenciesMeta": {

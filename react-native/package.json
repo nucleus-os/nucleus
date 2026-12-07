@@ -28,7 +28,8 @@
     "zustand": "^5.1.0"
   },
   "overrides": {
-    "hermes-compiler": "260318099.0.5",
+    "@react-native/metro-config": "0.89.0-rc.5",
+    "hermes-compiler": "260318099.0.9",
     "react": "19.3.1"
   },
   "patchedDependencies": {
@@ -48,7 +49,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "prettier": "^3.10.2",
     "react": "19.3.1",
-    "react-native": "0.88.1",
+    "react-native": "0.89.0-rc.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
