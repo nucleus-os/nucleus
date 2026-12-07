@@ -44,8 +44,10 @@ initialize_missing_submodules() {
     line="${line:1}"
     submodule_path="${line#* }"
     submodule_path="${submodule_path%% *}"
-    if git -C "$root/$submodule_path" rev-parse --is-inside-work-tree \
-        >/dev/null 2>&1; then
+    # An uninitialized submodule's directory still sits inside the
+    # superproject's work tree; only its own top level marks a checkout.
+    if [[ "$(git -C "$root/$submodule_path" rev-parse --show-toplevel 2>/dev/null)" \
+        == "$(cd "$root/$submodule_path" 2>/dev/null && pwd -P)" ]]; then
       continue
     fi
     echo "collider-setup: initializing submodule $submodule_path..." >&2

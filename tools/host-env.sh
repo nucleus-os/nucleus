@@ -63,11 +63,14 @@ else
   nucleus_swift_version="Swift version 6.4"
   unset nucleus_swift_prefix
 fi
-if ! "$nucleus_swiftc" --version 2>/dev/null | grep -Fq "$nucleus_swift_version"; then
+# Read the whole version first: `grep -q` exits at its match, and under a
+# caller's pipefail the compiler's resulting SIGPIPE fails the check.
+nucleus_swift_banner="$("$nucleus_swiftc" --version 2>/dev/null)" || true
+if [[ "$nucleus_swift_banner" != *"$nucleus_swift_version"* ]]; then
   echo "error: $nucleus_swiftc does not provide Swift 6.4" >&2
   return 127 2>/dev/null || exit 127
 fi
-unset nucleus_swift_version
+unset nucleus_swift_version nucleus_swift_banner
 nucleus_toolchain="$(cd "$(dirname "$nucleus_swiftc")/.." && pwd)"
 
 export SWIFT_TOOLCHAIN="$nucleus_toolchain"
