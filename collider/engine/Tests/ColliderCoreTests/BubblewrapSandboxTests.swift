@@ -159,3 +159,49 @@ private struct SandboxedCommandAction: ColliderAction {
     #expect(!FileManager.default.fileExists(atPath: undeclared.appending("denied").string))
 }
 #endif
+
+@Test func containerExecutionsRunAgainstTheHostImageLayout() {
+    let layout = LinuxImageLayout(
+        binds: [.init(source: "/host/swift", target: "/opt/swift")],
+        entrypoint: "/checkout/entrypoint.sh",
+        environment: ["HOME": "/home/nucleus-build", "PATH": "/opt/swift/usr/bin:/usr/bin"])
+    let execution = OCIExecution(
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64,
+        imageID: "/store/image-id",
+        hostname: "native-build",
+        workingDirectory: "/src",
+        hostWorkingDirectory: "/checkout",
+        mounts: [
+            OCIMount(source: "/checkout", target: "/src", access: .readOnly),
+            OCIMount(boundedExport: "/store/out", target: "/output"),
+        ],
+        userPolicy: .builder,
+        capabilityPolicy: .dropAll,
+        privilegePolicy: .prohibitAcquisition,
+        processFilesystemPolicy: .standard,
+        resourceLimits: .build,
+        containerEnvironment: ["PATH": "/custom"],
+        command: ["swiftpm", "build"],
+        environment: [:],
+        output: .logged)
+    let arguments = sandbox.arguments(for: execution, layout: layout) { _ in true }
+
+    func follows(_ sequence: [String]) -> Bool {
+        arguments.indices.contains { start in
+            Array(arguments[start...].prefix(sequence.count)) == sequence
+        }
+    }
+    #expect(follows(["--ro-bind", "/host/swift", "/opt/swift"]))
+    #expect(
+        follows(["--ro-bind", "/checkout/entrypoint.sh", "/opt/nucleus-build/bin/nucleus-build"]))
+    #expect(follows(["--ro-bind", "/checkout", "/src"]))
+    #expect(follows(["--bind", "/store/out", "/output"]))
+    #expect(follows(["--tmpfs", "/home/nucleus-build"]))
+    #expect(follows(["--setenv", "PATH", "/custom"]))
+    #expect(!follows(["--ro-bind", "/opt", "/opt"]))
+    #expect(!arguments.contains("--share-net"))
+    #expect(
+        Array(arguments.suffix(4))
+            == ["--", "/opt/nucleus-build/bin/nucleus-build", "swiftpm", "build"])
+}

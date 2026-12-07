@@ -66,7 +66,7 @@ struct HostToolchain {
 
     private var root: FilePath { cacheRoot.appending("host-tools") }
 
-    private func stagedRoot(_ tool: HostToolManifest.Tool) -> FilePath {
+    func stagedRoot(_ tool: HostToolManifest.Tool) -> FilePath {
         root.appending("\(tool.name)/\(tool.version)")
     }
 
@@ -167,4 +167,52 @@ package func stageHostToolchain(in context: WorkspaceContext) async throws {
     guard let manifest = try? HostToolManifest.load(root: context.root) else { return }
     try await HostToolchain(manifest: manifest, cacheRoot: context.cacheRoot)
         .stage(context: context)
+}
+
+/// The builder image's layout rebuilt from this linux-x86_64 host: its Swift
+/// toolchain at `/opt/swift`, the pinned Node and Bun, the Android NDK at the
+/// image's NDK path, the checkout's build entrypoint, and the image's
+/// environment.
+package func nucleusLinuxImageLayout(
+    root: FilePath,
+    cacheRoot: FilePath,
+    environment: [String: String]
+) -> LinuxImageLayout {
+    var binds: [LinuxImageLayout.Bind] = []
+    if let toolchain = environment["SWIFT_TOOLCHAIN"] {
+        binds.append(
+            .init(source: FilePath(toolchain).removingLastComponent(), target: "/opt/swift"))
+    }
+    let toolchain = HostToolchain(
+        manifest: (try? HostToolManifest.load(root: root)) ?? HostToolManifest(tools: []),
+        cacheRoot: cacheRoot)
+    for tool in toolchain.manifest.tools {
+        guard let platform = tool.platforms[HostToolManifest.platformKey] else { continue }
+        let binaries = toolchain.stagedRoot(tool).appending(platform.binaryDirectory)
+        switch tool.name {
+        case "node":
+            binds.append(.init(source: binaries.removingLastComponent(), target: "/opt/node"))
+        case "bun":
+            binds.append(.init(source: binaries, target: "/opt/bun/bin"))
+        default:
+            continue
+        }
+    }
+    if let ndk = environment["ANDROID_NDK_ROOT"] ?? environment["ANDROID_NDK_LATEST_HOME"] {
+        binds.append(.init(source: FilePath(ndk), target: "/opt/android-ndk-r30"))
+    }
+    return LinuxImageLayout(
+        binds: binds,
+        entrypoint: root.appending("collider/images/native-builder/entrypoint.sh"),
+        environment: [
+            "ANDROID_NDK_HOME": "/opt/android-ndk-r30",
+            "CCACHE_COMPILERCHECK": "content",
+            "CCACHE_DIR": "/ccache",
+            "HOME": "/home/nucleus-build",
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "PATH": "/opt/bun/bin:/opt/node/bin:/opt/swift/usr/bin:/usr/lib/ccache"
+                + ":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "TZ": "UTC",
+        ])
 }

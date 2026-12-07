@@ -98,26 +98,54 @@ public enum NativeBuilderColliderRecipe {
                 "image-id",
                 path: dependencyImageID,
                 validation: .regularFile)
-        let dependencyTask = dependencyBuilder.build(
-            inputs: nativeBuilderDependencyInputs(sourceContext: sourceContext),
-            postconditions: [
-                PathPostcondition(path: ccache, validation: .exists)
-            ],
-            locks: [.checkout("native-builder-image")],
-            assessmentPolicy: .incremental,
-            action:
-                try AnyColliderAction(
-                    PrepareNativeBuilderDependencyImageAction(
-                        sourceContext: sourceContext,
-                        inputRoot: inputRoot,
-                        generatedContext: dependencyContext,
-                        resolverOutput: resolverOutput,
-                        ccache: ccache,
-                        ubuntuSnapshot: manifest.ubuntuSnapshot,
-                        ubuntuSuites: manifest.aptRepositories.map(\.suite),
-                        initialDownloads: downloads,
-                        resolverPreparation: resolverPreparation,
-                        dependencyPreparation: dependencyPreparation)))
+        let dependencyTask: TaskDeclaration
+        if ExecutionPlatform.linuxBuild == .linuxX86_64Native {
+            // The linux-x86_64 role builds from the host: the record of its
+            // environment stands in for the image, re-read on every run.
+            guard let toolchain = environment["SWIFT_TOOLCHAIN"] else {
+                throw NativeBuilderInputFailure.missingHostToolchain
+            }
+            let packageList = repositoryRoot.appending("tools/linux-packages.txt")
+            dependencyTask = dependencyBuilder.build(
+                inputs: [
+                    .file(packageList),
+                    .file(sourceContext.appending("entrypoint.sh")),
+                ],
+                postconditions: [
+                    PathPostcondition(path: ccache, validation: .exists)
+                ],
+                locks: [.checkout("native-builder-image")],
+                assessmentPolicy: .always,
+                action: try AnyColliderAction(
+                    RecordLinuxHostEnvironmentAction(
+                        packageList: packageList,
+                        swiftToolchain: FilePath(toolchain),
+                        androidNDK: environment["ANDROID_NDK_ROOT"].map { FilePath($0) },
+                        record: cacheRoot.appending("host-environment"),
+                        imageID: dependencyImageID,
+                        ccache: ccache)))
+        } else {
+            dependencyTask = dependencyBuilder.build(
+                inputs: nativeBuilderDependencyInputs(sourceContext: sourceContext),
+                postconditions: [
+                    PathPostcondition(path: ccache, validation: .exists)
+                ],
+                locks: [.checkout("native-builder-image")],
+                assessmentPolicy: .incremental,
+                action:
+                    try AnyColliderAction(
+                        PrepareNativeBuilderDependencyImageAction(
+                            sourceContext: sourceContext,
+                            inputRoot: inputRoot,
+                            generatedContext: dependencyContext,
+                            resolverOutput: resolverOutput,
+                            ccache: ccache,
+                            ubuntuSnapshot: manifest.ubuntuSnapshot,
+                            ubuntuSuites: manifest.aptRepositories.map(\.suite),
+                            initialDownloads: downloads,
+                            resolverPreparation: resolverPreparation,
+                            dependencyPreparation: dependencyPreparation)))
+        }
 
         let swiftBuildInvocation = SwiftPMInvocation(
             context: SwiftBuildContext(

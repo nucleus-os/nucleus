@@ -200,7 +200,7 @@ public struct LinuxImageLayout: Hashable, Sendable {
     public let environment: [String: String]
 
     /// Where the image installs its entrypoint.
-    public static let entrypointTarget: FilePath = "/opt/nucleus/bin/nucleus-build"
+    public static let entrypointTarget: FilePath = "/opt/nucleus-build/bin/nucleus-build"
 
     public init(binds: [Bind], entrypoint: FilePath, environment: [String: String]) {
         self.binds = binds

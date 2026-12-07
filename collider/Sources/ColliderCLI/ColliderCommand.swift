@@ -141,7 +141,9 @@ public struct ColliderCommand: AsyncParsableCommand {
         // host's packages, which `collider-setup.sh` installs.
         let sandbox: BubblewrapSandbox? = BubblewrapSandbox(
             executable: "/usr/bin/bwrap",
-            workspaceRoot: cacheLayout.root.appending("workspaces"))
+            workspaceRoot: cacheLayout.root.appending("workspaces"),
+            imageLayout: nucleusLinuxImageLayout(
+                root: workspace, cacheRoot: cacheLayout.root, environment: environment))
         #endif
         let ociConfiguration = nucleusOCIRuntimeConfiguration(workspaceRoot: workspace)
         let runtime = ColliderRuntime(

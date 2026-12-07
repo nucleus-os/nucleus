@@ -256,4 +256,6 @@ enum NativeBuilderInputFailure: Error {
     case invalidManifest
     case invalidPackageIndex
     case invalidPackageClosure
+    /// The linux-x86_64 role's host environment names no Swift toolchain.
+    case missingHostToolchain
 }
