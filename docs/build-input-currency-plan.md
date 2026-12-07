@@ -1,7 +1,7 @@
 # Build input currency
 
-Status: active. Phase 18 (React Native 0.89) is in progress. Phase 14 is
-superseded by the
+Status: active. Phase 18 (React Native 0.89) is in progress; Phase 19 (Swift
+6.4.4) is deferred until that release ships. Phase 14 is superseded by the
 [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md), which owns the Chromium, CEF, and core Skia moves.
 
 ## Invariant
@@ -685,6 +685,35 @@ as Phase 5 of the [React Native SDK plan](react-native-sdk-plan.md) requires.
 
 Gate: the React Native lanes build and test, and protected-main verification
 passes.
+
+## Phase 19: Swift 6.4.4
+
+Status: deferred until swift.org publishes `swift-6.4.4-RELEASE` for Ubuntu
+26.04 and macOS, and the GitHub macOS image the sample check runs on carries a
+released Xcode whose Swift is 6.4.4 or later.
+
+Swift 6.4.4 carries swiftlang/swift-package-manager `d06a0ccca`, which makes the
+swift-build backend apply every condition on the path to a product's transitive
+dependency instead of only the first edge's. Until every toolchain that builds
+the SDK has it, the SDK closure states each target's whole platform set on every
+edge into it (see the
+[Swift SDK distribution plan](swift-sdk-distribution-plan.md)). This phase makes
+6.4.4 the floor and removes that.
+
+- The Swift source closure, the official toolchain archives the builder image
+  and target sysroots pin, and the macOS host toolchain move to
+  `swift-6.4.4-RELEASE`, and the SwiftPM and swift-build forks rebase onto it.
+- The generated SDK manifest declares `swift-tools-version: 6.4.4`, so an older
+  toolchain fails with SwiftPM's minimum-version error instead of building
+  Linux targets on macOS.
+- The sample check selects the 6.4.4 Xcode.
+- `SDKSourceClosure` carries each dependency's condition as the root manifest
+  writes it. Its reachability pass, the edge-condition invariant it enforces,
+  and the paragraph describing them in the distribution plan are deleted.
+
+Gate: protected-main verification passes; the macOS sample check builds no
+Linux target against the regenerated SDK; the Linux consumer and Linux sample
+checks pass.
 
 ## Warnings the sweep emits that are not defects
 

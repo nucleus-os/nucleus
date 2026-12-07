@@ -294,11 +294,14 @@ macOS.
   that first reaches each one (swiftlang/swift-package-manager `d06a0ccca`), so
   a single condition above the Linux host would let macOS build every Linux
   target beneath it. The closure fails if an edge's own condition disagrees
-  with its dependency's platforms where its owner builds. The root manifest states its Linux system libraries as
-  module-map `link` declarations and typed `.linkedLibrary` settings rather
-  than private pkg-config files, and its experimental features as
-  `.enableExperimentalFeature`, so every Linux setting the SDK closure reads
-  is one the SDK can carry. Package dependencies the closure reaches
+  with its dependency's platforms where its owner builds. Phase 19 of the
+  [build input currency plan](build-input-currency-plan.md) makes Swift 6.4.4
+  the floor and returns the closure to carrying each condition as written. The
+  root manifest states its Linux system libraries as module-map `link`
+  declarations and typed `.linkedLibrary` settings rather than private
+  pkg-config files, and its experimental features as
+  `.enableExperimentalFeature`, so every Linux setting the SDK closure reads is
+  one the SDK can carry. Package dependencies the closure reaches
   (`swift-collections`, `swift-system`) are required `from:` the versions the
   monorepo resolves.
 - **Native libraries.** `NucleusSkiaLinux.artifactbundle` is a SwiftPM
