@@ -207,8 +207,8 @@ Assignments from these facts:
   label exposes a real Apple GPU family.
 - `gpu-drm` runs on the Linux role's runner against `vkms` loaded on the host
   kernel, with setup granting the primary node.
-- The Linux role selects Xcode-independent tools from the declared packages;
-  the image's Clang 21 is not the one builds use.
+- Linux builds use the LLVM 22 tools from the declared packages, not the
+  image's default Clang 21, and setup installs Meson.
 
 ## Phase 2: Build the Linux Role Natively
 
