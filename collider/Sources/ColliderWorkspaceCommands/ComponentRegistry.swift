@@ -74,7 +74,7 @@ package struct ComponentRegistry {
         let assemblerGraph = try await context.swiftPackageGraphs.graph(
             packageRoot: assemblerRoot)
         let nucleusIncludeRoots = nativeSDKCompilerConfiguration(
-            nativeSDK: context.nativeSDKRoot(for: NativeLinuxTarget(architecture: .arm64)),
+            nativeSDK: context.nativeSDKRoot(for: NativeLinuxTarget.builder),
             placement: context.identityPathMap
         ).checkoutIncludeRoots
         let nucleusPackageRoots = nucleusGraph.manifestPaths.map {
@@ -189,7 +189,7 @@ package struct ComponentRegistry {
             .macOSARM64: try await macOSSwiftPMInvocation(),
         ]
         var linuxReleaseContexts: [PlatformArchitecture: SwiftPMInvocation] = [:]
-        for architecture in PlatformArchitecture.allCases {
+        for architecture in NativeLinuxTarget.builtArchitectures {
             let invocation = try await linuxSwiftPMInvocation(
                 architecture: architecture,
                 configuration: .release,
@@ -206,7 +206,10 @@ package struct ComponentRegistry {
         buildContexts[.linuxAssembler] = runtimeAssembler
         for sanitizer in SanitizerKind.allCases {
             buildContexts[
-                .linux(.arm64, configuration: .debug, sanitizer: sanitizer.rawValue)
+                .linux(
+                    NativeLinuxTarget.builder.architecture,
+                    configuration: .debug,
+                    sanitizer: sanitizer.rawValue)
             ] =
                 try await linuxSwiftPMInvocation(
                     sanitizer: sanitizer.rawValue,
@@ -263,7 +266,7 @@ package struct ComponentRegistry {
         merge(coreArtifacts.nativeSDKs)
         merge(reactNativeArtifacts.artifacts.nativeSDKs)
         merge(waylandArtifacts.nativeSDKs)
-        for architecture in PlatformArchitecture.allCases {
+        for architecture in NativeLinuxTarget.builtArchitectures {
             let target = NativeLinuxTarget(architecture: architecture)
             targetArtifacts[target, default: ArtifactReferenceSet()]
                 .append(swiftTargetSDK.activeSDK)
@@ -276,7 +279,7 @@ package struct ComponentRegistry {
         configurations[LinuxColliderRecipe.descriptor.id] =
             LinuxRuntimeArtifactConfiguration(
                 lanes: try Dictionary(
-                    uniqueKeysWithValues: PlatformArchitecture.allCases.map {
+                    uniqueKeysWithValues: NativeLinuxTarget.builtArchitectures.map {
                         architecture in
                         guard let invocation = linuxReleaseContexts[architecture]
                         else {

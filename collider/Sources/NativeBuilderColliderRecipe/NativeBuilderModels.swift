@@ -17,6 +17,14 @@ package struct NativeLinuxTarget: Hashable, Sendable {
         NativeLinuxTarget(architecture: ExecutionPlatform.linuxBuild.architecture)
     }
 
+    /// The Linux architectures the role builds: both on macos-arm64, its own
+    /// on linux-x86_64. Linux arm64 is not a supported target, so the Linux
+    /// role never cross-compiles for it.
+    package static var builtArchitectures: [PlatformArchitecture] {
+        ExecutionPlatform.linuxBuild == .linuxX86_64Native
+            ? [.x86_64] : PlatformArchitecture.allCases
+    }
+
     package var identifier: String {
         "linux-\(architecture.rawValue)"
     }

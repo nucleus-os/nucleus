@@ -54,9 +54,9 @@ enum BenchmarkColliderRecipe: ColliderComponent {
             NativeBuilderGraphConfiguration.self,
             for: NativeBuilderColliderRecipe.descriptor.id)
         let targetArtifacts = try native.artifacts(
-            for: NativeLinuxTarget(architecture: .arm64))
+            for: NativeLinuxTarget.builder)
         let swiftPM = try context.swiftPM(
-            .linux(.arm64, configuration: .release))
+            .linux(NativeLinuxTarget.builder.architecture, configuration: .release))
         let environment = context.environment.merging([
             "NUCLEUS_BENCHMARK_SWIFT_VERSION": swiftPM.context.toolchainIdentity
         ]) { _, configured in configured }
@@ -193,7 +193,7 @@ enum SanitizerColliderRecipe: ColliderComponent {
             NativeBuilderGraphConfiguration.self,
             for: NativeBuilderColliderRecipe.descriptor.id)
         let targetArtifacts = try native.artifacts(
-            for: NativeLinuxTarget(architecture: .arm64))
+            for: NativeLinuxTarget.builder)
         var tasks: [TaskDeclaration] = []
         var entrypoints: [ComponentEntrypoint] = []
         for sanitizer in SanitizerKind.allCases {
@@ -201,7 +201,9 @@ enum SanitizerColliderRecipe: ColliderComponent {
             // triggered them, which optimization is free to have moved or
             // erased. This lane duplicates no other, so it costs one context.
             let swiftPM = try context.swiftPM(
-                .linux(.arm64, configuration: .debug, sanitizer: sanitizer.rawValue))
+                .linux(
+                    NativeLinuxTarget.builder.architecture, configuration: .debug,
+                    sanitizer: sanitizer.rawValue))
             var environment = context.environment
             environment.merge(sanitizer.runtimeEnvironment) { _, configured in configured }
             if sanitizer == .address {

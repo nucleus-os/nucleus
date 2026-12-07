@@ -21,7 +21,8 @@ public enum CompositorColliderRecipe: ColliderComponent {
         in context: RecipeContext
     ) throws -> ComponentDefinition {
         let root = context.componentRoot(descriptor)
-        let swiftPM = try context.swiftPM(.linux(.arm64, configuration: .release))
+        let swiftPM = try context.swiftPM(
+            .linux(NativeLinuxTarget.builder.architecture, configuration: .release))
         let native = try context.configuration(
             NativeBuilderGraphConfiguration.self,
             for: NativeBuilderColliderRecipe.descriptor.id)
@@ -30,7 +31,7 @@ public enum CompositorColliderRecipe: ColliderComponent {
             environment: context.environment,
             swiftPM: swiftPM,
             compilationArtifacts: try native.artifacts(
-                for: NativeLinuxTarget(architecture: .arm64)))
+                for: NativeLinuxTarget.builder))
         return try ComponentDefinition(
             descriptor: descriptor,
             tasks: [test],

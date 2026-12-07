@@ -46,33 +46,41 @@ public enum WaylandColliderRecipe: ColliderComponent {
             NativeBuilderGraphConfiguration.self,
             for: NativeBuilderColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
-        let armTarget = NativeLinuxTarget(architecture: .arm64)
-        let armSDK = try buildNativeSDK(
+        // The builder's own target builds wayland-scanner; every other built
+        // target cross-compiles with it.
+        let nativeTarget = NativeLinuxTarget.builder
+        let nativeSDK = try buildNativeSDK(
             root: root,
-            sdkRoot: native.nativeSDK(for: armTarget),
+            sdkRoot: native.nativeSDK(for: nativeTarget),
             environment: context.environment,
-            target: armTarget,
+            target: nativeTarget,
             nativeScanner: nil,
             builder: native.builder)
-        guard let scanner = armSDK.scanner else {
+        guard let scanner = nativeSDK.scanner else {
             preconditionFailure("the native Wayland SDK must produce wayland-scanner")
         }
-        let x86Target = NativeLinuxTarget(architecture: .x86_64)
-        let x86SDK = try buildNativeSDK(
-            root: root,
-            sdkRoot: native.nativeSDK(for: x86Target),
-            environment: context.environment,
-            target: x86Target,
-            nativeScanner: scanner,
-            builder: native.builder)
-        var tasks = [armSDK.task, x86SDK.task]
-        let bootstrapRoots: Set<TaskID> = [armSDK.task.id, x86SDK.task.id]
+        let crossTargets = NativeLinuxTarget.builtArchitectures
+            .filter { $0 != nativeTarget.architecture }
+            .map { NativeLinuxTarget(architecture: $0) }
+        let crossSDKs =
+            try crossTargets
+            .map { target in
+                try buildNativeSDK(
+                    root: root,
+                    sdkRoot: native.nativeSDK(for: target),
+                    environment: context.environment,
+                    target: target,
+                    nativeScanner: scanner,
+                    builder: native.builder)
+            }
+        var tasks = [nativeSDK.task] + crossSDKs.map(\.task)
+        let bootstrapRoots = Set(tasks.map(\.id))
         let generation = try generate(
             root: root,
             generationRoot: context.cacheRoot.appending("generation/wayland"),
             environment: context.environment,
             placement: context.identityPathMap,
-            swiftPM: context.swiftPM(.linux(.arm64, configuration: .release)),
+            swiftPM: context.swiftPM(.linux(nativeTarget.architecture, configuration: .release)),
             builder: native.builder,
             scanner: scanner)
         tasks.append(contentsOf: generation.tasks)
@@ -89,7 +97,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
                 safetyRoot: context.cacheRoot.appending("generation"),
                 retentionPolicy: .singleWorkingSet)
         ]
-        storage += PlatformArchitecture.allCases.flatMap { architecture in
+        storage += NativeLinuxTarget.builtArchitectures.flatMap { architecture in
             let target = NativeLinuxTarget(architecture: architecture)
             let sdkRoot = native.nativeSDK(for: target)
             let producers: Set<StorageProducer> = [
@@ -120,10 +128,10 @@ public enum WaylandColliderRecipe: ColliderComponent {
             generatedSources: generation.mappings)
         return ComponentArtifacts(
             component: component,
-            nativeSDKs: [
-                armTarget: armSDK.outputs,
-                x86Target: x86SDK.outputs,
-            ])
+            nativeSDKs: Dictionary(
+                uniqueKeysWithValues: zip(
+                    [nativeTarget] + crossTargets,
+                    [nativeSDK.outputs] + crossSDKs.map(\.outputs))))
     }
 
     package static func buildNativeSDK(

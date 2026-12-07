@@ -35,9 +35,9 @@ public enum ReleaseGateColliderRecipe: ColliderComponent {
             NativeBuilderGraphConfiguration.self,
             for: NativeBuilderColliderRecipe.descriptor.id)
         let swiftPM = try context.swiftPM(
-            .linux(.arm64, configuration: .release))
+            .linux(NativeLinuxTarget.builder.architecture, configuration: .release))
         let targetArtifacts = try native.artifacts(
-            for: NativeLinuxTarget(architecture: .arm64))
+            for: NativeLinuxTarget.builder)
         let requirement = swiftPM.testProduct(
             package: "nucleus",
             testProduct: "NucleusLinuxPlatformPackageTests",

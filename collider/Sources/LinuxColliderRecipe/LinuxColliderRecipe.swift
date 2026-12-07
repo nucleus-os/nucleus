@@ -226,7 +226,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
         let packageSourceSnapshot = try packageSourceSnapshotTask(
             configuration: runtimeArtifact)
         tasks.append(packageSourceSnapshot.task)
-        for architecture in PlatformArchitecture.allCases {
+        for architecture in NativeLinuxTarget.builtArchitectures {
             let target = NativeLinuxTarget(architecture: architecture)
             tasks += try architectureLane(
                 architecture: architecture,
@@ -359,7 +359,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 id: "product-artifact-store",
                 owner: descriptor.id,
                 producers: Set(
-                    PlatformArchitecture.allCases.map {
+                    NativeLinuxTarget.builtArchitectures.map {
                         StorageProducer.task(
                             LinuxTaskIDs.packageProductPublication($0))
                     } + [.task(LinuxTaskIDs.packageStorageRetention)]),
@@ -367,7 +367,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 root: runtimeArtifact.productStoreRoot,
                 safetyRoot: runtimeArtifact.productStoreRoot.removingLastComponent(),
                 retentionPolicy: .protected))
-        for architecture in PlatformArchitecture.allCases {
+        for architecture in NativeLinuxTarget.builtArchitectures {
             guard let lane = runtimeArtifact.lanes[architecture] else {
                 throw LinuxRuntimeArtifactFailure.missingArchitecture(architecture)
             }
@@ -1147,7 +1147,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
         for qualification in qualifications {
             builder.consume(qualification.report)
         }
-        let lanes = try PlatformArchitecture.allCases.map { architecture in
+        let lanes = try NativeLinuxTarget.builtArchitectures.map { architecture in
             guard let lane = configuration.lanes[architecture] else {
                 throw LinuxRuntimeArtifactFailure.missingArchitecture(architecture)
             }
@@ -1172,7 +1172,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
     private static func packageStorageAssertionTask(
         configuration: LinuxRuntimeArtifactConfiguration
     ) throws -> TaskDeclaration {
-        let lanes = try PlatformArchitecture.allCases.map { architecture in
+        let lanes = try NativeLinuxTarget.builtArchitectures.map { architecture in
             guard let lane = configuration.lanes[architecture] else {
                 throw LinuxRuntimeArtifactFailure.missingArchitecture(architecture)
             }

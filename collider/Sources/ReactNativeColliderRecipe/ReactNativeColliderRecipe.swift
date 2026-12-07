@@ -94,7 +94,7 @@ public enum ReactNativeColliderRecipe {
         var hermesHostTools: ArtifactReference?
         let nodeModules = javaScriptWorkspace(cacheRoot: context.cacheRoot)
             .appending("node_modules")
-        for architecture in PlatformArchitecture.allCases {
+        for architecture in NativeLinuxTarget.builtArchitectures {
             let target = NativeLinuxTarget(architecture: architecture)
             guard let icuLibrary = icuLibraries[target] else {
                 throw ReactNativeRecipeFailure.missingICULibrary(target)
@@ -209,7 +209,7 @@ public enum ReactNativeColliderRecipe {
                 safetyRoot: context.cacheRoot.appending("bun"),
                 retentionPolicy: .singleWorkingSet),
         ]
-        for architecture in PlatformArchitecture.allCases {
+        for architecture in NativeLinuxTarget.builtArchitectures {
             let target = NativeLinuxTarget(architecture: architecture)
             let sdkRoot = native.nativeSDK(for: target)
             storage.append(

@@ -122,7 +122,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         var linuxICULibraries: [NativeLinuxTarget: ArtifactReference] = [:]
         var nativeSDKs: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
         var linuxSkia: [NativeLinuxTarget: ArtifactReference] = [:]
-        for architecture in PlatformArchitecture.allCases {
+        for architecture in NativeLinuxTarget.builtArchitectures {
             let target = NativeLinuxTarget(architecture: architecture)
             let sdkRoot = native.nativeSDK(for: target)
             let skia = try buildSkiaLinux(
@@ -405,7 +405,7 @@ public enum CoreColliderRecipe: ColliderComponent {
                 safetyRoot: skiaInputRoot.removingLastComponent(),
                 retentionPolicy: .singleWorkingSet),
         ]
-        for architecture in PlatformArchitecture.allCases {
+        for architecture in NativeLinuxTarget.builtArchitectures {
             let target = NativeLinuxTarget(architecture: architecture)
             let sdkRoot = native.nativeSDK(for: target)
             storage.append(
