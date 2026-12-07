@@ -75,13 +75,10 @@ Every other plan lands through the sweep, so its latency comes first.
 1. Phase 1 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md):
    core Skia on its newest milestone, unmodified, once Phase 1 of the Linux
    stock toolchain plan is complete.
-2. Phase 2 of that plan: CEF on its newest release branch through CEF's own
-   patcher, carrying only the two Chromium fixes an embedding application
-   needs. Phase 3 of
+2. Phase 2 of that plan: CEF on its newest release branch, unmodified apart
+   from CEF's own patch set, with every Chromium-stack fork deleted. Phase 3 of
    [Chromium source materialization](chromium-source-materialization-plan.md)
    resumes with it.
-3. Phase 3 of that plan: retire the Chromium fork once upstream releases both
-   fixes.
 
 ### Engine
 

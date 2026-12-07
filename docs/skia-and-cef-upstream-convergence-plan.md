@@ -4,28 +4,31 @@ Status: active.
 
 ## Invariant
 
-Nucleus builds Skia and CEF from upstream releases. It carries a downstream
-change only when a Nucleus consumer needs it and upstream lacks it, and every
-such change is a commit in a `nucleus-os` fork that is submitted upstream and
-deleted once an upstream release carries it.
+Nucleus builds Skia and CEF from unmodified upstream releases. A need upstream
+does not meet is met through configuration or in Nucleus's own code, never by
+changing Skia, Chromium, or CEF.
 
-- **Core Skia.** `core/third-party/skia` is an unmodified commit on Skia's
-  newest `chrome/mNNN` milestone branch, fetched from Skia's canonical
-  repository. It tracks Skia's milestones on its own: CEF's Chromium selects
-  its own Skia through `DEPS`, and the two need not agree.
+- **Core Skia.** `core/third-party/skia` is a commit on Skia's newest
+  `chrome/mNNN` milestone branch, fetched from Skia's canonical repository. It
+  tracks Skia's milestones on its own: CEF's Chromium selects its own Skia
+  through `DEPS`, and the two need not agree.
 - **CEF.** CEF is an upstream CEF release branch and the Chromium release that
   branch names. CEF's own patch set is part of CEF's source preparation: the
   host runs `cef/tools/patcher.py` in the pass that already runs
   `cef/tools/translator.py`, exactly as CEF's `tools/gclient_hook.py` does, so
-  the prepared tree stays a pure function of pinned inputs. Collider never
-  applies a patch Nucleus authored.
+  the prepared tree stays a pure function of pinned inputs. No `nucleus-os`
+  repository takes part in the build.
 - **The embedding contract.** Applications render web content through CEF's
-  windowless mode. They set `shared_texture_enabled` and
-  `external_begin_frame_enabled`, import the DMA-BUF planes `OnAcceleratedPaint`
-  delivers into their own Vulkan device, copy within the callback as
-  `cef_render_handler.h` requires, and drive frames with
-  `SendExternalBeginFrame`. Chromium runs its upstream GPU defaults; Nucleus
-  imposes no renderer policy inside Chromium.
+  windowless mode:
+  - They set `shared_texture_enabled`.
+  - They import the DMA-BUF planes `OnAcceleratedPaint` delivers into their own
+    Vulkan device, copying within the callback as `cef_render_handler.h`
+    requires.
+  - CEF paces frames itself at `windowless_frame_rate`, set to the display's
+    refresh rate. `external_begin_frame_enabled` stays off.
+  - CEF starts with `--disable-features=WaylandFractionalScaleV1`.
+  - Chromium runs its upstream GPU defaults; Nucleus imposes no renderer policy
+    inside Chromium.
 
 ## Starting state
 
@@ -37,7 +40,7 @@ deleted once an upstream release carries it.
 | `nucleus-os/angle` | CEF's `angle_commit_config.patch`; `213d799999` | dropped in Phase 2 |
 | `nucleus-os/dawn` | CEF's `dawn_dxil_redist.patch`; `c1c7a69723` | dropped in Phase 2 |
 | `nucleus-os/v8` | CEF's `v8_build.patch` | dropped in Phase 2 |
-| `nucleus-os/chromium` | CEF's patch set (`9783ac585e`); `aaabe4d155`, `82afae87a5`, `7082eae20d`, `c57249ba0a`, `b3e5216f90`, `9d05cfd2d4` | two fixes kept in Phase 2; deleted in Phase 3 |
+| `nucleus-os/chromium` | CEF's patch set (`9783ac585e`); `aaabe4d155`, `82afae87a5`, `7082eae20d`, `c57249ba0a`, `b3e5216f90`, `9d05cfd2d4` | dropped in Phase 2 |
 
 Core Skia is at `chrome/m152`; the newest milestone branch is `chrome/m160`.
 CEF is at branch 7977 on Chromium 152.0.7977.54; the newest release branch is
@@ -102,20 +105,27 @@ its offscreen output device and never reaches Ozone presentation.
   and `make_distrib.py --release-build-dir` (`2c5142deaf`); Phase 2 replaces
   both inside Collider.
 
-Two changes fix defects an embedding application hits, and both are present at
-158:
+Two Chromium defects remain at 158, and the embedding contract avoids both
+paths:
 
-1. **Windowless scale on Wayland.** When the Ozone platform supports per-window
-   scaling, `RenderWidgetHostViewBase::UpdateScreenInfo` replaces the screen's
-   device scale with
-   `GetPreferredScaleFactorForView(GetNativeView()).value_or(1.0f)`. A
-   windowless view has no native view, so every windowless browser on Ozone
-   Wayland renders at scale 1.
-2. **External BeginFrame reply after GPU-process loss.**
-   `Compositor::RequestNewLayerTreeFrameSink` resets
-   `external_begin_frame_controller_`, dropping a pending reply without running
-   it. CEF clears its pending BeginFrame state only in that reply, so frames
-   stop after the GPU process is lost.
+- **Windowless scale on Wayland.** `RenderWidgetHostViewBase::UpdateScreenInfo`
+  replaces the device scale with
+  `GetPreferredScaleFactorForView(GetNativeView()).value_or(1.0f)` whenever the
+  Ozone platform reports per-window scaling. A windowless view has no native
+  view, so the scale becomes 1.
+  - Wayland reports per-window scaling only after binding `fractional_scale_v1`
+    (`ozone_platform_wayland.cc:424-429`, `fractional_scale_manager.cc:28-48`).
+    That binding is gated on the `WaylandFractionalScaleV1` feature.
+  - With the feature disabled, the scale is the one CEF's
+    `GetNewScreenInfosForUpdate` takes from the application's `GetScreenInfo`
+    (`render_widget_host_view_osr.cc:795-805`).
+  - A windowless browser presents no Wayland surface, so it loses nothing.
+- **External BeginFrames after GPU-process loss.**
+  `Compositor::RequestNewLayerTreeFrameSink` resets the external BeginFrame
+  controller and drops a pending reply. CEF clears its pending request only in
+  that reply (`render_widget_host_view_osr.cc:1084-1090`), so externally driven
+  frames stop for good. CEF's own pacing, a timer at `windowless_frame_rate`
+  (`:1858-1873`), issues no request that can be stranded.
 
 ## Phase 1 — Core Skia on M160, unmodified
 
@@ -139,24 +149,22 @@ validation layer's synchronization validation enabled reports no hazard across
 text rendering that interleaves atlas uploads with drawing; and protected-main
 verification passes.
 
-## Phase 2 — CEF on its newest release branch through CEF's patcher
+## Phase 2 — CEF on its newest release branch, unmodified
 
 `chromium/source.lock.json` selects the newest CEF release branch and the
-Chromium release it names. Its `cef` entry is upstream
-`chromiumembedded/cef`. Its `chromium` entry is `nucleus-os/chromium` holding
-exactly the two fixes above on that Chromium release's commit. ANGLE, Dawn,
-Skia, and V8 leave the lock: Chromium's `DEPS` selects them and the host fetches
-them from upstream, and the fork remote list in `ChromiumColliderRecipe.swift`
-shrinks to Chromium.
+Chromium release it names, from upstream `chromiumembedded/cef` and upstream
+Chromium. ANGLE, Dawn, Skia, and V8 leave the lock: Chromium's `DEPS` selects
+them and the host fetches them from upstream. The lock's fork fields
+(`upstreamCommit`, `upstreamRemote`) are removed, along with the fork remote list
+in `ChromiumColliderRecipe.swift` and the ancestor validation in
+`ChromiumSourceAction` and their tests.
 
 `ChromiumSourceAction` runs `cef/tools/patcher.py` after `translator.py`. The
 CEF product qualification plan's invariant states the rule this plan's
 invariant gives.
 
-Each fix lands with a unit test in its upstream test target, `content_unittests`
-for the scale and `compositor_unittests` for the reply, and is submitted to
-Chromium. The focused CEF test lane runs exactly those tests in place of the
-Ozone presenter suites, which leave with the presenter.
+The CEF test lane's Ozone presenter suites leave with the presenter. The lane
+keeps the external CEF consumer.
 
 Packaging stops depending on CEF commits:
 
@@ -175,49 +183,27 @@ is rewritten for the windowless contract as part of this phase:
 
 - Phase 2 requires SwiftShader's absence from the distribution rather than
   from the build.
-- Phase 4 replaces Ozone Wayland presentation with windowless rendering: DMA-BUF
-  import into an application's Vulkan device, external BeginFrames, fractional
-  scale, and GPU-process loss.
+- Phase 4 replaces Ozone Wayland presentation with windowless rendering:
+  - DMA-BUF import into an application's Vulkan device;
+  - fractional scale under the disabled `WaylandFractionalScaleV1`;
+  - frame delivery across GPU-process loss.
 - Phase 4 also decides three questions with measurements:
   - **Hybrid GPUs.** Whether Chromium and the importing application select the
     same GPU on hybrid-GPU machines.
   - **Copy cost.** Whether copying within `OnAcceleratedPaint` costs enough
-    UI-thread time to justify zero-copy, through the frame-holding model of CEF
-    pull request 4358 rather than the removed fence API.
+    UI-thread time to matter.
   - **Transparency.** Whether transparent pages with `backdrop-filter`
     composite with correct alpha.
 
 Phase 3 of [Chromium source materialization](chromium-source-materialization-plan.md)
 resumes with this move.
 
-Upstream receives reports for the defects the audit found but no Nucleus path
-needs:
-
-- **ANGLE:**
-  - Linux DMA-BUF import without `VK_EXT_queue_family_foreign` enabled.
-  - Swapchain-dependent extensions enabled without `VK_KHR_swapchain`.
-- **Dawn:** DMA-BUF import never using a dedicated allocation.
-- **Chromium:**
-  - `GetDawnModifierMap` reaching `ToDawnFormat`'s `NOTREACHED`.
-  - `OzoneImageBacking` not counting Graphite as a write stream.
-  - Dawn's Ozone begin-access layout (crbug 330385376).
-
-The `nucleus-os/cef`, `nucleus-os/angle`, `nucleus-os/dawn`, `nucleus-os/v8`,
-and `nucleus-os/skia` repositories are deleted.
+All seven `nucleus-os` forks in the starting state are deleted:
+`nucleus-os/chromium`, `nucleus-os/cef`, `nucleus-os/angle`, `nucleus-os/dawn`,
+`nucleus-os/v8`, and `nucleus-os/skia` (which holds both the core branch and the
+Chromium-side commit).
 
 Gate: both architectures' CEF distributions build from the new lock; the
-external CEF consumer cross-compiles and links for both; the focused tests
-pass; the lock and Chromium's `DEPS` name no `nucleus-os` repository other than
-`nucleus-os/chromium`; and protected-main verification passes.
-
-## Phase 3 — Retire the Chromium fork
-
-Once the Chromium release of the newest CEF release branch carries both fixes,
-directly or through CEF's patch set, the lock moves to that branch and names
-upstream Chromium. `nucleus-os/chromium` is deleted. The lock's fork fields
-(`upstreamCommit`, `upstreamRemote`) and the ancestor validation in
-`ChromiumSourceAction` leave with their tests, because no fork remains to
-validate.
-
-Gate: the lock names only upstream repositories, and protected-main
+external CEF consumer cross-compiles and links for both; the lock and
+Chromium's `DEPS` name no `nucleus-os` repository; and protected-main
 verification passes.
