@@ -18,8 +18,10 @@ build participates.
 Specialized container entrypoints are hashed read-only mounts over reusable
 dependency images rather than entrypoint-only child images. Their edits do not
 reimport the heavyweight image layers.
-Modified Swift and Skia repositories are exact commits in genuine `nucleus-os`
-forks. Unmodified repositories retain canonical upstream remotes. Collider
+Modified Swift repositories are exact commits in genuine `nucleus-os` forks.
+Unmodified repositories, Skia among them, retain canonical upstream remotes:
+`core/third-party/skia` is the head of Skia's `chrome/m160` milestone branch,
+`8545bf8ac9`, fetched from `skia.googlesource.com`. Collider
 validates source gitlinks without selecting, fetching, resetting, cleaning,
 patching, or materializing them.
 
@@ -31,7 +33,7 @@ implemented. This plan owns only the remaining cross-boundary qualification.
 
 Status: active.
 
-Build the render SDK from the selected Skia fork commit for every supported
+Build the render SDK from the pinned upstream Skia commit for every supported
 artifact target: macOS/arm64, Linux/arm64, Linux/x86_64, and Android/arm64.
 Validate Graphite/Vulkan features, exported symbols, each platform's C++
 standard library linkage, relocation,

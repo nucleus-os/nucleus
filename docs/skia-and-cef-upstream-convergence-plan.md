@@ -4,7 +4,8 @@ Status: active.
 
 ## Invariant
 
-Nucleus builds Skia and CEF from unmodified upstream releases. A need upstream
+Nucleus uses Skia and CEF as unmodified upstream releases: it builds Skia
+from source and consumes CEF's official binary distributions. A need upstream
 does not meet is met through configuration or in Nucleus's own code, never by
 changing Skia, Chromium, or CEF.
 
@@ -12,12 +13,15 @@ changing Skia, Chromium, or CEF.
   `chrome/mNNN` milestone branch, fetched from Skia's canonical repository. It
   tracks Skia's milestones on its own: CEF's Chromium selects its own Skia
   through `DEPS`, and the two need not agree.
-- **CEF.** CEF is an upstream CEF release branch and the Chromium release that
-  branch names. CEF's own patch set is part of CEF's source preparation: the
-  host runs `cef/tools/patcher.py` in the pass that already runs
-  `cef/tools/translator.py`, exactly as CEF's `tools/gclient_hook.py` does, so
-  the prepared tree stays a pure function of pinned inputs. No `nucleus-os`
-  repository takes part in the build.
+- **CEF.** CEF is the official binary distribution CEF publishes at
+  `cef-builds.spotifycdn.com` for a stable release on its newest release branch.
+  CEF builds it from that branch and the upstream Chromium release it names.
+  Nucleus builds no Chromium: Collider acquires each target's minimal
+  distribution on the host, verifies it against a pinned SHA-256, and packages
+  it. The CDN keeps every build it has published, back to 2016, so the pinned
+  archive stays fetchable and Collider's download cache holds the copy in use.
+  Nucleus trusts CEF's build rather than reproducing it, and the pinned digest
+  is what binds a Nucleus release to it.
 - **The embedding contract.** Applications render web content through CEF's
   windowless mode:
   - They set `shared_texture_enabled`.
@@ -26,7 +30,15 @@ changing Skia, Chromium, or CEF.
     requires.
   - CEF paces frames itself at `windowless_frame_rate`, set to the display's
     refresh rate. `external_begin_frame_enabled` stays off.
-  - CEF starts with `--disable-features=WaylandFractionalScaleV1`.
+  - CEF starts with `--ozone-platform=wayland` and
+    `--disable-features=WaylandFractionalScaleV1`. The distribution also
+    carries X11 support, so its X11, CUPS, ATK, and ALSA client libraries are
+    host-owned libraries of an application that embeds CEF; no X server runs.
+  - Web content plays open codecs only: VP8, VP9, and AV1 video, and Opus,
+    Vorbis, FLAC, and MP3 audio. CEF's official builds enable no proprietary
+    codecs, so H.264 and AAC do not play, and an application whose web content
+    must play them is outside this contract. Media an application controls
+    ships in an open codec; YouTube serves one to a browser without H.264.
   - Chromium runs its upstream GPU defaults; Nucleus imposes no renderer policy
     inside Chromium.
 
@@ -102,8 +114,9 @@ its offscreen output device and never reaches Ozone presentation.
 - **No effect.** The `ECHILD` branch in `kill_posix.cc` returns what the
   existing path returns, and the log it suppresses is compiled out.
 - **Build tooling.** SwiftShader removal from the distribution (`dd5e97f5a1`)
-  and `make_distrib.py --release-build-dir` (`2c5142deaf`); Phase 2 replaces
-  both inside Collider.
+  and `make_distrib.py --release-build-dir` (`2c5142deaf`). With CEF's official
+  distributions, Nucleus runs no `make_distrib.py`, and packaging removes
+  SwiftShader as it does today.
 
 Two Chromium defects remain at 158, and the embedding contract avoids both
 paths:
@@ -149,61 +162,64 @@ validation layer's synchronization validation enabled reports no hazard across
 text rendering that interleaves atlas uploads with drawing; and protected-main
 verification passes.
 
-## Phase 2 — CEF on its newest release branch, unmodified
+## Phase 2 — CEF from its official builds
 
-`chromium/source.lock.json` selects the newest CEF release branch and the
-Chromium release it names, from upstream `chromiumembedded/cef` and upstream
-Chromium. ANGLE, Dawn, Skia, and V8 leave the lock: Chromium's `DEPS` selects
-them and the host fetches them from upstream. The lock's fork fields
-(`upstreamCommit`, `upstreamRemote`) are removed, along with the fork remote list
-in `ChromiumColliderRecipe.swift` and the ancestor validation in
-`ChromiumSourceAction` and their tests.
+Begins once Phase 1 is complete.
 
-`ChromiumSourceAction` runs `cef/tools/patcher.py` after `translator.py`. The
-CEF product qualification plan's invariant states the rule this plan's
-invariant gives.
+`cef/distribution.json` replaces `chromium/source.lock.json`. It names the CEF
+version (`158.0.7+g8900448+chromium-158.0.8127.108`), the CEF and Chromium
+commits the distribution's README states, and for each target, Linux arm64,
+Linux x86_64, and macOS arm64, the minimal distribution's URL, its SHA-1 from
+CEF's index, and its SHA-256. Host acquisition downloads each archive, checks
+both digests, and checks that the README names the pinned commits. Windows
+joins with the [Windows Vulkan app host](windows-vulkan-app-host-plan.md).
 
-The CEF test lane's Ozone presenter suites leave with the presenter. The lane
-keeps the external CEF consumer.
+The `cef` component keeps three steps per target:
 
-Packaging stops depending on CEF commits:
+- **Acquire** the pinned archive on the host.
+- **Package** it: unpack the minimal distribution, remove SwiftShader
+  (`libvk_swiftshader.so`, `vk_swiftshader_icd.json`), strip debug symbols from
+  `libcef.so`, and publish an immutable generation, as the current
+  `CEFArtifactActions.swift` does for the built distribution.
+- **Validate** it: cross-compile and link the external CEF consumer against
+  the packaged distribution for both Linux architectures in the native builder,
+  and link it on the macOS host.
 
-- The CEF GN arguments drop `enable_swiftshader=false`,
-  `enable_swiftshader_vulkan=false`, and `angle_enable_swiftshader=false`.
-  `make_distrib.py` lists `libvk_swiftshader.so` and `vk_swiftshader_icd.json`
-  as required Linux paths that `--allow-partial` does not waive. The existing
-  removal in `CEFArtifactActions.swift` keeps them out of the published
-  distribution.
-- `make_distrib.py` reads the build from `src/out/Release_GN_<cpu>` beneath the
-  real path of its own checkout. The source image carries those directories
-  empty, and the artifact container mounts the CEF output workspace on them.
+Everything that built Chromium is deleted in the same change:
+
+- the `chromium/` directory: the source lock, the build and test-runtime
+  containers and their resolvers, and the build-host CIPD adapter;
+- `ChromiumColliderRecipe`'s source preparation, source image, depot_tools,
+  build, retention, and focused Ozone test actions, with their tests, leaving
+  the acquisition, packaging, and validation actions under the `cef` component;
+- the persistent CEF output and compiler-cache workspaces, which
+  `collider cache prune` reclaims;
+- the [Chromium source materialization plan](chromium-source-materialization-plan.md),
+  whose subject no longer exists.
 
 The [CEF product qualification plan](chromium-cef-product-qualification-plan.md)
-is rewritten for the windowless contract as part of this phase:
+is rewritten for the official distribution and the windowless contract in the
+same change. Its build, incremental-reuse, and fork phases go; what remains is:
 
-- Phase 2 requires SwiftShader's absence from the distribution rather than
-  from the build.
-- Phase 4 replaces Ozone Wayland presentation with windowless rendering:
+- **Artifact qualification.** The packaged distributions' contents, their
+  absence of SwiftShader, and the external consumer on every target.
+- **Live qualification**, when the engine adopts CEF:
   - DMA-BUF import into an application's Vulkan device;
   - fractional scale under the disabled `WaylandFractionalScaleV1`;
-  - frame delivery across GPU-process loss.
-- Phase 4 also decides three questions with measurements:
-  - **Hybrid GPUs.** Whether Chromium and the importing application select the
-    same GPU on hybrid-GPU machines.
-  - **Copy cost.** Whether copying within `OnAcceleratedPaint` costs enough
-    UI-thread time to matter.
-  - **Transparency.** Whether transparent pages with `backdrop-filter`
-    composite with correct alpha.
-
-Phase 3 of [Chromium source materialization](chromium-source-materialization-plan.md)
-resumes with this move.
+  - frame delivery across GPU-process loss;
+  - whether Chromium and the importing application select the same GPU on
+    hybrid-GPU machines;
+  - whether copying within `OnAcceleratedPaint` costs enough UI-thread time to
+    matter;
+  - whether transparent pages with `backdrop-filter` composite with correct
+    alpha.
 
 All seven `nucleus-os` forks in the starting state are deleted:
 `nucleus-os/chromium`, `nucleus-os/cef`, `nucleus-os/angle`, `nucleus-os/dawn`,
 `nucleus-os/v8`, and `nucleus-os/skia` (which holds both the core branch and the
 Chromium-side commit).
 
-Gate: both architectures' CEF distributions build from the new lock; the
-external CEF consumer cross-compiles and links for both; the lock and
-Chromium's `DEPS` name no `nucleus-os` repository; and protected-main
-verification passes.
+Gate: every target's distribution acquires, packages, and validates from the
+pinned digests; the external CEF consumer links on all three targets; no
+Chromium source, build container, or `nucleus-os` Chromium-stack repository
+remains; and protected-main verification passes.

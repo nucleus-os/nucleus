@@ -38,7 +38,7 @@ and toolchain earlier ones produce.
 | Ubuntu base, apt snapshot | 26.04, 2026-08-29 | 26.10 |
 | Swift closure, swift-syntax | 6.4.x snapshot 2026-08-26 | 6.4.3-RELEASE |
 | Chromium, CEF | 152.0.7977.54 | 158.0.8127.107 |
-| Skia (core) | M152 | M160 |
+| Skia (core) | M160 upstream `8545bf8ac9`, unmodified | M160 |
 | React Native, Hermes, React | 0.87.1, 250829098.0.17, 19.2.8 | 0.88.1, 260318099.0.5, 19.3.1 |
 | CMake, Android NDK, Node, Bun | 3.30.2, r30-beta3, 26.8.1, 1.3.14/1.4.0 | 4.5.1, r30, 26.14.0, 1.4.5 |
 | GitHub Actions runner, upload-artifact | 2.337.0, v7.0.1 | 2.338.2, v7.0.2 |

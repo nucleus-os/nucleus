@@ -1,7 +1,6 @@
 [submodule "core/third-party/skia"]
 	path = core/third-party/skia
-	url = git@github.com:nucleus-os/skia.git
-	branch = nucleus-vulkan-render-pass-dependencies
+	url = https://skia.googlesource.com/skia.git
 [submodule "third-party/swift-java"]
 	path = third-party/swift-java
 	url = git@github.com:nucleus-os/swift-java.git

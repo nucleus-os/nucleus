@@ -2524,7 +2524,7 @@ GraphiteContext makeGraphiteVulkanContext(
     }
 
     impl->allocator = skgpu::VulkanAMDMemoryAllocator::Make(
-        instance, physicalDevice, device, apiVersion, &impl->extensions,
+        instance, physicalDevice, device, &impl->extensions,
         impl->interface.get(), skgpu::ThreadSafe::kYes);
     if (!impl->allocator) {
         return GraphiteContext(nullptr);

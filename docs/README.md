@@ -90,10 +90,8 @@ The published SDK builds on Linux with a stock Swift toolchain, as on macOS.
 1. Phase 1 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md):
    core Skia on its newest milestone, unmodified, once Phase 1 of the Linux
    stock toolchain plan is complete.
-2. Phase 2 of that plan: CEF on its newest release branch, unmodified apart
-   from CEF's own patch set, with every Chromium-stack fork deleted. Phase 3 of
-   [Chromium source materialization](chromium-source-materialization-plan.md)
-   resumes with it.
+2. Phase 2 of that plan: CEF from its official binary distributions, with the
+   Chromium build pipeline and every Chromium-stack fork deleted.
 
 ### Engine
 
