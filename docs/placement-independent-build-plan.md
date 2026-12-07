@@ -547,18 +547,10 @@ The CI checkout is the supported second checkout on this host; the launcher
 deliberately admits no other local source location.
 
 Cross-machine reproduction was carried here as an acceptance clause and does
-not belong to this plan. This host is the sole CI builder and the primary
-development host, reached locally or remotely; Linux hosts develop, build, and
-test the graph they support and never execute CI. Nothing delivered is produced
-anywhere else, and qualification consumes no cache namespace, so no product
-depends on a second machine agreeing with this one.
-
-Where two hosts do meet is the shared content-addressed store the [Linux x86_64
-development host plan](linux-x86-64-development-host-plan.md) describes, and
-identity agreement there is a cache-hit property rather than a correctness one.
-A miss executes locally, a mismatched digest or inconsistent toolchain claim is
-quarantined and fails the action, and protected-main never consumes a developer
-mapping. That plan gates it, because that is where it first has consequences.
+not belong to this plan. This host is the primary development host, reached
+locally or remotely. The [Linux x86_64 build host](linux-x86-64-build-host-plan.md)
+builds a disjoint target set and shares only verified product bundles, never
+build state or action results, so no identity needs to agree across machines.
 
 Gate: an automated build followed by a local build of one effective source, and
 the reverse ordering, execute no compilation the other already performed,

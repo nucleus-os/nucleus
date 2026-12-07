@@ -295,11 +295,7 @@ pinned local input before any container runs. Host SwiftPM resolution
 materializes the exact `Package.resolved` closure into the mounted scratch and
 cache, and host Bun installs the exact `bun.lock` closure for Linux multiarch.
 Apple-container executions use the host-only network with DNS disabled, and the
-planned rootless Linux backend enforces the same isolation. An action that
-declares the cache capability of the
-[Linux x86_64 development host plan](linux-x86-64-development-host-plan.md)
-receives only a mounted Unix-domain socket to the host cache proxy, never a
-route, endpoint, or credential. Container work that attempts network access
+planned rootless Linux backend enforces the same isolation. Container work that attempts network access
 moves that acquisition into a host action; enabling networking, adding retries,
 or changing package-manager behavior is never the fix.
 
@@ -311,12 +307,11 @@ reach it through private SSH and editor integration and invoke the installed
 uploaded before the Mac can build it. There is no source-snapshot service,
 Collider worker daemon or endpoint, or remote execution service: the M2 builds
 only its own checkout, and no Linux machine acts as its runner, gateway, or
-build worker. The [Linux x86_64 development host](linux-x86-64-development-host-plan.md)
-is a separate contributor workflow: an independent x86_64 clone that builds,
-tests, and runs the x86_64 graph locally, consumes signed published build
-inputs, and shares immutable action results with the M2 through a cache-only
-service. It never builds arm64 products and is never a trusted runner,
-qualification authority, or publisher.
+build worker. The [Linux x86_64 build host](linux-x86-64-build-host-plan.md)
+is a second trusted builder with its own checkout, builder account, build
+store, and protected-main runner. It owns the Linux x86_64 graph and builds it
+natively, while the M2 owns macOS, Linux arm64, and Android; the two share only
+verified product bundles, and only the M2 signs and publishes.
 
 `./collider-setup.sh` validates Xcode, builds the optimized Collider, and
 installs the `collider` shim on a fresh macOS clone; Linux setup fails until the

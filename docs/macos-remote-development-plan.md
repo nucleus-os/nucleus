@@ -44,11 +44,10 @@ compiler caches, and persistent workspaces without exposing personal
 credentials, unrelated interactive state, signing identities, or publication
 identities.
 
-This plan governs the M2 Ultra remote-development topology, not every supported
-contributor platform. The independent
-[Linux x86_64 development host plan](linux-x86-64-development-host-plan.md)
-adds self-contained contributor clones without becoming part of this remote
-topology or weakening the M2 Ultra's authoritative-checkout role.
+This plan governs the M2 Ultra remote-development topology. The
+[Linux x86_64 build host](linux-x86-64-build-host-plan.md) is a second trusted
+builder with its own checkout; it is not part of this remote topology and does
+not weaken the M2 Ultra's authoritative-checkout role.
 
 Collider runs directly on macOS, where it owns Xcode, host-side downloads,
 durable runs, task scheduling, Apple-container execution, and persistent Linux

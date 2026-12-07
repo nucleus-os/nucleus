@@ -287,9 +287,9 @@ Status: complete on macOS: it passes its gate on the `macos-arm64` lane, and
 the SDK consumer presents a Metal frame through the exported SDK. The Linux
 DMA-BUF frame is implemented and `DmaBufImageFrameTests` passes in
 protected-main verification. Its `gpu-drm` gate needs Linux GPU hardware, so it
-moves to Phase 8 of the
-[Linux x86_64 development host plan](linux-x86-64-development-host-plan.md),
-which qualifies that hardware.
+moves to Phase 5 of the
+[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md),
+which runs the GPU lanes on that hardware.
 
 Achieved on macOS:
 

@@ -206,11 +206,15 @@ The M2 Ultra roles are:
   holding the shared cache, persistent workspaces, staged build artifacts, and
   run records, and receives read-only access to the Nucleus development checkout
   for an explicitly initiated local build;
+- the [Linux x86_64 build host](linux-x86-64-build-host-plan.md) has its own
+  `nucleus-builder` account, build store, and protected-main runner under the
+  same contract, owns the Linux x86_64 graph, and hands the M2 only verified
+  product bundles;
 - native Linux and physical GPU/DRM qualifiers receive only immutable artifact
   bundles and emit digest-bound qualification records; and
-- signing, GitHub Release publication, R2 publication, contributor-input
-  publication, and Worker deployment remain separate protected identities that
-  the builder and qualifiers cannot assume.
+- signing, GitHub Release publication, R2 publication, and Worker deployment
+  remain separate protected identities that the builder and qualifiers cannot
+  assume.
 
 The account boundary protects ordinary personal files and credentials from
 ordinary builder processes. It does not isolate the personal account from a
@@ -269,9 +273,8 @@ release signer receives only the constrained signing subkey, finalized inputs,
 and immutable reservation and has no version-allocation or network publication
 credential. The GitHub release-object publisher receives `contents:write`; the
 repository-metadata publisher receives Object Read & Write access only to the
-metadata R2 bucket; the contributor-input publisher receives `packages:write`;
-and the post-cutover package-object publisher receives Object Read & Write
-access only to the package-object R2 bucket. Worker deployment uses a separate
+metadata R2 bucket; and the post-cutover package-object publisher receives
+Object Read & Write access only to the package-object R2 bucket. Worker deployment uses a separate
 infrastructure identity. No build, qualification, signing, publication, or
 deployment job receives more than one of these authorities.
 
@@ -311,8 +314,8 @@ declares that metadata as a semantic input.
 
 The same canonical identity and digest primitives serve domain-specific
 contracts without making those contracts interchangeable. A CI product bundle,
-digest-bound qualification record, package release index, allowlisted GHCR
-contributor input, and unsigned dirty development generation remain distinct
+digest-bound qualification record, package release index, and unsigned dirty
+development generation remain distinct
 types with distinct authorities and storage boundaries. There is no generic
 remote artifact cache, generic publication operation, or implicit conversion
 between those domains.
@@ -1386,12 +1389,9 @@ reconstruction.
   source-snapshot service, or remote-execution protocol.
 - Do not make CI the owner of a generic remote artifact or cache backend.
   Immutable GitHub Releases store only final qualified native package objects
-  and their release index at the publication boundary. The private action CAS,
-  trust-separated mappings, and allowlisted GHCR inputs owned by the
-  [Linux x86_64 development host
-  plan](linux-x86-64-development-host-plan.md) are development build
-  accelerators, not CI provenance, qualification, release objects, or
-  publication state. Protected-main may populate its own mapping namespace but
-  never consumes developer-authority mappings.
+  and their release index at the publication boundary. The
+  [Linux x86_64 build host](linux-x86-64-build-host-plan.md) hands the M2 its
+  verified product bundle as a workflow artifact, never build state or a
+  cache.
 - Do not treat Intel translation, QEMU, or software rendering as native
   qualification.

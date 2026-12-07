@@ -178,9 +178,10 @@ Linux SDK above.
 3. Complete [macOS remote development](macos-remote-development-plan.md)
    Phases 2 through 6 through private access, session continuity, admission,
    presentation-target qualification, and cutover.
-4. Complete [Linux x86_64 development](linux-x86-64-development-host-plan.md)
-   Phases 3 through 8. A fresh contributor checkout builds, tests, and runs
-   with the M2 and shared cache unavailable.
+4. Complete the [Linux x86_64 build host](linux-x86-64-build-host-plan.md):
+   the rootless Linux backend, the native x86_64 graph, protected-main CI on
+   both hosts, and retiring the M2's x86_64 cross-build with the swift-build
+   fork.
 5. Complete [Windows application development](windows-vulkan-app-host-plan.md)
    Phases 1 through 6. Qualify the first Win32 frame on x86_64 hardware,
    then interaction, RN, and installation on a clean Windows machine.
@@ -218,8 +219,6 @@ Linux SDK above.
     measure container overhead, mount workspaces with online discard, key
     build trees by role, retain images by reference, and collect after every
     green sweep.
-14. Use the cold Linux baseline to qualify [cross-host caching](linux-x86-64-development-host-plan.md)
-    in Phases 9 through 14. Record reuse and overhead per enabled action class.
 
 ### Qualification sequence
 

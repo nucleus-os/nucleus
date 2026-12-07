@@ -39,12 +39,10 @@ Linux artifact production, signing, and publication through Collider and Apple
 containers. It does not model a Linux installation prefix as a product
 deployment.
 
-The independent
-[Linux x86_64 development host](linux-x86-64-development-host-plan.md) may build
-and run local x86_64 development artifacts. Its GHCR contributor inputs are
-build-time OCI artifacts, not native packages, repository objects, release
-channels, or an alternate product updater. This plan does not publish or resolve
-them.
+The [Linux x86_64 build host](linux-x86-64-build-host-plan.md) builds the x86_64
+graph and hands the M2 verified product bundles; it publishes nothing, and its
+bundles are build products, not native packages, repository objects, release
+channels, or an alternate product updater.
 
 The boundaries are:
 
@@ -219,20 +217,17 @@ packages.nucleus-os.org/arch/nightly/$arch/
 | Signed APT, RPM, and pacman snapshots and nightly state objects | Repository-metadata R2 bucket | Repository-metadata publisher only |
 | Package objects before object-store cutover | Immutable GitHub Releases | GitHub release-object publisher only |
 | Package objects from the cutover cohort onward | Package-object R2 bucket | R2 package-object publisher only |
-| Contributor builder images and declared build inputs | GHCR OCI artifacts | Contributor-input publisher only |
 | Build intermediates and compiler caches | Local Collider storage | Owning build identity only |
 
 The release signer receives only the constrained signing subkey and has no
 network publication credential. The release-object publisher receives GitHub
-`contents:write` and no signing, R2, or GHCR credential. The
+`contents:write` and no signing or R2 credential. The
 repository-metadata publisher receives
 [bucket-scoped R2 Object Read & Write access](https://developers.cloudflare.com/r2/api/tokens/)
-to the metadata bucket and no signing or GitHub write permission. The
-contributor-input publisher receives GitHub `packages:write` and no release or
-R2 credential. After object-store cutover, the R2 package-object publisher
-receives Object Read & Write access only to the object bucket and no signing
-credential. Build and qualification runners receive none of these authorities.
-Worker deployment uses a separate infrastructure identity and its runtime
+to the metadata bucket and no signing or GitHub write permission. After
+object-store cutover, the R2 package-object publisher receives Object Read &
+Write access only to the object bucket and no signing credential. Build and
+qualification runners receive none of these authorities. Worker deployment uses a separate infrastructure identity and its runtime
 bucket bindings are read-only.
 
 APT receives deb822 source configuration, a repository-scoped `Signed-By`
