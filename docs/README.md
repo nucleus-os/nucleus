@@ -85,6 +85,19 @@ The published SDK builds on Linux with a stock Swift toolchain, as on macOS.
    manifest closure, the static-library artifact bundle, and Linux consumer
    and samples checks.
 
+### React Native SDK
+
+A React Native application builds against the published SDK and npm packages
+on macOS and Linux, shown by a sample in `nucleus-os/samples`. It follows the
+Linux SDK above.
+
+1. Complete Phases 7 and 8 of the
+   [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
+   pasteboard, accessibility, and menus, then React Native on macOS.
+2. Complete the [React Native SDK plan](react-native-sdk-plan.md): the public
+   `ReactView`, the exported native stack and `hermesc`, the bundling plugin,
+   lockstep npm publication, and the `react-native-basics` sample.
+
 ### Upstream convergence
 
 1. Phase 1 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md):
@@ -161,8 +174,8 @@ The published SDK builds on Linux with a stock Swift toolchain, as on macOS.
    pane.
 
 ### Platform completion and build performance
-1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phases 7
-   through 9 for desktop services, RN, and application bundles.
+1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phase 9
+   for application bundles.
 2. [RN networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
 3. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
 4. [Android render stack](android-render-stack-plan.md)

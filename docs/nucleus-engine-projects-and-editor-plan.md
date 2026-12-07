@@ -49,7 +49,9 @@ pipelines behave in the editor exactly as in the game, and a crash in project
 code leaves the editor running.
 
 A project builds with the toolchain the engine release pins: the Swift
-toolchain, Bun, Metro, and the Hermes compiler. Exported games run the same
+toolchain, Bun, and Metro, with the Hermes compiler the SDK carries, which
+bundles scripts under the contract of the
+[React Native SDK plan](react-native-sdk-plan.md). Exported games run the same
 engine binary as development builds, with the inspector channel and reload
 disabled.
 
