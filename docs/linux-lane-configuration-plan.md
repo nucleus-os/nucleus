@@ -9,6 +9,17 @@ configuration it builds rather than receiving one by omission, and two lanes
 that compile the same package closure share a context rather than each keeping
 their own.
 
+A release context's tests compile in a context of their own, its `testing`
+context. SwiftPM compiles every module of a test for `@testable` import and a
+release `swift build` does not, so the two compile the closure differently;
+sharing one scratch made each alternation between the runtime lane's or the
+release gates' tests and the product builds recompile the whole package, three
+full builds in one sweep where two are the floor. The runtime lane and the
+release gates still share one scratch, the testing one, and the product builds
+keep the other. The release gates therefore measure the release configuration
+compiled for testing, not byte-for-byte the shipped modules; their suites
+import internals with `@testable`, and that is what they gate.
+
 ## Established measurements
 
 The release gates asked for `.release`. The Linux runtime lane, the compositor,

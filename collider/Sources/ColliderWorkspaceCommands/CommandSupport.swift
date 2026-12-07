@@ -101,15 +101,16 @@ extension WorkspaceContext {
             maximumParallelism: maximumParallelism,
             execution: execution,
             identityPathMap: identityPathMap)
+        let swiftScratchRoot =
+            scratchRoot
+            ?? WorkspaceContext.hostSwiftPMScratchRoot(
+                root: root, hostBuildRoot: hostBuildRoot)
         let invocation = SwiftPMInvocation(
             context: context,
             scratchPath: verificationScratch(
-                layout.swiftScratch(
-                    for: context,
-                    under: scratchRoot
-                        ?? WorkspaceContext.hostSwiftPMScratchRoot(
-                            root: root,
-                            hostBuildRoot: hostBuildRoot))),
+                layout.swiftScratch(for: context, under: swiftScratchRoot)),
+            testingScratchPath: verificationScratch(
+                layout.swiftScratch(for: context.testing, under: swiftScratchRoot)),
             swiftExecutable: swiftExecutable,
             dependencyLock: {
                 let lock = packageRoot.appending("Package.resolved")

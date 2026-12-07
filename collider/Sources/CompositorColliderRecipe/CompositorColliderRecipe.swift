@@ -80,7 +80,7 @@ private func testTask(
         inputs: [
             swiftPM.identityInput
         ],
-        postconditions: [swiftPM.postcondition],
+        postconditions: [swiftPM.testing.postcondition],
         locks: [.checkout("compositor-core")],
         assessmentPolicy: .always)
 }

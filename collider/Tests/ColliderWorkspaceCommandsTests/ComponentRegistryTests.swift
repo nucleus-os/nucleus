@@ -1312,12 +1312,7 @@ private func fixtureReactNativeNodeModules(
             "collider.test.engine",
             "core.test.macos-arm64",
             "linux.arm64.test",
-            "test.release-gate.collection",
-            "test.release-gate.compositor-transition",
-            "test.release-gate.foundation-lifecycle",
-            "test.release-gate.foundation-publication",
-            "test.release-gate.platform-transport",
-            "test.release-gate.text-editor",
+            "test.release-gate.stress",
         ])
     #expect(
         try selectedTestTasks(in: catalog, selection: "collider") == [
@@ -1840,7 +1835,9 @@ private func artifactInput(
                     in: catalog,
                     entrypoint: ReleaseGateEntrypoints.test,
                     selection: "release-gate")))
-    #expect(releaseTasks.count == 6)
+    // One invocation runs every stress suite, each a filter of the same tests.
+    #expect(releaseTasks.count == 1)
+    #expect(releaseTasks.first?.swiftTests.first?.options.filters.count == 6)
     #expect(
         releaseTasks.allSatisfy { task in
             guard task.swiftTests.count == 1,

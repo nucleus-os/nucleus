@@ -6,25 +6,19 @@ package enum ReleaseGateEntrypoints {
 }
 
 package enum ReleaseGateTaskIDs {
-    package static let all: [TaskID] = suites.map {
-        TaskID(rawValue: "test.release-gate.\($0.id)")
-    }
+    package static let stress = TaskID(rawValue: "test.release-gate.stress")
 
-    fileprivate static let suites: [(id: String, package: String, suite: String)] = [
-        ("foundation-publication", "core", "NucleusFoundationPublicationStressTests"),
-        ("foundation-lifecycle", "core", "NucleusFoundationLifecycleStressTests"),
-        ("text-editor", "core", "NucleusTextEditorStressTests"),
-        ("collection", "core", "NucleusCollectionStressTests"),
-        (
-            "platform-transport",
-            "integration-tests/window-client-conformance",
-            "NucleusPlatformTransportStressTests"
-        ),
-        (
-            "compositor-transition",
-            "compositor",
-            "NucleusCompositorTransitionStressTests"
-        ),
+    /// The release stress suites, run by one `swift test`: each is a filter of
+    /// the root package's tests, which every invocation compiles whole, so
+    /// separate invocations would repeat that build's planning and checking
+    /// once per suite to run seconds of tests.
+    fileprivate static let suites = [
+        "NucleusFoundationPublicationStressTests",
+        "NucleusFoundationLifecycleStressTests",
+        "NucleusTextEditorStressTests",
+        "NucleusCollectionStressTests",
+        "NucleusPlatformTransportStressTests",
+        "NucleusCompositorTransitionStressTests",
     ]
 }
 
@@ -44,23 +38,21 @@ public enum ReleaseGateColliderRecipe: ColliderComponent {
             .linux(.arm64, configuration: .release))
         let targetArtifacts = try native.artifacts(
             for: NativeLinuxTarget(architecture: .arm64))
-        let tasks = ReleaseGateTaskIDs.suites.map { suite in
-            let requirement = swiftPM.testProduct(
-                package: suite.package,
-                testProduct: suite.suite,
-                packageRoot: context.repositoryRoot.appending(suite.package),
-                environment: context.environment,
-                compilationArtifacts: targetArtifacts,
-                options: SwiftTestOptions(filters: [suite.suite]))
-            var builder = TaskBuilder(
-                id: TaskID(rawValue: "test.release-gate.\(suite.id)"),
-                component: descriptor.id)
-            builder.consume(targetArtifacts)
-            return builder.build(
+        let requirement = swiftPM.testProduct(
+            package: "nucleus",
+            testProduct: "NucleusLinuxPlatformPackageTests",
+            packageRoot: context.repositoryRoot,
+            environment: context.environment,
+            compilationArtifacts: targetArtifacts,
+            options: SwiftTestOptions(filters: ReleaseGateTaskIDs.suites))
+        var builder = TaskBuilder(id: ReleaseGateTaskIDs.stress, component: descriptor.id)
+        builder.consume(targetArtifacts)
+        let tasks = [
+            builder.build(
                 swiftTests: [requirement],
                 inputs: [swiftPM.identityInput],
                 locks: [.checkout("test-release-gate")])
-        }
+        ]
         return try ComponentDefinition(
             descriptor: descriptor,
             tasks: tasks,

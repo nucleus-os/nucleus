@@ -1256,7 +1256,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
         let test = testBuilder.build(
             swiftTests: [testRequirement],
             inputs: sharedInputs,
-            postconditions: [swiftPM.postcondition],
+            postconditions: [swiftPM.testing.postcondition],
             locks: [linuxSwiftPMExecutionLock],
             assessmentPolicy: .always)
         return [

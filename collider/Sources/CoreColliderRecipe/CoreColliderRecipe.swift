@@ -522,7 +522,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         return builder.build(
             swiftTests: requirements,
             inputs: [swiftPM.identityInput],
-            postconditions: [swiftPM.postcondition])
+            postconditions: [swiftPM.testing.postcondition])
     }
 
     package struct MacOSBuildTools: Sendable {

@@ -523,3 +523,42 @@ private let fixturePackageRoot = FilePath("/workspace")
     ])
     #expect(!map.containsDeclaredRoot(inEncoded: authoritative.identityBytes))
 }
+
+@Test func releaseTestsCompileInAScratchOfTheirOwnAndDebugTestsShareTheBuild() {
+    func invocation(_ configuration: SwiftBuildConfiguration) -> SwiftPMInvocation {
+        SwiftPMInvocation(
+            context: SwiftBuildContext(
+                packageRoot: fixturePackageRoot,
+                configuration: configuration,
+                target: .triple("aarch64-unknown-linux-gnu"),
+                toolchainIdentity: "swiftc@fixture"),
+            scratchPath: FilePath("/scratch/\(configuration.rawValue)"))
+    }
+    func requirements(
+        _ invocation: SwiftPMInvocation
+    ) -> (SwiftProductRequirement, SwiftTestRequirement) {
+        (
+            invocation.product(
+                package: "fixture", product: "App", packageRoot: fixturePackageRoot,
+                environment: [:]),
+            invocation.testProduct(
+                package: "fixture", testProduct: "FixturePackageTests",
+                packageRoot: fixturePackageRoot, environment: [:])
+        )
+    }
+
+    // A release `swift test` compiles every module for testing and a release
+    // `swift build` does not, so one scratch would recompile the package at
+    // each alternation between them.
+    let (releaseProduct, releaseTest) = requirements(invocation(.release))
+    #expect(releaseTest.invocation.scratchPath != releaseProduct.invocation.scratchPath)
+    #expect(
+        releaseTest.invocation.context.identityBytes
+            != releaseProduct.invocation.context.identityBytes)
+    #expect(releaseTest.invocation.lock != releaseProduct.invocation.lock)
+    #expect(releaseTest.invocation.testing == releaseTest.invocation)
+
+    // A debug build is already compiled for testing, so its tests share it.
+    let (debugProduct, debugTest) = requirements(invocation(.debug))
+    #expect(debugTest.invocation == debugProduct.invocation)
+}

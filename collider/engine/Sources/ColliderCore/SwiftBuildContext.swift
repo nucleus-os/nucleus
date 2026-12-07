@@ -192,6 +192,10 @@ public struct SwiftBuildContext: Hashable, Sendable {
     public let linkerFlags: [String]
     public let toolsets: [FilePath]
     public let staticSwiftStandardLibrary: Bool
+    /// Whether every module is compiled for `@testable` import. A test always
+    /// is: SwiftPM builds a test with testability, which a debug build has by
+    /// default and a release build does not. See ``testing``.
+    public let testability: Bool
     public let maximumParallelism: UInt32
     public let execution: SwiftPMExecution
     /// Placement-only roots this context's identity resolves through.
@@ -219,6 +223,7 @@ public struct SwiftBuildContext: Hashable, Sendable {
         linkerFlags: [String] = [],
         toolsets: [FilePath] = [],
         staticSwiftStandardLibrary: Bool = false,
+        testability: Bool = false,
         maximumParallelism: UInt32 = SwiftBuildContext.defaultMaximumParallelism,
         execution: SwiftPMExecution = .host,
         identityPathMap: IdentityPathMap = .empty
@@ -239,9 +244,32 @@ public struct SwiftBuildContext: Hashable, Sendable {
         self.linkerFlags = linkerFlags
         self.toolsets = toolsets
         self.staticSwiftStandardLibrary = staticSwiftStandardLibrary
+        self.testability = testability || configuration == .debug
         self.maximumParallelism = maximumParallelism
         self.execution = execution
         self.identityPathMap = identityPathMap
+    }
+
+    /// The context a test of this context compiles in.
+    ///
+    /// SwiftPM compiles every module of a test for `@testable` import. A debug
+    /// build already does, so a debug context's tests and products share one
+    /// compilation. A release build does not: its tests compile every module
+    /// differently from its products, and sharing a scratch directory makes
+    /// each alternation between them recompile the whole package. The release
+    /// context's tests therefore have a context, and a scratch, of their own.
+    public var testing: SwiftBuildContext {
+        guard !testability else { return self }
+        return SwiftBuildContext(
+            packageRoot: packageRoot, buildSystem: buildSystem,
+            configuration: configuration,
+            debugInformationFormat: debugInformationFormat, target: target,
+            toolchainIdentity: toolchainIdentity, sanitizer: sanitizer,
+            traits: traits, swiftFlags: swiftFlags, cFlags: cFlags,
+            cxxFlags: cxxFlags, linkerFlags: linkerFlags, toolsets: toolsets,
+            staticSwiftStandardLibrary: staticSwiftStandardLibrary,
+            testability: true, maximumParallelism: maximumParallelism,
+            execution: execution, identityPathMap: identityPathMap)
     }
 
     /// Stable canonical bytes used both in task identity and to derive the
@@ -320,6 +348,13 @@ public struct SwiftBuildContext: Hashable, Sendable {
             }
             encoder.append(path: configuration.hostDependencyCache)
         }
+        // A debug context is always testable, so only a release context's
+        // testability distinguishes it. Appended last and only when set, every
+        // other context keeps the identity it had before testability was
+        // named.
+        if testability && configuration != .debug {
+            encoder.append("testability")
+        }
         return encoder.bytes
     }
 }
@@ -330,6 +365,9 @@ public struct SwiftPMInvocation: Hashable, Sendable {
 
     public let context: SwiftBuildContext
     public let scratchPath: FilePath
+    /// The scratch of ``testing``: ``scratchPath`` when this context's tests
+    /// compile as its products do, and a directory of its own otherwise.
+    public let testingScratchPath: FilePath
     public let swiftExecutable: CommandSpec.Executable
     public let dependencyLock: FilePath?
     public let sourceGraph: SwiftPackageSourceGraph
@@ -340,9 +378,12 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     /// native build. The scratch is discarded when their content changes.
     public let linkedLibraryDirectories: [FilePath]
 
+    /// `testingScratchPath` is where ``testing`` builds when its context
+    /// differs from this one; without one, a sibling of `scratchPath`.
     public init(
         context: SwiftBuildContext,
         scratchPath: FilePath,
+        testingScratchPath: FilePath? = nil,
         swiftExecutable: CommandSpec.Executable = .named("swift"),
         dependencyLock: FilePath? = nil,
         sourceGraph: SwiftPackageSourceGraph? = nil,
@@ -350,6 +391,12 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     ) {
         self.context = context
         self.scratchPath = scratchPath
+        self.testingScratchPath =
+            context.testing == context
+            ? scratchPath
+            : testingScratchPath
+                ?? scratchPath.removingLastComponent().appending(
+                    "\(scratchPath.lastComponent?.string ?? "scratch")-testing")
         self.swiftExecutable = swiftExecutable
         self.dependencyLock = dependencyLock
         self.sourceGraph = sourceGraph ?? .packageWide(context.packageRoot)
@@ -373,6 +420,20 @@ public struct SwiftPMInvocation: Hashable, Sendable {
 
     public var identityInput: ArtifactInput {
         .swiftBuildContext(context)
+    }
+
+    /// The invocation a test of this one runs as: its ``SwiftBuildContext/testing``
+    /// context in its ``testingScratchPath``. Identical to this invocation
+    /// when its tests compile as its products do.
+    public var testing: SwiftPMInvocation {
+        guard context.testing != context else { return self }
+        return SwiftPMInvocation(
+            context: context.testing,
+            scratchPath: testingScratchPath,
+            swiftExecutable: swiftExecutable,
+            dependencyLock: dependencyLock,
+            sourceGraph: sourceGraph,
+            linkedLibraryDirectories: linkedLibraryDirectories)
     }
 
     public var orderingDependencies: [TaskOrderingReference] {
@@ -482,7 +543,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             package: package,
             testProduct: testProduct,
             packageRoot: context.packageRoot,
-            invocation: self,
+            invocation: testing,
             inputs: inputs,
             environment: environment,
             compilationArtifacts: compilationArtifacts,
