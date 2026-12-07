@@ -24,9 +24,7 @@ no Nucleus-built Swift SDK.
 - **Native Metal.** The application path never runs Vulkan through MoltenVK or
   KosmicKrisp. Native Metal provides live-resize synchronization with the
   window server, extended dynamic range, ProMotion pacing, and unmediated
-  Xcode GPU tooling. The Vulkan-over-Metal path remains the concern of the
-  [Apple Silicon virtualization target](apple-silicon-virtualization-target-plan.md),
-  which hosts a Linux guest and is unrelated to native applications.
+  Xcode GPU tooling.
 - **One `CAMetalLayer` per window.** The render core already composites the
   retained layer tree, computes damage, and plans frames. Mapping every Nucleus
   layer to a `CALayer` would duplicate that compositor. `CALayer` children

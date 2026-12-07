@@ -296,7 +296,6 @@ deferred Linux product delivery:
 
 ## Research and qualification
 
-- [Apple Silicon virtualization](apple-silicon-virtualization-target-plan.md) defines the macOS 27+ target and its prerequisite investigations. It is not part of the current implementation sequence.
 - [Linux kernel leverage](linux-kernel-leverage.md)
 - [RN TurboModule inventory](rn-turbomodule-inventory.md)
 - [Nvidia DRM observations](drm-scanout-nvidia.md)

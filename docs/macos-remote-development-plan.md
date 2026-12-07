@@ -223,10 +223,9 @@ all remaining references to a persistent Linux development machine, source
 snapshot service, Collider worker endpoint, `collider dev`, and `collider
 remote` commands.
 
-Keep self-hosted CI, native qualification, repository publication, and shipping
-Apple virtualization in their own plans. None is a prerequisite for remote
-editing, development builds, or one-shot deployment to a declared presentation
-target.
+Keep self-hosted CI, native qualification, and repository publication in their
+own plans. None is a prerequisite for remote editing, development builds, or
+one-shot deployment to a declared presentation target.
 
 Gate: remote development from a clean client succeeds through standard SSH;
 client replacement leaves the authoritative host checkout untouched;
