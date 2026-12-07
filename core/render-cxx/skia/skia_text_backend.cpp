@@ -85,13 +85,7 @@ static sk_sp<SkUnicode> getTextUnicode() {
 }
 
 static int skiaFontWeight(uint32_t weight) {
-    switch (weight) {
-        case nucleus::text::FontWeightMedium: return SkFontStyle::kMedium_Weight;
-        case nucleus::text::FontWeightSemibold: return SkFontStyle::kSemiBold_Weight;
-        case nucleus::text::FontWeightBold: return SkFontStyle::kBold_Weight;
-        case nucleus::text::FontWeightRegular:
-        default: return SkFontStyle::kNormal_Weight;
-    }
+    return static_cast<int>(std::clamp<uint32_t>(weight, 1U, 1000U));
 }
 
 static int skiaFontWidth(uint32_t width) {
@@ -114,11 +108,7 @@ static SkFontStyle::Slant skiaFontSlant(uint32_t slant) {
 }
 
 static uint32_t nucleusFontWeight(const SkFontStyle& style) {
-    const int weight = style.weight();
-    if (weight >= SkFontStyle::kBold_Weight) return nucleus::text::FontWeightBold;
-    if (weight >= SkFontStyle::kSemiBold_Weight) return nucleus::text::FontWeightSemibold;
-    if (weight >= SkFontStyle::kMedium_Weight) return nucleus::text::FontWeightMedium;
-    return nucleus::text::FontWeightRegular;
+    return static_cast<uint32_t>(std::clamp(style.weight(), 1, 1000));
 }
 
 static uint32_t nucleusFontWidth(const SkFontStyle& style) {
@@ -187,12 +177,16 @@ static skia::textlayout::TextAlign skiaTextAlign(nucleus::text::TextAlignment al
     }
 }
 
-static SkColor skiaColor(const nucleus::text::TextStyle& text_style) {
+static SkColor skiaColor(float red, float green, float blue, float alpha) {
     return SkColorSetARGB(
-        static_cast<U8CPU>(std::clamp(text_style.alpha, 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<U8CPU>(std::clamp(text_style.red, 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<U8CPU>(std::clamp(text_style.green, 0.0f, 1.0f) * 255.0f + 0.5f),
-        static_cast<U8CPU>(std::clamp(text_style.blue, 0.0f, 1.0f) * 255.0f + 0.5f));
+        static_cast<U8CPU>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f),
+        static_cast<U8CPU>(std::clamp(red, 0.0f, 1.0f) * 255.0f + 0.5f),
+        static_cast<U8CPU>(std::clamp(green, 0.0f, 1.0f) * 255.0f + 0.5f),
+        static_cast<U8CPU>(std::clamp(blue, 0.0f, 1.0f) * 255.0f + 0.5f));
+}
+
+static SkColor skiaColor(const nucleus::text::TextStyle& text_style) {
+    return skiaColor(text_style.red, text_style.green, text_style.blue, text_style.alpha);
 }
 
 static skia::textlayout::TextStyle skiaTextStyle(const nucleus::text::TextStyle& text_style)
@@ -213,10 +207,30 @@ static skia::textlayout::TextStyle skiaTextStyle(const nucleus::text::TextStyle&
         SkFontStyle::kNormal_Width,
         text_style.italic ? SkFontStyle::kItalic_Slant : SkFontStyle::kUpright_Slant));
     style.setColor(skiaColor(text_style));
+    if (text_style.letterSpacing != 0.0f && std::isfinite(text_style.letterSpacing)) {
+        style.setLetterSpacing(text_style.letterSpacing);
+    }
+    if (text_style.backgroundAlpha > 0.0f) {
+        SkPaint background;
+        background.setColor(skiaColor(
+            text_style.backgroundRed,
+            text_style.backgroundGreen,
+            text_style.backgroundBlue,
+            text_style.backgroundAlpha));
+        style.setBackgroundPaint(background);
+    }
     int decoration = TextDecoration::kNoDecoration;
     if (text_style.underline) decoration |= TextDecoration::kUnderline;
     if (text_style.strikeThrough) decoration |= TextDecoration::kLineThrough;
     style.setDecoration(static_cast<TextDecoration>(decoration));
+    style.setDecorationColor(
+        text_style.hasDecorationColor
+            ? skiaColor(
+                  text_style.decorationRed,
+                  text_style.decorationGreen,
+                  text_style.decorationBlue,
+                  text_style.decorationAlpha)
+            : skiaColor(text_style));
     if (text_style.tabularDigits) {
         style.addFontFeature(SkString("tnum"), 1);
     }
@@ -543,6 +557,7 @@ bool TextRunList::append(
     float pointSize,
     float lineHeight,
     float baselineShift,
+    float letterSpacing,
     uint32_t weight,
     uint32_t width,
     uint32_t slant,
@@ -552,7 +567,16 @@ bool TextRunList::append(
     float red,
     float green,
     float blue,
-    float alpha) noexcept
+    float alpha,
+    float backgroundRed,
+    float backgroundGreen,
+    float backgroundBlue,
+    float backgroundAlpha,
+    bool hasDecorationColor,
+    float decorationRed,
+    float decorationGreen,
+    float decorationBlue,
+    float decorationAlpha) noexcept
 {
     return interopOr(false, [&] {
         TextRun run;
@@ -562,23 +586,8 @@ bool TextRunList::append(
         run.style.pointSize = pointSize;
         run.style.lineHeight = lineHeight;
         run.style.baselineShift = baselineShift;
-        switch (weight) {
-            case FontWeightMedium:
-                run.style.fontWeight = SkFontStyle::kMedium_Weight;
-                break;
-            case FontWeightSemibold:
-                run.style.fontWeight = SkFontStyle::kSemiBold_Weight;
-                break;
-            case FontWeightBold:
-                run.style.fontWeight = SkFontStyle::kBold_Weight;
-                break;
-            case FontWeightRegular:
-                run.style.fontWeight = SkFontStyle::kNormal_Weight;
-                break;
-            default:
-                run.style.fontWeight = static_cast<int>(std::clamp<uint32_t>(weight, 1U, 1000U));
-                break;
-        }
+        run.style.letterSpacing = letterSpacing;
+        run.style.fontWeight = skiaFontWeight(weight);
         (void)width;
         run.style.italic = slant == FontSlantItalic || slant == FontSlantOblique;
         run.style.underline = underline;
@@ -588,6 +597,15 @@ bool TextRunList::append(
         run.style.green = green;
         run.style.blue = blue;
         run.style.alpha = alpha;
+        run.style.backgroundRed = backgroundRed;
+        run.style.backgroundGreen = backgroundGreen;
+        run.style.backgroundBlue = backgroundBlue;
+        run.style.backgroundAlpha = backgroundAlpha;
+        run.style.hasDecorationColor = hasDecorationColor;
+        run.style.decorationRed = decorationRed;
+        run.style.decorationGreen = decorationGreen;
+        run.style.decorationBlue = decorationBlue;
+        run.style.decorationAlpha = decorationAlpha;
         runs_.push_back(std::move(run));
         return true;
     });

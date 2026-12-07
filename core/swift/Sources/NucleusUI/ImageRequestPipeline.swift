@@ -1,3 +1,4 @@
+internal import Foundation
 public import NucleusLayers
 
 /// Stable identity for one retained image consumer.
@@ -14,8 +15,117 @@ public struct ImageRequestID: RawRepresentable, Hashable, Sendable {
 public enum ImageRequestSource: Hashable, Sendable {
     /// A file path or encoded `data:` URI.
     case resource(String)
+    /// An `http` or `https` image, fetched through the pipeline's
+    /// `remoteImageLoader`.
+    case remote(RemoteImageRequest)
     /// An XDG/platform icon name in a named theme.
     case icon(name: String, theme: String)
+
+    /// The source as the pipeline's caches key it: a remote request's cache
+    /// policy says how to consult the cache, not which image it names.
+    var cacheIdentity: ImageRequestSource {
+        guard case .remote(var request) = self else { return self }
+        request.cachePolicy = .useCache
+        return .remote(request)
+    }
+
+    var cachePolicy: ImageCachePolicy {
+        guard case .remote(let request) = self else { return .useCache }
+        return request.cachePolicy
+    }
+}
+
+/// A remote image: the URL, the headers its request sends, and how the
+/// pipeline's cache answers it.
+public struct RemoteImageRequest: Hashable, Sendable {
+    /// One request header.
+    public struct Header: Hashable, Sendable {
+        public var name: String
+        public var value: String
+
+        public init(name: String, value: String) {
+            self.name = name
+            self.value = value
+        }
+    }
+
+    /// An `http` or `https` URL.
+    public var url: String
+    /// Sent with the request, in order. Two requests for one URL with
+    /// different headers are different images: a header such as
+    /// `Authorization` can change the response.
+    public var headers: [Header]
+    public var cachePolicy: ImageCachePolicy
+
+    public init(url: String, headers: [Header] = [], cachePolicy: ImageCachePolicy = .useCache) {
+        self.url = url
+        self.headers = headers
+        self.cachePolicy = cachePolicy
+    }
+}
+
+/// How the pipeline's cache answers a remote image request. The cache holds
+/// fetched images in memory, without expiry.
+public enum ImageCachePolicy: Hashable, Sendable {
+    /// A cached image when there is one; otherwise fetch it.
+    case useCache
+    /// Fetch the image again, and replace what the cache holds.
+    case reload
+    /// A cached image, or fail as unresolved without fetching.
+    case cacheOnly
+}
+
+/// Fetches a remote image's encoded bytes for the request pipeline.
+///
+/// The pipeline caches what a loader returns; the loader owns the transport,
+/// so an application that already has an HTTP client, as a React Native
+/// runtime does, fetches images through it with its cookies and policy.
+public struct RemoteImageLoader: Sendable {
+    public typealias Fetch = @Sendable (RemoteImageRequest) async throws -> [UInt8]
+
+    private let fetchBody: Fetch
+
+    /// A loader that answers each request with its response body, sending
+    /// the request's headers, and throws when the image cannot be fetched.
+    /// The pipeline applies the request's cache policy before calling it.
+    public init(fetch: @escaping Fetch) {
+        fetchBody = fetch
+    }
+
+    /// The body `request` answers with.
+    public func fetch(_ request: RemoteImageRequest) async throws -> [UInt8] {
+        try await fetchBody(request)
+    }
+}
+
+/// An image source the pipeline has read: where its encoded bytes are, and
+/// the size its header states.
+public struct ResolvedImageSource: Sendable {
+    public enum Content: Sendable {
+        /// A file the renderer reads.
+        case path(String)
+        /// Encoded bytes already in memory.
+        case encoded([UInt8])
+    }
+
+    public let content: Content
+    /// The image's size in pixels, as its header states it. `nil` for a
+    /// vector document, which takes the size it is drawn at, and for an icon,
+    /// whose resolver chooses a file per size.
+    public let pixelSize: Size?
+
+    public init(content: Content, pixelSize: Size?) {
+        self.content = content
+        self.pixelSize = pixelSize
+    }
+
+    /// The bytes the pipeline holds for this source while it is cached.
+    var byteCost: Int {
+        switch content {
+        case .path(let path): path.utf8.count
+        case .encoded(let bytes): bytes.count
+        }
+    }
 }
 
 /// Immutable value passed to a host resolver off the main actor.
@@ -56,6 +166,8 @@ public struct ImageSourceResolver: Sendable {
         switch query.source {
         case .resource(let source):
             return source.isEmpty ? nil : source
+        case .remote:
+            return nil
         case .icon:
             return await resolveBody(query)
         }
@@ -100,9 +212,12 @@ public struct ImageRequest: Sendable, Equatable {
     }
 }
 
-public enum ImageRequestFailure: Sendable, Equatable {
+public enum ImageRequestFailure: Error, Sendable, Equatable {
     case invalidRequest
+    /// The source names nothing that could be read or fetched.
     case unresolved
+    /// The source's bytes are not an image the renderer decodes.
+    case undecodable
     case registrationFailed
     case capacityExceeded
     case cancelled
@@ -128,24 +243,30 @@ public struct ImageRequestCacheLimits: Sendable, Equatable {
     public var maximumNegativeEntries: Int
     public var maximumInFlightRequests: Int
     public var negativeResultLifetime: Duration
+    /// The most encoded bytes held for resolved sources, so a source drawn at
+    /// a new size, or measured, is not read or fetched again.
+    public var maximumResolvedBytes: Int
 
     public init(
         maximumEntries: Int = 128,
         maximumDecodedBytes: Int = 64 * 1_024 * 1_024,
         maximumNegativeEntries: Int = 256,
         maximumInFlightRequests: Int = 64,
-        negativeResultLifetime: Duration = .seconds(5)
+        negativeResultLifetime: Duration = .seconds(5),
+        maximumResolvedBytes: Int = 32 * 1_024 * 1_024
     ) {
         precondition(
             maximumEntries > 0
                 && maximumDecodedBytes > 0
                 && maximumNegativeEntries > 0
-                && maximumInFlightRequests > 0)
+                && maximumInFlightRequests > 0
+                && maximumResolvedBytes > 0)
         self.maximumEntries = maximumEntries
         self.maximumDecodedBytes = maximumDecodedBytes
         self.maximumNegativeEntries = maximumNegativeEntries
         self.maximumInFlightRequests = maximumInFlightRequests
         self.negativeResultLifetime = negativeResultLifetime
+        self.maximumResolvedBytes = maximumResolvedBytes
     }
 }
 
@@ -181,7 +302,10 @@ public final class ImageRequestToken {
 ///
 /// This layer resolves source identity and coalesces registration. It does not
 /// decode pixels: registrations feed the existing renderer-owned
-/// `ImageDecodeQueue` when published.
+/// `ImageDecodeQueue` when published. Resolving a file, `data:`, or remote
+/// source reads its bytes off the main actor and its header for the image's
+/// size, and is cached apart from registrations, so the same source at
+/// another size, or measured with `resolve(_:)`, is read once.
 @MainActor
 public final class ImageRequestPipeline {
     public typealias Completion =
@@ -216,9 +340,16 @@ public final class ImageRequestPipeline {
     }
 
     private struct InFlight {
-        var work: Task<String?, Never>
+        var work: Task<Resolution, Never>
         var completionTask: Task<Void, Never>?
         var subscribers: [UInt64: Subscriber]
+    }
+
+    typealias Resolution = Result<ResolvedImageSource, ImageRequestFailure>
+
+    private struct ResolvedEntry {
+        var source: ResolvedImageSource
+        var access: UInt64
     }
 
     private let resourceHostHandle: UInt64
@@ -233,6 +364,9 @@ public final class ImageRequestPipeline {
     private var inFlight: [CacheKey: InFlight] = [:]
     private var keyBySubscription: [UInt64: CacheKey] = [:]
     private var cachedCost = 0
+    private var resolved: [ImageRequestSource: ResolvedEntry] = [:]
+    private var resolvedCost = 0
+    private var resolving: [ImageRequestSource: Task<Resolution, Never>] = [:]
     private var nextAccess: UInt64 = 1
     private var nextSubscriptionID: UInt64 = 1
     private var resourceGeneration: UInt64 = 1
@@ -257,8 +391,51 @@ public final class ImageRequestPipeline {
         inFlight.reserveCapacity(limits.maximumInFlightRequests)
     }
 
+    /// Fetches `.remote` sources. Without one, a remote request fails as
+    /// unresolved. The owner of a transport installs it, as a React Native
+    /// runtime installs its HTTP client for the context its views are in.
+    public var remoteImageLoader: RemoteImageLoader?
+
     isolated deinit {
         shutdown()
+    }
+
+    /// Reads a file, `data:`, or remote source and its header, from the cache
+    /// when it holds the source and a remote source's cache policy allows.
+    /// Concurrent calls for one source share one read. An icon resolves per
+    /// size through `request(_:completion:)` alone, and is invalid here.
+    public func resolve(_ source: ImageRequestSource) async -> Result<
+        ResolvedImageSource, ImageRequestFailure
+    > {
+        guard !isShutdown else { return .failure(.shutdown) }
+        if case .icon = source { return .failure(.invalidRequest) }
+        let identity = source.cacheIdentity
+        let policy = source.cachePolicy
+        if policy != .reload, var entry = resolved[identity] {
+            entry.access = takeAccess()
+            resolved[identity] = entry
+            return .success(entry.source)
+        }
+        if policy == .cacheOnly { return .failure(.unresolved) }
+        if let pending = resolving[identity] {
+            return await pending.value
+        }
+        let loader = remoteImageLoader
+        let work = Task.detached(priority: .userInitiated) {
+            await Self.read(identity, loader: loader)
+        }
+        resolving[identity] = work
+        let result = await work.value
+        resolving[identity] = nil
+        if case .success(let value) = result, !isShutdown {
+            insertResolved(value, for: identity)
+        }
+        return result
+    }
+
+    /// The source's resolution, when the pipeline holds it, without reading.
+    public func cachedResolution(for source: ImageRequestSource) -> ResolvedImageSource? {
+        resolved[source.cacheIdentity]?.source
     }
 
     @discardableResult
@@ -286,7 +463,8 @@ public final class ImageRequestPipeline {
         }
 
         let access = takeAccess()
-        if var entry = cache[key] {
+        let policy = request.source.cachePolicy
+        if policy != .reload, var entry = cache[key] {
             entry.access = access
             cache[key] = entry
             complete(
@@ -295,7 +473,7 @@ public final class ImageRequestPipeline {
                 with: completion)
             return ImageRequestToken(pipeline: nil, subscriptionID: 0)
         }
-        if var negative = negativeCache[key] {
+        if policy != .reload, var negative = negativeCache[key] {
             if negative.expiration > clock.now {
                 negative.access = access
                 negativeCache[key] = negative
@@ -306,15 +484,6 @@ public final class ImageRequestPipeline {
                 return ImageRequestToken(pipeline: nil, subscriptionID: 0)
             }
             negativeCache[key] = nil
-        }
-
-        if case .resource(let source) = request.source {
-            finishDirect(
-                key: key,
-                source: source,
-                request: request,
-                completion: completion)
-            return ImageRequestToken(pipeline: nil, subscriptionID: 0)
         }
 
         let subscriptionID = takeSubscriptionID()
@@ -340,29 +509,36 @@ public final class ImageRequestPipeline {
             return ImageRequestToken(pipeline: nil, subscriptionID: 0)
         }
 
-        let query = ImageSourceQuery(
-            source: request.source,
-            targetPixelWidth: key.pixelWidth,
-            targetPixelHeight: key.pixelHeight,
-            appearance: request.appearance,
-            iconThemeGeneration: request.iconThemeGeneration)
-        let resolver = self.resolver
-        let work: Task<String?, Never> = Task.detached(
-            priority: .userInitiated
-        ) {
-            guard !Task.isCancelled else {
-                return Optional<String>.none
+        let work: Task<Resolution, Never>
+        if case .icon = request.source {
+            let query = ImageSourceQuery(
+                source: request.source,
+                targetPixelWidth: key.pixelWidth,
+                targetPixelHeight: key.pixelHeight,
+                appearance: request.appearance,
+                iconThemeGeneration: request.iconThemeGeneration)
+            let resolver = self.resolver
+            work = Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled,
+                    let path = await resolver.resolve(query)
+                else { return .failure(.unresolved) }
+                return .success(ResolvedImageSource(content: .path(path), pixelSize: nil))
             }
-            return await resolver.resolve(query)
+        } else {
+            let source = request.source
+            work = Task { @MainActor [weak self] in
+                guard let self else { return .failure(.shutdown) }
+                return await self.resolve(source)
+            }
         }
         inFlight[key] = InFlight(
             work: work,
             completionTask: nil,
             subscribers: [subscriptionID: subscriber])
         let completionTask = Task { @MainActor [weak self] in
-            let source = await work.value
+            let resolution = await work.value
             guard !Task.isCancelled else { return }
-            self?.finish(key: key, resolvedSource: source)
+            self?.finish(key: key, resolution: resolution)
         }
         inFlight[key]?.completionTask = completionTask
         return ImageRequestToken(
@@ -374,6 +550,8 @@ public final class ImageRequestPipeline {
         cache.removeAll(keepingCapacity: true)
         negativeCache.removeAll(keepingCapacity: true)
         cachedCost = 0
+        resolved.removeAll(keepingCapacity: true)
+        resolvedCost = 0
     }
 
     /// Separates registrations from a replaced renderer/resource host
@@ -391,6 +569,8 @@ public final class ImageRequestPipeline {
         guard !isShutdown else { return }
         isShutdown = true
         cancelInFlight(with: .shutdown)
+        for work in resolving.values { work.cancel() }
+        resolving.removeAll()
         handleMemoryPressure()
     }
 
@@ -418,7 +598,7 @@ public final class ImageRequestPipeline {
 
     private func finish(
         key: CacheKey,
-        resolvedSource: String?
+        resolution: Resolution
     ) {
         guard let pending = inFlight.removeValue(forKey: key) else {
             return
@@ -429,16 +609,25 @@ public final class ImageRequestPipeline {
         guard !isShutdown else { return }
 
         let representative = pending.subscribers.values.first?.request
-        let resource = resolvedSource.flatMap { source in
-            ImageResource(
-                source: source,
-                decodeSize: Size(
-                    width: Double(key.pixelWidth),
-                    height: Double(key.pixelHeight)),
-                resourceHostHandle: resourceHostHandle,
-                runtimeHost: runtimeHost)
+        let outcome: Result<ImageResource, ImageRequestFailure> = resolution.flatMap { source in
+            let decodeSize = Size(width: Double(key.pixelWidth), height: Double(key.pixelHeight))
+            let resource: ImageResource? =
+                switch source.content {
+                case .path(let path):
+                    ImageResource(
+                        path: path, decodeSize: decodeSize,
+                        resourceHostHandle: resourceHostHandle, runtimeHost: runtimeHost)
+                case .encoded(let bytes):
+                    ImageResource(
+                        encoded: bytes, decodeSize: decodeSize,
+                        resourceHostHandle: resourceHostHandle, runtimeHost: runtimeHost)
+                }
+            guard let resource else { return .failure(.registrationFailed) }
+            resource.pixelSize = source.pixelSize
+            return .success(resource)
         }
-        if let resource {
+        switch outcome {
+        case .success(let resource):
             insert(resource, for: key)
             for subscriber in pending.subscribers.values {
                 complete(
@@ -446,68 +635,111 @@ public final class ImageRequestPipeline {
                     outcome: .success(resource),
                     with: subscriber.completion)
             }
-            return
-        }
-
-        let failure: ImageRequestFailure =
-            resolvedSource == nil ? .unresolved : .registrationFailed
-        insertNegative(failure, for: key)
-        if let representative {
-            diagnostic(failure, representative)
-        }
-        for subscriber in pending.subscribers.values {
-            complete(
-                subscriber.request,
-                outcome: .failure(failure),
-                with: subscriber.completion)
+        case .failure(let failure):
+            // A cache-only miss says nothing about whether the image exists.
+            if representative?.source.cachePolicy != .cacheOnly {
+                insertNegative(failure, for: key)
+            }
+            if let representative {
+                diagnostic(failure, representative)
+            }
+            for subscriber in pending.subscribers.values {
+                complete(
+                    subscriber.request,
+                    outcome: .failure(failure),
+                    with: subscriber.completion)
+            }
         }
     }
 
-    private func finishDirect(
-        key: CacheKey,
-        source: String,
-        request: ImageRequest,
-        completion: Completion
-    ) {
-        guard !source.isEmpty,
-            let resource = ImageResource(
-                source: source,
-                decodeSize: Size(
-                    width: Double(key.pixelWidth),
-                    height: Double(key.pixelHeight)),
-                resourceHostHandle: resourceHostHandle,
-                runtimeHost: runtimeHost)
-        else {
-            let failure: ImageRequestFailure =
-                source.isEmpty
-                ? .unresolved
-                : .registrationFailed
-            insertNegative(failure, for: key)
-            diagnostic(failure, request)
-            complete(
-                request,
-                outcome: .failure(failure),
-                with: completion)
-            return
+    /// Reads `source`'s bytes, or for a file only as much as its header
+    /// needs, and the header.
+    private nonisolated static func read(
+        _ source: ImageRequestSource,
+        loader: RemoteImageLoader?
+    ) async -> Resolution {
+        switch source {
+        case .resource(let string):
+            guard !string.isEmpty else { return .failure(.unresolved) }
+            if let uri = DataURI.parse(string) {
+                return classify(.encoded(uri.bytes), header: EncodedImageHeader.read(uri.bytes))
+            }
+            return readFile(string)
+        case .remote(let request):
+            guard let loader else { return .failure(.unresolved) }
+            guard let bytes = try? await loader.fetch(request), !bytes.isEmpty else {
+                return .failure(.unresolved)
+            }
+            return classify(.encoded(bytes), header: EncodedImageHeader.read(bytes))
+        case .icon:
+            return .failure(.invalidRequest)
         }
-        insert(resource, for: key)
-        complete(
-            request,
-            outcome: .success(resource),
-            with: completion)
+    }
+
+    /// Reads a file's header, growing the read until the header is complete:
+    /// a JPEG's frame header can follow large metadata.
+    private nonisolated static func readFile(_ path: String) -> Resolution {
+        guard let handle = FileHandle(forReadingAtPath: path) else {
+            return .failure(.unresolved)
+        }
+        defer { try? handle.close() }
+        var bytes: [UInt8] = []
+        var chunk = 4_096
+        while true {
+            guard let data = try? handle.read(upToCount: chunk) else {
+                return .failure(.unresolved)
+            }
+            bytes.append(contentsOf: data)
+            let header = EncodedImageHeader.read(bytes)
+            if header != .incomplete || data.count < chunk {
+                return classify(.path(path), header: header == .incomplete ? .unrecognized : header)
+            }
+            chunk = min(chunk * 4, 1 << 20)
+        }
+    }
+
+    private nonisolated static func classify(
+        _ content: ResolvedImageSource.Content,
+        header: EncodedImageHeader
+    ) -> Resolution {
+        switch header {
+        case .raster(let width, let height):
+            .success(
+                ResolvedImageSource(
+                    content: content,
+                    pixelSize: Size(width: Double(width), height: Double(height))))
+        case .vector:
+            .success(ResolvedImageSource(content: content, pixelSize: nil))
+        case .incomplete, .unrecognized:
+            .failure(.undecodable)
+        }
+    }
+
+    private func insertResolved(_ source: ResolvedImageSource, for key: ImageRequestSource) {
+        let cost = source.byteCost
+        guard cost <= limits.maximumResolvedBytes else { return }
+        if let previous = resolved[key] { resolvedCost -= previous.source.byteCost }
+        while resolvedCost > limits.maximumResolvedBytes - cost,
+            let oldest = resolved.min(by: { $0.value.access < $1.value.access })
+        {
+            resolvedCost -= oldest.value.source.byteCost
+            resolved[oldest.key] = nil
+        }
+        resolved[key] = ResolvedEntry(source: source, access: takeAccess())
+        resolvedCost += cost
     }
 
     private func cacheKey(for request: ImageRequest) -> CacheKey {
         let scale = Double(request.backingScaleFactor.value)
         let isIcon: Bool
         switch request.source {
-        case .resource:
+        case .resource, .remote:
             isIcon = false
         case .icon:
             isIcon = true
         }
         return CacheKey(
-            source: request.source,
+            source: request.source.cacheIdentity,
             pixelWidth: ImageResource.pixelBound(
                 request.targetSize.width * scale),
             pixelHeight: ImageResource.pixelBound(

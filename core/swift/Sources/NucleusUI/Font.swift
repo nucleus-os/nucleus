@@ -59,11 +59,29 @@ public struct ResolvedFontDescriptor: Sendable, Equatable {
 }
 
 public struct Font: Sendable, Equatable {
-    public enum Weight: Sendable, Equatable {
-        case regular
-        case medium
-        case semibold
-        case bold
+    /// A font weight on the CSS scale, from 1 to 1000, where 400 is regular
+    /// and 700 is bold. A font family without the exact weight draws the
+    /// nearest one it has.
+    public struct Weight: RawRepresentable, Sendable, Hashable, Comparable {
+        public let rawValue: Int
+
+        public init(rawValue: Int) {
+            self.rawValue = min(max(rawValue, 1), 1000)
+        }
+
+        public static let ultraLight = Weight(rawValue: 100)
+        public static let thin = Weight(rawValue: 200)
+        public static let light = Weight(rawValue: 300)
+        public static let regular = Weight(rawValue: 400)
+        public static let medium = Weight(rawValue: 500)
+        public static let semibold = Weight(rawValue: 600)
+        public static let bold = Weight(rawValue: 700)
+        public static let heavy = Weight(rawValue: 800)
+        public static let black = Weight(rawValue: 900)
+
+        public static func < (lhs: Weight, rhs: Weight) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
     }
 
     public enum Width: Sendable, Equatable {

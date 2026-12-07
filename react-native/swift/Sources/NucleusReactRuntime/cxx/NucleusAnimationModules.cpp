@@ -19,18 +19,16 @@
 
 namespace {
 
-// Worklets' "UI thread" is the React runtime's owner in Nucleus: the host
-// renders from the mounting layer, so worklet UI jobs drain through the JS call
-// invoker. The scheduling contract follows worklets' own Apple scheduler: a job
-// submitted within the owner's call with nothing queued and no drain active
-// runs inline, everything else queues behind one requested drain.
+// Worklets' UI thread is the main actor, as on iOS. The scheduling contract
+// follows Worklets' own Apple scheduler: a job submitted on the main actor
+// with nothing queued and no drain active runs inline; everything else queues
+// behind one drain posted to the main actor.
 class NucleusUIScheduler final
     : public worklets::UIScheduler,
       public std::enable_shared_from_this<NucleusUIScheduler> {
 public:
-  NucleusUIScheduler(std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
-                     const nucleus::react::JavaScriptExecutionContext &executionContext)
-      : jsInvoker_(std::move(jsInvoker)), executionContext_(executionContext) {}
+  explicit NucleusUIScheduler(nucleus::react::AnimationThreads threads)
+      : threads_(std::move(threads)) {}
 
   void scheduleOnUI(std::function<void()> job) override {
     if (canInvokeSync()) {
@@ -46,7 +44,7 @@ public:
 
 protected:
   bool queryIsOnUIThread() const override {
-    return executionContext_.isCurrent();
+    return threads_.isOnMainThread();
   }
 
 private:
@@ -54,16 +52,14 @@ private:
     if (scheduledOnUI_.exchange(true)) {
       return;
     }
-    jsInvoker_->invokeAsync(
-        [weakSelf = weak_from_this()](facebook::jsi::Runtime &) {
-          if (auto self = weakSelf.lock()) {
-            self->triggerUI([self] { self->requestTrigger(); });
-          }
-        });
+    threads_.postToMain([weakSelf = weak_from_this()] {
+      if (auto self = weakSelf.lock()) {
+        self->triggerUI([self] { self->requestTrigger(); });
+      }
+    });
   }
 
-  std::shared_ptr<facebook::react::CallInvoker> jsInvoker_;
-  const nucleus::react::JavaScriptExecutionContext &executionContext_;
+  nucleus::react::AnimationThreads threads_;
 };
 
 facebook::jsi::Value booleanResult(bool value) {
@@ -79,10 +75,10 @@ public:
   Impl(facebook::jsi::Runtime &runtime,
        std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
        std::shared_ptr<NucleusAnimationFrameClock> frameClock,
-       const JavaScriptExecutionContext &executionContext,
+       AnimationThreads threads,
        UIManagerProvider uiManagerProvider)
       : runtime_(runtime), jsInvoker_(std::move(jsInvoker)),
-        frameClock_(std::move(frameClock)), executionContext_(executionContext),
+        frameClock_(std::move(frameClock)), threads_(std::move(threads)),
         uiManagerProvider_(std::move(uiManagerProvider)) {}
 
   ~Impl() { shutdown(); }
@@ -193,20 +189,19 @@ public:
   }
 
 private:
-  void requireOwnerCall(const char *operation) const {
-    if (!executionContext_.isCurrent()) {
+  void requireJavaScriptThread(const char *operation) const {
+    if (!threads_.isOnJavaScriptThread()) {
       throw std::runtime_error(std::string(operation) +
-                               " must run within the React runtime owner's call");
+                               " must run on the React runtime's JavaScript thread");
     }
   }
 
   void installWorklets() {
-    requireOwnerCall("Worklets installation");
+    requireJavaScriptThread("Worklets installation");
     if (workletsProxy_ != nullptr) {
       return;
     }
-    uiScheduler_ =
-        std::make_shared<NucleusUIScheduler>(jsInvoker_, executionContext_);
+    uiScheduler_ = std::make_shared<NucleusUIScheduler>(threads_);
     runtimeStatus_ = std::make_shared<worklets::RNRuntimeStatus>();
     std::weak_ptr<NucleusAnimationFrameClock> weakClock = frameClock_;
     auto runtimeBindings =
@@ -220,9 +215,7 @@ private:
             .nativeLoggingHook = {},
         });
     auto jsScheduler = std::make_shared<worklets::JSScheduler>(
-        runtime_, jsInvoker_, [context = &executionContext_]() {
-          return context->isCurrent();
-        });
+        runtime_, jsInvoker_, threads_.isOnJavaScriptThread);
     auto proxy = std::make_shared<worklets::WorkletsModuleProxy>(
         jsScheduler, uiScheduler_, runtimeBindings, runtimeStatus_);
     // Legacy mode: the UI Worklet Runtime starts from the unpacker the bundle
@@ -236,7 +229,7 @@ private:
   }
 
   void startWorklets() {
-    requireOwnerCall("Worklets start");
+    requireJavaScriptThread("Worklets start");
     if (workletsProxy_ == nullptr) {
       throw std::runtime_error("Worklets must be installed before start");
     }
@@ -244,7 +237,7 @@ private:
   }
 
   void installReanimated() {
-    requireOwnerCall("Reanimated installation");
+    requireJavaScriptThread("Reanimated installation");
     if (reanimatedProxy_ != nullptr) {
       return;
     }
@@ -318,7 +311,7 @@ private:
   facebook::jsi::Runtime &runtime_;
   std::shared_ptr<facebook::react::CallInvoker> jsInvoker_;
   std::shared_ptr<NucleusAnimationFrameClock> frameClock_;
-  const JavaScriptExecutionContext &executionContext_;
+  AnimationThreads threads_;
   UIManagerProvider uiManagerProvider_;
   std::shared_ptr<NucleusUIScheduler> uiScheduler_;
   std::shared_ptr<worklets::RNRuntimeStatus> runtimeStatus_;
@@ -332,10 +325,10 @@ NucleusAnimationModules::NucleusAnimationModules(
     facebook::jsi::Runtime &runtime,
     std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
     std::shared_ptr<NucleusAnimationFrameClock> frameClock,
-    const JavaScriptExecutionContext &executionContext,
+    AnimationThreads threads,
     UIManagerProvider uiManagerProvider)
     : impl_(std::make_unique<Impl>(runtime, std::move(jsInvoker),
-                                   std::move(frameClock), executionContext,
+                                   std::move(frameClock), std::move(threads),
                                    std::move(uiManagerProvider))) {}
 
 NucleusAnimationModules::~NucleusAnimationModules() = default;

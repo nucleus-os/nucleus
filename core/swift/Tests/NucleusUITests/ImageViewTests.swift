@@ -143,14 +143,14 @@ private func withHostedContext<T>(_ body: () throws -> T) rethrows -> T {
     @Test func aSourceWithoutASizeDoesNotRegisterYet() async {
         let view = withHostedContext {
             let view = ImageView()
-            view.source = .resource("/icons/app.png")
+            view.source = .resource(ImageFixtures.png("icons/app.png"))
             #expect(view.resource == nil)
 
             view.arrange(in: Rect(x: 0, y: 0, width: 24, height: 24))
             return view
         }
         await waitForRequest(view)
-        #expect(view.resource?.path == "/icons/app.png")
+        #expect(view.resource?.path == ImageFixtures.png("icons/app.png"))
         #expect(view.resource?.decodeSize == Size(width: 24, height: 24))
     }
 
@@ -159,7 +159,7 @@ private func withHostedContext<T>(_ body: () throws -> T) rethrows -> T {
     @Test func resizingRegistersAgainAtTheNewSize() async {
         let view = withHostedContext {
             let view = ImageView()
-            view.source = .resource("/icons/app.png")
+            view.source = .resource(ImageFixtures.png("icons/app.png"))
             view.arrange(in: Rect(x: 0, y: 0, width: 24, height: 24))
             return view
         }
@@ -176,7 +176,7 @@ private func withHostedContext<T>(_ body: () throws -> T) rethrows -> T {
     @Test func rearrangingAtTheSameSizeKeepsTheRegistration() async {
         let view = withHostedContext {
             let view = ImageView()
-            view.source = .resource("/icons/app.png")
+            view.source = .resource(ImageFixtures.png("icons/app.png"))
             view.arrange(in: Rect(x: 0, y: 0, width: 24, height: 24))
             return view
         }
@@ -189,24 +189,61 @@ private func withHostedContext<T>(_ body: () throws -> T) rethrows -> T {
     @Test func changingTheSourceRegistersTheNewFile() async {
         let view = withHostedContext {
             let view = ImageView()
-            view.source = .resource("/icons/one.png")
+            view.source = .resource(ImageFixtures.png("icons/one.png"))
             view.arrange(in: Rect(x: 0, y: 0, width: 16, height: 16))
             return view
         }
         await waitForRequest(view)
         let first = view.resource
-        view.source = .resource("/icons/two.png")
+        view.source = .resource(ImageFixtures.png("icons/two.png"))
         await waitForRequest(view)
         #expect(view.resource !== first)
-        #expect(view.resource?.path == "/icons/two.png")
+        #expect(view.resource?.path == ImageFixtures.png("icons/two.png"))
+    }
+
+    @Test func centerKeepsTheImagesSizeAndShrinksOnlyToFit() {
+        let small = makeView(image: Size(width: 10, height: 10), frame: Size(width: 40, height: 20))
+        small.contentMode = .center
+        #expect(small.destinationRect() == Rect(x: 15, y: 5, width: 10, height: 10))
+
+        let large = makeView(image: Size(width: 80, height: 40), frame: Size(width: 40, height: 40))
+        large.contentMode = .center
+        #expect(large.destinationRect() == Rect(x: 0, y: 10, width: 40, height: 20))
+    }
+
+    @Test func topLeftAndTileStartAtTheOriginAtTheImagesSize() {
+        for mode in [ImageContentMode.topLeft, .tile] {
+            let view = makeView(
+                image: Size(width: 10, height: 10), frame: Size(width: 40, height: 20))
+            view.contentMode = mode
+            #expect(view.destinationRect() == Rect(x: 0, y: 0, width: 10, height: 10))
+        }
+    }
+
+    /// Without a stated size, a loaded image lays out at the size its header
+    /// states.
+    @Test func aLoadedImageLaysOutAtItsHeaderSize() async {
+        var states: [ImageLoadState] = []
+        let view = withHostedContext {
+            let view = ImageView()
+            view.contentMode = .contain
+            view.onLoadStateChange = { states.append($0) }
+            view.source = .resource(ImageFixtures.png("landscape.png", width: 40, height: 20))
+            view.arrange(in: Rect(x: 0, y: 0, width: 20, height: 20))
+            return view
+        }
+        await waitForRequest(view)
+        #expect(states == [.loading, .loaded])
+        #expect(view.intrinsicContentSize == Size(width: 40, height: 20))
+        #expect(view.destinationRect() == Rect(x: 0, y: 5, width: 20, height: 10))
     }
 
     @Test func theConvenienceInitializerTakesAPath() {
         withHostedContext {
             let view = ImageView(
-                source: .resource("/icons/app.png"))
+                source: .resource(ImageFixtures.png("icons/app.png")))
             #expect(
-                view.source == .resource("/icons/app.png"))
+                view.source == .resource(ImageFixtures.png("icons/app.png")))
         }
     }
 }

@@ -13,13 +13,6 @@ class SkCanvas;
 namespace nucleus::text {
 
 enum : uint32_t {
-  FontWeightRegular = 0,
-  FontWeightMedium = 1,
-  FontWeightSemibold = 2,
-  FontWeightBold = 3,
-};
-
-enum : uint32_t {
   FontWidthCompressed = 0,
   FontWidthCondensed = 1,
   FontWidthStandard = 2,
@@ -63,6 +56,8 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextStyle final {
   float pointSize{14.0f};
   float lineHeight{0.0f};
   float baselineShift{0.0f};
+  /// Extra advance after every character, in points.
+  float letterSpacing{0.0f};
   int fontWeight{400};
   bool italic{false};
   bool underline{false};
@@ -73,6 +68,17 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextStyle final {
   float green{1.0f};
   float blue{1.0f};
   float alpha{1.0f};
+  /// Fills behind the run's glyphs when its alpha is above zero.
+  float backgroundRed{0.0f};
+  float backgroundGreen{0.0f};
+  float backgroundBlue{0.0f};
+  float backgroundAlpha{0.0f};
+  /// Colors the underline and strikethrough; the text color when false.
+  bool hasDecorationColor{false};
+  float decorationRed{0.0f};
+  float decorationGreen{0.0f};
+  float decorationBlue{0.0f};
+  float decorationAlpha{0.0f};
 };
 
 struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextRun final {
@@ -153,7 +159,8 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ResolvedFontDescriptor final {
   char postScriptName[128]{};
   uint32_t postScriptNameLength{0};
   float pointSize{0.0f};
-  uint32_t weight{FontWeightRegular};
+  /// The CSS weight, 1 to 1000; 400 is regular.
+  uint32_t weight{400};
   uint32_t width{FontWidthStandard};
   uint32_t slant{FontSlantUpright};
 };
@@ -167,7 +174,8 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED CreatedLayout final {
 
 /// An owning batch of styled UTF-8 runs. Swift constructs this value before
 /// entering the layout service, so no pointer into Swift storage can escape or
-/// become invalid while C++ copies nested string views.
+/// become invalid while C++ copies nested string views. Weights are CSS
+/// weights, 1 to 1000.
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextRunList final {
  public:
   TextRunList() noexcept;
@@ -184,6 +192,7 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextRunList final {
       float pointSize,
       float lineHeight,
       float baselineShift,
+      float letterSpacing,
       uint32_t weight,
       uint32_t width,
       uint32_t slant,
@@ -193,7 +202,16 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextRunList final {
       float red,
       float green,
       float blue,
-      float alpha) noexcept;
+      float alpha,
+      float backgroundRed,
+      float backgroundGreen,
+      float backgroundBlue,
+      float backgroundAlpha,
+      bool hasDecorationColor,
+      float decorationRed,
+      float decorationGreen,
+      float decorationBlue,
+      float decorationAlpha) noexcept;
 
  private:
   friend class TextLayoutService;

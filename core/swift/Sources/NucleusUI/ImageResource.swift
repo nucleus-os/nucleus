@@ -21,6 +21,12 @@ public final class ImageResource {
     /// bounds, so a different size is a different handle and a different decode.
     public let decodeSize: Size
 
+    /// The image's own size in pixels, as its encoding states it: what the
+    /// request pipeline read from the header, or the size of registered
+    /// pixels. `nil` for a vector document, which takes the size it is drawn
+    /// at, and for an encoded registration made outside the pipeline.
+    public package(set) var pixelSize: Size?
+
     private let resourceHostHandle: UInt64
     private let resourceLifetime: LayerResourceLifetime
 
@@ -162,6 +168,7 @@ public final class ImageResource {
         self.handle = ImageHandle(id: raw)
         self.path = ""
         self.decodeSize = Size(width: Double(width), height: Double(height))
+        self.pixelSize = decodeSize
         self.resourceHostHandle = resourceHostHandle
         self.resourceLifetime = runtimeHost.resourceLifetime
     }

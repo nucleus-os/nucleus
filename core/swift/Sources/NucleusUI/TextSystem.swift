@@ -12,29 +12,42 @@ import Darwin
 public struct TextStyle: Sendable, Equatable {
     public var font: Font
     public var color: Color?
+    /// Fills behind the run's glyphs.
+    public var backgroundColor: Color?
     public var underline: Bool
     public var strikethrough: Bool
+    /// Colors the underline and strikethrough; the text color when `nil`.
+    public var decorationColor: Color?
     public var link: String?
     public var baselineOffset: Double
+    /// Extra advance after every character, in points, as CSS
+    /// `letter-spacing`.
+    public var letterSpacing: Double
     public var emphasis: TextEmphasis
     public var lineHeight: Double?
 
     public init(
         font: Font,
         color: Color? = nil,
+        backgroundColor: Color? = nil,
         underline: Bool = false,
         strikethrough: Bool = false,
+        decorationColor: Color? = nil,
         link: String? = nil,
         baselineOffset: Double = 0,
+        letterSpacing: Double = 0,
         emphasis: TextEmphasis = .none,
         lineHeight: Double? = nil
     ) {
         self.font = font
         self.color = color
+        self.backgroundColor = backgroundColor
         self.underline = underline
         self.strikethrough = strikethrough
+        self.decorationColor = decorationColor
         self.link = link
         self.baselineOffset = baselineOffset
+        self.letterSpacing = letterSpacing.isFinite ? letterSpacing : 0
         self.emphasis = emphasis
         self.lineHeight = lineHeight.map { max(0, $0) }
     }
@@ -159,6 +172,54 @@ public struct TextCaretGeometry: Sendable, Equatable {
 ///
 /// The handle must already carry one retain. NucleusUI transfers that retain
 /// into its actor-confined storage and releases it exactly once.
+/// The size and lines of text a `TextMeasurer` laid out.
+package struct TextMeasurement: Sendable, Equatable {
+    package var usedRect: Rect
+    package var lines: [TextLayoutLine]
+    package var didExceedMaximumLineCount: Bool
+
+    package init(usedRect: Rect, lines: [TextLayoutLine], didExceedMaximumLineCount: Bool) {
+        self.usedRect = usedRect
+        self.lines = lines
+        self.didExceedMaximumLineCount = didExceedMaximumLineCount
+    }
+
+    package var size: Size { usedRect.size }
+}
+
+/// A text system's layout on any thread, for work that lays text out away from
+/// the main actor, such as React Native's layout on its JavaScript thread.
+/// It lays text out with the system's backend over the same fonts, so its
+/// measurements agree with the `TextLayout`s the system makes on the main
+/// actor.
+package struct TextMeasurer: Sendable {
+    package typealias Body =
+        @Sendable (AttributedText, _ containerWidth: Double?, ParagraphStyle) -> TextMeasurement?
+
+    private let body: Body
+
+    package init(_ body: @escaping Body) {
+        self.body = body
+    }
+
+    /// Lays `attributedText` out in `containerWidth`, unconstrained when
+    /// `nil`. Returns `nil` when the backend cannot lay the text out.
+    package func measure(
+        _ attributedText: AttributedText,
+        containerWidth: Double?,
+        paragraphStyle: ParagraphStyle
+    ) -> TextMeasurement? {
+        let normalized = AttributedText(runs: attributedText.runs)
+        guard !normalized.runs.isEmpty else {
+            return TextMeasurement(
+                usedRect: Rect(x: 0, y: 0, width: max(0, containerWidth ?? 0), height: 0),
+                lines: [],
+                didExceedMaximumLineCount: false)
+        }
+        return body(normalized, containerWidth, paragraphStyle)
+    }
+}
+
 package struct TextBackendLayout: Sendable, Equatable {
     package var handle: TextLayoutHandle
     package var usedRect: Rect
@@ -183,9 +244,14 @@ package struct TextBackendLayout: Sendable, Equatable {
 /// Text resources are main-actor confined because layout is authored, queried,
 /// registered for drawing, and destroyed as part of the UI scene. A backend may
 /// synchronize internally with its renderer, but resource lifetime never
-/// escapes onto an arbitrary Swift executor.
+/// escapes onto an arbitrary Swift executor. Its `measurer` measures on any
+/// thread and holds no resource past the measurement.
 @MainActor
 package protocol TextLayoutBackend: AnyObject {
+    /// Lays text out on any thread exactly as `createLayout` does at scale 1,
+    /// keeping its size and lines and releasing the layout itself.
+    var measurer: TextMeasurer { get }
+
     /// Changes when cached layouts must be recreated, such as after font
     /// collection invalidation.
     var generation: UInt64 { get }
@@ -343,6 +409,10 @@ public final class TextSystem {
     /// Install the process host's backend. Reinstalling deliberately invalidates
     /// new queries against old cached layouts while their existing resources
     /// remain safely owned by the backend that created them.
+    /// Measures text on any thread with the installed backend, or `nil` when
+    /// none is installed.
+    package var measurer: TextMeasurer? { backend?.measurer }
+
     package func installBackend(_ backend: any TextLayoutBackend) {
         self.backend = backend
         installationGeneration &+= 1

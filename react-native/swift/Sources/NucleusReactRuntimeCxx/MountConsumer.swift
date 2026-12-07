@@ -15,6 +15,7 @@ package enum MountComponentKind: Sendable {
     case text
     case image
     case scrollView
+    case textInput
     case other
 
     init(_ kind: nucleus.react.MountComponentKind) {
@@ -29,6 +30,8 @@ package enum MountComponentKind: Sendable {
             self = .image
         case .ScrollView:
             self = .scrollView
+        case .TextInput:
+            self = .textInput
         case .Other:
             self = .other
         @unknown default:
@@ -38,6 +41,7 @@ package enum MountComponentKind: Sendable {
 
     var isCreatable: Bool {
         self == .view || self == .text || self == .image || self == .scrollView
+            || self == .textInput
     }
 }
 
@@ -108,14 +112,10 @@ package struct MountViewStyle: Sendable, Equatable {
 package enum MountComponentSnapshot: Sendable {
     case root(MountViewSnapshot)
     case view(MountViewSnapshot)
-    case text(
-        MountViewSnapshot,
-        text: String,
-        attributes: TextAttributesSnapshot?)
-    case image(
-        MountViewSnapshot,
-        source: String?)
+    case text(MountViewSnapshot, ReactParagraph?)
+    case image(MountViewSnapshot, ReactImageProps)
     case scrollView(MountViewSnapshot, ReactScrollViewProps)
+    case textInput(MountViewSnapshot, ReactTextInputProps)
     case other
 
     package var kind: MountComponentKind {
@@ -125,6 +125,7 @@ package enum MountComponentSnapshot: Sendable {
         case .text: .text
         case .image: .image
         case .scrollView: .scrollView
+        case .textInput: .textInput
         case .other: .other
         }
     }
@@ -133,9 +134,10 @@ package enum MountComponentSnapshot: Sendable {
         switch self {
         case .root(let snapshot),
             .view(let snapshot),
-            .text(let snapshot, _, _),
+            .text(let snapshot, _),
             .image(let snapshot, _),
-            .scrollView(let snapshot, _):
+            .scrollView(let snapshot, _),
+            .textInput(let snapshot, _):
             snapshot
         case .other:
             nil
@@ -148,10 +150,13 @@ package enum MountComponentSnapshot: Sendable {
             result.nativeID = UInt64(viewSnapshot.nativeID.utf8.count)
         }
         switch self {
-        case .text(_, let text, _):
-            result.text = UInt64(text.utf8.count)
-        case .image(_, let source):
-            result.image = UInt64(source?.utf8.count ?? 0)
+        case .text(_, let paragraph):
+            result.text = UInt64(
+                paragraph?.fragments.reduce(0) { $0 + $1.text.utf8.count } ?? 0)
+        case .image(_, let props):
+            result.image = UInt64(props.uri.utf8.count + props.defaultSource.utf8.count)
+        case .textInput(_, let props):
+            result.text = UInt64(props.text.utf8.count)
         case .root, .view, .scrollView, .other:
             break
         }
@@ -273,19 +278,18 @@ extension MountComponentSnapshot {
         case .view:
             self = .view(view)
         case .text:
-            self = .text(
-                view,
-                text: mutation.swiftText,
-                attributes: mutation.textAttributes.value.map(
-                    TextAttributesSnapshot.init))
+            self = .text(view, mutation.paragraph.value.map { ReactParagraph($0) })
         case .image:
             self = .image(
-                view,
-                source: mutation.swiftImageSource)
+                view, mutation.image.value.map(ReactImageProps.init) ?? ReactImageProps())
         case .scrollView:
             self = .scrollView(
                 view,
                 mutation.scrollView.value.map(ReactScrollViewProps.init) ?? ReactScrollViewProps())
+        case .textInput:
+            self = .textInput(
+                view,
+                mutation.textInput.value.map(ReactTextInputProps.init) ?? ReactTextInputProps())
         case .other:
             self = .other
         }
@@ -340,7 +344,7 @@ extension MountViewStyle {
 }
 
 extension Color {
-    fileprivate init(react color: nucleus.react.Color) {
+    init(react color: nucleus.react.Color) {
         self.init(color.red, color.green, color.blue, color.alpha)
     }
 }
@@ -377,81 +381,6 @@ extension Cursor {
         case .Help: self = .help
         @unknown default: return nil
         }
-    }
-}
-
-// Swift-native snapshot of `nucleus::react::TextAttributes`. Same
-// rationale as `MountEvent` — the raw C++ struct doesn't surface in
-// cross-module Swift API signatures.
-package enum MountTextAlignment: Sendable { case natural, leading, center, trailing }
-package enum MountLineBreakMode: Sendable { case clipping, truncatingTail, wordWrapping }
-
-package struct TextAttributesSnapshot: Sendable {
-    package let fontFamily: String
-    package let fontSize: Float
-    package let fontWeight: Int
-    package let fontSlant: Int
-    package let textColor: MountEventColor?
-    package let lineHeight: Double
-    package let alignment: MountTextAlignment
-    package let maximumNumberOfLines: Int
-    package let lineBreakMode: MountLineBreakMode
-
-    package init(
-        fontFamily: String,
-        fontSize: Float,
-        fontWeight: Int,
-        fontSlant: Int,
-        textColor: MountEventColor?,
-        lineHeight: Double,
-        alignment: MountTextAlignment,
-        maximumNumberOfLines: Int,
-        lineBreakMode: MountLineBreakMode
-    ) {
-        self.fontFamily = fontFamily
-        self.fontSize = fontSize
-        self.fontWeight = fontWeight
-        self.fontSlant = fontSlant
-        self.textColor = textColor
-        self.lineHeight = lineHeight
-        self.alignment = alignment
-        self.maximumNumberOfLines = maximumNumberOfLines
-        self.lineBreakMode = lineBreakMode
-    }
-
-    init(_ attributes: nucleus.react.TextAttributes) {
-        let alignment: MountTextAlignment
-        switch attributes.alignment {
-        case .Natural: alignment = .natural
-        case .Leading: alignment = .leading
-        case .Center: alignment = .center
-        case .Trailing: alignment = .trailing
-        @unknown default: alignment = .natural
-        }
-        let lineBreakMode: MountLineBreakMode
-        switch attributes.lineBreakMode {
-        case .Clipping: lineBreakMode = .clipping
-        case .TruncatingTail: lineBreakMode = .truncatingTail
-        case .WordWrapping: lineBreakMode = .wordWrapping
-        @unknown default: lineBreakMode = .clipping
-        }
-        self.init(
-            fontFamily: String(attributes.fontFamily),
-            fontSize: attributes.fontSize,
-            fontWeight: Int(attributes.fontWeight),
-            fontSlant: Int(attributes.fontSlant),
-            textColor: attributes.textColor.value.map {
-                MountEventColor(
-                    red: $0.red,
-                    green: $0.green,
-                    blue: $0.blue,
-                    alpha: $0.alpha)
-            },
-            lineHeight: attributes.lineHeight,
-            alignment: alignment,
-            maximumNumberOfLines:
-                Int(attributes.maximumNumberOfLines),
-            lineBreakMode: lineBreakMode)
     }
 }
 
@@ -1033,17 +962,6 @@ extension nucleus.react.MountMutation {
         return String(id)
     }
 
-    fileprivate var swiftText: String {
-        guard let value = text.value else { return "" }
-        return String(value)
-    }
-
-    fileprivate var swiftImageSource: String? {
-        guard let value = imageSource.value else { return nil }
-        let resolved = String(value)
-        return resolved.isEmpty ? nil : resolved
-    }
-
 }
 
 @MainActor
@@ -1207,9 +1125,8 @@ package final class ReactParagraphComponentView: ReactBaseComponentView {
 
     package override func apply(_ snapshot: MountComponentSnapshot) {
         super.apply(snapshot)
-        guard case .text(_, let text, let attributes) = snapshot
-        else { return }
-        paragraphView.applyText(text, attributes: attributes)
+        guard case .text(_, let paragraph) = snapshot else { return }
+        paragraphView.paragraph = paragraph
         let aligned = pixelAlignedEnclosing(view.frame, scale: environment.backingScaleFactor)
         if aligned != view.frame {
             view.frame = aligned
@@ -1243,7 +1160,8 @@ package enum ReactComponentViewFactory {
         switch snapshot.kind {
         case .image:
             component = ReactImageComponentView(
-                tag: tag, componentName: componentName, nativeID: nativeID)
+                tag: tag, componentName: componentName, nativeID: nativeID,
+                touchHandler: touchHandler)
         case .text:
             component = ReactParagraphComponentView(
                 tag: tag,
@@ -1254,6 +1172,13 @@ package enum ReactComponentViewFactory {
             component = ReactScrollComponentView(
                 tag: tag, componentName: componentName, nativeID: nativeID,
                 touchHandler: touchHandler)
+        case .textInput:
+            component = ReactTextInputComponentView(
+                tag: tag, componentName: componentName, nativeID: nativeID,
+                touchHandler: touchHandler)
+        case .view where componentName == "DebuggingOverlay":
+            component = ReactDebuggingOverlayComponentView(
+                tag: tag, componentName: componentName, nativeID: nativeID)
         case .root, .view, .other:
             component = ReactViewComponentView(
                 tag: tag,

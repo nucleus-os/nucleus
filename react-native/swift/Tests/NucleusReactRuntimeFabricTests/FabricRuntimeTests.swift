@@ -64,17 +64,23 @@ private final class TestPresentationFrameSource:
     }
 
     @MainActor
-    func evaluateJavaScriptSource(_ source: String) throws {
-        let result = unsafe facade.evaluateJavaScriptSource(
-            std.string(source),
-            std.string("queued-device-event.js"))
-        guard result.succeeded else {
-            throw Self.operationError(result)
+    func evaluateJavaScriptSource(_ source: String) async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+            unsafe facade.evaluateJavaScriptSource(
+                std.string(source),
+                std.string("queued-device-event.js"),
+                .init { result in
+                    if result.succeeded {
+                        done.resume()
+                    } else {
+                        done.resume(throwing: Self.operationError(result))
+                    }
+                })
         }
     }
 
-    nonisolated func emitDeviceEvent(name: String) -> Bool {
-        unsafe facade.emitDeviceEvent(std.string(name), std.string("")).succeeded
+    nonisolated func emitDeviceEvent(name: String) {
+        unsafe facade.emitDeviceEvent(std.string(name), std.string(""))
     }
 
     private static func operationError(
@@ -84,6 +90,16 @@ private final class TestPresentationFrameSource:
             domain: "CrossThreadRuntimeFacade",
             code: 1,
             userInfo: [NSLocalizedDescriptionKey: runtimeHostErrorMessage(result)])
+    }
+}
+
+/// Lets the main actor turn until `condition` holds or a few seconds pass, so
+/// work the runtime queued for it, such as frame requests, runs.
+@MainActor
+private func eventually(_ condition: () -> Bool) async {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition(), ContinuousClock.now < deadline {
+        try? await Task.sleep(for: .milliseconds(1))
     }
 }
 
@@ -369,30 +385,28 @@ private final class TestPresentationFrameSource:
         return hbc
     }
 
-    @Test func staticReactNativeFabricRuns() throws {
+    @Test func staticReactNativeFabricRuns() async throws {
         let hbc = try Self.makeTinyBytecode()
         #expect(RuntimeHost.hermesCanCreateRuntime())
         let host = try RuntimeHost()
-        try host.evaluateBytecode(at: hbc)
-        _ = try host.drainPendingJSCalls()
+        try await host.evaluateBytecode(at: hbc).value
     }
 
-    @Test func staticReactNativeFabricInstallsAndEvaluates() throws {
+    @Test func staticReactNativeFabricInstallsAndEvaluates() async throws {
         // Full path through the real RuntimeHost: installFabric (the UIManager,
         // with the Swift mounting-observer + text-layout-manager bridges) + a
         // real bytecode bundle. Proves the static fabric's surface layer wires up
         // headless, not just the runtime core.
         let hbc = try Self.makeTinyBytecode()
         let host = try RuntimeHost()
-        try host.installFabric()
-        try host.evaluateBytecode(at: hbc)
-        _ = try host.drainPendingJSCalls()
+        try await host.installFabric().value
+        try await host.evaluateBytecode(at: hbc).value
     }
 
-    @Test func animationModulesPublishTheirFabricRuntimeContracts() throws {
+    @Test func animationModulesPublishTheirFabricRuntimeContracts() async throws {
         let host = try RuntimeHost()
-        try host.installFabric()
-        try host.evaluateJavaScriptSource(
+        try await host.installFabric().value
+        try await host.evaluateJavaScriptSource(
             """
             const worklets = global.__turboModuleProxy('WorkletsModule');
             const workletsInstalled = worklets.installTurboModule(false);
@@ -403,19 +417,21 @@ private final class TestPresentationFrameSource:
               typeof reanimated.installTurboModule,
             ]);
             """,
-            sourceUrl: "animation-modules.js")
+            sourceUrl: "animation-modules.js"
+        ).value
 
         #expect(
-            try host.evaluateJavaScriptForString(
+            try await host.evaluateJavaScriptForString(
                 "globalThis.nucleusAnimationModules",
-                sourceUrl: "animation-modules-result.js")
+                sourceUrl: "animation-modules-result.js"
+            ).value
                 == #"[true,"object","function"]"#)
     }
 
-    @Test func portableNetworkingModulesUseProductionTransportsAndRetireCleanly() throws {
+    @Test func portableNetworkingModulesUseProductionTransportsAndRetireCleanly() async throws {
         let fixture = try NetworkFixture()
         let host = try RuntimeHost()
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             """
             globalThis.nucleusNetworkEvents = [];
             globalThis.__rctDeviceEventEmitter = {
@@ -536,12 +552,12 @@ private final class TestPresentationFrameSource:
             webSocket.connect('ws://127.0.0.1:\(fixture.webSocketPort)/malformed', null, {}, 48);
             webSocket.connect('ws://127.0.0.1:\(fixture.webSocketPort)/disconnect', null, {}, 50);
             """,
-            sourceUrl: "portable-networking-modules.js")
+            sourceUrl: "portable-networking-modules.js"
+        ).value
 
         for _ in 0..<500 {
-            _ = try host.drainPendingJSCalls()
             let complete =
-                try host.evaluateJavaScriptForString(
+                try await host.evaluateJavaScriptForString(
                     """
                     JSON.stringify({
                       redirect: globalThis.nucleusNetworkEvents.some(
@@ -571,20 +587,23 @@ private final class TestPresentationFrameSource:
                         event => event[0] === 'websocketClosed' && event[1].id === 50),
                     })
                     """,
-                    sourceUrl: "portable-networking-completion.js")
+                    sourceUrl: "portable-networking-completion.js"
+                ).value
                 == #"{"redirect":true,"socket":true,"tlsRejected":true,"stream":true,"timeout":true,"textBody":true,"base64Body":true,"truncated":true,"rejectedSocket":true,"malformedSocket":true,"disconnectedSocket":true}"#
             if complete { break }
-            usleep(10_000)
+            try await Task.sleep(for: .milliseconds(10))
         }
 
         #expect(
-            try host.evaluateJavaScriptForString(
+            try await host.evaluateJavaScriptForString(
                 "globalThis.nucleusNetworkContracts",
-                sourceUrl: "portable-networking-contracts.js")
+                sourceUrl: "portable-networking-contracts.js"
+            ).value
                 == #"["function","function","function","function"]"#)
-        let events = try host.evaluateJavaScriptForString(
+        let events = try await host.evaluateJavaScriptForString(
             "JSON.stringify(globalThis.nucleusNetworkEvents)",
-            sourceUrl: "portable-networking-events.js")
+            sourceUrl: "portable-networking-events.js"
+        ).value
         #expect(events.contains("redirected-with-cookie"))
         #expect(events.contains("stream-00"))
         #expect(events.contains("stream-63"))
@@ -594,20 +613,21 @@ private final class TestPresentationFrameSource:
         #expect(events.contains("didCompleteNetworkResponse"))
         #expect(events.contains("websocketClosed"))
         #expect(
-            try host.evaluateJavaScriptForString(
+            try await host.evaluateJavaScriptForString(
                 """
                 String(globalThis.nucleusNetworkEvents.some(
                   event => event[0] === 'didReceiveNetworkData' && event[1][0] === 43))
                 """,
-                sourceUrl: "portable-networking-cancellation.js")
+                sourceUrl: "portable-networking-cancellation.js"
+            ).value
                 == "false")
     }
 
-    @Test func productionNetworkTransportsCancelPendingWorkDuringRuntimeShutdown() throws {
+    @Test func productionNetworkTransportsCancelPendingWorkDuringRuntimeShutdown() async throws {
         let fixture = try NetworkFixture()
         do {
             let host = try RuntimeHost()
-            try host.evaluateJavaScriptSource(
+            try await host.evaluateJavaScriptSource(
                 """
                 globalThis.__rctDeviceEventEmitter = { emit() {} };
                 global.__turboModuleProxy('Networking').sendRequest(
@@ -624,16 +644,16 @@ private final class TestPresentationFrameSource:
                 global.__turboModuleProxy('WebSocketModule').connect(
                   'ws://127.0.0.1:\(fixture.webSocketPort)', null, {}, 58);
                 """,
-                sourceUrl: "network-runtime-shutdown.js")
-            _ = try host.drainPendingJSCalls()
+                sourceUrl: "network-runtime-shutdown.js"
+            ).value
         }
-        usleep(50_000)
+        try await Task.sleep(for: .milliseconds(50))
     }
 
-    @Test func blobModulesIntegrateWithHTTPMultipartAndWebSockets() throws {
+    @Test func blobModulesIntegrateWithHTTPMultipartAndWebSockets() async throws {
         let fixture = try NetworkFixture()
         let host = try RuntimeHost()
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             """
             globalThis.nucleusBlobEvents = [];
             globalThis.nucleusBlobResults = {};
@@ -738,12 +758,12 @@ private final class TestPresentationFrameSource:
             );
             webSocket.connect('ws://127.0.0.1:\(fixture.webSocketPort)', null, {}, 73);
             """,
-            sourceUrl: "blob-integration.js")
+            sourceUrl: "blob-integration.js"
+        ).value
 
         for _ in 0..<500 {
-            _ = try host.drainPendingJSCalls()
             let complete =
-                try host.evaluateJavaScriptForString(
+                try await host.evaluateJavaScriptForString(
                     """
                     String(
                       globalThis.nucleusBlobResults.slice === 'body' &&
@@ -762,14 +782,16 @@ private final class TestPresentationFrameSource:
                         event => event[0] === 'didCompleteNetworkResponse' && event[1][0] === 67)
                     )
                     """,
-                    sourceUrl: "blob-integration-completion.js") == "true"
+                    sourceUrl: "blob-integration-completion.js"
+                ).value == "true"
             if complete { break }
-            usleep(10_000)
+            try await Task.sleep(for: .milliseconds(10))
         }
 
-        let events = try host.evaluateJavaScriptForString(
+        let events = try await host.evaluateJavaScriptForString(
             "JSON.stringify(globalThis.nucleusBlobEvents)",
-            sourceUrl: "blob-integration-events.js")
+            sourceUrl: "blob-integration-events.js"
+        ).value
         #expect(events.contains("blob:blob-body"))
         #expect(events.contains("field-value"))
         #expect(events.contains("blob-body"))
@@ -777,7 +799,7 @@ private final class TestPresentationFrameSource:
         #expect(events.contains(#"["didSendNetworkData",[65,"#))
         #expect(events.contains(#"["didReceiveNetworkDataProgress",[67,"#))
         #expect(
-            try host.evaluateJavaScriptForString(
+            try await host.evaluateJavaScriptForString(
                 """
                 JSON.stringify({
                   constants: globalThis.nucleusBlobResults.constants,
@@ -790,11 +812,12 @@ private final class TestPresentationFrameSource:
                   socketBinaryType: globalThis.nucleusBlobResults.socketBinaryType,
                 })
                 """,
-                sourceUrl: "blob-integration-results.js")
+                sourceUrl: "blob-integration-results.js"
+            ).value
                 == #"{"constants":{"BLOB_URI_SCHEME":"blob","BLOB_URI_HOST":"nucleus"},"slice":"body","dataURL":"data:text/plain;base64,YmxvYi1ib2R5","httpBlob":"binary-response","socketBlob":"blob-body","socketBlobType":"blob","socketBinary":"YmluYXJ5LXJhdw==","socketBinaryType":"binary"}"#
         )
 
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             """
             global.__turboModuleProxy('BlobModule').release('nucleus-blob-test');
             global.__turboModuleProxy('FileReaderModule').readAsText({
@@ -807,62 +830,55 @@ private final class TestPresentationFrameSource:
               () => globalThis.nucleusBlobResults.released = true
             );
             """,
-            sourceUrl: "blob-release.js")
+            sourceUrl: "blob-release.js"
+        ).value
         for _ in 0..<20 {
-            _ = try host.drainPendingJSCalls()
-            usleep(1_000)
+            try await Task.sleep(for: .milliseconds(1))
         }
         #expect(
-            try host.evaluateJavaScriptForString(
+            try await host.evaluateJavaScriptForString(
                 "String(globalThis.nucleusBlobResults.released)",
-                sourceUrl: "blob-release-result.js") == "true")
+                sourceUrl: "blob-release-result.js"
+            ).value == "true")
     }
 
-    @Test func runtimeFailureCrossesTheCxxBoundary() {
+    @Test func runtimeFailureCrossesTheCxxBoundary() async {
         do {
             let host = try RuntimeHost()
-            try host.installFabric()
-            try host.evaluateBytecode(at: "/definitely-not-a-nucleus-bundle.hbc")
+            try await host.installFabric().value
+            try await host.evaluateBytecode(at: "/definitely-not-a-nucleus-bundle.hbc").value
             Issue.record("missing bytecode unexpectedly evaluated")
         } catch {
             #expect(error is RuntimeHostOperationError)
         }
     }
 
-    @Test func crossThreadJSTimerWorkWakesOncePerPendingBurst() throws {
+    /// JavaScript runs on its own thread: a timer fires while the main actor
+    /// is blocked, and its effect is visible to the next call.
+    @Test func timersFireOnTheJavaScriptThreadWhileTheMainActorIsBlocked() async throws {
         let hbc = try Self.makeTinyBytecode(
-            source:
-                """
-                setTimeout(function () {}, 1);
-                setTimeout(function () {}, 1);
-                """)
-        let wakes = Mutex(0)
+            source: "setTimeout(function () { globalThis.timerFired = true; }, 1);")
         let host = try RuntimeHost()
-        try host.setJSWorkWakeHandler {
-            wakes.withLock { $0 += 1 }
-        }
-        try host.evaluateBytecode(at: hbc)
-        let deadline = ContinuousClock.now + .seconds(2)
-        while wakes.withLock({ $0 }) == 0, ContinuousClock.now < deadline {
-            usleep(1_000)
-        }
-        usleep(20_000)
-        #expect(wakes.withLock { $0 } == 1)
-        #expect(try host.drainPendingJSCalls() > 0)
+        try await host.evaluateBytecode(at: hbc).value
+        usleep(200_000)
+        #expect(
+            try await host.evaluateJavaScriptForString(
+                "String(globalThis.timerFired === true)", sourceUrl: "timer-result.js"
+            ).value == "true")
     }
 
-    @Test func animationFramesCoalesceCancelAndUseThePresentationTimestamp() throws {
+    @Test func animationFramesCoalesceCancelAndUseThePresentationTimestamp() async throws {
         let requests = Mutex(0)
         let cancellations = Mutex(0)
         let host = try RuntimeHost()
-        try host.setAnimationFrameScheduler(
+        host.setAnimationFrameScheduler(
             request: {
                 requests.withLock { $0 += 1 }
                 return true
             },
             cancel: { cancellations.withLock { $0 += 1 } }
         )
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             """
             globalThis.animationFrames = [];
             const cancelledFrame = requestAnimationFrame(function (timestamp) {
@@ -873,31 +889,34 @@ private final class TestPresentationFrameSource:
             });
             cancelAnimationFrame(cancelledFrame);
             """,
-            sourceUrl: "animation-frame-coalescing.js")
+            sourceUrl: "animation-frame-coalescing.js"
+        ).value
 
+        await eventually { requests.withLock { $0 } == 1 }
         #expect(requests.withLock { $0 } == 1)
         #expect(cancellations.withLock { $0 } == 0)
-        try host.deliverAnimationFrame(timestampNanoseconds: 12_500_000)
+        host.deliverAnimationFrame(timestampNanoseconds: 12_500_000)
 
         #expect(
-            try host.evaluateJavaScriptForString(
+            try await host.evaluateJavaScriptForString(
                 "JSON.stringify(globalThis.animationFrames)",
-                sourceUrl: "animation-frame-result.js")
+                sourceUrl: "animation-frame-result.js"
+            ).value
                 == #"[["delivered",12.5]]"#)
         #expect(requests.withLock { $0 } == 1)
         #expect(cancellations.withLock { $0 } == 0)
     }
 
-    @Test func animationFramesRearmAndClampRegressingTimestamps() throws {
+    @Test func animationFramesRearmAndClampRegressingTimestamps() async throws {
         let requests = Mutex(0)
         let host = try RuntimeHost()
-        try host.setAnimationFrameScheduler(
+        host.setAnimationFrameScheduler(
             request: {
                 requests.withLock { $0 += 1 }
                 return true
             },
             cancel: {})
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             """
             globalThis.animationFrames = [];
             requestAnimationFrame(function first(timestamp) {
@@ -907,104 +926,120 @@ private final class TestPresentationFrameSource:
               });
             });
             """,
-            sourceUrl: "animation-frame-rearm.js")
+            sourceUrl: "animation-frame-rearm.js"
+        ).value
 
-        try host.deliverAnimationFrame(timestampNanoseconds: 20_000_000)
+        await eventually { requests.withLock { $0 } == 1 }
+        host.deliverAnimationFrame(timestampNanoseconds: 20_000_000)
+        await eventually { requests.withLock { $0 } == 2 }
         #expect(requests.withLock { $0 } == 2)
-        try host.deliverAnimationFrame(timestampNanoseconds: 10_000_000)
+        host.deliverAnimationFrame(timestampNanoseconds: 10_000_000)
 
         #expect(
-            try host.evaluateJavaScriptForString(
+            try await host.evaluateJavaScriptForString(
                 "JSON.stringify(globalThis.animationFrames)",
-                sourceUrl: "animation-frame-monotonic-result.js")
+                sourceUrl: "animation-frame-monotonic-result.js"
+            ).value
                 == "[20,20]")
         #expect(requests.withLock { $0 } == 2)
     }
 
-    @Test func cancellingTheLastAnimationFrameRetiresPlatformDemand() throws {
+    @Test func cancellingTheLastAnimationFrameRetiresPlatformDemand() async throws {
         let requests = Mutex(0)
         let cancellations = Mutex(0)
         let host = try RuntimeHost()
-        try host.setAnimationFrameScheduler(
+        host.setAnimationFrameScheduler(
             request: {
                 requests.withLock { $0 += 1 }
                 return true
             },
             cancel: { cancellations.withLock { $0 += 1 } }
         )
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             """
             const frame = requestAnimationFrame(function () {});
             cancelAnimationFrame(frame);
             """,
-            sourceUrl: "animation-frame-cancel.js")
+            sourceUrl: "animation-frame-cancel.js"
+        ).value
 
+        await eventually { cancellations.withLock { $0 } == 1 }
         #expect(requests.withLock { $0 } == 1)
         #expect(cancellations.withLock { $0 } == 1)
     }
 
-    @Test func runtimeTeardownCancelsOutstandingAnimationFrame() throws {
+    @Test func runtimeTeardownCancelsOutstandingAnimationFrame() async throws {
         let cancellations = Mutex(0)
         var host: RuntimeHost? = try RuntimeHost()
-        try host?.setAnimationFrameScheduler(
+        host?.setAnimationFrameScheduler(
             request: { true },
             cancel: { cancellations.withLock { $0 += 1 } }
         )
-        try host?.evaluateJavaScriptSource(
+        try await host?.evaluateJavaScriptSource(
             "requestAnimationFrame(function () {});",
-            sourceUrl: "animation-frame-teardown.js")
+            sourceUrl: "animation-frame-teardown.js"
+        ).value
 
         host = nil
         #expect(cancellations.withLock { $0 } == 1)
     }
 
-    @Test func presentationFrameSourceDrivesAndCancelsRuntimeDemand() throws {
+    @Test func presentationFrameSourceDrivesAndCancelsRuntimeDemand() async throws {
         let source = TestPresentationFrameSource()
         let host = try RuntimeHost()
-        try host.setPresentationFrameSource(source)
-        try host.evaluateJavaScriptSource(
+        host.setPresentationFrameSource(source)
+        try await host.evaluateJavaScriptSource(
             """
             globalThis.presentationFrames = [];
             requestAnimationFrame(function (timestamp) {
               globalThis.presentationFrames.push(timestamp);
             });
             """,
-            sourceUrl: "presentation-frame-source.js")
+            sourceUrl: "presentation-frame-source.js"
+        ).value
 
+        await eventually { source.requestCount == 1 }
         #expect(source.requestCount == 1)
         source.deliver(33_250_000)
         #expect(
-            try host.evaluateJavaScriptForString(
+            try await host.evaluateJavaScriptForString(
                 "JSON.stringify(globalThis.presentationFrames)",
-                sourceUrl: "presentation-frame-source-result.js")
+                sourceUrl: "presentation-frame-source-result.js"
+            ).value
                 == "[33.25]")
 
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             """
             globalThis.pendingPresentationFrame = requestAnimationFrame(
               function () {}
             );
             """,
-            sourceUrl: "presentation-frame-source-cancel.js")
+            sourceUrl: "presentation-frame-source-cancel.js"
+        ).value
+        await eventually { source.requestCount == 2 }
         #expect(source.requestCount == 2)
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             "cancelAnimationFrame(globalThis.pendingPresentationFrame);",
-            sourceUrl: "presentation-frame-source-cancel-result.js")
+            sourceUrl: "presentation-frame-source-cancel-result.js"
+        ).value
+        await eventually { source.cancellationCount == 1 }
         #expect(source.cancellationCount == 1)
     }
 
-    @Test func rejectedPresentationRequestCanBeReplaced() throws {
+    @Test func rejectedPresentationRequestCanBeReplaced() async throws {
         let rejected = TestPresentationFrameSource()
         rejected.rejectsRequests = true
         let host = try RuntimeHost()
-        try host.setPresentationFrameSource(rejected)
-        try host.evaluateJavaScriptSource(
+        host.setPresentationFrameSource(rejected)
+        try await host.evaluateJavaScriptSource(
             "requestAnimationFrame(function () {});",
-            sourceUrl: "rejected-presentation-frame.js")
+            sourceUrl: "rejected-presentation-frame.js"
+        ).value
+        await eventually { rejected.requestCount == 1 }
         #expect(rejected.requestCount == 1)
 
         let replacement = TestPresentationFrameSource()
-        try host.setPresentationFrameSource(replacement)
+        host.setPresentationFrameSource(replacement)
         #expect(replacement.requestCount == 1)
     }
 
@@ -1020,13 +1055,11 @@ private final class TestPresentationFrameSource:
         }
         let delivery = Delivery()
         let host = try RuntimeHost()
-        try host.setCommandHandler { command, arguments in
+        host.setCommandHandler { command, arguments in
             delivery.value = (command, arguments)
         }
-        try host.evaluateBytecode(at: hbc)
-        for _ in 0..<100 where delivery.value == nil {
-            await Task.yield()
-        }
+        try await host.evaluateBytecode(at: hbc).value
+        await eventually { delivery.value != nil }
         #expect(delivery.value?.0 == "activate")
         #expect(delivery.value?.1 == #"{"window":7}"#)
     }
@@ -1038,16 +1071,14 @@ private final class TestPresentationFrameSource:
         let firstCalls = Mutex(0)
         let secondCalls = Mutex(0)
         let host = try RuntimeHost()
-        try host.setCommandHandler { _, _ in
+        host.setCommandHandler { _, _ in
             firstCalls.withLock { $0 += 1 }
         }
-        try host.setCommandHandler { _, _ in
+        host.setCommandHandler { _, _ in
             secondCalls.withLock { $0 += 1 }
         }
-        try host.evaluateBytecode(at: hbc)
-        for _ in 0..<100 where secondCalls.withLock({ $0 }) == 0 {
-            await Task.yield()
-        }
+        try await host.evaluateBytecode(at: hbc).value
+        await eventually { secondCalls.withLock({ $0 }) == 1 }
         #expect(firstCalls.withLock { $0 } == 0)
         #expect(secondCalls.withLock { $0 } == 1)
     }
@@ -1065,33 +1096,30 @@ private final class TestPresentationFrameSource:
                 """)
         let deliveries = Mutex<[(String, String)]>([])
         let host = try RuntimeHost()
-        try host.setCommandHandler { name, payload in
+        host.setCommandHandler { name, payload in
             deliveries.withLock { $0.append((name, payload)) }
         }
-        try host.evaluateBytecode(at: hbc)
+        try await host.evaluateBytecode(at: hbc).value
 
-        // Emission queues for the owner, so each event runs at a drain: the
-        // first finds and caches the installed emitter before the test
-        // replaces it.
-        try host.emitDeviceEvent(
+        // Emission queues on the JavaScript thread, in order with the calls
+        // around it: the first event finds and caches the installed emitter
+        // before the test replaces it.
+        host.emitDeviceEvent(
             name: "first",
             payloadJson: #"{"sequence":1}"#)
-        _ = try host.drainPendingJSCalls()
-        try host.evaluateJavaScriptSource(
+        try await host.evaluateJavaScriptSource(
             """
             global.RCTDeviceEventEmitter.emit = function (name, payload) {
               global.__turboModuleProxy('NucleusHostCommand')
                 .invoke('replacement-' + name, JSON.stringify(payload));
             };
             """,
-            sourceUrl: "device-emitter-replacement.js")
-        try host.emitDeviceEvent(
+            sourceUrl: "device-emitter-replacement.js"
+        ).value
+        host.emitDeviceEvent(
             name: "second",
             payloadJson: #"{"sequence":2}"#)
-        _ = try host.drainPendingJSCalls()
-        for _ in 0..<100 where deliveries.withLock({ $0.count }) != 2 {
-            await Task.yield()
-        }
+        await eventually { deliveries.withLock({ $0.count }) == 2 }
 
         #expect(deliveries.withLock { $0.map(\.0) } == ["first", "second"])
         #expect(
@@ -1099,25 +1127,26 @@ private final class TestPresentationFrameSource:
                 == [#"{"sequence":1}"#, #"{"sequence":2}"#])
     }
 
-    @Test func missingDeviceEmitterDropsWithoutFailingTheRuntime() throws {
+    @Test func missingDeviceEmitterDropsWithoutFailingTheRuntime() async throws {
         let hbc = try Self.makeTinyBytecode()
         let host = try RuntimeHost()
-        try host.evaluateBytecode(at: hbc)
-        try host.emitDeviceEvent(name: "unhandled")
-        _ = try host.drainPendingJSCalls()
+        try await host.evaluateBytecode(at: hbc).value
+        host.emitDeviceEvent(name: "unhandled")
     }
 
-    @Test func shutdownDiscardsAQueuedDeviceEvent() async throws {
+    /// Device events queued from another thread as the runtime is destroyed
+    /// are dropped with it.
+    @Test func shutdownDiscardsQueuedDeviceEvents() async throws {
         var host: CrossThreadRuntimeFacade? = try CrossThreadRuntimeFacade()
-        try host?.evaluateJavaScriptSource(
+        try await host?.evaluateJavaScriptSource(
             """
             global.RCTDeviceEventEmitter = { emit: function () {} };
             """)
-        let accepted = await Task.detached { [host] in
-            host?.emitDeviceEvent(name: "queued-before-shutdown") ?? false
+        await Task.detached { [host] in
+            for _ in 0..<100 {
+                host?.emitDeviceEvent(name: "queued-before-shutdown")
+            }
         }.value
-        #expect(accepted)
-
         host = nil
     }
 }

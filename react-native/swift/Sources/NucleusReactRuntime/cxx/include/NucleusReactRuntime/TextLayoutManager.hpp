@@ -1,11 +1,9 @@
 #pragma once
 
-#include <cstddef>
 #include <functional>
 #include <memory>
-#include <vector>
 
-#include <nucleus/text/TextLayoutBuilder.hpp>
+#include <NucleusReactRuntime/MountingObserver.hpp>
 
 namespace facebook::react {
 class ContextContainer;
@@ -14,17 +12,12 @@ class TextLayoutManager;
 
 namespace nucleus::react {
 
-// Typed request the bridge hands to Swift. The bridge owns
-// flattening the RN inputs into this shape so the Swift handler
-// stays free of `facebook::react` headers.
+// A paragraph Fabric asks to measure, in the same description the mounted
+// paragraph view draws.
 struct TextMeasureRequest {
-  std::vector<nucleus::text::TextRun> runs;
-  nucleus::text::ParagraphStyle paragraphStyle;
-  // Max width Swift should treat as "no constraint" when 0. The
-  // bridge clamps the returned size against the original RN
-  // constraints, so Swift does not need them in raw form.
+  AttributedParagraph paragraph;
+  // The widest the paragraph may lay out; 0 when unconstrained.
   float maximumWidth;
-  std::size_t attachmentCount;
 };
 
 struct TextMeasureResult {
@@ -39,15 +32,5 @@ std::shared_ptr<facebook::react::TextLayoutManager>
 makeTextLayoutManager(
     TextMeasureFunction measure,
     std::shared_ptr<const facebook::react::ContextContainer> contextContainer) noexcept;
-
-// Test-only helper. Swift's CxxStdlib import refuses to instantiate
-// `std::vector<nucleus::text::TextRun>` from scratch (un-specialized
-// class templates are unavailable). Tests get a ready-to-use request
-// through this builder so they can drive `DefaultTextLayoutHandler`
-// without going through the Fabric bridge.
-TextMeasureRequest makeSingleRunMeasureRequest(
-    const char *text,
-    float pointSize,
-    float maximumWidth);
 
 } // namespace nucleus::react

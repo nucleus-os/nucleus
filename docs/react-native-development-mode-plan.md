@@ -1,6 +1,6 @@
 # React Native development mode plan
 
-Status: active.
+Status: active; Phases 1 through 4 are implemented, awaiting their gates.
 
 ## Invariant
 
@@ -104,6 +104,13 @@ the inspector name `Pressable` and highlight the button's frame; a
 
 ## Phase 4 — React Native DevTools
 
+- Collider builds Hermes and ReactCommon twice per Linux target, as React
+  Native does: a release build, which applications ship, and a development
+  build with Hermes's debugger and React Native's inspector
+  (`HERMES_ENABLE_DEBUGGER`, `REACT_NATIVE_DEBUGGER_ENABLED`). The native SDK
+  carries both under `lib/rn/release` and `lib/rn/development`; debug Swift
+  builds link the development build and release builds the release one, so a
+  shipped application carries no debugger.
 - The runtime host implements React Native's modern inspector targets
   (`HostTarget`, `InstanceTarget`, `RuntimeTarget`) for its Hermes runtime,
   so DevTools sees one page per `ReactView` and a reload as the same page.
@@ -115,10 +122,15 @@ the inspector name `Pressable` and highlight the button's frame; a
   messages, sources with breakpoints and stepping, the network panel over the
   runtime's network modules, the performance panel with frame timings and
   React's tracks, and the React components and profiler panels through
-  React DevTools' Fusebox dispatcher and the `ReactDevToolsSettingsManager`
-  module.
-- Pausing at a breakpoint shows React Native's paused overlay over the
-  surface, and resuming from it continues.
+  React DevTools' Fusebox dispatcher, the `ReactDevToolsSettingsManager`
+  module, which keeps React DevTools' settings in the view's development
+  storage, and React Native's `ReactDevToolsRuntimeSettingsModule`. The
+  network panel reads requests and WebSockets through React Native's
+  `NetworkReporter`, and DevTools fetches sources and source maps through the
+  page over the runtime's network transport.
+- Pausing at a breakpoint stops only the runtime's JavaScript thread; the
+  [JavaScript thread plan](react-native-javascript-thread-plan.md) Phase 3
+  shows the paused overlay over the surface, and resuming from it continues.
 
 Gate: a test attaches a Chrome DevTools Protocol client to the target Metro
 lists for the view, sets a breakpoint in the counter's press handler, presses

@@ -1,6 +1,6 @@
 # React Native platform completion plan
 
-Status: active. Phases 1 through 3 are complete; Phase 4 is next.
+Status: active. Phases 1 through 3 are complete; Phases 4 through 6 are implemented, awaiting their gates.
 
 ## Invariant
 
@@ -152,16 +152,26 @@ grows and reports its content size.
 
 ## Phase 6 — Load images through the image pipeline
 
-- **Sources.** NucleusUI's image pipeline gains a remote source fetched
-  through its host resolver, which the React Native runtime backs with its
-  HTTP transport, and caches remote images with the pipeline's existing
-  cache. `data:` URIs and Metro asset references pass to the pipeline;
-  assets resolve against the bundle's asset root.
-- **Props and events.** `resizeMode`, `tintColor`, `blurRadius`, and
-  `defaultSource` apply; `onLoadStart`, `onLoad` with the image's size,
-  `onError`, and `onLoadEnd` are emitted.
-- **Module.** `ImageLoader` implements `getSize`, `prefetchImage`, and
-  `queryCache` over the same pipeline.
+- **Sources.** NucleusUI's image pipeline resolves file, `data:`, and
+  remote sources off the main actor into encoded content and the pixel size
+  the image's header states; the renderer stays the only decoder. A remote
+  source carries its request headers, which are part of the image's
+  identity, and a cache policy (`useCache`, `reload`, `cacheOnly`) the
+  pipeline applies to its cache of resolutions. Remote sources fetch
+  through a `RemoteImageLoader` the transport's owner installs: the React
+  Native runtime installs its HTTP transport, so images share JavaScript's
+  cookies and redirect policy. `nucleus-react bundle` writes each required
+  asset beside the bundle, where React Native's iOS asset resolver looks
+  for it; a served application's assets come from the development server.
+- **Props and events.** The source Fabric's state chose for the view's size
+  and scale, with its `headers` and `cache`, `resizeMode`, `tintColor`,
+  `blurRadius`, and `defaultSource` apply; `onLoadStart`, `onLoad` with the
+  image's size, `onError`, and `onLoadEnd` are emitted.
+- **Module.** `ImageLoader` implements `getSize`, `getSizeWithHeaders`,
+  `prefetchImage`, and `queryCache` over the same pipeline.
+- **Outside this phase.** `onProgress`, `capInsets`,
+  `loadingIndicatorSource`, and `fadeDuration` are not applied, and the
+  renderer draws a JPEG without its EXIF orientation.
 
 Gate: a test loads an image from a local HTTP server, a `data:` URI, and a
 bundled asset, observes each load event with the decoded size, observes

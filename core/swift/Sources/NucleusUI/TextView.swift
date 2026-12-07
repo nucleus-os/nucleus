@@ -178,6 +178,10 @@ open class TextView:
 
     public var onChange: ((TextView) -> Void)?
     public var onSubmit: ((TextView) -> Void)?
+    /// Called after the selection or caret moves, whether by an edit, a
+    /// click, or the keyboard, as `NSTextViewDelegate.textViewDidChangeSelection`
+    /// is.
+    public var onSelectionChange: ((TextView) -> Void)?
 
     public init(string: String = "") {
         model = TextEditorModel(text: string)
@@ -756,6 +760,7 @@ open class TextView:
         notifyInputMethodOfStateChange(cause: cause)
         recordMutation(.accessibility)
         onChange?(self)
+        onSelectionChange?(self)
     }
 
     private func afterSelectionChange(resetPreferredX: Bool) {
@@ -768,6 +773,7 @@ open class TextView:
         notifyInputMethodOfStateChange()
         recordMutation(.accessibility)
         textContentView.setNeedsDisplay()
+        onSelectionChange?(self)
     }
 
     private func documentDidChange() {

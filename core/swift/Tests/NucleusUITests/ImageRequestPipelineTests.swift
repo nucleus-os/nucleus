@@ -1,3 +1,4 @@
+import Foundation
 import NucleusAppHostProtocols
 import NucleusLayers
 import NucleusUITestSupport
@@ -88,6 +89,18 @@ struct ImageRequestPipelineTests {
         }
     }
 
+    private final class FetchCount: Sendable {
+        private let count = Mutex(0)
+        func increment() { count.withLock { $0 += 1 } }
+        var value: Int { count.withLock { $0 } }
+    }
+
+    private final class HeaderLog: Sendable {
+        private let log = Mutex<[[RemoteImageRequest.Header]]>([])
+        func append(_ headers: [RemoteImageRequest.Header]) { log.withLock { $0.append(headers) } }
+        var value: [[RemoteImageRequest.Header]] { log.withLock { $0 } }
+    }
+
     private actor ResolverGate {
         private(set) var calls: [ImageSourceQuery] = []
         private var continuations: [CheckedContinuation<String?, Never>] = []
@@ -124,7 +137,7 @@ struct ImageRequestPipelineTests {
 
     private func request(
         id: UInt64,
-        source: ImageRequestSource = .resource("/image.png"),
+        source: ImageRequestSource = .resource(ImageFixtures.png("image.png")),
         size: Size = Size(width: 16, height: 16),
         scale: BackingScaleFactor = .one,
         appearance: Appearance = .dark,
@@ -293,7 +306,7 @@ struct ImageRequestPipelineTests {
                 pipeline.request(
                     request(
                         id: UInt64(index + 1),
-                        source: .resource("/\(index).png")
+                        source: .resource(ImageFixtures.png("\(index).png"))
                     )
                 ) { _ in completions += 1 })
             await wait { completions == expected }
@@ -482,7 +495,7 @@ struct ImageRequestPipelineTests {
         let direct = directContext.construct {
             let view = ImageView()
             view.frame = Rect(x: 0, y: 0, width: 12, height: 10)
-            view.source = .resource("/scale.png")
+            view.source = .resource(ImageFixtures.png("scale.png"))
             view.layoutIfNeeded()
             return view
         }
@@ -490,7 +503,7 @@ struct ImageRequestPipelineTests {
         #expect(
             registrar.registrations.last
                 == .init(
-                    path: "/scale.png",
+                    path: ImageFixtures.png("scale.png"),
                     width: 12,
                     height: 10))
         direct.requestBackingScaleFactor =
@@ -503,7 +516,7 @@ struct ImageRequestPipelineTests {
         #expect(
             registrar.registrations.last
                 == .init(
-                    path: "/scale.png",
+                    path: ImageFixtures.png("scale.png"),
                     width: 24,
                     height: 20))
     }
@@ -530,6 +543,134 @@ struct ImageRequestPipelineTests {
             }
         }
         #expect(failure == .shutdown)
+    }
+
+    /// A file or `data:` source resolves to the size its header states, in
+    /// each format the renderer decodes, without the pixels being decoded.
+    @Test func sourcesResolveToTheSizeTheirHeaderStates() async throws {
+        let pipeline = ImageRequestPipeline(resourceHostHandle: 7, runtimeHost: .inMemory())
+        func size(_ source: ImageRequestSource) async -> Size? {
+            guard case .success(let resolved) = await pipeline.resolve(source) else { return nil }
+            return resolved.pixelSize
+        }
+        func dataURI(_ bytes: [UInt8]) -> ImageRequestSource {
+            .resource("data:image/x;base64," + Data(bytes).base64EncodedString())
+        }
+
+        #expect(
+            await size(.resource(ImageFixtures.png("wide.png", width: 30, height: 20)))
+                == Size(width: 30, height: 20))
+        #expect(
+            await size(dataURI(ImageFixtures.pngHeader(width: 7, height: 9)))
+                == Size(width: 7, height: 9))
+        // A JPEG whose frame header follows an application segment.
+        let jpeg: [UInt8] =
+            [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x06, 0x4A, 0x46, 0x49, 0x46]
+            + [0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x48, 0x00, 0x64, 0x03]
+        #expect(await size(dataURI(jpeg)) == Size(width: 100, height: 72))
+        let gif = Array("GIF89a".utf8) + [0x0A, 0x00, 0x05, 0x00] + [0, 0, 0, 0, 0, 0]
+        #expect(await size(dataURI(gif)) == Size(width: 10, height: 5))
+        var webp = Array("RIFF".utf8) + [0, 0, 0, 0] + Array("WEBPVP8X".utf8)
+        webp += [10, 0, 0, 0, 0, 0, 0, 0] + [0x3F, 0x01, 0x00] + [0xC7, 0x00, 0x00]
+        #expect(await size(dataURI(webp)) == Size(width: 320, height: 200))
+        let svg = Array(#"<?xml version="1.0"?><svg width="10" height="10"/>"#.utf8)
+        guard case .success(let vector) = await pipeline.resolve(dataURI(svg)) else {
+            Issue.record("an SVG document resolves")
+            return
+        }
+        #expect(vector.pixelSize == nil)
+    }
+
+    /// A source that cannot be read or fetched fails as unresolved; bytes
+    /// that are not an image fail as undecodable.
+    @Test func unreadableSourcesFailWithTheirReason() async {
+        let pipeline = ImageRequestPipeline(resourceHostHandle: 7, runtimeHost: .inMemory())
+        func failure(_ source: ImageRequestSource) async -> ImageRequestFailure? {
+            guard case .failure(let failure) = await pipeline.resolve(source) else { return nil }
+            return failure
+        }
+        #expect(await failure(.resource("/nonexistent/missing.png")) == .unresolved)
+        #expect(
+            await failure(.resource("data:text/plain;base64,bm90IGFuIGltYWdlIGF0IGFsbA=="))
+                == .undecodable)
+        let remote = ImageRequestSource.remote(
+            RemoteImageRequest(url: "http://example.invalid/a.png"))
+        #expect(await failure(remote) == .unresolved)
+        pipeline.remoteImageLoader = RemoteImageLoader { _ in throw CancellationError() }
+        #expect(await failure(remote) == .unresolved)
+    }
+
+    /// A remote image is fetched once through the loader: requests at two
+    /// sizes, and a measurement, share the cached resolution.
+    @Test func remoteSourcesFetchOnceAndShareTheResolution() async {
+        let registrar = installRegistrar()
+        let fetches = FetchCount()
+        let pipeline = ImageRequestPipeline(
+            resourceHostHandle: 7, runtimeHost: registrar.runtimeHost)
+        pipeline.remoteImageLoader = RemoteImageLoader { request in
+            #expect(request.url == "http://images.test/photo.png")
+            fetches.increment()
+            return ImageFixtures.pngHeader(width: 640, height: 480)
+        }
+        let source = ImageRequestSource.remote(
+            RemoteImageRequest(url: "http://images.test/photo.png"))
+        var resources: [ImageResource] = []
+        var tokens: [ImageRequestToken] = []
+        for (id, size) in [(1, 16.0), (2, 32.0)] {
+            tokens.append(
+                pipeline.request(
+                    request(id: UInt64(id), source: source, size: Size(width: size, height: size))
+                ) {
+                    if case .success(let resource) = $0.outcome { resources.append(resource) }
+                })
+        }
+        await wait { resources.count == 2 }
+        #expect(fetches.value == 1)
+        #expect(resources.allSatisfy { $0.pixelSize == Size(width: 640, height: 480) })
+        #expect(pipeline.cachedResolution(for: source)?.pixelSize == Size(width: 640, height: 480))
+        guard case .success = await pipeline.resolve(source) else {
+            Issue.record("a cached remote source resolves")
+            return
+        }
+        #expect(fetches.value == 1)
+        _ = tokens
+    }
+
+    /// Headers are part of which image a request names and reach the loader;
+    /// a reload fetches again and replaces the cached image, and a cache-only
+    /// request answers from the cache without fetching, or fails.
+    @Test func remoteHeadersAndCachePoliciesShapeEachFetch() async {
+        let pipeline = ImageRequestPipeline(resourceHostHandle: 7, runtimeHost: .inMemory())
+        let fetches = FetchCount()
+        let sentHeaders = HeaderLog()
+        pipeline.remoteImageLoader = RemoteImageLoader { request in
+            fetches.increment()
+            sentHeaders.append(request.headers)
+            // The second fetch of any image answers with a larger one.
+            return ImageFixtures.pngHeader(width: 10 * fetches.value, height: 10)
+        }
+        let url = "http://images.test/avatar.png"
+        let token = RemoteImageRequest.Header(name: "Authorization", value: "Bearer a")
+        func source(_ headers: [RemoteImageRequest.Header], _ policy: ImageCachePolicy)
+            -> ImageRequestSource
+        {
+            .remote(RemoteImageRequest(url: url, headers: headers, cachePolicy: policy))
+        }
+        func width(_ source: ImageRequestSource) async -> Double? {
+            guard case .success(let resolved) = await pipeline.resolve(source) else { return nil }
+            return resolved.pixelSize?.width
+        }
+
+        #expect(await width(source([], .cacheOnly)) == nil)
+        #expect(fetches.value == 0)
+        #expect(await width(source([], .useCache)) == 10)
+        #expect(await width(source([token], .useCache)) == 20)
+        #expect(sentHeaders.value == [[], [token]])
+        #expect(await width(source([], .cacheOnly)) == 10)
+        #expect(await width(source([], .reload)) == 30)
+        #expect(await width(source([], .useCache)) == 30)
+        #expect(fetches.value == 3)
+        #expect(pipeline.cachedResolution(for: source([], .cacheOnly))?.pixelSize?.width == 30)
     }
 
     @Test func continuousImageListScrollingStaysWithinEveryUIBound() async {

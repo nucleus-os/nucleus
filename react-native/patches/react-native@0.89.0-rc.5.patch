@@ -1,0 +1,71 @@
+diff --git a/Libraries/Components/TextInput/TextInput.js b/Libraries/Components/TextInput/TextInput.js
+index 8db8192da372b765210cc0218124f0dd58081a57..54f235a059b877a1a396bfd6797ea5b83fd52884 100644
+--- a/Libraries/Components/TextInput/TextInput.js
++++ b/Libraries/Components/TextInput/TextInput.js
+@@ -75,7 +75,7 @@ if (Platform.OS === 'android') {
+   AndroidTextInput = require('./AndroidTextInputNativeComponent').default;
+   AndroidTextInputCommands =
+     require('./AndroidTextInputNativeComponent').Commands;
+-} else if (Platform.OS === 'ios') {
++} else if (Platform.OS === 'ios' || Platform.OS === 'nucleus') {
+   RCTSinglelineTextInputView =
+     require('./RCTSingelineTextInputNativeComponent').default;
+   RCTSinglelineTextInputNativeCommands =
+@@ -476,7 +476,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
+ 
+   const config = useMemo(
+     () => ({
+-      cancelable: Platform.OS === 'ios' ? !rejectResponderTermination : null,
++      cancelable: (Platform.OS === 'ios' || Platform.OS === 'nucleus') ? !rejectResponderTermination : null,
+       hitSlop,
+       onPress: (event: GestureResponderEvent) => {
+         onPress?.(event);
+@@ -556,7 +556,7 @@ function InternalTextInput(props: TextInputProps): React.Node {
+     }
+   }
+ 
+-  if (Platform.OS === 'ios') {
++  if (Platform.OS === 'ios' || Platform.OS === 'nucleus') {
+     const RCTTextInputView =
+       props.multiline === true
+         ? RCTMultilineTextInputView
+@@ -701,7 +701,7 @@ const inputModeToKeyboardTypeMap = {
+   none: 'default',
+   numeric: 'number-pad',
+   search:
+-    Platform.OS === 'ios' ? ('web-search' as const) : ('default' as const),
++    (Platform.OS === 'ios' || Platform.OS === 'nucleus') ? ('web-search' as const) : ('default' as const),
+   tel: 'phone-pad',
+   text: 'default',
+   url: 'url',
+@@ -944,7 +944,7 @@ const TextInput: component(
+       textContentType={
+         textContentType != null
+           ? textContentType
+-          : Platform.OS === 'ios' &&
++          : (Platform.OS === 'ios' || Platform.OS === 'nucleus') &&
+               autoComplete &&
+               autoComplete in autoCompleteWebToTextContentTypeMap
+             ? // $FlowFixMe[prop-missing]
+diff --git a/Libraries/Components/TextInput/TextInputState.js b/Libraries/Components/TextInput/TextInputState.js
+index 7df793453ffe1b9281dca72e0ed290fbf1211780..f9cbf58b7cfc49e242e1bde21b1486012d5a7a9b 100644
+--- a/Libraries/Components/TextInput/TextInputState.js
++++ b/Libraries/Components/TextInput/TextInputState.js
+@@ -95,7 +95,7 @@ function focusTextInput(textField: ?HostInstance) {
+       return;
+     }
+     focusInput(textField);
+-    if (Platform.OS === 'ios') {
++    if (Platform.OS === 'ios' || Platform.OS === 'nucleus') {
+       // This isn't necessarily a single line text input
+       // But commands don't actually care as long as the thing being passed in
+       // actually has a command with that name. So this should work with single
+@@ -126,7 +126,7 @@ function blurTextInput(textField: ?HostInstance) {
+ 
+   if (currentlyFocusedInputRef === textField && textField != null) {
+     blurInput(textField);
+-    if (Platform.OS === 'ios') {
++    if (Platform.OS === 'ios' || Platform.OS === 'nucleus') {
+       // This isn't necessarily a single line text input
+       // But commands don't actually care as long as the thing being passed in
+       // actually has a command with that name. So this should work with single

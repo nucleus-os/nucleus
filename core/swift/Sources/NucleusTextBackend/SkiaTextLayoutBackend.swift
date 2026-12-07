@@ -103,6 +103,38 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         paragraphStyle: ParagraphStyle,
         scale: Float
     ) -> TextBackendLayout? {
+        Self.layOut(
+            attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
+            scale: scale)
+    }
+
+    /// Measures through the same layout as `createLayout`, on any thread: the
+    /// text layout service is safe on any thread, and the measurer releases
+    /// each layout before it returns.
+    package nonisolated var measurer: TextMeasurer {
+        TextMeasurer { attributedText, containerWidth, paragraphStyle in
+            guard
+                let layout = Self.layOut(
+                    attributedText, containerWidth: containerWidth,
+                    paragraphStyle: paragraphStyle, scale: 1)
+            else {
+                return nil
+            }
+            nucleus.text.TextLayoutService().release(layout.handle.rawValue)
+            return TextMeasurement(
+                usedRect: layout.usedRect, lines: layout.lines,
+                didExceedMaximumLineCount: layout.didExceedMaximumLineCount)
+        }
+    }
+
+    /// Lays `attributedText` out at `scale` and returns the layout with one
+    /// reference, which its caller releases.
+    private nonisolated static func layOut(
+        _ attributedText: AttributedText,
+        containerWidth: Double?,
+        paragraphStyle: ParagraphStyle,
+        scale: Float
+    ) -> TextBackendLayout? {
         Trace.zone("nucleus.text.layout", color: Trace.Color.green) {
             Trace.plot("swift.nucleus.text.layout.runs", UInt64(attributedText.runs.count))
             guard !attributedText.runs.isEmpty, scale.isFinite, scale > 0 else {
@@ -112,6 +144,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 var copy = run
                 copy.font.pointSize *= scale
                 copy.style.baselineOffset *= Double(scale)
+                copy.style.letterSpacing *= Double(scale)
                 copy.style.lineHeight = copy.style.lineHeight.map {
                     $0 * Double(scale)
                 }
@@ -339,6 +372,8 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     let localeBytes = Array(locale.utf8)
     for run in runs {
         let color = run.color ?? Color(1, 1, 1, 1)
+        let background = run.style.backgroundColor ?? Color(0, 0, 0, 0)
+        let decoration = run.style.decorationColor ?? color
         let textBytes = Array(run.text.utf8)
         let familyNameBytes = Array((run.font.descriptor.familyName ?? "").utf8)
         guard
@@ -349,6 +384,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 run.font.pointSize,
                 Float(run.style.lineHeight ?? 0),
                 Float(run.style.baselineOffset),
+                Float(run.style.letterSpacing),
                 run.font.weight.cValue,
                 run.font.width.cValue,
                 run.font.slant.cValue,
@@ -358,7 +394,16 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 color.r,
                 color.g,
                 color.b,
-                color.a
+                color.a,
+                background.r,
+                background.g,
+                background.b,
+                background.a,
+                run.style.decorationColor != nil,
+                decoration.r,
+                decoration.g,
+                decoration.b,
+                decoration.a
             )
         else {
             return nil
@@ -481,29 +526,11 @@ extension TextLayoutLine {
 
 extension Font.Weight {
     package init(cValue: UInt32) {
-        switch cValue {
-        case nucleus.text.FontWeightMedium:
-            self = .medium
-        case nucleus.text.FontWeightSemibold:
-            self = .semibold
-        case nucleus.text.FontWeightBold:
-            self = .bold
-        default:
-            self = .regular
-        }
+        self.init(rawValue: Int(cValue))
     }
 
     package var cValue: UInt32 {
-        switch self {
-        case .regular:
-            nucleus.text.FontWeightRegular
-        case .medium:
-            nucleus.text.FontWeightMedium
-        case .semibold:
-            nucleus.text.FontWeightSemibold
-        case .bold:
-            nucleus.text.FontWeightBold
-        }
+        UInt32(rawValue)
     }
 }
 

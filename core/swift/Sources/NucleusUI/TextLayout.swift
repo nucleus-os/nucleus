@@ -235,7 +235,9 @@ public struct TextLayout: Sendable, Equatable {
     package func applyingDefaultColor(_ color: Color) -> TextLayout {
         var copy = self
         let coloredRuns = textRuns.map { run in
-            TextRun(text: run.text, font: run.font, color: run.color ?? color)
+            var colored = run
+            colored.color = run.color ?? color
+            return colored
         }
         if coloredRuns != textRuns {
             copy.storage = nil

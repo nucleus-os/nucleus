@@ -2,6 +2,7 @@
 
 const Metro = require('metro');
 const { createDevMiddleware } = require('@react-native/dev-middleware');
+const launchEditor = require('launch-editor');
 const { WebSocketServer } = require('ws');
 const url = require('node:url');
 
@@ -92,10 +93,49 @@ function statusMiddleware(projectRoot) {
 }
 
 /**
+ * `POST /open-stack-frame`: opens `file` at `lineNumber` in the developer's
+ * editor, as LogBox's stack frames ask. `launch-editor` finds the running
+ * editor, or the one `LAUNCH_EDITOR`, `VISUAL`, or `EDITOR` names.
+ */
+function openStackFrameMiddleware() {
+  return (request, response, next) => {
+    if (request.method !== 'POST' || request.url !== '/open-stack-frame') {
+      next();
+      return;
+    }
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (chunk) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      let frame;
+      try {
+        frame = JSON.parse(body);
+      } catch {
+        frame = null;
+      }
+      if (typeof frame?.file !== 'string' || frame.file === '') {
+        response.statusCode = 400;
+        response.end('a stack frame needs a file');
+        return;
+      }
+      const line = Number.isInteger(frame.lineNumber) ? frame.lineNumber : 1;
+      launchEditor(`${frame.file}:${line}`, (file, error) => {
+        console.warn(
+          `nucleus-react: could not open ${file} in an editor${error ? `: ${error}` : ''}`,
+        );
+      });
+      response.end('OK');
+    });
+  };
+}
+
+/**
  * Serves the application at `projectRoot` from Metro with React Native's
  * development middleware: bundles and source maps, `/hot` for Fast Refresh,
- * `/symbolicate`, `/message` for reload, `/status`, and the debugger
- * endpoints. Resolves once the server is listening; it then runs until the
+ * `/symbolicate`, `/message` for reload and the developer menu,
+ * `/open-stack-frame`, `/status`, and the debugger endpoints. Resolves once the server is listening; it then runs until the
  * process ends.
  */
 async function startDevServer({ projectRoot, host, port, resetCache, interactive }) {
@@ -117,7 +157,11 @@ async function startDevServer({ projectRoot, host, port, resetCache, interactive
       // Metro otherwise stops watching when it detects CI, and Fast Refresh
       // then never sees an edit.
       watch: true,
-      unstable_extraMiddleware: [statusMiddleware(projectRoot), middleware],
+      unstable_extraMiddleware: [
+        statusMiddleware(projectRoot),
+        openStackFrameMiddleware(),
+        middleware,
+      ],
       websocketEndpoints: {
         ...websocketEndpoints,
         '/message': messageSocket.server,
@@ -130,7 +174,10 @@ async function startDevServer({ projectRoot, host, port, resetCache, interactive
   console.info(`nucleus-react: serving ${projectRoot} at ${listening}`);
 
   if (interactive) {
-    console.info('nucleus-react: press r to reload connected applications, Ctrl-C to stop');
+    console.info(
+      'nucleus-react: press r to reload connected applications, d for their developer menu, ' +
+        'Ctrl-C to stop',
+    );
     process.stdin.setRawMode(true);
     process.stdin.setEncoding('utf8');
     process.stdin.on('data', (key) => {
@@ -139,6 +186,9 @@ async function startDevServer({ projectRoot, host, port, resetCache, interactive
       } else if (key === 'r') {
         console.info('nucleus-react: reloading connected applications');
         messageSocket.broadcast('reload');
+      } else if (key === 'd') {
+        console.info('nucleus-react: opening the developer menu of connected applications');
+        messageSocket.broadcast('devMenu');
       }
     });
   }

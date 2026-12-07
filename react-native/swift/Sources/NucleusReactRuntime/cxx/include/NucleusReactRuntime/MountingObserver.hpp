@@ -1,5 +1,7 @@
 #pragma once
 
+#include <NucleusReactRuntime/ImageLoader.hpp>
+
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -24,19 +26,24 @@ enum class MountComponentKind : int {
   Text = 3,
   Image = 4,
   ScrollView = 5,
+  TextInput = 6,
 };
 
+// A paragraph's alignment, as React Native's `textAlign` names it.
 enum class TextAlignment : int {
   Natural = 0,
-  Leading = 1,
+  Left = 1,
   Center = 2,
-  Trailing = 3,
+  Right = 3,
+  Justified = 4,
 };
 
-enum class LineBreakMode : int {
-  Clipping = 0,
-  TruncatingTail = 1,
-  WordWrapping = 2,
+// Where a paragraph limited to `numberOfLines` elides the text it cuts.
+enum class EllipsizeMode : int {
+  Clip = 0,
+  Head = 1,
+  Middle = 2,
+  Tail = 3,
 };
 
 struct Color {
@@ -51,6 +58,83 @@ struct Rect {
   double y;
   double width;
   double height;
+};
+
+// One fragment of a paragraph's attributed string, its attributes resolved
+// from the nested `Text` components it comes from.
+struct TextFragment {
+  std::string text;
+  // The `Text` component the fragment belongs to, whose handlers a press on
+  // the fragment reaches.
+  std::int32_t tag;
+  std::string fontFamily;
+  float fontSize;
+  // The CSS weight, 100 to 900.
+  int fontWeight;
+  bool italic;
+  std::optional<Color> color;
+  std::optional<Color> backgroundColor;
+  float letterSpacing;
+  // 0 when the fragment sets none.
+  float lineHeight;
+  bool underline;
+  bool strikethrough;
+  std::optional<Color> decorationColor;
+  // An inline view, which takes no text.
+  bool isAttachment;
+};
+
+// A paragraph's text and the attributes that lay it out.
+struct AttributedParagraph {
+  std::vector<TextFragment> fragments;
+  // 0 lays out every line.
+  int maximumNumberOfLines;
+  EllipsizeMode ellipsizeMode;
+  TextAlignment alignment;
+  // Whether the reader may select and copy the text.
+  bool selectable;
+};
+
+// What a `return` key does in a text input: React Native's `submitBehavior`,
+// resolved for single-line and multiline inputs.
+enum class SubmitBehavior : int {
+  Submit = 0,
+  BlurAndSubmit = 1,
+  Newline = 2,
+};
+
+// A mounted `TextInput`'s props and the text its Fabric state holds.
+struct TextInputContent {
+  // The text the state holds, which the input shows when its event count is
+  // current.
+  std::string text;
+  // The state's event count: the number of native edits it reflects.
+  std::int64_t mostRecentEventCount;
+  std::string placeholder;
+  std::optional<Color> placeholderColor;
+  std::optional<Color> selectionColor;
+  std::optional<Color> cursorColor;
+  // The attributes typed text takes.
+  TextFragment textStyle;
+  TextAlignment alignment;
+  bool editable;
+  bool multiline;
+  bool secureTextEntry;
+  bool autoFocus;
+  bool clearTextOnFocus;
+  bool selectTextOnFocus;
+  // The longest text the input accepts; negative when unlimited.
+  int maxLength;
+  // The `selection` prop, when set.
+  bool hasSelection;
+  int selectionStart;
+  int selectionEnd;
+  SubmitBehavior submitBehavior;
+  // The input's padding and border, which inset its text.
+  double insetTop;
+  double insetLeft;
+  double insetBottom;
+  double insetRight;
 };
 
 // How a view takes part in hit testing: React Native's `pointerEvents`.
@@ -166,20 +250,44 @@ struct ScrollViewContent {
   double scrollEventThrottle;
 };
 
-struct TextAttributes {
-  std::string fontFamily;
-  float fontSize;
-  int fontWeight;
-  int fontSlant;
-  std::optional<Color> textColor;
-  double lineHeight;
-  TextAlignment alignment;
-  int maximumNumberOfLines;
-  LineBreakMode lineBreakMode;
+// React Native's `Image` resize modes, as Fabric numbers them.
+enum class ImageResizeMode : int {
+  Cover = 0,
+  Contain = 1,
+  Stretch = 2,
+  Center = 3,
+  Repeat = 4,
+  None = 5,
 };
 
-// Value-type mount mutation. Create and update carry the component's
-// resolved content; structural mutations carry tags and the index alone.
+// How an image source's `cache` asks the image cache to answer it.
+enum class ImageCachePolicy : int {
+  Default = 0,
+  Reload = 1,
+  ForceCache = 2,
+  OnlyIfCached = 3,
+};
+
+// What an `<Image>` shows: the source Fabric chose for the view's size and
+// the display scale, and the props that style it.
+struct ImageContent {
+  // The chosen source's URI; empty when the image has none.
+  std::string uri;
+  // The headers a remote source's request sends, and its cache policy.
+  std::vector<ImageHeader> headers;
+  ImageCachePolicy cache{ImageCachePolicy::Default};
+  // The size the chosen source states, in points, and the scale its pixels
+  // are at; a size of 0 is unstated.
+  double sourceWidth{0};
+  double sourceHeight{0};
+  double sourceScale{1};
+  // `defaultSource`, shown until `uri` loads; empty when absent.
+  std::string defaultSource;
+  ImageResizeMode resizeMode{ImageResizeMode::Cover};
+  std::optional<Color> tintColor;
+  double blurRadius{0};
+};
+
 struct MountMutation {
   std::int32_t surfaceId;
   MountEventType type;
@@ -194,12 +302,12 @@ struct MountMutation {
   Rect frame;
   // Present for every view-backed component other than the root.
   std::optional<ViewStyle> style;
-  std::optional<std::string> text;
-  std::optional<TextAttributes> textAttributes;
-  // Source URI for `<Image>` components. The Swift consumer
-  // resolves this through the substrate image registry; only
-  // present when the mutation targets an Image component.
-  std::optional<std::string> imageSource;
+  // Present when the mutation targets a paragraph.
+  std::optional<AttributedParagraph> paragraph;
+  // Present when the mutation targets a text input.
+  std::optional<TextInputContent> textInput;
+  // Present when the mutation targets an `<Image>`.
+  std::optional<ImageContent> image;
   // Present when the mutation targets a `ScrollView`.
   std::optional<ScrollViewContent> scrollView;
 };

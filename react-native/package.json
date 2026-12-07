@@ -34,7 +34,8 @@
   },
   "patchedDependencies": {
     "react-native-reanimated@4.8.1": "patches/react-native-reanimated@4.8.1.patch",
-    "react-native-worklets@0.14.1": "patches/react-native-worklets@0.14.1.patch"
+    "react-native-worklets@0.14.1": "patches/react-native-worklets@0.14.1.patch",
+    "react-native@0.89.0-rc.5": "patches/react-native@0.89.0-rc.5.patch"
   },
   "devDependencies": {
     "@babel/core": "^8.1.5",

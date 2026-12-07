@@ -13,6 +13,20 @@ package enum ReactDevelopmentRequest: Sendable, Equatable {
     /// Show the loading banner with its colors, when JavaScript names them.
     case showLoadingMessage(String, textColor: Color?, backgroundColor: Color?)
     case hideLoadingMessage
+    /// Turn Fast Refresh on or off.
+    case setHotLoadingEnabled(Bool)
+    /// A Fast Refresh update applied.
+    case fastRefreshApplied
+    /// Show or hide React Native's element inspector.
+    case toggleElementInspector
+    /// Add an item with this title to the developer menu.
+    case addMenuItem(String)
+    /// Start the sampling profiler, or stop it and write its profile.
+    case setProfilingEnabled(Bool)
+    /// Open the developer menu.
+    case showDevMenu
+    /// Open React Native DevTools on the view's inspector page.
+    case openDebugger
 
     init(_ request: nucleus.react.DevelopmentRequest) {
         switch request.kind {
@@ -30,6 +44,20 @@ package enum ReactDevelopmentRequest: Sendable, Equatable {
                     ? Color(argb: request.backgroundColor) : nil)
         case .HideLoadingMessage:
             self = .hideLoadingMessage
+        case .SetHotLoadingEnabled:
+            self = .setHotLoadingEnabled(request.enabled)
+        case .FastRefreshApplied:
+            self = .fastRefreshApplied
+        case .ToggleElementInspector:
+            self = .toggleElementInspector
+        case .AddMenuItem:
+            self = .addMenuItem(String(request.message))
+        case .SetProfilingEnabled:
+            self = .setProfilingEnabled(request.enabled)
+        case .ShowDevMenu:
+            self = .showDevMenu
+        case .OpenDebugger:
+            self = .openDebugger
         @unknown default:
             self = .hideLoadingMessage
         }

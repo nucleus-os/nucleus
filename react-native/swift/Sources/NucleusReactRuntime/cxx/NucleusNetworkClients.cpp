@@ -2,6 +2,7 @@
 
 #include <react/http/IHttpClient.h>
 #include <react/http/IWebSocketClient.h>
+#include <react/networking/NetworkReporter.h>
 
 #include <folly/io/IOBuf.h>
 
@@ -22,14 +23,41 @@ using facebook::react::http::Body;
 using facebook::react::http::Headers;
 using facebook::react::http::NetworkCallbacks;
 
+using facebook::react::NetworkReporter;
+
 constexpr std::size_t maximumBufferedResponseBodyBytes = 64 * 1024 * 1024;
 
+// Each request and socket reports to React Native DevTools' network panel
+// under an identifier of its own. The reporter does nothing in a build
+// without the inspector, or while no debugger has the panel enabled.
+std::string nextInspectorRequestID() {
+  static std::atomic<std::uint64_t> next{1};
+  return "nucleus-" + std::to_string(next.fetch_add(1, std::memory_order_relaxed));
+}
+
+facebook::react::Headers inspectorHeaders(const Headers &headers) {
+  facebook::react::Headers result;
+  for (const auto &[name, value] : headers) {
+    result.insert_or_assign(name, value);
+  }
+  return result;
+}
+
 struct HTTPCallbackState final {
-  explicit HTTPCallbackState(NetworkCallbacks value)
-      : callbacks(std::move(value)) {}
+  HTTPCallbackState(NetworkCallbacks value, std::string url)
+      : callbacks(std::move(value)),
+        url(std::move(url)),
+        inspectorRequestID(nextInspectorRequestID()) {}
 
   std::mutex mutex;
   NetworkCallbacks callbacks;
+  const std::string url;
+  const std::string inspectorRequestID;
+  // The body as received, kept for the network panel only while a debugger
+  // has it enabled, and only when the response is streamed to JavaScript
+  // rather than buffered below.
+  std::string inspectedBody;
+  std::int64_t receivedBytes{0};
   Headers responseHeaders;
   std::vector<std::uint8_t> responseBody;
   std::uint16_t responseStatus{0};
@@ -68,10 +96,26 @@ NetworkHTTPCallbacks makeHTTPCallbacks(
           headers = state->responseHeaders;
           status = state->responseStatus;
         }
+        NetworkReporter::getInstance().reportResponseStart(
+            state->inspectorRequestID,
+            {.url = state->url, .statusCode = status, .headers = inspectorHeaders(headers)},
+            0);
         if (callback) callback(status, std::move(headers));
       },
       [state](std::int64_t received, std::int64_t total,
               const std::vector<std::uint8_t> &bytes) -> std::int64_t {
+        auto &reporter = NetworkReporter::getInstance();
+        reporter.reportDataReceived(
+            state->inspectorRequestID, static_cast<int>(bytes.size()),
+            static_cast<int>(bytes.size()));
+        {
+          std::lock_guard lock(state->mutex);
+          state->receivedBytes += static_cast<std::int64_t>(bytes.size());
+          if (state->callbacks.sendIncrementalUpdates && reporter.isDebuggingEnabled() &&
+              state->inspectedBody.size() + bytes.size() <= maximumBufferedResponseBodyBytes) {
+            state->inspectedBody.append(bytes.begin(), bytes.end());
+          }
+        }
         if (state->callbacks.sendIncrementalUpdates &&
             state->callbacks.onBodyIncremental) {
           return state->callbacks.onBodyIncremental(
@@ -95,6 +139,8 @@ NetworkHTTPCallbacks makeHTTPCallbacks(
       [state](const std::string &error, bool timedOut) {
         NetworkCallbacks callbacks;
         std::vector<std::uint8_t> responseBody;
+        std::string inspectedBody;
+        std::int64_t receivedBytes = 0;
         bool bufferingFailed = false;
         {
           std::lock_guard lock(state->mutex);
@@ -102,7 +148,26 @@ NetworkHTTPCallbacks makeHTTPCallbacks(
           state->completed = true;
           callbacks = std::move(state->callbacks);
           responseBody = std::move(state->responseBody);
+          inspectedBody = std::move(state->inspectedBody);
+          receivedBytes = state->receivedBytes;
           bufferingFailed = state->bufferingFailed;
+        }
+        auto &reporter = NetworkReporter::getInstance();
+        if (error.empty() && !timedOut && !bufferingFailed) {
+          if (reporter.isDebuggingEnabled()) {
+            reporter.storeResponseBody(
+                state->inspectorRequestID,
+                callbacks.sendIncrementalUpdates
+                    ? std::string_view(inspectedBody)
+                    : std::string_view(
+                          reinterpret_cast<const char *>(responseBody.data()),
+                          responseBody.size()),
+                false);
+          }
+          reporter.reportResponseEnd(
+              state->inspectorRequestID, static_cast<int>(receivedBytes));
+        } else {
+          reporter.reportRequestFailed(state->inspectorRequestID, false);
         }
         if (!bufferingFailed && error.empty() && callbacks.onBody &&
             !callbacks.sendIncrementalUpdates) {
@@ -119,6 +184,7 @@ NetworkHTTPCallbacks makeHTTPCallbacks(
 }
 
 struct WebSocketCallbackState final {
+  const std::string inspectorRequestID = nextInspectorRequestID();
   std::mutex mutex;
   facebook::react::IWebSocketClient::OnConnectCallback onConnect;
   facebook::react::IWebSocketClient::OnClosedCallback onClosed;
@@ -132,6 +198,12 @@ NetworkWebSocketCallbacks makeWebSocketCallbacks(
   std::weak_ptr<NetworkTransportOwner> weakTransport = transport;
   return NetworkWebSocketCallbacks{
       [state](bool connected, const std::string &error) {
+        if (connected) {
+          NetworkReporter::getInstance().reportWebSocketHandshakeResponseReceived(
+              state->inspectorRequestID, 101, {});
+        } else {
+          NetworkReporter::getInstance().reportWebSocketClosed(state->inspectorRequestID);
+        }
         facebook::react::IWebSocketClient::OnConnectCallback callback;
         {
           std::lock_guard lock(state->mutex);
@@ -140,6 +212,8 @@ NetworkWebSocketCallbacks makeWebSocketCallbacks(
         if (callback) callback(connected, error);
       },
       [state](const std::string &message) {
+        NetworkReporter::getInstance().reportWebSocketMessageReceived(
+            state->inspectorRequestID, message, false);
         facebook::react::IWebSocketClient::OnMessageCallback callback;
         {
           std::lock_guard lock(state->mutex);
@@ -147,7 +221,9 @@ NetworkWebSocketCallbacks makeWebSocketCallbacks(
         }
         if (callback) callback(message);
       },
-      [weakTransport, socketID](const NetworkBytes &bytes) {
+      [state, weakTransport, socketID](const NetworkBytes &bytes) {
+        NetworkReporter::getInstance().reportWebSocketMessageReceived(
+            state->inspectorRequestID, std::string(bytes.begin(), bytes.end()), true);
         if (socketID) {
           if (auto transport = weakTransport.lock()) {
             transport->didReceiveWebSocketBinary(*socketID, bytes);
@@ -155,6 +231,7 @@ NetworkWebSocketCallbacks makeWebSocketCallbacks(
         }
       },
       [state](const std::string &reason) {
+        NetworkReporter::getInstance().reportWebSocketClosed(state->inspectorRequestID);
         facebook::react::IWebSocketClient::OnClosedCallback callback;
         {
           std::lock_guard lock(state->mutex);
@@ -261,15 +338,25 @@ namespace {
 
 class HTTPRequestToken final : public facebook::react::http::IRequestToken {
 public:
-  explicit HTTPRequestToken(NetworkRequestToken token)
-      : token_(std::move(token)) {}
+  HTTPRequestToken(NetworkRequestToken token, std::shared_ptr<HTTPCallbackState> state)
+      : token_(std::move(token)), state_(std::move(state)) {}
   ~HTTPRequestToken() override { cancel(); }
   void cancel() noexcept override {
-    if (!cancelled_.exchange(true)) token_.cancel();
+    if (cancelled_.exchange(true)) return;
+    bool reportCancellation = false;
+    {
+      std::lock_guard lock(state_->mutex);
+      reportCancellation = !state_->completed;
+    }
+    token_.cancel();
+    if (reportCancellation) {
+      NetworkReporter::getInstance().reportRequestFailed(state_->inspectorRequestID, true);
+    }
   }
 
 private:
   NetworkRequestToken token_;
+  std::shared_ptr<HTTPCallbackState> state_;
   std::atomic<bool> cancelled_{false};
 };
 
@@ -300,10 +387,20 @@ public:
     } else if (body.blob || body.formData) {
       request.bodyKind = NetworkRequestBodyKind::unsupported;
     }
-    auto state = std::make_shared<HTTPCallbackState>(std::move(callbacks));
-    return std::make_unique<HTTPRequestToken>(
-        transport_->value().startHTTPRequest(
-            request, makeHTTPCallbacks(state)));
+    auto state = std::make_shared<HTTPCallbackState>(std::move(callbacks), url);
+    auto &reporter = NetworkReporter::getInstance();
+    auto requestHeaders = inspectorHeaders(headers);
+    reporter.reportRequestStart(
+        state->inspectorRequestID,
+        {.url = url,
+         .httpMethod = method,
+         .headers = requestHeaders,
+         .httpBody = body.string},
+        static_cast<int>(request.body.size()),
+        std::nullopt);
+    reporter.reportConnectionTiming(state->inspectorRequestID, requestHeaders);
+    auto token = transport_->value().startHTTPRequest(request, makeHTTPCallbacks(state));
+    return std::make_unique<HTTPRequestToken>(std::move(token), std::move(state));
   }
 
 private:
@@ -341,10 +438,17 @@ public:
       std::lock_guard lock(state_->mutex);
       state_->onConnect = std::move(callback);
     }
+    auto &reporter = NetworkReporter::getInstance();
+    reporter.reportWebSocketCreated(state_->inspectorRequestID, url);
+    reporter.reportWebSocketWillSendHandshakeRequest(state_->inspectorRequestID, {});
     socket_.connect(url);
   }
   void close(const std::string &reason) override { socket_.close(reason); }
-  void send(const std::string &message) override { socket_.send(message); }
+  void send(const std::string &message) override {
+    NetworkReporter::getInstance().reportWebSocketMessageSent(
+        state_->inspectorRequestID, message, false);
+    socket_.send(message);
+  }
   void ping() override { socket_.ping(); }
 
 private:

@@ -125,24 +125,16 @@ function createDefaultShimMap({ reactNativeRoot, nucleusRoot }) {
     'react-native/Libraries/Utilities/codegenNativeComponent': {
       path: path.join(nucleusRoot, 'Libraries', 'Utilities', 'codegenNativeComponent.nucleus.js'),
     },
+    // React DevTools keeps its hook settings in the native
+    // ReactDevToolsSettingsManager module, as on Android.
     'react-native/src/private/devsupport/rndevtools/ReactDevToolsSettingsManager': {
       path: path.join(
-        nucleusRoot,
+        reactNativeRoot,
         'src',
         'private',
         'devsupport',
         'rndevtools',
-        'ReactDevToolsSettingsManager.nucleus.js',
-      ),
-    },
-    'react-native/src/private/devsupport/rndevtools/setUpFuseboxReactDevToolsDispatcher': {
-      path: path.join(
-        nucleusRoot,
-        'src',
-        'private',
-        'devsupport',
-        'rndevtools',
-        'setUpFuseboxReactDevToolsDispatcher.nucleus.js',
+        'ReactDevToolsSettingsManager.android.js',
       ),
     },
     'react-native/Libraries/NativeComponent/PlatformBaseViewConfig': {
@@ -167,12 +159,6 @@ function createDefaultShimMap({ reactNativeRoot, nucleusRoot }) {
     },
     'react-native/Libraries/Image/Image': {
       path: path.join(reactNativeRoot, 'Libraries', 'Image', 'Image.ios.js'),
-    },
-    'react-native/Libraries/Image/NativeImageLoaderIOS': {
-      path: path.join(nucleusRoot, 'Libraries', 'Image', 'NativeImageLoaderNucleus.nucleus.js'),
-    },
-    'react-native/Libraries/Image/NativeImageLoaderAndroid': {
-      path: path.join(nucleusRoot, 'Libraries', 'Image', 'NativeImageLoaderNucleus.nucleus.js'),
     },
     'react-native/Libraries/Utilities/BackHandler': {
       path: path.join(reactNativeRoot, 'Libraries', 'Utilities', 'BackHandler.ios.js'),
@@ -203,18 +189,6 @@ function createDefaultShimMap({ reactNativeRoot, nucleusRoot }) {
     },
     'react-native/Libraries/ReactNative/AppContainer-dev': {
       path: path.join(nucleusRoot, 'Libraries', 'ReactNative', 'AppContainer-dev.nucleus.js'),
-    },
-    'react-native/Libraries/Components/TextInput/TextInput': {
-      path: path.join(nucleusRoot, 'Libraries', 'Components', 'TextInput', 'TextInput.nucleus.js'),
-    },
-    'react-native/Libraries/Components/TextInput/TextInputState': {
-      path: path.join(
-        nucleusRoot,
-        'Libraries',
-        'Components',
-        'TextInput',
-        'TextInputState.nucleus.js',
-      ),
     },
     'react-native/Libraries/Modal/Modal': {
       path: path.join(nucleusRoot, 'Libraries', 'Modal', 'Modal.nucleus.js'),

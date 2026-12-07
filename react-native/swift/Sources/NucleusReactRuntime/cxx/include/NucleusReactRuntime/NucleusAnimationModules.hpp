@@ -8,15 +8,17 @@
 #include <jsi/jsi.h>
 #include <react/renderer/uimanager/UIManager.h>
 
-#include <NucleusReactRuntime/JavaScriptExecutionContext.hpp>
+#include <NucleusReactRuntime/NucleusAnimationFrameClock.hpp>
+
 
 namespace nucleus::react {
 
-class NucleusAnimationFrameClock;
 
 // Owns the Worklets and Reanimated native module pair for one React runtime.
 // Both modules share the runtime's CallInvoker, presentation clock, and Fabric
-// UIManager rather than creating platform-specific queues or timer fallbacks.
+// UIManager. Worklets' UI thread is the main actor, as on iOS: UI jobs and
+// Reanimated's frame callbacks run there, while the modules themselves are
+// installed and called on the JavaScript thread.
 class NucleusAnimationModules final {
 public:
   using UIManagerProvider =
@@ -26,7 +28,7 @@ public:
       facebook::jsi::Runtime &runtime,
       std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
       std::shared_ptr<NucleusAnimationFrameClock> frameClock,
-      const JavaScriptExecutionContext &executionContext,
+      AnimationThreads threads,
       UIManagerProvider uiManagerProvider);
   ~NucleusAnimationModules();
 

@@ -1,139 +1,115 @@
 import CxxStdlib
 import NucleusReactRuntimeCxxBridge
-internal import NucleusUI
+package import NucleusUI
 import NucleusUIEmbedder
 
-/// The mounted view for an RN text component.
+/// A mounted paragraph: React Native's `Text`, drawn through NucleusUI's text
+/// system from the same description Fabric measured it with.
 ///
-/// A real `View` subclass drawing through `draw(in:)`, like any other client of
-/// the framework. It was previously a standalone text holder living *beside* a
-/// plain `View`, because RN had no way to author content — the reason the
-/// parallel commit path existed at all.
+/// A press reaches the nested `Text` under it, and a `selectable` paragraph
+/// lets the reader drag to select its text and copy it.
 @MainActor
 package final class ReactParagraphView: ReactHostView {
-    private var textRuns: [TextRun] = []
+    package var paragraph: ReactParagraph? {
+        didSet {
+            guard paragraph != oldValue else { return }
+            cachedLayout = nil
+            if paragraph?.selectable != true { selection = nil }
+            setNeedsDisplay()
+        }
+    }
 
     /// The paragraph's text, every run in order.
-    package var text: String { textRuns.map(\.text).joined() }
-    private var alignment: TextAlignment = .leading
-    private var lineBreakMode: LineBreakMode = .byClipping
-    private var numberOfLines: Int = 1
-    private var lineHeight: Double?
-    private var fallbackColor = Color(1, 1, 1, 1)
+    package var text: String { paragraph?.fragments.map(\.text).joined() ?? "" }
 
-    func applyText(_ text: String, attributes: TextAttributesSnapshot?) {
-        defer { setNeedsDisplay() }
-        guard let attributes else {
-            textRuns = []
-            return
+    /// The selected UTF-16 range of a selectable paragraph's text.
+    package private(set) var selection: Range<Int>? {
+        didSet { if selection != oldValue { setNeedsDisplay() } }
+    }
+    private var selectionAnchor: Int?
+    private var cachedLayout: (width: Double, layout: TextLayout)?
+
+    package override var intrinsicContentSize: Size {
+        layout(width: nil)?.intrinsicSize ?? .zero
+    }
+
+    package override func draw(in context: GraphicsContext) {
+        guard let layout = layout(width: frame.size.width) else { return }
+        let rect = Rect(origin: .zero, size: layout.intrinsicSize)
+        if let selection, !selection.isEmpty {
+            let rects = layout.selectionRects(
+                forUTF16Range: selection, in: uiContext.services.textSystem)
+            for selected in rects {
+                context.fill(selected.rect, with: .color(Color(0.2, 0.45, 1, 0.3)))
+            }
         }
-        let font = attributes.font
-        fallbackColor =
-            attributes.textColor.map { Color($0.red, $0.green, $0.blue, $0.alpha) }
-            ?? Color(1, 1, 1, 1)
-        textRuns =
-            text.isEmpty
-            ? []
-            : [
-                TextRun(text: text, font: font, color: fallbackColor)
-            ]
-        alignment = attributes.nucleonAlignment
-        lineBreakMode = attributes.nucleonLineBreakMode
-        numberOfLines = max(1, attributes.maximumNumberOfLines)
-        lineHeight = attributes.lineHeight > 0 ? attributes.lineHeight : nil
+        context.draw(layout, in: rect)
     }
 
-    override var intrinsicContentSize: Size {
-        let layout = textLayout(containerWidth: nil)
-        return Size(
-            width: layout.intrinsicSize.width,
-            height: max(layout.intrinsicSize.height, lineHeight ?? 0)
-        )
+    /// The nested `Text` a press at `location` reaches.
+    package override func reactTag(at location: Point) -> Int {
+        guard let paragraph, let layout = layout(width: frame.size.width),
+            let position = layout.glyphPosition(at: location, in: uiContext.services.textSystem)
+        else { return reactTag }
+        return paragraph.tag(atUTF16Offset: position.utf16Offset) ?? reactTag
     }
 
-    override func draw(in context: GraphicsContext) {
-        guard !textRuns.isEmpty else { return }
-        let width = frame.size.width
-        let layout = textLayout(containerWidth: width > 0 ? width : nil)
-        // Centre the line box vertically when the component asked for a line
-        // height taller than the text needs.
-        let targetLineHeight = lineHeight ?? layout.usedRect.size.height
-        let y = max(0, (targetLineHeight - layout.usedRect.size.height) * 0.5)
-        context.fillColor = fallbackColor
-        context.draw(
-            layout,
-            in: Rect(
-                x: 0, y: y,
-                width: layout.usedRect.size.width,
-                height: layout.usedRect.size.height))
-    }
+    // MARK: Selection
 
-    private func textLayout(containerWidth: Double?) -> TextLayout {
-        TextLayout(
-            runs: textRuns,
-            containerWidth: containerWidth,
-            alignment: alignment,
-            lineBreakMode: lineBreakMode,
-            numberOfLines: numberOfLines,
-            textSystem: uiContext.services.textSystem
-        )
-    }
-}
+    package override var acceptsFirstResponder: Bool { paragraph?.selectable == true }
 
-extension TextAttributesSnapshot {
-    fileprivate var font: Font {
-        Font(
-            descriptor: FontDescriptor(
-                familyName: fontFamily.isEmpty ? nil : fontFamily,
-                pointSize: fontSize > 0 ? fontSize : 14,
-                weight: nucleonWeight,
-                slant: nucleonSlant
-            ))
-    }
-
-    fileprivate var nucleonAlignment: TextAlignment {
-        switch alignment {
-        case .center:
-            .center
-        case .trailing:
-            .trailing
-        case .natural, .leading:
-            .leading
-        }
-    }
-
-    fileprivate var nucleonLineBreakMode: LineBreakMode {
-        switch lineBreakMode {
-        case .truncatingTail:
-            .byTruncatingTail
-        case .wordWrapping:
-            .byWordWrapping
-        case .clipping:
-            .byClipping
-        }
-    }
-
-    private var nucleonWeight: Font.Weight {
-        switch fontWeight {
-        case 700...:
-            .bold
-        case 600..<700:
-            .semibold
-        case 500..<600:
-            .medium
+    package override func handleEvent(_ event: Event) -> EventHandling {
+        guard paragraph?.selectable == true else { return super.handleEvent(event) }
+        switch event.type {
+        case .pointerDown:
+            _ = super.handleEvent(event)
+            selectionAnchor = offset(at: event.location)
+            selection = nil
+            window?.makeFirstResponder(self)
+            return .capture
+        case .pointerDragged:
+            _ = super.handleEvent(event)
+            if let selectionAnchor, let offset = offset(at: event.location) {
+                selection = min(selectionAnchor, offset)..<max(selectionAnchor, offset)
+            }
+            return .handled
+        case .pointerUp, .pointerCancelled:
+            selectionAnchor = nil
+            return super.handleEvent(event)
+        case .keyDown
+        where event.modifierFlags.contains(.command) && event.characters?.lowercased() == "c":
+            copySelection()
+            return .handled
         default:
-            .regular
+            return super.handleEvent(event)
         }
     }
 
-    private var nucleonSlant: Font.Slant {
-        switch fontSlant {
-        case 1:
-            .italic
-        case 2:
-            .oblique
-        default:
-            .upright
+    /// Copies the selected text to the pasteboard.
+    package func copySelection() {
+        guard let selection, !selection.isEmpty else { return }
+        let utf16 = Array(text.utf16)
+        let bounded = max(0, selection.lowerBound)..<min(utf16.count, selection.upperBound)
+        guard !bounded.isEmpty else { return }
+        let copied = String(decoding: utf16[bounded], as: UTF16.self)
+        let pasteboard = uiContext.services.pasteboard
+        Task { try? await pasteboard.writeString(copied) }
+    }
+
+    private func offset(at location: Point) -> Int? {
+        layout(width: frame.size.width)?
+            .glyphPosition(at: location, in: uiContext.services.textSystem)?.utf16Offset
+    }
+
+    private func layout(width: Double?) -> TextLayout? {
+        guard let paragraph, !paragraph.fragments.isEmpty else { return nil }
+        let containerWidth = width.flatMap { $0 > 0 ? $0 : nil }
+        if let width = containerWidth, let cachedLayout, cachedLayout.width == width {
+            return cachedLayout.layout
         }
+        let layout = paragraph.layout(
+            containerWidth: containerWidth, textSystem: uiContext.services.textSystem)
+        if let width = containerWidth { cachedLayout = (width, layout) }
+        return layout
     }
 }

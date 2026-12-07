@@ -1,11 +1,11 @@
 #include <NucleusReactRuntime/DeviceEventEmitter.hpp>
 #include <NucleusReactRuntime/HostCommandBridge.hpp>
-#include <NucleusReactRuntime/JavaScriptExecutionContext.hpp>
 #include <NucleusReactRuntime/JavaScriptLog.hpp>
 #include <NucleusReactRuntime/MountingObserver.hpp>
 #include <NucleusReactRuntime/NucleusDeviceInfoModule.hpp>
 #include <NucleusReactRuntime/NucleusPlatformTimerRegistry.hpp>
 #include <NucleusReactRuntime/NucleusSourceCodeModule.hpp>
+#include <NucleusReactRuntime/NucleusImageLoaderModule.hpp>
 #include <NucleusReactRuntime/NucleusAppStateModule.hpp>
 #include <NucleusReactRuntime/NucleusAnimationFrameClock.hpp>
 #include <NucleusReactRuntime/NucleusAnimationModules.hpp>
@@ -16,10 +16,15 @@
 #include <NucleusReactRuntime/TextLayoutManager.hpp>
 #include <NucleusReactRuntime/TurboModuleRegistry.hpp>
 
+#include "InspectorHostImpl.hpp"
+#include "MainQueue.hpp"
 #include "NucleusBlobModules.hpp"
 #include "NucleusDevelopmentModules.hpp"
+#include "ParagraphTranslation.hpp"
+#include "TaskThread.hpp"
 
 #include <hermes/hermes.h>
+#include <hermes/inspector-modern/chrome/HermesRuntimeTargetDelegate.h>
 #include <folly/dynamic.h>
 #include <folly/json.h>
 #include <jsi/JSIDynamic.h>
@@ -27,17 +32,24 @@
 #include <jsi/jsi.h>
 #include <react/renderer/componentregistry/ComponentDescriptorProvider.h>
 #include <react/renderer/componentregistry/ComponentDescriptorProviderRegistry.h>
+#include <react/renderer/components/FBReactNativeSpec/ComponentDescriptors.h>
 #include <react/renderer/componentregistry/native/NativeComponentRegistryBinding.h>
 #include <react/featureflags/ReactNativeFeatureFlags.h>
 #include <react/featureflags/ReactNativeFeatureFlagsDefaults.h>
 #include <react/renderer/components/image/ImageComponentDescriptor.h>
 #include <react/renderer/components/image/ImageProps.h>
+#include <react/renderer/components/image/ImageState.h>
 #include <react/renderer/components/root/RootComponentDescriptor.h>
 #include <react/renderer/components/scrollview/ScrollViewComponentDescriptor.h>
 #include <react/renderer/components/scrollview/ScrollViewEventEmitter.h>
 #include <react/renderer/components/scrollview/ScrollViewProps.h>
 #include <react/renderer/components/scrollview/ScrollViewState.h>
 #include <react/renderer/components/text/ParagraphComponentDescriptor.h>
+#include <react/renderer/components/iostextinput/TextInputComponentDescriptor.h>
+#include <react/renderer/components/iostextinput/TextInputProps.h>
+#include <react/renderer/components/text/ParagraphProps.h>
+#include <react/renderer/components/textinput/TextInputEventEmitter.h>
+#include <react/renderer/components/textinput/TextInputState.h>
 #include <react/renderer/components/text/ParagraphState.h>
 #include <react/renderer/components/text/RawTextProps.h>
 #include <react/renderer/components/text/RawTextComponentDescriptor.h>
@@ -59,6 +71,7 @@
 #include <react/logging/NativeExceptionsManager.h>
 #include <react/nativemodule/webperformance/NativePerformance.h>
 #include <react/nativemodule/core/ReactCommon/TurboModuleBinding.h>
+#include <react/nativemodule/devtoolsruntimesettings/DevToolsRuntimeSettingsModule.h>
 #include <react/nativemodule/dom/NativeDOM.h>
 #include <react/nativemodule/featureflags/NativeReactNativeFeatureFlags.h>
 #include <react/nativemodule/microtasks/NativeMicrotasks.h>
@@ -217,7 +230,7 @@ void defineReadOnlyGlobal(
 
 // Where `console` output and reported exceptions go: the embedding host's
 // handler, which it may install or replace while the runtime runs. Every
-// entry is raised within the runtime owner's call.
+// entry is raised on the JavaScript thread.
 struct JavaScriptLogState {
   std::mutex mutex;
   nucleus::react::JavaScriptLogHandler handler;
@@ -252,40 +265,6 @@ void logRuntimeHostf(const char *format, Args... args) {
   (void)format;
   ((void)args, ...);
 #endif
-}
-
-template <typename Fn>
-nucleus::react::RuntimeHostResult invokeRuntimeHostEntry(Fn &&fn) noexcept {
-  try {
-    fn();
-    return {};
-  } catch (const std::exception &exception) {
-    return nucleus::react::RuntimeHostResult::failure(exception.what());
-  } catch (...) {
-    return nucleus::react::RuntimeHostResult::failure("unknown C++ exception");
-  }
-}
-
-template <typename Fn>
-nucleus::react::RuntimeHostResult invokeRuntimeHostStringEntry(Fn &&fn) noexcept {
-  try {
-    return nucleus::react::RuntimeHostResult{.stringValue = fn()};
-  } catch (const std::exception &exception) {
-    return nucleus::react::RuntimeHostResult::failure(exception.what());
-  } catch (...) {
-    return nucleus::react::RuntimeHostResult::failure("unknown C++ exception");
-  }
-}
-
-template <typename Fn>
-nucleus::react::RuntimeHostResult invokeRuntimeHostUnsignedEntry(Fn &&fn) noexcept {
-  try {
-    return nucleus::react::RuntimeHostResult{.unsignedValue = fn()};
-  } catch (const std::exception &exception) {
-    return nucleus::react::RuntimeHostResult::failure(exception.what());
-  } catch (...) {
-    return nucleus::react::RuntimeHostResult::failure("unknown C++ exception");
-  }
 }
 
 } // namespace
@@ -361,17 +340,20 @@ namespace nucleus::react {
 
 class ReactRuntimeHostImpl final {
  public:
-  explicit ReactRuntimeHostImpl(NetworkTransport networkTransport)
-      : networkTransport_(makeNetworkTransportOwner(std::move(networkTransport))),
+  // Constructed, used, and destroyed on `javaScriptThread`.
+  ReactRuntimeHostImpl(
+      NetworkTransport networkTransport,
+      TaskThread &javaScriptThread,
+      std::shared_ptr<MainQueue> mainQueue)
+      : javaScriptThread_(javaScriptThread),
+        mainQueue_(std::move(mainQueue)),
+        networkTransport_(makeNetworkTransportOwner(std::move(networkTransport))),
         blobStore_(makeBlobStore()),
         runtime_(facebook::hermes::makeHermesRuntime(
             ::hermes::vm::RuntimeConfig::Builder()
                 .withMicrotaskQueue(true)
                 .withIntl(true)
                 .build())) {
-    // Construction runs JavaScript and installs bindings: it is the owner's
-    // first call.
-    const JavaScriptExecutionContext::Scope ownerCall(executionContext_);
     installFeatureFlags();
     logRuntimeHostf("ReactRuntimeHostImpl constructed this=%p runtime=%p", this, runtime_.get());
     if (runtime_ == nullptr) {
@@ -391,14 +373,14 @@ class ReactRuntimeHostImpl final {
         });
     jsInvoker_ = std::make_shared<RuntimeJSCallInvoker>(
         *runtime_,
-        executionContext_,
+        javaScriptThread_,
         [errors = jsErrorHandler_](
             facebook::jsi::Runtime &runtime, facebook::jsi::JSError &error) {
           errors->handleError(runtime, error, true);
         });
     installBlobCollectorProvider(*runtime_, blobStore_);
     animationFrameClock_ =
-        std::make_shared<NucleusAnimationFrameClock>(*runtime_);
+        std::make_shared<NucleusAnimationFrameClock>(*runtime_, jsInvoker_, threads());
     deviceEventEmitter_ =
         std::make_shared<DeviceEventEmitter>(*runtime_, jsInvoker_);
     // Mutable backing store for `NucleusDeviceInfoModule::getConstants`.
@@ -408,8 +390,8 @@ class ReactRuntimeHostImpl final {
     sourceCodeState_ = std::make_shared<SourceCodeState>();
     appStateState_ = std::make_shared<AppStateState>();
     // TimerManager owns ordinary timer globals. Timer fires arrive on the
-    // registry's worker thread and are queued for the owner through
-    // `jsInvoker_`. Each dispatched callback drains microtasks so React's
+    // registry's worker thread and are queued on the JavaScript thread
+    // through `jsInvoker_`. Each dispatched callback drains microtasks so React's
     // commit phase observes Promise resolutions queued by user code. The
     // presentation clock replaces TimerManager's requestAnimationFrame
     // globals below.
@@ -437,7 +419,10 @@ class ReactRuntimeHostImpl final {
   }
 
   ~ReactRuntimeHostImpl() {
-    const JavaScriptExecutionContext::Scope ownerCall(executionContext_);
+    installedFabric_.store(nullptr, std::memory_order_release);
+    // The inspector stops reaching the runtime before anything else goes.
+    inspectorRegistration_.reset();
+    runtimeTargetDelegate_.reset();
     // Retire presentation callbacks and the timer worker before any other
     // shutdown so neither can race the JS queue or runtime teardown. Both
     // registries hold jsi::Functions that must be destroyed while runtime_
@@ -464,57 +449,12 @@ class ReactRuntimeHostImpl final {
   std::shared_ptr<DeviceEventEmitter> deviceEventEmitter() const {
     return deviceEventEmitter_;
   }
-  const JavaScriptExecutionContext &executionContext() const { return executionContext_; }
-
-  // One call from the owner. JavaScript work queued during it (Fabric's event
-  // loop, events, module callbacks) runs when the outermost call's own work
-  // finishes, as React Native runs it on the JavaScript thread's next turn,
-  // never nested inside the code that queued it.
-  class OwnerCall final {
-   public:
-    explicit OwnerCall(ReactRuntimeHostImpl &host) noexcept
-        : host_(host),
-          outermost_(!host.executionContext_.isCurrent()),
-          scope_(host.executionContext_) {}
-    ~OwnerCall() {
-      if (outermost_) {
-        host_.finishTurn();
-      }
-    }
-    OwnerCall(const OwnerCall &) = delete;
-    OwnerCall &operator=(const OwnerCall &) = delete;
-
-   private:
-    ReactRuntimeHostImpl &host_;
-    bool outermost_;
-    JavaScriptExecutionContext::Scope scope_;
-  };
-
-  OwnerCall beginOwnerCall() noexcept { return OwnerCall(*this); }
-
-  void finishTurn() noexcept {
-    if (jsInvoker_ == nullptr || jsInvoker_->isShutdown()) {
-      return;
-    }
-    try {
-      jsInvoker_->drainPending();
-    } catch (const std::exception &exception) {
-      logRuntimeHostf("finishing the owner's turn failed: %s", exception.what());
-    }
-  }
-
-  std::size_t drainPendingJSCalls() {
-    if (jsInvoker_ == nullptr) {
-      return 0;
-    }
-    return jsInvoker_->drainPending();
-  }
-
-  void setJSWorkWakeHandler(RuntimeJSCallInvoker::JSWorkWake wake) {
-    if (jsInvoker_ == nullptr) {
-      return;
-    }
-    jsInvoker_->setWakeHandler(std::move(wake));
+  AnimationThreads threads() const {
+    return {
+        .isOnJavaScriptThread = [thread = &javaScriptThread_] { return thread->isOnThread(); },
+        .isOnMainThread = [main = mainQueue_] { return main->isOnMainThread(); },
+        .postToMain = [main = mainQueue_](std::function<void()> job) { main->post(std::move(job)); },
+    };
   }
 
   void setAnimationFrameScheduler(
@@ -524,9 +464,15 @@ class ReactRuntimeHostImpl final {
         std::move(requestFrame), std::move(cancelFrame));
   }
 
+  // On the main actor, before the runtime is destroyed: the platform's
+  // outstanding frame request is cancelled and no more are made.
+  void stopPresentation() {
+    animationFrameClock_->stop();
+  }
+
+  // On the main actor.
   void deliverAnimationFrame(std::uint64_t timestampNanoseconds) {
     animationFrameClock_->deliver(timestampNanoseconds);
-    runtime_->drainMicrotasks();
   }
 
   void evaluateJavaScriptSource(const char *source, const char *sourceUrl) {
@@ -577,6 +523,10 @@ class ReactRuntimeHostImpl final {
     commandHandler_->set(std::move(handler));
   }
 
+  void setImageLoader(ImageLoader loader) {
+    imageLoader_->set(std::move(loader));
+  }
+
   // Bridgeless `callFunctionOnModule`: the module is the value its
   // registered factory returns, resolved on first call and kept until the
   // name is registered again.
@@ -624,13 +574,20 @@ class ReactRuntimeHostImpl final {
   // before the development bundle evaluates; a runtime that never enables
   // development has no `DevSettings`, `LogBox`, or `DevLoadingView`, as in a
   // release build.
-  void enableDevelopment(nucleus::react::DevelopmentHandler handler) {
+  void enableDevelopment(
+      nucleus::react::DevelopmentHandler handler,
+      const std::string &storageDirectory) {
     auto shared = std::make_shared<const nucleus::react::DevelopmentHandler>(
         std::move(handler));
     turboModuleRegistry_.add(
         "DevSettings",
         [shared](std::shared_ptr<facebook::react::CallInvoker> invoker) {
           return std::make_shared<NucleusDevSettingsModule>(std::move(invoker), shared);
+        });
+    turboModuleRegistry_.add(
+        "DevMenu",
+        [shared](std::shared_ptr<facebook::react::CallInvoker> invoker) {
+          return std::make_shared<NucleusDevMenuModule>(std::move(invoker), shared);
         });
     turboModuleRegistry_.add(
         "LogBox",
@@ -641,6 +598,44 @@ class ReactRuntimeHostImpl final {
         "DevLoadingView",
         [shared](std::shared_ptr<facebook::react::CallInvoker> invoker) {
           return std::make_shared<NucleusDevLoadingViewModule>(std::move(invoker), shared);
+        });
+    // React DevTools' settings: its hook settings in the view's storage, and
+    // React Native's own reload-and-profile settings, which last for the
+    // process.
+    turboModuleRegistry_.add(
+        "ReactDevToolsSettingsManager",
+        [storageDirectory](std::shared_ptr<facebook::react::CallInvoker> invoker) {
+          return std::make_shared<NucleusReactDevToolsSettingsManagerModule>(
+              std::move(invoker), storageDirectory);
+        });
+    turboModuleRegistry_.add(
+        "ReactDevToolsRuntimeSettingsModule",
+        [](std::shared_ptr<facebook::react::CallInvoker> invoker) {
+          return std::make_shared<facebook::react::DevToolsRuntimeSettingsModule>(
+              std::move(invoker));
+        });
+  }
+
+  void attachInspector(const InspectorHost &inspector) {
+    if (!inspector.impl_) {
+      throw std::invalid_argument("the inspector host is empty");
+    }
+    if (inspectorRegistration_ != nullptr) {
+      throw std::logic_error("the runtime is already attached to an inspector");
+    }
+    runtimeTargetDelegate_ =
+        std::make_unique<facebook::react::jsinspector_modern::HermesRuntimeTargetDelegate>(
+            runtime_, *runtime_);
+    // Work the debugger asks of the runtime is queued on the JavaScript
+    // thread, as every call into JavaScript from another thread is.
+    inspectorRegistration_ = inspector.impl_->registerRuntime(
+        *runtimeTargetDelegate_,
+        [invoker = std::weak_ptr(jsInvoker_)](
+            std::function<void(facebook::jsi::Runtime &)> &&work) {
+          if (auto strong = invoker.lock()) {
+            strong->invokeAsync(
+                [work = std::move(work)](facebook::jsi::Runtime &runtime) { work(runtime); });
+          }
         });
   }
 
@@ -688,6 +683,16 @@ class ReactRuntimeHostImpl final {
     }
   }
 
+  // Ends one task of the JavaScript thread: microtasks the task queued run
+  // before the next, reporting what they throw as JavaScript errors.
+  void finishTask() {
+    try {
+      reportingJavaScriptErrors([this] { runtime_->drainMicrotasks(); });
+    } catch (const std::exception &exception) {
+      logRuntimeHostf("draining microtasks failed: %s", exception.what());
+    }
+  }
+
   void markRuntimeReady() {
     if (!jsErrorHandler_->hasHandledFatalError()) {
       jsErrorHandler_->setRuntimeReady();
@@ -707,7 +712,6 @@ class ReactRuntimeHostImpl final {
     auto textMeasure = std::move(textMeasure_);
     fabric_ = std::make_unique<FabricRuntime>(
         *runtime_,
-        executionContext_,
         jsInvoker_,
         std::move(textMeasure),
         animationFrameClock_,
@@ -718,6 +722,7 @@ class ReactRuntimeHostImpl final {
     if (mountingObserver_ != nullptr) {
       fabric_->setMountingObserver(mountingObserver_);
     }
+    installedFabric_.store(fabric_.get(), std::memory_order_release);
     logRuntimeHostf("installFabricRuntime end fabric=%p", fabric_.get());
   }
 
@@ -791,25 +796,62 @@ class ReactRuntimeHostImpl final {
     fabric_->updateScrollContentOffset(tag, x, y);
   }
 
-  nucleus::react::ReactRuntimeHostFacade::ResponderState responderState(int surfaceId) const {
+  void dispatchTextInputEvent(
+      int tag,
+      nucleus::react::TextInputEventType type,
+      const nucleus::react::TextInputMetrics &metrics) {
     if (fabric_ == nullptr) {
-      return {};
+      throw std::runtime_error("Fabric runtime is not installed");
     }
-    return fabric_->responderState(surfaceId);
+    fabric_->dispatchTextInputEvent(tag, type, metrics);
+    runtime_->drainMicrotasks();
   }
 
-  std::size_t surfaceCount() const {
+  void dispatchImageEvent(
+      int tag,
+      ImageEventType type,
+      const std::string &uri,
+      double width,
+      double height,
+      const std::string &message) {
     if (fabric_ == nullptr) {
-      return 0;
+      throw std::runtime_error("Fabric runtime is not installed");
     }
-    return fabric_->surfaceCount();
+    fabric_->dispatchImageEvent(tag, type, uri, width, height, message);
+    runtime_->drainMicrotasks();
+  }
+
+  void dispatchTextInputKeyPress(int tag, const std::string &key, int eventCount) {
+    if (fabric_ == nullptr) {
+      throw std::runtime_error("Fabric runtime is not installed");
+    }
+    fabric_->dispatchTextInputKeyPress(tag, key, eventCount);
+    runtime_->drainMicrotasks();
+  }
+
+  void updateTextInputState(int tag, const std::string &text, int eventCount) {
+    if (fabric_ == nullptr) {
+      throw std::runtime_error("Fabric runtime is not installed");
+    }
+    fabric_->updateTextInputState(tag, text, eventCount);
+  }
+
+  nucleus::react::ReactRuntimeHostFacade::ResponderState responderState(int surfaceId) const {
+    const auto *fabric = installedFabric_.load(std::memory_order_acquire);
+    return fabric == nullptr ? nucleus::react::ReactRuntimeHostFacade::ResponderState{}
+                             : fabric->responderState(surfaceId);
+  }
+
+  // The accessors below are the main actor's: they read the installed
+  // Fabric runtime's thread-safe state.
+  std::size_t surfaceCount() const {
+    const auto *fabric = installedFabric_.load(std::memory_order_acquire);
+    return fabric == nullptr ? 0 : fabric->surfaceCount();
   }
 
   nucleus::react::FabricMountReport readFabricMountReport() const {
-    if (fabric_ == nullptr) {
-      return {};
-    }
-    return fabric_->report();
+    const auto *fabric = installedFabric_.load(std::memory_order_acquire);
+    return fabric == nullptr ? nucleus::react::FabricMountReport{} : fabric->report();
   }
 
   void setMountingObserver(std::shared_ptr<nucleus::react::MountingObserver> observer) {
@@ -879,12 +921,12 @@ class ReactRuntimeHostImpl final {
   // turn of the UI run loop: never inside the code that dispatched them, such
   // as React's commit emitting `onLayout`.
   //
-  // A synchronous request is delivered the same way. React Native answers one
-  // by blocking the UI thread on the JavaScript thread; on Nucleus the owner
-  // is both, so nothing waits for it.
-  class OwnerTurnEventBeat final : public facebook::react::EventBeat {
+  // A synchronous request is delivered the same way: Nucleus dispatches events
+  // on the JavaScript thread, so the beat is already where React Native's
+  // synchronous request would carry it, and no other thread waits for it.
+  class JavaScriptTurnEventBeat final : public facebook::react::EventBeat {
    public:
-    OwnerTurnEventBeat(
+    JavaScriptTurnEventBeat(
         std::shared_ptr<OwnerBox> ownerBox,
         facebook::react::RuntimeScheduler &runtimeScheduler,
         std::shared_ptr<RuntimeJSCallInvoker> jsInvoker)
@@ -924,8 +966,8 @@ class ReactRuntimeHostImpl final {
 
     nucleus::react::FabricMountReport report() const {
       return {
-          static_cast<unsigned int>(transactionCount_),
-          static_cast<unsigned int>(eventCount_),
+          static_cast<unsigned int>(transactionCount_.load()),
+          static_cast<unsigned int>(eventCount_.load()),
       };
     }
 
@@ -939,6 +981,7 @@ class ReactRuntimeHostImpl final {
         const facebook::react::ShadowView &shadowView,
         const std::string &name,
         const folly::dynamic &arguments) {
+      const std::lock_guard capture(captureMutex_);
       if (observer_ == nullptr) {
         return;
       }
@@ -951,6 +994,7 @@ class ReactRuntimeHostImpl final {
 
     void captureTransaction(
         const std::shared_ptr<const facebook::react::MountingCoordinator> &mountingCoordinator) {
+      const std::lock_guard capture(captureMutex_);
       const auto surfaceId = mountingCoordinator->getSurfaceId();
       logRuntimeHostf(
           "captureTransaction begin coordinator=%p surface=%d",
@@ -987,8 +1031,17 @@ class ReactRuntimeHostImpl final {
       }
       logRuntimeHostf(
           "captureTransaction end transactions=%zu events=%zu",
-          transactionCount_,
-          eventCount_);
+          transactionCount_.load(),
+          eventCount_.load());
+    }
+
+    // The event emitter of a nested `Text` inside a mounted paragraph, which
+    // forms no view of its own: a press on its fragment reaches its handlers,
+    // as React Native's iOS paragraph view routes it.
+    facebook::react::SharedEventEmitter spanEmitter(facebook::react::Tag tag) const {
+      std::lock_guard<std::mutex> lock(viewsMutex_);
+      auto found = spanEmitters_.find(tag);
+      return found == spanEmitters_.end() ? nullptr : found->second;
     }
 
     // The latest mounted shadow view of a live tag: the event emitter that
@@ -1006,6 +1059,7 @@ class ReactRuntimeHostImpl final {
     // UI-thread animation) to the mounted view through the same translation
     // as a committed update, as one single-mutation transaction.
     void applySynchronousUpdate(const facebook::react::ShadowView &shadowView) {
+      const std::lock_guard capture(captureMutex_);
       {
         std::lock_guard<std::mutex> lock(viewsMutex_);
         auto found = views_.find(shadowView.tag);
@@ -1037,14 +1091,44 @@ class ReactRuntimeHostImpl final {
         case facebook::react::ShadowViewMutation::Create:
         case facebook::react::ShadowViewMutation::Update:
           views_[mutation.newChildShadowView.tag] = mutation.newChildShadowView;
+          recordSpans(mutation.newChildShadowView);
           break;
         case facebook::react::ShadowViewMutation::Delete:
           views_.erase(mutation.oldChildShadowView.tag);
+          forgetSpans(mutation.oldChildShadowView.tag);
           break;
         case facebook::react::ShadowViewMutation::Insert:
         case facebook::react::ShadowViewMutation::Remove:
           break;
       }
+    }
+
+    void recordSpans(const facebook::react::ShadowView &shadowView) {
+      forgetSpans(shadowView.tag);
+      const auto *data = paragraphData(shadowView, mountComponentKind(shadowView));
+      if (data == nullptr) {
+        return;
+      }
+      auto &spans = paragraphSpans_[shadowView.tag];
+      for (const auto &fragment : data->attributedString.getFragments()) {
+        const auto &parent = fragment.parentShadowView;
+        if (parent.tag == shadowView.tag || parent.eventEmitter == nullptr) {
+          continue;
+        }
+        spanEmitters_[parent.tag] = parent.eventEmitter;
+        spans.push_back(parent.tag);
+      }
+    }
+
+    void forgetSpans(facebook::react::Tag paragraphTag) {
+      auto found = paragraphSpans_.find(paragraphTag);
+      if (found == paragraphSpans_.end()) {
+        return;
+      }
+      for (const auto tag : found->second) {
+        spanEmitters_.erase(tag);
+      }
+      paragraphSpans_.erase(found);
     }
 
     enum class EventType : int {
@@ -1053,36 +1137,6 @@ class ReactRuntimeHostImpl final {
       Insert = 3,
       Remove = 4,
       Update = 5,
-    };
-
-    enum class TextAlignmentValue : int {
-      Natural = 0,
-      Leading = 1,
-      Center = 2,
-      Trailing = 3,
-    };
-
-    enum class LineBreakModeValue : int {
-      Clipping = 0,
-      TruncatingTail = 1,
-      WordWrapping = 2,
-    };
-
-    struct TextPayload final {
-      bool hasAttributes{false};
-      std::string fontFamily;
-      float fontSize{14.0f};
-      int fontWeight{400};
-      int fontSlant{0};
-      bool hasTextColor{false};
-      float textRed{1.0f};
-      float textGreen{1.0f};
-      float textBlue{1.0f};
-      float textAlpha{1.0f};
-      double lineHeight{0.0};
-      TextAlignmentValue alignment{TextAlignmentValue::Natural};
-      int maximumNumberOfLines{1};
-      LineBreakModeValue lineBreakMode{LineBreakModeValue::Clipping};
     };
 
     static const facebook::react::ShadowView &activeShadowView(
@@ -1141,12 +1195,14 @@ class ReactRuntimeHostImpl final {
       if (componentName == "RootView") {
         return nucleus::react::MountComponentKind::Root;
       }
-      if (componentName == "View" || componentName == "RCTView") {
+      // A `DebuggingOverlay` is a view whose drawing comes from its commands.
+      if (componentName == "View" || componentName == "RCTView" ||
+          componentName == "DebuggingOverlay") {
         return nucleus::react::MountComponentKind::View;
       }
-      if (componentName == "Paragraph" || componentName == "RCTParagraph" ||
-          componentName == "Text" || componentName == "RCTText" ||
-          componentName == "RawText" || componentName == "RCTRawText") {
+      // `Text` and `RawText` form no view; their text reaches the paragraph
+      // that holds them.
+      if (componentName == "Paragraph" || componentName == "RCTParagraph") {
         return nucleus::react::MountComponentKind::Text;
       }
       if (componentName == "Image" || componentName == "RCTImage") {
@@ -1154,6 +1210,9 @@ class ReactRuntimeHostImpl final {
       }
       if (componentName == "ScrollView") {
         return nucleus::react::MountComponentKind::ScrollView;
+      }
+      if (componentName == "TextInput") {
+        return nucleus::react::MountComponentKind::TextInput;
       }
       return nucleus::react::MountComponentKind::Other;
     }
@@ -1164,17 +1223,12 @@ class ReactRuntimeHostImpl final {
       if (shadowView.props == nullptr || shadowView.componentName == nullptr) {
         return nullptr;
       }
-      if (kind == nucleus::react::MountComponentKind::Text) {
-        const std::string_view componentName(shadowView.componentName);
-        if (componentName != "Paragraph" &&
-            componentName != "RCTParagraph") {
-          return nullptr;
-        }
-      } else if (
+      if (kind != nucleus::react::MountComponentKind::Text &&
           kind != nucleus::react::MountComponentKind::Root &&
           kind != nucleus::react::MountComponentKind::View &&
           kind != nucleus::react::MountComponentKind::Image &&
-          kind != nucleus::react::MountComponentKind::ScrollView) {
+          kind != nucleus::react::MountComponentKind::ScrollView &&
+          kind != nucleus::react::MountComponentKind::TextInput) {
         return nullptr;
       }
       return static_cast<const facebook::react::BaseViewProps *>(shadowView.props.get());
@@ -1188,6 +1242,71 @@ class ReactRuntimeHostImpl final {
         return nullptr;
       }
       return static_cast<const facebook::react::ImageProps *>(shadowView.props.get());
+    }
+
+    static std::optional<nucleus::react::Color> optionalColor(
+        const facebook::react::SharedColor &color) {
+      if (!color) {
+        return std::nullopt;
+      }
+      const auto components = facebook::react::colorComponentsFromColor(color);
+      return nucleus::react::Color{
+          .red = components.red,
+          .green = components.green,
+          .blue = components.blue,
+          .alpha = components.alpha,
+      };
+    }
+
+    // An image's props and the source its Fabric state chose for the view's
+    // size and the display scale.
+    static std::optional<nucleus::react::ImageContent> imageContent(
+        const facebook::react::ShadowView &shadowView,
+        nucleus::react::MountComponentKind kind) {
+      const auto *props = imageProps(shadowView, kind);
+      if (props == nullptr) {
+        return std::nullopt;
+      }
+      facebook::react::ImageSource source;
+      if (shadowView.state != nullptr) {
+        source = std::static_pointer_cast<
+                     const facebook::react::ConcreteState<facebook::react::ImageState>>(
+                     shadowView.state)
+                     ->getData()
+                     .getImageSource();
+      }
+      if (source.uri.empty() && !props->sources.empty()) {
+        source = props->sources.front();
+      }
+      nucleus::react::ImageContent content;
+      content.uri = source.uri;
+      for (const auto &[name, value] : source.headers) {
+        content.headers.push_back({.name = name, .value = value});
+      }
+      switch (source.cache) {
+        case facebook::react::ImageSource::CacheStategy::Default:
+          content.cache = nucleus::react::ImageCachePolicy::Default;
+          break;
+        case facebook::react::ImageSource::CacheStategy::Reload:
+          content.cache = nucleus::react::ImageCachePolicy::Reload;
+          break;
+        case facebook::react::ImageSource::CacheStategy::ForceCache:
+          content.cache = nucleus::react::ImageCachePolicy::ForceCache;
+          break;
+        case facebook::react::ImageSource::CacheStategy::OnlyIfCached:
+          content.cache = nucleus::react::ImageCachePolicy::OnlyIfCached;
+          break;
+      }
+      content.sourceWidth = source.size.width;
+      content.sourceHeight = source.size.height;
+      content.sourceScale = source.scale > 0 ? source.scale : 1;
+      content.defaultSource = props->defaultSource.uri;
+      content.resizeMode = static_cast<nucleus::react::ImageResizeMode>(props->resizeMode);
+      if (props->tintColor.has_value()) {
+        content.tintColor = optionalColor(*props->tintColor);
+      }
+      content.blurRadius = props->blurRadius;
+      return content;
     }
 
     // A scroll view's props and the content size its Fabric state holds.
@@ -1244,38 +1363,71 @@ class ReactRuntimeHostImpl final {
       return content;
     }
 
-    static const facebook::react::RawTextProps *rawTextProps(
+    // A mounted text input's props and the text its state holds, as React
+    // Native's iOS `RCTTextInputComponentView` reads them.
+    static nucleus::react::TextInputContent textInputContent(
         const facebook::react::ShadowView &shadowView) {
-      if (shadowView.props == nullptr || shadowView.componentName == nullptr) {
-        return nullptr;
+      const auto &props =
+          static_cast<const facebook::react::TextInputProps &>(*shadowView.props);
+      nucleus::react::TextInputContent content{};
+      if (shadowView.state != nullptr) {
+        const auto state = std::static_pointer_cast<
+            const facebook::react::ConcreteState<facebook::react::TextInputState>>(
+            shadowView.state);
+        const auto &data = state->getData();
+        content.text = data.attributedStringBox.getValue().getString();
+        content.mostRecentEventCount = data.mostRecentEventCount;
+      } else {
+        content.text = props.text;
+        content.mostRecentEventCount = props.mostRecentEventCount;
       }
-      const std::string_view componentName(shadowView.componentName);
-      if (componentName != "RawText" && componentName != "RCTRawText") {
-        return nullptr;
+      content.placeholder = props.placeholder;
+      content.placeholderColor = optionalColor(props.placeholderTextColor);
+      content.selectionColor = optionalColor(props.selectionColor);
+      content.cursorColor = optionalColor(props.cursorColor);
+      const auto attributes = props.getEffectiveTextAttributes(1);
+      content.textStyle = nucleus::react::makeTextFragment(attributes);
+      content.alignment = nucleus::react::TextAlignment::Natural;
+      if (attributes.alignment.has_value()) {
+        switch (*attributes.alignment) {
+          case facebook::react::TextAlignment::Center:
+            content.alignment = nucleus::react::TextAlignment::Center;
+            break;
+          case facebook::react::TextAlignment::Right:
+            content.alignment = nucleus::react::TextAlignment::Right;
+            break;
+          default:
+            break;
+        }
       }
-      return static_cast<const facebook::react::RawTextProps *>(shadowView.props.get());
-    }
-
-    static std::string textContent(
-        const facebook::react::ShadowView &shadowView,
-        nucleus::react::MountComponentKind kind) {
-      if (kind != nucleus::react::MountComponentKind::Text) {
-        return "";
+      content.editable = props.editable && props.traits.editable && !props.readOnly;
+      content.multiline = props.multiline;
+      content.secureTextEntry = props.traits.secureTextEntry;
+      content.autoFocus = props.autoFocus;
+      content.clearTextOnFocus = props.traits.clearTextOnFocus;
+      content.selectTextOnFocus = props.traits.selectTextOnFocus;
+      content.maxLength =
+          props.maxLength == std::numeric_limits<int>::max() ? -1 : props.maxLength;
+      content.hasSelection = props.selection.has_value();
+      content.selectionStart = props.selection.has_value() ? props.selection->start : 0;
+      content.selectionEnd = props.selection.has_value() ? props.selection->end : 0;
+      switch (props.getNonDefaultSubmitBehavior()) {
+        case facebook::react::SubmitBehavior::Submit:
+          content.submitBehavior = nucleus::react::SubmitBehavior::Submit;
+          break;
+        case facebook::react::SubmitBehavior::Newline:
+          content.submitBehavior = nucleus::react::SubmitBehavior::Newline;
+          break;
+        default:
+          content.submitBehavior = nucleus::react::SubmitBehavior::BlurAndSubmit;
+          break;
       }
-      if (const auto *props = rawTextProps(shadowView)) {
-        return props->text;
-      }
-      if (shadowView.state == nullptr || shadowView.componentName == nullptr) {
-        return "";
-      }
-      const std::string_view componentName(shadowView.componentName);
-      if (componentName != "Paragraph" && componentName != "RCTParagraph") {
-        return "";
-      }
-      auto paragraphState =
-          std::static_pointer_cast<const facebook::react::ConcreteState<facebook::react::ParagraphState>>(
-              shadowView.state);
-      return paragraphState->getData().attributedString.getString();
+      const auto &insets = shadowView.layoutMetrics.contentInsets;
+      content.insetTop = insets.top;
+      content.insetLeft = insets.left;
+      content.insetBottom = insets.bottom;
+      content.insetRight = insets.right;
+      return content;
     }
 
     static const facebook::react::ParagraphState *paragraphData(
@@ -1295,109 +1447,6 @@ class ReactRuntimeHostImpl final {
           std::static_pointer_cast<const facebook::react::ConcreteState<facebook::react::ParagraphState>>(
               shadowView.state);
       return &paragraphState->getData();
-    }
-
-    static TextAlignmentValue textAlignmentValue(
-        const std::optional<facebook::react::TextAlignment> &alignment) {
-      if (!alignment.has_value()) {
-        return TextAlignmentValue::Natural;
-      }
-      switch (*alignment) {
-        case facebook::react::TextAlignment::Center:
-          return TextAlignmentValue::Center;
-        case facebook::react::TextAlignment::Right:
-          return TextAlignmentValue::Trailing;
-        case facebook::react::TextAlignment::Left:
-          return TextAlignmentValue::Leading;
-        case facebook::react::TextAlignment::Natural:
-        case facebook::react::TextAlignment::Justified:
-        default:
-          return TextAlignmentValue::Natural;
-      }
-    }
-
-    static LineBreakModeValue lineBreakModeValue(
-        const std::optional<facebook::react::LineBreakMode> &lineBreakMode,
-        facebook::react::EllipsizeMode ellipsizeMode) {
-      if (lineBreakMode.has_value()) {
-        switch (*lineBreakMode) {
-          case facebook::react::LineBreakMode::Tail:
-            return LineBreakModeValue::TruncatingTail;
-          case facebook::react::LineBreakMode::Word:
-          case facebook::react::LineBreakMode::Char:
-            return LineBreakModeValue::WordWrapping;
-          case facebook::react::LineBreakMode::Clip:
-          case facebook::react::LineBreakMode::Head:
-          case facebook::react::LineBreakMode::Middle:
-          default:
-            return LineBreakModeValue::Clipping;
-        }
-      }
-      return ellipsizeMode == facebook::react::EllipsizeMode::Tail
-          ? LineBreakModeValue::TruncatingTail
-          : LineBreakModeValue::Clipping;
-    }
-
-    static TextPayload textPayload(
-        const facebook::react::ShadowView &shadowView,
-        nucleus::react::MountComponentKind kind) {
-      TextPayload payload;
-      const auto *data = paragraphData(shadowView, kind);
-      if (data == nullptr) {
-        return payload;
-      }
-
-      payload.hasAttributes = true;
-      payload.maximumNumberOfLines = data->paragraphAttributes.maximumNumberOfLines > 0
-          ? data->paragraphAttributes.maximumNumberOfLines
-          : 1;
-      payload.lineBreakMode = lineBreakModeValue(std::nullopt, data->paragraphAttributes.ellipsizeMode);
-
-      const facebook::react::TextAttributes *attributes = &data->attributedString.getBaseTextAttributes();
-      for (const auto &fragment : data->attributedString.getFragments()) {
-        if (!fragment.isAttachment() && !fragment.string.empty()) {
-          attributes = &fragment.textAttributes;
-          break;
-        }
-      }
-
-      payload.fontFamily = attributes->fontFamily;
-      if (!std::isnan(attributes->fontSize) && attributes->fontSize > 0.0f) {
-        payload.fontSize = attributes->fontSize;
-      }
-      if (attributes->fontWeight.has_value()) {
-        payload.fontWeight = static_cast<int>(*attributes->fontWeight);
-      }
-      if (attributes->fontStyle.has_value()) {
-        switch (*attributes->fontStyle) {
-          case facebook::react::FontStyle::Italic:
-            payload.fontSlant = 1;
-            break;
-          case facebook::react::FontStyle::Oblique:
-            payload.fontSlant = 2;
-            break;
-          case facebook::react::FontStyle::Normal:
-          default:
-            payload.fontSlant = 0;
-            break;
-        }
-      }
-      if (attributes->foregroundColor) {
-        const auto color = facebook::react::colorComponentsFromColor(attributes->foregroundColor);
-        payload.hasTextColor = true;
-        payload.textRed = color.red;
-        payload.textGreen = color.green;
-        payload.textBlue = color.blue;
-        payload.textAlpha = color.alpha;
-      }
-      if (!std::isnan(attributes->lineHeight) && attributes->lineHeight > 0.0f) {
-        payload.lineHeight = attributes->lineHeight;
-      }
-      payload.alignment = textAlignmentValue(attributes->alignment);
-      payload.lineBreakMode = lineBreakModeValue(
-          attributes->lineBreakMode,
-          data->paragraphAttributes.ellipsizeMode);
-      return payload;
     }
 
     static nucleus::react::Color colorValue(
@@ -1583,7 +1632,7 @@ class ReactRuntimeHostImpl final {
       auto snapshot = buildMountMutation(
           surfaceId, mutation, shadowView);
       logRuntimeHostf(
-          "emitEvent payload type=%s tag=%d component=%s frame=(%.1f,%.1f %.1fx%.1f) style=%d text_len=%zu",
+          "emitEvent payload type=%s tag=%d component=%s frame=(%.1f,%.1f %.1fx%.1f) style=%d fragments=%zu",
           typeName(mutation.type),
           tagOrMissing(shadowView),
           shadowView.componentName == nullptr ? "" : shadowView.componentName,
@@ -1592,7 +1641,7 @@ class ReactRuntimeHostImpl final {
           snapshot.frame.width,
           snapshot.frame.height,
           snapshot.style.has_value() ? 1 : 0,
-          snapshot.text.has_value() ? snapshot.text->size() : 0);
+          snapshot.paragraph.has_value() ? snapshot.paragraph->fragments.size() : 0);
       observer_->didMount(snapshot);
       logRuntimeHostf(
           "emitEvent end type=%s tag=%d component=%s",
@@ -1661,42 +1710,25 @@ class ReactRuntimeHostImpl final {
       switch (kind) {
         case nucleus::react::MountComponentKind::View:
           break;
-        case nucleus::react::MountComponentKind::Text: {
-          const auto text = textContent(shadowView, kind);
-          if (!text.empty()) {
-            out.text = text;
-          }
-          const auto textAttributes = textPayload(shadowView, kind);
-          if (textAttributes.hasAttributes) {
-            nucleus::react::TextAttributes attrs{};
-            attrs.fontFamily = textAttributes.fontFamily;
-            attrs.fontSize = textAttributes.fontSize;
-            attrs.fontWeight = textAttributes.fontWeight;
-            attrs.fontSlant = textAttributes.fontSlant;
-            if (textAttributes.hasTextColor) {
-              attrs.textColor = nucleus::react::Color{
-                  .red = textAttributes.textRed,
-                  .green = textAttributes.textGreen,
-                  .blue = textAttributes.textBlue,
-                  .alpha = textAttributes.textAlpha,
-              };
-            }
-            attrs.lineHeight = textAttributes.lineHeight;
-            attrs.alignment = static_cast<nucleus::react::TextAlignment>(
-                static_cast<int>(textAttributes.alignment));
-            attrs.maximumNumberOfLines = textAttributes.maximumNumberOfLines;
-            attrs.lineBreakMode = static_cast<nucleus::react::LineBreakMode>(
-                static_cast<int>(textAttributes.lineBreakMode));
-            out.textAttributes = std::move(attrs);
+        case nucleus::react::MountComponentKind::TextInput:
+          if (shadowView.props != nullptr) {
+            out.textInput = textInputContent(shadowView);
           }
           break;
-        }
-        case nucleus::react::MountComponentKind::Image:
-          if (const auto *imgProps = imageProps(shadowView, kind);
-              imgProps != nullptr && !imgProps->sources.empty() &&
-              !imgProps->sources.front().uri.empty()) {
-            out.imageSource = imgProps->sources.front().uri;
+        case nucleus::react::MountComponentKind::Text:
+          if (const auto *data = paragraphData(shadowView, kind)) {
+            auto paragraph = nucleus::react::makeAttributedParagraph(
+                data->attributedString, data->paragraphAttributes);
+            if (shadowView.props != nullptr) {
+              paragraph.selectable =
+                  static_cast<const facebook::react::ParagraphProps &>(*shadowView.props)
+                      .isSelectable;
+            }
+            out.paragraph = std::move(paragraph);
           }
+          break;
+        case nucleus::react::MountComponentKind::Image:
+          out.image = imageContent(shadowView, kind);
           break;
         case nucleus::react::MountComponentKind::ScrollView:
           out.scrollView = scrollViewContent(shadowView, kind);
@@ -1722,11 +1754,17 @@ class ReactRuntimeHostImpl final {
       }
     }
 
-    std::size_t transactionCount_{0};
-    std::size_t eventCount_{0};
+    // Captures come from the JavaScript thread, and Reanimated's synchronous
+    // updates from the main actor: one at a time, so a synchronous update
+    // never lands inside a captured transaction.
+    std::mutex captureMutex_;
+    std::atomic<std::size_t> transactionCount_{0};
+    std::atomic<std::size_t> eventCount_{0};
     std::shared_ptr<nucleus::react::MountingObserver> observer_;
     mutable std::mutex viewsMutex_;
     std::unordered_map<facebook::react::Tag, facebook::react::ShadowView> views_;
+    std::unordered_map<facebook::react::Tag, facebook::react::SharedEventEmitter> spanEmitters_;
+    std::unordered_map<facebook::react::Tag, std::vector<facebook::react::Tag>> paragraphSpans_;
   };
 
   class FabricSchedulerDelegate final : public facebook::react::SchedulerDelegate {
@@ -1813,13 +1851,11 @@ class ReactRuntimeHostImpl final {
    public:
     FabricRuntime(
         facebook::jsi::Runtime &runtime,
-        const JavaScriptExecutionContext &executionContext,
         std::shared_ptr<RuntimeJSCallInvoker> jsInvoker,
         nucleus::react::TextMeasureFunction textMeasure,
         std::shared_ptr<NucleusAnimationFrameClock> animationFrameClock,
         RuntimeJSCallInvoker::ErrorHandler reportError)
         : runtime_(runtime),
-          executionContext_(executionContext),
           contextContainer_(std::make_shared<facebook::react::ContextContainer>()),
           // React Native's runtime executor contract: work runs on the
           // JavaScript thread's next turn, never inside the call that queued
@@ -1845,9 +1881,11 @@ class ReactRuntimeHostImpl final {
                 synchronouslyUpdateView(tag, props);
               },
               [this](facebook::react::SurfaceId surfaceId, bool isJSResponder, bool blockNativeResponder) {
-                auto &state = inputState_[surfaceId];
-                state.isJSResponder = isJSResponder;
-                state.blockNativeResponder = isJSResponder && blockNativeResponder;
+                std::lock_guard lock(respondersMutex_);
+                responders_[surfaceId] = {
+                    .isJSResponder = isJSResponder,
+                    .blockNativeResponder = isJSResponder && blockNativeResponder,
+                };
               }) {
       logRuntimeHostf("FabricRuntime ctor begin this=%p runtime=%p", this, &runtime_);
       installMinimalAppRegistryBinding();
@@ -1892,7 +1930,11 @@ class ReactRuntimeHostImpl final {
             addProvider(facebook::react::concreteComponentDescriptorProvider<
                 facebook::react::ScrollViewComponentDescriptor>());
             addProvider(facebook::react::concreteComponentDescriptorProvider<
+                facebook::react::TextInputComponentDescriptor>());
+            addProvider(facebook::react::concreteComponentDescriptorProvider<
                 facebook::react::LayoutConformanceComponentDescriptor>());
+            addProvider(facebook::react::concreteComponentDescriptorProvider<
+                facebook::react::DebuggingOverlayComponentDescriptor>());
             addProvider(facebook::react::concreteComponentDescriptorProvider<
                 facebook::react::REASharedTransitionBoundaryComponentDescriptor>());
             auto registry = providerRegistry->createComponentDescriptorRegistry(
@@ -1906,7 +1948,7 @@ class ReactRuntimeHostImpl final {
           .bridgelessBindingsExecutor = std::nullopt,
           .runtimeExecutor = runtimeExecutor_,
           .eventBeatFactory = [this](std::shared_ptr<facebook::react::EventBeat::OwnerBox> ownerBox) {
-            return std::make_unique<OwnerTurnEventBeat>(
+            return std::make_unique<JavaScriptTurnEventBeat>(
                 std::move(ownerBox), *runtimeScheduler_, jsInvoker_);
           },
           .commitHooks = {},
@@ -1971,11 +2013,15 @@ class ReactRuntimeHostImpl final {
       }
       stopSurface(*found->second);
       surfaces_.erase(found);
+      surfaceCount_ = surfaces_.size();
       inputState_.erase(id);
+      std::lock_guard lock(respondersMutex_);
+      responders_.erase(id);
     }
 
+    // Thread-safe.
     std::size_t surfaceCount() const {
-      return surfaces_.size();
+      return surfaceCount_;
     }
 
     std::shared_ptr<facebook::react::UIManager> uiManager() const {
@@ -2137,6 +2183,129 @@ class ReactRuntimeHostImpl final {
           });
     }
 
+    void dispatchTextInputEvent(
+        facebook::react::Tag tag,
+        nucleus::react::TextInputEventType type,
+        const nucleus::react::TextInputMetrics &metrics) {
+      const auto emitter = textInputEmitter(tag);
+      if (emitter == nullptr) {
+        return;
+      }
+      facebook::react::TextInputEventEmitter::Metrics event{};
+      event.text = metrics.text;
+      event.selectionRange = {
+          .location = metrics.selectionStart,
+          .length = metrics.selectionEnd - metrics.selectionStart};
+      event.contentSize = {
+          .width = static_cast<facebook::react::Float>(metrics.contentWidth),
+          .height = static_cast<facebook::react::Float>(metrics.contentHeight)};
+      event.containerSize = {
+          .width = static_cast<facebook::react::Float>(metrics.containerWidth),
+          .height = static_cast<facebook::react::Float>(metrics.containerHeight)};
+      event.layoutMeasurement = event.containerSize;
+      event.eventCount = metrics.eventCount;
+      event.zoomScale = 1;
+      event.target = tag;
+      switch (type) {
+        case nucleus::react::TextInputEventType::Focus:
+          emitter->onFocus(event);
+          break;
+        case nucleus::react::TextInputEventType::Blur:
+          emitter->onBlur(event);
+          break;
+        case nucleus::react::TextInputEventType::Change:
+          emitter->onChange(event);
+          break;
+        case nucleus::react::TextInputEventType::SelectionChange:
+          emitter->onSelectionChange(event);
+          break;
+        case nucleus::react::TextInputEventType::SubmitEditing:
+          emitter->onSubmitEditing(event);
+          break;
+        case nucleus::react::TextInputEventType::EndEditing:
+          emitter->onEndEditing(event);
+          break;
+        case nucleus::react::TextInputEventType::ContentSizeChange:
+          emitter->onContentSizeChange(event);
+          break;
+      }
+    }
+
+    void dispatchImageEvent(
+        facebook::react::Tag tag,
+        nucleus::react::ImageEventType type,
+        const std::string &uri,
+        double width,
+        double height,
+        const std::string &message) {
+      const auto view = mountingObserver_.mountedView(tag);
+      if (!view.has_value() || view->eventEmitter == nullptr ||
+          view->componentName == nullptr ||
+          std::string_view(view->componentName) != "Image") {
+        return;
+      }
+      const auto emitter =
+          std::static_pointer_cast<const facebook::react::ImageEventEmitter>(view->eventEmitter);
+      switch (type) {
+        case nucleus::react::ImageEventType::LoadStart:
+          emitter->onLoadStart();
+          break;
+        case nucleus::react::ImageEventType::Load: {
+          facebook::react::ImageSource source;
+          source.type = facebook::react::ImageSource::Type::Remote;
+          source.uri = uri;
+          source.size = {.width = static_cast<facebook::react::Float>(width),
+                         .height = static_cast<facebook::react::Float>(height)};
+          source.scale = 1;
+          emitter->onLoad(source);
+          break;
+        }
+        case nucleus::react::ImageEventType::Error: {
+          facebook::react::ImageErrorInfo error;
+          error.error = message;
+          emitter->onError(error);
+          break;
+        }
+        case nucleus::react::ImageEventType::LoadEnd:
+          emitter->onLoadEnd();
+          break;
+      }
+    }
+
+    void dispatchTextInputKeyPress(
+        facebook::react::Tag tag,
+        const std::string &key,
+        int eventCount) {
+      if (const auto emitter = textInputEmitter(tag)) {
+        emitter->onKeyPress({.text = key, .eventCount = eventCount});
+      }
+    }
+
+    // A text input's edited text into its Fabric state, with the attributes
+    // its props give typed text, as React Native's iOS text input records it.
+    void updateTextInputState(facebook::react::Tag tag, const std::string &text, int eventCount) {
+      const auto view = mountingObserver_.mountedView(tag);
+      if (!view.has_value() || view->state == nullptr || view->props == nullptr ||
+          view->componentName == nullptr ||
+          std::string_view(view->componentName) != "TextInput") {
+        return;
+      }
+      const auto state = std::static_pointer_cast<
+          const facebook::react::ConcreteState<facebook::react::TextInputState>>(view->state);
+      const auto &props = static_cast<const facebook::react::TextInputProps &>(*view->props);
+      auto data = state->getData();
+      facebook::react::AttributedString attributedString;
+      if (!text.empty()) {
+        facebook::react::AttributedString::Fragment fragment;
+        fragment.string = text;
+        fragment.textAttributes = props.getEffectiveTextAttributes(1);
+        attributedString.appendFragment(std::move(fragment));
+      }
+      data.attributedStringBox = facebook::react::AttributedStringBox{attributedString};
+      data.mostRecentEventCount = eventCount;
+      state->updateState(std::move(data));
+    }
+
     void dispatchPointer(
         nucleus::react::PointerPhase phase,
         const nucleus::react::PointerInput &input) {
@@ -2213,15 +2382,13 @@ class ReactRuntimeHostImpl final {
       }
     }
 
+    // Thread-safe: the main actor reads it as it routes gestures.
     nucleus::react::ReactRuntimeHostFacade::ResponderState responderState(int surfaceId) const {
-      auto found = inputState_.find(static_cast<facebook::react::SurfaceId>(surfaceId));
-      if (found == inputState_.end()) {
-        return {};
-      }
-      return {
-          .isJSResponder = found->second.isJSResponder,
-          .blockNativeResponder = found->second.blockNativeResponder,
-      };
+      std::lock_guard lock(respondersMutex_);
+      auto found = responders_.find(static_cast<facebook::react::SurfaceId>(surfaceId));
+      return found == responders_.end()
+          ? nucleus::react::ReactRuntimeHostFacade::ResponderState{}
+          : found->second;
     }
 
    private:
@@ -2233,16 +2400,30 @@ class ReactRuntimeHostImpl final {
     struct SurfaceInputState {
       std::unordered_map<int, ActiveTouch> touches;
       std::unordered_map<int, facebook::react::Tag> pointerDownTargets;
-      bool isJSResponder{false};
-      bool blockNativeResponder{false};
     };
+
+    std::shared_ptr<const facebook::react::TextInputEventEmitter> textInputEmitter(
+        facebook::react::Tag tag) const {
+      const auto view = mountingObserver_.mountedView(tag);
+      if (!view.has_value() || view->eventEmitter == nullptr ||
+          view->componentName == nullptr ||
+          std::string_view(view->componentName) != "TextInput") {
+        return nullptr;
+      }
+      return std::static_pointer_cast<const facebook::react::TextInputEventEmitter>(
+          view->eventEmitter);
+    }
 
     facebook::react::SharedTouchEventEmitter touchEmitter(facebook::react::Tag tag) const {
       const auto view = mountingObserver_.mountedView(tag);
-      if (!view.has_value() || view->eventEmitter == nullptr) {
-        return nullptr;
+      if (view.has_value() && view->eventEmitter != nullptr) {
+        return std::static_pointer_cast<const facebook::react::TouchEventEmitter>(
+            view->eventEmitter);
       }
-      return std::static_pointer_cast<const facebook::react::TouchEventEmitter>(view->eventEmitter);
+      if (auto span = mountingObserver_.spanEmitter(tag)) {
+        return std::static_pointer_cast<const facebook::react::TouchEventEmitter>(span);
+      }
+      return nullptr;
     }
 
     // Reanimated's UI-thread prop updates, as React Native's iOS mounting
@@ -2276,6 +2457,7 @@ class ReactRuntimeHostImpl final {
       scheduler_->registerSurface(ref);
       logRuntimeHostf("FabricRuntime surface registered id=%d", surfaceId);
       surfaces_.emplace(id, std::move(surface));
+      surfaceCount_ = surfaces_.size();
       return ref;
     }
 
@@ -2332,7 +2514,6 @@ class ReactRuntimeHostImpl final {
     }
 
     facebook::jsi::Runtime &runtime_;
-    const JavaScriptExecutionContext &executionContext_;
     std::shared_ptr<facebook::react::ContextContainer> contextContainer_;
     std::shared_ptr<RuntimeJSCallInvoker> jsInvoker_;
     const std::shared_ptr<const int> lifetime_ = std::make_shared<const int>(0);
@@ -2344,6 +2525,12 @@ class ReactRuntimeHostImpl final {
         providerRegistries_;
     NucleusMountingObserver mountingObserver_;
     std::unordered_map<facebook::react::SurfaceId, SurfaceInputState> inputState_;
+    mutable std::mutex respondersMutex_;
+    std::unordered_map<
+        facebook::react::SurfaceId,
+        nucleus::react::ReactRuntimeHostFacade::ResponderState>
+        responders_;
+    std::atomic<std::size_t> surfaceCount_{0};
     FabricSchedulerDelegate delegate_;
     std::unique_ptr<facebook::react::Scheduler> scheduler_;
     std::unordered_map<
@@ -2418,7 +2605,7 @@ class ReactRuntimeHostImpl final {
         *runtime_,
         std::static_pointer_cast<facebook::react::CallInvoker>(jsInvoker_),
         animationFrameClock_,
-        executionContext_,
+        threads(),
         [this]() -> std::shared_ptr<facebook::react::UIManager> {
           return fabric_ == nullptr ? nullptr : fabric_->uiManager();
         });
@@ -2496,6 +2683,11 @@ class ReactRuntimeHostImpl final {
         [handler = commandHandler_](
             std::shared_ptr<facebook::react::CallInvoker> invoker) {
           return std::make_shared<HostCommandTurboModule>(std::move(invoker), handler);
+        });
+    turboModuleRegistry_.add(
+        "ImageLoader",
+        [loader = imageLoader_](std::shared_ptr<facebook::react::CallInvoker> invoker) {
+          return std::make_shared<NucleusImageLoaderModule>(std::move(invoker), loader);
         });
     turboModuleRegistry_.add(
         "AppState",
@@ -3010,9 +3202,9 @@ class ReactRuntimeHostImpl final {
     sourceCodeState_->scriptURL = std::move(url);
   }
 
-  // Declared first so it outlives everything that refers to it: the call
-  // invoker, Fabric's event beats, and the animation modules.
-  JavaScriptExecutionContext executionContext_;
+  // The threads the runtime lives across, which outlive it.
+  TaskThread &javaScriptThread_;
+  std::shared_ptr<MainQueue> mainQueue_;
   // Declared before `runtime_` so it outlives the JS runtime. The
   // TurboModuleBinding lambda installed on the runtime captures a raw
   // pointer to the registry; the registry must remain valid until that
@@ -3020,7 +3212,11 @@ class ReactRuntimeHostImpl final {
   std::shared_ptr<NetworkTransportOwner> networkTransport_;
   std::shared_ptr<BlobStore> blobStore_;
   TurboModuleRegistry turboModuleRegistry_;
-  std::unique_ptr<facebook::jsi::Runtime> runtime_;
+  std::shared_ptr<facebook::hermes::HermesRuntime> runtime_;
+  // Declared after `runtime_`, so the inspector lets go of the runtime first.
+  std::unique_ptr<facebook::react::jsinspector_modern::HermesRuntimeTargetDelegate>
+      runtimeTargetDelegate_;
+  std::unique_ptr<InspectorRuntimeRegistration> inspectorRegistration_;
   // Declared after `runtime_` so both registries destroy their live
   // jsi::Functions before the runtime.
   std::unique_ptr<facebook::react::TimerManager> timerManager_;
@@ -3033,11 +3229,14 @@ class ReactRuntimeHostImpl final {
   std::shared_ptr<HostCommandHandler> commandHandler_ =
       std::make_shared<HostCommandHandler>();
   std::unique_ptr<FabricRuntime> fabric_;
+  // `fabric_` as the main actor reads it, cleared before Fabric goes.
+  std::atomic<const FabricRuntime *> installedFabric_{nullptr};
   std::unordered_map<std::string, facebook::jsi::Function> callableModules_;
   std::unordered_map<std::string, facebook::jsi::Object> resolvedCallableModules_;
   std::shared_ptr<nucleus::react::MountingObserver> mountingObserver_;
   std::shared_ptr<DisplayMetricsState> displayMetricsState_;
   std::shared_ptr<SourceCodeState> sourceCodeState_;
+  std::shared_ptr<ImageLoaderSlot> imageLoader_ = std::make_shared<ImageLoaderSlot>();
   std::shared_ptr<AppStateState> appStateState_;
   std::shared_ptr<JavaScriptLogState> javaScriptLog_ = std::make_shared<JavaScriptLogState>();
   std::shared_ptr<facebook::react::JsErrorHandler> jsErrorHandler_;
@@ -3119,16 +3318,103 @@ RuntimeHostResult RuntimeHostResult::failure(const char *message) noexcept {
   RuntimeHostResult result;
   result.succeeded = false;
   if (message == nullptr) message = "unknown C++ exception";
-  std::strncpy(result.errorStorage.data(), message,
-               result.errorStorage.size() - 1);
+  std::strncpy(result.errorStorage.data(), message, result.errorStorage.size() - 1);
   result.errorStorage.back() = '\0';
   return result;
 }
 
-ReactRuntimeHostFacade::ReactRuntimeHostFacade(
-    NetworkTransport networkTransport) noexcept {
+// The runtime's threads. The runtime host is created, used, and destroyed on
+// the JavaScript thread; the main queue holds the main actor's share of the
+// work.
+class ReactRuntimeThreads final {
+ public:
+  ReactRuntimeThreads() : javaScript("React JavaScript"), main(std::make_shared<MainQueue>()) {}
+
+  TaskThread javaScript;
+  std::shared_ptr<MainQueue> main;
+  std::unique_ptr<ReactRuntimeHostImpl> impl;
+
+  // Queues `body` on the JavaScript thread as one task, which ends by
+  // draining microtasks. Its outcome reaches `completion`, or, without one,
+  // a failure reaches standard error under `operation`'s name.
+  //
+  // A completion is called exactly once: a task dropped because the runtime
+  // was destroyed first completes with that failure.
+  template <typename Body>
+  void post(const char *operation, ReactRuntimeHostFacade::Completion completion, Body body) {
+    auto pending = std::make_shared<PendingCompletion>(operation, std::move(completion));
+    javaScript.post([host = impl.get(), pending, body = std::move(body)]() mutable {
+      RuntimeHostResult result;
+      try {
+        body(*host, result);
+      } catch (const std::exception &exception) {
+        result = RuntimeHostResult::failure(exception.what());
+      } catch (...) {
+        result = RuntimeHostResult::failure("unknown C++ exception");
+      }
+      host->finishTask();
+      pending->finish(result);
+    });
+  }
+
+ private:
+  class PendingCompletion final {
+   public:
+    PendingCompletion(const char *operation, ReactRuntimeHostFacade::Completion completion)
+        : operation_(operation), completion_(std::move(completion)) {}
+    ~PendingCompletion() {
+      if (completion_) {
+        completion_(RuntimeHostResult::failure(
+            "the React runtime was destroyed before the call ran"));
+      }
+    }
+    PendingCompletion(const PendingCompletion &) = delete;
+    PendingCompletion &operator=(const PendingCompletion &) = delete;
+
+    void finish(const RuntimeHostResult &result) {
+      auto completion = std::exchange(completion_, nullptr);
+      if (completion) {
+        completion(result);
+      } else if (!result.succeeded) {
+        std::fprintf(
+            stderr, "React runtime: %s failed: %s\n", operation_, result.errorStorage.data());
+      }
+    }
+
+   private:
+    const char *operation_;
+    ReactRuntimeHostFacade::Completion completion_;
+  };
+};
+
+namespace {
+
+void reportMovedFrom(const ReactRuntimeHostFacade::Completion &completion) {
+  if (completion) {
+    completion(RuntimeHostResult::failure("React runtime host facade is moved-from"));
+  }
+}
+
+} // namespace
+
+ReactRuntimeHostFacade::ReactRuntimeHostFacade(NetworkTransport networkTransport) noexcept {
   try {
-    impl_ = std::make_unique<ReactRuntimeHostImpl>(std::move(networkTransport));
+    auto threads = std::make_unique<ReactRuntimeThreads>();
+    std::exception_ptr failure;
+    // Hermes is created on the thread it lives on; nothing runs JavaScript
+    // until the first call queues it.
+    threads->javaScript.runSync([&] {
+      try {
+        threads->impl = std::make_unique<ReactRuntimeHostImpl>(
+            std::move(networkTransport), threads->javaScript, threads->main);
+      } catch (...) {
+        failure = std::current_exception();
+      }
+    });
+    if (failure != nullptr) {
+      std::rethrow_exception(failure);
+    }
+    threads_ = std::move(threads);
   } catch (const std::exception &exception) {
     initializationResult_ = RuntimeHostResult::failure(exception.what());
   } catch (...) {
@@ -3136,360 +3422,349 @@ ReactRuntimeHostFacade::ReactRuntimeHostFacade(
   }
 }
 
-ReactRuntimeHostFacade::~ReactRuntimeHostFacade() noexcept = default;
+// Presentation stops first, on the main actor, then the main actor's queued
+// work goes, then the runtime, on its own thread after every task already
+// queued there, and then the thread.
+ReactRuntimeHostFacade::~ReactRuntimeHostFacade() noexcept {
+  if (threads_ == nullptr) {
+    return;
+  }
+  threads_->impl->stopPresentation();
+  threads_->main->shutdown();
+  threads_->javaScript.runSync([threads = threads_.get()] { threads->impl.reset(); });
+  threads_->javaScript.stop();
+}
 
 ReactRuntimeHostFacade::ReactRuntimeHostFacade(ReactRuntimeHostFacade &&other) noexcept
-    : impl_(std::move(other.impl_)),
+    : threads_(std::move(other.threads_)),
       initializationResult_(std::move(other.initializationResult_)) {}
 
-ReactRuntimeHostFacade &ReactRuntimeHostFacade::operator=(
-    ReactRuntimeHostFacade &&other) noexcept {
-  impl_ = std::move(other.impl_);
+ReactRuntimeHostFacade &ReactRuntimeHostFacade::operator=(ReactRuntimeHostFacade &&other) noexcept {
+  threads_ = std::move(other.threads_);
   initializationResult_ = std::move(other.initializationResult_);
   return *this;
 }
 
 RuntimeHostResult ReactRuntimeHostFacade::initializationResult() const noexcept {
-  if (impl_ != nullptr) {
+  if (threads_ != nullptr) {
     return {};
   }
   if (initializationResult_.succeeded) {
     return RuntimeHostResult::failure("React runtime host facade is moved-from");
   }
-  RuntimeHostResult result;
-  result.succeeded = false;
-  std::memcpy(result.errorStorage.data(), initializationResult_.errorStorage.data(),
-              result.errorStorage.size());
-  return result;
+  return initializationResult_;
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::evaluateBytecode(const std::string &path) noexcept {
-  return invokeRuntimeHostEntry([this, &path] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->evaluateBytecode(path.c_str());
-  });
+namespace {
+
+template <typename Body>
+void postToRuntime(
+    const std::unique_ptr<ReactRuntimeThreads> &threads,
+    const char *operation,
+    ReactRuntimeHostFacade::Completion completion,
+    Body body) {
+  if (threads == nullptr) {
+    reportMovedFrom(completion);
+    return;
+  }
+  threads->post(operation, std::move(completion), std::move(body));
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::evaluateJavaScriptSource(
+using Host = ReactRuntimeHostImpl;
+using Result = RuntimeHostResult;
+
+} // namespace
+
+void ReactRuntimeHostFacade::evaluateBytecode(const std::string &path, Completion completion) noexcept {
+  postToRuntime(threads_, "evaluateBytecode", std::move(completion),
+                [path](Host &host, Result &) { host.evaluateBytecode(path.c_str()); });
+}
+
+void ReactRuntimeHostFacade::evaluateJavaScriptSource(
     const std::string &source,
-    const std::string &sourceUrl) noexcept {
-  return invokeRuntimeHostEntry([this, &source, &sourceUrl] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->evaluateJavaScriptSource(source.c_str(), sourceUrl.c_str());
-  });
+    const std::string &sourceUrl,
+    Completion completion) noexcept {
+  postToRuntime(threads_, "evaluateJavaScriptSource", std::move(completion),
+                [source, sourceUrl](Host &host, Result &) {
+                  host.evaluateJavaScriptSource(source.c_str(), sourceUrl.c_str());
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::evaluateJavaScriptForString(
+void ReactRuntimeHostFacade::evaluateJavaScriptForString(
     const std::string &source,
-    const std::string &sourceUrl) noexcept {
-  return invokeRuntimeHostStringEntry([this, &source, &sourceUrl] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    return impl_->evaluateJavaScriptForString(source.c_str(), sourceUrl.c_str());
-  });
+    const std::string &sourceUrl,
+    Completion completion) noexcept {
+  postToRuntime(threads_, "evaluateJavaScriptForString", std::move(completion),
+                [source, sourceUrl](Host &host, Result &result) {
+                  result.stringValue =
+                      host.evaluateJavaScriptForString(source.c_str(), sourceUrl.c_str());
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::installFabric() noexcept {
-  return invokeRuntimeHostEntry([this] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->installFabricRuntime();
-  });
+void ReactRuntimeHostFacade::installFabric(Completion completion) noexcept {
+  postToRuntime(threads_, "installFabric", std::move(completion),
+                [](Host &host, Result &) { host.installFabricRuntime(); });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::registerSurface(int surfaceId) noexcept {
-  return invokeRuntimeHostEntry([this, surfaceId] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->registerSurface(surfaceId);
-  });
+void ReactRuntimeHostFacade::registerSurface(int surfaceId) noexcept {
+  postToRuntime(threads_, "registerSurface", nullptr,
+                [surfaceId](Host &host, Result &) { host.registerSurface(surfaceId); });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::configureSurface(
+void ReactRuntimeHostFacade::configureSurface(int surfaceId, double width, double height) noexcept {
+  postToRuntime(threads_, "configureSurface", nullptr,
+                [surfaceId, width, height](Host &host, Result &) {
+                  host.configureSurface(surfaceId, width, height);
+                });
+}
+
+void ReactRuntimeHostFacade::stopSurface(int surfaceId) noexcept {
+  postToRuntime(threads_, "stopSurface", nullptr,
+                [surfaceId](Host &host, Result &) { host.stopSurface(surfaceId); });
+}
+
+void ReactRuntimeHostFacade::runApplication(
     int surfaceId,
-    double width,
-    double height) noexcept {
-  return invokeRuntimeHostEntry([this, surfaceId, width, height] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->configureSurface(surfaceId, width, height);
-  });
+    const std::string &appKey,
+    Completion completion) noexcept {
+  postToRuntime(threads_, "runApplication", std::move(completion),
+                [surfaceId, appKey](Host &host, Result &) {
+                  host.reportingJavaScriptErrors(
+                      [&] { host.runApplication(surfaceId, appKey.c_str()); });
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::stopSurface(int surfaceId) noexcept {
-  return invokeRuntimeHostEntry([this, surfaceId] {
-    if (impl_ == nullptr) {
-      return;
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->stopSurface(surfaceId);
-  });
+void ReactRuntimeHostFacade::dispatchTouch(TouchPhase phase, const TouchInput &touch) noexcept {
+  postToRuntime(threads_, "dispatchTouch", nullptr,
+                [phase, touch](Host &host, Result &) { host.dispatchTouch(phase, touch); });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::runApplication(
-    int surfaceId,
-    const std::string &appKey) noexcept {
-  return invokeRuntimeHostEntry([this, surfaceId, &appKey] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->reportingJavaScriptErrors(
-        [&] { impl_->runApplication(surfaceId, appKey.c_str()); });
-  });
-}
-
-RuntimeHostResult ReactRuntimeHostFacade::dispatchTouch(
-    TouchPhase phase,
-    const TouchInput &touch) noexcept {
-  return invokeRuntimeHostEntry([this, phase, &touch] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->dispatchTouch(phase, touch);
-  });
-}
-
-RuntimeHostResult ReactRuntimeHostFacade::dispatchPointer(
-    PointerPhase phase,
-    const PointerInput &pointer) noexcept {
-  return invokeRuntimeHostEntry([this, phase, &pointer] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->dispatchPointer(phase, pointer);
-  });
-}
-
-RuntimeHostResult ReactRuntimeHostFacade::dispatchScrollEvent(
-    int tag,
-    ScrollEventType type,
-    const ScrollMetrics &metrics) noexcept {
-  return invokeRuntimeHostEntry([this, tag, type, &metrics] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->dispatchScrollEvent(tag, type, metrics);
-  });
-}
-
-RuntimeHostResult ReactRuntimeHostFacade::updateScrollContentOffset(
-    int tag,
-    double x,
-    double y) noexcept {
-  return invokeRuntimeHostEntry([this, tag, x, y] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->updateScrollContentOffset(tag, x, y);
-  });
+void ReactRuntimeHostFacade::dispatchPointer(PointerPhase phase, const PointerInput &pointer) noexcept {
+  postToRuntime(threads_, "dispatchPointer", nullptr,
+                [phase, pointer](Host &host, Result &) { host.dispatchPointer(phase, pointer); });
 }
 
 ReactRuntimeHostFacade::ResponderState ReactRuntimeHostFacade::responderState(
     int surfaceId) const noexcept {
-  if (impl_ == nullptr) {
+  if (threads_ == nullptr) {
     return {};
   }
-  const auto ownerCall = impl_->beginOwnerCall();
-  return impl_->responderState(surfaceId);
+  return threads_->impl->responderState(surfaceId);
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::drainPendingJSCalls() noexcept {
-  return invokeRuntimeHostUnsignedEntry([this] {
-    if (impl_ == nullptr) {
-      return 0u;
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    return static_cast<unsigned int>(impl_->drainPendingJSCalls());
-  });
+void ReactRuntimeHostFacade::dispatchScrollEvent(
+    int tag,
+    ScrollEventType type,
+    const ScrollMetrics &metrics) noexcept {
+  postToRuntime(threads_, "dispatchScrollEvent", nullptr,
+                [tag, type, metrics](Host &host, Result &) {
+                  host.dispatchScrollEvent(tag, type, metrics);
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::setJSWorkWakeHandler(JSWorkWake wake) noexcept {
-  return invokeRuntimeHostEntry([this, wake = std::move(wake)]() mutable {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->setJSWorkWakeHandler(std::move(wake));
-  });
+void ReactRuntimeHostFacade::updateScrollContentOffset(int tag, double x, double y) noexcept {
+  postToRuntime(threads_, "updateScrollContentOffset", nullptr,
+                [tag, x, y](Host &host, Result &) { host.updateScrollContentOffset(tag, x, y); });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::setAnimationFrameScheduler(
+void ReactRuntimeHostFacade::dispatchTextInputEvent(
+    int tag,
+    TextInputEventType type,
+    const TextInputMetrics &metrics) noexcept {
+  postToRuntime(threads_, "dispatchTextInputEvent", nullptr,
+                [tag, type, metrics](Host &host, Result &) {
+                  host.dispatchTextInputEvent(tag, type, metrics);
+                });
+}
+
+void ReactRuntimeHostFacade::dispatchImageEvent(
+    int tag,
+    ImageEventType type,
+    const std::string &uri,
+    double width,
+    double height,
+    const std::string &message) noexcept {
+  postToRuntime(threads_, "dispatchImageEvent", nullptr,
+                [tag, type, uri, width, height, message](Host &host, Result &) {
+                  host.dispatchImageEvent(tag, type, uri, width, height, message);
+                });
+}
+
+void ReactRuntimeHostFacade::dispatchTextInputKeyPress(
+    int tag,
+    const std::string &key,
+    int eventCount) noexcept {
+  postToRuntime(threads_, "dispatchTextInputKeyPress", nullptr,
+                [tag, key, eventCount](Host &host, Result &) {
+                  host.dispatchTextInputKeyPress(tag, key, eventCount);
+                });
+}
+
+void ReactRuntimeHostFacade::updateTextInputState(
+    int tag,
+    const std::string &text,
+    int eventCount) noexcept {
+  postToRuntime(threads_, "updateTextInputState", nullptr,
+                [tag, text, eventCount](Host &host, Result &) {
+                  host.updateTextInputState(tag, text, eventCount);
+                });
+}
+
+void ReactRuntimeHostFacade::setMainWake(MainWake wake) noexcept {
+  if (threads_ != nullptr) {
+    threads_->main->setWake(std::move(wake));
+  }
+}
+
+unsigned int ReactRuntimeHostFacade::drainMainQueue() noexcept {
+  if (threads_ == nullptr) {
+    return 0;
+  }
+  try {
+    return static_cast<unsigned int>(threads_->main->drain());
+  } catch (const std::exception &exception) {
+    std::fprintf(stderr, "React runtime: main-actor work failed: %s\n", exception.what());
+    return 0;
+  }
+}
+
+void ReactRuntimeHostFacade::setAnimationFrameScheduler(
     AnimationFrameRequest requestFrame,
     AnimationFrameCancel cancelFrame) noexcept {
-  return invokeRuntimeHostEntry(
-      [this,
-       requestFrame = std::move(requestFrame),
-       cancelFrame = std::move(cancelFrame)]() mutable {
-        if (impl_ == nullptr) {
-          throw std::runtime_error("React runtime host facade is moved-from");
-        }
-        const auto ownerCall = impl_->beginOwnerCall();
-        impl_->setAnimationFrameScheduler(
-            std::move(requestFrame), std::move(cancelFrame));
-      });
+  if (threads_ != nullptr) {
+    threads_->impl->setAnimationFrameScheduler(std::move(requestFrame), std::move(cancelFrame));
+  }
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::deliverAnimationFrame(
-    unsigned long long timestampNanoseconds) noexcept {
-  return invokeRuntimeHostEntry([this, timestampNanoseconds] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->reportingJavaScriptErrors([&] {
-      impl_->deliverAnimationFrame(static_cast<std::uint64_t>(timestampNanoseconds));
-    });
-  });
+void ReactRuntimeHostFacade::deliverAnimationFrame(unsigned long long timestampNanoseconds) noexcept {
+  if (threads_ == nullptr) {
+    return;
+  }
+  try {
+    threads_->impl->deliverAnimationFrame(static_cast<std::uint64_t>(timestampNanoseconds));
+  } catch (const std::exception &exception) {
+    std::fprintf(stderr, "React runtime: a frame callback failed: %s\n", exception.what());
+  }
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::emitDeviceEvent(
+void ReactRuntimeHostFacade::emitDeviceEvent(
     const std::string &name,
     const std::string &payloadJson) noexcept {
-  // emitDeviceEvent is intentionally callable from any thread; it does not
-  // touch impl_'s JSI state directly.
-  if (impl_ == nullptr) {
-    return RuntimeHostResult::failure("React runtime host facade is moved-from");
+  if (threads_ != nullptr) {
+    threads_->impl->emitDeviceEvent(name.c_str(), payloadJson.c_str());
   }
-  return invokeRuntimeHostEntry([this, &name, &payloadJson] {
-    impl_->emitDeviceEvent(name.c_str(), payloadJson.c_str());
-  });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::setCommandHandler(HostCommand handler) noexcept {
-  return invokeRuntimeHostEntry([this, handler = std::move(handler)]() mutable {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->setCommandHandler(std::move(handler));
-  });
+void ReactRuntimeHostFacade::setCommandHandler(HostCommand handler) noexcept {
+  postToRuntime(threads_, "setCommandHandler", nullptr,
+                [handler = std::move(handler)](Host &host, Result &) mutable {
+                  host.setCommandHandler(std::move(handler));
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::callFunctionOnModule(
+namespace {
+
+facebook::hermes::IHermesRootAPI &hermesRootAPI() {
+  auto *root = facebook::jsi::castInterface<facebook::hermes::IHermesRootAPI>(
+      facebook::hermes::makeHermesRootAPI());
+  if (root == nullptr) {
+    throw std::runtime_error("Hermes root API is unavailable");
+  }
+  return *root;
+}
+
+} // namespace
+
+void ReactRuntimeHostFacade::startSamplingProfiler(Completion completion) noexcept {
+  postToRuntime(threads_, "startSamplingProfiler", std::move(completion),
+                [](Host &, Result &) { hermesRootAPI().enableSamplingProfiler(); });
+}
+
+void ReactRuntimeHostFacade::stopSamplingProfiler(const std::string &path, Completion completion) noexcept {
+  postToRuntime(threads_, "stopSamplingProfiler", std::move(completion),
+                [path](Host &, Result &) {
+                  auto &root = hermesRootAPI();
+                  root.dumpSampledTraceToFile(path);
+                  root.disableSamplingProfiler();
+                });
+}
+
+void ReactRuntimeHostFacade::setImageLoader(ImageLoader loader) noexcept {
+  postToRuntime(threads_, "setImageLoader", nullptr,
+                [loader = std::move(loader)](Host &host, Result &) mutable {
+                  host.setImageLoader(std::move(loader));
+                });
+}
+
+void ReactRuntimeHostFacade::callFunctionOnModule(
     const std::string &moduleName,
     const std::string &methodName,
-    const std::string &argumentsJson) noexcept {
-  return invokeRuntimeHostEntry([this, &moduleName, &methodName, &argumentsJson] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->reportingJavaScriptErrors(
-        [&] { impl_->callFunctionOnModule(moduleName, methodName, argumentsJson); });
-  });
+    const std::string &argumentsJson,
+    Completion completion) noexcept {
+  postToRuntime(threads_, "callFunctionOnModule", std::move(completion),
+                [moduleName, methodName, argumentsJson](Host &host, Result &) {
+                  host.reportingJavaScriptErrors([&] {
+                    host.callFunctionOnModule(moduleName, methodName, argumentsJson);
+                  });
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::setJavaScriptLogHandler(
-    JavaScriptLogHandler handler) noexcept {
-  return invokeRuntimeHostEntry([this, handler = std::move(handler)]() mutable {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->setJavaScriptLogHandler(std::move(handler));
-  });
+void ReactRuntimeHostFacade::setJavaScriptLogHandler(JavaScriptLogHandler handler) noexcept {
+  postToRuntime(threads_, "setJavaScriptLogHandler", nullptr,
+                [handler = std::move(handler)](Host &host, Result &) mutable {
+                  host.setJavaScriptLogHandler(std::move(handler));
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::enableDevelopment(DevelopmentHandler handler) noexcept {
-  return invokeRuntimeHostEntry([this, handler = std::move(handler)]() mutable {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->enableDevelopment(std::move(handler));
-  });
+void ReactRuntimeHostFacade::enableDevelopment(
+    DevelopmentHandler handler,
+    const std::string &storageDirectory) noexcept {
+  postToRuntime(threads_, "enableDevelopment", nullptr,
+                [handler = std::move(handler), storageDirectory](Host &host, Result &) mutable {
+                  host.enableDevelopment(std::move(handler), storageDirectory);
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::setAppState(const std::string &state) noexcept {
-  return invokeRuntimeHostEntry([this, &state] {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->setAppState(state.c_str());
-  });
+void ReactRuntimeHostFacade::attachInspector(const InspectorHost &inspector, Completion completion) noexcept {
+  postToRuntime(threads_, "attachInspector", std::move(completion),
+                [inspector](Host &host, Result &) { host.attachInspector(inspector); });
+}
+
+void ReactRuntimeHostFacade::setAppState(const std::string &state) noexcept {
+  postToRuntime(threads_, "setAppState", nullptr,
+                [state](Host &host, Result &) { host.setAppState(state.c_str()); });
 }
 
 unsigned int ReactRuntimeHostFacade::surfaceCount() const noexcept {
-  try {
-    if (impl_ == nullptr) {
-      return 0u;
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    return static_cast<unsigned int>(impl_->surfaceCount());
-  } catch (...) {
-    return 0u;
-  }
+  return threads_ == nullptr ? 0u : static_cast<unsigned int>(threads_->impl->surfaceCount());
 }
 
 FabricMountReport ReactRuntimeHostFacade::readFabricMountReport() const noexcept {
-  try {
-    if (impl_ == nullptr) {
-      return FabricMountReport{};
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    return impl_->readFabricMountReport();
-  } catch (...) {
-    return FabricMountReport{};
-  }
+  return threads_ == nullptr ? FabricMountReport{} : threads_->impl->readFabricMountReport();
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::setMountingObserver(
-    std::shared_ptr<MountingObserver> observer) noexcept {
-  return invokeRuntimeHostEntry([this, observer = std::move(observer)]() mutable {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->setMountingObserver(std::move(observer));
-  });
+void ReactRuntimeHostFacade::setMountingObserver(std::shared_ptr<MountingObserver> observer) noexcept {
+  postToRuntime(threads_, "setMountingObserver", nullptr,
+                [observer = std::move(observer)](Host &host, Result &) mutable {
+                  host.setMountingObserver(std::move(observer));
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::setTextMeasureFunction(
-    TextMeasureFunction measure) noexcept {
-  return invokeRuntimeHostEntry([this, measure = std::move(measure)]() mutable {
-    if (impl_ == nullptr) {
-      throw std::runtime_error("React runtime host facade is moved-from");
-    }
-    const auto ownerCall = impl_->beginOwnerCall();
-    impl_->setTextMeasureFunction(std::move(measure));
-  });
+void ReactRuntimeHostFacade::setTextMeasureFunction(TextMeasureFunction measure) noexcept {
+  postToRuntime(threads_, "setTextMeasureFunction", nullptr,
+                [measure = std::move(measure)](Host &host, Result &) mutable {
+                  host.setTextMeasureFunction(std::move(measure));
+                });
 }
 
-RuntimeHostResult ReactRuntimeHostFacade::setDisplayMetrics(
+void ReactRuntimeHostFacade::setDisplayMetrics(
     double width,
     double height,
     double scale,
     double fontScale) noexcept {
-  if (impl_ == nullptr) {
-    return RuntimeHostResult::failure("React runtime host facade is moved-from");
+  if (threads_ != nullptr) {
+    threads_->impl->setDisplayMetrics(width, height, scale, fontScale);
   }
-  // Thread-safe: the impl's `displayMetricsState_` is mutex-protected
-  // and the TurboModule reads it on demand. Safe to call from any
-  // thread (the compositor frame-update path is main-thread today,
-  // but networking-driven hot-reload may not be).
-  return invokeRuntimeHostEntry([this, width, height, scale, fontScale] {
-    impl_->setDisplayMetrics(width, height, scale, fontScale);
-  });
 }
 
 bool ReactRuntimeHostFacade::hermesCanCreateRuntime() noexcept {

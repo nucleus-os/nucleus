@@ -1,3 +1,4 @@
+import Foundation
 import NucleusReactRuntimeCxx
 internal import NucleusUI
 import NucleusUITestSupport
@@ -31,6 +32,10 @@ private final class RecordingInputSink: ReactSurfaceInputSink {
         case pointer(ReactPointerPhase, ReactPointerInput)
         case scroll(ReactScrollEventType, tag: Int, ReactScrollMetrics)
         case scrollState(tag: Int, Point)
+        case textInput(ReactTextInputEventType, tag: Int, ReactTextInputMetrics)
+        case keyPress(tag: Int, key: String, eventCount: Int)
+        case textInputState(tag: Int, text: String, eventCount: Int)
+        case image(ReactImageEvent, tag: Int, uri: String)
     }
 
     var dispatches: [Dispatch] = []
@@ -54,8 +59,30 @@ private final class RecordingInputSink: ReactSurfaceInputSink {
         dispatches.append(.scrollState(tag: tag, offset))
     }
 
+    func dispatchTextInputEvent(
+        _ type: ReactTextInputEventType, tag: Int, metrics: ReactTextInputMetrics
+    ) {
+        dispatches.append(.textInput(type, tag: tag, metrics))
+    }
+
+    func dispatchTextInputKeyPress(tag: Int, key: String, eventCount: Int) {
+        dispatches.append(.keyPress(tag: tag, key: key, eventCount: eventCount))
+    }
+
+    func updateTextInputState(tag: Int, text: String, eventCount: Int) {
+        dispatches.append(.textInputState(tag: tag, text: text, eventCount: eventCount))
+    }
+
+    func dispatchImageEvent(_ event: ReactImageEvent, tag: Int, uri: String) {
+        dispatches.append(.image(event, tag: tag, uri: uri))
+    }
+
     func responderState(surfaceID: Int) -> ReactResponderState {
         responder
+    }
+
+    var imageEvents: [ReactImageEvent] {
+        dispatches.compactMap { if case .image(let event, _, _) = $0 { event } else { nil } }
     }
 
     /// The scroll events other than `scroll`, in order.
@@ -113,13 +140,14 @@ private struct MountedSurface {
     }
 
     func create(
-        _ tag: Int, frame: Rect, style: MountViewStyle = MountViewStyle(), in parent: Int? = nil
+        _ tag: Int, frame: Rect, style: MountViewStyle = MountViewStyle(), in parent: Int? = nil,
+        componentName: String = "View"
     ) {
         consumer.enqueue(
             .create(
                 surfaceID: surfaceID,
                 tag: tag,
-                componentName: "View",
+                componentName: componentName,
                 component: .view(MountViewSnapshot(nativeID: "", frame: frame, style: style))))
         consumer.enqueue(
             .insert(
@@ -140,6 +168,27 @@ private struct MountedSurface {
                     props)))
         consumer.enqueue(
             .insert(surfaceID: surfaceID, parentTag: surfaceID, childTag: tag, index: Int.max))
+    }
+
+    func createImage(_ tag: Int, frame: Rect, props: ReactImageProps) {
+        consumer.enqueue(
+            .create(
+                surfaceID: surfaceID,
+                tag: tag,
+                componentName: "Image",
+                component: .image(
+                    MountViewSnapshot(nativeID: "", frame: frame, style: MountViewStyle()), props)))
+        consumer.enqueue(
+            .insert(surfaceID: surfaceID, parentTag: surfaceID, childTag: tag, index: Int.max))
+    }
+
+    func updateImage(_ tag: Int, frame: Rect, props: ReactImageProps) {
+        consumer.enqueue(
+            .update(
+                surfaceID: surfaceID,
+                tag: tag,
+                component: .image(
+                    MountViewSnapshot(nativeID: "", frame: frame, style: MountViewStyle()), props)))
     }
 
     func command(_ tag: Int, _ name: String, _ argumentsJSON: String) {
@@ -487,6 +536,37 @@ private struct MountedSurface {
 
     /// A command reaches the view the transactions before it mounted, in
     /// order, even when they drain together.
+    @Test func aDebuggingOverlayDrawsTheHighlightsItsCommandsAskFor() throws {
+        let surface = MountedSurface()
+        surface.create(
+            20, frame: Rect(x: 0, y: 0, width: 100, height: 100),
+            componentName: "DebuggingOverlay")
+        surface.commit()
+        let overlay = try #require(
+            surface.context.registry.component(for: 20) as? ReactDebuggingOverlayComponentView)
+        #expect(!overlay.view.isHitTestingEnabled)
+
+        surface.command(
+            20, "highlightElements",
+            #"[[{"x":10,"y":20,"width":30,"height":40},{"x":1,"y":2,"width":3,"height":4}]]"#)
+        surface.drain.run()
+        #expect(
+            overlay.elementHighlights == [
+                Rect(x: 10, y: 20, width: 30, height: 40), Rect(x: 1, y: 2, width: 3, height: 4),
+            ])
+        surface.command(20, "clearElementsHighlights", "[]")
+        surface.drain.run()
+        #expect(overlay.elementHighlights.isEmpty)
+
+        // A trace update outlines its element in its processed (ARGB) color.
+        surface.command(
+            20, "highlightTraceUpdates",
+            #"[[{"id":1,"rectangle":{"x":5,"y":6,"width":7,"height":8},"color":4294901760}]]"#)
+        surface.drain.run()
+        #expect(overlay.traceUpdates.map(\.rect) == [Rect(x: 5, y: 6, width: 7, height: 8)])
+        #expect(overlay.traceUpdates.first?.color == Color(1, 0, 0, 1))
+    }
+
     @Test func commandsApplyAfterTheTransactionsBeforeThem() throws {
         let sink = RecordingInputSink()
         let surface = MountedSurface(sink: sink)
@@ -560,6 +640,79 @@ private struct MountedSurface {
                 type: .scrollWheel, location: Point(x: 50, y: 50), scrollDeltaY: 1,
                 scrollSource: .wheel, scrollDetentsY: 1))
         #expect(scroll.restingTarget == Point(x: 0, y: 100))
+    }
+
+    /// An image loads through the image pipeline and reports its load with
+    /// the size its header states; its props style the view, and a source
+    /// this host cannot load reports an error.
+    @Test func anImageReportsItsLoadAndAppliesItsProps() async throws {
+        let sink = RecordingInputSink()
+        // Registration needs a resource host, which the suite's context lacks.
+        let context = UIContext(
+            services: UIHostServices(
+                textSystem: testTextSystem(),
+                pasteboard: Pasteboard(adapter: InMemoryPasteboardAdapter()),
+                imageSourceResolver: .directResourcesOnly,
+                requiresTextBackend: false,
+                diagnosticSink: { _ in }),
+            resourceHostHandle: 7,
+            runtimeHost: .inMemory())
+        func bigEndian(_ value: Int) -> [UInt8] {
+            [
+                UInt8(value >> 24 & 0xFF), UInt8(value >> 16 & 0xFF), UInt8(value >> 8 & 0xFF),
+                UInt8(value & 0xFF),
+            ]
+        }
+        let png: [UInt8] =
+            [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + bigEndian(13)
+            + Array("IHDR".utf8) + bigEndian(40) + bigEndian(20) + [8, 6, 0, 0, 0, 0, 0, 0, 0]
+        var props = ReactImageProps()
+        props.uri = "data:image/png;base64," + Data(png).base64EncodedString()
+        props.contentMode = .contain
+        props.tintColor = Color(1, 0, 0, 1)
+        props.blurRadius = 4
+        let frame = Rect(x: 0, y: 0, width: 20, height: 20)
+        let surface = context.construct {
+            let surface = MountedSurface(sink: sink)
+            surface.createImage(5, frame: frame, props: props)
+            surface.commit()
+            return surface
+        }
+        let image = try #require(
+            surface.context.registry.component(for: 5) as? ReactImageComponentView)
+        while image.imageView.loadState == .loading {
+            await Task.yield()
+        }
+        #expect(sink.imageEvents == [.loadStart, .load(Size(width: 40, height: 20)), .loadEnd])
+        #expect(image.imageView.intrinsicContentSize == Size(width: 40, height: 20))
+        #expect(image.imageView.contentMode == .contain)
+        #expect(image.imageView.tint == .fixed(Color(1, 0, 0, 1)))
+        #expect(image.imageView.blurRadius == 4)
+
+        props.uri = "asset:/missing.png"
+        context.construct {
+            surface.updateImage(5, frame: frame, props: props)
+            surface.commit()
+        }
+        #expect(
+            sink.imageEvents.suffix(2)
+                == [.error("Unsupported image source asset:/missing.png"), .loadEnd])
+
+        // A remote source's headers and cache policy reach its request.
+        let token = RemoteImageRequest.Header(name: "Authorization", value: "Bearer a")
+        props.uri = "https://images.test/avatar.png"
+        props.headers = [token]
+        props.cachePolicy = .reload
+        context.construct {
+            surface.updateImage(5, frame: frame, props: props)
+            surface.commit()
+        }
+        #expect(
+            image.imageView.source
+                == .remote(
+                    RemoteImageRequest(
+                        url: "https://images.test/avatar.png", headers: [token],
+                        cachePolicy: .reload)))
     }
 
     @Test func hoverMovesTargetTheViewUnderThePointer() throws {

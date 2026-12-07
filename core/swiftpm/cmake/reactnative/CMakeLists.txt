@@ -220,7 +220,12 @@ rn_glob(RC_SRC "${RC}" "${RN_EXCLUDE_PATTERNS}"
     react/renderer/uimanager react/renderer/uimanager/consistency react/renderer/viewtransition
     react/runtime react/runtime/hermes react/runtime/nativeviewconfig react/utils
     reactperflogger/fusebox reactperflogger/reactperflogger runtimeexecutor/platform/cxx/ReactCommon)
-add_library(react_native STATIC ${RC_SRC})
+# The components React Native's codegen generates from its own specs
+# (`DebuggingOverlay`, `Switch`, `ActivityIndicatorView`, `ModalHostView`'s
+# props, ...), which ReactCommon's components and the runtime's registry use.
+file(GLOB RN_SPEC_COMPONENT_SRC CONFIGURE_DEPENDS
+    "${RN_CODEGEN_ROOT}/react/renderer/components/FBReactNativeSpec/*.cpp")
+add_library(react_native STATIC ${RC_SRC} ${RN_SPEC_COMPONENT_SRC})
 target_compile_options(react_native PRIVATE -fexceptions -frtti ${RN_PRELUDE} ${RN_DEFS} ${RN_WARN})
 target_include_directories(react_native PUBLIC ${RN_INCLUDES} ${DEP_INCLUDES})
 

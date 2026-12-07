@@ -279,16 +279,16 @@ private func verifyMountEventPayload() -> Int32 {
     let imageNativeID = "hero"
     let text = "Nucleus"
     let imageSource = "file:///tmp/image.png"
-    let textAttributes = TextAttributesSnapshot(
-        fontFamily: "Inter",
-        fontSize: 14,
-        fontWeight: 500,
-        fontSlant: 0,
-        textColor: nil,
-        lineHeight: 18,
-        alignment: .leading,
-        maximumNumberOfLines: 1,
-        lineBreakMode: .clipping)
+    let paragraph = ReactParagraph(
+        fragments: [
+            ReactParagraph.Fragment(
+                text: text, tag: 611,
+                style: TextStyle(
+                    font: Font(
+                        descriptor: FontDescriptor(
+                            familyName: "Inter", pointSize: 14, weight: .medium))))
+        ],
+        paragraphStyle: ParagraphStyle(lineBreakMode: .byClipping, maximumLineCount: 1))
 
     consumer.enqueue(
         .create(
@@ -314,8 +314,7 @@ private func verifyMountEventPayload() -> Int32 {
                     frame: Rect(
                         x: 2, y: 3,
                         width: 40, height: 20)),
-                text: text,
-                attributes: textAttributes)))
+                paragraph)))
     consumer.enqueue(
         .create(
             surfaceID: surfaceID,
@@ -327,7 +326,7 @@ private func verifyMountEventPayload() -> Int32 {
                     frame: Rect(
                         x: 4, y: 5,
                         width: 24, height: 24)),
-                source: imageSource)))
+                imageProps(imageSource))))
     consumer.enqueue(
         .insert(
             surfaceID: surfaceID,
@@ -444,7 +443,7 @@ private func verifyMountEventPayload() -> Int32 {
                     frame: Rect(
                         x: 4, y: 5,
                         width: 32, height: 32)),
-                source: updatedText)))
+                imageProps(updatedText))))
     consumer.didFinishTransaction(
         surfaceID: Int32(surfaceID))
     guard scheduler.runNext()
@@ -516,4 +515,10 @@ private func verifyMountEventPayloadRetention() -> Int32 {
     @Test func eventsRetainOnlyMutationSpecificPayloads() {
         #expect(verifyMountEventPayloadRetention() == 0)
     }
+}
+
+private func imageProps(_ uri: String) -> ReactImageProps {
+    var props = ReactImageProps()
+    props.uri = uri
+    return props
 }

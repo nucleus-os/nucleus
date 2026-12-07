@@ -38,6 +38,24 @@ class NucleusDevSettingsModule final
   std::shared_ptr<const DevelopmentHandler> handler_;
 };
 
+// React Native's `DevMenu`: the developer menu the host draws, and the
+// settings it shares with `DevSettings`.
+class NucleusDevMenuModule final
+    : public facebook::react::NativeDevMenuCxxSpec<NucleusDevMenuModule> {
+ public:
+  NucleusDevMenuModule(
+      std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
+      std::shared_ptr<const DevelopmentHandler> handler);
+
+  void show(facebook::jsi::Runtime &rt);
+  void reload(facebook::jsi::Runtime &rt);
+  void setProfilingEnabled(facebook::jsi::Runtime &rt, bool enabled);
+  void setHotLoadingEnabled(facebook::jsi::Runtime &rt, bool enabled);
+
+ private:
+  std::shared_ptr<const DevelopmentHandler> handler_;
+};
+
 class NucleusLogBoxModule final
     : public facebook::react::NativeLogBoxCxxSpec<NucleusLogBoxModule> {
  public:
@@ -50,6 +68,24 @@ class NucleusLogBoxModule final
 
  private:
   std::shared_ptr<const DevelopmentHandler> handler_;
+};
+
+// React DevTools' hook settings, such as whether to break on console errors,
+// kept as JSON in the view's development storage, so they survive reloads and
+// launches as React Native's iOS and Android hosts keep them.
+class NucleusReactDevToolsSettingsManagerModule final
+    : public facebook::react::NativeReactDevToolsSettingsManagerCxxSpec<
+          NucleusReactDevToolsSettingsManagerModule> {
+ public:
+  NucleusReactDevToolsSettingsManagerModule(
+      std::shared_ptr<facebook::react::CallInvoker> jsInvoker,
+      std::string storageDirectory);
+
+  void setGlobalHookSettings(facebook::jsi::Runtime &rt, facebook::jsi::String settings);
+  std::optional<facebook::jsi::String> getGlobalHookSettings(facebook::jsi::Runtime &rt);
+
+ private:
+  std::string path_;
 };
 
 class NucleusDevLoadingViewModule final

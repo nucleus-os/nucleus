@@ -44,6 +44,7 @@
         "@react-native/dev-middleware": "0.89.0-rc.5",
         "@react-native/metro-config": "0.89.0-rc.5",
         "babel-plugin-react-compiler": "^1.0.0",
+        "launch-editor": "^2.14.2",
         "metro": "^0.88.1",
         "ws": "^8.23.1",
       },
@@ -88,8 +89,41 @@
         "react-native-worklets": "0.14.1",
       },
     },
+    "test-apps/image": {
+      "name": "@nucleus-os/test-app-image",
+      "version": "0.0.0",
+      "dependencies": {
+        "@nucleus-os/app": "workspace:*",
+        "react": "19.3.1",
+        "react-native": "0.89.0-rc.5",
+        "react-native-reanimated": "4.8.1",
+        "react-native-worklets": "0.14.1",
+      },
+    },
+    "test-apps/input": {
+      "name": "@nucleus-os/test-app-input",
+      "version": "0.0.0",
+      "dependencies": {
+        "@nucleus-os/app": "workspace:*",
+        "react": "19.3.1",
+        "react-native": "0.89.0-rc.5",
+        "react-native-reanimated": "4.8.1",
+        "react-native-worklets": "0.14.1",
+      },
+    },
     "test-apps/list": {
       "name": "@nucleus-os/test-app-list",
+      "version": "0.0.0",
+      "dependencies": {
+        "@nucleus-os/app": "workspace:*",
+        "react": "19.3.1",
+        "react-native": "0.89.0-rc.5",
+        "react-native-reanimated": "4.8.1",
+        "react-native-worklets": "0.14.1",
+      },
+    },
+    "test-apps/text": {
+      "name": "@nucleus-os/test-app-text",
       "version": "0.0.0",
       "dependencies": {
         "@nucleus-os/app": "workspace:*",
@@ -102,6 +136,7 @@
   },
   "patchedDependencies": {
     "react-native-worklets@0.14.1": "patches/react-native-worklets@0.14.1.patch",
+    "react-native@0.89.0-rc.5": "patches/react-native@0.89.0-rc.5.patch",
     "react-native-reanimated@4.8.1": "patches/react-native-reanimated@4.8.1.patch",
   },
   "overrides": {
@@ -306,7 +341,13 @@
 
     "@nucleus-os/test-app-counter": ["@nucleus-os/test-app-counter@workspace:test-apps/counter"],
 
+    "@nucleus-os/test-app-image": ["@nucleus-os/test-app-image@workspace:test-apps/image"],
+
+    "@nucleus-os/test-app-input": ["@nucleus-os/test-app-input@workspace:test-apps/input"],
+
     "@nucleus-os/test-app-list": ["@nucleus-os/test-app-list@workspace:test-apps/list"],
+
+    "@nucleus-os/test-app-text": ["@nucleus-os/test-app-text@workspace:test-apps/text"],
 
     "@nucleus-os/window": ["@nucleus-os/window@workspace:packages/window"],
 
@@ -673,6 +714,8 @@
     "json5": ["json5@2.2.3", "", { "bin": { "json5": "lib/cli.js" } }, "sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg=="],
 
     "keyv": ["keyv@5.6.0", "", { "dependencies": { "@keyv/serialize": "^1.1.1" } }, "sha512-CYDD3SOtsHtyXeEORYRx2qBtpDJFjRTGXUtmNEMGyzYOKj1TE3tycdlho7kA1Ufx9OYWZzg52QFBGALTirzDSw=="],
+
+    "launch-editor": ["launch-editor@2.14.2", "", { "dependencies": { "picocolors": "^1.1.1", "shell-quote": "^1.10.0" } }, "sha512-NHJEb30MGBCkmZXLZwz25t37QR4aY03ZzPYUJXOJaOa92uWwExI9SBQUuIznBYc1xkD7cJNGX7oc3Nl3sq2kQQ=="],
 
     "leven": ["leven@3.1.0", "", {}, "sha512-qsda+H8jTaUaN/x5vzW2rzc+8Rw4TAQ/4KjB46IwK5VH+IlVeeeje/EoZRpiXvIqjFgK84QffqPztGI3VBLG1A=="],
 

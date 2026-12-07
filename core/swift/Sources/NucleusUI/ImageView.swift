@@ -22,6 +22,15 @@ public enum ImageContentMode: Sendable, Equatable {
     case contain
     /// Cover the frame entirely, cropping the overflow.
     case cover
+    /// The image's own size, centred, scaled down to fit when it is larger
+    /// than the frame.
+    case center
+    /// The image's own size at the frame's top-left corner, cropped by the
+    /// frame.
+    case topLeft
+    /// The image at its own size, repeated from the top-left corner to fill
+    /// the frame.
+    case tile
 }
 
 public enum ImageLoadState: Sendable, Equatable {
@@ -40,14 +49,13 @@ public final class ImageView: View, ~Sendable {
         }
     }
 
-    /// The image's own size, when known.
+    /// The image's own size in points, as the caller states it.
     ///
-    /// Drives `intrinsicContentSize`, and is what `contain` and `cover` measure
-    /// their aspect ratio against. It is not discovered from the file: decode
-    /// happens in the renderer, so nothing on this side of the seam has seen the
-    /// pixels. A caller that knows the size states it; one that does not gets
-    /// `stretch` behaviour from the aspect-preserving modes, which is the only
-    /// honest fallback.
+    /// Drives `intrinsicContentSize`, and is what every mode but `stretch`
+    /// measures against. When it is zero the loaded resource's `pixelSize`,
+    /// which the request pipeline read from the image's header, stands in;
+    /// with neither, the other modes fill the frame as `stretch` does, which
+    /// is the only honest fallback.
     public var imageSize: Size {
         didSet {
             invalidateIntrinsicContentSize()
@@ -58,6 +66,15 @@ public final class ImageView: View, ~Sendable {
     public var contentMode: ImageContentMode = .stretch {
         didSet { if contentMode != oldValue { setNeedsDisplay() } }
     }
+
+    /// The radius, in points, of a Gaussian blur over the image.
+    public var blurRadius: Double = 0 {
+        didSet { if blurRadius != oldValue { setNeedsDisplay() } }
+    }
+
+    /// Called whenever `loadState` changes, so a consumer can report a load
+    /// beginning, finishing, or failing.
+    public var onLoadStateChange: ((ImageLoadState) -> Void)?
 
     /// Recolour the image by its alpha, keeping shape and dropping colour.
     ///
@@ -83,6 +100,13 @@ public final class ImageView: View, ~Sendable {
             guard resource !== oldValue else { return }
             image = resource?.handle
         }
+    }
+
+    /// The size every mode but `stretch` lays the image out at: `imageSize`,
+    /// or the loaded resource's pixel size when no size is stated.
+    private var effectiveImageSize: Size {
+        if imageSize.width > 0, imageSize.height > 0 { return imageSize }
+        return resource?.pixelSize ?? .zero
     }
 
     /// Retained source request. Direct files/data and named platform icons use
@@ -125,7 +149,9 @@ public final class ImageView: View, ~Sendable {
         }
     }
 
-    public private(set) var loadState: ImageLoadState = .idle
+    public private(set) var loadState: ImageLoadState = .idle {
+        didSet { if loadState != oldValue { onLoadStateChange?(loadState) } }
+    }
 
     private struct RequestInputs: Equatable {
         var source: ImageRequestSource
@@ -158,7 +184,7 @@ public final class ImageView: View, ~Sendable {
     }
 
     public override var intrinsicContentSize: Size {
-        image == nil ? .zero : imageSize
+        image == nil ? .zero : effectiveImageSize
     }
 
     public override func arrange(in rect: Rect) {
@@ -267,13 +293,15 @@ public final class ImageView: View, ~Sendable {
         }
     }
 
-    /// Where the image lands inside `bounds`, given the mode.
+    /// Where the image lands inside `bounds`, given the mode: for `tile`,
+    /// the first tile.
     ///
-    /// Aspect-preserving modes need the image's own size; without it there is no
-    /// ratio to preserve and the frame is the only information available, so they
-    /// fill it.
+    /// Every mode but `stretch` needs the image's own size; without it there
+    /// is no size to keep and the frame is the only information available, so
+    /// they fill it.
     func destinationRect() -> Rect {
         let frame = bounds.size
+        let imageSize = effectiveImageSize
         guard contentMode != .stretch,
             imageSize.width > 0, imageSize.height > 0,
             frame.width > 0, frame.height > 0
@@ -283,12 +311,18 @@ public final class ImageView: View, ~Sendable {
 
         let widthRatio = frame.width / imageSize.width
         let heightRatio = frame.height / imageSize.height
-        let scale =
-            contentMode == .contain
-            ? min(widthRatio, heightRatio)
-            : max(widthRatio, heightRatio)
+        let scale: Double =
+            switch contentMode {
+            case .contain: min(widthRatio, heightRatio)
+            case .cover: max(widthRatio, heightRatio)
+            case .center: min(1, widthRatio, heightRatio)
+            case .stretch, .topLeft, .tile: 1
+            }
 
         let size = Size(width: imageSize.width * scale, height: imageSize.height * scale)
+        if contentMode == .topLeft || contentMode == .tile {
+            return Rect(origin: .zero, size: size)
+        }
         // Centred: an off-centre letterbox or crop reads as a layout bug.
         return Rect(
             origin: Point(x: (frame.width - size.width) / 2, y: (frame.height - size.height) / 2),
@@ -301,29 +335,43 @@ public final class ImageView: View, ~Sendable {
         guard destination.size.width > 0, destination.size.height > 0 else { return }
 
         let resolvedTint = tint.map { resolve($0) }
-        let radii = cornerRadius.fitted(to: destination.size)
-        func drawImage() {
-            if radii.isUniform {
-                context.draw(
-                    image, in: destination, cornerRadius: radii.topLeft,
-                    tint: resolvedTint, saturation: saturation)
-                return
-            }
-            context.saveGState()
-            var corners = Path()
-            corners.addRoundedRect(destination, radii: radii)
-            context.clip(to: corners)
-            context.draw(image, in: destination, tint: resolvedTint, saturation: saturation)
-            context.restoreGState()
+        let radii = cornerRadius.fitted(to: bounds.size)
+        let frame = Rect(origin: .zero, size: bounds.size)
+        func drawImage(in rect: Rect) {
+            context.draw(
+                image, in: rect, tint: resolvedTint, saturation: saturation,
+                blurRadius: blurRadius)
         }
-        if contentMode == .cover {
-            // Cover overflows the frame by construction, so the frame must clip.
-            context.saveGState()
-            context.clip(to: Rect(origin: .zero, size: bounds.size))
-            drawImage()
-            context.restoreGState()
+        let overflows =
+            destination.origin.x < 0 || destination.origin.y < 0
+            || destination.origin.x + destination.size.width > frame.size.width
+            || destination.origin.y + destination.size.height > frame.size.height
+            || contentMode == .tile
+        if radii.isUniform && !overflows {
+            context.draw(
+                image, in: destination, cornerRadius: radii.topLeft,
+                tint: resolvedTint, saturation: saturation, blurRadius: blurRadius)
             return
         }
-        drawImage()
+        // Content that can overflow the frame, or rounded unevenly, is clipped
+        // to the frame's own shape.
+        context.saveGState()
+        var shape = Path()
+        shape.addRoundedRect(frame, radii: radii)
+        context.clip(to: shape)
+        if contentMode == .tile {
+            var y = 0.0
+            while y < frame.size.height {
+                var x = 0.0
+                while x < frame.size.width {
+                    drawImage(in: Rect(origin: Point(x: x, y: y), size: destination.size))
+                    x += destination.size.width
+                }
+                y += destination.size.height
+            }
+        } else {
+            drawImage(in: destination)
+        }
+        context.restoreGState()
     }
 }

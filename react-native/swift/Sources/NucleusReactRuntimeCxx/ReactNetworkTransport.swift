@@ -78,44 +78,73 @@ package final class ReactNetworkTransport: @unchecked Sendable {
                 )
             }
 
-            var request = prepared.request
-            var visited = Set<String>()
-            for redirectCount in 0...20 {
-                try Task.checkCancellation()
-                try applyCookies(to: &request)
-                guard visited.insert(request.url).inserted else {
-                    throw ReactNetworkError.redirectCycle
-                }
-
-                let response = try await httpClient.execute(request, deadline: deadline)
-                guard let responseURL = URL(string: request.url) else {
-                    throw ReactNetworkError.invalidRequest
-                }
-                cookieJar.store(response.headers["set-cookie"], from: responseURL)
-
-                if let redirect = try redirectRequest(
-                    from: request,
-                    response: response,
-                    responseURL: responseURL,
-                    redirectCount: redirectCount
-                ) {
-                    try await discardRedirectBody(response.body)
-                    request = redirect
-                    continue
-                }
-
-                try await deliver(
-                    response,
-                    callbacks: callbacks
-                )
-                callbacks.value.didComplete(std.string(), false)
-                return
-            }
-            throw ReactNetworkError.redirectLimitReached
+            let response = try await send(prepared.request, deadline: deadline)
+            try await deliver(
+                response,
+                callbacks: callbacks
+            )
+            callbacks.value.didComplete(std.string(), false)
         } catch {
             callbacks.value.didComplete(
                 std.string(String(describing: error)), isTimeout(error))
         }
+    }
+
+    /// Sends `request` with the cookies stored for its URL, following
+    /// redirects, and returns the final response.
+    private func send(
+        _ request: HTTPClientRequest,
+        deadline: NIODeadline
+    ) async throws -> HTTPClientResponse {
+        var request = request
+        var visited = Set<String>()
+        for redirectCount in 0...20 {
+            try Task.checkCancellation()
+            try applyCookies(to: &request)
+            guard visited.insert(request.url).inserted else {
+                throw ReactNetworkError.redirectCycle
+            }
+
+            let response = try await httpClient.execute(request, deadline: deadline)
+            guard let responseURL = URL(string: request.url) else {
+                throw ReactNetworkError.invalidRequest
+            }
+            cookieJar.store(response.headers["set-cookie"], from: responseURL)
+
+            if let redirect = try redirectRequest(
+                from: request,
+                response: response,
+                responseURL: responseURL,
+                redirectCount: redirectCount
+            ) {
+                try await discardRedirectBody(response.body)
+                request = redirect
+                continue
+            }
+            return response
+        }
+        throw ReactNetworkError.redirectLimitReached
+    }
+
+    /// The body `url` answers a `GET` sending `headers` with, sharing the
+    /// transport's cookies and redirect policy with JavaScript's requests. A
+    /// status outside 200–299, or a body over `limit` bytes, is an error.
+    package func fetchBytes(
+        _ url: String,
+        headers: [(name: String, value: String)] = [],
+        limit: Int = 64 * 1_024 * 1_024
+    ) async throws -> [UInt8] {
+        var request = HTTPClientRequest(url: url)
+        for header in headers {
+            request.headers.add(name: header.name, value: header.value)
+        }
+        let response = try await send(request, deadline: .now() + .seconds(60))
+        guard (200..<300).contains(response.status.code) else {
+            _ = try? await response.body.collect(upTo: limit)
+            throw ReactNetworkError.unsuccessfulStatus(Int(response.status.code))
+        }
+        var body = try await response.body.collect(upTo: limit)
+        return body.readBytes(length: body.readableBytes) ?? []
     }
 
     private func deliver(
@@ -281,12 +310,14 @@ private enum ReactNetworkError: Error, CustomStringConvertible {
     case redirectLimitReached
     case responseRejected
     case unsupportedBody
+    case unsuccessfulStatus(Int)
 
     var description: String {
         switch self {
         case .invalidBase64Body: "invalid base64 request body"
         case .invalidRequest: "invalid HTTP request"
         case .redirectCycle: "HTTP redirect cycle detected"
+        case .unsuccessfulStatus(let code): "HTTP status \(code)"
         case .redirectBodyTooLarge: "HTTP redirect response body exceeded 64 KiB"
         case .redirectLimitReached: "HTTP redirect limit reached"
         case .responseRejected: "response body exceeded its consumer limit"

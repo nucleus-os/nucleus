@@ -1,12 +1,11 @@
 #include <NucleusReactRuntime/TextLayoutManager.hpp>
 
-#include <react/renderer/attributedstring/AttributedString.h>
+#include "ParagraphTranslation.hpp"
+
 #include <react/renderer/attributedstring/AttributedStringBox.h>
 #include <react/renderer/attributedstring/ParagraphAttributes.h>
-#include <react/renderer/attributedstring/TextAttributes.h>
 #include <react/renderer/core/LayoutConstraints.h>
 #include <react/renderer/core/LayoutPrimitives.h>
-#include <react/renderer/graphics/Color.h>
 #include <react/renderer/graphics/Size.h>
 #include <react/renderer/textlayoutmanager/TextLayoutContext.h>
 #include <react/renderer/textlayoutmanager/TextLayoutManager.h>
@@ -15,93 +14,10 @@
 #include <cmath>
 #include <memory>
 #include <utility>
-#include <vector>
 
 namespace nucleus::react {
 
 namespace {
-
-nucleus::text::TextStyle textStyle(
-    const facebook::react::TextAttributes &attributes) {
-  nucleus::text::TextStyle style;
-  style.fontFamily = attributes.fontFamily;
-  style.pointSize = std::isnan(attributes.fontSize) ? 14.0f : attributes.fontSize;
-  if (!std::isnan(attributes.lineHeight) && attributes.lineHeight > 0.0f) {
-    style.lineHeight = attributes.lineHeight;
-  }
-  if (attributes.fontWeight.has_value()) {
-    style.fontWeight = static_cast<int>(*attributes.fontWeight);
-  }
-  style.italic = attributes.fontStyle.has_value() &&
-      (*attributes.fontStyle == facebook::react::FontStyle::Italic ||
-       *attributes.fontStyle == facebook::react::FontStyle::Oblique);
-  if (attributes.foregroundColor) {
-    style.red = static_cast<float>(facebook::react::redFromColor(attributes.foregroundColor)) / 255.0f;
-    style.green = static_cast<float>(facebook::react::greenFromColor(attributes.foregroundColor)) / 255.0f;
-    style.blue = static_cast<float>(facebook::react::blueFromColor(attributes.foregroundColor)) / 255.0f;
-    style.alpha = static_cast<float>(facebook::react::alphaFromColor(attributes.foregroundColor)) / 255.0f;
-  }
-  return style;
-}
-
-nucleus::text::TextAlignment textAlignment(
-    const facebook::react::AttributedStringBox &attributedStringBox) {
-  for (const auto &fragment : attributedStringBox.getValue().getFragments()) {
-    if (!fragment.textAttributes.alignment.has_value()) {
-      continue;
-    }
-    switch (*fragment.textAttributes.alignment) {
-      case facebook::react::TextAlignment::Center:
-        return nucleus::text::TextAlignment::Center;
-      case facebook::react::TextAlignment::Right:
-        return nucleus::text::TextAlignment::Trailing;
-      case facebook::react::TextAlignment::Natural:
-      case facebook::react::TextAlignment::Left:
-      case facebook::react::TextAlignment::Justified:
-      default:
-        return nucleus::text::TextAlignment::Leading;
-    }
-  }
-  return nucleus::text::TextAlignment::Leading;
-}
-
-TextMeasureRequest buildRequest(
-    const facebook::react::AttributedStringBox &attributedStringBox,
-    const facebook::react::ParagraphAttributes &paragraphAttributes,
-    const facebook::react::LayoutConstraints &layoutConstraints) {
-  TextMeasureRequest request;
-  request.attachmentCount = 0;
-  for (const auto &fragment : attributedStringBox.getValue().getFragments()) {
-    if (fragment.isAttachment()) {
-      ++request.attachmentCount;
-      continue;
-    }
-    request.runs.push_back(nucleus::text::TextRun{
-        .text = fragment.string,
-        .style = textStyle(fragment.textAttributes),
-    });
-  }
-  if (request.runs.empty()) {
-    request.runs.push_back(nucleus::text::TextRun{});
-  }
-
-  const auto maxWidth = layoutConstraints.maximumSize.width;
-  const bool hasFiniteMaxWidth = std::isfinite(maxWidth) && maxWidth > 0.0f;
-  request.maximumWidth = hasFiniteMaxWidth ? maxWidth : 0.0f;
-
-  nucleus::text::ParagraphStyle style;
-  if (hasFiniteMaxWidth) {
-    style.width = maxWidth;
-  }
-  style.maximumNumberOfLines = paragraphAttributes.maximumNumberOfLines > 0
-      ? static_cast<uint32_t>(paragraphAttributes.maximumNumberOfLines)
-      : 0;
-  style.ellipsizeTail =
-      paragraphAttributes.ellipsizeMode == facebook::react::EllipsizeMode::Tail;
-  style.alignment = textAlignment(attributedStringBox);
-  request.paragraphStyle = std::move(style);
-  return request;
-}
 
 class SwiftTextLayoutManagerBridge final
     : public facebook::react::TextLayoutManager {
@@ -116,26 +32,29 @@ class SwiftTextLayoutManagerBridge final
   facebook::react::TextMeasurement measure(
       const facebook::react::AttributedStringBox &attributedStringBox,
       const facebook::react::ParagraphAttributes &paragraphAttributes,
-      const facebook::react::TextLayoutContext &layoutContext,
+      const facebook::react::TextLayoutContext &,
       const facebook::react::LayoutConstraints &layoutConstraints) const override {
-    (void)layoutContext;
-
-    TextMeasureRequest request = buildRequest(
-        attributedStringBox, paragraphAttributes, layoutConstraints);
-    const auto attachmentCount = request.attachmentCount;
-
-    TextMeasureResult result = measure_(request);
-
-    facebook::react::TextMeasurement::Attachments attachments;
-    attachments.reserve(attachmentCount);
-    for (std::size_t i = 0; i < attachmentCount; ++i) {
-      attachments.push_back(facebook::react::TextMeasurement::Attachment{
-          .frame = {.origin = {.x = 0, .y = 0},
-                    .size = {.width = 0, .height = 0}},
-          .isClipped = false,
-      });
+    TextMeasureRequest request{
+        .paragraph = makeAttributedParagraph(
+            attributedStringBox.getValue(), paragraphAttributes),
+        .maximumWidth = 0,
+    };
+    const auto maxWidth = layoutConstraints.maximumSize.width;
+    if (std::isfinite(maxWidth) && maxWidth > 0.0f) {
+      request.maximumWidth = maxWidth;
     }
+    const auto result = measure_(request);
 
+    // Inline views take no space yet: each reports an empty frame.
+    facebook::react::TextMeasurement::Attachments attachments;
+    for (const auto &fragment : request.paragraph.fragments) {
+      if (fragment.isAttachment) {
+        attachments.push_back(facebook::react::TextMeasurement::Attachment{
+            .frame = {.origin = {.x = 0, .y = 0}, .size = {.width = 0, .height = 0}},
+            .isClipped = false,
+        });
+      }
+    }
     return facebook::react::TextMeasurement{
         .size = layoutConstraints.clamp(facebook::react::Size{
             .width = std::ceil(std::max(0.0f, result.width)),
@@ -164,29 +83,6 @@ makeTextLayoutManager(
   } catch (...) {
     return {};
   }
-}
-
-TextMeasureRequest makeSingleRunMeasureRequest(
-    const char *text,
-    float pointSize,
-    float maximumWidth) {
-  TextMeasureRequest request;
-  nucleus::text::TextStyle style;
-  if (pointSize > 0.0f) {
-    style.pointSize = pointSize;
-  }
-  request.runs.push_back(nucleus::text::TextRun{
-      .text = text == nullptr ? std::string() : std::string(text),
-      .style = std::move(style),
-  });
-  nucleus::text::ParagraphStyle paragraphStyle;
-  if (maximumWidth > 0.0f) {
-    paragraphStyle.width = maximumWidth;
-  }
-  request.paragraphStyle = std::move(paragraphStyle);
-  request.maximumWidth = maximumWidth > 0.0f ? maximumWidth : 0.0f;
-  request.attachmentCount = 0;
-  return request;
 }
 
 } // namespace nucleus::react

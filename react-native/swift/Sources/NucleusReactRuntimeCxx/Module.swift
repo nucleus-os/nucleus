@@ -1,7 +1,11 @@
 import CxxStdlib
+import Foundation
 import NucleusFoundation
 import NucleusReactRuntimeCxxBridge
+import NucleusTextBackend
 import NucleusTextRenderingBridge
+import Synchronization
+package import NucleusUI
 
 package struct RuntimeMountReport: Sendable, Equatable {
     package var commitCount: UInt32
@@ -28,10 +32,78 @@ package func runtimeHostErrorMessage(
         as: UTF8.self)
 }
 
-private nonisolated func makeJSWorkWake(
+private nonisolated func makeMainWake(
     _ handler: @escaping @Sendable () -> Void
-) -> nucleus.react.ReactRuntimeHostFacade.JSWorkWake {
+) -> nucleus.react.ReactRuntimeHostFacade.MainWake {
     unsafe .init { handler() }
+}
+
+/// The outcome of a call queued on a runtime's JavaScript thread. The call is
+/// queued when the `RuntimeHost` method returns, so calls run in the order
+/// they were made; awaiting `value` waits for the JavaScript thread to run
+/// this one. A failure no one has awaited by then is logged.
+package final class RuntimeCall: Sendable {
+    private enum State {
+        case pending([CheckedContinuation<String, any Error>], observed: Bool)
+        case finished(Result<String, RuntimeHostOperationError>)
+    }
+
+    private let operation: String
+    private let state = Mutex(State.pending([], observed: false))
+
+    fileprivate init(_ operation: String) {
+        self.operation = operation
+    }
+
+    /// The call's result, such as the string an evaluation produced.
+    package var value: String {
+        get async throws {
+            try await withCheckedThrowingContinuation { continuation in
+                let finished: Result<String, RuntimeHostOperationError>? = state.withLock {
+                    switch $0 {
+                    case .pending(var waiters, _):
+                        waiters.append(continuation)
+                        $0 = .pending(waiters, observed: true)
+                        return nil
+                    case .finished(let result):
+                        return result
+                    }
+                }
+                if let finished {
+                    continuation.resume(with: finished.mapError { $0 as any Error })
+                }
+            }
+        }
+    }
+
+    fileprivate func finish(_ result: Result<String, RuntimeHostOperationError>) {
+        let (waiters, observed) = state.withLock { state in
+            guard case .pending(let waiters, let observed) = state else {
+                return ([CheckedContinuation<String, any Error>](), true)
+            }
+            state = .finished(result)
+            return (waiters, observed)
+        }
+        for waiter in waiters {
+            waiter.resume(with: result.mapError { $0 as any Error })
+        }
+        if case .failure(let error) = result, !observed {
+            NucleusLogger(subsystem: "react-runtime").error("\(operation) failed: \(error)")
+        }
+    }
+}
+
+/// Called once, on the JavaScript thread, with the outcome of the call it was
+/// handed to.
+private nonisolated func makeCompletion(
+    _ call: RuntimeCall
+) -> nucleus.react.ReactRuntimeHostFacade.Completion {
+    unsafe .init { result in
+        call.finish(
+            result.succeeded
+                ? .success(String(result.stringValue))
+                : .failure(RuntimeHostOperationError(message: runtimeHostErrorMessage(result))))
+    }
 }
 
 private nonisolated func makeAnimationFrameRequest(
@@ -40,8 +112,8 @@ private nonisolated func makeAnimationFrameRequest(
     unsafe .init { handler() }
 }
 
-/// Runs within a runtime call: the request is copied out of the borrowed C++
-/// value before the hop to the main actor.
+/// Runs on the JavaScript thread: the request is copied out of the borrowed
+/// C++ value before the hop to the main actor.
 private nonisolated func makeDevelopmentHandler(
     _ handler: @escaping @MainActor @Sendable (ReactDevelopmentRequest) -> Void
 ) -> nucleus.react.DevelopmentHandler {
@@ -53,7 +125,7 @@ private nonisolated func makeDevelopmentHandler(
     }
 }
 
-/// Runs within a runtime call: the entry is copied out of the borrowed C++
+/// Runs on the JavaScript thread: the entry is copied out of the borrowed C++
 /// value before `handler` sees it.
 private nonisolated func makeJavaScriptLogHandler(
     _ handler: @escaping @Sendable (ReactJavaScriptLog) -> Void
@@ -69,13 +141,23 @@ private nonisolated func makeAnimationFrameCancel(
     unsafe .init { handler() }
 }
 
+/// One React runtime, which runs on a JavaScript thread of its own. The host
+/// belongs to the main actor: its calls queue work on the JavaScript thread
+/// and return, and those whose outcome matters are `async`, completing when
+/// the JavaScript thread has done the work. Work the runtime hands the main
+/// actor, such as Reanimated's UI jobs, runs when the main actor next turns.
 @MainActor
 @safe package final class RuntimeHost {
     private var facade: nucleus.react.ReactRuntimeHostFacade
     private let networkTransport: ReactNetworkTransport
     package let mountConsumer: MountConsumer
 
-    package init() throws {
+    /// A runtime whose text Fabric measures with `textSystem`: the text system
+    /// of the views the runtime mounts, so measured and drawn text agree. A
+    /// runtime that mounts no views measures with a Skia text system of its
+    /// own.
+    package init(textSystem: TextSystem? = nil) throws {
+        let textSystem = textSystem ?? Self.standaloneTextSystem()
         guard
             nucleus.text.installTextRenderingBridge()
                 != nucleus.text.TextRenderingBridgeInstallStatus
@@ -92,48 +174,78 @@ private nonisolated func makeAnimationFrameCancel(
         facade = nucleus.react.ReactRuntimeHostFacade(
             networkTransport.makeFacade())
         try requireSuccess(facade.initializationResult())
-        try requireSuccess(
-            unsafe facade.setMountingObserver(
-                nucleus.react.makeMountingObserver(
-                    .init { mutation in
-                        consumer.didMount(mutation)
-                    },
-                    .init { surfaceID in
-                        consumer.didFinishTransaction(surfaceID: surfaceID)
-                    },
-                    .init { surfaceID, tag, name, argumentsJSON in
-                        consumer.didDispatchCommand(
-                            surfaceID: surfaceID,
-                            tag: tag,
-                            name: String(name),
-                            argumentsJSON: String(argumentsJSON))
-                    }
-                )
-            ))
-        let textLayout = DefaultTextLayoutHandler()
-        try requireSuccess(
-            unsafe facade.setTextMeasureFunction(
-                .init { request in
-                    textLayout.measure(request)
+        unsafe facade.setMountingObserver(
+            nucleus.react.makeMountingObserver(
+                .init { mutation in
+                    consumer.didMount(mutation)
+                },
+                .init { surfaceID in
+                    consumer.didFinishTransaction(surfaceID: surfaceID)
+                },
+                .init { surfaceID, tag, name, argumentsJSON in
+                    consumer.didDispatchCommand(
+                        surfaceID: surfaceID,
+                        tag: tag,
+                        name: String(name),
+                        argumentsJSON: String(argumentsJSON))
                 }
-            ))
+            )
+        )
+        // Fabric lays text out on the JavaScript thread, through the text
+        // system's measurer.
+        guard let textMeasurer = textSystem.measurer else {
+            throw RuntimeHostOperationError(
+                message: "the runtime's text system has no text backend installed")
+        }
+        let measurer = ReactTextMeasurer(textMeasurer)
+        unsafe facade.setTextMeasureFunction(.init { request in measurer.measure(request) })
+        unsafe facade.setMainWake(
+            makeMainWake { [weak self] in
+                Task { @MainActor in self?.drainMainQueue() }
+            })
     }
 
-    package func evaluateBytecode(at path: String) throws {
-        try requireSuccess(facade.evaluateBytecode(std.string(path)))
+    /// Runs the work the runtime queued for the main actor.
+    private func drainMainQueue() {
+        _ = facade.drainMainQueue()
     }
 
-    package func installFabric() throws {
-        try requireSuccess(facade.installFabric())
+    /// Queues `call` on the JavaScript thread, with a completion that
+    /// reports its outcome to the returned handle.
+    private func perform(
+        _ operation: String,
+        _ call: (
+            inout nucleus.react.ReactRuntimeHostFacade,
+            nucleus.react.ReactRuntimeHostFacade.Completion
+        ) -> Void
+    ) -> RuntimeCall {
+        let runtimeCall = RuntimeCall(operation)
+        call(&facade, makeCompletion(runtimeCall))
+        return runtimeCall
     }
 
-    package func registerSurface(id: Int) throws {
-        try requireSuccess(facade.registerSurface(CInt(id)))
+    private static func standaloneTextSystem() -> TextSystem {
+        let textSystem = TextSystem()
+        SkiaTextLayoutBackend.install(in: textSystem)
+        return textSystem
     }
 
-    package func configureSurface(id: Int, width: Double, height: Double) throws {
-        try requireSuccess(
-            facade.configureSurface(CInt(id), width, height))
+    @discardableResult
+    package func evaluateBytecode(at path: String) -> RuntimeCall {
+        perform("evaluateBytecode") { unsafe $0.evaluateBytecode(std.string(path), $1) }
+    }
+
+    @discardableResult
+    package func installFabric() -> RuntimeCall {
+        perform("installFabric") { unsafe $0.installFabric($1) }
+    }
+
+    package func registerSurface(id: Int) {
+        facade.registerSurface(CInt(id))
+    }
+
+    package func configureSurface(id: Int, width: Double, height: Double) {
+        facade.configureSurface(CInt(id), width, height)
     }
 
     /// Updates the `DeviceInfo` TurboModule's window/screen metrics so
@@ -145,88 +257,65 @@ private nonisolated func makeAnimationFrameCancel(
         height: Double,
         scale: Double = 1.0,
         fontScale: Double = 1.0
-    ) throws {
-        try requireSuccess(
-            facade.setDisplayMetrics(width, height, scale, fontScale))
+    ) {
+        facade.setDisplayMetrics(width, height, scale, fontScale)
     }
 
-    package func stopSurface(id: Int) throws {
-        try requireSuccess(facade.stopSurface(CInt(id)))
+    package func stopSurface(id: Int) {
+        facade.stopSurface(CInt(id))
     }
 
-    package func runApplication(surfaceID: Int, appKey: String) throws {
-        try requireSuccess(
-            facade.runApplication(CInt(surfaceID), std.string(appKey)))
+    @discardableResult
+    package func runApplication(surfaceID: Int, appKey: String) -> RuntimeCall {
+        perform("runApplication") {
+            unsafe $0.runApplication(CInt(surfaceID), std.string(appKey), $1)
+        }
     }
 
-    package func evaluateJavaScriptSource(_ source: String, sourceUrl: String) throws {
-        try requireSuccess(
-            facade.evaluateJavaScriptSource(
-                std.string(source),
-                std.string(sourceUrl)))
+    @discardableResult
+    package func evaluateJavaScriptSource(_ source: String, sourceUrl: String) -> RuntimeCall {
+        perform("evaluateJavaScriptSource") {
+            unsafe $0.evaluateJavaScriptSource(std.string(source), std.string(sourceUrl), $1)
+        }
     }
 
+    /// Evaluates `source` on the JavaScript thread; the call's value is its
+    /// result as a string.
     @discardableResult
     package func evaluateJavaScriptForString(
         _ source: String,
         sourceUrl: String
-    ) throws -> String {
-        let result = facade.evaluateJavaScriptForString(
-            std.string(source),
-            std.string(sourceUrl))
-        try requireSuccess(result)
-        return String(result.stringValue)
+    ) -> RuntimeCall {
+        perform("evaluateJavaScriptForString") {
+            unsafe $0.evaluateJavaScriptForString(std.string(source), std.string(sourceUrl), $1)
+        }
     }
 
-    @discardableResult
-    package func drainPendingJSCalls() throws -> UInt32 {
-        let result = facade.drainPendingJSCalls()
-        try requireSuccess(result)
-        return UInt32(result.unsignedValue)
-    }
-
-    /// Install the embedding event loop's cross-thread JS-work wake. The
-    /// closure runs on whichever thread first queues work onto an empty
-    /// invoker queue, and the runtime retires it once no signal can still
-    /// reference it.
-    package func setJSWorkWakeHandler(
-        _ handler: @escaping @Sendable () -> Void
-    ) throws {
-        try requireSuccess(
-            unsafe facade.setJSWorkWakeHandler(makeJSWorkWake(handler)))
-    }
-
-    /// Installs the platform's one-shot presentation callback. All native and
-    /// JavaScript animation demand in this runtime is coalesced onto it.
+    /// Installs the platform's one-shot presentation callback, which the
+    /// runtime calls on the main actor. All native and JavaScript animation
+    /// demand in this runtime is coalesced onto it.
     package func setAnimationFrameScheduler(
         request: @escaping @Sendable () -> Bool,
         cancel: @escaping @Sendable () -> Void
-    ) throws {
-        try requireSuccess(
-            unsafe facade.setAnimationFrameScheduler(
-                makeAnimationFrameRequest(request),
-                makeAnimationFrameCancel(cancel)
-            ))
+    ) {
+        unsafe facade.setAnimationFrameScheduler(
+            makeAnimationFrameRequest(request),
+            makeAnimationFrameCancel(cancel))
     }
 
     /// Delivers one monotonic platform presentation timestamp.
-    package func deliverAnimationFrame(timestampNanoseconds: UInt64) throws {
-        try requireSuccess(
-            facade.deliverAnimationFrame(timestampNanoseconds))
+    package func deliverAnimationFrame(timestampNanoseconds: UInt64) {
+        facade.deliverAnimationFrame(timestampNanoseconds)
     }
 
     /// Thread-safe. Queues a device event with the given name and optional
-    /// JSON-encoded payload; it is delivered the next time
-    /// `drainPendingJSCalls` runs.
-    package func emitDeviceEvent(name: String, payloadJson: String = "") throws {
-        try requireSuccess(
-            facade.emitDeviceEvent(
-                std.string(name),
-                std.string(payloadJson)))
+    /// JSON-encoded payload on the JavaScript thread.
+    package func emitDeviceEvent(name: String, payloadJson: String = "") {
+        facade.emitDeviceEvent(std.string(name), std.string(payloadJson))
     }
 
-    package func setAppState(_ state: String) throws {
-        try requireSuccess(facade.setAppState(std.string(state)))
+    package func setAppState(_ state: String) {
+        facade.setAppState(std.string(state))
     }
 
     /// Install the JS→native command handler. JS initiates
@@ -241,47 +330,151 @@ private nonisolated func makeAnimationFrameCancel(
                 String,
                 String
             ) -> Void
-    ) throws {
-        try requireSuccess(
-            unsafe facade.setCommandHandler(
-                .init { command, argsJson in
-                    // Runs within a runtime call. Both parameters borrow locals the
-                    // TurboModule call destroys on return, so copy them before
-                    // the task rather than capturing the references.
-                    let commandValue = String(command)
-                    let argsJsonValue = String(argsJson)
+    ) {
+        unsafe facade.setCommandHandler(
+            .init { command, argsJson in
+                // Runs on the JavaScript thread. Both parameters borrow
+                // locals the TurboModule call destroys on return, so copy
+                // them before the task rather than capturing the
+                // references.
+                let commandValue = String(command)
+                let argsJsonValue = String(argsJson)
+                Task { @MainActor in
+                    handler(commandValue, argsJsonValue)
+                }
+            })
+    }
+
+    /// Loads this runtime's images through `pipeline`: remote images are
+    /// fetched with the runtime's network transport, sharing JavaScript's
+    /// cookies, and `Image.getSize`, `Image.prefetch`, and `Image.queryCache`
+    /// answer from the pipeline.
+    package func installImagePipeline(_ pipeline: ImageRequestPipeline) {
+        let transport = networkTransport
+        pipeline.remoteImageLoader = RemoteImageLoader { request in
+            try await transport.fetchBytes(
+                request.url, headers: request.headers.map { ($0.name, $0.value) })
+        }
+        unsafe facade.setImageLoader(
+            nucleus.react.ImageLoader(
+                .init { uri, headers, completion in
+                    let completion = ImageCompletion(completion)
+                    let uri = String(uri)
+                    let headers = headers.map {
+                        RemoteImageRequest.Header(
+                            name: String($0.name), value: String($0.value))
+                    }
                     Task { @MainActor in
-                        handler(commandValue, argsJsonValue)
+                        switch await Self.resolve(uri, headers: headers, in: pipeline) {
+                        case .success(let resolved):
+                            guard let size = resolved.pixelSize else {
+                                completion.value.reject(
+                                    std.string("\(uri) has no size of its own"))
+                                return
+                            }
+                            completion.value.resolve(size.width, size.height)
+                        case .failure(let failure):
+                            completion.value.reject(std.string(failure.message))
+                        }
+                    }
+                },
+                .init { uri, completion in
+                    let completion = ImageCompletion(completion)
+                    let uri = String(uri)
+                    Task { @MainActor in
+                        switch await Self.resolve(uri, in: pipeline) {
+                        case .success: completion.value.resolve()
+                        case .failure(let failure):
+                            completion.value.reject(std.string(failure.message))
+                        }
+                    }
+                },
+                .init { uris, completion in
+                    let completion = ImageCompletion(completion)
+                    let uris = uris.map { String($0) }
+                    Task { @MainActor in
+                        var cached = nucleus.react.ImageCacheQueryCompletion.CachedFlags()
+                        for uri in uris {
+                            let source = ReactImageProps.requestSource(for: uri)
+                            let held = source.flatMap { pipeline.cachedResolution(for: $0) }
+                            cached.push_back(held == nil ? 0 : 1)
+                        }
+                        completion.value.resolve(cached)
                     }
                 }))
     }
 
+    private struct ImageLoadFailure: Error {
+        let message: String
+    }
+
+    @MainActor
+    private static func resolve(
+        _ uri: String, headers: [RemoteImageRequest.Header] = [], in pipeline: ImageRequestPipeline
+    ) async -> Result<ResolvedImageSource, ImageLoadFailure> {
+        guard let source = ReactImageProps.requestSource(for: uri, headers: headers) else {
+            return .failure(ImageLoadFailure(message: "Unsupported image source \(uri)"))
+        }
+        switch await pipeline.resolve(source) {
+        case .success(let resolved): return .success(resolved)
+        case .failure(.undecodable):
+            return .failure(ImageLoadFailure(message: "\(uri) is not an image"))
+        case .failure: return .failure(ImageLoadFailure(message: "Could not load image \(uri)"))
+        }
+    }
+
     /// Calls `method` on the JavaScript module registered as `module` through
     /// `RN$registerCallableModule`, with `arguments` encoded as a JSON array.
+    @discardableResult
     package func callFunctionOnModule(
         _ module: String,
         method: String,
         argumentsJSON: String
-    ) throws {
-        try requireSuccess(
-            facade.callFunctionOnModule(
-                std.string(module), std.string(method), std.string(argumentsJSON)))
+    ) -> RuntimeCall {
+        perform("callFunctionOnModule") {
+            unsafe $0.callFunctionOnModule(
+                std.string(module), std.string(method), std.string(argumentsJSON), $1)
+        }
     }
 
     /// Sends `console` output and the exceptions JavaScript reports to
     /// `handler`, on the JavaScript thread.
     package func setJavaScriptLogHandler(
         _ handler: @escaping @Sendable (ReactJavaScriptLog) -> Void
-    ) throws {
-        try requireSuccess(unsafe facade.setJavaScriptLogHandler(makeJavaScriptLogHandler(handler)))
+    ) {
+        unsafe facade.setJavaScriptLogHandler(makeJavaScriptLogHandler(handler))
     }
 
-    /// Registers React Native's development modules. Their requests arrive on
-    /// the main actor, after the JavaScript call that raised them returns.
+    /// Registers React Native's development modules, which keep what they
+    /// remember across launches, such as React DevTools' settings, in
+    /// `storage`. Their requests arrive on the main actor.
     package func enableDevelopment(
+        storage: URL,
         _ handler: @escaping @MainActor @Sendable (ReactDevelopmentRequest) -> Void
-    ) throws {
-        try requireSuccess(unsafe facade.enableDevelopment(makeDevelopmentHandler(handler)))
+    ) {
+        unsafe facade.enableDevelopment(makeDevelopmentHandler(handler), std.string(storage.path))
+    }
+
+    /// Registers the runtime with `inspector`'s page, so React Native
+    /// DevTools debugs it. Call before the bundle evaluates.
+    @discardableResult
+    package func attach(to inspector: ReactInspector) -> RuntimeCall {
+        let host = inspector.host
+        return perform("attachInspector") { unsafe $0.attachInspector(host, $1) }
+    }
+
+    /// Starts Hermes's sampling profiler, which samples every Hermes runtime
+    /// in the process.
+    @discardableResult
+    package func startSamplingProfiler() -> RuntimeCall {
+        perform("startSamplingProfiler") { unsafe $0.startSamplingProfiler($1) }
+    }
+
+    /// Stops the sampling profiler and writes its profile to `path`, in the
+    /// Chrome trace format.
+    @discardableResult
+    package func stopSamplingProfiler(writingTo path: String) -> RuntimeCall {
+        perform("stopSamplingProfiler") { unsafe $0.stopSamplingProfiler(std.string(path), $1) }
     }
 
     package var surfaceCount: UInt32 {
@@ -336,7 +529,7 @@ extension RuntimeHost: ReactSurfaceInputSink {
             case .end: .End
             case .cancel: .Cancel
             }
-        reportInputFailure(facade.dispatchTouch(cxxPhase, touch), kind: "touch")
+        facade.dispatchTouch(cxxPhase, touch)
     }
 
     package func dispatchPointer(_ phase: ReactPointerPhase, _ input: ReactPointerInput) {
@@ -372,7 +565,7 @@ extension RuntimeHost: ReactSurfaceInputSink {
             case .cancel: .Cancel
             case .leave: .Leave
             }
-        reportInputFailure(facade.dispatchPointer(cxxPhase, pointer), kind: "pointer")
+        facade.dispatchPointer(cxxPhase, pointer)
     }
 
     package func dispatchScrollEvent(
@@ -404,14 +597,64 @@ extension RuntimeHost: ReactSurfaceInputSink {
             case .momentumBegin: .MomentumBegin
             case .momentumEnd: .MomentumEnd
             }
-        reportInputFailure(
-            facade.dispatchScrollEvent(CInt(tag), cxxType, cxx), kind: "scroll")
+        facade.dispatchScrollEvent(CInt(tag), cxxType, cxx)
     }
 
     package func updateScrollContentOffset(tag: Int, offset: Point) {
-        reportInputFailure(
-            facade.updateScrollContentOffset(CInt(tag), offset.x, offset.y),
-            kind: "scroll state")
+        facade.updateScrollContentOffset(CInt(tag), offset.x, offset.y)
+    }
+
+    package func dispatchTextInputEvent(
+        _ type: ReactTextInputEventType,
+        tag: Int,
+        metrics: ReactTextInputMetrics
+    ) {
+        var cxx = nucleus.react.TextInputMetrics()
+        cxx.text = std.string(metrics.text)
+        cxx.selectionStart = CInt(metrics.selection.lowerBound)
+        cxx.selectionEnd = CInt(metrics.selection.upperBound)
+        cxx.eventCount = CInt(metrics.eventCount)
+        cxx.contentWidth = metrics.contentSize.width
+        cxx.contentHeight = metrics.contentSize.height
+        cxx.containerWidth = metrics.containerSize.width
+        cxx.containerHeight = metrics.containerSize.height
+        let cxxType: nucleus.react.TextInputEventType =
+            switch type {
+            case .focus: .Focus
+            case .blur: .Blur
+            case .change: .Change
+            case .selectionChange: .SelectionChange
+            case .submitEditing: .SubmitEditing
+            case .endEditing: .EndEditing
+            case .contentSizeChange: .ContentSizeChange
+            }
+        facade.dispatchTextInputEvent(CInt(tag), cxxType, cxx)
+    }
+
+    package func dispatchTextInputKeyPress(tag: Int, key: String, eventCount: Int) {
+        facade.dispatchTextInputKeyPress(CInt(tag), std.string(key), CInt(eventCount))
+    }
+
+    package func dispatchImageEvent(_ event: ReactImageEvent, tag: Int, uri: String) {
+        var type = nucleus.react.ImageEventType.LoadStart
+        var size = Size.zero
+        var message = ""
+        switch event {
+        case .loadStart: type = .LoadStart
+        case .load(let loaded):
+            type = .Load
+            size = loaded
+        case .error(let description):
+            type = .Error
+            message = description
+        case .loadEnd: type = .LoadEnd
+        }
+        facade.dispatchImageEvent(
+            CInt(tag), type, std.string(uri), size.width, size.height, std.string(message))
+    }
+
+    package func updateTextInputState(tag: Int, text: String, eventCount: Int) {
+        facade.updateTextInputState(CInt(tag), std.string(text), CInt(eventCount))
     }
 
     package func responderState(surfaceID: Int) -> ReactResponderState {
@@ -421,15 +664,15 @@ extension RuntimeHost: ReactSurfaceInputSink {
             blockNativeResponder: state.blockNativeResponder)
     }
 
-    /// Input is fire-and-forget, as on every React Native platform: a handler
-    /// that throws reports through the runtime's error handling, and the
-    /// failure is logged rather than returned to the scene that delivered it.
-    private func reportInputFailure(
-        _ result: nucleus.react.RuntimeHostResult,
-        kind: String
-    ) {
-        guard !result.succeeded else { return }
-        NucleusLogger(subsystem: "react-runtime").error(
-            "\(kind) input dispatch failed: \(runtimeHostErrorMessage(result))")
+}
+
+/// A completion the runtime hands over on the JavaScript thread, answered
+/// later on the main actor. Each completion's callables may be invoked from any
+/// thread.
+@safe private final class ImageCompletion<Value>: @unchecked Sendable {
+    let value: Value
+
+    init(_ value: consuming Value) {
+        self.value = value
     }
 }

@@ -54,11 +54,51 @@ package struct ReactDevelopmentServer: Sendable, Equatable {
         return components.url!
     }
 
+    /// Metro's inspector socket for the device `deviceID`, through which
+    /// React Native DevTools reaches the device's pages. `deviceID` is the
+    /// device's logical identifier, which `/open-debugger` names it by.
+    package func inspectorDeviceURL(
+        deviceID: String, deviceName: String, appIdentifier: String
+    ) -> URL {
+        var components = URLComponents()
+        components.scheme = scheme == "https" ? "wss" : "ws"
+        components.host = host
+        components.port = port
+        components.path = "/inspector/device"
+        components.queryItems = [
+            URLQueryItem(name: "name", value: deviceName),
+            URLQueryItem(name: "app", value: appIdentifier),
+            URLQueryItem(name: "device", value: deviceID),
+            URLQueryItem(name: "profiling", value: "false"),
+        ]
+        return components.url!
+    }
+
+    /// Asks the server to open React Native DevTools on the device
+    /// `deviceID`'s most recently registered page.
+    package func openDebugger(deviceID: String, using client: HTTPClient = .shared) async throws {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = host
+        components.port = port
+        components.path = "/open-debugger"
+        components.queryItems = [URLQueryItem(name: "device", value: deviceID)]
+        var request = HTTPClientRequest(url: components.url!.absoluteString)
+        request.method = .POST
+        let response = try await client.execute(request, timeout: .seconds(30))
+        var body = try await response.body.collect(upTo: 1024 * 1024)
+        guard response.status == .ok else {
+            throw ReactOpenDebuggerError(
+                status: Int(response.status.code),
+                response: body.readString(length: body.readableBytes) ?? "")
+        }
+    }
+
     /// The arguments of `HMRClient.setup`: platform, bundle entry, host, port,
     /// whether Fast Refresh is on, and the scheme.
-    package var hotModuleReplacementSetupArguments: String {
+    package func hotModuleReplacementSetupArguments(fastRefresh: Bool) -> String {
         let arguments: [Any] = [
-            "nucleus", "\(entryPoint).bundle", host, port, true, scheme,
+            "nucleus", "\(entryPoint).bundle", host, port, fastRefresh, scheme,
         ]
         let data = try! JSONSerialization.data(withJSONObject: arguments)
         return String(decoding: data, as: UTF8.self)
@@ -156,6 +196,16 @@ extension ReactDevelopmentServer {
                 lineNumber: frame["lineNumber"] as? Int,
                 column: frame["column"] as? Int)
         }
+    }
+}
+
+/// The development server could not open React Native DevTools.
+package struct ReactOpenDebuggerError: Error, Sendable, CustomStringConvertible {
+    package let status: Int
+    package let response: String
+
+    package var description: String {
+        "the development server could not open React Native DevTools (\(status)): \(response)"
     }
 }
 
@@ -306,13 +356,15 @@ package struct MetroMultipartReader {
 }
 
 /// The application's connection to the server's `/message` socket. It
-/// reports `reload` broadcasts and reconnects for as long as it is running;
-/// the first connection after a lost one is reported as a reconnection, since
-/// the server may have restarted with a different build.
+/// reports `reload` and `devMenu` broadcasts and reconnects for as long as it
+/// is running; the first connection after a lost one is reported as a
+/// reconnection, since the server may have restarted with a different build.
 @MainActor
 package final class ReactPackagerConnection {
     package enum Event: Sendable, Equatable {
         case reload
+        /// The server's terminal asked for the developer menu.
+        case devMenu
         case reconnected
     }
 
@@ -375,10 +427,13 @@ package final class ReactPackagerConnection {
         guard
             let message = try? JSONSerialization.jsonObject(with: Data(text.utf8))
                 as? [String: Any],
-            message["version"] as? Int == 2,
-            message["method"] as? String == "reload"
+            message["version"] as? Int == 2
         else { return }
-        handler(.reload)
+        switch message["method"] as? String {
+        case "reload": handler(.reload)
+        case "devMenu": handler(.devMenu)
+        default: break
+        }
     }
 
     private func didDisconnect() {

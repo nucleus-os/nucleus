@@ -239,6 +239,28 @@ private final class BenchmarkTextBackend: TextLayoutBackend {
 
     var liveLayoutCount: Int { references.count }
 
+    nonisolated var measurer: TextMeasurer {
+        TextMeasurer { attributedText, containerWidth, _ in
+            let text = attributedText.string
+            let width = min(
+                containerWidth ?? .greatestFiniteMagnitude, Double(text.utf16.count) * 7)
+            let frame = Rect(x: 0, y: 0, width: max(0, width), height: 16)
+            return TextMeasurement(
+                usedRect: frame,
+                lines: [
+                    TextLayoutLine(
+                        text: text,
+                        frame: frame,
+                        baselineOffsetFromTop: 12,
+                        sourceUTF16Range: 0..<text.utf16.count,
+                        lineNumber: 0,
+                        typographicAscent: 12,
+                        typographicDescent: 4)
+                ],
+                didExceedMaximumLineCount: false)
+        }
+    }
+
     func resolveFont(_ descriptor: FontDescriptor) -> ResolvedFontDescriptor? {
         ResolvedFontDescriptor(
             familyName: descriptor.familyName ?? "Benchmark Sans",

@@ -88,6 +88,31 @@ package struct ReactScrollMetrics: Sendable, Equatable {
     package var timestamp: Double
 }
 
+/// A mounted text input's events, as React Native's `TextInputEventEmitter`
+/// names them.
+package enum ReactTextInputEventType: Sendable, Equatable {
+    case focus, blur, change, selectionChange, submitEditing, endEditing, contentSizeChange
+}
+
+/// React Native's text input event payload.
+package struct ReactTextInputMetrics: Sendable, Equatable {
+    package var text: String
+    /// In UTF-16 offsets.
+    package var selection: Range<Int>
+    package var eventCount: Int
+    package var contentSize: Size
+    package var containerSize: Size
+}
+
+/// An `<Image>`'s load event.
+package enum ReactImageEvent: Sendable, Equatable {
+    case loadStart
+    /// The source loaded; its size in pixels.
+    case load(Size)
+    case error(String)
+    case loadEnd
+}
+
 /// Where a surface's input goes: the runtime that renders it.
 @MainActor
 package protocol ReactSurfaceInputSink: AnyObject {
@@ -96,6 +121,12 @@ package protocol ReactSurfaceInputSink: AnyObject {
     func dispatchScrollEvent(_ type: ReactScrollEventType, tag: Int, metrics: ReactScrollMetrics)
     /// Records where a scroll view's content is in its Fabric state.
     func updateScrollContentOffset(tag: Int, offset: Point)
+    func dispatchTextInputEvent(
+        _ type: ReactTextInputEventType, tag: Int, metrics: ReactTextInputMetrics)
+    func dispatchTextInputKeyPress(tag: Int, key: String, eventCount: Int)
+    func dispatchImageEvent(_ event: ReactImageEvent, tag: Int, uri: String)
+    /// Records a text input's text and event count in its Fabric state.
+    func updateTextInputState(tag: Int, text: String, eventCount: Int)
     func responderState(surfaceID: Int) -> ReactResponderState
 }
 
@@ -133,6 +164,10 @@ package class ReactHostView: View {
         self.reactTag = reactTag
         super.init()
     }
+
+    /// The component a press at `location`, in this view's coordinates,
+    /// reaches. A paragraph answers the nested `Text` under the point.
+    package func reactTag(at location: Point) -> Int { reactTag }
 
     /// The pointer shape over this view, inherited from beneath when `nil`.
     package var cursor: Cursor? {
@@ -216,6 +251,8 @@ package final class ReactSurfaceTouchHandler {
 
     private struct ActiveTouch {
         var target: ReactHostView
+        /// The component the touch began on, which it targets throughout.
+        var targetTag: Int
         var identifier: Int
         var pointerID: Int
         var kind: ReactPointerKind
@@ -252,8 +289,10 @@ package final class ReactSurfaceTouchHandler {
             continueSequence(event, phase: .cancel)
             return .handled
         case .pointerMoved:
-            hoverTarget = target.reactTag
-            sink?.dispatchPointer(.move, pointerInput(event, target: target, kind: kind(of: event)))
+            let tag = target.reactTag(at: event.location)
+            hoverTarget = tag
+            sink?.dispatchPointer(
+                .move, pointerInput(event, target: target, tag: tag, kind: kind(of: event)))
             return .handled
         case .pointerEntered, .pointerExited:
             return .handled
@@ -294,8 +333,10 @@ package final class ReactSurfaceTouchHandler {
         let key = sequenceKey(event)
         let kind = kind(of: event)
         let identifier = smallestFreeIdentifier()
+        let tag = target.reactTag(at: event.location)
         let touch = ActiveTouch(
             target: target,
+            targetTag: tag,
             identifier: identifier,
             pointerID: kind == .touch ? Self.firstTouchPointerID + identifier : Self.mousePointerID,
             kind: kind)
@@ -305,10 +346,11 @@ package final class ReactSurfaceTouchHandler {
             touchInput(
                 identifier: identifier,
                 target: target,
+                tag: tag,
                 location: event.location,
                 force: event.pressure,
                 timestamp: seconds(event)))
-        var pointer = pointerInput(event, target: target, kind: kind)
+        var pointer = pointerInput(event, target: target, tag: tag, kind: kind)
         pointer.pointerID = touch.pointerID
         sink?.dispatchPointer(.down, pointer)
     }
@@ -324,10 +366,12 @@ package final class ReactSurfaceTouchHandler {
             touchInput(
                 identifier: touch.identifier,
                 target: touch.target,
+                tag: touch.targetTag,
                 location: event.location,
                 force: event.pressure,
                 timestamp: seconds(event)))
-        var pointer = pointerInput(event, target: touch.target, kind: touch.kind)
+        var pointer = pointerInput(
+            event, target: touch.target, tag: touch.targetTag, kind: touch.kind)
         pointer.pointerID = touch.pointerID
         let pointerPhase: ReactPointerPhase =
             switch phase {
@@ -342,13 +386,14 @@ package final class ReactSurfaceTouchHandler {
     private func touchInput(
         identifier: Int,
         target: ReactHostView,
+        tag: Int,
         location: Point,
         force: Double,
         timestamp: Double
     ) -> ReactTouchInput {
         ReactTouchInput(
             surfaceID: surfaceID,
-            target: target.reactTag,
+            target: tag,
             identifier: identifier,
             page: pagePoint(location, in: target),
             offset: location,
@@ -359,11 +404,12 @@ package final class ReactSurfaceTouchHandler {
     private func pointerInput(
         _ event: Event,
         target: ReactHostView,
+        tag: Int,
         kind: ReactPointerKind
     ) -> ReactPointerInput {
         ReactPointerInput(
             surfaceID: surfaceID,
-            target: target.reactTag,
+            target: tag,
             pointerID: Self.mousePointerID,
             kind: kind,
             client: pagePoint(event.location, in: target),

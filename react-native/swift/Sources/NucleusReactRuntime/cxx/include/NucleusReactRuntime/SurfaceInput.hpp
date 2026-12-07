@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include <cstdint>
 
 namespace nucleus::react {
@@ -104,6 +106,40 @@ struct ScrollMetrics {
   double targetContentOffsetY{0};
   // Monotonic seconds.
   double timestamp{0};
+};
+
+// A mounted `TextInput`'s events, as React Native's `TextInputEventEmitter`
+// names them.
+enum class TextInputEventType : int {
+  Focus = 0,
+  Blur = 1,
+  Change = 2,
+  SelectionChange = 3,
+  SubmitEditing = 4,
+  EndEditing = 5,
+  ContentSizeChange = 6,
+};
+
+// A mounted `<Image>`'s load events, as React Native's `ImageEventEmitter`
+// names them.
+enum class ImageEventType : int {
+  LoadStart = 0,
+  Load = 1,
+  Error = 2,
+  LoadEnd = 3,
+};
+
+// React Native's text input event payload.
+struct TextInputMetrics {
+  std::string text;
+  // UTF-16 offsets.
+  int selectionStart{0};
+  int selectionEnd{0};
+  int eventCount{0};
+  double contentWidth{0};
+  double contentHeight{0};
+  double containerWidth{0};
+  double containerHeight{0};
 };
 
 } // namespace nucleus::react

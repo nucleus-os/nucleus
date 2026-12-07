@@ -46,7 +46,7 @@ class DeviceEventEmitter final {
   std::optional<facebook::jsi::Function> emitFn_;
   std::atomic<bool> shutdown_{false};
 
-  // Must be called within the owner's call. Returns nullptr if the resolution
+  // Must be called on the JavaScript thread. Returns nullptr if the resolution
   // fails.
   facebook::jsi::Function *resolveEmitFn();
 };

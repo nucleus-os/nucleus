@@ -13,6 +13,20 @@ import Testing
         var glyphQueryCount = 0
         var selectionQueryCount = 0
 
+        nonisolated var measurer: TextMeasurer {
+            TextMeasurer { attributedText, _, _ in
+                TextMeasurement(
+                    usedRect: Rect(x: 0, y: 0, width: 40, height: 10),
+                    lines: [
+                        TextLayoutLine(
+                            text: attributedText.string,
+                            frame: Rect(x: 0, y: 0, width: 40, height: 10),
+                            baselineOffsetFromTop: 8)
+                    ],
+                    didExceedMaximumLineCount: false)
+            }
+        }
+
         func resolveFont(
             _ descriptor: FontDescriptor
         ) -> ResolvedFontDescriptor? {

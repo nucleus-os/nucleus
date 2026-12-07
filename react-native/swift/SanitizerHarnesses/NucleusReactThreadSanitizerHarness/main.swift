@@ -1,16 +1,18 @@
 import Foundation  // FileHandle and NSString support the subprocess sanitizer harness.
 import Glibc
 import NucleusReactRuntimeCxx
-import Synchronization
 
 private enum HarnessFailure: Error {
     case process(String)
 }
 
+/// Drives a runtime across its threads under ThreadSanitizer: the main actor
+/// queues calls and input, a detached task emits device events, the timer
+/// thread fires timers, and the JavaScript thread runs them all.
 @main
 enum NucleusReactThreadSanitizerHarness {
     @MainActor
-    static func main() {
+    static func main() async {
         do {
             let bytecode = try makeBytecode()
             defer {
@@ -18,24 +20,23 @@ enum NucleusReactThreadSanitizerHarness {
                     at: URL(fileURLWithPath: bytecode)
                         .deletingLastPathComponent())
             }
-            let wakes = Mutex(0)
             let host = try RuntimeHost()
-            try host.setJSWorkWakeHandler {
-                wakes.withLock { $0 += 1 }
+            try await host.evaluateBytecode(at: bytecode).value
+            let emitter = Task.detached { [host] in
+                for index in 0..<200 {
+                    await host.emitDeviceEvent(name: "probe", payloadJson: "\(index)")
+                }
             }
-            try host.evaluateBytecode(at: bytecode)
-            let deadline = ContinuousClock.now + .seconds(2)
-            while wakes.withLock({ $0 }) == 0,
-                ContinuousClock.now < deadline
-            {
-                usleep(1_000)
+            let deadline = ContinuousClock.now + .seconds(5)
+            var fired = ""
+            while fired != "true", ContinuousClock.now < deadline {
+                fired = try await host.evaluateJavaScriptForString(
+                    "String(globalThis.timerFired === true)", sourceUrl: "probe.js"
+                ).value
+                try await Task.sleep(for: .milliseconds(1))
             }
-            usleep(20_000)
-            guard wakes.withLock({ $0 }) == 1,
-                try host.drainPendingJSCalls() > 0
-            else {
-                exit(3)
-            }
+            await emitter.value
+            guard fired == "true" else { exit(3) }
             exit(0)
         } catch {
             FileHandle.standardError.write(
@@ -61,7 +62,7 @@ enum NucleusReactThreadSanitizerHarness {
             withIntermediateDirectories: true)
         let source = directory.appendingPathComponent("probe.js")
         let bytecode = directory.appendingPathComponent("probe.hbc")
-        try "setTimeout(function () {}, 1);\n"
+        try "setTimeout(function () { globalThis.timerFired = true; }, 1);\n"
             .write(to: source, atomically: true, encoding: .utf8)
 
         let hermesc = nativeSDKRoot + "/rn/lib/rn/hermes/bin/hermesc"

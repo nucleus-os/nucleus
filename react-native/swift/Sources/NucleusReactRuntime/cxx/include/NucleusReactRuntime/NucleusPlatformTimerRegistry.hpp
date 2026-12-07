@@ -16,9 +16,8 @@
 namespace nucleus::react {
 
 // Schedules `TimerManager::callTimer(id)` fires onto a dedicated worker thread.
-// The compositor's io_uring loop and the JS runtime live on the main thread;
-// timer fires arrive cross-thread and are routed back through the host's
-// `CallInvoker` (which queues for the next `drainPendingJSCalls` tick).
+// Timer fires arrive on that thread and are routed through the runtime's
+// `CallInvoker`, which queues them on the JavaScript thread.
 class NucleusPlatformTimerRegistry final
     : public facebook::react::PlatformTimerRegistry {
  public:

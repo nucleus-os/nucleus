@@ -310,9 +310,11 @@ public final class GraphicsContext {
     /// - Parameter saturation: `1` is untouched, `0` fully grey. Combined with a
     ///   tint it desaturates first, which is how a full-colour app icon is
     ///   recoloured without flattening it to a silhouette.
+    /// - Parameter blurRadius: the radius, in points, of a Gaussian blur over
+    ///   the image; `0` draws it sharp.
     public func draw(
         _ image: ImageHandle, in rect: Rect, cornerRadius: Double = 0,
-        tint: Color? = nil, saturation: Double = 1
+        tint: Color? = nil, saturation: Double = 1, blurRadius: Double = 0
     ) {
         guard rect.isFinite, !rect.isEmpty, image.id != 0 else { return }
         var command = PaintCommand(kind: .image)
@@ -323,6 +325,8 @@ public final class GraphicsContext {
         command.saturation = Float(
             saturation.isFinite ? min(max(0, saturation), 1) : 1)
         if tint != nil { command.flags.insert(.tintImage) }
+        // A Gaussian's visible extent is about two standard deviations.
+        command.blurSigma = Float((finiteNonnegativeFloat(blurRadius) ?? 0) / 2)
         append(command)
     }
 

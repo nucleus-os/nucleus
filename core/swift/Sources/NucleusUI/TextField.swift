@@ -88,6 +88,10 @@ open class TextField:
     public var onChange: ((TextField) -> Void)?
     /// Called when Return is pressed.
     public var onSubmit: ((TextField) -> Void)?
+    /// Called after the selection or caret moves, whether by an edit, a
+    /// click, or the keyboard, as `NSTextViewDelegate.textViewDidChangeSelection`
+    /// is.
+    public var onSelectionChange: ((TextField) -> Void)?
 
     package var model: TextEditorModel
 
@@ -639,6 +643,7 @@ open class TextField:
         notifyInputMethodOfStateChange(cause: cause)
         recordMutation(.accessibility)
         onChange?(self)
+        onSelectionChange?(self)
     }
 
     private func afterSelectionChange() {
@@ -648,6 +653,7 @@ open class TextField:
         notifyInputMethodOfStateChange()
         recordMutation(.accessibility)
         setNeedsDisplay()
+        onSelectionChange?(self)
     }
 
     private func notifyInputMethodOfStateChange(

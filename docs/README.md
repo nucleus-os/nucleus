@@ -97,16 +97,19 @@ Linux SDK above.
 1. Complete the [React Native platform completion plan](react-native-platform-completion-plan.md):
    scrolling, faithful text, text editing, and image loading, on the lanes
    that build React Native.
-2. Complete the [React Native development mode plan](react-native-development-mode-plan.md):
+2. Complete the [React Native JavaScript thread plan](react-native-javascript-thread-plan.md):
+   each runtime on a JavaScript thread of its own, mounting and Reanimated on
+   the main actor, and a view that keeps drawing while the debugger pauses.
+3. Complete the [React Native development mode plan](react-native-development-mode-plan.md):
    every development module method, the developer menu, the element
    inspector, and React Native DevTools against the running Hermes runtime.
-3. Complete Phases 7 and 8 of the
+4. Complete Phases 7 and 8 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
    pasteboard, accessibility, and menus, then React Native on macOS.
-4. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
+5. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
    fork with its core on macOS and Linux, installed in the React Native
    runtime, and the `@Nucleus` platform with NucleusUI hybrid views.
-5. Complete the [React Native SDK plan](react-native-sdk-plan.md): the
+6. Complete the [React Native SDK plan](react-native-sdk-plan.md): the
    exported native stack and `hermesc`, the bundling plugin, application and
    library modules and views through Nitro, lockstep npm publication, and the
    `react-native-basics` sample.
