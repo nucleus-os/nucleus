@@ -39,6 +39,14 @@ set(RN_DEFS
     -DJS_RUNTIME_HERMES=1 -DHERMES_V1_ENABLED=1 -DREACT_NATIVE_DEBUG=1
     -DFOLLY_NO_CONFIG=1 -DFOLLY_MOBILE=0 -DFOLLY_CFG_NO_COROUTINES=1
     -DFOLLY_HAVE_CLOCK_GETTIME=1 -DFOLLY_HAVE_PTHREAD=1 -DFMT_USE_CONSTEVAL=0)
+# The development build, against a Hermes built with its debugger: Hermes's
+# CDP agent and React Native's inspector, which React Native DevTools attaches
+# to. Every unit sees the same definitions, so headers agree with the libraries.
+option(NUCLEUS_REACT_NATIVE_DEBUGGER "Build the inspector and Hermes's debugger support" OFF)
+if(NUCLEUS_REACT_NATIVE_DEBUGGER)
+    list(APPEND RN_DEFS -DHERMES_ENABLE_DEBUGGER=1 -DREACT_NATIVE_DEBUGGER_ENABLED=1
+        -DREACT_NATIVE_DEBUGGER_ENABLED_DEVONLY=1)
+endif()
 set(RN_WARN -Wno-unused-parameter -Wno-comma -Wno-sign-compare)
 # ReactCommon names the fixed-width integer types in headers that reach
 # <cstdint> only through libc++'s transitive includes; libstdc++ does not

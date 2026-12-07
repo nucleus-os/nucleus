@@ -65,8 +65,11 @@ package struct NativeLinuxTarget: Hashable, Sendable {
         }
     }
 
+    /// The sysroot a C or C++ build of this target compiles against: the
+    /// target Swift SDK's on macos-arm64, the host itself on linux-x86_64.
     package var containerSwiftSDKRoot: String {
-        "/swift-sdk/nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
+        guard ExecutionPlatform.linuxBuild != .linuxX86_64Native else { return "/" }
+        return "/swift-sdk/nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
             + targetTriple + "/" + NucleusLinuxABI.sdkDirectoryName
     }
 
@@ -74,7 +77,7 @@ package struct NativeLinuxTarget: Hashable, Sendable {
     /// explicitly, ahead of the guest's own multiarch fallback, so the sysroot
     /// decides what a product links against wherever it carries the library.
     package var containerSysrootLibraryRoot: String {
-        containerSwiftSDKRoot + "/usr/lib/" + gnuArchitecture
+        NucleusLinuxABI.guestTargetSDK(triple: targetTriple) + "/usr/lib/" + gnuArchitecture
     }
 
 }

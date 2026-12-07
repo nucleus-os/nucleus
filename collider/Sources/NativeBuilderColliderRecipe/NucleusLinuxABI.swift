@@ -101,7 +101,10 @@ public enum NucleusLinuxABI {
     /// Where the Linux Swift SDK for a target sits inside an execution
     /// environment that mounts the SDK bundle.
     public static func guestTargetSDK(triple: String) -> String {
-        SwiftPMInvocation.ociSwiftSDKDirectory.string
+        // The linux-x86_64 role builds against the host itself: the target
+        // SDK's paths become the host's own, `<sdk>/usr/lib` becoming `/usr/lib`.
+        guard ExecutionPlatform.linuxBuild != .linuxX86_64Native else { return "" }
+        return SwiftPMInvocation.ociSwiftSDKDirectory.string
             + "/nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
             + triple + "/" + sdkDirectoryName
     }

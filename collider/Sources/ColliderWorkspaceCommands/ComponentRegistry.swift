@@ -73,9 +73,11 @@ package struct ComponentRegistry {
         let assemblerRoot = context.root.appending("collider")
         let assemblerGraph = try await context.swiftPackageGraphs.graph(
             packageRoot: assemblerRoot)
+        // Include roots are the same in every flavor.
         let nucleusIncludeRoots = nativeSDKCompilerConfiguration(
             nativeSDK: context.nativeSDKRoot(for: NativeLinuxTarget.builder),
-            placement: context.identityPathMap
+            placement: context.identityPathMap,
+            flavor: .release
         ).checkoutIncludeRoots
         let nucleusPackageRoots = nucleusGraph.manifestPaths.map {
             $0.removingLastComponent()
@@ -176,13 +178,21 @@ package struct ComponentRegistry {
             environment: recipeEnvironment,
             android: androidToolchain,
             inputs: targetSDKInputs)
-        let swiftTargetSDK = try SwiftTargetSDKColliderRecipe.prepare(
-            swiftSDKConfiguration,
-            reuseActiveGeneration: !forceSwiftSDKGeneration)
+        // The linux-x86_64 role builds against the host and has no target
+        // SDK: the host-environment record that stands in for the builder
+        // image is also its sysroot's identity, so the tasks that consume the
+        // SDK consume that record.
+        let hostBuildsLinux = ExecutionPlatform.linuxBuild == .linuxX86_64Native
+        let swiftTargetSDK =
+            hostBuildsLinux
+            ? nil
+            : try SwiftTargetSDKColliderRecipe.prepare(
+                swiftSDKConfiguration,
+                reuseActiveGeneration: !forceSwiftSDKGeneration)
         let nativeConfiguration = NativeOCIConfiguration(
             base: nativeBuilder.configuration,
-            swiftSDK: swiftTargetSDK.activeSDK,
-            nativeSysroot: swiftTargetSDK.nativeSysroot,
+            swiftSDK: swiftTargetSDK?.activeSDK ?? nativeBuilder.configuration.image,
+            nativeSysroot: swiftTargetSDK?.nativeSysroot ?? nativeBuilder.configuration.image,
             packageRootViews: nativeBuilder.packageRootViews)
         var buildContexts: [RecipeBuildContextID: SwiftPMInvocation] = [
             .hostDebug: try await context.swiftPMInvocation(),
@@ -217,24 +227,30 @@ package struct ComponentRegistry {
                     builder: nativeConfiguration,
                     checkoutRoots: checkoutRoots)
         }
-        buildContexts[
-            .androidARM64(apiLevel: androidToolchain.minimumSDK)
-        ] = try await androidSwiftPMInvocation(
-            toolchain: androidToolchain,
-            inputs: targetSDKInputs,
-            swiftSDKRoot: swiftTargetSDK.activeSDK.path,
-            swiftIncludeRoot: swiftTargetSDK.activeSwift.path
-                .removingLastComponent()
-                .removingLastComponent()
-                .appending("include"),
-            swiftExecutable: swiftTargetSDK.activeSwift.executable)
+        // Android builds from the target SDK's Android bundle, which the
+        // linux-x86_64 role does not generate until it takes swift.org's.
+        if let swiftTargetSDK {
+            buildContexts[
+                .androidARM64(apiLevel: androidToolchain.minimumSDK)
+            ] = try await androidSwiftPMInvocation(
+                toolchain: androidToolchain,
+                inputs: targetSDKInputs,
+                swiftSDKRoot: swiftTargetSDK.activeSDK.path,
+                swiftIncludeRoot: swiftTargetSDK.activeSwift.path
+                    .removingLastComponent()
+                    .removingLastComponent()
+                    .appending("include"),
+                swiftExecutable: swiftTargetSDK.activeSwift.executable)
+        }
         var configurations: [ComponentID: any RecipeConfiguration] = [
-            SwiftTargetSDKColliderRecipe.descriptor.id: swiftSDKConfiguration,
             NativeBuilderColliderRecipe.descriptor.id:
                 NativeBuilderGraphConfiguration(
                     builder: nativeConfiguration,
-                    nativeSDKRoot: context.nativeSDKRoot.removingLastComponent()),
+                    nativeSDKRoot: context.nativeSDKRoot.removingLastComponent())
         ]
+        if swiftTargetSDK != nil {
+            configurations[SwiftTargetSDKColliderRecipe.descriptor.id] = swiftSDKConfiguration
+        }
         if let shellConfiguration = hostAugmentation.shellConfiguration {
             configurations[ShellColliderRecipe.descriptor.id] = shellConfiguration
         }
@@ -269,7 +285,7 @@ package struct ComponentRegistry {
         for architecture in NativeLinuxTarget.builtArchitectures {
             let target = NativeLinuxTarget(architecture: architecture)
             targetArtifacts[target, default: ArtifactReferenceSet()]
-                .append(swiftTargetSDK.activeSDK)
+                .append(nativeConfiguration.swiftSDK)
         }
         configurations[NativeBuilderColliderRecipe.descriptor.id] =
             NativeBuilderGraphConfiguration(
@@ -358,12 +374,13 @@ package struct ComponentRegistry {
             await [
                 try ColliderStorageComponent.makeComponent(in: context),
                 try ColliderSelfComponent.makeComponent(in: context),
-                nativeBuilder.component, swiftTargetSDK.component,
+                nativeBuilder.component,
                 try CEFColliderRecipe.makeComponent(in: baseRecipeContext),
                 coreArtifacts.component,
                 reactNativeArtifacts.component,
                 waylandArtifacts.component,
             ]
+            + [swiftTargetSDK?.component].compactMap { $0 }
             + (try componentTypes.map {
                 try $0.makeComponent(in: recipeContext)
             })
@@ -1058,9 +1075,12 @@ package struct ComponentRegistry {
         let hostSwiftRuntimeLibraryDirectory = "/opt/swift/usr/lib/swift/linux"
         let hostSwiftBinaryDirectory = "/opt/swift/usr/bin"
         let placement = context.identityPathMap
+        // A debug build links the development build of React Native, which
+        // DevTools attaches to; a release build links what applications ship.
         let nativeCompiler = nativeSDKCompilerConfiguration(
             nativeSDK: nativeSDK,
-            placement: placement)
+            placement: placement,
+            flavor: configuration == .release ? .release : .development)
         let execution = SwiftPMExecution.oci(
             SwiftPMOCIExecution(
                 executionPlatform: .linuxBuild,
@@ -1206,9 +1226,13 @@ package struct ComponentRegistry {
             ] + additionalLinkerFlags,
             linkedLibraryDirectories: nativeCompiler.libraryDirectories,
             toolsets: [root.appending("swift-sdk/linux-builder-toolset.json")],
-            target: .swiftSDK(
-                name: "nucleus-swift-6.4-linux",
-                targetTriple: resolvedTriple),
+            // The linux-x86_64 role builds for its own host with the host's
+            // toolchain; macos-arm64's guest compiles against the target SDK.
+            target: ExecutionPlatform.linuxBuild == .linuxX86_64Native
+                ? .host(identity: resolvedTriple)
+                : .swiftSDK(
+                    name: "nucleus-swift-6.4-linux",
+                    targetTriple: resolvedTriple),
             execution: execution,
             toolchainIdentity: toolchainIdentity,
             scratchRoot: swiftPMRoot,
@@ -1291,7 +1315,8 @@ package struct ComponentRegistry {
         let placement = context.identityPathMap
         let nativeCompiler = nativeSDKCompilerConfiguration(
             nativeSDK: nativeSDK,
-            placement: placement)
+            placement: placement,
+            flavor: .release)
         let swiftCxxLibraries = swiftSDKRoot.appending(
             "\(inputs.androidBundleID).artifactbundle/swift-android/"
                 + "swift-resources/usr/lib/swift-aarch64/android")
@@ -1315,9 +1340,12 @@ package struct ComponentRegistry {
 
     /// Search paths a container compilation receives, named where that
     /// container sees them.
+    /// The flags that compile and link against a native SDK, with React
+    /// Native's `flavor` of Hermes and ReactCommon.
     private func nativeSDKCompilerConfiguration(
         nativeSDK: FilePath,
-        placement: IdentityPathMap
+        placement: IdentityPathMap,
+        flavor: ReactNativeNativeFlavor
     ) -> NativeSDKCompilerConfiguration {
         let root = context.layout.root
         let render = nativeSDK.appending("render")
@@ -1423,9 +1451,9 @@ package struct ComponentRegistry {
         let libraryDirectories = [
             render.appending("lib/skia-graphite"),
             render.appending("lib/skia-graphite-android-arm64"),
-            rn.appending("lib/rn/hermes"),
-            rn.appending("lib/rn/runtime/reactnative"),
-            rn.appending("lib/rn/runtime/glog"),
+            rn.appending("\(flavor.libraryRoot)/hermes"),
+            rn.appending("\(flavor.libraryRoot)/runtime/reactnative"),
+            rn.appending("\(flavor.libraryRoot)/runtime/glog"),
             rn.appending("lib/rn/support/fmt"),
             rn.appending("lib/rn/support/double-conversion/src"),
         ]
@@ -1441,9 +1469,12 @@ package struct ComponentRegistry {
         // docs/case-sensitive-build-inputs-plan.md deletes this once the
         // storage is case-sensitive.
         let caseInsensitiveStorageFlags = ["-Wno-nonportable-include-path"]
+        let flavorDefinitions = flavor.compileDefinitions.map { "-D\($0)" }
         return NativeSDKCompilerConfiguration(
-            cFlags: caseInsensitiveStorageFlags + icuIncludeFlags + includeFlags,
-            cxxFlags: caseInsensitiveStorageFlags + icuIncludeFlags + includeFlags,
+            cFlags: caseInsensitiveStorageFlags + flavorDefinitions + icuIncludeFlags
+                + includeFlags,
+            cxxFlags: caseInsensitiveStorageFlags + flavorDefinitions + icuIncludeFlags
+                + includeFlags,
             linkerFlags: libraryDirectories.map { "-L\(executionPath($0))" },
             libraryDirectories: libraryDirectories,
             checkoutIncludeRoots: checkoutIncludeRoots(

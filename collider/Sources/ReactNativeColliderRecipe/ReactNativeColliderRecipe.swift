@@ -24,6 +24,32 @@ package struct ReactNativeCodegenArtifacts: Sendable {
     package let output: ArtifactReference
 }
 
+/// The two builds of Hermes and ReactCommon a native SDK carries. The release
+/// build is what applications ship; the development build carries Hermes's
+/// debugger and React Native's inspector, which React Native DevTools attaches
+/// to, and debug configurations link it, as React Native's debug builds do.
+package enum ReactNativeNativeFlavor: String, CaseIterable, Sendable {
+    case release
+    case development
+
+    /// Whether the build carries Hermes's debugger and the inspector.
+    package var debuggerEnabled: Bool { self == .development }
+
+    /// The preprocessor definitions every unit compiled against the flavor
+    /// declares, so headers agree with the libraries on what they contain.
+    package var compileDefinitions: [String] {
+        debuggerEnabled
+            ? [
+                "HERMES_ENABLE_DEBUGGER=1", "REACT_NATIVE_DEBUGGER_ENABLED=1",
+                "REACT_NATIVE_DEBUGGER_ENABLED_DEVONLY=1",
+            ]
+            : []
+    }
+
+    /// The flavor's library directory within a native SDK's `rn` root.
+    package var libraryRoot: String { "lib/rn/\(rawValue)" }
+}
+
 package struct HermesArtifacts: Sendable {
     package let task: TaskDeclaration
     package let libraries: [ArtifactReference]
@@ -99,19 +125,24 @@ public enum ReactNativeColliderRecipe {
             guard let icuLibrary = icuLibraries[target] else {
                 throw ReactNativeRecipeFailure.missingICULibrary(target)
             }
-            let hermes = try buildHermes(
-                root: root,
-                nodeModules: nodeModules,
-                sdkRoot: native.nativeSDK(for: target),
-                environment: context.environment,
-                target: target,
-                dependencies: javascript.nodeModules,
-                skiaExternalSources: skiaExternalSources,
-                icuLibrary: icuLibrary,
-                importedHostTools: hermesHostTools,
-                builder: native.builder)
-            if architecture == .arm64 {
-                hermesHostTools = hermes.hostTools
+            var hermes: [ReactNativeNativeFlavor: HermesArtifacts] = [:]
+            for flavor in ReactNativeNativeFlavor.allCases {
+                let build = try buildHermes(
+                    root: root,
+                    nodeModules: nodeModules,
+                    sdkRoot: native.nativeSDK(for: target),
+                    environment: context.environment,
+                    target: target,
+                    flavor: flavor,
+                    dependencies: javascript.nodeModules,
+                    skiaExternalSources: skiaExternalSources,
+                    icuLibrary: icuLibrary,
+                    importedHostTools: hermesHostTools,
+                    builder: native.builder)
+                if let hostTools = build.hostTools {
+                    hermesHostTools = hostTools
+                }
+                hermes[flavor] = build
             }
             let support = try buildSupportLibraries(
                 root: root,
@@ -121,18 +152,22 @@ public enum ReactNativeColliderRecipe {
                 target: target,
                 dependencies: javascript.nodeModules,
                 builder: native.builder)
-            let cxx = try buildCxxRuntime(
-                root: root,
-                nodeModules: nodeModules,
-                sdkRoot: native.nativeSDK(for: target),
-                environment: context.environment,
-                target: target,
-                dependencies: javascript.nodeModules,
-                codegen: codegen.output,
-                boost: boost.active,
-                hermes: hermes,
-                support: support,
-                builder: native.builder)
+            var cxx: [ReactNativeNativeFlavor: CxxRuntimeArtifacts] = [:]
+            for flavor in ReactNativeNativeFlavor.allCases {
+                cxx[flavor] = try buildCxxRuntime(
+                    root: root,
+                    nodeModules: nodeModules,
+                    sdkRoot: native.nativeSDK(for: target),
+                    environment: context.environment,
+                    target: target,
+                    flavor: flavor,
+                    dependencies: javascript.nodeModules,
+                    codegen: codegen.output,
+                    boost: boost.active,
+                    hermes: hermes[flavor]!,
+                    support: support,
+                    builder: native.builder)
+            }
             let sdk = try publishNativeSDK(
                 root: root,
                 executionPath: context.executionPath,
@@ -146,7 +181,8 @@ public enum ReactNativeColliderRecipe {
                 hermes: hermes,
                 support: support,
                 runtime: cxx)
-            tasks += [hermes.task, support.task, cxx.task, sdk.task]
+            tasks += ReactNativeNativeFlavor.allCases.flatMap { [hermes[$0]!.task, cxx[$0]!.task] }
+            tasks += [support.task, sdk.task]
             bootstrapRoots.insert(sdk.task.id)
             var outputs = sdk.outputs
             outputs.append(testTree.tree)
@@ -216,11 +252,13 @@ public enum ReactNativeColliderRecipe {
                 StorageDeclaration(
                     id: "rn-sdk-\(target.identifier)",
                     owner: descriptor.id,
-                    producers: producers {
-                        $0 == "rn.native-sdk.\(target.identifier)"
-                            || $0 == "rn.hermes.\(target.identifier)"
-                            || $0 == "rn.support.\(target.identifier)"
-                            || $0 == "rn.cxx.\(target.identifier)"
+                    producers: producers { id in
+                        id == "rn.native-sdk.\(target.identifier)"
+                            || id == "rn.support.\(target.identifier)"
+                            || ReactNativeNativeFlavor.allCases.contains {
+                                id == "rn.hermes.\($0.rawValue).\(target.identifier)"
+                                    || id == "rn.cxx.\($0.rawValue).\(target.identifier)"
+                            }
                     },
                     storageClass: .published,
                     root: sdkRoot.appending("rn"),
@@ -442,6 +480,7 @@ public enum ReactNativeColliderRecipe {
         sdkRoot: FilePath,
         environment: [String: String],
         target: NativeLinuxTarget,
+        flavor: ReactNativeNativeFlavor,
         dependencies: ArtifactReference,
         skiaExternalSources: ArtifactReference,
         icuLibrary: ArtifactReference,
@@ -451,13 +490,16 @@ public enum ReactNativeColliderRecipe {
         guard target.architecture == .arm64 || importedHostTools != nil else {
             throw ReactNativeRecipeFailure.missingHermesHostTools
         }
+        // The host compilers come from one build: the release build of the
+        // architecture that runs them natively.
+        let exportsHostTools = target.architecture == .arm64 && flavor == .release
         let source = root.appending("third-party/hermes")
-        let artifacts = sdkRoot.appending("rn/lib/rn/hermes")
+        let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/hermes")
         let combined = artifacts.appending("libhermes_lean_combined.a")
         let hermesc = artifacts.appending("bin/hermesc")
         let hostToolsRoot = artifacts.appending("host-tools")
         let workspaces = ReactNativeBuildWorkspaces(
-            component: "hermes",
+            component: "hermes-\(flavor.rawValue)",
             target: target)
         // Derived from the artifact this already consumes rather than from
         // where the checkout happens to keep it. The externals are no longer
@@ -466,14 +508,14 @@ public enum ReactNativeColliderRecipe {
         let icuSource = skiaExternalSources.path.appending("icu/source")
         let icuLibraryDirectory = icuLibrary.path.removingLastComponent()
         var taskBuilder = TaskBuilder(
-            id: TaskID(rawValue: "rn.hermes.\(target.identifier)"),
+            id: TaskID(rawValue: "rn.hermes.\(flavor.rawValue).\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
         taskBuilder.consume(builder.image)
         taskBuilder.consume(builder.nativeSysroot)
         taskBuilder.consume(dependencies)
         taskBuilder.consume(skiaExternalSources)
         taskBuilder.consume(icuLibrary)
-        if let importedHostTools {
+        if let importedHostTools, target.architecture != .arm64 {
             taskBuilder.consume(importedHostTools)
         }
         let combinedArtifact: ArtifactReference = try taskBuilder.output(
@@ -484,7 +526,7 @@ public enum ReactNativeColliderRecipe {
             "compiler",
             path: hermesc)
         let hostToolsArtifact: ArtifactReference? =
-            if target.architecture == .arm64 {
+            if exportsHostTools {
                 try taskBuilder.output(
                     "host-tools",
                     path: hostToolsRoot,
@@ -492,6 +534,7 @@ public enum ReactNativeColliderRecipe {
             } else {
                 nil
             }
+        let importedHostTools = target.architecture == .arm64 ? nil : importedHostTools
         let importedHostToolsMounts =
             importedHostTools.map {
                 [
@@ -509,7 +552,7 @@ public enum ReactNativeColliderRecipe {
                 .sourceCheckout(source),
                 .file(root.appending("../tools/merge-static-archives.sh").lexicallyNormalized()),
             ],
-            locks: [.checkout("rn-hermes-\(target.identifier)")],
+            locks: [.checkout("rn-hermes-\(flavor.rawValue)-\(target.identifier)")],
             action:
                 try AnyColliderAction(
                     RunReactNativeNativeBuildAction(
@@ -522,7 +565,7 @@ public enum ReactNativeColliderRecipe {
                                     "-DBUILD_SHARED_LIBS=OFF",
                                     "-DHERMES_BUILD_SHARED_JSI=OFF",
                                     "-DHERMES_BUILD_APPLE_FRAMEWORK=OFF",
-                                    "-DHERMES_ENABLE_DEBUGGER=OFF",
+                                    "-DHERMES_ENABLE_DEBUGGER=\(flavor.debuggerEnabled ? "ON" : "OFF")",
                                     "-DHERMES_ENABLE_INTL=ON",
                                     "-DJSI_DIR=/react-native/ReactCommon/jsi",
                                     "-DICU_FOUND=ON",
@@ -605,7 +648,7 @@ public enum ReactNativeColliderRecipe {
                                         + " /export/libhermes_lean_combined.a"
                                         + " && install -m 0755 /build/hermes/bin/hermesc"
                                         + " /export/bin/hermesc"
-                                        + (target.architecture == .arm64
+                                        + (exportsHostTools
                                             ? " && install -d /export/host-tools/bin"
                                                 + " && install -m 0755"
                                                 + " /build/hermes/bin/hermesc"
@@ -752,6 +795,7 @@ public enum ReactNativeColliderRecipe {
         sdkRoot: FilePath,
         environment: [String: String],
         target: NativeLinuxTarget,
+        flavor: ReactNativeNativeFlavor,
         dependencies: ArtifactReference,
         codegen: ArtifactReference,
         boost: ArtifactReference,
@@ -759,12 +803,12 @@ public enum ReactNativeColliderRecipe {
         support: SupportLibraryArtifacts,
         builder: NativeOCIConfiguration
     ) throws -> CxxRuntimeArtifacts {
-        let artifacts = sdkRoot.appending("rn/lib/rn/runtime")
+        let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/runtime")
         let workspaces = ReactNativeBuildWorkspaces(
-            component: "runtime",
+            component: "runtime-\(flavor.rawValue)",
             target: target)
         var taskBuilder = TaskBuilder(
-            id: TaskID(rawValue: "rn.cxx.\(target.identifier)"),
+            id: TaskID(rawValue: "rn.cxx.\(flavor.rawValue).\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
         taskBuilder.consume(builder.image)
         taskBuilder.consume(builder.nativeSysroot)
@@ -805,7 +849,7 @@ public enum ReactNativeColliderRecipe {
                 .sourceCheckout(
                     root.appending("../core/swiftpm/cmake/reactnative").lexicallyNormalized()),
             ],
-            locks: [.checkout("rn-runtime-\(target.identifier)")],
+            locks: [.checkout("rn-runtime-\(flavor.rawValue)-\(target.identifier)")],
             action:
                 try AnyColliderAction(
                     RunReactNativeNativeBuildAction(
@@ -853,6 +897,7 @@ public enum ReactNativeColliderRecipe {
                                     "-DWORKLETS_ROOT=/worklets",
                                     "-DREANIMATED_ROOT=/reanimated",
                                     "-DRN_LIBRARY_CODEGEN_ROOT=/rn-codegen/android/app/build/generated/source/codegen/jni",
+                                    "-DNUCLEUS_REACT_NATIVE_DEBUGGER=\(flavor.debuggerEnabled ? "ON" : "OFF")",
                                 ],
                                 root: root,
                                 nodeModules: nodeModules,
@@ -980,10 +1025,16 @@ public enum ReactNativeColliderRecipe {
         target: NativeLinuxTarget,
         dependencies: ArtifactReference,
         boost: ArtifactReference,
-        hermes: HermesArtifacts,
+        hermes: [ReactNativeNativeFlavor: HermesArtifacts],
         support: SupportLibraryArtifacts,
-        runtime: CxxRuntimeArtifacts
+        runtime: [ReactNativeNativeFlavor: CxxRuntimeArtifacts]
     ) throws -> NativeSDKArtifacts {
+        let flavors = ReactNativeNativeFlavor.allCases
+        guard let releaseHermes = hermes[.release],
+            flavors.allSatisfy({ hermes[$0] != nil && runtime[$0] != nil })
+        else {
+            throw ReactNativeRecipeFailure.missingNativeFlavor
+        }
         let sdk = sdkRoot.appending("rn")
         let boostHeaders = sdk.appending("include/boost")
         let hostLinks: [(String, FilePath)] =
@@ -991,8 +1042,9 @@ public enum ReactNativeColliderRecipe {
                 (String($0.link.string.dropFirst(sdk.string.count + 1)), $0.checkout)
             } + [
                 (
+                    // glog's generated headers are the same in every flavor.
                     "include/glog-gen",
-                    sdk.appending("lib/rn/runtime/glog")
+                    sdk.appending("\(ReactNativeNativeFlavor.release.libraryRoot)/runtime/glog")
                 ),
                 (
                     "include/rn-codegen",
@@ -1026,11 +1078,12 @@ public enum ReactNativeColliderRecipe {
         var builder = TaskBuilder(
             id: TaskID(rawValue: "rn.native-sdk.\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
-        let nativeLibraries = hermes.libraries + support.libraries + runtime.outputs
+        let nativeLibraries =
+            flavors.flatMap { hermes[$0]!.libraries + runtime[$0]!.outputs } + support.libraries
         for output in nativeLibraries {
             builder.consume(output)
         }
-        builder.consume(hermes.compiler)
+        builder.consume(releaseHermes.compiler)
         builder.consume(dependencies)
         builder.consume(boost)
         var outputs = ArtifactReferenceSet()
@@ -1049,7 +1102,7 @@ public enum ReactNativeColliderRecipe {
         for output in nativeLibraries {
             outputs.append(output)
         }
-        outputs.append(hermes.compiler)
+        outputs.append(releaseHermes.compiler)
         let task = builder.build(
             inputs: links.map {
                 .string(name: $0.0, value: $0.1)
@@ -1289,9 +1342,12 @@ package enum ReactNativeRecipeFailure: Error, CustomStringConvertible {
     case missingHermesHostTools
     case missingICULibrary(NativeLinuxTarget)
     case missingWorkspaces
+    case missingNativeFlavor
 
     package var description: String {
         switch self {
+        case .missingNativeFlavor:
+            "the native SDK needs the release and development builds of Hermes and ReactCommon"
         case .invalidBoostSpecification:
             "the pinned Boost download specification is invalid"
         case .missingHermesHostTools:

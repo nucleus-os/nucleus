@@ -831,11 +831,11 @@ private func fixtureSkiaExternalSources(
 
 private func fixtureHermesHostTools() throws -> ArtifactReference {
     var producer = TaskBuilder(
-        id: TaskID(rawValue: "rn.hermes.linux-arm64"),
+        id: TaskID(rawValue: "rn.hermes.release.linux-arm64"),
         component: ComponentID(rawValue: "rn"))
     return try producer.output(
         "host-tools",
-        path: FilePath("/cache/native-sdk/linux-arm64/rn/lib/rn/hermes/host-tools"),
+        path: FilePath("/cache/native-sdk/linux-arm64/rn/lib/rn/release/hermes/host-tools"),
         validation: .nonEmptyDirectory)
 }
 
@@ -2391,6 +2391,7 @@ private func artifactInput(
         sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
         environment: environment,
         target: arm64,
+        flavor: .release,
         dependencies: dependencies,
         skiaExternalSources: skiaSources.externalSources,
         icuLibrary: fixtureICULibrary(arm64, root: coreRoot),
@@ -2401,6 +2402,7 @@ private func artifactInput(
         sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
         environment: environment,
         target: x8664,
+        flavor: .release,
         dependencies: dependencies,
         skiaExternalSources: skiaSources.externalSources,
         icuLibrary: fixtureICULibrary(x8664, root: coreRoot),
@@ -2450,6 +2452,7 @@ private func artifactInput(
                 sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
                 environment: environment,
                 target: arm64,
+                flavor: .release,
                 dependencies: dependencies,
                 codegen: codegen.output,
                 boost: boost,
@@ -2463,6 +2466,7 @@ private func artifactInput(
                 sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
                 environment: environment,
                 target: x8664,
+                flavor: .release,
                 dependencies: dependencies,
                 codegen: codegen.output,
                 boost: boost,
@@ -2523,6 +2527,7 @@ private func artifactInput(
         sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
         environment: environment,
         target: target,
+        flavor: .release,
         dependencies: dependencies,
         skiaExternalSources: fixtureSkiaExternalSources(),
         icuLibrary: fixtureICULibrary(target),
@@ -2541,13 +2546,14 @@ private func artifactInput(
         sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
         environment: environment,
         target: target,
+        flavor: .release,
         dependencies: dependencies,
         codegen: codegen.output,
         boost: boost,
         hermes: hermes,
         support: support,
         builder: builder)
-    for (task, component) in [(support.task, "support"), (runtime.task, "runtime")] {
+    for (task, component) in [(support.task, "support"), (runtime.task, "runtime-release")] {
         guard let action = task.action else {
             Issue.record("RN native provisioning must be a recipe-owned action")
             continue
@@ -2595,7 +2601,7 @@ private func artifactInput(
             TaskID(rawValue: "rn.support.linux-arm64"),
             TaskID(rawValue: "rn.codegen"),
             TaskID(rawValue: "rn.boost"),
-            TaskID(rawValue: "rn.hermes.linux-arm64"),
+            TaskID(rawValue: "rn.hermes.release.linux-arm64"),
             TaskID(rawValue: "rn.javascript-dependencies"),
             TaskID(rawValue: "swift-sdk.activate-target-sdks"),
         ])
@@ -2615,6 +2621,7 @@ private func artifactInput(
         sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
         environment: environment,
         target: NativeLinuxTarget(architecture: .x86_64),
+        flavor: .release,
         dependencies: fixtureReactNativeNodeModules(root: root),
         skiaExternalSources: fixtureSkiaExternalSources(),
         icuLibrary: fixtureICULibrary(
@@ -2660,7 +2667,7 @@ private func artifactInput(
         Set(
             executions.flatMap(\.persistentWorkspaceMounts).map {
                 $0.workspace.identity.key
-            }) == ["rn-hermes-intermediates", "rn-hermes-ccache"])
+            }) == ["rn-hermes-release-intermediates", "rn-hermes-release-ccache"])
     #expect(executions.allSatisfy { $0.executionPlatform == .linuxARM64OCI })
     #expect(executions.allSatisfy { $0.artifactTarget == .linuxX86_64 })
     #expect(
@@ -3042,6 +3049,7 @@ private func artifactInput(
         sdkRoot: sdkRoot,
         environment: environment,
         target: target,
+        flavor: .release,
         dependencies: dependencies,
         skiaExternalSources: fixtureSkiaExternalSources(),
         icuLibrary: fixtureICULibrary(target),
@@ -3061,6 +3069,7 @@ private func artifactInput(
         sdkRoot: sdkRoot,
         environment: environment,
         target: target,
+        flavor: .release,
         dependencies: dependencies,
         codegen: codegen.output,
         boost: boost,
@@ -3076,16 +3085,16 @@ private func artifactInput(
         target: target,
         dependencies: dependencies,
         boost: boost,
-        hermes: hermes,
+        hermes: [.release: hermes, .development: hermes],
         support: support,
-        runtime: runtime)
+        runtime: [.release: runtime, .development: runtime])
     let native = nativeArtifacts.task
 
     #expect(
         Set(native.dependencies) == [
             TaskID(rawValue: "rn.boost"),
-            TaskID(rawValue: "rn.cxx.linux-x86_64"),
-            TaskID(rawValue: "rn.hermes.linux-x86_64"),
+            TaskID(rawValue: "rn.cxx.release.linux-x86_64"),
+            TaskID(rawValue: "rn.hermes.release.linux-x86_64"),
             TaskID(rawValue: "rn.javascript-dependencies"),
             TaskID(rawValue: "rn.support.linux-x86_64"),
         ])
