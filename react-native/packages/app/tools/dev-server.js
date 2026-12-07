@@ -113,6 +113,10 @@ async function startDevServer({ projectRoot, host, port, resetCache, interactive
     { ...config, reporter },
     {
       host,
+      // A development server watches its sources whatever the environment:
+      // Metro otherwise stops watching when it detects CI, and Fast Refresh
+      // then never sees an edit.
+      watch: true,
       unstable_extraMiddleware: [statusMiddleware(projectRoot), middleware],
       websocketEndpoints: {
         ...websocketEndpoints,

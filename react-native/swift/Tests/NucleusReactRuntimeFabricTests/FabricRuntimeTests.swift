@@ -286,10 +286,14 @@ private final class TestPresentationFrameSource:
                             length = struct.unpack("!H", read_exact(self.request, 2))[0]
                         elif length == 127:
                             length = struct.unpack("!Q", read_exact(self.request, 8))[0]
-                        mask = read_exact(self.request, 4) if second & 0x80 else b""
+                        # A server must close on a client frame that is not
+                        # masked (RFC 6455 section 5.1), as Metro's does.
+                        if not second & 0x80:
+                            send_frame(self.request, 8, struct.pack("!H", 1002))
+                            return
+                        mask = read_exact(self.request, 4)
                         payload = read_exact(self.request, length)
-                        if mask:
-                            payload = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+                        payload = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
                         if opcode == 2 and path == "/fragmented-binary":
                             midpoint = len(payload) // 2
                             send_frame(self.request, 2, payload[:midpoint], False)
@@ -1066,9 +1070,13 @@ private final class TestPresentationFrameSource:
         }
         try host.evaluateBytecode(at: hbc)
 
+        // Emission queues for the owner, so each event runs at a drain: the
+        // first finds and caches the installed emitter before the test
+        // replaces it.
         try host.emitDeviceEvent(
             name: "first",
             payloadJson: #"{"sequence":1}"#)
+        _ = try host.drainPendingJSCalls()
         try host.evaluateJavaScriptSource(
             """
             global.RCTDeviceEventEmitter.emit = function (name, payload) {

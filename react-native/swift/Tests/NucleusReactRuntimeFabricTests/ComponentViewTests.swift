@@ -1,5 +1,6 @@
 import NucleusReactRuntimeCxx
 internal import NucleusUI
+import NucleusUITestSupport
 import Synchronization
 import Testing
 
@@ -116,7 +117,7 @@ private struct MountedSurface {
 }
 
 @MainActor
-@Suite struct ComponentViewTests {
+@Suite(.uiContext) struct ComponentViewTests {
     private static let styled = MountViewStyle(
         opacity: 0.5,
         transform: Transform(

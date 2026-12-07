@@ -96,9 +96,15 @@ leaving the view, hover enter and leave, and a view with
 - **Gestures.** A scroll that starts while JavaScript holds a press cancels
   the press unless JavaScript blocks native responders.
 
+Until this phase a scroll view and everything inside it mount nowhere: the
+mount path classifies `ScrollView` as unsupported. LogBox's source and stack
+sections are inside one, so a build error's LogBox names no file.
+
 Gate: a `FlatList` of a thousand rows scrolls by wheel and drag, renders new
 rows as `onScroll` advances its window, and moves on `scrollToIndex`; a drag
-that begins on a `Pressable` row scrolls and fires no press.
+that begins on a `Pressable` row scrolls and fires no press. The served
+application test's build-error step also requires LogBox to name
+`Greeting.tsx` again.
 
 ## Phase 4 — Render text faithfully
 

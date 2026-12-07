@@ -1241,6 +1241,7 @@ let targets: [Target] =
                 "NucleusRenderModel", "NucleusRenderer", "NucleusSkiaGraphiteBridge",
                 "NucleusTextBackend",
                 "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
+                "NucleusUITestSupport",
             ], path: "react-native/swift/Tests/NucleusReactRuntimeFabricTests",
             swiftSettings: reactNativeSwiftSettings,
             linkerSettings: reactNativeRuntimeLinkerSettings),

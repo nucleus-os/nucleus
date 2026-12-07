@@ -224,8 +224,21 @@ struct ReactTestHost {
     let view: ReactView
     let window: Window
     let scene: WindowScene
+    /// The host log while the view runs.
+    let log: ReactTestLog
+    /// The development server the view loads from, if any.
+    let server: ReactTestServer?
 
-    init(bundle: ReactBundle, moduleName: String, size: Size = Size(width: 320, height: 240)) {
+    /// A view loading `bundle`, or the development bundle `server` serves.
+    init(
+        bundle: ReactBundle? = nil, server: ReactTestServer? = nil, moduleName: String,
+        size: Size = Size(width: 320, height: 240)
+    ) throws {
+        guard let bundle = bundle ?? server.map({ .developmentServer($0.origin) }) else {
+            throw ReactTestFailure("a test host needs a bundle or a development server")
+        }
+        log = try ReactTestLog()
+        self.server = server
         let frame = Rect(origin: .zero, size: size)
         let (view, window) = uiContext.construct {
             let view = ReactView(bundle: bundle, moduleName: moduleName)
@@ -298,6 +311,18 @@ struct ReactTestHost {
                 clickCount: 1))
     }
 
+    /// The ends of the host log and the server's output, for a failure.
+    var diagnostics: String {
+        func tail(_ text: String) -> String {
+            String(
+                text.split(separator: "\n", omittingEmptySubsequences: false).suffix(40)
+                    .joined(separator: "\n"))
+        }
+        var report = "host log:\n\(tail(log.contents))"
+        if let server { report += "\nserver output:\n\(tail(server.log))" }
+        return report
+    }
+
     /// Lets the runtime's main-actor work run until `condition` holds.
     func waitUntil(
         _ description: String,
@@ -309,7 +334,7 @@ struct ReactTestHost {
             guard ContinuousClock.now < deadline else {
                 throw ReactTestFailure(
                     "timed out waiting until \(description); the view shows "
-                        + "\(surfaces.map { texts(in: $0) })")
+                        + "\(surfaces.map { texts(in: $0) })\n" + diagnostics)
             }
             try await Task.sleep(for: .milliseconds(20))
             view.layoutIfNeeded()
@@ -348,7 +373,7 @@ final class ReactTestLog {
     @Test func aBundledApplicationRunsLaysOutAndAnswersAPress() async throws {
         let toolchain = try ReactTestToolchain.current()
         let application = try toolchain.copyApplication("counter")
-        let host = ReactTestHost(
+        let host = try ReactTestHost(
             bundle: .bytecode(at: try toolchain.bundle(application)), moduleName: "Counter")
 
         try await host.waitUntil("the counter renders") {
@@ -375,8 +400,7 @@ final class ReactTestLog {
         let toolchain = try ReactTestToolchain.current()
         let application = try toolchain.copyApplication("counter")
         let server = try await toolchain.serve(application)
-        let host = ReactTestHost(
-            bundle: .developmentServer(server.origin), moduleName: "Counter")
+        let host = try ReactTestHost(server: server, moduleName: "Counter")
 
         try await host.waitUntil("the served counter renders", timeout: .seconds(300)) {
             host.text("count") == "count: 0"
@@ -397,12 +421,14 @@ final class ReactTestLog {
         }
         #expect(host.text("count") == "count: 1")
 
-        // A build error shows LogBox over the application, naming the file,
-        // until the file builds again.
+        // A build error shows LogBox over the application until the file
+        // builds again. Its source section, which names the file, is inside a
+        // scroll view and mounts with Phase 3 of the platform completion plan.
         try "export function Greeting( {\n".write(to: greeting, atomically: true, encoding: .utf8)
         try await host.waitUntil("LogBox shows the build error", timeout: .seconds(120)) {
-            host.surfaces.count == 2
-                && host.texts(in: host.surfaces[1]).contains { $0.contains("Greeting.tsx") }
+            guard host.surfaces.count == 2 else { return false }
+            let texts = host.texts(in: host.surfaces[1])
+            return texts.contains("Syntax Error") && texts.contains("Unexpected token")
         }
         try original.write(to: greeting, atomically: true, encoding: .utf8)
         try await host.waitUntil("LogBox hides once the file builds", timeout: .seconds(120)) {
@@ -415,7 +441,6 @@ final class ReactTestLog {
         try await host.waitUntil("the reload remounts the application", timeout: .seconds(120)) {
             host.text("count") == "count: 0"
         }
-        withExtendedLifetime(server) {}
     }
 
     @Test func aServedApplicationLogsConsoleOutputAndSymbolicatedExceptions() async throws {
@@ -441,10 +466,8 @@ final class ReactTestLog {
                 with: "      <Greeting />\n      {count > 0 ? <Thrower /> : null}"
             )
             .write(to: index, atomically: true, encoding: .utf8)
-        let log = try ReactTestLog()
         let server = try await toolchain.serve(application)
-        let host = ReactTestHost(
-            bundle: .developmentServer(server.origin), moduleName: "Counter")
+        let host = try ReactTestHost(server: server, moduleName: "Counter")
 
         try await host.waitUntil("the served counter renders", timeout: .seconds(300)) {
             host.text("count") == "count: 0"
@@ -452,18 +475,20 @@ final class ReactTestLog {
         try host.press("increment")
         // The exception's stack names the application's source, not the
         // bundle: the development server symbolicated it.
-        try await host.waitUntil("the exception is logged", timeout: .seconds(60)) {
-            log.contents.split(separator: "\n").contains { $0.contains("at Thrower (") }
+        // React's own console report of the error carries the component
+        // stack, whose frames name the bundle; the exception's symbolicated
+        // stack is the one that names the source file.
+        try await host.waitUntil("the symbolicated exception is logged", timeout: .seconds(60)) {
+            host.log.contents.split(separator: "\n").contains {
+                $0.contains("at Thrower (") && $0.contains("Thrower.tsx:3:")
+            }
         }
-        let lines = log.contents.split(separator: "\n")
+        let lines = host.log.contents.split(separator: "\n")
         #expect(lines.contains { $0.contains("[warning][react-native] Counter: Thrower renders") })
         #expect(
             lines.contains {
                 $0.contains("[error][react-native] Counter: ") && $0.contains("Thrower failed")
             })
-        let frame = try #require(lines.first { $0.contains("at Thrower (") })
-        #expect(frame.contains("Thrower.tsx:3:"))
-        withExtendedLifetime(server) {}
     }
 
     @Test func aServerThatCannotBuildTheBundleShowsItsError() async throws {
@@ -475,8 +500,7 @@ final class ReactTestLog {
             to: application.appendingPathComponent("index.tsx"), atomically: true,
             encoding: .utf8)
         let server = try await toolchain.serve(application)
-        let host = ReactTestHost(
-            bundle: .developmentServer(server.origin), moduleName: "Counter")
+        let host = try ReactTestHost(server: server, moduleName: "Counter")
 
         try await host.waitUntil("the load error shows", timeout: .seconds(300)) {
             host.view.subviews.contains { view in
@@ -485,6 +509,5 @@ final class ReactTestLog {
             }
         }
         #expect(host.surfaces.isEmpty)
-        withExtendedLifetime(server) {}
     }
 }

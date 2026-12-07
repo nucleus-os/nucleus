@@ -96,18 +96,29 @@ extension ReactNetworkTransport {
         close(reason: "runtime shutdown")
     }
 
+    /// A frame this client sends. A client masks every frame with a fresh
+    /// key (RFC 6455 §5.3), and servers close the connection on one that is
+    /// not masked.
+    private static func clientFrame(opcode: WebSocketOpcode, data: ByteBuffer) -> WebSocketFrame {
+        WebSocketFrame(fin: true, opcode: opcode, maskKey: .random(), data: data)
+    }
+
+    /// Opens the socket `value` names. `http` and `https` name the same
+    /// endpoints as `ws` and `wss`, as React Native's other platforms accept
+    /// them: Metro's HMR client opens its `/hot` socket from the server's
+    /// `http` origin.
     package func connect(url value: String) {
         guard
             let url = URL(string: value),
             let scheme = url.scheme?.lowercased(),
-            scheme == "ws" || scheme == "wss",
+            ["ws", "wss", "http", "https"].contains(scheme),
             let host = url.host
         else {
             reportConnection(false, error: "invalid WebSocket URL")
             return
         }
 
-        let secure = scheme == "wss"
+        let secure = scheme == "wss" || scheme == "https"
         let port = url.port ?? (secure ? 443 : 80)
         let path = url.path.isEmpty ? "/" : url.path
         let uri = url.query.map { "\(path)?\($0)" } ?? path
@@ -169,8 +180,7 @@ extension ReactNetworkTransport {
 
     package func send(text: String) {
         guard let channel = state.withLock({ $0.channel }) else { return }
-        let frame = WebSocketFrame(
-            fin: true,
+        let frame = Self.clientFrame(
             opcode: .text,
             data: channel.allocator.buffer(string: text)
         )
@@ -181,8 +191,7 @@ extension ReactNetworkTransport {
         guard bytes.count <= Self.maximumMessageBytes,
             let channel = state.withLock({ $0.channel })
         else { return }
-        let frame = WebSocketFrame(
-            fin: true,
+        let frame = Self.clientFrame(
             opcode: .binary,
             data: channel.allocator.buffer(bytes: bytes)
         )
@@ -191,8 +200,7 @@ extension ReactNetworkTransport {
 
     package func ping() {
         guard let channel = state.withLock({ $0.channel }) else { return }
-        let frame = WebSocketFrame(
-            fin: true,
+        let frame = Self.clientFrame(
             opcode: .ping,
             data: channel.allocator.buffer(capacity: 0)
         )
@@ -213,7 +221,7 @@ extension ReactNetworkTransport {
         data.writeInteger(UInt16(1000), endianness: .big)
         data.writeString(reason)
         channel.writeAndFlush(
-            WebSocketFrame(fin: true, opcode: .connectionClose, data: data)
+            Self.clientFrame(opcode: .connectionClose, data: data)
         ).flatMap {
             channel.close()
         }.whenFailure { _ in
@@ -275,7 +283,7 @@ extension ReactNetworkTransport {
             if let binary = continuation.binary { deliverBinary(binary, context: context) }
         case .ping:
             context.writeAndFlush(
-                NIOAny(WebSocketFrame(fin: true, opcode: .pong, data: frame.data)),
+                NIOAny(Self.clientFrame(opcode: .pong, data: frame.unmaskedData)),
                 promise: nil
             )
         case .connectionClose:
@@ -333,7 +341,7 @@ extension ReactNetworkTransport {
         var data = channel.allocator.buffer(capacity: 2)
         data.writeInteger(UInt16(1002), endianness: .big)
         context.writeAndFlush(
-            NIOAny(WebSocketFrame(fin: true, opcode: .connectionClose, data: data))
+            NIOAny(Self.clientFrame(opcode: .connectionClose, data: data))
         ).flatMap {
             channel.close()
         }.whenFailure { _ in
