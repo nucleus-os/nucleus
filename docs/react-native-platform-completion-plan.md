@@ -34,8 +34,8 @@ take per-corner radii and per-side borders, Reanimated's synchronous updates
 reach the mounted view, and the surface root dispatches touch and pointer
 events with responder and cursor handling. Their component-view tests drive
 the mount consumer and the surface touch handler directly. The gates that
-observe `Pressable` and a Reanimated animation from JavaScript wait for
-Metro-built test bundles, which Phase 2 of the
+observe `Pressable` and a Reanimated animation from JavaScript wait for the
+bundled test applications that Phase 1 of the
 [React Native SDK plan](react-native-sdk-plan.md) brings. A paragraph's
 mount still carries its string with the first fragment's attributes, an
 image only its local file path, and the scheduler delegate's command and

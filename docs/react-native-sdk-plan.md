@@ -1,10 +1,12 @@
 # React Native SDK plan
 
-Status: active; follows the
+Status: active. Phases 1 and 2 run in in-memory scenes on every lane that
+builds React Native and proceed beside Phases 1 and 2 of the
 [React Native platform completion plan](react-native-platform-completion-plan.md),
-Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-plan.md), Phases 1 and 2 of
-the [Linux application host plan](linux-app-host-plan.md), and Phase 7 of the
-[Swift SDK distribution plan](swift-sdk-distribution-plan.md).
+whose JavaScript-driven gates they serve. Phase 3 onward follows the rest of
+that plan, Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-plan.md),
+Phases 1 and 2 of the [Linux application host plan](linux-app-host-plan.md),
+and Phase 7 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
 
 ## Invariant
 
@@ -66,6 +68,18 @@ and the JavaScript package manager's install is required.
   combinations the SDK never built: Worklets refuses to start when its Babel
   plugin and native runtime differ, and a `react-native` mismatch breaks
   Fabric without one.
+- **One command drives Metro.** `@nucleus-os/app` ships the `nucleus-react`
+  executable. `nucleus-react start` serves an application from Metro with
+  React Native's development middleware (`/hot`, `/message`, `/symbolicate`,
+  and the debugger endpoints), so an application needs neither the React
+  Native community CLI nor a configuration of its own beyond
+  `metro.config.js`. `nucleus-react bundle` produces Hermes bytecode with
+  Metro and a named `hermesc`. The build plugin, `nucleus build`, and the
+  repository's own tests run these two commands and nothing else.
+- **Test applications are applications.** A test that runs JavaScript runs a
+  React Native application under `react-native/test-apps`, bundled or served
+  by `nucleus-react` exactly as a consumer's is. No test drives Fabric's
+  JavaScript bindings by hand or compiles hand-written JavaScript.
 - **Bundling runs on Node.** Metro supports Node, and every React Native
   developer has it. Node is a consumer prerequisite alongside Swift and the
   package manager; the monorepo's own tooling stays on Bun.
@@ -100,11 +114,24 @@ The monorepo gains the public API, on both application hosts.
   leaves the SDK's public surface.
 - Both types carry doc comments, and a new `NucleusReactRuntime.docc` catalog
   carries an article that runs an application from a scene.
+- **`nucleus-react`.** `@nucleus-os/app/tools/metro-config` configures an
+  application from its own root: the project root is the application,
+  `node_modules` resolves from there through Bun's and npm's layouts alike,
+  and the watch folders are the real directories its dependencies resolve
+  to. `nucleus-react bundle` runs Metro for platform `nucleus` and compiles
+  the result with the `hermesc` it is given, writing the bytecode and its
+  source map.
+- **Test applications.** `react-native/test-apps/*` are members of the
+  JavaScript workspace. Collider assembles a test tree from the installed
+  `node_modules`, the `@nucleus-os` package sources, and the test
+  applications, and passes its path and Node to the React Native test
+  targets. Tests bundle an application with `nucleus-react bundle` and the
+  SDK's `hermesc` before loading it.
 
-Gate: on the `macos-arm64` lane and the Linux lanes, a test presents a scene
-holding a `ReactView` over a test bundle and observes the bundle's tree
-mounted under the view with its layout, a resize relayout the surface, and a
-pressed `Pressable` reach JavaScript and change the tree.
+Gate: on every lane that builds React Native, a test presents an in-memory
+scene holding a `ReactView` over a bundled test application and observes the
+application's tree mounted under the view with its layout, a resize relayout
+the surface, and a pressed `Pressable` reach JavaScript and change the tree.
 
 ## Phase 2 — Develop against a Metro server
 
@@ -112,20 +139,41 @@ A `ReactView` loading from a Metro URL stays connected to the server, so an
 application iterates without rebuilding, the way an agent driving the
 application needs to.
 
-- **Fast Refresh.** The view joins Metro's hot module replacement socket and
-  applies updates in place, preserving component state where React does.
-  A change that cannot apply reloads the bundle.
-- **Errors and logs.** A JavaScript error or a failed update shows an overlay
-  in the view naming the message, the source-mapped stack, and the file, and
-  clears when a fix applies. `console` output and errors reach the host's
-  log with source-mapped locations.
-- **Reload.** The application can reload its bundle from the server on
-  request, and the view reconnects when the server restarts.
+- **Loading.** The view requests the development bundle for platform
+  `nucleus` with Metro's multipart progress, shows the progress in a native
+  banner, and evaluates the bundle as source under its URL, which
+  `SourceCode` reports as the script URL. A bundle Metro cannot build shows a
+  native error view naming Metro's message and file, and loads again when the
+  server reports a change or the user reloads.
+- **Fast Refresh.** After the bundle evaluates, the view calls
+  `HMRClient.setup` through the runtime's callable modules; React Native's
+  own HMR client joins Metro's `/hot` socket and applies updates through
+  `globalEvalWithSourceUrl`, which the runtime installs. React Refresh
+  preserves component state where React does; an update that cannot apply
+  reloads through `DevSettings`.
+- **Development modules.** In development the runtime registers
+  `DevSettings`, `DevLoadingView`, and `LogBox` against the view's
+  development delegate: reload, the loading banner, and the LogBox surface.
+  The runtime implements their codegen specifications itself, because React
+  Native's C++ platform versions depend on its dev-server helper and
+  OpenSSL.
+- **Errors and logs.** `LogBox.show` starts React Native's `LogBox` surface
+  in a layer above the application's surface in the same view, and
+  `LogBox.hide` stops it: a JavaScript error, warning, or failed update shows
+  the message, the symbolicated stack, and the file, and clears when a fix
+  applies. `console` output reaches the host log, and an exception's stack is
+  symbolicated through Metro's `/symbolicate` before it is logged.
+- **Reload.** The view joins Metro's `/message` socket and reloads on its
+  `reload` command, on `DevSettings.reload`, and on Command-R or Control-R.
+  Reloading replaces the runtime and remounts the surface. When the socket
+  drops it reconnects, and the first connection after a loss reloads.
 
-Gate: a test serves a bundle from Metro, edits a component's source, and
+Gate: a test starts `nucleus-react start` over a copy of a test application,
+presents a `ReactView` loading from it, edits a component's source, and
 observes the mounted tree change with its state preserved. It then introduces
-a syntax error, observes the overlay naming the file, fixes it, and observes
-the overlay clear.
+a syntax error, observes the LogBox surface naming the file, fixes it, and
+observes the surface stop. A `reload` sent through `/message` remounts the
+application with its initial state.
 
 ## Phase 3 — Export the React Native native stack
 
@@ -153,10 +201,10 @@ target that imports `NucleusReactRuntime`.
 
 ## Phase 4 — Bundle JavaScript in the consumer's build
 
-- **Plugin.** The SDK's `ReactBundlePlugin` build-tool plugin runs Metro with
-  `@nucleus-os/app/tools/metro-config` under Node over the target's entry
-  point and the package's installed `node_modules`, then compiles the bundle
-  with the SDK's `hermesc` into a `.hbc` resource of the target.
+- **Plugin.** The SDK's `ReactBundlePlugin` build-tool plugin runs
+  `nucleus-react bundle` under Node over the target's entry point and the
+  package's installed `node_modules`, with the SDK's `hermesc`, producing a
+  `.hbc` resource of the target.
   - It is a build command, not a prebuild command: its inputs are the
     target's JavaScript sources, `package.json`, and the lockfile, which
     stands for `node_modules`, so an unchanged rebuild does not bundle.
