@@ -178,8 +178,8 @@ Linux SDK above.
    protected-main CI on both hosts, and retiring Linux from the M2 with
    Linux arm64 and the swift-build fork.
 3. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
-   Phase 4, packaging for Debian on x86_64 alone, and Phase 9, development
-   generations beside the installed session on the Linux host.
+   Phase 9, development generations beside the installed session on the
+   Linux host.
 4. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
 5. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):

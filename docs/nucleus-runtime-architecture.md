@@ -5,11 +5,12 @@ This document is a current architecture reference, not an implementation diary.
 ## Invariants
 
 - Nucleus supports exactly two desktop platforms: macOS 27 or newer on Apple
-  silicon, and Ubuntu 26.04 LTS or newer on x86_64. Android supports arm64.
-  Windows 11 on x86_64 is planned and deferred by the
+  silicon, and Linux on x86_64: systemd distributions with glibc 2.43 or newer,
+  with Ubuntu 26.04 LTS as the baseline the build links against, packaged for
+  APT, DNF, and pacman. Android supports arm64. Windows 11 on x86_64 is planned
+  and deferred by the
   [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md), built on the
-  Linux build host. Intel Macs,
-  Linux and Windows on arm64, and other Linux distributions are not supported
+  Linux build host. Intel Macs and Linux and Windows on arm64 are not supported
   targets; the [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md)
   retires the Linux arm64 build.
 - The root `Package.swift` owns every first-party runtime target.

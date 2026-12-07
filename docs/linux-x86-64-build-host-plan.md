@@ -4,15 +4,15 @@ Status: active. Phases 1 and 2 are complete; Phase 3 is next.
 
 ## Invariant
 
-Nucleus targets macOS on Apple silicon and Ubuntu 26.04 LTS or newer on
-x86_64, and builds on two trusted hosts, each doing everything it can on its
-own architecture. The M2 Ultra owns macOS and Android, assembles the release,
-and alone signs and publishes. An x86_64 Ubuntu machine owns Linux: it builds
-the Linux graph in x86_64 containers with x86_64 tools, runs every Linux test
-lane, release gate, and package qualifier, and runs the GPU lanes on its own
-hardware. No host builds Linux for an architecture it does not run, so a build
-tool -- a Swift macro, a package plugin, a code generator -- always builds for
-the machine that executes it. Linux arm64 is not a supported target.
+Nucleus targets macOS on Apple silicon and Linux on x86_64, and builds on two
+trusted hosts, each doing everything it can on its own architecture. The M2
+Ultra owns macOS and Android, assembles the release, and alone signs and
+publishes. An x86_64 Ubuntu machine owns Linux: it builds the Linux graph in
+x86_64 containers with x86_64 tools, runs every Linux test lane, release gate,
+and package qualifier, and runs the GPU lanes on its own hardware. No host
+builds Linux for an architecture it does not run, so a build tool -- a Swift
+macro, a package plugin, a code generator -- always builds for the machine that
+executes it. Linux arm64 is not a supported target.
 
 When the [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md)
 activates, the Linux host also builds Windows x86_64 by cross-compiling in the

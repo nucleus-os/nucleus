@@ -4,12 +4,11 @@ Status: active
 
 ## Invariant
 
-Nucleus produces one Linux runtime artifact, for x86_64, and supports it on
-Ubuntu 26.04 LTS and every newer Ubuntu release. The same artifact runs
-unchanged on each of them. The Debian packages install that artifact and
-satisfy its host integration requirements; they never select a different
-build, patch Nucleus, or introduce a release-specific runtime path. Other
-distributions and Linux arm64 are not supported targets.
+Nucleus produces one Linux runtime artifact, for x86_64. The same artifact runs
+unchanged across supported glibc-based systemd distributions. Distribution
+packages install that artifact and satisfy its host integration requirements;
+they never select a different build, patch Nucleus, or introduce a
+distribution-specific runtime path. Linux arm64 is not a supported target.
 
 This plan owns the portable runtime and host-capability contract. The
 [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
@@ -19,7 +18,8 @@ the removal of Collider's product-installation commands.
 The supported Linux platform requires:
 
 - x86_64;
-- Ubuntu 26.04 LTS or a newer Ubuntu release, and so glibc 2.43 or newer;
+- glibc 2.43 or newer, the ABI of Ubuntu 26.04 LTS, the baseline the build
+  links against;
 - DRM/KMS, GBM, udev, and libinput;
 - a Vulkan loader and a driver satisfying Nucleus's required Vulkan features;
 - Wayland and Xwayland;
@@ -28,7 +28,10 @@ The supported Linux platform requires:
 - PAM; and
 - systemd user services.
 
-Systemd is part of the platform contract.
+Systemd is part of the initial platform contract. Supporting a distribution that
+uses another service manager requires a concrete product requirement and a later
+replacement of the systemd-dependent session boundary. It does not add alternate
+code paths to this plan.
 
 ## Current State
 
@@ -61,8 +64,7 @@ RHEL 10. The host-owned TLS closure is OpenSSL 3 (`libssl.so.3`,
 - host actions resolve and acquire the exact SwiftPM and Bun dependency closures;
   OCI actions run on the host-only Apple container network with DNS disabled and
   compile, test, assemble, and package only mounted inputs;
-- Debian/Ubuntu, RPM-family, and Arch-family adapters (the latter two leave
-  with Phase 4 of the package plan) translate the common
+- Debian/Ubuntu, RPM-family, and Arch-family adapters translate the common
   capability contract into runtime-only dependencies, PAM stacks, standard
   integration paths, and complete removal manifests;
 - installation emits a common host-integration payload containing immutable
@@ -237,7 +239,7 @@ end-user packages. Native `.deb`, `.rpm`, and `.pkg.tar.zst` production and
 repository enrollment proceed only through the Linux package distribution and
 update plan.
 
-## Phase 6: Qualify One Artifact Across Ubuntu Releases
+## Phase 6: Qualify One Artifact Across Distributions
 
 Status: deferred until Nucleus is distributed to Linux users, with the signed repository snapshots Phase 5 of
 the [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md)
@@ -260,10 +262,15 @@ Begin this qualification only after the Linux package distribution and update
 plan emits the native packages and local repository snapshots consumed by the
 matrix. Package installation, upgrade, rollback, signing-key transition, and
 removal qualification belong to that plan; this phase remains focused on one
-unchanged runtime artifact across Ubuntu releases.
+unchanged runtime artifact across host distributions.
 
 Build the artifact once. Exercise that exact staged artifact in a sequential
-runtime matrix containing Ubuntu 26.04 LTS and the newest Ubuntu release.
+runtime matrix, in containers on the Linux build host, containing:
+
+1. Ubuntu 26.04 LTS, the minimum supported glibc ABI;
+2. the newest Ubuntu release;
+3. the current Fedora release; and
+4. Arch Linux, the rolling distribution.
 
 Each environment validates:
 
@@ -278,9 +285,9 @@ Each environment validates:
 - compositor, shell, and supervisor startup through noninteractive lifecycle
   tests.
 
-The matrix does not rebuild Nucleus and does not maintain release-specific
+The matrix does not rebuild Nucleus and does not maintain distribution-specific
 expected binaries. Failures identify either a violated platform contract or an
-incorrect package.
+incorrect packaging adapter.
 
 Gate: the same artifact digest passes the complete runtime matrix.
 
@@ -294,15 +301,21 @@ resume, Vulkan device creation, display hotplug, Xwayland, shell lifecycle,
 locking, suspend, resume, and clean shutdown.
 
 Hardware qualification records the graphics driver, kernel, seat provider, and
-Ubuntu release, but none becomes an artifact selector. A driver-specific failure
+distribution, but none becomes an artifact selector. A driver-specific failure
 is fixed at the Vulkan or kernel boundary and then requalified with the same
 runtime contract.
 
 Gate: the artifact passes physical compositor-session qualification without
-release-specific Nucleus code or build outputs.
+distribution-specific Nucleus code or build outputs.
 
 ## Completion State
 
-Ubuntu 26.04 LTS and newer on x86_64 is the Linux product. Nucleus has one
-source graph, one Linux ABI contract, one x86_64 artifact, one relocatable
-runtime layout, and one Debian package set that owns host integration.
+Ubuntu is the link baseline and the physical qualification environment, not
+the definition of the Linux product. Nucleus has one source graph, one Linux ABI
+contract, one x86_64 artifact, one relocatable runtime layout, and small
+distribution adapters that own only host integration.
+
+Non-systemd support remains out of scope until it is a real product target. When
+that requirement exists, it replaces the systemd-dependent session and D-Bus
+transport boundary directly; it does not layer another optional session path over
+the completed design.

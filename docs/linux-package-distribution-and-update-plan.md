@@ -8,16 +8,16 @@ Collider builds, tests, stages private development generations, and produces
 Linux package and repository artifacts. Collider never installs, upgrades,
 rolls back, or removes the Nucleus product on a user system.
 
-Nucleus supports Ubuntu 26.04 LTS and newer Ubuntu releases on x86_64, and
-APT is the only authority that installs, activates, upgrades,
+Nucleus supports x86_64 Linux, and APT, DNF, and pacman are the only
+authorities that install, activate, upgrade,
 roll back, or remove system-owned Nucleus files and optional capabilities.
 Nucleus does not ship a parallel installer, generation store, updater,
 background package client, or distribution-independent replacement for the
 host package manager.
 
-Every package consumes the same immutable x86_64 Nucleus runtime payload. The
-Debian adapter adds dependency metadata and native host integration; it does
-not rebuild, patch, or select a different runtime.
+Every distribution package consumes the same immutable x86_64 Nucleus runtime
+payload. Distribution adapters add dependency metadata and native host
+integration; they do not rebuild, patch, or select a different runtime.
 Repository metadata is published atomically, package versions are immutable,
 and ordinary system upgrades keep Nucleus current after one explicit repository
 enrollment.
@@ -49,7 +49,7 @@ The boundaries are:
 - protected release automation signs a validated cohort, publishes its package
   objects to the active immutable backend, then publishes its repository
   metadata;
-- APT installs and updates Nucleus on Linux; and
+- APT, DNF, or pacman installs and updates Nucleus on Linux; and
 - installing or removing an optional native package activates or deactivates
   its capability declaration as part of the package-manager transaction.
 
@@ -85,7 +85,7 @@ repository snapshots remain pending.
 
 Immutable releases are enabled for `nucleus-os/nucleus`. Existing runtime
 publications fit below GitHub's per-asset limit. Final native package assembly
-must enforce that limit for every package rather than
+must enforce that limit for every package family rather than
 relying on those preliminary measurements.
 
 ## Package Cohort
@@ -98,12 +98,12 @@ One release publishes a version-matched package cohort:
 - `nucleus-development-host` contains only the host capability dependencies
   needed to run user-owned development generations;
 - `nucleus` is the complete-installation meta-package; and
-- the Nucleus repository and keyring package enrolls the machine
+- the family-specific Nucleus repository and keyring package enrolls the machine
   and carries signing-key transitions.
 
 Packages whose runtime contracts cannot drift require the exact matching Nucleus
-release. Architecture-neutral integration and enrollment packages are `all`;
-runtime payloads are published for x86_64.
+release. Architecture-neutral integration and enrollment packages are `all` or
+`noarch`; runtime payloads are published for x86_64.
 
 ## Version Contract
 
@@ -131,8 +131,11 @@ qualification over the final bytes. A source revision or digest does not appear
 in the public version; the release index binds the version to the full revision,
 input manifests, payload digests, package digests, and qualification records.
 
-Debian packages use `YYYY.MM.DD.N` as the package version, which preserves
-canonical ordering.
+Package-family mappings preserve canonical ordering:
+
+- Debian uses `YYYY.MM.DD.N` as the package version;
+- RPM uses `YYYY.MM.DD.N` as `Version` and `1` as `Release`; and
+- Arch uses `YYYY.MM.DD.N` as `pkgver` and `1` as `pkgrel`.
 
 The release index, package metadata, immutable asset names, repository paths,
 snapshot metadata, provenance, and GitHub release tag all carry the reserved
@@ -160,7 +163,7 @@ redirect to a versioned asset in an immutable GitHub Release, and after the
 object-store cutover by streaming the content-addressed R2 object. It performs
 no signing, publication, package selection, or mutation.
 
-Nightly state is one small R2 object. It
+Nightly state is one small R2 object per package family. It
 names an immutable repository snapshot by digest. Publication uploads and
 verifies the complete snapshot before replacing that nightly object with one
 atomic write. The Worker reads nightly state through its R2 binding
@@ -169,7 +172,7 @@ the snapshot digest and may be cached indefinitely. A client therefore observes
 one complete old or new snapshot, never a partially uploaded directory or a
 stale cached nightly mapping.
 
-Package asset names include version and architecture and are
+Package asset names include package family, version, and architecture and are
 never reused. The GitHub release tag identifies the immutable Nucleus version
 and build, never the mutable nightly pointer. A release is created as a draft,
 receives the complete cohort, passes digest and size verification, and is
@@ -190,10 +193,12 @@ release-index digests, nightly-state model, and package-manager configuration do
 not change. The R2 publisher refuses to overwrite an existing digest key; signature
 and digest verification turn any storage substitution into a loud failure.
 
-The repository lives beneath the one nightly channel:
+Repository paths are family-aware beneath the one nightly channel:
 
 ```text
 packages.nucleus-os.org/apt/nightly/
+packages.nucleus-os.org/rpm/nightly/
+packages.nucleus-os.org/arch/nightly/x86_64/
 ```
 
 ## Publication Backend Matrix
@@ -202,7 +207,7 @@ packages.nucleus-os.org/apt/nightly/
 |---|---|---|
 | Package and repository signatures | Protected signing environment | Release signer only |
 | Repository HTTP origin | Cloudflare Worker at `packages.nucleus-os.org` | Infrastructure deployment only |
-| Signed APT snapshots and nightly state objects | Repository-metadata R2 bucket | Repository-metadata publisher only |
+| Signed APT, RPM, and pacman snapshots and nightly state objects | Repository-metadata R2 bucket | Repository-metadata publisher only |
 | Package objects before object-store cutover | Immutable GitHub Releases | GitHub release-object publisher only |
 | Package objects from the cutover cohort onward | Package-object R2 bucket | R2 package-object publisher only |
 | Build intermediates and compiler caches | Local Collider storage | Owning build identity only |
@@ -222,6 +227,16 @@ read-only.
 APT receives deb822 source configuration, a repository-scoped `Signed-By`
 keyring, and signed `InRelease` metadata. It never uses `apt-key` or a globally
 trusted third-party key.
+
+DNF receives a `nucleus-release` RPM that installs the repository configuration
+and public key. Package signature checking and repository-metadata signature
+checking are both mandatory. RPM-family dependency wrappers may differ between
+Fedora, RHEL-compatible, and openSUSE environments while carrying the same
+runtime payload.
+
+Pacman receives a Nucleus keyring, mirror configuration, signed packages, and a
+signed repository database generated by `repo-add`. Its repository requires
+trusted package and database signatures.
 
 The release root key remains offline. A constrained release-signing subkey signs
 packages and metadata. A replacement key lands in the already trusted keyring
@@ -272,20 +287,6 @@ package cohort and qualification while still running reachability retention;
 empty-cache dependency resolution selected the pinned forks without an identity
 warning; and retention reduced package/product storage to two generations per
 architecture with zero interrupted candidates.
-
-## Phase 4: Narrow Packaging to Debian on x86_64
-
-Status: active.
-
-Delete the RPM and Arch package adapters, their archive assemblers and
-qualifiers, their family cohorts and product-artifact envelopes, and the
-isolated RPM and pacman lifecycle roots, so `collider package linux-runtime`
-emits only the Debian cohort. The arm64 cohort leaves with the M2's Linux
-build in Phase 7 of the
-[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md).
-
-Gate: `collider package linux-runtime` emits and qualifies only `.deb`
-packages, and no RPM or pacman code, fixture, or package dependency remains.
 
 ## Phase 5: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
@@ -342,6 +343,8 @@ Add deterministic repository assembly over that immutable versioned package
 set. Produce:
 
 - APT `Packages`, `Release`, and `InRelease` metadata;
+- RPM `repodata` plus package and metadata signatures;
+- pacman database, files database, package signatures, and database signature;
 - enrollment packages, public key material, checksums, and provenance; and
 - a machine-readable release index tying every file to the source, toolchain,
   architecture artifact, package cohort, and nightly publication state.
@@ -352,7 +355,7 @@ package download. The signing job can read the reservation and final package
 artifacts but cannot allocate a version or publish externally. Unsigned local
 test snapshots are a distinct test fixture and cannot satisfy a release gate.
 
-Generate the repository enrollment and keyring package here,
+Generate the family-specific repository enrollment and keyring packages here,
 from the public half of the explicit signing identity. They carry repository
 configuration, the active public key, and the key-transition contract and are
 themselves members of the signed snapshot.
@@ -414,7 +417,7 @@ the package-object R2 bucket.
 
 The repository-metadata publisher uploads the complete signed snapshot beneath
 its digest in the metadata R2 bucket, reads it back for verification, and writes
-the nightly object last. That final atomic object write is
+the family nightly object last. That final atomic object write is
 the visibility point. The publisher has no package-object or Worker deployment
 credential. A published package version is never replaced.
 
@@ -436,9 +439,9 @@ the trusted release index.
 
 Status: deferred until Nucleus is distributed to Linux users, after Phase 7.
 
-Publish only nightly repository snapshots. Enroll clean Ubuntu 26.04 LTS and
-current Ubuntu release systems through the nightly repository package or
-documented trust bootstrap. Qualify on x86_64:
+Publish only nightly repository snapshots. Enroll clean Ubuntu, Fedora, and
+Arch systems through the nightly repository package or documented trust
+bootstrap. Qualify on x86_64:
 
 1. clean repository enrollment and installation;
 2. ordinary package-manager upgrade between two same-day cohorts and from the
@@ -459,8 +462,8 @@ publication state. Nucleus OS images carry the nightly repository configuration
 and keyring at image creation, so their first update uses the ordinary package
 manager without a bootstrap step.
 
-Gate: a nightly-enrolled system remains current through ordinary `apt upgrade`;
-no Nucleus updater or Collider command
+Gate: a nightly-enrolled system remains current through ordinary `apt upgrade`,
+`dnf upgrade`, or `pacman -Syu`; no Nucleus updater or Collider command
 participates, and the publication surface contains no beta or stable channel.
 
 ## Phase 9: Run Development Generations Beside the Installed Session

@@ -49,8 +49,8 @@ let package = Package(
 )
 ```
 
-- One package serves macOS 27 on Apple silicon (Xcode's Swift 6.4) and Ubuntu 26.04 LTS or newer
-  on x86_64 (the official swift.org Swift 6.4 toolchain). Linux builds need the
+- One package serves macOS 27 on Apple silicon (Xcode's Swift 6.4) and Linux on x86_64 with glibc
+  2.43 or newer, such as Ubuntu 26.04 LTS (the official swift.org Swift 6.4 toolchain). Linux builds need the
   development packages for the libraries the SDK links: `libwayland-dev libvulkan-dev
   libxkbcommon-dev libfontconfig-dev libfreetype-dev libsystemd-dev zlib1g-dev`, without which the
   link fails on a missing `-lwayland-client`, `-lvulkan`, or similar. Keep app code to Nucleus's API
