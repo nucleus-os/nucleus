@@ -341,9 +341,9 @@ deferred Linux product delivery:
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) waits until the
-  engine core and Linux build host plans are complete; the Linux build role
-  then cross-builds Windows, GitHub-hosted runners run its GPU-free tests, and
-  the user qualifies the rest on the dual-boot installation.
+  engine core and hosted CI plans are complete; a native Windows build role
+  then builds and tests Windows on GitHub-hosted Windows runners, and the user
+  qualifies GPU and interactive behavior on the dual-boot installation.
 
 ## Research and qualification
 

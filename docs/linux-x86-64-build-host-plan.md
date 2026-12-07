@@ -15,9 +15,9 @@ Swift macro, a package plugin, a code generator -- always builds for the
 machine that executes it. Linux arm64 is not a supported target. macOS runs no
 containers.
 
-When the [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md)
-activates, the Linux role also builds Windows x86_64 by cross-compiling in the
-same sandbox.
+Windows is not a Linux task: the
+[Windows Vulkan app host plan](windows-vulkan-app-host-plan.md) builds it
+natively on its own Windows role.
 
 The Linux role runs in two places with one implementation:
 

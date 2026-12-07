@@ -9,8 +9,8 @@ This document is a current architecture reference, not an implementation diary.
   with Ubuntu 26.04 LTS as the baseline the build links against, packaged for
   APT, DNF, and pacman. Android supports arm64. Windows 11 on x86_64 is planned
   and deferred by the
-  [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md), built on the
-  Linux build host. Intel Macs and Linux and Windows on arm64 are not supported
+  [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md), built
+  natively on Windows. Intel Macs and Linux and Windows on arm64 are not supported
   targets; the [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md)
   retires the Linux arm64 build.
 - The root `Package.swift` owns every first-party runtime target.
