@@ -165,22 +165,29 @@ Linux SDK above.
 
 1. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md)
    against the qualified nightly lifecycle.
-2. Complete the [Linux x86_64 build host](linux-x86-64-build-host-plan.md):
-   the rootless Linux backend, the native Linux graph on the Ubuntu host,
-   protected-main CI on both hosts, and retiring Linux from the M2 with
-   Linux arm64 and the swift-build fork.
-3. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+2. Phases 1 through 3 of the
+   [CI and development separation plan](ci-and-development-separation-plan.md):
+   every account develops against its own store as a contributor does, CI is
+   a separate tenant on its host, and commissioning CI is a contributor setup.
+3. Complete the [Linux x86_64 build host](linux-x86-64-build-host-plan.md):
+   the rootless Linux backend with per-account stores, the native Linux graph
+   on the Ubuntu host, protected-main CI on both hosts, and retiring Linux from
+   the M2 with Linux arm64 and the swift-build fork.
+4. Complete the CI and development separation plan with Phase 4: every
+   development account fetches protected-main's attested products instead of
+   building them.
+5. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    Linux host.
-4. Complete [Collider planning latency](collider-planning-latency-plan.md):
+6. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
-5. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
+7. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
    Collider's observation output, the Swift Collider client, run navigation,
    live logs, and the task graph view on the native NucleusUI API.
-6. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+8. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    shared by the Collider UI and the game engine's debug console.
-7. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
+9. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
    pane.
 
 ### Platform completion and build performance
@@ -196,9 +203,9 @@ Linux SDK above.
 9. [View pixel alignment](view-pixel-alignment-plan.md)
 10. [Glyph dilation](text-glyph-dilation-plan.md)
 11. Complete [case-sensitive build inputs](case-sensitive-build-inputs-plan.md):
-    move `/Library/Nucleus` onto a case-sensitive volume, require it, and
     stage npm native sources so JavaScript-only changes leave native builds
-    untouched.
+    untouched, then require the case-sensitive store volume that Phase 2 of
+    the CI and development separation plan creates.
 12. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
     runtimes in the Linux Swift SDK, every sanitizer selection passing, and
     sanitizers in the protected-main sweep.

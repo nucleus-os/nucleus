@@ -17,13 +17,15 @@ contract fails before checkout, Collider setup, or repository-controlled
 execution. Expanding automated CI to untrusted revisions requires a separate
 future threat model and plan.
 
-The personal M2 Ultra is the only macOS builder. Automated `main` runs and
-locally initiated builds execute through one dedicated non-admin macOS
-account, `nucleus-builder`. They therefore use the same per-user Collider host
-storage, Apple-container service, OCI images, persistent workspaces, compiler
-caches, downloaded inputs, staged SDKs, and incremental build state. A pipeline
-does not start from a clean build unless declared cache invalidation or incident
-recovery requires it.
+The personal M2 Ultra is the only macOS builder. Automated `main` runs execute
+in one dedicated non-admin macOS account, `nucleus-builder`, which owns the CI
+tenant's Collider store: its Apple-container service, OCI images, persistent
+workspaces, compiler caches, downloaded inputs, staged SDKs, and incremental
+build state. Locally initiated builds never run there. Under the
+[CI and development separation plan](ci-and-development-separation-plan.md), a
+developer builds in their own account against their own store, exactly as a
+contributor does. A pipeline does not start from a clean build unless declared
+cache invalidation or incident recovery requires it.
 
 The Actions listener and Apple-container service inhabit the same
 `user/nucleus-builder` launchd domain. Matching Unix UIDs are insufficient:
@@ -50,14 +52,11 @@ safe-directory exception. The workflow asserts both the executing user and
 checkout owner immediately after checkout, before any repository-controlled
 executable runs.
 
-The interactive `maddy` account owns the authoritative development checkout,
-personal credentials, and remote-development sessions but runs no GitHub
-Actions service. CI uses a separate clean checkout owned by `nucleus-builder`.
-A locally initiated build may instead give `nucleus-builder` read-only access to
-the authoritative checkout so committed, modified, deleted, untracked, and
-dirty-submodule source can build before it reaches `main`. The accounts share
-host execution admission and that narrow read-only source view, not home
-directories, credentials, checkout write access, or general writable files.
+The interactive `maddy` account owns the development checkout, personal
+credentials, and remote-development sessions but runs no GitHub Actions
+service. CI uses its own clean checkout owned by `nucleus-builder`. The
+accounts share no checkout, store, execution admission, container service,
+home directory, credential, or read access.
 
 GitHub Actions remains orchestration around Collider, not a second build
 system. Workflow YAML selects an immutable `main` revision, runner capability,
@@ -65,10 +64,10 @@ and existing Collider commands. Collider owns dependency planning, offline
 Apple-container execution, persistent workspaces, artifacts, logs,
 cancellation, cache validity, and host-wide execution admission.
 
-Automated CI never uses the authoritative development checkout. Local execution
-reads it in place without uploading or copying it into a second source authority
-and does not introduce a Collider worker daemon, source-snapshot service, or
-remote-execution protocol.
+Automated CI never reads the development checkout, and development never reads
+CI's. Local execution builds the developer's checkout in place, without
+uploading it or copying it into a second source authority, and introduces no
+Collider worker daemon, source-snapshot service, or remote-execution protocol.
 
 ## Current State
 
@@ -185,25 +184,23 @@ release-pipeline exercises described below.
 
 ## Threat Model and Host Roles
 
-Only protected `main` is authorized for remote execution and delivery. The sole
-developer may explicitly initiate local execution of the authoritative
-checkout before commit. In both cases build code is native code. A compromised
-dependency, toolchain, checkout, local modification, or main revision can read
+Only protected `main` is authorized for remote execution and delivery. A
+developer builds their own checkout in their own account, as any contributor
+does; that execution is outside this plan's boundary. Protected-main build code
+is native code. A compromised dependency, toolchain, or main revision can read
 and modify every byte visible to `nucleus-builder`, including its persistent
 caches. The builder account is therefore a containment boundary around
 reconstructible project state, not proof that executed code is harmless.
 
 The M2 Ultra roles are:
 
-- `maddy` owns personal data, credentials, the authoritative checkout, and
-  interactive development, and can authorize builds and delivery operations
-  through one sudoers entry admitting only the root build launcher, which grants
-  no shell and no other privileged path;
+- `maddy` owns personal data, credentials, the development checkout, its own
+  Collider store and container service, and interactive development, and holds
+  no privileged path into the builder;
 - `nucleus-builder` owns the clean `main` checkout, GitHub Actions runner,
-  Apple-container service, and every write to the machine-owned build store
-  holding the shared cache, persistent workspaces, staged build artifacts, and
-  run records, and receives read-only access to the Nucleus development checkout
-  for an explicitly initiated local build;
+  Apple-container service, and the CI tenant's store holding its cache,
+  persistent workspaces, staged build artifacts, and run records, and cannot
+  read the development checkout or the developer's store;
 - the [Linux x86_64 build host](linux-x86-64-build-host-plan.md) has its own
   `nucleus-builder` account, build store, and protected-main runner under the
   same contract, owns the Linux graph, and hands the M2 only verified
@@ -250,12 +247,10 @@ push or pull-request event. A reusable or manually dispatched entrypoint
 validates the repository, event, full revision, and `refs/heads/main` membership
 before it requests a source checkout or invokes a repository-controlled file.
 
-A local invocation is not a CI event. It originates from the authenticated
-interactive M2 Ultra session, names the authoritative checkout and a typed
-Collider operation, and may build its current committed or dirty source. It
-uses the shared builder account and cache but records local-dirty provenance,
-cannot request a native release qualification, and cannot satisfy a signing or
-publication gate.
+A local invocation is not a CI event. It runs in the developer's account
+against the developer's store and may build committed or dirty source. It
+records local-dirty provenance, cannot request a native release qualification,
+and cannot satisfy a signing or publication gate.
 
 Build and qualification jobs have read-only repository permissions, disable
 persisted checkout credentials, and receive no repository, organization,
@@ -523,7 +518,12 @@ the contracts they state.
 
 ## Phase 4: Establish One Machine-Owned Build Store
 
-Status: active
+Status: active for the builder's store alone. The shared development store,
+the identity-crossing launcher, the `nucleus-build-state` read group, and the
+cross-account lease are superseded by Phase 2 of the
+[CI and development separation plan](ci-and-development-separation-plan.md),
+which gives every account its own store and deletes them. The gate below states
+what remains for the CI tenant.
 
 Execution identity and state location are independent concerns.
 `nucleus-builder` is the only identity that executes build code, because build
@@ -828,26 +828,21 @@ artifact root before the interactive copies are released. The store is
 unreadable to the interactive account, so a permission fault found afterwards is
 diagnosed without access to the state it concerns.
 
-Gate: an automated build followed by a local build of identical effective source
-and configuration, and the reverse ordering, reuse the same action outputs,
-SDKs, images, compiler caches, and persistent workspaces; automated and local
-invocations report `nucleus-builder` as their effective user and the same
-Apple-container application root; the interactive account runs no container
-service, reads run records and artifacts, and writes nothing in the store; every
-storage root reports its actual allocation and the store's total is observable
-against the physical disk; trimming a workspace returns its free space to the
-host while no build container carries the trim capability; every migrated volume
-matches its declaration and the previous location holds no retained state; a
-dirty-tree build observes every declared working-copy change and source mutation
-during execution supersedes the run; every component that commits generated
-sources verifies them without writing the checkout, and adoption is the only
-path that updates the committed copy; a dirty build followed by committing the
-identical tree does not compile identical source again; debug and release
-coexist without collisions or mutual cleaning; neither ordering performs a clean
-rebuild; a semantic source or configuration change invalidates only the expected
-closure; concurrent invocations serialize; a local build starts without a
-password prompt while a direct interactive-account build refuses; and deleting
-runner work directories leaves the retained build state intact.
+Gate: consecutive automated builds of identical effective source and
+configuration reuse the same action outputs, SDKs, images, compiler caches, and
+persistent workspaces without a clean rebuild; every storage root reports its
+actual allocation and the store's total is observable against the physical
+disk; trimming a workspace returns its free space to the host while no build
+container carries the trim capability; every migrated volume matches its
+declaration and the previous location holds no retained state; every component
+that commits generated sources verifies them without writing the checkout, and
+adoption is the only path that updates the committed copy; debug and release
+coexist without collisions or mutual cleaning; a semantic source or
+configuration change invalidates only the expected closure; concurrent
+invocations against the store serialize; and deleting runner work directories
+leaves the retained build state intact. Dirty-tree observation, supersession on
+source mutation, and reuse between a dirty build and its commit are gated in
+the developer's own store by the separation plan's Phase 2.
 
 ## Phase 5: Enforce Account, Credential, Network, and Recovery Boundaries
 

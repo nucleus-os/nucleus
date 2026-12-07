@@ -19,7 +19,10 @@ activates, the Linux host also builds Windows x86_64 by cross-compiling in the
 same containers.
 
 Each host develops what it builds. Linux work is edited, built, tested, and run
-in the Linux host's own checkout; macOS and Android work on the M2. Neither
+in the developer's own clone and store on the Linux host; macOS and Android work
+on the M2. On both hosts the developer works as a contributor does, and CI is a
+separate tenant, under the
+[CI and development separation plan](ci-and-development-separation-plan.md). Neither
 host drives the other: there is no remote execution, source upload, or build
 delegation between them, and work that spans both reconciles in protected-main
 CI.
@@ -31,7 +34,7 @@ finished products to the M2 as an immutable product bundle; the M2 verifies
 every digest and the bundle's provenance before the release consumes it. A
 revision is verified when both sweeps pass.
 
-The hosts share finished, verified products, never build state. Each host owns
+The hosts share finished, verified products, never build state. Each store owns
 its SwiftPM and SwiftBuild databases, Ninja and CMake trees, compiler caches,
 persistent workspaces, and Collider task state, and neither ever reads,
 copies, or mounts the other's. The hosts build disjoint target sets, so there
@@ -48,8 +51,7 @@ credentials, exactly as Apple containers do on the M2.
 ## Host Roles and Trust
 
 Each host has a `nucleus-builder` account that owns its runner, container
-service, and machine build store, and the developer reaches it only through
-the root build launcher, as on the M2. The Linux builder has no signing,
+service, checkout, and store, and that no other account can read or enter. The Linux builder has no signing,
 GitHub Release, R2, or package publication identity; those stay on the M2.
 Its runner accepts the same protected-main events the M2's runner accepts and
 nothing else.
@@ -162,18 +164,25 @@ processes and writable mounts, see source and acquired inputs read-only, and
 receive no Podman socket or credential.
 
 Replace operating-system-driven host augmentation with explicit host roles:
-the macOS builder and the Linux x86_64 builder. Provision the Linux builder as
-the M2's is provisioned: a `nucleus-builder` account owning a machine build
-store, the root build launcher admitting only the developer, and Collider
-re-running graph commands as the builder. Setup on Linux installs Podman, the
-official x86_64 Swift 6.4 toolchain, Java, Bun, Git, and the downloader
-prerequisites, and installs no Nucleus product.
+the macOS builder and the Linux x86_64 builder. Setup on Linux installs Podman,
+the official x86_64 Swift 6.4 toolchain, Java, Bun, Git, and the downloader
+prerequisites, creates the invoking account's store in its XDG base
+directories, and installs no Nucleus product. Every account, the developer's
+included, develops through that setup and runs `collider` in-process against
+its own store and its own rootless Podman storage, as the
+[CI and development separation plan](ci-and-development-separation-plan.md)
+requires. Commissioning the Linux CI tenant creates the `nucleus-builder`
+account, runs the same setup as that account, and adds only the runner and its
+supervision. The builder's systemd user slice carries a reduced CPU and I/O
+weight, and its store declares the cores and memory it admits against, so a
+sweep leaves the developer interactive headroom.
 
-Gate: a fresh Ubuntu 26.10 installation completes setup and `collider doctor`;
-the backend's lifecycle and cancellation tests pass without sudo, privileged
-containers, loop devices, container networking, leaked processes, or leaked
-workspaces; and a graph command from the developer account runs as the
-builder.
+Gate: a fresh Ubuntu 26.10 installation completes setup and `collider doctor`
+from an ordinary account; the backend's lifecycle and cancellation tests pass
+without sudo, privileged containers, loop devices, container networking, leaked
+processes, or leaked workspaces; two accounts run container work concurrently,
+and neither can list, attach, or remove the other's images, containers, or
+storage; and the builder cannot read the developer's checkout or store.
 
 ## Phase 5: Build the Linux Graph Natively
 

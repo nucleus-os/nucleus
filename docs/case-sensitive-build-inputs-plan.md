@@ -5,12 +5,16 @@ Status: active.
 ## Invariant
 
 Every tree a Linux or Android compilation reads has case-sensitive names, as it
-would on a Linux host. `/Library/Nucleus` is a case-sensitive APFS volume
-holding the authoritative checkout, the Collider store, the builder state, and
-the Actions runner, so every host bind mount a container receives is
-case-sensitive at its source and no build depends on how a host file system
-compares names. Collider refuses to run when the checkout or its store is not
-case-sensitive, and no compiler flag compensates for storage semantics.
+would on a Linux host. On macOS, `/Library/Nucleus` is a case-sensitive APFS
+volume holding every account's Collider store, as the
+[CI and development separation plan](ci-and-development-separation-plan.md)
+lays it out. Container compilations read third-party and generated native trees
+only from that store, so every such tree is case-sensitive at its source and no
+build depends on how a host file system compares names. A checkout may sit on
+any volume: first-party source is case-exact, because a misspelled include
+fails `-Wnonportable-include-path` on macOS and fails to resolve on the Linux
+host. Collider refuses to run when its store is not case-sensitive, and no
+compiler flag compensates for storage semantics.
 
 C and C++ compilations consume third-party npm packages only through
 **npm native sources**: an immutable, content-addressed artifact holding the
@@ -32,37 +36,14 @@ case-insensitive behavior is what let reanimated 4.8.1's
 `react` directory in the guest and fail correctly spelled includes under
 `-Wnonportable-include-path`.
 
-## Phase 2 — Move `/Library/Nucleus` onto a case-sensitive volume
+## Phase 2 — Move the stores onto a case-sensitive volume
 
-`tools/macos-builder/adopt-case-sensitive-volume.sh` is a one-time host
-operation, in the manner of `relocate-authoritative-checkout.sh`. It refuses to
-run while a Collider run or an Actions job holds the builder, stops the runner,
-its watchdog, the boot coordinator, and the builder's container service, and
-renames the existing tree aside. It creates a case-sensitive APFS volume in the
-system container, records it in `/etc/fstab` by volume UUID at
-`/Library/Nucleus`, and copies the four trees onto it with ownership, modes,
-ACLs, and extended attributes preserved. It then restarts the services and runs
-`verify-nucleus-builder.sh`. The renamed tree is deleted only after the
-protected-main sweep passes on the new volume. Provisioning creates the volume
-on a fresh host before it creates anything under `/Library/Nucleus`.
+Status: lands as part of Phase 2 of the
+[CI and development separation plan](ci-and-development-separation-plan.md),
+which creates the `/Library/Nucleus` volume and places each account's store on
+it.
 
-Gate: after a reboot, `/Library/Nucleus` mounts from the case-sensitive volume;
-`verify-nucleus-builder.sh` passes; an unchanged `collider test rn` reuses every
-task it reused before the move, because no placement path changed.
-
-## Phase 3 — Require case-sensitive storage and remove the warning workaround
-
-The launcher and `collider doctor` check `pathconf(_PC_CASE_SENSITIVE)` for the
-checkout root and the Collider root and refuse with the volume as the stated
-remedy. The `-Wno-nonportable-include-path` flag in the native SDK compiler
-configuration is deleted, so case mismatches fail Linux, Android, and macOS
-compilations alike.
-
-Gate: Collider's host test suites cover both answers of the check through an
-injected file-system probe; the protected-main sweep passes with the flag
-removed.
-
-## Phase 4 — Stage npm native sources
+## Phase 3 — Stage npm native sources
 
 The React Native recipe declares, for each npm package with native sources, the
 subtrees compilations read: `react-native`'s `ReactCommon`, `React`, and
@@ -79,3 +60,16 @@ Gate: a lock-file change confined to JavaScript tooling (TypeScript, ESLint, or
 Babel) leaves every React Native native task identity unchanged in `collider
 graph`; `collider test rn` passes for both Linux architectures and the Android
 build passes reading only the artifacts.
+
+## Phase 4 — Require case-sensitive storage and remove the warning workaround
+
+The launcher and `collider doctor` check `pathconf(_PC_CASE_SENSITIVE)` for the
+store root and refuse with the volume as the stated remedy. The checkout root
+is not checked, because after Phase 3 no container compilation reads a
+third-party tree from it. The `-Wno-nonportable-include-path` flag in the
+native SDK compiler configuration is deleted, so case mismatches fail Linux,
+Android, and macOS compilations alike.
+
+Gate: Collider's host test suites cover both answers of the check through an
+injected file-system probe; the protected-main sweep passes with the flag
+removed.

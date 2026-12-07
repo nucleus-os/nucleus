@@ -473,8 +473,9 @@ Status: deferred until Phase 5 of the
 Linux graph on the Linux host.
 
 `collider run` on the Linux build host builds or reuses a development
-generation from that host's own checkout, after the production artifact,
-qualification, package, and update contracts are complete. It selects one
+generation from the developer's checkout, in the developer's own store, after
+the production artifact, qualification, package, and update contracts are
+complete. It selects one
 runtime build selection, including debug, release, Tracy, or a sanitizer. The
 generation identity includes the complete Git working-copy identity, toolchain
 and native dependency identities, optimization, and instrumentation selection,
@@ -490,8 +491,8 @@ invalidated inputs: a compositor edit does not rebuild a target SDK or an
 unchanged native dependency. This path invokes no CI job, release signer,
 native package assembly, repository publication, or package-manager refresh.
 
-Publish the generation from the builder's store into a temporary directory
-below the developer's development store:
+Publish the generation from the developer's Collider store into a temporary
+directory below the developer's development store:
 
 ```text
 ${XDG_STATE_HOME:-$HOME/.local/state}/nucleus/development/

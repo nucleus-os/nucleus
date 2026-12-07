@@ -25,11 +25,14 @@ they are incomplete by construction, because a build system that passes an
 absolute source path records it once in a place no mapping flag reaches. Both
 mechanisms are removed from product execution rather than maintained there.
 
-The canonical names bind for the duration of one admitted run. The machine-wide
-execution lease already admits one run at a time, so the CI checkout and the
-authoritative checkout each become `/nucleus/workspace` while they hold it.
-That coupling is load-bearing: canonical binding is correct only while exactly
-one run executes, and any future admission of concurrent runs invalidates it.
+The canonical names bind for the duration of one admitted run. A store's
+execution lease admits one run at a time, so every checkout that writes the
+store becomes `/nucleus/workspace` while it holds the lease. That coupling is
+load-bearing: canonical binding is correct only while exactly one run executes
+against a store, and any admission of concurrent runs into one store
+invalidates it. Under the
+[CI and development separation plan](ci-and-development-separation-plan.md)
+each account owns its store, so CI and development bind independently.
 
 ## Phase 1: Bind Container Execution Canonically
 
@@ -604,7 +607,8 @@ signing or publication.
 - Do not retain prefix mapping or identity canonicalization as a product-build
   safety net once product execution is canonical. The deferred macOS host-tool
   boundary retains only the correction its noncanonical execution still needs.
-- Do not admit concurrent runs while canonical names bind per run.
+- Do not admit concurrent runs into one store while canonical names bind per
+  run.
 - Do not relocate the authoritative checkout, the build store, or any
   persistent workspace to achieve this. Where the host keeps a tree stops
   mattering, which is the point.
