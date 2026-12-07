@@ -5,8 +5,8 @@ Status: active.
 ## Invariant
 
 Every tree a Linux or Android compilation reads has case-sensitive names, as it
-would on a Linux host. Every container compilation runs on the Linux x86_64
-build role, on a Linux file system, and macOS runs none once Phase 7 of the
+would on a Linux host. Every Linux and Android compilation runs on the Linux
+x86_64 build role, on a Linux file system, and macOS runs none once Phase 7 of the
 [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md) lands, so no
 build depends on how a macOS file system compares names. First-party source is
 case-exact, because a misspelled include fails `-Wnonportable-include-path` on

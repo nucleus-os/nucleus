@@ -22,8 +22,8 @@ A pull request runs the same role jobs protected main runs, on standard
 runners instead of larger ones:
 
 - the macOS role on `xcode-27`, with the Xcode the image installs;
-- the Linux x86_64 role, Android included, on `ubuntu-26.04`, in the x86_64
-  builder image under rootless Podman.
+- the Linux x86_64 role, Android included, on `ubuntu-26.04`, with the
+  image's toolchain and packages in Collider's sandbox.
 
 Each job fetches protected main's attested products and compiles only what the
 pull request changed. A lane that needs physical hardware, or more than a

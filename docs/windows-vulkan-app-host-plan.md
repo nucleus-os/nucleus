@@ -15,7 +15,7 @@ accessibility, clipboard, menus, and run-loop ownership from Win32. Windows on
 arm64 is not a supported target.
 
 The Linux x86_64 build role builds Windows, on hosted runners in CI and on the
-developer's Linux machine. Its x86_64 builder containers cross-compile every
+developer's Linux machine. Its sandboxed x86_64 builds cross-compile every
 Windows artifact for `x86_64-unknown-windows-msvc`: the same architecture as
 the host, a different operating system, so a build tool in the Windows graph
 builds for and runs on Linux. Windows work is developed on the developer's

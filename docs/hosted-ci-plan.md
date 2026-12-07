@@ -14,11 +14,14 @@ Collider has two build roles, and every task belongs to exactly one:
 - **macOS arm64.** Host-native work: Collider's own tests, core's macOS tests,
   the XCFramework, the SDK documentation, and the SDK release. It runs no
   containers, because hosted macOS runners have no nested virtualization.
-- **Linux x86_64.** Every container task, in one x86_64 builder image under
-  rootless Podman: the Linux runtime, the release gates, the native packages
-  and their qualification, CEF's Linux distribution, Android with the official
+- **Linux x86_64.** Every Linux and Android task, built with the runner's own
+  toolchain and Ubuntu packages in Collider's offline bubblewrap sandbox: the
+  Linux runtime, the release gates, the native packages and their
+  qualification, CEF's Linux distribution, Android with the image's official
   `linux-x86_64` NDK and swift.org's Android SDK, and Windows once the
   [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md) activates.
+  No builder image exists. Podman runs only the Debian, Fedora, and Arch
+  images that package qualification installs into.
 
 A role job plans and executes only its own role's tasks. It fetches every task
 the other role owns, and every task whose identity protected main has already
@@ -56,11 +59,17 @@ Publication of the SDK and npm packages already works that way. Release signing
 holds only constrained keys in environment secrets behind a required reviewer,
 and the release root key stays offline.
 
-The macOS role uses the newest Xcode the `xcode-27` image installs, as
+**The runner image is the toolchain.** Both roles build with what GitHub's
+images install and follow their weekly updates. The macOS role uses the newest
+Xcode the `xcode-27` image installs, as
 [pinned Xcode on hosted macOS runners](hosted-macos-pinned-xcode.md) records.
-The Xcode build version is part of every macOS task identity, so a developer on
-the same Xcode fetches protected main's macOS products, and one on another
-Xcode builds them locally.
+The Linux role uses the `ubuntu-26.04` image's toolchain and NDK, plus the
+declared Ubuntu packages that setup installs from the archive. A task's
+identity names the environment it reads: the Xcode build version on macOS, and
+on Linux the Ubuntu release, the toolchain versions, and the versions of the
+packages its recipe declares. An image update invalidates exactly the tasks
+whose tools changed. A developer on the same environment fetches protected
+main's products, and one on another builds them locally.
 
 ## Why
 
@@ -88,16 +97,21 @@ nothing to recover.
 - **Larger runners are billed.** Protected main uses larger Linux x86_64
   runners and the `xcode-27` or `xcode-27-xlarge` macOS label. Phase 1 assigns
   sizes, and Phase 4 records the cost per sweep beside its wall time. Standard
-  runners are free for public repositories but too small for the Linux graph:
-  they have 14 GB of guaranteed disk, while the builder image unpacks to 11 GB
-  and one Swift SDK generation is 8.7 GB.
+  runners are free for public repositories, and with no builder image or
+  target Swift SDK to hold, their disk fits more of the graph, but their 3 to 4
+  vCPUs put a broad sweep far behind its critical path.
 - **No incremental build trees.** A task whose identity changed rebuilds its
   whole output from fetched inputs, restoring only its compiler cache. Sweeps
   that change widely depended source take longer than on the warm M2, whose
   warm sweep took 7.5 minutes and whose broad incremental sweep took 24.6.
+- **No builder image and no target Swift SDK.** Linux builds run natively on
+  the runner's Ubuntu in a sandbox, so the 11 GB builder image, the 8.7 GB SDK
+  generations, the apt resolver, and the pinned package snapshot are deleted.
+  Products link against whatever the image's Ubuntu 26.04 packages are that
+  week, and Linux developers on another release build their own.
 - **The Mac runs no containers.** Android moves to the Linux role, and the
-  Apple-container backend, the arm64 builder image, and the case-sensitive
-  volume they required are deleted. A Mac developer builds Linux or Android on
+  Apple-container backend and the case-sensitive volume it required are
+  deleted. A Mac developer builds Linux or Android on
   a Linux machine, or fetches the products.
 - **Hardware evidence leaves per-commit CI** and is qualified by hand.
 - **GitHub's macOS limits apply.** The macOS toolchain floor moves with GitHub's
@@ -143,8 +157,11 @@ A probe workflow runs on each candidate label and records:
 - whether `vkms` loads on the hosted kernel, directly or from
   `linux-modules-extra`, and whether a KVM guest booting protected main's
   kernel configuration exposes `vkms` render and primary nodes;
-- whether rootless Podman runs an offline container with bind mounts and
-  directory volumes;
+- whether bubblewrap creates its user, mount, and network namespaces under
+  the image's AppArmor policy, and binds the canonical paths;
+- the time to install the declared Ubuntu packages, and the NDK revisions the
+  image installs;
+- whether rootless Podman runs an offline qualification container;
 - whether `MTLCreateSystemDefaultDevice()` returns a device that
   `NucleusRendererMetalTests` accept, on `xcode-27` and `xcode-27-xlarge`;
 - the Xcode builds the `xcode-27` image installs.
@@ -159,8 +176,8 @@ Gate: every item and the resulting assignment are recorded here.
 
 Lands as Phases 3 through 5 of the
 [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md). Collider
-places tasks by build role instead of by compile-time platform. The rootless
-Podman backend runs the Linux graph natively in the x86_64 builder image, and
+places tasks by build role instead of by compile-time platform. The Linux
+sandbox builds the graph natively with the host's toolchain and packages, and
 contributor setup works on Linux. The same role runs on a hosted
 `ubuntu-26.04` runner and on the developer's own Linux machine.
 
@@ -168,8 +185,7 @@ contributor setup works on Linux. The same role runs on a hosted
 
 Every cacheable task's declared outputs become one product: an OCI artifact in
 `ghcr.io/nucleus-os/products`, tagged with its task identity, whose manifest is
-the existing `ProductArtifactManifest`. OCI images that tasks produce are
-stored as images under the same identity. A test task publishes a pass record
+the existing `ProductArtifactManifest`. A test task publishes a pass record
 naming its identity and results.
 
 A protected-main job pushes each product it built and attests it with
@@ -225,15 +241,16 @@ fetches them from the store.
 
 Phase 7 of the Linux x86_64 build host plan lands as part of this phase.
 Android moves to the Linux role, every container task leaves the macOS role,
-which hosted macOS runners require, and the Apple-container backend is
-deleted.
+which hosted macOS runners require, and the Apple-container backend, the
+builder image, and the target Swift SDK are deleted.
 
 Gate:
 
 - With the M2's runner offline, a protected-main push runs green on hosted
   runners alone, publishes the SDK, and passes the samples.
 - The sweep's wall time and billed cost are recorded here for a warm revision,
-  a one-file NucleusUI change, and a revision that changes the builder image.
+  a one-file NucleusUI change, and the first revision after a runner image
+  update.
 - The macOS role plans no container task.
 
 ## Phase 5: Retire Self-Hosted CI
@@ -301,6 +318,7 @@ Both records name the products' digests.
 - Do not run any CI job on a self-hosted runner, including a hardware lane.
 - Do not keep a persistent workspace, incremental build tree, or machine store
   for CI, or let the Actions cache decide whether a task is current.
-- Do not run containers on macOS.
-- Do not pin an Xcode the runner image does not install.
+- Do not run containers on macOS, or build in a container on Linux.
+- Do not pin an Xcode, a builder image, or a package snapshot the runner
+  image does not provide.
 - Do not let a pull request address a larger runner or write the product store.

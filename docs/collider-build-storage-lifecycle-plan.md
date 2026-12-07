@@ -11,16 +11,15 @@ state is collected. Nothing in the store depends on a person remembering to
 clean it.
 
 - **Workspaces track their live data.** Every persistent workspace is a
-  directory in the store under rootless Podman, so blocks freed inside it
-  return to the host when they are freed, and no maintenance operation is
-  needed.
+  directory in the store, so blocks freed inside it return to the host when
+  they are freed, and no maintenance operation is needed.
 - **Build state is keyed by role.** A workspace holds one build tree per stable
   role (component, architecture, build system), which incremental builds
   update in place. A change to flags or inputs changes task identities, not
   the directory a build writes.
-- **Images are retained by reference.** The store keeps the images the current
-  graph references and the previous generation of each, classifies every base
-  image a containerfile names, and collects everything else.
+- **Images are retained by reference.** The store keeps the qualification
+  images the current graph references by digest and collects every other
+  image.
 - **Collection is automatic.** Every successful graph command ends by
   collecting reclaimable storage, so a development store stays at its steady
   state; `collider cache prune` remains for explicit use.
@@ -48,7 +47,7 @@ recorded in this phase.
 Status: superseded. Phase 7 of the
 [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md) deletes the
 Apple-container backend and its sparse volumes, and directory-backed
-workspaces under Podman return freed blocks natively.
+workspaces return freed blocks natively.
 
 ## Phase 3 — Key build trees by role
 
@@ -64,13 +63,12 @@ files.
 
 ## Phase 4 — Retain images by reference
 
-`cache status` classifies the base image of every builder containerfile. Prune
-keeps the images the current graph references and the previous generation of
-each builder image, and removes every other image with its unpacked snapshot
-and content blobs.
+`cache status` classifies every Podman image in the store by the qualification
+lane that references its digest. Prune keeps the images the current graph
+references and removes every other image with its layers.
 
-Gate: after a builder image changes twice, the store holds exactly the current
-and previous generations of it, and `cache status` reports no unknown images.
+Gate: after a qualification image's pinned digest changes, the store holds
+only the new image, and `cache status` reports no unknown images.
 
 ## Phase 5 — Collect after every successful graph command
 

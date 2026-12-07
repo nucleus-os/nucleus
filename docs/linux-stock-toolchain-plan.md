@@ -77,3 +77,11 @@ what they replace is deleted with them.
 Gate: both Linux lanes and both Android lanes build and test; the runtime ELF
 ownership check passes with libc++ absent from the Linux contract; the target
 SDK's consumer validation passes for all four triples.
+
+The assembled target SDK serves only cross-compilation, of x86_64 inside the
+arm64 guest and of Android from the Mac. Once the Linux role builds natively on
+the host, Linux builds use the host's own toolchain against its Ubuntu root in
+Collider's sandbox, with no builder image. Phase 7 of the
+[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md) then deletes
+the target SDK and its recipe, and Android consumes swift.org's Android
+artifact bundle directly.

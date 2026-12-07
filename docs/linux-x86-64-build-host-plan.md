@@ -7,17 +7,17 @@ superseded by the [hosted CI plan](hosted-ci-plan.md).
 
 Nucleus targets macOS on Apple silicon and Linux on x86_64. Collider has two
 build roles, macOS arm64 and Linux x86_64, and each does everything it can on
-its own architecture. The Linux x86_64 role builds the Linux graph in x86_64
-containers with x86_64 tools, runs every Linux test lane, release gate, and
-package qualifier, and builds Android with the official `linux-x86_64` NDK.
-No role builds for an architecture it does not run as its host, so a build tool
--- a Swift macro, a package plugin, a code generator -- always builds for the
+its own architecture. The Linux x86_64 role builds the Linux graph with the
+host's own x86_64 tools, runs every Linux test lane, release gate, and package
+qualifier, and builds Android with the official `linux-x86_64` NDK. No role
+builds for an architecture it does not run as its host, so a build tool -- a
+Swift macro, a package plugin, a code generator -- always builds for the
 machine that executes it. Linux arm64 is not a supported target. macOS runs no
 containers.
 
 When the [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md)
 activates, the Linux role also builds Windows x86_64 by cross-compiling in the
-same containers.
+same sandbox.
 
 The Linux role runs in two places with one implementation:
 
@@ -30,10 +30,38 @@ Neither drives the other: there is no remote execution, source upload, or
 build delegation. The two share finished, attested products through the
 product store, never build state.
 
-The Linux role's containers are distribution-independent. The machine
-supplies Collider's prerequisites and rootless Podman. The x86_64
-native-builder image, from a pinned Ubuntu 26.04 snapshot, is the build and
-link baseline. Containers run offline with no credentials.
+**The host is the build environment.** No builder image exists. Every build
+action runs in a bubblewrap sandbox over the host's own root, mounted
+read-only:
+
+- the checkout at `/nucleus/workspace` and the store at `/nucleus/cache`, as
+  placement independence requires;
+- the action's declared outputs and workspaces writable, and nothing else;
+- no network, so host acquisition still completes every download before a
+  build starts;
+- no credentials.
+
+The toolchain, the Ubuntu packages, and the Android NDK are the host's. On a
+hosted runner they are GitHub's `ubuntu-26.04` image plus the declared
+packages setup installs from the Ubuntu archive; on a developer's machine they
+are that machine's. Protected main's products therefore link against Ubuntu
+26.04, the build and link baseline, and follow the image's weekly updates.
+
+**Identity names the environment a task reads.** A Linux task's identity
+includes:
+
+- the Ubuntu release;
+- the versions of the toolchain every build uses: Swift, Clang, GCC, binutils,
+  CMake, Ninja, and Meson;
+- the versions of the declared packages its recipe reads;
+- for Android, the NDK revision and the Swift Android artifact bundle.
+
+An image update therefore invalidates exactly the tasks whose tools or
+packages changed. A developer machine whose release or versions differ from
+the runner's builds its own products instead of fetching protected main's.
+
+Podman runs only package qualification: the Debian, Fedora, and Arch images
+that the native packages install into, pulled by digest and run offline.
 
 ## Hardware
 
@@ -114,69 +142,87 @@ requirements for pure cross-build and artifact actions.
 ## Phase 3: Make Execution and Workspace Contracts Backend-Neutral
 
 Replace the scattered `.linuxARM64OCI` and `.macOSARM64Native` constants with
-a typed build-executor context carrying runner platform, guest platform,
-executable architectures, and backend capabilities. Recipes keep declaring
-artifact targets on their own.
+a typed build-executor context carrying the build role, the executable
+architectures, and the executor's capabilities: the Apple-container guest on
+macOS until Phase 7, the Linux sandbox, and native macOS. Recipes keep
+declaring artifact targets on their own.
 
 Remove filesystem type and journal mode from portable persistent-workspace
 identity, keeping logical owner, artifact target, role, retention, and storage
 budget. Apple Container keeps sparse EXT4 volumes as backend policy until
-Phase 7 deletes it; the Linux backend uses Collider-owned directories in the
+Phase 7 deletes it; the Linux sandbox uses Collider-owned directories in the
 store. Both report allocated size and apply the budget as a diagnostic and
 pruning threshold.
 
 Gate: the M2 graph keeps its artifact targets and warm state, and the workspace
 tests pass against directory-backed storage.
 
-## Phase 4: Implement the Rootless Linux Backend
+## Phase 4: Implement the Linux Sandbox and Setup
 
-Implement `OCIRuntimeBackend` over rootless Podman: image inspection and build,
-offline execution, cancellation, logs, isolated network state, bind mounts,
-directory-backed persistent workspaces, disk reporting, and declared pruning,
-with no second task graph or shell orchestration layer. Containers get no
-network, drop every capability, cannot acquire privilege, have bounded
-processes and writable mounts, see source and acquired inputs read-only, and
-receive no Podman socket or credential.
+Implement the Linux build executor over bubblewrap. It mounts the host root
+read-only, binds the checkout and the store at their canonical paths, the
+action's declared outputs and workspaces writable, and a private `/tmp`. It
+unshares the network, PID, and IPC namespaces, runs as the invoking user with
+no added capability, and owns cancellation and log capture through Collider's
+process execution. Implement `OCIRuntimeBackend` over rootless Podman for
+package qualification alone: image pulls by digest, offline execution, bind
+mounts, cancellation, logs, and pruning.
 
 Replace operating-system-driven host augmentation with the two explicit build
-roles: macOS arm64 and Linux x86_64. Setup on Linux installs Podman,
-the official x86_64 Swift 6.4 toolchain, Java, Bun, Git, and the downloader
-prerequisites, creates the invoking account's store in its XDG base
-directories, and installs no Nucleus product. Every account develops through that setup and runs `collider` in-process
-against its own store and its own rootless Podman storage. A hosted runner
-runs the same setup.
+roles. Setup on Linux:
 
-Gate: a fresh Ubuntu 26.10 installation and a hosted `ubuntu-26.04` runner
-complete setup and `collider doctor` from an ordinary account, and the
-backend's lifecycle and cancellation tests pass on both without sudo,
-privileged containers, loop devices, container networking, leaked processes,
-or leaked workspaces.
+- installs the declared Ubuntu packages, bubblewrap, Podman, Java, Bun, and the
+  downloader prerequisites;
+- installs the official x86_64 Swift 6.4 toolchain where the host has none;
+- creates the invoking account's store in its XDG base directories;
+- installs no Nucleus product.
+
+Every account develops through that setup and runs `collider` in-process
+against its own store. A hosted runner runs the same setup.
+
+Gate:
+
+- A fresh Ubuntu 26.04 installation, a fresh Ubuntu 26.10 installation, and a
+  hosted `ubuntu-26.04` runner complete setup and `collider doctor` from an
+  ordinary account.
+- A sandboxed action sees the checkout and store only at their canonical paths,
+  writes nothing undeclared, and reaches no network.
+- The sandbox's and the qualification backend's lifecycle and cancellation
+  tests pass without sudo, privileged containers, loop devices, leaked
+  processes, or leaked workspaces.
 
 ## Phase 5: Build the Linux Graph Natively
 
-Add the x86_64 native-builder image from a pinned Ubuntu 26.04 snapshot, with
-no foreign-architecture layer, built from host-acquired inputs with exact
-digests. On the Linux role, with x86_64 tools, build and run:
+On the Linux role, with the host's x86_64 tools in the sandbox, build and run:
 
-- the overlay driver, the Swift build, and the Linux Swift target SDK's x86_64
-  runtime;
+- the overlay driver and the Swift build;
 - the `render`, `rn`, and `wayland` native SDKs, and CEF;
 - every Linux test lane and the release gates;
 - the Linux runtime and its Debian package cohort;
 - `collider run` development generations.
 
+Builds compile natively against the host's Ubuntu root with no target Swift
+SDK and no assembled sysroot, exactly as a consumer's stock `swift build`
+does. Every Linux task's identity names the environment it reads, as the
+invariant states.
+
 The planner places each Linux task on the Linux role and rejects macOS
 requests there, naming the macOS role that owns them. Until Phase 7, the
 macOS role's arm64 Linux lanes keep running too.
 
-Gate: from a fresh clone on the developer's Linux machine, `collider verify
-all --role linux-x86_64` completes, including `gpu-headless` on lavapipe.
-Run by hand on that machine's GPU, `gpu-drm` passes:
-`gpuDRM_externalFramesImportAndReleaseInOrder`, and the DRM fixture that
-composites imported GBM frames between sibling layers. That completes the
-Linux gate of
-[external GPU content](macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content).
-The cold build is measured and recorded here.
+Gate:
+
+- From a fresh clone on the developer's Linux machine, `collider verify all
+  --role linux-x86_64` completes, including `gpu-headless` on lavapipe, and
+  compiles no Linux task against a target Swift SDK.
+- Changing the version of one declared package invalidates exactly the tasks
+  that declare it.
+- Run by hand on that machine's GPU, `gpu-drm` passes:
+  `gpuDRM_externalFramesImportAndReleaseInOrder`, and the DRM fixture that
+  composites imported GBM frames between sibling layers. That completes the
+  Linux gate of
+  [external GPU content](macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content).
+- The cold build is measured and recorded here.
 
 ## Phase 6: Run Protected-Main CI on Both Hosts
 
@@ -196,11 +242,17 @@ role:
 - the arm64 Linux Swift target SDK triple.
 
 Android moves to the Linux role: Skia for Android and the Android Swift build
-run in the x86_64 builder image, with the official `linux-x86_64` NDK and
-swift.org's Android Swift SDK. With no container task left on macOS, delete:
+run in the sandbox with the host's official `linux-x86_64` NDK and swift.org's
+Android artifact bundle for the host's Swift version, which only Android tasks
+fetch. With no Linux build
+left that cross-compiles, delete the assembled Swift target SDK: its recipe,
+its sysroot assembly, its pinned per-architecture toolchain and Ubuntu package
+inputs, the macOS host toolchain package, and its retained generations. With no
+container task left on macOS, delete:
 
 - the Apple-container backend and the `ColliderAppleContainer` module;
-- the arm64 builder image;
+- the native-builder image, its Containerfiles, its apt resolver, and its
+  pinned package and archive inputs;
 - Rosetta foreign-executable support.
 
 The SDK publishes Linux artifact bundles for x86_64 alone, and
@@ -221,6 +273,7 @@ Gate:
 
 - Protected-main verification passes with upstream SwiftBuild.
 - The macOS role plans no container task.
+- No store holds a Swift target SDK generation.
 - The Android build passes on the Linux role.
 - The published SDK carries no Linux arm64 artifact.
 
@@ -244,6 +297,8 @@ two build roles, and no cross-build or Apple-container path remains.
 - Do not share, synchronize, network-mount, or restore build state between
   machines; only attested products cross.
 - Do not add an action cache, remote execution, or a remote worker.
-- Do not run containers on macOS.
+- Do not run containers on macOS, or build in a container on Linux.
+- Do not pin a builder image or a package snapshot; the host's release and
+  versions are the environment, named in identity.
 - Do not make the developer's Ubuntu release the runtime or link baseline of a
   Nucleus product; Ubuntu 26.04 LTS is.
