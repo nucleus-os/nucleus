@@ -51,8 +51,6 @@ for nucleus_tool_prefix in /opt/homebrew/bin /usr/local/bin; do
   fi
 done
 export PATH="$nucleus_toolchain/bin:$PATH"
-: "${SWIFT_BACKTRACE:=enable=yes,interactive=no}"
-export SWIFT_BACKTRACE
 
 unset nucleus_tool_prefix
 unset nucleus_fnm_environment

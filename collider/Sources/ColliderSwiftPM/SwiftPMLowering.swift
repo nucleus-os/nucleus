@@ -425,18 +425,22 @@ public struct SwiftPMLowering: TaskPlanLowering {
         operations: [SwiftPMOperation],
         recordsTestResults: Bool = false
     ) throws -> AnyColliderAction {
-        // A Linux test process that crashes prints the backtrace of every
-        // thread to the stage log, so a trap names where it happened.
-        let testProcessEnvironment =
-            recordsTestResults && invocation.context.execution.platform.operatingSystem == .linux
-            ? [
+        // A test process that crashes prints the crashed thread's backtrace
+        // to the stage log, so a trap names where it happened. Only test
+        // processes get it: enabled for every process, the runtime warns in
+        // each privileged system tool that refuses it.
+        let backtrace = "enable=yes,interactive=no,color=no,threads=crashed"
+        let testProcessEnvironment: [String: String] =
+            !recordsTestResults
+            ? [:]
+            : invocation.context.execution.platform.operatingSystem == .linux
                 // Named outright: the test binaries' runtime does not sit
                 // beside the toolchain's libexec, where the runtime looks.
-                "SWIFT_BACKTRACE":
-                    "enable=yes,interactive=no,color=no,threads=crashed,"
-                    + "swift-backtrace=/opt/swift/usr/libexec/swift/linux/swift-backtrace"
-            ]
-            : [:]
+                ? [
+                    "SWIFT_BACKTRACE": backtrace
+                        + ",swift-backtrace=/opt/swift/usr/libexec/swift/linux/swift-backtrace"
+                ]
+                : ["SWIFT_BACKTRACE": backtrace]
         let hostEnvironment = environment.merging(invocation.context.execution.environment) {
             $1
         }
