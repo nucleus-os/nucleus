@@ -1688,8 +1688,101 @@ let targets: [Target] =
             ]),
     ] + engineTargets
 
+/// The Swift targets that use C++ interop: those that import a module with
+/// C++ headers, or import a Swift module built with interop, which a client
+/// can only import with interop itself. Interop is opt-in
+/// because it is not free: the compiler imports every C module in C++ mode,
+/// and swift-build builds an interop target with implicit modules, which
+/// excludes it from compilation caching.
+let cxxInteropTargets: Set<String> = [
+    "EngineProfile",
+    "EngineProfileSmoke",
+    "Nucleus",
+    "NucleusAndroidCore",
+    "NucleusAndroidDeployment",
+    "NucleusAndroidJNI",
+    "NucleusCompositor",
+    "NucleusCompositorPolicy",
+    "NucleusCompositorPolicyTests",
+    "NucleusCompositorRenderRuntime",
+    "NucleusCompositorRenderRuntimeTests",
+    "NucleusCompositorRendererLinux",
+    "NucleusCompositorRendererLinuxTests",
+    "NucleusCompositorServer",
+    "NucleusCompositorServerTests",
+    "NucleusCompositorWaylandCTests",
+    "NucleusCompositorWaylandRuntime",
+    "NucleusCompositorWaylandRuntimeTests",
+    "NucleusCompositorWindowManager",
+    "NucleusCompositorWindowManagerTests",
+    "NucleusCompositorWindowScene",
+    "NucleusCompositorWindowSceneTests",
+    "NucleusCoreThreadSanitizerHarness",
+    "NucleusDesktop",
+    "NucleusDesktopTests",
+    "NucleusEngine",
+    "NucleusLinuxAccessibility",
+    "NucleusLinuxAccessibilityTests",
+    "NucleusLinuxBenchmarks",
+    "NucleusLinuxEnvironment",
+    "NucleusLinuxEnvironmentTests",
+    "NucleusLinuxHost",
+    "NucleusLinuxHostFixtureApp",
+    "NucleusLinuxHostIntegrationTests",
+    "NucleusMacHost",
+    "NucleusMacHostTests",
+    "NucleusReactBenchmarks",
+    "NucleusReactNativeCxxTests",
+    "NucleusReactRuntime",
+    "NucleusReactRuntimeCxx",
+    "NucleusReactRuntimeFabricTests",
+    "NucleusReactThreadSanitizerHarness",
+    "NucleusRenderServerRuntime",
+    "NucleusRenderServerRuntimeTests",
+    "NucleusRenderServerTestSupport",
+    "NucleusRenderServerThreadSanitizerHarness",
+    "NucleusRenderer",
+    "NucleusRendererMetal",
+    "NucleusRendererMetalTestSupport",
+    "NucleusRendererMetalTests",
+    "NucleusRendererTests",
+    "NucleusRendererVulkan",
+    "NucleusRendererVulkanTests",
+    "NucleusShell",
+    "NucleusShellAuth",
+    "NucleusShellAuthTests",
+    "NucleusShellProduct",
+    "NucleusShellProductTests",
+    "NucleusShellRuntime",
+    "NucleusShellServices",
+    "NucleusShellServicesTests",
+    "NucleusShellThreadSanitizerHarness",
+    "NucleusSkiaGraphiteTests",
+    "NucleusTextBackend",
+    "NucleusUITestSupport",
+    "NucleusUITests",
+    "NucleusUmbrellaTests",
+    "NucleusWindowClientHost",
+    "NucleusWindowClientInput",
+    "NucleusWindowClientInputIntegrationTests",
+    "NucleusWindowClientPasteboard",
+    "NucleusWindowClientPasteboardIntegrationTests",
+    "NucleusWindowClientRender",
+    "NucleusWindowClientRenderTests",
+    "NucleusWindowClientRuntimeTests",
+    "NucleusWindowClientWayland",
+    "NucleusWindowClientWaylandTests",
+    "WaylandClient",
+    "WaylandClientCTests",
+    "WaylandClientDispatch",
+    "WaylandClientTests",
+    "WaylandLoopbackTests",
+    "WaylandServer",
+    "WaylandServerDispatch",
+    "WaylandServerTests",
+]
+
 let uniformSwiftSettings: [SwiftSetting] = [
-    .interoperabilityMode(.Cxx),
     .strictMemorySafety(),
     .treatAllWarnings(as: .error),
     .treatWarning("StrictLanguageFeatures", as: .error),
@@ -1698,7 +1791,9 @@ let uniformSwiftSettings: [SwiftSetting] = [
 for target in targets {
     switch target.type {
     case .regular, .executable, .test, .macro:
-        target.swiftSettings = (target.swiftSettings ?? []) + uniformSwiftSettings
+        target.swiftSettings =
+            (target.swiftSettings ?? []) + uniformSwiftSettings
+            + (cxxInteropTargets.contains(target.name) ? [.interoperabilityMode(.Cxx)] : [])
         target.cSettings = (target.cSettings ?? []) + [.treatAllWarnings(as: .error)]
         target.cxxSettings = (target.cxxSettings ?? []) + [.treatAllWarnings(as: .error)]
     case .system, .binary, .plugin:
