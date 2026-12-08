@@ -370,7 +370,7 @@ private nonisolated func makeAnimationFrameCancel(
             try await transport.fetchBytes(
                 request.url, headers: request.headers.map { ($0.name, $0.value) })
         }
-        unsafe facade.setImageLoader(Self.makeImageLoader(pipeline))
+        facade.setImageLoader(Self.makeImageLoader(pipeline))
     }
 
     /// The loader's functions run on the JavaScript thread, so they are built
