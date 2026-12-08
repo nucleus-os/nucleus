@@ -1711,7 +1711,9 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
                 arguments: arguments,
                 workingDirectory: workingDirectory,
                 environment: environment,
-                output: .combined(limit: 1_048_576)))
+                // Only standard output is parsed. Diagnostics a host prints on
+                // standard error are not repository state.
+                output: .captured(limit: 1_048_576)))
     }
 }
 

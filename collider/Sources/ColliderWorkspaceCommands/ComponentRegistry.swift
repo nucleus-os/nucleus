@@ -971,45 +971,16 @@ package struct ComponentRegistry {
             environment: context.taskEnvironment)
     }
 
+    // A prefix's generations live beside its active link, so the link is
+    // inside the storage that owns it and pruning never reaches past it.
     private func runtimeGenerationsRoot(for prefix: FilePath) -> FilePath {
-        context.stateRoot.appending("runtime")
-            .appending(runtimeGenerationKey(for: prefix))
-            .appending("generations")
+        prefix.removingLastComponent().appending("generations")
     }
 
     private func runtimePackageManifestsRoot(for prefix: FilePath) -> FilePath {
-        context.stateRoot.appending("runtime")
-            .appending(runtimeGenerationKey(for: prefix))
-            .appending("package-manifests")
+        prefix.removingLastComponent().appending("package-manifests")
     }
 
-    private func runtimeGenerationKey(for prefix: FilePath) -> String {
-        let standardized = prefix.normalizedForComparison()
-        let root = context.root.normalizedForComparison()
-        if standardized == root { return "root" }
-        if let subpath = standardized.relativeSubpath(from: root) {
-            let relative = subpath.string
-            let sanitized = String(
-                relative.map { character in
-                    character.isLetter || character.isNumber ? character : "-"
-                }
-            )
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-            if !sanitized.isEmpty { return sanitized }
-        }
-        let digest = ArtifactHasher.digest(bytes: Array(standardized.string.utf8))
-        return "external-" + hex(digest.bytes.prefix(8))
-    }
-
-    private func hex(_ bytes: some Sequence<UInt8>) -> String {
-        let digits = Array("0123456789abcdef".utf8)
-        var result: [UInt8] = []
-        for byte in bytes {
-            result.append(digits[Int(byte >> 4)])
-            result.append(digits[Int(byte & 0x0f)])
-        }
-        return String(decoding: result, as: UTF8.self)
-    }
     func linuxSwiftPMInvocation(
         architecture: PlatformArchitecture = .x86_64,
         triple: String? = nil,

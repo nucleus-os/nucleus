@@ -290,7 +290,10 @@ private struct RunningCommandFixture: Sendable {
     }
 
     func waitForFile(_ file: URL) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        // Returns as soon as the file appears. The bound only has to outlast
+        // process startup on a loaded 3-vCPU runner running the suite in
+        // parallel, where five seconds did not.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
         while !FileManager.default.fileExists(atPath: file.path),
             ContinuousClock.now < deadline
         {

@@ -2928,3 +2928,27 @@ func askingToRebuildThePackagesSelectsThePackages() async throws {
         packaging.subtracting(sweep).isEmpty,
         "\(packaging.subtracting(sweep).map(\.rawValue).sorted())")
 }
+
+@Test
+func theDevelopmentRuntimeKeepsItsActiveLinkInsideItsGenerationStorage() async throws {
+    let root = try #require(
+        discoverWorkspaceRoot(from: FileManager.default.currentDirectoryPath))
+    let registry = ComponentRegistry(
+        context: WorkspaceContext(
+            root: root,
+            environment: [:],
+            runtime: ColliderRuntime()))
+    let prefix = registry.context.layout.developmentRuntimeCurrent
+    let configuration = try await registry.shellRuntimePublicationConfiguration(
+        prefix: prefix,
+        selection: RuntimeBuildSelection())
+
+    // The Linux host's default catalog publishes to this prefix, and its
+    // storage bounds the generations by their parent directory. An active
+    // link outside that bound is rejected when the catalog is built, which is
+    // what failed the first hosted Linux run.
+    let bound = configuration.generationsRoot.removingLastComponent()
+    #expect(configuration.prefix.isContained(in: bound))
+    #expect(
+        configuration.packageManifestsRoot.removingLastComponent() == bound)
+}
