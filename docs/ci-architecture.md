@@ -21,9 +21,12 @@ Every Collider task belongs to exactly one build role:
   digest-pinned or lockfile-pinned tasks. Package qualification in other distributions
   is a workflow matrix of `container:` jobs.
 
-A role plans and executes only its own role's tasks, and only the other-role
-tasks a task of its own consumes. It fetches those from the product store and
-never builds them; a missing product fails the run with the task it needed.
+A role plans and executes only its own role's tasks. A task that consumes the
+other role's products runs in the cross-role stage after both role jobs: each
+role job writes an index of the identities it produced, and the stage fetches
+the other role's products by that index. A role never hashes the other role's
+tasks, whose tools exist only on that role's hosts, and never builds them; a
+product missing from the store fails the run with the task it needed.
 
 A task's identity names what it reads and never where it ran: the toolchain is
 named by its pinned release and digest
@@ -107,8 +110,11 @@ Actions cache, keyed by lane and toolchain, and never decide currency.
   assertion, and `collider verify all` for the macOS role on the standard
   `xcode-27` runner, in parallel with `verify-linux`, and attests what it
   publishes.
-- `sdk-release` waits for both role jobs, fetches both roles' products, and
-  assembles the SDK release without building anything.
+- `cross-role-linux` and `cross-role-macos` wait for both role jobs and run
+  `collider verify all --other-role-index`: the tasks that consume the other
+  role's products, such as the Linux SDK consumer and the macOS SDK release.
+- `sdk-release` waits for both cross-role jobs and assembles the SDK release
+  from published products without building anything.
 - `hygiene` runs `tools/check-hygiene.sh` over the whole tree.
 - `publish-sdk` publishes the SDK from `sdk-release`'s artifact in a protected
   environment.

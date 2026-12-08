@@ -62,6 +62,16 @@ package struct TaskControlOptions: ParsableArguments {
         help: "Produce beside the retained result and report whether it reproduces.")
     package var verifyReproduction = false
 
+    @Option(
+        name: .customLong("role-index"),
+        help: "Write this role's task identities here when the run succeeds.")
+    package var roleIndex: String?
+
+    @Option(
+        name: .customLong("other-role-index"),
+        help: "Run the tasks that consume the other role's products, fetched by its index.")
+    package var otherRoleIndex: String?
+
     package init() {}
 
     package mutating func validate() throws {
@@ -83,7 +93,9 @@ package struct TaskControlOptions: ParsableArguments {
             verbose: verbose,
             quiet: quiet,
             format: outputOptions.format,
-            explainIdentity: explainIdentity)
+            explainIdentity: explainIdentity,
+            roleIndex: roleIndex.map { FilePath($0) },
+            otherRoleIndex: otherRoleIndex.map { FilePath($0) })
     }
 }
 

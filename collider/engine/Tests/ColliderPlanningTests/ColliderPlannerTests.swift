@@ -346,11 +346,8 @@ import Testing
         return try #require(plan.declaredEntries.first { $0.task == task.id }).identity
     }
 
-    // A product is fetched across roles by identity, so the role that plans a
-    // task never changes it; what it executes on and produces does.
-    let onMacOS = try await identity(
-        execution: .linuxX86_64Native,
-        artifact: .linuxX86_64)
+    // Each role computes only its own tasks' identities; what a task executes
+    // on and produces is part of what it is.
     let onLinux = try await identity(
         role: .linuxX86_64,
         execution: .linuxX86_64Native,
@@ -359,16 +356,17 @@ import Testing
         execution: .macOSARM64Native,
         artifact: ArtifactTarget(operatingSystem: .macOS, architecture: .arm64, abi: "darwin"))
 
-    #expect(onMacOS == onLinux)
-    #expect(onMacOS != macOSArtifact)
+    #expect(onLinux != macOSArtifact)
 }
 
 @Test func planningPlacesTasksByBuildRole() async throws {
+    let indexed = ArtifactDigest(bytes: Array(repeating: 42, count: 32))
     func plan(
         role: BuildRole,
         execution: ExecutionPlatform,
-        artifact: ArtifactTarget
-    ) async throws -> TaskPlanEntry {
+        artifact: ArtifactTarget,
+        crossRoleStage: Bool = false
+    ) async throws -> TaskPlanEntry? {
         let action = try AnyColliderAction(
             PlacementIdentityAction(
                 executionPlatform: execution,
@@ -386,25 +384,40 @@ import Testing
             selected: [consumer.id],
             rebuildSelected: false,
             lowerings: [],
-            services: deterministicHashingServices(role: role))
-        return try #require(plan.declaredEntries.first { $0.task == task.id })
+            services: deterministicHashingServices(
+                role: role,
+                otherRoleIdentities: crossRoleStage ? [task.id: indexed] : nil))
+        return plan.declaredEntries.first { $0.task == task.id }
     }
 
-    let linux = try await plan(
-        role: .linuxX86_64, execution: .linuxX86_64Native, artifact: .linuxX86_64)
+    let linux = try #require(
+        try await plan(
+            role: .linuxX86_64, execution: .linuxX86_64Native, artifact: .linuxX86_64))
     #expect(linux.coordinates?.backend == .bubblewrap)
     #expect(linux.coordinates?.runner == BuildRole.linuxX86_64.runner)
     #expect(linux.foreignRole == nil)
 
-    // The macOS role never executes Linux work: it fetches the product.
-    let fetched = try await plan(
-        role: .macOSARM64, execution: .linuxX86_64Native, artifact: .linuxX86_64)
+    // A role job leaves a consumer of the other role's work to the
+    // cross-role stage, so it never hashes that work.
+    #expect(
+        try await plan(
+            role: .macOSARM64, execution: .linuxX86_64Native, artifact: .linuxX86_64) == nil)
+
+    // The cross-role stage fetches it by the identity the other role's index
+    // names.
+    let fetched = try #require(
+        try await plan(
+            role: .macOSARM64, execution: .linuxX86_64Native, artifact: .linuxX86_64,
+            crossRoleStage: true))
     #expect(fetched.coordinates == nil)
     #expect(fetched.foreignRole == .linuxX86_64)
+    #expect(fetched.identity == indexed)
 
-    let macOS = try await plan(
-        role: .linuxX86_64, execution: .macOSARM64Native,
-        artifact: ArtifactTarget(operatingSystem: .macOS, architecture: .arm64, abi: "darwin"))
+    let macOS = try #require(
+        try await plan(
+            role: .linuxX86_64, execution: .macOSARM64Native,
+            artifact: ArtifactTarget(operatingSystem: .macOS, architecture: .arm64, abi: "darwin"),
+            crossRoleStage: true))
     #expect(macOS.foreignRole == .macOSARM64)
 }
 
@@ -681,7 +694,8 @@ private func deterministicServices(digest: ArtifactDigest) -> TaskPlanningServic
 
 private func deterministicHashingServices(
     role: BuildRole = .macOSARM64,
-    identityPathMap: IdentityPathMap = .empty
+    identityPathMap: IdentityPathMap = .empty,
+    otherRoleIdentities: [TaskID: ArtifactDigest]? = nil
 ) -> TaskPlanningServices {
     let digest = ArtifactDigest(bytes: Array(repeating: 17, count: 32))
     return TaskPlanningServices(
@@ -695,6 +709,7 @@ private func deterministicHashingServices(
             ToolIdentitySnapshot(path: FilePath("/fixture/tool"), digest: digest)
         },
         taskState: { _ in .missing },
+        otherRoleIdentities: otherRoleIdentities,
         validateOutputs: { _ in })
 }
 

@@ -1,6 +1,7 @@
 import ColliderCore
 import ColliderRuntime
 import Foundation
+import SystemPackage
 
 extension JSONEncoder {
     static var sorted: JSONEncoder {
@@ -20,6 +21,8 @@ package struct TaskControls: Sendable {
     /// different task from the unfiltered one, so it verifies what it names and
     /// leaves the full gate outstanding.
     package var testFilter: String?
+    var roleIndex: FilePath?
+    var otherRoleIndex: FilePath?
     let identityExplanations: IdentityExplanationCollector
 
     package init(
@@ -29,8 +32,12 @@ package struct TaskControls: Sendable {
         quiet: Bool = false,
         format: ConsoleOutputFormat = .text,
         explainIdentity: String? = nil,
-        testFilter: String? = nil
+        testFilter: String? = nil,
+        roleIndex: FilePath? = nil,
+        otherRoleIndex: FilePath? = nil
     ) {
+        self.roleIndex = roleIndex
+        self.otherRoleIndex = otherRoleIndex
         self.dryRun = dryRun
         self.rebuild = rebuild
         self.verbose = verbose
@@ -42,14 +49,21 @@ package struct TaskControls: Sendable {
     }
 
     var executionOptions: TaskExecutionOptions {
-        TaskExecutionOptions(
-            dryRun: dryRun,
-            rebuildSelected: rebuild,
-            verbose: verbose,
-            quiet: quiet,
-            machineReadable: format == .json,
-            identityObserver: identityExplanations.observer,
-            identityDivergenceObserver: identityExplanations.divergenceObserver)
+        get throws {
+            var options = TaskExecutionOptions(
+                dryRun: dryRun,
+                rebuildSelected: rebuild,
+                verbose: verbose,
+                quiet: quiet,
+                machineReadable: format == .json,
+                identityObserver: identityExplanations.observer,
+                identityDivergenceObserver: identityExplanations.divergenceObserver)
+            options.roleIndexOutput = roleIndex
+            options.otherRoleIdentities = try otherRoleIndex.map {
+                try RoleIndex(contentsOf: $0).identities
+            }
+            return options
+        }
     }
 
     func renderDryRun(_ report: TaskExecutionReport, console: CommandConsole) throws {

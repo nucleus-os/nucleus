@@ -114,6 +114,7 @@ public struct ColliderEngine: Sendable {
                             planningInputs.digest(sourceCheckoutClosure:),
                         semanticToolIdentity: planningInputs.semanticToolIdentity,
                         taskState: state.lookup,
+                        otherRoleIdentities: options.otherRoleIdentities,
                         durationEstimate: durationEstimates.estimate,
                         validateOutputs: { task in try outputValidator.validate(task) },
                         observeIdentity: options.identityObserver,

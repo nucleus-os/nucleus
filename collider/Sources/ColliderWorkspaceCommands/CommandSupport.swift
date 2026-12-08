@@ -141,7 +141,7 @@ extension WorkspaceContext {
         controls: TaskControls
     ) async throws -> TaskExecutionReport {
         let stateRoot = taskStateRoot
-        var options = controls.executionOptions
+        var options = try controls.executionOptions
         if let sourceRevalidation {
             options.sourceClosureObserver = { sourceRevalidation.record($0) }
         }

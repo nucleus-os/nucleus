@@ -29,6 +29,12 @@ public struct TaskExecutionOptions: Sendable {
     public var productStore: (any TaskProductStore)?
     /// The placement roots product paths are named under on this machine.
     public var productPlacement: IdentityPathMap
+    /// The other role's index for this revision. Present, this run is the
+    /// cross-role stage; see `TaskPlanningServices.otherRoleIdentities`.
+    public var otherRoleIdentities: [TaskID: ArtifactDigest]?
+    /// Where a successful run writes the index of what this role produced,
+    /// for the other role's cross-role stage to fetch by.
+    public var roleIndexOutput: FilePath?
 
     public init(
         role: BuildRole? = nil,
@@ -922,6 +928,13 @@ extension ColliderRuntime {
         // The run went as far as the failures let it; it ends with all of them.
         if !failures.isEmpty {
             throw RunFailure(failures: failures, blocked: blocked)
+        }
+        if let output = options.roleIndexOutput, !options.dryRun {
+            try RoleIndex(
+                identities: Dictionary(
+                    plan.filter { $0.foreignRole == nil }.map { ($0.task, $0.identity) },
+                    uniquingKeysWith: { _, last in last })
+            ).write(to: output)
         }
         return TaskExecutionReport(
             plan: swiftBuildPlans + plan,

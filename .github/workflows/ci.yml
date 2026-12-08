@@ -146,7 +146,17 @@ jobs:
         name: Verify this role
         env:
           NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
-        run: collider verify all
+        run: collider verify all --role-index "${RUNNER_TEMP}/role-index.json"
+      # The other role fetches this role's products through these identities
+      # in the cross-role stage; it never hashes this role's tasks itself.
+      - &role-index
+        name: Hand this role's index to the cross-role stage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: role-index-${{ runner.os }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/role-index.json
+          if-no-files-found: error
+          retention-days: 1
       - &attest
         name: Attest the published products
         if: ${{ always() && hashFiles(format('{0}/product-subjects.txt', runner.temp)) != '' }}
@@ -207,6 +217,7 @@ jobs:
       - name: Verify protected main provenance
         run: collider check protected-main-source
       - *verify
+      - *role-index
       - *attest
       - name: Fail on Swift formatting or the Collider skill
         if: ${{ steps.swift-format.outcome == 'failure' }}
@@ -224,11 +235,71 @@ jobs:
           retention-days: 14
           compression-level: 6
 
-  # The SDK release carries both roles' artifacts, so it waits for both role
-  # jobs and builds nothing: every task it needs is a product they published.
-  # Publication then receives the verified release; it never builds one.
-  sdk-release:
+  # A task that consumes the other role's products runs only here, after both
+  # role jobs: each stage reads the other role's index for this revision and
+  # fetches those products by it. The Linux SDK consumer builds against the
+  # macOS SDK snapshot; the macOS SDK release packages the Linux Skia bundle.
+  cross-role-linux:
     needs: [admission, verify-linux, verify-macos]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    permissions: &publishing
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env: &publishing-env
+      NUCLEUS_PRODUCT_SOURCE_AUTHORITY: protected-main
+      NUCLEUS_PRODUCT_SOURCE_COMMIT: ${{ needs.admission.outputs.revision }}
+      NUCLEUS_PRODUCT_SOURCE_REF: refs/heads/main
+      NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN: protected-main-ci
+      NUCLEUS_PRODUCT_PUBLISH: "1"
+      NUCLEUS_PRODUCT_STORE_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - *checkout
+      - *submodules
+      - *compiler-cache
+      - *setup
+      - name: Receive the macOS role's index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: role-index-macOS-${{ github.run_id }}
+          path: ${{ runner.temp }}/other-role
+      - &cross-role
+        name: Verify the tasks that consume the other role
+        env:
+          NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
+        run: collider verify all --other-role-index "${RUNNER_TEMP}/other-role/role-index.json"
+      - *attest
+
+  cross-role-macos:
+    needs: [admission, verify-linux, verify-macos]
+    runs-on: xcode-27
+    timeout-minutes: 120
+    permissions: *publishing
+    env: *publishing-env
+    steps:
+      - *checkout
+      - *submodules
+      - name: Install the Metal compiler
+        run: xcrun --find metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - *compiler-cache
+      - *setup
+      - &other-index-macos
+        name: Receive the Linux role's index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: role-index-Linux-${{ github.run_id }}
+          path: ${{ runner.temp }}/other-role
+      - *cross-role
+      - *attest
+
+  # The SDK release builds nothing: every task it needs is a product the
+  # verification jobs published. Publication then receives the verified
+  # release; it never builds one.
+  sdk-release:
+    needs: [admission, cross-role-linux, cross-role-macos]
     if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
     runs-on: xcode-27
     timeout-minutes: 60
@@ -243,8 +314,11 @@ jobs:
       - *checkout
       - *submodules
       - *setup
+      - *other-index-macos
       - name: Assemble the SDK release
-        run: collider package sdk --output "${RUNNER_TEMP}/nucleus-sdk-release"
+        run: >-
+          collider package sdk --output "${RUNNER_TEMP}/nucleus-sdk-release"
+          --other-role-index "${RUNNER_TEMP}/other-role/role-index.json"
       - name: Hand the SDK release to publication
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

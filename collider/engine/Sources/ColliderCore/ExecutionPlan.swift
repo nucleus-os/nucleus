@@ -284,6 +284,13 @@ public struct TaskPlanningServices {
     public let semanticToolIdentity:
         (CommandSpec.Executable, [String: String]) throws -> ToolIdentitySnapshot
     public let taskState: (TaskID) -> PlanningTaskState
+    /// The identities the other build role planned for this revision, read
+    /// from the index its CI job published. `nil` plans a role job, which
+    /// leaves every task that consumes the other role's products to the
+    /// cross-role stage; an index plans that stage, which runs exactly those.
+    /// A task of the other role is never hashed here: its tools exist only on
+    /// that role's hosts.
+    public let otherRoleIdentities: [TaskID: ArtifactDigest]?
     public let durationEstimate: (TaskDurationWorkload) -> UInt64?
     public let validateOutputs: (TaskDeclaration) throws -> Void
     /// Receives each task's encoded identity components as planning computes
@@ -320,6 +327,7 @@ public struct TaskPlanningServices {
         semanticToolIdentity:
             @escaping (CommandSpec.Executable, [String: String]) throws -> ToolIdentitySnapshot,
         taskState: @escaping (TaskID) -> PlanningTaskState,
+        otherRoleIdentities: [TaskID: ArtifactDigest]? = nil,
         durationEstimate: @escaping (TaskDurationWorkload) -> UInt64? = { _ in nil },
         validateOutputs: @escaping (TaskDeclaration) throws -> Void,
         observeIdentity: ((TaskID, PlannedIdentityKind, [UInt8]) -> Void)? = nil,
@@ -362,6 +370,7 @@ public struct TaskPlanningServices {
             }
         self.semanticToolIdentity = semanticToolIdentity
         self.taskState = taskState
+        self.otherRoleIdentities = otherRoleIdentities
         self.durationEstimate = durationEstimate
         self.validateOutputs = validateOutputs
     }

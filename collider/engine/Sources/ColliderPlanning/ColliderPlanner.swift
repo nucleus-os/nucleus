@@ -55,9 +55,10 @@ public struct ColliderPlanner {
         validateGraph: Bool
     ) async throws -> ExecutionPlan {
         if validateGraph { try validateCompleteGraph(graph.declarations) }
-        let ordered = try retainedForThisRole(
+        let (ordered, foreignTasks) = try retainedForThisRole(
             try graph.orderedTasks(selecting: selected),
-            context: services.executorContext)
+            context: services.executorContext,
+            otherRoleIdentities: services.otherRoleIdentities)
         let explicitlySelected = Set(selected)
         let identityBuilder = TaskIdentityBuilder()
         let normalization = NormalizationCache()
@@ -67,6 +68,20 @@ public struct ColliderPlanner {
         var identityComponents: [TaskID: [UInt8]] = [:]
 
         for task in ordered {
+            if let role = foreignTasks[task.id] {
+                guard let identity = services.otherRoleIdentities?[task.id] else {
+                    throw ColliderPlanningFailure.missingOtherRoleIdentity(
+                        task: task.id, role: role)
+                }
+                identities[task.id] = identity
+                current[task.id] = false
+                entries.append(
+                    TaskPlanEntry(
+                        task: task.id, identity: identity, isClean: false,
+                        explanation: "the \(role.rawValue) build role publishes this task",
+                        coordinates: nil, foreignRole: role))
+                continue
+            }
             var snapshot: TaskIdentitySnapshot
             if let cached = identityCache[task.id] {
                 snapshot = cached
@@ -150,7 +165,7 @@ public struct ColliderPlanner {
                     foreignRole: foreignRole))
         }
 
-        let assessed = zip(ordered, entries).map {
+        let assessed = zip(ordered, entries).filter { foreignTasks[$0.0.id] == nil }.map {
             AssessedTaskDeclaration(
                 task: $0.0,
                 isClean: $0.1.isClean)
@@ -270,29 +285,51 @@ public struct ColliderPlanner {
     }
 
     /// The declared tasks this role plans, decided by placement before any
-    /// identity is computed: a task of the other role that nothing here
-    /// consumes is never hashed, so this host never resolves that role's
-    /// tools.
+    /// identity is computed.
+    ///
+    /// A task of the other role enters only where a task here consumes it,
+    /// and its own dependencies never do: it is fetched by the identity the
+    /// other role's index names, not hashed. Without an index this is a role
+    /// job, and every task that reaches the other role leaves for the
+    /// cross-role stage; with one, this is that stage and runs only those.
     private func retainedForThisRole(
         _ ordered: [TaskDeclaration],
-        context: BuildExecutorContext
-    ) throws -> [TaskDeclaration] {
-        var edges: [TaskID: [TaskID]] = [:]
-        var foreign: Set<TaskID> = []
+        context: BuildExecutorContext,
+        otherRoleIdentities: [TaskID: ArtifactDigest]?
+    ) throws -> (tasks: [TaskDeclaration], foreign: [TaskID: BuildRole]) {
+        var foreign: [TaskID: BuildRole] = [:]
+        var dependencies: [TaskID: [TaskID]] = [:]
         for task in ordered {
-            edges[task.id] = task.dependencies
-            if try placement(for: task.action, context: context).1 != nil {
-                foreign.insert(task.id)
+            dependencies[task.id] = task.dependencies
+            if let role = try placement(for: task.action, context: context).1 {
+                foreign[task.id] = role
             }
         }
-        var needed = Set(edges.keys).subtracting(foreign)
+        // `ordered` is topological, so a consumer follows what it consumes.
+        var reachesForeign: Set<TaskID> = []
+        for task in ordered where foreign[task.id] == nil {
+            if task.dependencies.contains(where: {
+                foreign[$0] != nil || reachesForeign.contains($0)
+            }) {
+                reachesForeign.insert(task.id)
+            }
+        }
+        let roots = ordered.filter {
+            foreign[$0.id] == nil
+                && (otherRoleIdentities == nil
+                    ? !reachesForeign.contains($0.id) : reachesForeign.contains($0.id))
+        }
+        var needed = Set(roots.map(\.id))
         var pending = Array(needed)
         while let next = pending.popLast() {
-            for dependency in edges[next] ?? [] where needed.insert(dependency).inserted {
+            guard foreign[next] == nil else { continue }
+            for dependency in dependencies[next] ?? [] where needed.insert(dependency).inserted {
                 pending.append(dependency)
             }
         }
-        return ordered.filter { needed.contains($0.id) }
+        return (
+            ordered.filter { needed.contains($0.id) }, foreign.filter { needed.contains($0.key) }
+        )
     }
 
     /// What this role's run contains: every task it executes, and every task
@@ -609,6 +646,7 @@ public struct ColliderPlanningSession {
 
 public enum ColliderPlanningFailure: Error, CustomStringConvertible, Sendable {
     case unloweredLogicalRequirements([TaskID])
+    case missingOtherRoleIdentity(task: TaskID, role: BuildRole)
     case unsupportedExecution(execution: ExecutionPlatform, role: BuildRole)
     case unsupportedNativeArtifact(artifact: ArtifactTarget, role: BuildRole)
     case duplicateActionKind(kind: ActionKind, first: String, second: String)
@@ -623,6 +661,8 @@ public enum ColliderPlanningFailure: Error, CustomStringConvertible, Sendable {
         case .unloweredLogicalRequirements(let tasks):
             "selected logical tasks have no installed lowering: "
                 + tasks.map(\.rawValue).joined(separator: ", ")
+        case .missingOtherRoleIdentity(let task, let role):
+            "the \(role.rawValue) build role's index names no identity for '\(task)'"
         case .unsupportedExecution(let execution, let role):
             {
                 let platform =
