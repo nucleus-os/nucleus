@@ -173,7 +173,7 @@ jobs:
           compression-level: 6
 
   verify-macos:
-    needs: [admission, verify-linux]
+    needs: admission
     runs-on: xcode-27
     timeout-minutes: 360
     permissions:
@@ -208,21 +208,6 @@ jobs:
         run: collider check protected-main-source
       - *verify
       - *attest
-      # Publication receives the verified release; it never builds one. Both
-      # roles' products are already built, so this fetches and assembles.
-      - name: Assemble the SDK release
-        if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
-        run: collider package sdk --output "${RUNNER_TEMP}/nucleus-sdk-release"
-      - name: Hand the SDK release to publication
-        if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: nucleus-sdk-release-${{ github.run_id }}
-          path: ${{ runner.temp }}/nucleus-sdk-release
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 1
-          compression-level: 0
       - name: Fail on Swift formatting or the Collider skill
         if: ${{ steps.swift-format.outcome == 'failure' }}
         run: |
@@ -238,6 +223,37 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 6
+
+  # The SDK release carries both roles' artifacts, so it waits for both role
+  # jobs and builds nothing: every task it needs is a product they published.
+  # Publication then receives the verified release; it never builds one.
+  sdk-release:
+    needs: [admission, verify-linux, verify-macos]
+    if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      NUCLEUS_PRODUCT_SOURCE_AUTHORITY: protected-main
+      NUCLEUS_PRODUCT_SOURCE_COMMIT: ${{ needs.admission.outputs.revision }}
+      NUCLEUS_PRODUCT_SOURCE_REF: refs/heads/main
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - *checkout
+      - *submodules
+      - *setup
+      - name: Assemble the SDK release
+        run: collider package sdk --output "${RUNNER_TEMP}/nucleus-sdk-release"
+      - name: Hand the SDK release to publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: nucleus-sdk-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/nucleus-sdk-release
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+          compression-level: 0
 
   # The React Native workspace's formatting, lint, and type check, and shell
   # script lint. They need no Nucleus toolchain, so a standard runner checks
@@ -278,7 +294,7 @@ jobs:
   # serialized job: a push landing after the check waits for this job and then
   # publishes its newer tree on top.
   publish-sdk:
-    needs: [admission, verify-macos, hygiene]
+    needs: [admission, sdk-release, hygiene]
     if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
     runs-on: ubuntu-26.04
     environment: nucleus-sdk

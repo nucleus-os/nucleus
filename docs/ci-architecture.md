@@ -100,12 +100,15 @@ Actions cache, keyed by lane and toolchain, and never decide currency.
 - `verify-linux` runs `collider verify all` for the Linux role on the standard
   `ubuntu-26.04` runner, with `vkms` loaded for `gpu-drm`, and attests what it
   publishes.
-- `verify-macos` runs the hygiene check, the protected-main source assertion,
-  and `collider verify all` for the macOS role on the standard `xcode-27`
-  runner, fetching the Linux role's products, then packages the SDK.
+- `verify-macos` runs the Swift hygiene check, the protected-main source
+  assertion, and `collider verify all` for the macOS role on the standard
+  `xcode-27` runner, in parallel with `verify-linux`, and attests what it
+  publishes.
+- `sdk-release` waits for both role jobs, fetches both roles' products, and
+  assembles the SDK release without building anything.
 - `hygiene` runs `tools/check-hygiene.sh` over the whole tree.
-- `publish-sdk` publishes the SDK from `verify-macos`'s release artifact in a
-  protected environment.
+- `publish-sdk` publishes the SDK from `sdk-release`'s artifact in a protected
+  environment.
 - `check-samples` and `check-samples-linux` build the public samples against
   the published SDK on each role.
 
