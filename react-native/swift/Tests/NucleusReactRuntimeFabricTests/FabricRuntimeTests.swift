@@ -389,7 +389,7 @@ private func eventually(_ condition: () -> Bool) async {
         let hbc = try Self.makeTinyBytecode()
         #expect(RuntimeHost.hermesCanCreateRuntime())
         let host = try RuntimeHost()
-        try await host.evaluateBytecode(at: hbc).value
+        _ = try await host.evaluateBytecode(at: hbc).value
     }
 
     @Test func staticReactNativeFabricInstallsAndEvaluates() async throws {
@@ -399,14 +399,14 @@ private func eventually(_ condition: () -> Bool) async {
         // headless, not just the runtime core.
         let hbc = try Self.makeTinyBytecode()
         let host = try RuntimeHost()
-        try await host.installFabric().value
-        try await host.evaluateBytecode(at: hbc).value
+        _ = try await host.installFabric().value
+        _ = try await host.evaluateBytecode(at: hbc).value
     }
 
     @Test func animationModulesPublishTheirFabricRuntimeContracts() async throws {
         let host = try RuntimeHost()
-        try await host.installFabric().value
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.installFabric().value
+        _ = try await host.evaluateJavaScriptSource(
             """
             const worklets = global.__turboModuleProxy('WorkletsModule');
             const workletsInstalled = worklets.installTurboModule(false);
@@ -431,7 +431,7 @@ private func eventually(_ condition: () -> Bool) async {
     @Test func portableNetworkingModulesUseProductionTransportsAndRetireCleanly() async throws {
         let fixture = try NetworkFixture()
         let host = try RuntimeHost()
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             globalThis.nucleusNetworkEvents = [];
             globalThis.__rctDeviceEventEmitter = {
@@ -627,7 +627,7 @@ private func eventually(_ condition: () -> Bool) async {
         let fixture = try NetworkFixture()
         do {
             let host = try RuntimeHost()
-            try await host.evaluateJavaScriptSource(
+            _ = try await host.evaluateJavaScriptSource(
                 """
                 globalThis.__rctDeviceEventEmitter = { emit() {} };
                 global.__turboModuleProxy('Networking').sendRequest(
@@ -653,7 +653,7 @@ private func eventually(_ condition: () -> Bool) async {
     @Test func blobModulesIntegrateWithHTTPMultipartAndWebSockets() async throws {
         let fixture = try NetworkFixture()
         let host = try RuntimeHost()
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             globalThis.nucleusBlobEvents = [];
             globalThis.nucleusBlobResults = {};
@@ -817,7 +817,7 @@ private func eventually(_ condition: () -> Bool) async {
                 == #"{"constants":{"BLOB_URI_SCHEME":"blob","BLOB_URI_HOST":"nucleus"},"slice":"body","dataURL":"data:text/plain;base64,YmxvYi1ib2R5","httpBlob":"binary-response","socketBlob":"blob-body","socketBlobType":"blob","socketBinary":"YmluYXJ5LXJhdw==","socketBinaryType":"binary"}"#
         )
 
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             global.__turboModuleProxy('BlobModule').release('nucleus-blob-test');
             global.__turboModuleProxy('FileReaderModule').readAsText({
@@ -845,8 +845,8 @@ private func eventually(_ condition: () -> Bool) async {
     @Test func runtimeFailureCrossesTheCxxBoundary() async {
         do {
             let host = try RuntimeHost()
-            try await host.installFabric().value
-            try await host.evaluateBytecode(at: "/definitely-not-a-nucleus-bundle.hbc").value
+            _ = try await host.installFabric().value
+            _ = try await host.evaluateBytecode(at: "/definitely-not-a-nucleus-bundle.hbc").value
             Issue.record("missing bytecode unexpectedly evaluated")
         } catch {
             #expect(error is RuntimeHostOperationError)
@@ -859,7 +859,7 @@ private func eventually(_ condition: () -> Bool) async {
         let hbc = try Self.makeTinyBytecode(
             source: "setTimeout(function () { globalThis.timerFired = true; }, 1);")
         let host = try RuntimeHost()
-        try await host.evaluateBytecode(at: hbc).value
+        _ = try await host.evaluateBytecode(at: hbc).value
         usleep(200_000)
         #expect(
             try await host.evaluateJavaScriptForString(
@@ -878,7 +878,7 @@ private func eventually(_ condition: () -> Bool) async {
             },
             cancel: { cancellations.withLock { $0 += 1 } }
         )
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             globalThis.animationFrames = [];
             const cancelledFrame = requestAnimationFrame(function (timestamp) {
@@ -916,7 +916,7 @@ private func eventually(_ condition: () -> Bool) async {
                 return true
             },
             cancel: {})
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             globalThis.animationFrames = [];
             requestAnimationFrame(function first(timestamp) {
@@ -955,7 +955,7 @@ private func eventually(_ condition: () -> Bool) async {
             },
             cancel: { cancellations.withLock { $0 += 1 } }
         )
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             const frame = requestAnimationFrame(function () {});
             cancelAnimationFrame(frame);
@@ -975,7 +975,7 @@ private func eventually(_ condition: () -> Bool) async {
             request: { true },
             cancel: { cancellations.withLock { $0 += 1 } }
         )
-        try await host?.evaluateJavaScriptSource(
+        _ = try await host?.evaluateJavaScriptSource(
             "requestAnimationFrame(function () {});",
             sourceUrl: "animation-frame-teardown.js"
         ).value
@@ -988,7 +988,7 @@ private func eventually(_ condition: () -> Bool) async {
         let source = TestPresentationFrameSource()
         let host = try RuntimeHost()
         host.setPresentationFrameSource(source)
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             globalThis.presentationFrames = [];
             requestAnimationFrame(function (timestamp) {
@@ -1008,7 +1008,7 @@ private func eventually(_ condition: () -> Bool) async {
             ).value
                 == "[33.25]")
 
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             globalThis.pendingPresentationFrame = requestAnimationFrame(
               function () {}
@@ -1018,7 +1018,7 @@ private func eventually(_ condition: () -> Bool) async {
         ).value
         await eventually { source.requestCount == 2 }
         #expect(source.requestCount == 2)
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             "cancelAnimationFrame(globalThis.pendingPresentationFrame);",
             sourceUrl: "presentation-frame-source-cancel-result.js"
         ).value
@@ -1031,7 +1031,7 @@ private func eventually(_ condition: () -> Bool) async {
         rejected.rejectsRequests = true
         let host = try RuntimeHost()
         host.setPresentationFrameSource(rejected)
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             "requestAnimationFrame(function () {});",
             sourceUrl: "rejected-presentation-frame.js"
         ).value
@@ -1058,7 +1058,7 @@ private func eventually(_ condition: () -> Bool) async {
         host.setCommandHandler { command, arguments in
             delivery.value = (command, arguments)
         }
-        try await host.evaluateBytecode(at: hbc).value
+        _ = try await host.evaluateBytecode(at: hbc).value
         await eventually { delivery.value != nil }
         #expect(delivery.value?.0 == "activate")
         #expect(delivery.value?.1 == #"{"window":7}"#)
@@ -1077,7 +1077,7 @@ private func eventually(_ condition: () -> Bool) async {
         host.setCommandHandler { _, _ in
             secondCalls.withLock { $0 += 1 }
         }
-        try await host.evaluateBytecode(at: hbc).value
+        _ = try await host.evaluateBytecode(at: hbc).value
         await eventually { secondCalls.withLock({ $0 }) == 1 }
         #expect(firstCalls.withLock { $0 } == 0)
         #expect(secondCalls.withLock { $0 } == 1)
@@ -1099,7 +1099,7 @@ private func eventually(_ condition: () -> Bool) async {
         host.setCommandHandler { name, payload in
             deliveries.withLock { $0.append((name, payload)) }
         }
-        try await host.evaluateBytecode(at: hbc).value
+        _ = try await host.evaluateBytecode(at: hbc).value
 
         // Emission queues on the JavaScript thread, in order with the calls
         // around it: the first event finds and caches the installed emitter
@@ -1107,7 +1107,7 @@ private func eventually(_ condition: () -> Bool) async {
         host.emitDeviceEvent(
             name: "first",
             payloadJson: #"{"sequence":1}"#)
-        try await host.evaluateJavaScriptSource(
+        _ = try await host.evaluateJavaScriptSource(
             """
             global.RCTDeviceEventEmitter.emit = function (name, payload) {
               global.__turboModuleProxy('NucleusHostCommand')
@@ -1130,7 +1130,7 @@ private func eventually(_ condition: () -> Bool) async {
     @Test func missingDeviceEmitterDropsWithoutFailingTheRuntime() async throws {
         let hbc = try Self.makeTinyBytecode()
         let host = try RuntimeHost()
-        try await host.evaluateBytecode(at: hbc).value
+        _ = try await host.evaluateBytecode(at: hbc).value
         host.emitDeviceEvent(name: "unhandled")
     }
 
