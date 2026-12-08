@@ -569,6 +569,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         arguments: [String],
         workingDirectory: FilePath,
         environment: [String: String],
+        processEnvironment: [String: String] = [:],
         output: CommandSpec.Output = .logged
     ) throws -> OCIExecution {
         guard case .oci(let configuration) = context.execution else {
@@ -579,6 +580,11 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         containerEnvironment.merge(
             configuration.containerEnvironment,
             uniquingKeysWith: { _, configured in configured })
+        // Set for this process alone, past the projection of the host's
+        // environment.
+        containerEnvironment.merge(
+            processEnvironment,
+            uniquingKeysWith: { _, process in process })
         configurePersistentWorkspaceEnvironment(
             &containerEnvironment,
             configuration: configuration)

@@ -1676,7 +1676,8 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
             throw SkiaDependencyFailure.invalidCheckout(dependency.relativePath)
         }
         guard resolvedStatus.standardOutput.isEmpty else {
-            throw SkiaDependencyFailure.trackedModifications(dependency.relativePath)
+            throw SkiaDependencyFailure.trackedModifications(
+                dependency.relativePath, status: resolvedStatus.standardOutput)
         }
         return resolvedOrigin.succeeded && resolvedHead.succeeded
             && resolvedExpected.succeeded
@@ -1792,7 +1793,8 @@ private enum SkiaDependencyFailure: Error {
     case noGitDependencies(FilePath)
     case invalidCheckout(String)
     case disabled(FilePath)
-    case trackedModifications(String)
+    /// `status` is what `git status --porcelain` reported.
+    case trackedModifications(String, status: String)
     case wrongCommit(String, expected: String, actual: String)
 }
 
