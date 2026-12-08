@@ -61,9 +61,6 @@ Every other plan lands through the sweep, so its latency comes first.
 1. Complete the [Collider complete failure reporting plan](collider-complete-failure-reporting-plan.md):
    a failed task blocks only its dependents, a Swift package build reports
    every failing module, and one red run shows every breakage.
-2. Complete the [sweep latency plan](sweep-latency-plan.md): identify host
-   Swift work and tests by what they read, retire the remaining forced tasks,
-   and shrink the fixed cost of a CI run.
 
 ### macOS application host
 
@@ -172,9 +169,11 @@ Linux SDK above.
    roles in place of compile-time platforms, the bubblewrap build sandbox, and
    the native Linux graph, on hosted runners and the developer's Linux machine.
 2. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
+   identify host work and tests by what they read and retire forced tasks,
    fetch products by task identity from GHCR, run protected main as hosted
    role jobs with Linux and Android leaving macOS, retire every self-hosted
-   runner, builder account, and machine store, and qualify hardware by hand.
+   runner, builder account, and machine store, shrink a run's fixed cost, and
+   qualify hardware by hand.
    The Linux x86_64 build host plan's Phases 7 and 8 land inside it.
 3. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products.
@@ -301,7 +300,7 @@ deferred Linux product delivery:
   [Collider UI](collider-ui-plan.md).
 - The [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
   and the [CI and development separation plan](ci-and-development-separation-plan.md)
-  are superseded by the [hosted CI plan](hosted-ci-plan.md), whose Phase 5
+  are superseded by the [hosted CI plan](hosted-ci-plan.md), whose Phase 7
   moves their durable contracts into `ci-architecture.md` and deletes them.
 
 ## Deferred product plans

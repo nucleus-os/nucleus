@@ -259,7 +259,7 @@ Gate:
 
 ## Phase 6: Run Protected-Main CI on Both Hosts
 
-Status: superseded by Phase 4 of the [hosted CI plan](hosted-ci-plan.md). The
+Status: superseded by Phase 6 of the [hosted CI plan](hosted-ci-plan.md). The
 Linux role's protected-main job runs on hosted runners and publishes its
 products to the product store; no owned Linux machine runs CI.
 

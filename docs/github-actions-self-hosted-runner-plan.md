@@ -1,6 +1,6 @@
 # GitHub Actions Main-Only Self-Hosted CI/CD Plan
 
-Status: superseded by the [hosted CI plan](hosted-ci-plan.md). Until Phase 5 of
+Status: superseded by the [hosted CI plan](hosted-ci-plan.md). Until Phase 7 of
 that plan moves them into `ci-architecture.md`, the protected-main event and
 trust contract, the admission job, and the product artifact envelope recorded
 here remain the contracts the hosted workflow keeps. Every host, account,

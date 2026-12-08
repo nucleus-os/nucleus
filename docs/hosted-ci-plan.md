@@ -64,6 +64,13 @@ Publication of the SDK and npm packages already works that way. Release signing
 holds only constrained keys in environment secrets behind a required reviewer,
 and the release root key stays offline.
 
+**A sweep costs what its change requires.** A revision that changes nothing a
+task reads executes nothing, a revision that changes something executes exactly
+the tasks that read it, and a protected-main run adds only a small fixed cost to
+that work. No task re-executes to re-confirm a result its inputs already
+determine; a task runs every time only where it checks state no identity can
+name, and its declaration says which.
+
 **The runner image is the toolchain.** Both roles build with what GitHub's
 images install and follow their weekly updates. The macOS role uses the newest
 Xcode the `xcode-27` image installs, as
@@ -101,7 +108,7 @@ nothing to recover.
 
 - **Larger runners are billed.** Protected main uses larger Linux x86_64
   runners and the `xcode-27` or `xcode-27-xlarge` macOS label. Phase 1 assigns
-  sizes, and Phase 4 records the cost per sweep beside its wall time. Standard
+  sizes, and Phase 6 records the cost per sweep beside its wall time. Standard
   runners are free for public repositories, and with no builder image or
   target Swift SDK to hold, their disk fits more of the graph, but their 3 to 4
   vCPUs put a broad sweep far behind its critical path.
@@ -155,6 +162,20 @@ nothing to recover.
     container task at a time.
   - Storage: the store holds 378 GB, 154 GB of it in persistent workspaces.
     The builder image is 5.5 GB compressed.
+- **Forced work.** An unchanged revision executes 33 tasks, all forced, and on
+  a hosted runner each would also rebuild from cold what a fetched product
+  supplies:
+  - The planner forces host Swift work: Collider assumes SwiftPM owns the
+    incrementality of every requirement whose execution is `.host`, so
+    Collider's two test suites and core's macOS tests run on every sweep.
+  - Tasks declared to run every time: `core.sources`, `cef.depot-tools`, the
+    SDK consumer build, the CEF tests, the release gates, the Swift SDK
+    activation, discovery, and sysroot publication tasks, and the storage
+    retention and assertion tasks.
+  - `linux.package-source-snapshot` is stamped with the source revision, so
+    every revision re-runs the Linux package cohort beneath it.
+  Planning and input hashing are the
+  [planning latency plan](collider-planning-latency-plan.md)'s subject.
 
 ## Phase 1: Probe the Hosted Runners
 
@@ -223,7 +244,44 @@ sandbox builds the graph natively with the host's toolchain and packages, and
 contributor setup works on Linux. The same role runs on a hosted
 `ubuntu-26.04` runner and on the developer's own Linux machine.
 
-## Phase 3: Fetch Products by Task Identity
+## Phase 3: Identify Host Swift Work and Tests by What They Read
+
+Host Swift requirements get the identity container requirements already have:
+the package source graph's target digests, the resolved dependency pins, the
+build configuration, and the host toolchain, named by the selected Xcode's
+build version, the Swift compiler's version, and the macOS SDK's build version.
+Files a test reads outside its package are declared as inputs. The planner stops
+forcing host requirements, and SwiftPM keeps owning incrementality inside a run
+that executes.
+
+Tests are deterministic functions of those inputs. A test task re-executes when
+an input changes or when `--rebuild` selects it, never to re-confirm a pass.
+Every test task whose rationale for running every time was only that it is a
+test loses the declaration: core's macOS tests, the SDK consumer build, the CEF
+tests, and the release gates.
+
+Gate: a sweep after an unchanged revision executes none of Collider's tests,
+core's macOS tests, the SDK consumer, the CEF tests, or the release gates, and
+a change to any declared input re-executes exactly the tests that read it.
+
+## Phase 4: Retire the Remaining Forced Tasks
+
+Each remaining task declared to run every time either gains an identity from
+what it reads, or states beside its declaration the state it checks that no
+identity can name:
+
+- `core.sources` and `cef.depot-tools` are keyed by their pinned revisions and
+  validated by their outputs.
+- The Linux package source snapshot carries the revision as provenance outside
+  the payload identity, so packages that did not change are not republished.
+- The Swift SDK activation, discovery, and publication tasks, and the storage
+  retention and assertion tasks, keep running every time only where they assert
+  state that can change between runs.
+
+Gate: a sweep after an unchanged revision executes only tasks whose
+declarations state the state they check, in under one minute.
+
+## Phase 5: Fetch Products by Task Identity
 
 Lands after the [npm native sources plan](npm-native-sources-plan.md), so a
 JavaScript-only lock-file change does not invalidate every fetched React Native
@@ -260,7 +318,7 @@ Gate:
   macOS product of main's tip.
 - Collider is compiled by no job whose revision leaves Collider unchanged.
 
-## Phase 4: Run Protected Main on Hosted Runners
+## Phase 6: Run Protected Main on Hosted Runners
 
 `ci.yml` replaces the self-hosted `verify` job with role jobs:
 
@@ -298,7 +356,7 @@ Gate:
   update.
 - The macOS role plans no container task.
 
-## Phase 5: Retire Self-Hosted CI
+## Phase 7: Retire Self-Hosted CI
 
 Unregister the M2's runner and delete the `nucleus` runner group. Delete from
 the M2:
@@ -344,7 +402,19 @@ Gate:
   machine with no identity crossing.
 - Protected main stays green.
 
-## Phase 6: Qualify Hardware by Hand
+## Phase 8: Shrink the Fixed Cost of a CI Run
+
+Measure each protected-main role job outside the sweep: checkout, runner setup,
+fetching Collider and products, the macOS SDK release assembly, documentation,
+and publication. Remove each cost that does not depend on what changed,
+starting with `collider package sdk` rebuilding the SDK documentation `verify`
+already built. Record each task's measured peak memory and CPU time beside its
+duration, and size each role job's runner from them.
+
+Gate: a protected-main run of an unchanged revision completes in under five
+minutes from admission.
+
+## Phase 9: Qualify Hardware by Hand
 
 Every lane declares the hardware it needs: a physical GPU, a DRM primary node,
 Metal where Phase 1 found none hosted, or a benchmark host. `collider test`

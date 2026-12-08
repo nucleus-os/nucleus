@@ -1,6 +1,6 @@
 # Contributor CI Plan
 
-Status: active. Phase 1 has no prerequisite. Phases 2 through 4 follow Phase 4
+Status: active. Phase 1 has no prerequisite. Phases 2 through 4 follow Phase 6
 of the [hosted CI plan](hosted-ci-plan.md).
 
 ## Invariant
