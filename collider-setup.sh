@@ -117,6 +117,9 @@ if [[ "$(uname -s)" == Linux ]]; then
   fi
 fi
 
+# Both roles run the React Native workspace under the pinned Bun.
+"$root/tools/install-bun.sh"
+
 # 2. Validate the host compiler.
 if ! toolchain_present; then
   # Show the host environment's own reason.

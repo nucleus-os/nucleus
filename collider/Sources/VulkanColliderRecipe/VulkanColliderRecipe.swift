@@ -172,7 +172,7 @@ private struct GenerateVulkanBindingsAction: ColliderAction {
                 ActionEffect(.read, scope: .checkout(formatConfiguration)),
                 ActionEffect(.write, scope: .output(output)),
             ],
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .host)
     }
 
     func execute(in context: ActionContext) async throws {

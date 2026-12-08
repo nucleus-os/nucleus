@@ -37,7 +37,7 @@ struct AssembleJavaScriptTestTreeAction: ColliderAction {
                 ActionEffect(.readWrite, scope: .scratch(output)),
             ],
             lane: .hostExclusive,
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .host)
     }
 
     func execute(in context: ActionContext) async throws {

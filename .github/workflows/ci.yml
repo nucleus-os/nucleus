@@ -343,15 +343,7 @@ jobs:
           ref: ${{ needs.admission.outputs.revision }}
           persist-credentials: false
       - name: Install Bun
-        env:
-          BUN_URL: https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip
-          BUN_SHA256: 94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/bun.zip" "${BUN_URL}"
-          echo "${BUN_SHA256}  ${RUNNER_TEMP}/bun.zip" | sha256sum --check --quiet
-          unzip -q "${RUNNER_TEMP}/bun.zip" -d "${RUNNER_TEMP}"
-          echo "${RUNNER_TEMP}/bun-linux-x64" >> "${GITHUB_PATH}"
+        run: tools/install-bun.sh
       - name: Check React Native and shell hygiene
         run: tools/check-hygiene.sh react-native shell
 

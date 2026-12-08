@@ -61,7 +61,7 @@ package struct PublishLinuxRuntimePackageProductsAction: ColliderAction {
                     .readWrite,
                     scope: .output(receiptRoot)),
             ],
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .linuxBuild)
     }
 
     package func execute(in context: ActionContext) throws {

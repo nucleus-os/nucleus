@@ -33,7 +33,7 @@ struct VerifyWaylandGeneratedSourcesAction: ColliderAction {
                     ActionEffect(.read, scope: .checkout($0.committed)),
                 ]
             },
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .host)
     }
 
     func execute(in context: ActionContext) async throws {

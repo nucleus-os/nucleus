@@ -54,7 +54,7 @@ package struct CaptureLinuxPackageSourceSnapshotAction: ColliderAction {
                     scope: .output(output.removingLastComponent())),
             ],
             lane: .hostExclusive,
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .linuxBuild)
     }
 
     package func execute(in context: ActionContext) async throws {

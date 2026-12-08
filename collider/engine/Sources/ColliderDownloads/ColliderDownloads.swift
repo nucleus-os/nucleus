@@ -30,6 +30,8 @@ public struct DownloadProgress: Sendable {
     }
 }
 
+private let retainedSessions = Mutex<[URLSession]>([])
+
 public actor ColliderDownloads {
     private let cacheRoot: FilePath
     private let delegate: DownloadDelegate
@@ -67,6 +69,10 @@ public actor ColliderDownloads {
 
     public func shutdown() async {
         await delegate.invalidate(session)
+        // On Linux, Foundation aborts when an invalidated session is freed
+        // while its curl multi handle is still referenced, so it lives for
+        // the rest of the process.
+        retainedSessions.withLock { $0.append(session) }
     }
 
     private static func configuration() -> URLSessionConfiguration {

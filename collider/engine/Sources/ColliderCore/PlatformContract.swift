@@ -45,6 +45,13 @@ public struct ExecutionPlatform: Codable, Hashable, Sendable {
     public static let linuxX86_64Native = ExecutionPlatform(
         operatingSystem: .linux,
         architecture: .x86_64)
+
+    /// This host, natively. A portable action -- a download, a source
+    /// materialization, a JavaScript install -- runs on whichever role plans
+    /// it, so each role produces its own and never waits on the other.
+    public static let host = ExecutionPlatform(
+        operatingSystem: RunnerPlatform.current.operatingSystem,
+        architecture: RunnerPlatform.current.architecture)
 }
 
 public struct ArtifactTarget: Codable, Hashable, Sendable {

@@ -69,7 +69,7 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
                     scope: .input(skia.appending("sync-deps.disable"))),
                 ActionEffect(.readWrite, scope: .publication(destination)),
             ],
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .host)
     }
 
     package func execute(in context: ActionContext) async throws {
