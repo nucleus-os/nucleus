@@ -32,6 +32,32 @@ package func runtimeHostErrorMessage(
         as: UTF8.self)
 }
 
+// The functions below are called by the runtime on its JavaScript thread. A
+// closure written inside the main-actor-isolated `RuntimeHost` would inherit
+// that isolation, and Swift traps when a thread other than the main actor's
+// enters it, so each is built here, outside any actor.
+
+private nonisolated func makeTextMeasureFunction(
+    _ measurer: ReactTextMeasurer
+) -> nucleus.react.TextMeasureFunction {
+    unsafe .init { request in measurer.measure(request) }
+}
+
+private nonisolated func makeCommandHandler(
+    _ handler: @escaping @MainActor @Sendable (String, String) -> Void
+) -> nucleus.react.ReactRuntimeHostFacade.HostCommand {
+    unsafe .init { command, argsJson in
+        // Both parameters borrow locals the TurboModule call destroys on
+        // return, so copy them before the task rather than capturing the
+        // references.
+        let commandValue = String(command)
+        let argsJsonValue = String(argsJson)
+        Task { @MainActor in
+            handler(commandValue, argsJsonValue)
+        }
+    }
+}
+
 private nonisolated func makeMainWake(
     _ handler: @escaping @Sendable () -> Void
 ) -> nucleus.react.ReactRuntimeHostFacade.MainWake {
@@ -198,7 +224,7 @@ private nonisolated func makeAnimationFrameCancel(
                 message: "the runtime's text system has no text backend installed")
         }
         let measurer = ReactTextMeasurer(textMeasurer)
-        unsafe facade.setTextMeasureFunction(.init { request in measurer.measure(request) })
+        unsafe facade.setTextMeasureFunction(makeTextMeasureFunction(measurer))
         unsafe facade.setMainWake(
             makeMainWake { [weak self] in
                 Task { @MainActor in self?.drainMainQueue() }
@@ -331,18 +357,7 @@ private nonisolated func makeAnimationFrameCancel(
                 String
             ) -> Void
     ) {
-        unsafe facade.setCommandHandler(
-            .init { command, argsJson in
-                // Runs on the JavaScript thread. Both parameters borrow
-                // locals the TurboModule call destroys on return, so copy
-                // them before the task rather than capturing the
-                // references.
-                let commandValue = String(command)
-                let argsJsonValue = String(argsJson)
-                Task { @MainActor in
-                    handler(commandValue, argsJsonValue)
-                }
-            })
+        unsafe facade.setCommandHandler(makeCommandHandler(handler))
     }
 
     /// Loads this runtime's images through `pipeline`: remote images are
@@ -355,53 +370,60 @@ private nonisolated func makeAnimationFrameCancel(
             try await transport.fetchBytes(
                 request.url, headers: request.headers.map { ($0.name, $0.value) })
         }
-        unsafe facade.setImageLoader(
-            nucleus.react.ImageLoader(
-                .init { uri, headers, completion in
-                    let completion = ImageCompletion(completion)
-                    let uri = String(uri)
-                    let headers = headers.map {
-                        RemoteImageRequest.Header(
-                            name: String($0.name), value: String($0.value))
-                    }
-                    Task { @MainActor in
-                        switch await Self.resolve(uri, headers: headers, in: pipeline) {
-                        case .success(let resolved):
-                            guard let size = resolved.pixelSize else {
-                                completion.value.reject(
-                                    std.string("\(uri) has no size of its own"))
-                                return
-                            }
-                            completion.value.resolve(size.width, size.height)
-                        case .failure(let failure):
-                            completion.value.reject(std.string(failure.message))
+        unsafe facade.setImageLoader(Self.makeImageLoader(pipeline))
+    }
+
+    /// The loader's functions run on the JavaScript thread, so they are built
+    /// outside the main actor's isolation and hop to it for the pipeline.
+    private nonisolated static func makeImageLoader(
+        _ pipeline: ImageRequestPipeline
+    ) -> nucleus.react.ImageLoader {
+        unsafe nucleus.react.ImageLoader(
+            .init { uri, headers, completion in
+                let completion = ImageCompletion(completion)
+                let uri = String(uri)
+                let headers = headers.map {
+                    RemoteImageRequest.Header(
+                        name: String($0.name), value: String($0.value))
+                }
+                Task { @MainActor in
+                    switch await Self.resolve(uri, headers: headers, in: pipeline) {
+                    case .success(let resolved):
+                        guard let size = resolved.pixelSize else {
+                            completion.value.reject(
+                                std.string("\(uri) has no size of its own"))
+                            return
                         }
+                        completion.value.resolve(size.width, size.height)
+                    case .failure(let failure):
+                        completion.value.reject(std.string(failure.message))
                     }
-                },
-                .init { uri, completion in
-                    let completion = ImageCompletion(completion)
-                    let uri = String(uri)
-                    Task { @MainActor in
-                        switch await Self.resolve(uri, in: pipeline) {
-                        case .success: completion.value.resolve()
-                        case .failure(let failure):
-                            completion.value.reject(std.string(failure.message))
-                        }
+                }
+            },
+            .init { uri, completion in
+                let completion = ImageCompletion(completion)
+                let uri = String(uri)
+                Task { @MainActor in
+                    switch await Self.resolve(uri, in: pipeline) {
+                    case .success: completion.value.resolve()
+                    case .failure(let failure):
+                        completion.value.reject(std.string(failure.message))
                     }
-                },
-                .init { uris, completion in
-                    let completion = ImageCompletion(completion)
-                    let uris = uris.map { String($0) }
-                    Task { @MainActor in
-                        var cached = nucleus.react.ImageCacheQueryCompletion.CachedFlags()
-                        for uri in uris {
-                            let source = ReactImageProps.requestSource(for: uri)
-                            let held = source.flatMap { pipeline.cachedResolution(for: $0) }
-                            cached.push_back(held == nil ? 0 : 1)
-                        }
-                        completion.value.resolve(cached)
+                }
+            },
+            .init { uris, completion in
+                let completion = ImageCompletion(completion)
+                let uris = uris.map { String($0) }
+                Task { @MainActor in
+                    var cached = nucleus.react.ImageCacheQueryCompletion.CachedFlags()
+                    for uri in uris {
+                        let source = ReactImageProps.requestSource(for: uri)
+                        let held = source.flatMap { pipeline.cachedResolution(for: $0) }
+                        cached.push_back(held == nil ? 0 : 1)
                     }
-                }))
+                    completion.value.resolve(cached)
+                }
+            })
     }
 
     private struct ImageLoadFailure: Error {
