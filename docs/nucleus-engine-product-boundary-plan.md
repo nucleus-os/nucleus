@@ -79,6 +79,10 @@ The tiers follow these rules:
 - **Documents live with their code.** The plans and architecture of the
   proprietary tiers live in the engine repository's `docs/`. This
   repository's documents describe only the platform.
+- **Console code is a fourth tier.** Code written against a console maker's
+  SDK is under that maker's NDA. It lives in private repositories and reaches
+  only licensees the maker has approved, under the
+  [platform reach plan](nucleus-platform-reach-plan.md).
 
 The Nucleus Engine License is drafted with counsel. For the product to work
 as designed, it lets a licensee:

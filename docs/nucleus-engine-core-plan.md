@@ -133,7 +133,10 @@ emissive strength, one UV set, alpha masks, glTF's tangent-space normal
 convention, punctual lights, and texture sizes by texel density. Anything
 outside it is rejected with the offending element named rather than ignored.
 The project tool exposes the contract as `nucleus asset validate`, which every
-asset producer runs.
+asset producer runs. The cook is per export target, with BC7 textures for the
+desktop tier and ASTC for the mobile tier, under Phase 1 of the
+[platform reach plan](nucleus-platform-reach-plan.md), which lands with this
+phase.
 
 Gate: the port's phase 4 parity gates hold against the frozen Rust reference,
 run from the Homo Infinitus repository against the local SDK export:
@@ -155,6 +158,11 @@ derives their barriers, owns every resource they use, and delivers their output
 through the same external-image path as the built-in renderer. A pipeline
 replaces the built-in renderer or adds passes at its named points, and runs
 unchanged in development builds, the editor's viewport, and exported games.
+
+The renderer has a desktop tier and a mobile tier, built with this phase under
+Phase 2 of the [platform reach plan](nucleus-platform-reach-plan.md): every
+ported pass declares its tiers, and the mobile tier keeps each frame in tile
+memory with no mesh or object shaders.
 
 Gate: the port's per-pass and whole-renderer parity, reference-comparison, and
 timing gates hold, run from the Homo Infinitus repository against the local

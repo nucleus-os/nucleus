@@ -126,6 +126,9 @@ Linux SDK above.
 2. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
    asset, bake, and renderer port,
    the world runtime, the Vulkan backend with Slang, and physics and audio.
+   Phases 1 and 2 of the [platform reach plan](nucleus-platform-reach-plan.md)
+   land with its Phases 3 and 4: cooking per export target, and the
+   renderer's desktop and mobile tiers.
 3. Complete the [Nitro plan](nitro-plan.md): first-party modules on Nitro,
    then engine contexts, commands, and the editor proxy.
 4. Complete [engine scripting](nucleus-engine-scripting-plan.md): the
@@ -160,17 +163,25 @@ Linux SDK above.
    scenario, time-travel, and capture verification loop, the runtime-hosting
    editor with agent change review, addons, export, and published tools, with
    Cutaway and Homo Infinitus as projects.
-10. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+10. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
+    whose deferral ends with the engine core and hosted CI plans, then Phase 3
+    of the [platform reach plan](nucleus-platform-reach-plan.md): the engine,
+    the `nucleus` tool, and the editor on Windows x86_64, with ConPTY
+    terminals and Authenticode-signed exports.
+11. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
     skeletal animation and its control with first-person view models, piloted
     walking machines, driven vehicles, and buoyant aircraft; navigation and
     crowds; combat queries and abilities; visual effects; a simulated wind
     field and environment, streamed terrain, cloud, translucent growth, and
     thermal view rendering; spatial audio with dialogue; and seeded stage
     generation with sweeps over seeds, proven in a playable generated run.
-11. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+12. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
     procedural modeling in TypeScript, look-development captures and metrics,
     spatial queries and rule placement, scene checks, variant contact sheets,
     and art direction.
+13. Phases 4 through 6 of the platform reach plan: iOS and iPadOS through a
+    UIKit host, Android on the mobile tier, and Windows and Linux on arm64. Its
+    console phases are deferred (see Deferred product plans).
 
 ### Asset forge
 
@@ -280,6 +291,11 @@ deferred Linux product delivery:
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - The [Collider UI](collider-ui-plan.md): GitHub Actions presents remote runs
   on the hosted runners, and Collider's CLI serves local ones.
+- Phases 7 through 9 of the
+  [platform reach plan](nucleus-platform-reach-plan.md), console access,
+  proof, and shipping on Xbox, Switch 2, and PlayStation 5, wait until a game
+  built on the engine is viable: Homo Infinitus playable as an engine project,
+  with a build that can serve as each console maker's concept pitch.
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) waits until the
   engine core and hosted CI plans are complete; a native Windows build role
   then builds and tests Windows on GitHub-hosted Windows runners, and the user
