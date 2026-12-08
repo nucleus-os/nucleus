@@ -123,7 +123,14 @@ specs over the NucleusUI services that own them:
 
 - `WindowManager` and `Zoom` (`@nucleus-os/window`), over the NucleusUI
   window service.
-- `ContextMenuManager` and `AppMenuManager`, over the NucleusUI menu service.
+- `AppMenuManager` and `ContextMenuManager`, over the NucleusUI menu service
+  and the commands of Phase 1 of the
+  [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md).
+  `AppMenuManager` registers each application menu item as a command under a
+  stable ID in the application's namespace, handled in JavaScript, so it
+  appears in the palette and takes user bindings. `ContextMenuManager`
+  presents command items and choice items, and its promise resolves with the
+  chosen choice's key; a choice registers no command.
 - The `OverlayHostView` component behind `Modal`, a hybrid view over the
   NucleusUI popover service.
 - Appearance, clipboard, linking, keyboard, and accessibility, each over an

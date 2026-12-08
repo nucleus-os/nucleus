@@ -37,12 +37,15 @@ its state lives in the model and never in the view.
 
 A command is a named operation: a `CommandID`, a dotted name such as
 `text.deleteWordBackward` or `pane.splitRight` that keymap files and palettes
-use; a title; and an optional `Codable` argument. A responder handles a command
-through a handler it registers, with an optional validation that reports
-whether the command is enabled and checked for that responder. Dispatch walks
-the responder chain from the key window's first responder through the window
-and the scene to the application, which handles commands that need no window,
-such as opening one.
+use; a title; and an optional `Codable` argument. Commands are declared in the
+application's command registry, which is the one list menus, palettes, and
+keymaps read. Commands an application declares while it runs, such as the
+engine editor's project commands, enter the same registry. A responder handles
+a command through a handler it registers, with an optional validation that
+reports whether the command is enabled and checked for that responder.
+Dispatch walks the responder chain from the key window's first responder
+through the window and the scene to the application, which handles commands
+that need no window, such as opening one.
 
 The keymap binds keystroke sequences to commands:
 
@@ -60,23 +63,42 @@ The keymap binds keystroke sequences to commands:
   predicate over the names along the focus chain, such as
   `CodeEditor && !Completion`, decides where it applies. The binding of the
   deepest matching context wins.
-- **Text input.** While an input method composes, keystrokes go to it first.
-  Otherwise the keymap matches first, and a keystroke it leaves unbound goes
-  to the platform's text input, which inserts text or issues the text command
-  the platform's own key bindings name.
+- **One source of commands.** While an input method composes, keystrokes go
+  to it first. Otherwise the keymap matches first, and a keystroke it leaves
+  unbound goes to the platform's text input, `interpretKeyEvents` on macOS
+  and text-input-v3 with xkb compose on Linux, which produces only
+  characters, dead keys, and compositions. The platform's text key bindings
+  issue no commands: macOS's `doCommand(by:)` selectors do nothing and
+  `DefaultKeyBinding.dict` is not read. The default macOS keymap carries
+  Cocoa's standard text bindings, its Control-key movements and deletions and
+  its Option-arrow word moves, so text fields behave as native ones.
+- **Typing wins over defaults.** No default binding claims a keystroke that
+  types a printable character in the active layout: Option-L types `@` under
+  the German Mac layout and AltGr-Q under the German PC layout, whatever a
+  default binding names. This is decided per keystroke against the active
+  layout, so switching layouts needs no keymap change. A user binding may
+  claim such a keystroke.
 - **User keymaps.** An application supplies its default keymap for each
   platform. A user keymap file, JSON in the application's configuration
   directory, adds and removes bindings and is reloaded when it changes. An
   unknown command or a malformed binding in it is reported through the
   context's diagnostic sink and skipped.
 
-Menus present commands. A `MenuItem` names a command and its argument. Its
-enabled and checked state come from validation at the command's target, and
-the shortcut it shows is the keymap's binding for that command in the current
-focus. NucleusApp's command menus, from which the macOS host builds its main
-`NSMenu`, are menus of commands. React Native's `AppMenuManager` and
-`ContextMenuManager` present their items as commands whose argument names the
-JavaScript item.
+A menu item is one of two kinds:
+
+- **A command item** names a command and its argument. Its enabled and
+  checked state come from validation at the command's target, and the
+  shortcut it shows is the keymap's binding for that command in the current
+  focus. NucleusApp's command menus, from which the macOS host builds its main
+  `NSMenu`, hold only command items.
+- **A choice item** is one option of a menu built from data, such as one per
+  asset or recent file. Choosing it returns the item's key to whoever
+  presented the menu, as a select control returns its value. A choice is
+  never registered as a command and appears in no palette or keymap; the code
+  that presented the menu performs whatever command the choice selects.
+
+React Native's menu modules, which Phase 3 of the [Nitro plan](nitro-plan.md)
+builds, map onto these two kinds.
 
 `ActionID`, `Responder.setAction`, `tryToPerform`, and `performAction`,
 `Control.sendAction`, `MenuKeyEquivalent`, and the shortcut switches inside
@@ -89,9 +111,13 @@ validation, contexts at every depth, a sequence that completes, one that fails
 and replays, and one that times out, a user keymap's additions, removals, and
 reported errors, and composition taking keystrokes before the keymap. A
 binding to ⌘Z matches the key labelled Z under QWERTY, AZERTY, and QWERTZ in
-both hosts' key translation. `TextField` and `TextView` editing passes its
-existing tests through the default bindings. A menu item's shortcut text
-changes when a user keymap rebinds its command.
+both hosts' key translation. Option-L under the German Mac layout and AltGr-Q
+under the German PC layout type `@` while a default binding names them.
+`TextField` and `TextView` editing passes its existing tests through the
+default bindings, and Cocoa's standard Control-key and Option-arrow text
+bindings work in both on macOS. A command item's shortcut text changes when a
+user keymap rebinds its command, and a choice menu returns the chosen key and
+registers no command.
 
 ## Phase 2 — Report frame time
 

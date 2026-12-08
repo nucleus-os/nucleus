@@ -394,8 +394,10 @@ Status: next.
   adapter:
   - marked text is preedit and `insertText` is commit;
   - `firstRect(forCharacterRange:)` positions the candidate window;
-  - `doCommand(by:)` issues the text command each standard selector names,
-    so a key the keymap leaves unbound keeps the system's text key bindings.
+  - `interpretKeyEvents` receives only keystrokes the keymap leaves unbound,
+    and `doCommand(by:)` does nothing: the keymap is the only source of
+    commands, and its default macOS bindings carry Cocoa's standard text
+    bindings.
 
   Focused secure fields enable secure event input.
 - **Pasteboard.** `NSPasteboard` backs the `Pasteboard` service. Dragging

@@ -94,7 +94,10 @@ project's and its addons' declarations:
   output that the agent's client launches, exposing every command as a tool;
 - the agent skill, describing the commands, the project layout, and the
   verification loop;
-- the command table the editor builds its menus and palette from.
+- the editor's registration of every command in the command registry of the
+  [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
+  so the editor's menus, palette, and user keymaps reach project commands as
+  they reach its own.
 
 A running development build serves the commands over the inspector channel, a
 Unix socket in the project's state directory readable only by the developer.

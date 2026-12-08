@@ -329,9 +329,11 @@ Every editor, terminal, and workspace operation is a command in the
 `CodeEditor`, `Terminal`, `FileTree`, or `Pane` context, with default bindings
 that follow each platform's conventions, and the user keymap file overrides
 them. The palette is a fuzzy-filtered list of the commands the current focus
-can perform, with their bindings, beside the project's command table from
-Phase 3 of the projects and editor plan. User settings (font, theme, soft
-wrap, format on save) are one JSON file, applied live.
+can perform, with their bindings, the project's commands from Phase 3 of the
+projects and editor plan among them. Context menus in the workspace hold only
+command items, so anything reachable by a right-click is also in the palette
+and takes a binding. User settings (font, theme, soft wrap, format on save)
+are one JSON file, applied live.
 
 Gate: in two windows over one project, each holding code editors and
 terminals, an edit in one window appears in the other window's view of that
