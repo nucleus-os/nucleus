@@ -55,7 +55,9 @@ public struct ColliderPlanner {
         validateGraph: Bool
     ) async throws -> ExecutionPlan {
         if validateGraph { try validateCompleteGraph(graph.declarations) }
-        let ordered = try graph.orderedTasks(selecting: selected)
+        let ordered = try retainedForThisRole(
+            try graph.orderedTasks(selecting: selected),
+            context: services.executorContext)
         let explicitlySelected = Set(selected)
         let identityBuilder = TaskIdentityBuilder()
         let normalization = NormalizationCache()
@@ -265,6 +267,32 @@ public struct ColliderPlanner {
             loweredTasks: retained.lowered.map(\.0),
             loweredEntries: retained.lowered.map(\.1),
             identityComponents: identityComponents)
+    }
+
+    /// The declared tasks this role plans, decided by placement before any
+    /// identity is computed: a task of the other role that nothing here
+    /// consumes is never hashed, so this host never resolves that role's
+    /// tools.
+    private func retainedForThisRole(
+        _ ordered: [TaskDeclaration],
+        context: BuildExecutorContext
+    ) throws -> [TaskDeclaration] {
+        var edges: [TaskID: [TaskID]] = [:]
+        var foreign: Set<TaskID> = []
+        for task in ordered {
+            edges[task.id] = task.dependencies
+            if try placement(for: task.action, context: context).1 != nil {
+                foreign.insert(task.id)
+            }
+        }
+        var needed = Set(edges.keys).subtracting(foreign)
+        var pending = Array(needed)
+        while let next = pending.popLast() {
+            for dependency in edges[next] ?? [] where needed.insert(dependency).inserted {
+                pending.append(dependency)
+            }
+        }
+        return ordered.filter { needed.contains($0.id) }
     }
 
     /// What this role's run contains: every task it executes, and every task
