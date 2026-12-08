@@ -1186,28 +1186,13 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
                 arguments: [],
                 workingDirectory: root,
                 environment: [:])))
-    let unselectedContainer = TaskDeclaration(
-        id: TaskID(rawValue: "fixture.unselected-container"),
-        component: ComponentID(rawValue: "fixture"),
-        action: try fixturePrepareOCIImageAction(
-            OCIImagePreparation(
-                executionPlatform: ExecutionPlatform(
-                    environment: .native,
-                    operatingSystem: .android,
-                    architecture: .arm64),
-                context: root,
-                containerFile: root.appending("missing-Containerfile"),
-                imageID: root.appending("missing-image"),
-                imageName: "unselected-fixture",
-                environment: [:])))
-
     let first = try await ColliderEngine(runtime: ColliderRuntime()).execute(
-        graph: TaskGraph([selected, unselected, unselectedContainer]),
+        graph: TaskGraph([selected, unselected]),
         selected: [selected.id],
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(dryRun: true))
     let second = try await ColliderEngine(runtime: ColliderRuntime()).execute(
-        graph: TaskGraph([unselectedContainer, unselected, selected]),
+        graph: TaskGraph([unselected, selected]),
         selected: [selected.id],
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(dryRun: true))

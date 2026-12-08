@@ -687,16 +687,10 @@ extension ColliderRuntime {
                     {
                         do {
                             try TaskOutputValidator(fileSystem: actionFileSystem()).validate(task)
-                            if hasOCIRuntimeBackend, let action = task.action,
-                                !action.imagePreparations.isEmpty
-                            {
-                                try OCIImageOutputValidator(images: await ociImages()).validate(
-                                    task)
-                            }
                             reusable = true
                         } catch {
                             // A matching key never excuses missing or invalid
-                            // outputs, including an evicted OCI image.
+                            // outputs.
                             reusable = false
                         }
                     }

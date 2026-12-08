@@ -69,7 +69,7 @@ jobs:
         with:
           persist-credentials: false
       # The submodules Collider's packages, its launcher, and its tests read:
-      # the root package's swift-java closure, the container package, the
+      # the root package's swift-java closure, the
       # pinned SwiftPM fork the launcher builds as Collider's package-graph
       # driver, and Skia, whose DEPS the core recipe reads. The repository
       # records SSH URLs; every one is public.
@@ -80,7 +80,6 @@ jobs:
             submodule update --init --depth 1 -- \
             third-party/swift-java \
             third-party/swift-java-jni-core \
-            third-party/container \
             swift-sdk/source/swift-package-manager \
             core/third-party/skia
       - name: Show the toolchain
@@ -142,10 +141,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Check out the container package
-        run: |
-          git -c url.https://github.com/.insteadOf=git@github.com: \
-            submodule update --init --depth 1 -- third-party/container
       - name: Test Collider's engine
         run: swift test --package-path collider/engine
 

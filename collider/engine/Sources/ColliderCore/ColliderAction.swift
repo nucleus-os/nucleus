@@ -170,23 +170,14 @@ public struct ActionDownloader: Sendable {
 }
 
 public struct ActionContainerExecutor: Sendable {
-    private let prepareImageBody: @Sendable (OCIImagePreparation) async throws -> Void
     private let runBody: @Sendable (OCIExecution) async throws -> CommandResult
 
     public init(
-        prepareImage: @escaping @Sendable (OCIImagePreparation) async throws -> Void = {
-            _ in throw ActionContainerExecutorFailure.unavailable
-        },
         run: @escaping @Sendable (OCIExecution) async throws -> CommandResult = {
             _ in throw ActionContainerExecutorFailure.unavailable
         }
     ) {
-        prepareImageBody = prepareImage
         runBody = run
-    }
-
-    public func prepareImage(_ preparation: OCIImagePreparation) async throws {
-        try await prepareImageBody(preparation)
     }
 
     public func run(_ execution: OCIExecution) async throws {
@@ -211,13 +202,6 @@ public struct ActionContainerExecutor: Sendable {
     /// the two from drifting.
     package func scoped(to declared: ActionRequirements) -> Self {
         Self(
-            prepareImage: { preparation in
-                try requireDeclared(
-                    ociImagePreparationActionRequirements(preparation: preparation),
-                    within: declared,
-                    reaching: "image preparation")
-                try await prepareImageBody(preparation)
-            },
             run: { execution in
                 try requireDeclared(
                     ociActionRequirements(execution: execution),
@@ -328,27 +312,6 @@ public enum ActionContainerExecutorFailure: Error, CustomStringConvertible, Send
         case .unavailable:
             "container execution is unavailable"
         }
-    }
-}
-
-public struct OCIImagePreparationActionIdentity: ColliderActionIdentity {
-    public let preparation: OCIImagePreparation
-
-    public init(_ preparation: OCIImagePreparation) {
-        self.preparation = preparation
-    }
-
-    public func encode(into encoder: inout IdentityEncoder) {
-        encoder.append(preparation.executionPlatform.environment.rawValue)
-        encoder.append(preparation.executionPlatform.operatingSystem.rawValue)
-        encoder.append(preparation.executionPlatform.architecture.rawValue)
-        encoder.append(path: preparation.context)
-        encoder.append(path: preparation.containerFile)
-        encoder.append(path: preparation.imageID)
-        encoder.append(preparation.imageName)
-        encoder.append(preparation.baseImageSource.rawValue)
-        encoder.appendOptional(preparation.localBaseImageID) { $0.append(path: $1) }
-        encoder.append(UInt64(preparation.rollbackGenerationCount))
     }
 }
 
@@ -578,19 +541,6 @@ public func ociActionRequirements(
         artifactTarget: execution.artifactTarget)
 }
 
-public func ociImagePreparationActionRequirements(
-    preparation: OCIImagePreparation
-) -> ActionRequirements {
-    ActionRequirements(
-        effects: [
-            ActionEffect(.read, scope: .input(preparation.context)),
-            ActionEffect(.readWrite, scope: .output(preparation.imageID)),
-        ],
-        lane: .hostExclusive,
-        networkAccess: .contentAddressed,
-        executionPlatform: preparation.executionPlatform)
-}
-
 private func ociActionOutputIdentity(_ output: CommandSpec.Output) -> String {
     switch output {
     case .inherited:
@@ -748,7 +698,6 @@ public protocol ColliderAction: Sendable {
     var identity: Identity { get }
     var requirements: ActionRequirements { get }
     var environment: [String: String] { get }
-    var imagePreparations: [OCIImagePreparation] { get }
 
     func execute(in context: ActionContext) async throws
     func validateOutputs(using files: ActionFileSystem) throws
@@ -756,7 +705,6 @@ public protocol ColliderAction: Sendable {
 
 extension ColliderAction {
     public var environment: [String: String] { [:] }
-    public var imagePreparations: [OCIImagePreparation] { [] }
     public func validateOutputs(using _: ActionFileSystem) throws {}
 }
 
@@ -766,7 +714,6 @@ public struct AnyColliderAction: Hashable, Sendable {
     public let identity: [UInt8]
     public let requirements: ActionRequirements
     public let environment: [String: String]
-    public let imagePreparations: [OCIImagePreparation]
 
     private let body: @Sendable (ActionContext) async throws -> Void
     private let validationBody: @Sendable (ActionFileSystem) throws -> Void
@@ -786,7 +733,6 @@ public struct AnyColliderAction: Hashable, Sendable {
         }
         requirements = action.requirements
         environment = action.environment
-        imagePreparations = action.imagePreparations
         body = { context in
             try await action.execute(in: context)
         }

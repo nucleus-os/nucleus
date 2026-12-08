@@ -103,45 +103,6 @@ public struct DirectoryRetentionPlan: Hashable, Sendable {
     }
 }
 
-public enum OCIBaseImageSource: String, Hashable, Sendable {
-    case registry
-    case local
-}
-
-public struct OCIImagePreparation: Hashable, Sendable {
-    public let executionPlatform: ExecutionPlatform
-    public let context: FilePath
-    public let containerFile: FilePath
-    public let imageID: FilePath
-    public let imageName: String
-    public let baseImageSource: OCIBaseImageSource
-    public let localBaseImageID: FilePath?
-    public let rollbackGenerationCount: UInt32
-    public let environment: [String: String]
-
-    public init(
-        executionPlatform: ExecutionPlatform,
-        context: FilePath,
-        containerFile: FilePath,
-        imageID: FilePath,
-        imageName: String,
-        baseImageSource: OCIBaseImageSource = .registry,
-        localBaseImageID: FilePath? = nil,
-        rollbackGenerationCount: UInt32 = 1,
-        environment: [String: String]
-    ) {
-        self.executionPlatform = executionPlatform
-        self.context = context
-        self.containerFile = containerFile
-        self.imageID = imageID
-        self.imageName = imageName
-        self.baseImageSource = baseImageSource
-        self.localBaseImageID = localBaseImageID
-        self.rollbackGenerationCount = rollbackGenerationCount
-        self.environment = environment
-    }
-}
-
 public struct OCIMount: Hashable, Sendable {
     public enum Access: String, Hashable, Sendable {
         case readOnly
@@ -257,6 +218,13 @@ public struct PersistentWorkspaceIdentity: Codable, Hashable, Sendable {
             role,
         ]
         return fields.map { "\($0.utf8.count):\($0)" }.joined(separator: ":")
+    }
+
+    /// The name of this workspace's directory in the store: one directory per
+    /// identity, so two actions that name one workspace share it.
+    public var directoryName: String {
+        let digest = ArtifactDigest.sha256(Array(schedulingKey.utf8))
+        return "\(key)-\(digest.description.suffix(16))"
     }
 }
 

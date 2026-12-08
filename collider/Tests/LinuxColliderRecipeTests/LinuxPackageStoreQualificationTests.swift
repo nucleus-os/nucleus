@@ -236,7 +236,6 @@ func packageQualificationArchiveInspectionKeepsStoreReadOnly(
         },
         downloads: ActionDownloader { _, _ in },
         containers: ActionContainerExecutor(
-            prepareImage: { _ in },
             run: { _ in
                 Issue.record("archive inspection must not start another container")
                 return CommandResult(status: 1)

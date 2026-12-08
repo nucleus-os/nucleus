@@ -52,9 +52,7 @@ public struct BubblewrapSandbox: Sendable {
     /// Where a persistent workspace's directory lives: one directory per
     /// workspace identity, so two actions that name one workspace share it.
     public func directory(for workspace: PersistentWorkspaceDeclaration) -> FilePath {
-        let digest = ArtifactDigest.sha256(Array(workspace.identity.schedulingKey.utf8))
-        return workspaceRoot.appending(
-            "\(workspace.identity.key)-\(digest.description.suffix(16))")
+        workspaceRoot.appending(workspace.identity.directoryName)
     }
 
     /// The mounts an action's requirements grant, in the order bubblewrap

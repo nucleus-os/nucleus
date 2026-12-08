@@ -63,9 +63,8 @@ package struct MesonBuildDirectory: Sendable {
     /// directory, so the two are discarded together and can never disagree.
     ///
     /// `path` must therefore be a directory the build owns rather than a
-    /// persistent workspace's mount point: discarding a configuration removes
-    /// the directory, and a workspace root carries an ext4 `lost+found` that
-    /// belongs to root and that the builder identity cannot remove.
+    /// persistent workspace's root: discarding a configuration removes the
+    /// directory, and the workspace holds more than this one build.
     package var setupScript: String {
         let pending = "/tmp/nucleus-meson-configuration.ini"
         return """

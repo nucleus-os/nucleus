@@ -73,23 +73,6 @@ public actor ColliderRuntime {
     let ociConfiguration: OCIRuntimeConfiguration
     /// Overridable so a test can reach the bound without waiting for it.
     let outputSilenceBound: Duration
-    let ociBackend: (any OCIRuntimeBackend)?
-    /// Reads the container store without the service that writes it.
-    ///
-    /// Separate from the backend because inspection and mutation have
-    /// different requirements. Mutation needs the service, which runs in one
-    /// account's launchd domain; inspection needs only the store, which is on
-    /// disk and group-readable. Routing both through the backend made every
-    /// preview unavailable to the account that owns the checkout.
-    let ociStore: (any OCIStoreInspection)?
-    public nonisolated var hasOCIStoreInspection: Bool { ociStore != nil }
-    /// Whether this runtime can run containers at all.
-    ///
-    /// Derived rather than stored: one fact, in one place. A host with no
-    /// backend is a real state -- Linux has none until its rootless backend
-    /// exists -- and it is now visible as absence rather than as a backend that
-    /// throws when asked anything.
-    public nonisolated var hasOCIRuntimeBackend: Bool { ociBackend != nil }
     /// How native Linux actions' commands run; nil on a runtime that executes
     /// no native Linux action, which refuses one.
     let nativeLinux: NativeLinuxIsolation?
@@ -113,8 +96,6 @@ public actor ColliderRuntime {
             downloadCacheRoot: defaultColliderDownloadCacheRoot(),
             ociConfiguration: .engineDefault,
             outputSilenceBound: outputSilenceBound,
-            ociBackend: nil,
-            ociStore: nil,
             nativeLinux: nativeLinux)
     }
 
@@ -125,8 +106,6 @@ public actor ColliderRuntime {
         downloadCacheRoot: FilePath,
         ociConfiguration: OCIRuntimeConfiguration,
         outputSilenceBound: Duration = defaultOutputSilenceBound,
-        ociBackend: (any OCIRuntimeBackend)? = nil,
-        ociStore: (any OCIStoreInspection)? = nil,
         nativeLinux: NativeLinuxIsolation? = nil
     ) {
         self.logging = logging
@@ -135,123 +114,7 @@ public actor ColliderRuntime {
         downloads = ColliderDownloads(cacheRoot: downloadCacheRoot)
         self.cancellation = cancellation
         self.ociConfiguration = ociConfiguration
-        self.ociBackend = ociBackend
-        self.ociStore = ociStore
         self.nativeLinux = nativeLinux
-    }
-
-    /// The container store reader, or a failure that says it is missing.
-    func requireOCIStore() throws -> any OCIStoreInspection {
-        guard let ociStore else { throw OCIExecutorFailure.noRuntimeBackend }
-        return ociStore
-    }
-
-    public func ociExecutionLiveness() async -> OCIExecutionLiveness {
-        guard let ociStore else { return .idle }
-        return await ociStore.executionLiveness()
-    }
-
-    /// What the store holds, read from the store.
-    ///
-    /// These shadow the backend's answers deliberately: the same questions,
-    /// answered without the service, so a preview is available to whoever asks
-    /// rather than only to the account that runs builds.
-    public func storedOCIPersistentWorkspaces() async throws
-        -> [OCIPersistentWorkspaceState]
-    {
-        try await requireOCIStore().persistentWorkspaces(configuration: ociConfiguration)
-    }
-
-    public func storedOCIContainers() async throws -> [OCIContainerState] {
-        try await requireOCIStore().containers()
-    }
-
-    public func storedOCIImages() async throws -> [OCIImageState] {
-        try await requireOCIStore().images()
-    }
-
-    public func storedOrphanedOCIImageContent() async throws -> OCIOrphanedImageContent {
-        try await requireOCIStore().orphanedImageContent()
-    }
-
-    public func storedOCIInfrastructureImages() async throws
-        -> OCIInfrastructureImages
-    {
-        try await requireOCIStore().infrastructureImages()
-    }
-
-    public func storedOCIDiskUsage() async throws -> OCIRuntimeDiskUsage {
-        try await requireOCIStore().diskUsage(configuration: ociConfiguration)
-    }
-
-    /// The container backend, or a failure that says it is missing.
-    ///
-    /// A caller that can proceed without containers asks `hasOCIRuntimeBackend`
-    /// first; this is for the ones that cannot.
-    func requireOCIBackend() throws -> any OCIRuntimeBackend {
-        guard let ociBackend else { throw OCIExecutorFailure.noRuntimeBackend }
-        return ociBackend
-    }
-
-    public func ociRuntimeHealth() async throws -> OCIRuntimeHealth {
-        try await requireOCIBackend().health()
-    }
-
-    public func ociRuntimeNetwork(
-        named name: String
-    ) async throws -> OCIRuntimeNetworkState {
-        try await requireOCIBackend().network(named: name)
-    }
-
-    public func ociRuntimeDiskUsage() async throws -> OCIRuntimeDiskUsage {
-        try await requireOCIBackend().diskUsage(configuration: ociConfiguration)
-    }
-
-    public func ociImages() async throws -> [OCIImageState] {
-        try await requireOCIBackend().images()
-    }
-
-    public func deleteOCIImages(references: [String]) async throws {
-        try await requireOCIBackend().deleteImages(references: references)
-    }
-
-    public func collectOrphanedOCIImageContent() async throws -> UInt64 {
-        try await requireOCIBackend().collectOrphanedImageContent()
-    }
-
-    public func ociInfrastructureImages() async throws -> OCIInfrastructureImages {
-        try await requireOCIBackend().infrastructureImages()
-    }
-
-    public func ociContainers() async throws -> [OCIContainerState] {
-        try await requireOCIBackend().containers()
-    }
-
-    public func deleteOCIContainer(named name: String) async throws {
-        try await requireOCIBackend().deleteContainer(named: name)
-    }
-
-    public func ociPersistentWorkspaces() async throws
-        -> [OCIPersistentWorkspaceState]
-    {
-        try await requireOCIBackend().persistentWorkspaces(configuration: ociConfiguration)
-    }
-
-    public func deleteOCIPersistentWorkspace(named name: String) async throws {
-        try await requireOCIBackend().deletePersistentWorkspace(
-            named: name,
-            configuration: ociConfiguration)
-    }
-
-    public func reclaimOCIPersistentWorkspace(
-        _ workspace: PersistentWorkspaceDeclaration,
-        imageReference: String
-    ) async throws {
-        try await requireOCIBackend().reclaimPersistentWorkspace(
-            workspace,
-            imageReference: imageReference,
-            configuration: ociConfiguration,
-            cancellation: cancellation)
     }
 
     public func execute(_ command: CommandSpec) async throws -> CommandResult {
@@ -296,9 +159,6 @@ public actor ColliderRuntime {
                     progress: downloadProgress)
             },
             containers: ActionContainerExecutor(
-                prepareImage: { preparation in
-                    try await self.prepareOCIImage(preparation, stage: stage)
-                },
                 run: { execution in
                     let outcome = try await self.executeOCI(
                         execution,

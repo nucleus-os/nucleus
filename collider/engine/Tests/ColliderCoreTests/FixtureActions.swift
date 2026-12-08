@@ -387,32 +387,3 @@ enum FixtureActionFailure: Error {
     case invalidGenerationCandidate(FilePath)
     case commandFailed(Int32)
 }
-
-struct FixturePrepareOCIImageAction: ColliderAction {
-    static let kind = ActionKind(rawValue: "fixture.prepare-oci-image")
-
-    let identity: OCIImagePreparationActionIdentity
-
-    init(preparation: OCIImagePreparation) {
-        identity = OCIImagePreparationActionIdentity(preparation)
-    }
-
-    var requirements: ActionRequirements {
-        ociImagePreparationActionRequirements(preparation: identity.preparation)
-    }
-
-    var environment: [String: String] { identity.preparation.environment }
-    var imagePreparations: [OCIImagePreparation] { [identity.preparation] }
-
-    func execute(in context: ActionContext) async throws {
-        try await context.containers.prepareImage(identity.preparation)
-    }
-}
-
-func fixturePrepareOCIImageAction(
-    _ preparation: OCIImagePreparation
-) throws -> AnyColliderAction {
-
-    try AnyColliderAction(
-        FixturePrepareOCIImageAction(preparation: preparation))
-}

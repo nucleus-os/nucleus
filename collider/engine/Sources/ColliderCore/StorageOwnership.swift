@@ -6,7 +6,6 @@ public enum StorageClass: String, Codable, Hashable, Sendable {
     case identity
     case incremental
     case cache
-    case container
     case published
     case diagnostic
     case generation

@@ -102,9 +102,7 @@ public struct ColliderEngine: Sendable {
                 let executorContext =
                     try options.role.map(BuildExecutorContext.init(role:))
                     ?? BuildExecutorContext.current()
-                func services(
-                    validatingOCIImages imageValidator: OCIImageOutputValidator? = nil
-                ) -> TaskPlanningServices {
+                let services =
                     TaskPlanningServices(
                         executorContext: executorContext,
                         identityPathMap: identityPathMap,
@@ -117,30 +115,11 @@ public struct ColliderEngine: Sendable {
                         semanticToolIdentity: planningInputs.semanticToolIdentity,
                         taskState: state.lookup,
                         durationEstimate: durationEstimates.estimate,
-                        validateOutputs: { task in
-                            try outputValidator.validate(task)
-                            try imageValidator?.validate(task)
-                        },
+                        validateOutputs: { task in try outputValidator.validate(task) },
                         observeIdentity: options.identityObserver,
                         observeIdentityDivergence: options.identityDivergenceObserver,
                         digestArtifact: planningInputs.digest(artifact:))
-                }
-                var plan = try await planning(services())
-                // A dry run reports what planning decided. Confirming that a
-                // clean image output is still present in the image store means
-                // asking the container service, which only the builder account
-                // runs, so an inspection from the interactive account would
-                // fail for want of a service it is deliberately without. The
-                // account that executes revalidates before it executes.
-                if runtime.hasOCIRuntimeBackend,
-                    !options.dryRun,
-                    plan.containsCleanOCIImageOutput
-                {
-                    let imageValidator = OCIImageOutputValidator(
-                        images: try await runtime.ociImages())
-                    plan = try await planning(
-                        services(validatingOCIImages: imageValidator))
-                }
+                let plan = try await planning(services)
                 let hashingDuration = planningInputs.hashingDurationNanoseconds
                 if !options.dryRun {
                     try planningInputs.persistDigestIndex()

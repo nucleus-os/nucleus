@@ -7,7 +7,7 @@ import SystemPackage
 struct Cache: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Inspect and explicitly reclaim Collider-owned generated storage.",
-        subcommands: [Status.self, Prune.self, Reclaim.self])
+        subcommands: [Status.self, Prune.self])
     struct Status: ColliderWorkspaceCommand {
         static let configuration = CommandConfiguration(
             abstract:
@@ -28,34 +28,11 @@ struct Cache: AsyncParsableCommand {
             ).status(measureAllocations: measureAllocations)
         }
     }
-    /// Reclamation removes nothing: it returns blocks a workspace already
-    /// freed internally but still holds, because its filesystem is mounted
-    /// without a discard option. It is separate from pruning for that reason.
-    struct Reclaim: ColliderWorkspaceCommand {
-        static let configuration = CommandConfiguration(
-            abstract:
-                "Return blocks freed inside persistent workspaces to the host filesystem.")
-        @Flag(help: "Report the workspaces that would be trimmed without trimming them.")
-        var dryRun = false
-        @OptionGroup var outputOptions: CommandOutputOptions
-
-        var requiresExecutionAdmission: Bool { !dryRun }
-
-        mutating func run(in context: WorkspaceContext) async throws {
-            let catalog = try await ComponentRegistry(context: context).componentCatalog()
-            try await RepositoryCache(
-                context: context,
-                catalog: catalog
-            ).reclaim(dryRun: dryRun)
-        }
-    }
-
     struct Prune: ColliderWorkspaceCommand {
         static let configuration = CommandConfiguration(
             abstract:
-                "Remove stale run records, abandoned Swift SDK candidates, "
-                + "dangling OCI images, and persistent workspaces no declared "
-                + "identity claims."
+                "Remove stale run records, reclaimable declared storage, and "
+                + "persistent workspaces no declared identity claims."
         )
         @Flag(help: "Print removals without applying them.")
         var dryRun = false

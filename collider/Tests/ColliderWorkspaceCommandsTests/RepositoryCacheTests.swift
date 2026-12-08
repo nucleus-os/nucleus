@@ -85,171 +85,6 @@ private struct ReconstructFixtureAction: ColliderAction {
     }
 }
 
-/// One double for both surfaces.
-///
-/// Inspection and mutation are separate protocols because they have separate
-/// requirements of the host, not because they describe separate stores. A
-/// fixture that answered them differently would be testing a disagreement that
-/// cannot occur.
-private actor RecordingPersistentWorkspaceBackend: OCIRuntimeBackend, OCIStoreInspection {
-    private var workspaces: [OCIPersistentWorkspaceState]
-    private var imageStates: [OCIImageState]
-    private var deletedNames: [String] = []
-    private var deletedImageReferences: [String] = []
-    private var collectionCount = 0
-    private var containerStates: [OCIContainerState]
-    private var deletedContainers: [String] = []
-
-    private let imageListingFailure: String?
-    private let infrastructure: OCIInfrastructureImages
-    private let liveness: OCIExecutionLiveness
-    private let orphanedContent: OCIOrphanedImageContent
-
-    init(
-        workspaces: [OCIPersistentWorkspaceState],
-        images: [OCIImageState] = [],
-        imageListingFailure: String? = nil,
-        infrastructure: OCIInfrastructureImages = OCIInfrastructureImages(
-            currentByRepository: [:]),
-        containers: [OCIContainerState] = [],
-        liveness: OCIExecutionLiveness = .idle,
-        orphanedContent: OCIOrphanedImageContent = OCIOrphanedImageContent(
-            orphanedBlobs: 0,
-            orphanedBlobBytes: 0,
-            orphanedSnapshots: 0,
-            orphanedSnapshotBytes: 0)
-    ) {
-        self.workspaces = workspaces
-        imageStates = images
-        self.imageListingFailure = imageListingFailure
-        self.infrastructure = infrastructure
-        containerStates = containers
-        self.liveness = liveness
-        self.orphanedContent = orphanedContent
-    }
-
-    func prepareImage(_: OCIImagePreparation) async throws -> String {
-        throw WorkspaceFailure.message("unused fixture operation")
-    }
-
-    func execute(
-        _: OCIRuntimeExecutionRequest
-    ) async throws -> OCIRuntimeExecutionOutcome {
-        throw WorkspaceFailure.message("unused fixture operation")
-    }
-
-    private var reclaimed: [(key: String, imageReference: String)] = []
-
-    func persistentWorkspaces(
-        configuration _: OCIRuntimeConfiguration
-    ) async throws -> [OCIPersistentWorkspaceState] {
-        workspaces
-    }
-
-    func reclaimPersistentWorkspace(
-        _ workspace: PersistentWorkspaceDeclaration,
-        imageReference: String,
-        configuration _: OCIRuntimeConfiguration,
-        cancellation _: RuntimeCancellation
-    ) async throws {
-        reclaimed.append((workspace.identity.key, imageReference))
-        workspaces = workspaces.map { state in
-            state.identity == workspace.identity
-                ? OCIPersistentWorkspaceState(
-                    name: state.name,
-                    identity: state.identity,
-                    capacityBytes: state.capacityBytes,
-                    allocatedBytes: state.allocatedBytes / 2,
-                    active: state.active)
-                : state
-        }
-    }
-
-    func reclamations() -> [(key: String, imageReference: String)] { reclaimed }
-
-    func executionLiveness() async -> OCIExecutionLiveness { liveness }
-
-    func orphanedImageContent() async throws -> OCIOrphanedImageContent {
-        if let imageListingFailure {
-            throw WorkspaceFailure.message(imageListingFailure)
-        }
-        return orphanedContent
-    }
-
-    func diskUsage(
-        configuration _: OCIRuntimeConfiguration
-    ) async throws -> OCIRuntimeDiskUsage {
-        let empty = OCIRuntimeResourceUsage(
-            active: 0,
-            reclaimable: 0,
-            sizeInBytes: 0,
-            total: 0)
-        return OCIRuntimeDiskUsage(
-            containers: empty,
-            images: empty,
-            volumes: empty)
-    }
-
-    func images() async throws -> [OCIImageState] {
-        if let imageListingFailure {
-            throw WorkspaceFailure.message(imageListingFailure)
-        }
-        return imageStates
-    }
-
-    func deleteImages(references: [String]) async throws {
-        deletedImageReferences.append(contentsOf: references)
-        imageStates.removeAll { references.contains($0.reference) }
-    }
-
-    func collectOrphanedImageContent() async throws -> UInt64 {
-        collectionCount += 1
-        return 4_096
-    }
-
-    func infrastructureImages() async throws -> OCIInfrastructureImages {
-        infrastructure
-    }
-
-    func containers() async throws -> [OCIContainerState] {
-        containerStates
-    }
-
-    func deleteContainer(named name: String) async throws {
-        deletedContainers.append(name)
-        containerStates.removeAll { $0.name == name }
-    }
-
-    func containerDeletions() -> [String] { deletedContainers }
-
-    func deletePersistentWorkspace(
-        named name: String,
-        configuration _: OCIRuntimeConfiguration
-    ) async throws {
-        deletedNames.append(name)
-        workspaces.removeAll { $0.name == name }
-    }
-
-    func deletions() -> [String] { deletedNames }
-    func imageDeletions() -> [String] { deletedImageReferences }
-    func collections() -> Int { collectionCount }
-}
-
-private struct ImageFixtureAction: ColliderAction {
-    static let kind: ActionKind = "fixture.image"
-
-    let preparation: OCIImagePreparation
-    var identity: WorkspaceFixtureIdentity {
-        WorkspaceFixtureIdentity(value: preparation.imageName)
-    }
-    var requirements: ActionRequirements {
-        ociImagePreparationActionRequirements(preparation: preparation)
-    }
-    var imagePreparations: [OCIImagePreparation] { [preparation] }
-
-    func execute(in _: ActionContext) async throws {}
-}
-
 private func fixtureWorkspace(
     key: String = "fixture-build",
     retentionPolicy: StorageRetentionPolicy = .explicitClean
@@ -263,15 +98,28 @@ private func fixtureWorkspace(
         retentionPolicy: retentionPolicy)
 }
 
-private func workspaceRuntime(
+/// Creates `workspace`'s directory in the store under `root`, holding
+/// `bytes` of content, as the Linux sandbox would have.
+@discardableResult
+private func materialize(
+    _ workspace: PersistentWorkspaceDeclaration,
     root: URL,
-    backend: RecordingPersistentWorkspaceBackend
-) -> ColliderRuntime {
-    ColliderRuntime(
-        downloadCacheRoot: FilePath(root.appendingPathComponent("downloads").path),
-        ociConfiguration: .engineDefault,
-        ociBackend: backend,
-        ociStore: backend)
+    bytes: Int = 4_096
+) throws -> URL {
+    try materializeWorkspaceDirectory(
+        named: workspace.identity.directoryName, root: root, bytes: bytes)
+}
+
+@discardableResult
+private func materializeWorkspaceDirectory(
+    named name: String,
+    root: URL,
+    bytes: Int = 4_096
+) throws -> URL {
+    let directory = root.appendingPathComponent("cache/workspaces/\(name)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try Data(repeating: 1, count: bytes).write(to: directory.appendingPathComponent("state"))
+    return directory
 }
 
 private func repositoryContext(
@@ -292,74 +140,13 @@ private func repositoryContext(
         logRoot: FilePath(root.appendingPathComponent("host-logs").path))
 }
 
-private actor SlowObservationBackend: OCIRuntimeBackend, OCIStoreInspection {
-    func prepareImage(_: OCIImagePreparation) async throws -> String {
-        throw WorkspaceFailure.message("unused fixture operation")
-    }
-
-    func execute(
-        _: OCIRuntimeExecutionRequest
-    ) async throws -> OCIRuntimeExecutionOutcome {
-        throw WorkspaceFailure.message("unused fixture operation")
-    }
-
-    func executionLiveness() async -> OCIExecutionLiveness { .idle }
-
-    func orphanedImageContent() async throws -> OCIOrphanedImageContent {
-        try await Task.sleep(for: .seconds(60))
-        throw CancellationError()
-    }
-
-    func diskUsage(
-        configuration _: OCIRuntimeConfiguration
-    ) async throws -> OCIRuntimeDiskUsage {
-        try await Task.sleep(for: .seconds(60))
-        throw CancellationError()
-    }
-
-    func images() async throws -> [OCIImageState] {
-        try await Task.sleep(for: .seconds(60))
-        return []
-    }
-
-    func persistentWorkspaces(
-        configuration _: OCIRuntimeConfiguration
-    ) async throws -> [OCIPersistentWorkspaceState] {
-        try await Task.sleep(for: .seconds(60))
-        return []
-    }
-}
-
-/// A terabyte-scale working set is only manageable if the report answers what
-/// it weighs in total. Per-root detail says where a byte went; it never says
-/// whether the host is running out.
 @Test func cacheStatusTotalsWhatCollidesStateWeighs() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-status-totals-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let roomy = fixtureWorkspace(key: "roomy-build")
-    let nearlyFull = fixtureWorkspace(key: "nearly-full-build")
-    // An ext4 image cannot grow past the size it was created with, so the
-    // warning marks the workspace whose next build fails for space rather than
-    // for anything it did. Both sides of that threshold are pinned here, and
-    // the threshold is inclusive.
-    let warningThreshold = nearlyFull.capacityBytes - nearlyFull.capacityBytes / 5
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [
-            OCIPersistentWorkspaceState(
-                name: "roomy-volume",
-                identity: roomy.identity,
-                capacityBytes: roomy.capacityBytes,
-                allocatedBytes: warningThreshold - 1,
-                active: false),
-            OCIPersistentWorkspaceState(
-                name: "nearly-full-volume",
-                identity: nearlyFull.identity,
-                capacityBytes: nearlyFull.capacityBytes,
-                allocatedBytes: warningThreshold,
-                active: false),
-        ])
+    try materialize(fixtureWorkspace(key: "first-build"), root: root)
+    try materialize(fixtureWorkspace(key: "second-build"), root: root)
     let output = StorageConsoleCapture()
     let console = CommandConsole(
         format: .text,
@@ -369,25 +156,22 @@ private actor SlowObservationBackend: OCIRuntimeBackend, OCIStoreInspection {
         standardOutput: output.write,
         standardError: output.write)
     try await RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend),
-            console: console),
+        context: repositoryContext(root: root, runtime: ColliderRuntime(), console: console),
         catalog: ComponentCatalog(components: [], publicEntrypoints: [])
     ).status()
 
     #expect(output.text.contains("storage-total:"))
     #expect(output.text.contains("2 workspaces"))
-    #expect(output.text.contains("1 workspace(s) within 20% of declared capacity"))
+    #expect(output.text.contains("persistent-workspace:first-build-"))
     // Declared host roots need a recursive walk, so an unmeasured total must
     // say what it left out rather than under-report the host as smaller.
     #expect(output.text.contains("declared roots not measured"))
     #expect(!output.text.contains("declared roots 0 B"))
 }
 
-@Test func cacheStatusBoundsUnavailableRuntimeAndReportsUnknownOwnedPaths() async throws {
+@Test func cacheStatusReportsUnknownOwnedPathsAndPruneKeepsThem() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-status-bounds-\(UUID().uuidString)", isDirectory: true)
+        "collider-status-unknown-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let cache = root.appendingPathComponent("cache", isDirectory: true)
     let unknown = cache.appendingPathComponent("undeclared", isDirectory: true)
@@ -400,31 +184,16 @@ private actor SlowObservationBackend: OCIRuntimeBackend, OCIStoreInspection {
         standardErrorIsTerminal: false,
         standardOutput: output.write,
         standardError: output.write)
-    let runtime = ColliderRuntime(
-        downloadCacheRoot: FilePath(cache.appendingPathComponent("downloads").path),
-        ociConfiguration: .engineDefault,
-        ociBackend: SlowObservationBackend(),
-        ociStore: SlowObservationBackend())
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: runtime,
-            cacheRoot: cache,
-            console: console),
-        catalog: ComponentCatalog(components: [], publicEntrypoints: []),
-        observationTimeout: .milliseconds(10))
-
-    try await repository.status()
-    #expect(output.text.contains("oci-runtime: unavailable"))
-    #expect(output.text.contains("oci-images: unavailable"))
-    #expect(output.text.contains("persistent-workspaces: unavailable"))
-    #expect(output.text.contains("/cache/undeclared"))
 
     try await RepositoryCache(
         context: repositoryContext(
-            root: root,
-            runtime: ColliderRuntime(),
-            cacheRoot: cache),
+            root: root, runtime: ColliderRuntime(), cacheRoot: cache, console: console),
+        catalog: ComponentCatalog(components: [], publicEntrypoints: [])
+    ).status()
+    #expect(output.text.contains("/cache/undeclared"))
+
+    try await RepositoryCache(
+        context: repositoryContext(root: root, runtime: ColliderRuntime(), cacheRoot: cache),
         catalog: ComponentCatalog(components: [], publicEntrypoints: [])
     ).prune(dryRun: false)
     #expect(FileManager.default.fileExists(atPath: unknown.path))
@@ -485,476 +254,6 @@ private actor SlowObservationBackend: OCIRuntimeBackend, OCIStoreInspection {
     #expect(FileManager.default.fileExists(atPath: newest.path))
 }
 
-@Test func repositoryImageRetentionUsesDeclaredReachabilityAndRollback() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-image-retention-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let context = root.appendingPathComponent("context", isDirectory: true)
-    try FileManager.default.createDirectory(at: context, withIntermediateDirectories: true)
-    let activeDigest = "sha256:" + String(repeating: "a", count: 64)
-    let imageID = root.appendingPathComponent("image-id")
-    try Data("localhost/fixture\n\(activeDigest)\n".utf8).write(to: imageID)
-    let preparation = OCIImagePreparation(
-        executionPlatform: .linuxX86_64Native,
-        context: FilePath(context.path),
-        containerFile: FilePath(context.appendingPathComponent("Containerfile").path),
-        imageID: FilePath(imageID.path),
-        imageName: "localhost/fixture",
-        rollbackGenerationCount: 1,
-        environment: [:])
-    let componentID = ComponentID(rawValue: "fixture")
-    let component = try ComponentDefinition(
-        descriptor: ComponentDescriptor(
-            id: componentID,
-            canonicalName: componentID.rawValue,
-            directoryName: componentID.rawValue),
-        tasks: [
-            TaskDeclaration(
-                id: TaskID(rawValue: "fixture.image"),
-                component: componentID,
-                action: try AnyColliderAction(
-                    ImageFixtureAction(preparation: preparation)))
-        ],
-        entrypoints: [])
-    let date = Date(timeIntervalSince1970: 1_000)
-    func image(
-        _ reference: String,
-        repository: String = "localhost/fixture",
-        tag: String?,
-        digestCharacter: Character,
-        age: TimeInterval,
-        active: Bool = false
-    ) -> OCIImageState {
-        OCIImageState(
-            reference: reference,
-            repository: repository,
-            tag: tag,
-            digest: "sha256:" + String(repeating: digestCharacter, count: 64),
-            creationDate: date.addingTimeInterval(age),
-            active: active)
-    }
-    let obsolete = "localhost/fixture:digest-" + String(repeating: "c", count: 64)
-    let dangling = "localhost/fixture@sha256:" + String(repeating: "d", count: 64)
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [],
-        images: [
-            image(
-                "localhost/fixture:latest",
-                tag: "latest",
-                digestCharacter: "a",
-                age: 5),
-            image(
-                "localhost/fixture:digest-" + String(repeating: "a", count: 64),
-                tag: "digest-" + String(repeating: "a", count: 64),
-                digestCharacter: "a",
-                age: 4),
-            image(
-                "localhost/fixture:digest-" + String(repeating: "b", count: 64),
-                tag: "digest-" + String(repeating: "b", count: 64),
-                digestCharacter: "b",
-                age: 3),
-            image(
-                obsolete,
-                tag: "digest-" + String(repeating: "c", count: 64),
-                digestCharacter: "c",
-                age: 2),
-            image(
-                dangling,
-                tag: nil,
-                digestCharacter: "d",
-                age: 1),
-            image(
-                "localhost/fixture:digest-" + String(repeating: "e", count: 64),
-                tag: "digest-" + String(repeating: "e", count: 64),
-                digestCharacter: "e",
-                age: 0,
-                active: true),
-            image(
-                "localhost/fixture:manual",
-                tag: "manual",
-                digestCharacter: "f",
-                age: 0),
-            image(
-                "localhost/foreign@sha256:" + String(repeating: "1", count: 64),
-                repository: "localhost/foreign",
-                tag: nil,
-                digestCharacter: "1",
-                age: 0),
-        ])
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend)),
-        catalog: ComponentCatalog(
-            components: [component],
-            publicEntrypoints: []))
-
-    let retention = repository.containerImageRetention(
-        images: try await backend.images(),
-        infrastructure: OCIInfrastructureImages(currentByRepository: [:]))
-    #expect(
-        Set(retention.filter { $0.state == "reclaimable" }.map(\.reference)) == [
-            obsolete, dangling,
-        ])
-    #expect(
-        retention.first { $0.reference.contains("localhost/foreign") }?.state
-            == "unknown")
-
-    try await repository.prune(dryRun: true)
-    #expect(await backend.imageDeletions().isEmpty)
-    try await repository.prune(dryRun: false)
-    #expect(Set(await backend.imageDeletions()) == [obsolete, dangling])
-}
-
-/// A catalog declaring one image family whose active digest is `a` repeated.
-private func imageFixtureCatalog(root: URL) throws -> ComponentCatalog {
-    let context = root.appendingPathComponent("context", isDirectory: true)
-    try FileManager.default.createDirectory(at: context, withIntermediateDirectories: true)
-    try Data(
-        """
-        FROM docker.io/library/ubuntu:26.04@sha256:\(String(repeating: "b", count: 64))
-        RUN true
-        """.utf8
-    ).write(to: context.appendingPathComponent("Containerfile"))
-    let imageID = root.appendingPathComponent("image-id")
-    try Data(
-        "localhost/fixture\nsha256:\(String(repeating: "a", count: 64))\n".utf8
-    ).write(to: imageID)
-    let componentID = ComponentID(rawValue: "fixture")
-    return ComponentCatalog(
-        components: [
-            try ComponentDefinition(
-                descriptor: ComponentDescriptor(
-                    id: componentID,
-                    canonicalName: componentID.rawValue,
-                    directoryName: componentID.rawValue),
-                tasks: [
-                    TaskDeclaration(
-                        id: TaskID(rawValue: "fixture.image"),
-                        component: componentID,
-                        action: try AnyColliderAction(
-                            ImageFixtureAction(
-                                preparation: OCIImagePreparation(
-                                    executionPlatform: .linuxX86_64Native,
-                                    context: FilePath(context.path),
-                                    containerFile: FilePath(
-                                        context.appendingPathComponent("Containerfile").path),
-                                    imageID: FilePath(imageID.path),
-                                    imageName: "localhost/fixture",
-                                    rollbackGenerationCount: 1,
-                                    environment: [:]))))
-                ],
-                entrypoints: [])
-        ],
-        publicEntrypoints: [])
-}
-
-/// A container record outlives the process that ran it, and Collider deletes its
-/// own on completion, cancellation, and failure alike, so one that is not
-/// running belongs to an execution none of those paths reached. It is not inert:
-/// it holds an unpacked root filesystem and names an image, and while it exists
-/// that image can never be collected. The runtime's own builder container is
-/// excluded because the next image build expects it.
-@Test func pruningRemovesContainerRecordsNoExecutionOwns() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-container-records-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let catalog = try imageFixtureCatalog(root: root)
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [],
-        containers: [
-            OCIContainerState(
-                name: "stale-overlay",
-                imageReference: "localhost/fixture:latest",
-                running: false,
-                infrastructure: false),
-            OCIContainerState(
-                name: "in-flight",
-                imageReference: "localhost/fixture:latest",
-                running: true,
-                infrastructure: false),
-            OCIContainerState(
-                name: "buildkit",
-                imageReference: "ghcr.io/apple/container-builder-shim/builder:0.13.1",
-                running: false,
-                infrastructure: true),
-        ])
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend)),
-        catalog: catalog)
-
-    try await repository.prune(dryRun: true)
-    #expect(await backend.containerDeletions().isEmpty)
-
-    try await repository.prune(dryRun: false)
-    #expect(await backend.containerDeletions() == ["stale-overlay"])
-}
-
-/// Reachability has three sources, and only the catalog is one of them. The
-/// runtime requires its own init and builder images to boot a container or
-/// build an image at all, and every first-party image is built `FROM` a base
-/// the catalog pins in a Containerfile rather than in a declaration. Treating
-/// what the component catalog alone cannot place as collectable would delete
-/// the runtime out from under itself.
-@Test func imageRetentionKeepsTheRuntimeAndTheBaseItBuildsFrom() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-image-sources-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let catalog = try imageFixtureCatalog(root: root)
-    let vminit = "ghcr.io/apple/containerization/vminit"
-    let ubuntu = "docker.io/library/ubuntu"
-    func image(
-        _ reference: String,
-        repository: String,
-        tag: String?,
-        digestCharacter: Character
-    ) -> OCIImageState {
-        OCIImageState(
-            reference: reference,
-            repository: repository,
-            tag: tag,
-            digest: "sha256:" + String(repeating: digestCharacter, count: 64),
-            creationDate: Date(timeIntervalSince1970: 1_000),
-            active: false)
-    }
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [],
-        images: [
-            image(
-                "localhost/fixture:latest",
-                repository: "localhost/fixture",
-                tag: "latest",
-                digestCharacter: "a"),
-            image(vminit + ":0.40.2", repository: vminit, tag: "0.40.2", digestCharacter: "d"),
-            image(vminit + ":0.33.3", repository: vminit, tag: "0.33.3", digestCharacter: "e"),
-            image(
-                ubuntu + "@sha256:" + String(repeating: "b", count: 64),
-                repository: ubuntu,
-                tag: nil,
-                digestCharacter: "b"),
-            image(ubuntu + ":24.04", repository: ubuntu, tag: "24.04", digestCharacter: "c"),
-            image(
-                "localhost/foreign@sha256:" + String(repeating: "1", count: 64),
-                repository: "localhost/foreign",
-                tag: nil,
-                digestCharacter: "1"),
-        ],
-        infrastructure: OCIInfrastructureImages(
-            currentByRepository: [vminit: vminit + ":0.40.2"]))
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend)),
-        catalog: catalog)
-
-    let retention = repository.containerImageRetention(
-        images: try await backend.images(),
-        infrastructure: try await backend.infrastructureImages())
-    let state = Dictionary(
-        uniqueKeysWithValues: retention.map { ($0.reference, $0.state) })
-    #expect(state[vminit + ":0.40.2"] == "infrastructure")
-    #expect(state[ubuntu + "@sha256:" + String(repeating: "b", count: 64)] == "base")
-    #expect(state["localhost/fixture:latest"] == "active")
-    // A version of a repository the catalog or the runtime names, that neither
-    // selects, is superseded rather than unaccountable.
-    #expect(state[vminit + ":0.33.3"] == "reclaimable")
-    #expect(state[ubuntu + ":24.04"] == "reclaimable")
-    // Nothing accounts for this one, so it is reported rather than collected.
-    #expect(
-        state["localhost/foreign@sha256:" + String(repeating: "1", count: 64)] == "unknown")
-
-    try await repository.prune(dryRun: false)
-    #expect(
-        Set(await backend.imageDeletions()) == [vminit + ":0.33.3", ubuntu + ":24.04"])
-}
-
-/// Content is orphaned by rebuilding an image, not by pruning one: a rebuild
-/// replaces the reference its layers and unpacked filesystem belonged to and
-/// leaves them reachable from nothing. Collection that only runs when some
-/// image was selected therefore never runs on the store that needs it most,
-/// which is a store whose every image is current.
-@Test func pruningCollectsOrphanedImageContentWithNoImageToDelete() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-image-collection-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let catalog = try imageFixtureCatalog(root: root)
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [],
-        images: [
-            OCIImageState(
-                reference: "localhost/fixture:latest",
-                repository: "localhost/fixture",
-                tag: "latest",
-                digest: "sha256:" + String(repeating: "a", count: 64),
-                creationDate: Date(timeIntervalSince1970: 1_000),
-                active: false)
-        ])
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend)),
-        catalog: catalog)
-
-    try await repository.prune(dryRun: false)
-    #expect(await backend.imageDeletions().isEmpty)
-    #expect(await backend.collections() == 1)
-}
-
-/// A store nothing enumerated and a store holding nothing collectable are the
-/// same empty selection. Only one of them means the report is complete, so the
-/// reason the question went unanswered reaches the result.
-@Test func pruningReportsAnImageStoreItCouldNotRead() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-image-unavailable-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let catalog = try imageFixtureCatalog(root: root)
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [],
-        imageListingFailure: "image store did not answer")
-    let output = StorageConsoleCapture()
-    let console = CommandConsole(
-        format: .text,
-        progress: .never,
-        standardOutputIsTerminal: false,
-        standardErrorIsTerminal: false,
-        standardOutput: output.write,
-        standardError: output.write)
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend),
-            console: console),
-        catalog: catalog)
-
-    try await repository.prune(dryRun: false)
-    #expect(output.text.contains("images not evaluated"))
-    #expect(output.text.contains("image store did not answer"))
-    // Nothing was enumerated, so nothing may be collected against it either.
-    #expect(await backend.collections() == 0)
-}
-
-/// Reclamation trims declared workspaces in place. It removes nothing, so an
-/// undeclared workspace is left for pruning to decide about rather than being
-/// touched by a maintenance pass.
-@Test func repositoryReclaimTrimsDeclaredWorkspacesOnly() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-workspace-reclaim-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let declared = fixtureWorkspace(key: "declared-build")
-    let undeclared = fixtureWorkspace(key: "undeclared-build")
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [
-            OCIPersistentWorkspaceState(
-                name: "declared-volume",
-                identity: declared.identity,
-                capacityBytes: declared.capacityBytes,
-                allocatedBytes: 8_192,
-                active: false),
-            OCIPersistentWorkspaceState(
-                name: "undeclared-volume",
-                identity: undeclared.identity,
-                capacityBytes: undeclared.capacityBytes,
-                allocatedBytes: 8_192,
-                active: false),
-        ],
-        images: [
-            OCIImageState(
-                reference: "localhost/nucleus-apt-resolver:latest",
-                repository: "localhost/nucleus-apt-resolver",
-                tag: "latest",
-                digest: "sha256:" + String(repeating: "a", count: 64),
-                creationDate: nil,
-                active: false)
-        ])
-    let componentID = ComponentID(rawValue: "fixture")
-    let catalog = ComponentCatalog(
-        components: [
-            try ComponentDefinition(
-                descriptor: ComponentDescriptor(
-                    id: componentID,
-                    canonicalName: "fixture",
-                    directoryName: "fixture"),
-                tasks: [
-                    TaskDeclaration(
-                        id: TaskID(rawValue: "fixture.build"),
-                        component: componentID,
-                        action: try AnyColliderAction(
-                            WorkspaceFixtureAction(workspace: declared)))
-                ],
-                entrypoints: [])
-        ],
-        publicEntrypoints: [])
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend)),
-        catalog: catalog)
-
-    try await repository.reclaim(dryRun: true)
-    #expect(await backend.reclamations().isEmpty)
-
-    try await repository.reclaim(dryRun: false)
-    let reclamations = await backend.reclamations()
-    #expect(reclamations.map(\.key) == ["declared-build"])
-    // The maintenance container runs a first-party Linux image that any built
-    // host already has, so reclamation introduces no pinned input of its own.
-    #expect(reclamations.first?.imageReference == "localhost/nucleus-apt-resolver:latest")
-}
-
-/// A host that has never built has no image to run the maintenance container
-/// and nothing to reclaim, so it must say so rather than fail obscurely.
-@Test func repositoryReclaimRequiresAFirstPartyLinuxImage() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-workspace-reclaim-image-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let declared = fixtureWorkspace(key: "declared-build")
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [
-            OCIPersistentWorkspaceState(
-                name: "declared-volume",
-                identity: declared.identity,
-                capacityBytes: declared.capacityBytes,
-                allocatedBytes: 8_192,
-                active: false)
-        ])
-    let componentID = ComponentID(rawValue: "fixture")
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend)),
-        catalog: ComponentCatalog(
-            components: [
-                try ComponentDefinition(
-                    descriptor: ComponentDescriptor(
-                        id: componentID,
-                        canonicalName: "fixture",
-                        directoryName: "fixture"),
-                    tasks: [
-                        TaskDeclaration(
-                            id: TaskID(rawValue: "fixture.build"),
-                            component: componentID,
-                            action: try AnyColliderAction(
-                                WorkspaceFixtureAction(workspace: declared)))
-                    ],
-                    entrypoints: [])
-            ],
-            publicEntrypoints: []))
-
-    await #expect(throws: (any Error).self) {
-        try await repository.reclaim(dryRun: false)
-    }
-    #expect(await backend.reclamations().isEmpty)
-}
-
 @Test func repositoryCleanRemovesOnlyTheSelectedComponentsDeclaredWorkspaces() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-workspace-clean-\(UUID().uuidString)", isDirectory: true)
@@ -963,28 +262,10 @@ private func imageFixtureCatalog(root: URL) throws -> ComponentCatalog {
     let selectedWorkspace = fixtureWorkspace()
     let otherWorkspace = fixtureWorkspace(key: "other-build")
     let sharedWorkspace = fixtureWorkspace(key: "shared-build")
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [
-            OCIPersistentWorkspaceState(
-                name: "selected-volume",
-                identity: selectedWorkspace.identity,
-                capacityBytes: selectedWorkspace.capacityBytes,
-                allocatedBytes: 4_096,
-                active: false),
-            OCIPersistentWorkspaceState(
-                name: "other-volume",
-                identity: otherWorkspace.identity,
-                capacityBytes: otherWorkspace.capacityBytes,
-                allocatedBytes: 8_192,
-                active: false),
-            OCIPersistentWorkspaceState(
-                name: "shared-volume",
-                identity: sharedWorkspace.identity,
-                capacityBytes: sharedWorkspace.capacityBytes,
-                allocatedBytes: 16_384,
-                active: false),
-        ])
-    let runtime = workspaceRuntime(root: root, backend: backend)
+    let selectedDirectory = try materialize(selectedWorkspace, root: root)
+    let otherDirectory = try materialize(otherWorkspace, root: root)
+    let sharedDirectory = try materialize(sharedWorkspace, root: root)
+    let runtime = ColliderRuntime()
     let selectedID = ComponentID(rawValue: "selected")
     let otherID = ComponentID(rawValue: "other")
     func component(
@@ -1027,41 +308,46 @@ private func imageFixtureCatalog(root: URL) throws -> ComponentCatalog {
             publicEntrypoints: []))
 
     try await repository.clean(component: "selected", dryRun: true)
-    #expect(await backend.deletions().isEmpty)
+    #expect(FileManager.default.fileExists(atPath: selectedDirectory.path))
 
     try await repository.clean(component: "selected", dryRun: false)
-    #expect(await backend.deletions() == ["selected-volume"])
+    #expect(!FileManager.default.fileExists(atPath: selectedDirectory.path))
+    #expect(FileManager.default.fileExists(atPath: otherDirectory.path))
+    #expect(FileManager.default.fileExists(atPath: sharedDirectory.path))
 }
 
-@Test func repositoryPruneRemovesOnlyInactiveUndeclaredWorkspaces() async throws {
+@Test func repositoryPruneRemovesOnlyUndeclaredWorkspaces() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-workspace-prune-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let orphaned = fixtureWorkspace(key: "orphaned")
-    let active = fixtureWorkspace(key: "active")
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [
-            OCIPersistentWorkspaceState(
-                name: "orphaned-volume",
-                identity: orphaned.identity,
-                capacityBytes: orphaned.capacityBytes,
-                allocatedBytes: 4_096,
-                active: false),
-            OCIPersistentWorkspaceState(
-                name: "active-volume",
-                identity: active.identity,
-                capacityBytes: active.capacityBytes,
-                allocatedBytes: 8_192,
-                active: true),
-        ])
-    let runtime = workspaceRuntime(root: root, backend: backend)
+    let declared = fixtureWorkspace(key: "declared")
+    let declaredDirectory = try materialize(declared, root: root)
+    let orphanedDirectory = try materialize(fixtureWorkspace(key: "orphaned"), root: root)
+    let componentID = ComponentID(rawValue: "owner")
+    let component = try ComponentDefinition(
+        descriptor: ComponentDescriptor(
+            id: componentID,
+            canonicalName: componentID.rawValue,
+            directoryName: componentID.rawValue),
+        tasks: [
+            TaskDeclaration(
+                id: TaskID(rawValue: "owner.build"),
+                component: componentID,
+                action: try AnyColliderAction(
+                    WorkspaceFixtureAction(workspace: declared)))
+        ],
+        entrypoints: [])
     let repository = RepositoryCache(
-        context: repositoryContext(root: root, runtime: runtime),
-        catalog: ComponentCatalog(components: [], publicEntrypoints: []))
+        context: repositoryContext(root: root, runtime: ColliderRuntime()),
+        catalog: ComponentCatalog(components: [component], publicEntrypoints: []))
+
+    try await repository.prune(dryRun: true)
+    #expect(FileManager.default.fileExists(atPath: orphanedDirectory.path))
 
     try await repository.prune(dryRun: false)
-    #expect(await backend.deletions() == ["orphaned-volume"])
+    #expect(!FileManager.default.fileExists(atPath: orphanedDirectory.path))
+    #expect(FileManager.default.fileExists(atPath: declaredDirectory.path))
 }
 
 @Test func repositoryCleanProtectsDeclaredSourceWorkspace() async throws {
@@ -1072,15 +358,7 @@ private func imageFixtureCatalog(root: URL) throws -> ComponentCatalog {
     let workspace = fixtureWorkspace(
         key: "fixture-source",
         retentionPolicy: .protected)
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [
-            OCIPersistentWorkspaceState(
-                name: "source-volume",
-                identity: workspace.identity,
-                capacityBytes: workspace.capacityBytes,
-                allocatedBytes: 4_096,
-                active: false)
-        ])
+    let directory = try materialize(workspace, root: root)
     let componentID = ComponentID(rawValue: "selected")
     let component = try ComponentDefinition(
         descriptor: ComponentDescriptor(
@@ -1096,9 +374,7 @@ private func imageFixtureCatalog(root: URL) throws -> ComponentCatalog {
         ],
         entrypoints: [])
     let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend)),
+        context: repositoryContext(root: root, runtime: ColliderRuntime()),
         catalog: ComponentCatalog(
             components: [component],
             publicEntrypoints: []))
@@ -1106,50 +382,7 @@ private func imageFixtureCatalog(root: URL) throws -> ComponentCatalog {
     await #expect(throws: WorkspaceFailure.self) {
         try await repository.clean(component: "selected", dryRun: false)
     }
-    #expect(await backend.deletions().isEmpty)
-}
-
-@Test func repositoryCleanRefusesAnActiveDeclaredWorkspace() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-workspace-active-clean-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let workspace = fixtureWorkspace()
-    let backend = RecordingPersistentWorkspaceBackend(
-        workspaces: [
-            OCIPersistentWorkspaceState(
-                name: "active-volume",
-                identity: workspace.identity,
-                capacityBytes: workspace.capacityBytes,
-                allocatedBytes: 4_096,
-                active: true)
-        ])
-    let componentID = ComponentID(rawValue: "selected")
-    let component = try ComponentDefinition(
-        descriptor: ComponentDescriptor(
-            id: componentID,
-            canonicalName: componentID.rawValue,
-            directoryName: componentID.rawValue),
-        tasks: [
-            TaskDeclaration(
-                id: TaskID(rawValue: "selected.build"),
-                component: componentID,
-                action: try AnyColliderAction(
-                    WorkspaceFixtureAction(workspace: workspace)))
-        ],
-        entrypoints: [])
-    let repository = RepositoryCache(
-        context: repositoryContext(
-            root: root,
-            runtime: workspaceRuntime(root: root, backend: backend)),
-        catalog: ComponentCatalog(
-            components: [component],
-            publicEntrypoints: []))
-
-    await #expect(throws: WorkspaceFailure.self) {
-        try await repository.clean(component: "selected", dryRun: false)
-    }
-    #expect(await backend.deletions().isEmpty)
+    #expect(FileManager.default.fileExists(atPath: directory.path))
 }
 
 @Test func repositoryCachePrunesAbandonedCandidatesAndInactiveSwiftSDKGenerations() async throws {

@@ -44,7 +44,3 @@
 [submodule "swift-wayland/third-party/wayland"]
 	path = swift-wayland/third-party/wayland
 	url = https://gitlab.freedesktop.org/wayland/wayland.git
-[submodule "third-party/container"]
-	path = third-party/container
-	url = git@github.com:nucleus-os/container.git
-	branch = nucleus-1.7.1

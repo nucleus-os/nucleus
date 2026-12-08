@@ -195,7 +195,6 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
     public let executionPlatform: ExecutionPlatform
     public let artifactTarget: ArtifactTarget
     public let toolchainIdentity: ArtifactDigest
-    public let swiftSDKIdentity: ArtifactDigest?
     public let nativeSDKIdentities: [ProductArtifactNamedIdentity]
     public let builderImageIdentity: ArtifactDigest?
     public let buildConfiguration: SwiftBuildConfiguration
@@ -216,7 +215,6 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
         executionPlatform: ExecutionPlatform,
         artifactTarget: ArtifactTarget,
         toolchainIdentity: ArtifactDigest,
-        swiftSDKIdentity: ArtifactDigest? = nil,
         nativeSDKIdentities: [ProductArtifactNamedIdentity] = [],
         builderImageIdentity: ArtifactDigest? = nil,
         buildConfiguration: SwiftBuildConfiguration,
@@ -238,7 +236,6 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
         self.executionPlatform = executionPlatform
         self.artifactTarget = artifactTarget
         self.toolchainIdentity = toolchainIdentity
-        self.swiftSDKIdentity = swiftSDKIdentity
         self.nativeSDKIdentities = nativeSDKIdentities.sorted { $0.name < $1.name }
         self.builderImageIdentity = builderImageIdentity
         self.buildConfiguration = buildConfiguration
@@ -262,9 +259,6 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
     public func validate() throws {
         try requireDigest(sourceClosure, name: "source closure")
         try requireDigest(toolchainIdentity, name: "toolchain")
-        if let swiftSDKIdentity {
-            try requireDigest(swiftSDKIdentity, name: "Swift SDK")
-        }
         if let builderImageIdentity {
             try requireDigest(builderImageIdentity, name: "builder image")
         }
@@ -391,7 +385,6 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
         encoder.append(platform: executionPlatform)
         encoder.append(target: artifactTarget)
         encoder.append(digest: toolchainIdentity)
-        encoder.appendOptional(swiftSDKIdentity) { $0.append(digest: $1) }
         encoder.appendSequence(nativeSDKIdentities) { entry, identity in
             entry.append(identity.name)
             entry.append(digest: identity.digest)

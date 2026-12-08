@@ -3,20 +3,14 @@ import Synchronization
 import SystemPackage
 
 public struct RecordedActionExecution: Sendable {
-    public let imagePreparations: [OCIImagePreparation]
     public let ociExecutions: [OCIExecution]
 
-    public init(
-        imagePreparations: [OCIImagePreparation],
-        ociExecutions: [OCIExecution]
-    ) {
-        self.imagePreparations = imagePreparations
+    public init(ociExecutions: [OCIExecution]) {
         self.ociExecutions = ociExecutions
     }
 }
 
 private struct ActionExecutionRecording: Sendable {
-    var imagePreparations: [OCIImagePreparation] = []
     var ociExecutions: [OCIExecution] = []
 }
 
@@ -32,9 +26,7 @@ public func recordActionExecution(
 ) async throws -> RecordedActionExecution {
     let recording = Mutex(ActionExecutionRecording())
     guard let action else {
-        return RecordedActionExecution(
-            imagePreparations: [],
-            ociExecutions: [])
+        return RecordedActionExecution(ociExecutions: [])
     }
     try await action.execute(
         in: ActionContext(
@@ -44,11 +36,6 @@ public func recordActionExecution(
             commands: ActionCommandExecutor(execute: commandResult),
             downloads: ActionDownloader { _, _ in },
             containers: ActionContainerExecutor(
-                prepareImage: { preparation in
-                    recording.withLock {
-                        $0.imagePreparations.append(preparation)
-                    }
-                },
                 run: { execution in
                     recording.withLock {
                         $0.ociExecutions.append(execution)
@@ -56,9 +43,7 @@ public func recordActionExecution(
                     return try await containerResult(execution)
                 })))
     return recording.withLock {
-        RecordedActionExecution(
-            imagePreparations: $0.imagePreparations,
-            ociExecutions: $0.ociExecutions)
+        RecordedActionExecution(ociExecutions: $0.ociExecutions)
     }
 }
 
@@ -73,9 +58,7 @@ public func recordOCIActionExecution(
     }
 ) async throws -> RecordedActionExecution {
     guard let action else {
-        return RecordedActionExecution(
-            imagePreparations: [],
-            ociExecutions: [])
+        return RecordedActionExecution(ociExecutions: [])
     }
     return try await recordActionExecution(
         action,

@@ -1,6 +1,6 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 1 is complete; Phase 2 is next.
 
 ## Invariant
 
@@ -55,13 +55,19 @@ Delete:
   reachable when they are non-nil, including container image and volume
   reporting in `cache status`;
 - the `container` storage class;
-- the Swift SDK and builder-image identities in the product manifest;
-- `collider/images/native-builder/`, the `native-builder` spelling, and every
-  comment, hostname, and string naming a builder image, ext4 volume, or
-  container that no longer exists.
+- the Swift SDK identity in the product manifest;
+- `collider cache reclaim`, which trimmed ext4 workspace images, and the
+  orphaned-container reclamation every admitted command ran.
 
-Gate: Collider host tests pass; no source names Apple containers, the builder
-image, or ext4; protected main stays green.
+`cache status` and `cache prune` measure persistent workspaces as the
+sandbox's directories in the store.
+
+Gate: Collider host tests pass; no source reaches a container runtime;
+protected main stays green.
+
+Status: complete. Both Collider host packages pass; no Collider source
+reaches a container runtime. Protected main's gate is the dispatched run for
+this phase.
 
 ## Phase 2: Build against upstream toolchain sources
 
@@ -89,7 +95,12 @@ pass.
 Every Linux action is a sandboxed execution that bubblewrap runs over the
 host. Rename the container vocabulary (`OCIExecution`,
 `containerEnvironment`, `LinuxImageLayout`, `NativeOCIConfiguration`, the
-workflow and runtime types) to sandbox terms. Narrow `SwiftBuildContext` and
+workflow and runtime types) to sandbox terms, along with the live names they
+carry from the builder image: the `native-builder` component and
+`collider/images/native-builder/` (the sandbox entrypoint and SwiftPM overlay
+inputs), `imageID` (the recorded host environment), the manifest's
+`builderImageIdentity`, and every comment that still says builder image or
+container. Narrow `SwiftBuildContext` and
 `IdentityPathMap` to native host contexts plus Android, deleting target-SDK
 triples, cross contexts, and container-to-host path mapping. A persistent
 workspace becomes a task-owned directory in the store; its separate identity

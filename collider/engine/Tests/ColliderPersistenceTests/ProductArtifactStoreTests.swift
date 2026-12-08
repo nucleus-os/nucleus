@@ -701,7 +701,6 @@ private func productEnvelope(
         executionPlatform: .linuxX86_64Native,
         artifactTarget: artifactTarget,
         toolchainIdentity: digest(toolchainSeed),
-        swiftSDKIdentity: digest("swift-sdk"),
         nativeSDKIdentities: [
             ProductArtifactNamedIdentity(
                 name: "render",

@@ -4,62 +4,6 @@ import Foundation
 import SystemPackage
 
 extension ColliderRuntime {
-    func prepareOCIImage(
-        _ preparation: OCIImagePreparation,
-        stage: TaskID?
-    ) async throws {
-        try validateOCIPlatform(preparation.executionPlatform)
-        let contents = try String(
-            contentsOfFile: preparation.containerFile.string,
-            encoding: .utf8)
-        let base = contents.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { $0.hasPrefix("FROM ") }
-        guard let base else {
-            throw RuntimeFailure.invalidOutput(
-                "build Containerfile must select a base image")
-        }
-        let baseReference = base.dropFirst("FROM ".count)
-            .split(whereSeparator: \.isWhitespace)
-            .first
-            .map(String.init)
-        switch preparation.baseImageSource {
-        case .registry:
-            guard preparation.localBaseImageID == nil,
-                let baseReference,
-                baseReference.contains("@sha256:"),
-                !baseReference.hasPrefix("localhost/")
-            else {
-                throw RuntimeFailure.invalidOutput(
-                    "registry-backed Containerfile must select its base image by digest")
-            }
-        case .local:
-            let localBase = try ociLocalBaseImage(preparation)
-            guard baseReference == localBase.buildReference else {
-                throw RuntimeFailure.invalidOutput(
-                    "local Containerfile must select its verified digest tag")
-            }
-        }
-
-        let parent = preparation.imageID.removingLastComponent()
-        try FileManager.default.createDirectory(
-            atPath: parent.string,
-            withIntermediateDirectories: true)
-        // Apple's in-process build command writes BuildKit progress directly
-        // to stderr instead of exposing a stream Collider can capture. Give
-        // presentation consumers an explicit boundary around that output; the
-        // command must not use its `quiet` mode because that mode drops the
-        // protocol acknowledgement attached to every stdio packet.
-        taskOutputObserver.unstructuredOutputWillBegin(stage)
-        defer { taskOutputObserver.unstructuredOutputDidEnd(stage) }
-        let imageID = try await requireOCIBackend().prepareImage(preparation)
-        guard validOCIImageDigest(in: imageID) != nil else {
-            throw RuntimeFailure.invalidOutput(
-                "OCI executor did not produce a content-addressed builder image ID")
-        }
-        try DurableFile.write(Data("\(imageID)\n".utf8), to: preparation.imageID)
-    }
-
     func runOCI(
         _ execution: OCIExecution,
         stage: TaskID?
@@ -187,16 +131,6 @@ extension ColliderRuntime {
                 .operation(.started(context)),
                 in: logging.run)
         }
-        let request = OCIRuntimeExecutionRequest(
-            execution: execution,
-            imageReference: ociImageReference(imageID),
-            output: output,
-            logging: logging,
-            stage: stage,
-            cancellation: cancellation,
-            configuration: ociConfiguration,
-            taskOutputPresentation: taskOutputPresentation ?? .verbose,
-            taskOutputObserver: taskOutputObserver)
         do {
             let outcome =
                 if let sandbox, let layout = sandbox.imageLayout {
@@ -204,7 +138,7 @@ extension ColliderRuntime {
                         execution, sandbox: sandbox, layout: layout, output: output,
                         stage: stage, operationName: operationName)
                 } else {
-                    try await requireOCIBackend().execute(request)
+                    throw OCIExecutorFailure.noRuntimeBackend
                 }
             let result = outcome.result.recordingExecutionContext(context)
             if let logging {
@@ -289,52 +223,21 @@ extension ColliderRuntime {
     }
 }
 
-package struct OCILocalBaseImage: Hashable, Sendable {
-    package let sourceReference: String
-    package let digest: String
-    package let buildReference: String
-}
-
-package func ociLocalBaseImage(
-    _ preparation: OCIImagePreparation
-) throws -> OCILocalBaseImage {
-    guard preparation.baseImageSource == .local,
-        let identifier = preparation.localBaseImageID
-    else {
-        throw RuntimeFailure.invalidOutput(
-            "local OCI base image ID is missing")
-    }
-    let components = try String(
-        contentsOfFile: identifier.string,
-        encoding: .utf8
-    ).split(whereSeparator: \.isNewline).map(String.init)
-    guard components.count == 2 else {
-        throw RuntimeFailure.invalidOutput(
-            "local OCI base image ID is invalid")
-    }
-    let sourceReference = components[0]
-    let digest = components[1]
-    guard sourceReference.hasPrefix("localhost/"),
-        !sourceReference.contains(":"),
-        !sourceReference.contains(where: { $0.isWhitespace || $0 == "@" }),
-        digest.hasPrefix("sha256:"),
-        digest.count == 71,
-        digest.dropFirst("sha256:".count).allSatisfy({ $0.isHexDigit })
-    else {
-        throw RuntimeFailure.invalidOutput(
-            "local OCI base image ID is invalid")
-    }
-    return OCILocalBaseImage(
-        sourceReference: sourceReference,
-        digest: digest,
-        buildReference: sourceReference + ":digest-"
-            + digest.dropFirst("sha256:".count))
-}
-
 func validOCIImageDigest(in identifier: String) -> String? {
     let digest = identifier.split(whereSeparator: \.isNewline).last.map(String.init)
     guard let digest, digest.hasPrefix("sha256:"), digest.count == 71 else {
         return nil
     }
     return digest
+}
+
+/// One sandboxed execution's result and how long it took.
+public struct OCIRuntimeExecutionOutcome: Sendable {
+    public let result: CommandResult
+    public let timings: OCIExecutionTimings
+
+    public init(result: CommandResult, timings: OCIExecutionTimings) {
+        self.result = result
+        self.timings = timings
+    }
 }

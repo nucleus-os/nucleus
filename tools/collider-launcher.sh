@@ -68,7 +68,7 @@ bin="$scratch_root/debug/collider"
 fingerprint_file="$application_support_root/launcher/collider-source-$clone_identity.sha256"
 # The pinned SwiftPM fork, built for this host from the revision the Linux
 # overlay carries. Collider asks it for the package graph its catalog
-# consumes, so the host and the containers answer package-graph questions
+# consumes, so the host and the Linux sandbox answer package-graph questions
 # with one implementation. Built per account, like Collider itself: an account
 # never executes a binary another account produced.
 driver_source="$root/swift-sdk/source/swift-package-manager"
@@ -148,7 +148,6 @@ append_repository_state() {
 collider_source_fingerprint() {
   local source_repository
   local source_repositories=(
-    third-party/container
     third-party/swift-java
     third-party/swift-java-jni-core
   )

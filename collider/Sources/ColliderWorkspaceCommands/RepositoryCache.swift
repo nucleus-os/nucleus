@@ -54,90 +54,23 @@ private struct StorageStatusReport: Codable {
     let hostFilesystem: HostFilesystemStatusRecord?
     let totals: StorageTotalsRecord
     let storage: [StorageStatusRecord]
-    let ociRuntime: RuntimeObservation<OCIRuntimeDiskUsage>
-    let ociImages: RuntimeObservation<[OCIImageRetentionRecord]>
-    let persistentWorkspaces: RuntimeObservation<[PersistentWorkspaceStatusRecord]>
+    let persistentWorkspaces: [PersistentWorkspaceStatusRecord]
     let unknownPaths: [String]
 }
 
-/// What Collider's state weighs on this host, summed from the three disjoint
-/// sources that hold it: declared host roots, persistent workspace images, and
-/// the container content store. Per-root detail answers where a byte went;
-/// this answers whether the host is running out, which is the question a
-/// terabyte-scale working set makes urgent and which no single record states.
+/// What Collider's state weighs on this host, summed from the two disjoint
+/// sources that hold it: declared roots and persistent workspace directories.
+/// Per-root detail answers where a byte went; this answers whether the host is
+/// running out.
 ///
-/// Workspace and image totals come from the runtime and cost nothing. Declared
-/// host roots require a recursive walk, so `declaredRootBytes` is absent unless
-/// the caller asked for it, and `accountedBytes` then reports only what was
+/// Both require a recursive walk, so the byte figures are absent unless the
+/// caller asked for them, and `accountedBytes` then reports only what was
 /// actually counted.
 private struct StorageTotalsRecord: Codable {
     let declaredRootBytes: UInt64?
     let workspaceCount: Int
     let workspaceAllocatedBytes: UInt64?
-    let workspaceCapacityBytes: UInt64?
-    let workspacesNearCapacity: Int
-    let containerStoreBytes: UInt64?
     let accountedBytes: UInt64
-}
-
-private enum RuntimeObservation<Value: Codable & Sendable>: Codable, Sendable {
-    case available(Value)
-    case unavailable(String)
-}
-
-private actor ObservationRace<Value: Codable & Sendable> {
-    private var result: RuntimeObservation<Value>?
-    private var continuations: [CheckedContinuation<RuntimeObservation<Value>, Never>] = []
-
-    func resolve(_ result: RuntimeObservation<Value>) {
-        guard self.result == nil else { return }
-        self.result = result
-        let continuations = continuations
-        self.continuations.removeAll()
-        for continuation in continuations { continuation.resume(returning: result) }
-    }
-
-    func value() async -> RuntimeObservation<Value> {
-        if let result { return result }
-        return await withCheckedContinuation { continuations.append($0) }
-    }
-}
-
-private func boundedObservation<Value: Codable & Sendable>(
-    _ name: String,
-    timeout: Duration,
-    operation: @escaping @Sendable () async throws -> Value
-) async -> RuntimeObservation<Value> {
-    let race = ObservationRace<Value>()
-    let operationTask = Task {
-        do {
-            await race.resolve(.available(try await operation()))
-        } catch {
-            await race.resolve(.unavailable(String(describing: error)))
-        }
-    }
-    let timeoutTask = Task {
-        do {
-            try await Task.sleep(for: timeout)
-            await race.resolve(.unavailable("\(name) timed out"))
-        } catch {}
-    }
-    let result = await withTaskCancellationHandler {
-        await race.value()
-    } onCancel: {
-        Task { await race.resolve(.unavailable("\(name) cancelled")) }
-    }
-    operationTask.cancel()
-    timeoutTask.cancel()
-    return result
-}
-
-struct OCIImageRetentionRecord: Codable, Equatable, Sendable {
-    let reference: String
-    let repository: String
-    let digest: String
-    let creationDate: Date?
-    let state: String
 }
 
 private struct HostFilesystemStatusRecord: Codable {
@@ -146,38 +79,15 @@ private struct HostFilesystemStatusRecord: Codable {
     let availableBytes: UInt64
 }
 
+/// A persistent workspace directory in the store, and the declaration that
+/// claims it, when one does.
 private struct PersistentWorkspaceStatusRecord: Codable {
     let name: String
-    let identity: PersistentWorkspaceIdentity
-    let capacityBytes: UInt64
-    let allocatedBytes: UInt64
+    let identity: PersistentWorkspaceIdentity?
+    let allocatedBytes: UInt64?
     let retentionPolicy: StorageRetentionPolicy?
     let residency: String?
     let state: String
-
-    /// Close enough to its declared ceiling that the next build may fail for
-    /// space rather than for anything it did. An ext4 image cannot grow past
-    /// the size it was created with, so this is the signal that matters about
-    /// a workspace; the sum of declared ceilings across workspaces is not,
-    /// because an unclaimed ceiling on a sparse image occupies nothing.
-    var isNearCapacity: Bool {
-        capacityBytes > 0 && allocatedBytes >= exhaustionThresholdBytes
-    }
-
-    /// What remains before the run that mounts this workspace is refused.
-    ///
-    /// Measured against the threshold rather than against the ceiling, so the
-    /// number a reader sees is the number enforcement acts on. Reporting the
-    /// distance to a ceiling nothing is allowed to reach would say a workspace
-    /// had room left at the moment it stopped admitting work.
-    var headroomBytes: UInt64 {
-        let threshold = exhaustionThresholdBytes
-        return allocatedBytes >= threshold ? 0 : threshold - allocatedBytes
-    }
-
-    private var exhaustionThresholdBytes: UInt64 {
-        capacityBytes - capacityBytes / 5
-    }
 }
 
 private struct PersistentWorkspaceUsage {
@@ -191,18 +101,6 @@ struct StorageRemovalTarget: Codable, Equatable, Sendable {
     let allocatedBytes: UInt64
 }
 
-struct ReclaimedWorkspaceRecord: Codable, Equatable, Sendable {
-    let key: String
-    let allocatedBeforeBytes: UInt64
-    let allocatedAfterBytes: UInt64
-}
-
-struct ReclaimResult: Codable, Equatable, Sendable {
-    let workspaces: [ReclaimedWorkspaceRecord]
-    let reclaimedBytes: UInt64
-    let dryRun: Bool
-}
-
 struct StorageAllocationMeasurement: Equatable, Sendable {
     let allocatedBytes: UInt64
     let reclaimableBytes: UInt64
@@ -210,9 +108,8 @@ struct StorageAllocationMeasurement: Equatable, Sendable {
 
 struct PersistentWorkspaceRemovalTarget: Codable, Equatable, Sendable {
     let name: String
-    let identity: PersistentWorkspaceIdentity
+    let path: String
     let allocatedBytes: UInt64
-    let active: Bool
 }
 
 struct CleanResult: Codable, Equatable, Sendable {
@@ -228,60 +125,18 @@ struct PruneResult: Codable, Equatable, Sendable {
     let removedRuns: [String]
     let targets: [StorageRemovalTarget]
     let persistentWorkspaces: [PersistentWorkspaceRemovalTarget]
-    /// Why the workspace store could not be enumerated, when it could not be.
-    /// Absent means the listing succeeded and `persistentWorkspaces` is the
-    /// complete set of orphans.
-    let persistentWorkspacesUnavailable: String?
-    let ociImages: [OCIImageRetentionRecord]
-    /// Container records removed because no execution owns them.
-    let ociContainers: [String]
-    /// Why the container records could not be read, when they could not be.
-    let ociContainersUnavailable: String?
-    /// Why the image store could not be read, when it could not be. Absent
-    /// means `ociImages` is the complete selection rather than what
-    /// survived a question nothing answered.
-    let ociImagesUnavailable: String?
     let selectedAllocatedBytes: UInt64
     let recoveredBytes: UInt64?
-    /// Bytes returned by collecting stored image content no live image reaches.
-    /// Absent on a plan, which performs no collection, and distinct from a
-    /// collection that returned nothing.
-    let ociCollectedBytes: UInt64?
     let dryRun: Bool
-}
-
-/// What pruning did about the image store.
-private struct ImagePruneOutcome {
-    var selected: [OCIImageRetentionRecord] = []
-    var unavailable: String?
-    var collectedBytes: UInt64?
-}
-
-/// What pruning did about container records.
-private struct ContainerPruneOutcome {
-    var selected: [String] = []
-    var unavailable: String?
-}
-
-private struct OCIImageFamily {
-    let repository: String
-    let rollbackGenerationCount: UInt32
-    var activeDigests: Set<String>
 }
 
 struct RepositoryCache {
     let context: WorkspaceContext
     let catalog: ComponentCatalog
-    let observationTimeout: Duration
 
-    init(
-        context: WorkspaceContext,
-        catalog: ComponentCatalog,
-        observationTimeout: Duration = .seconds(5)
-    ) {
+    init(context: WorkspaceContext, catalog: ComponentCatalog) {
         self.context = context
         self.catalog = catalog
-        self.observationTimeout = observationTimeout
     }
 
     private var storageDeclarations: [StorageDeclaration] { catalog.storage }
@@ -354,8 +209,8 @@ struct RepositoryCache {
                     URL(fileURLWithPath: declaration.root.string)))
         }
         if dryRun {
-            let workspaces = try await persistentWorkspaceTargets(
-                matching: Set(workspaceDeclarations.map(\.identity)))
+            let workspaces = try workspaceTargets(
+                named: Set(workspaceDeclarations.map(\.identity.directoryName)))
             try emit(
                 cleanResult(
                     component: component.descriptor.canonicalName,
@@ -371,19 +226,12 @@ struct RepositoryCache {
             stateRoot: context.taskStateRoot,
             purpose: "clean \(component.descriptor.canonicalName) storage"
         ) {
-            let workspaces = try await persistentWorkspaceTargets(
-                matching: Set(workspaceDeclarations.map(\.identity)))
-            if let active = workspaces.first(where: \.active) {
-                throw WorkspaceFailure.message(
-                    "persistent workspace '\(active.name)' is still attached")
-            }
+            let workspaces = try workspaceTargets(
+                named: Set(workspaceDeclarations.map(\.identity.directoryName)))
             for declaration in declarations {
                 try removeDeclaredRoot(declaration)
             }
-            for workspace in workspaces {
-                try await context.runtime.deleteOCIPersistentWorkspace(
-                    named: workspace.name)
-            }
+            try removeWorkspaces(workspaces)
             return workspaces
         }
         try emit(
@@ -434,42 +282,23 @@ struct RepositoryCache {
                     reclaimableBytes: 0)
             }
         }
-        let declaredWorkspaces = try persistentWorkspaceUsage().mapValues(\.declaration)
-        async let ociUsage = boundedObservation(
-            "OCI runtime disk usage",
-            timeout: observationTimeout
-        ) {
-            try await context.runtime.storedOCIDiskUsage()
-        }
-        async let imageRetention = boundedObservation(
-            "OCI runtime images",
-            timeout: observationTimeout
-        ) {
-            let images = try await context.runtime.storedOCIImages()
-            return containerImageRetention(
-                images: images,
-                infrastructure:
-                    try await context.runtime.storedOCIInfrastructureImages())
-        }
-        async let persistentWorkspaces = boundedObservation(
-            "OCI runtime persistent workspaces",
-            timeout: observationTimeout
-        ) {
-            try await context.runtime.storedOCIPersistentWorkspaces().map { workspace in
-                let declaration = declaredWorkspaces[workspace.identity]
-                return PersistentWorkspaceStatusRecord(
-                    name: workspace.name,
-                    identity: workspace.identity,
-                    capacityBytes: workspace.capacityBytes,
-                    allocatedBytes: workspace.allocatedBytes,
-                    retentionPolicy: declaration?.retentionPolicy,
-                    residency: declaration?.residency?.description,
-                    state: workspace.active
-                        ? "active"
-                        : declaration?.retentionPolicy.isProtected == true
-                            ? "protected"
-                            : declaration != nil ? "retained" : "reclaimable")
-            }
+        let declaredWorkspaces = Dictionary(
+            uniqueKeysWithValues: try persistentWorkspaceUsage().values.map {
+                ($0.declaration.identity.directoryName, $0.declaration)
+            })
+        let workspaces = try workspaceDirectories().map { directory in
+            let name = directory.lastComponent?.string ?? ""
+            let declaration = declaredWorkspaces[name]
+            return PersistentWorkspaceStatusRecord(
+                name: name,
+                identity: declaration?.identity,
+                allocatedBytes: measureAllocations
+                    ? try allocatedSize(URL(fileURLWithPath: directory.string)) : nil,
+                retentionPolicy: declaration?.retentionPolicy,
+                residency: declaration?.residency?.description,
+                state: declaration?.retentionPolicy.isProtected == true
+                    ? "protected"
+                    : declaration != nil ? "retained" : "reclaimable")
         }
         var records = declarations.map { declaration in
             let exists = FileManager.default.fileExists(atPath: declaration.root.string)
@@ -492,19 +321,14 @@ struct RepositoryCache {
                     hasReclaimableStorage: !targets.isEmpty))
         }
         records.sort { $0.id < $1.id }
-        let resolvedContainer = await ociUsage
-        let resolvedWorkspaces = await persistentWorkspaces
         let report = StorageStatusReport(
             hostFilesystem: hostFilesystemStatus(),
             totals: storageTotals(
                 storage: records,
                 measuredDeclaredRoots: measureAllocations || !measurements.isEmpty,
-                ociRuntime: resolvedContainer,
-                persistentWorkspaces: resolvedWorkspaces),
+                persistentWorkspaces: workspaces),
             storage: records,
-            ociRuntime: resolvedContainer,
-            ociImages: await imageRetention,
-            persistentWorkspaces: resolvedWorkspaces,
+            persistentWorkspaces: workspaces,
             unknownPaths: unknownOwnedPaths())
         try emit(report)
     }
@@ -533,62 +357,25 @@ struct RepositoryCache {
             storageDeclarations
             .filter { $0.retentionPolicy.hasAutomaticPruneTargets }
             .sorted { $0.id < $1.id }
-        let declaredWorkspaceIdentities = Set(
-            catalog.components.flatMap(\.persistentWorkspaces).map(\.identity))
-        let workspacesUnavailable: String?
-        let orphanedWorkspaceIdentities: Set<PersistentWorkspaceIdentity>
-        switch await containerPersistentWorkspaces() {
-        case .success(let workspaces):
-            workspacesUnavailable = nil
-            orphanedWorkspaceIdentities = Set(
-                workspaces
-                    .filter {
-                        !$0.active && !declaredWorkspaceIdentities.contains($0.identity)
-                    }
-                    .map(\.identity))
-        case .failure(let error):
-            // An orphan set cannot be computed against a store that did not
-            // answer. Nothing is reclaimed, and the reason reaches the report.
-            workspacesUnavailable = "\(error)"
-            orphanedWorkspaceIdentities = []
-        }
+        let declaredWorkspaceNames = Set(
+            catalog.components.flatMap(\.persistentWorkspaces).map(\.identity.directoryName))
+        let orphanedWorkspaceNames = Set(
+            try workspaceDirectories().compactMap(\.lastComponent?.string)
+                .filter { !declaredWorkspaceNames.contains($0) })
         var targetRecords: [StorageRemovalTarget]
         var workspaceRecords: [PersistentWorkspaceRemovalTarget]
-        var images: ImagePruneOutcome
-        var containers: ContainerPruneOutcome
         var removalFailures: [StorageRemovalFailure] = []
         let availableBefore = hostFilesystemStatus()?.availableBytes
 
         if dryRun {
             targetRecords = try resolvedPruneTargets(pruneDeclarations).records
-            workspaceRecords = try await persistentWorkspaceTargets(
-                matching: orphanedWorkspaceIdentities)
-            // Reachability over blobs and snapshots is computed from the store
-            // here, so a preview states what collection would return rather
-            // than stating that it runs. It used to be a property only the
-            // service could answer, and only by performing the collection.
-            images = await reclaimableImages()
-            if images.unavailable == nil {
-                images.collectedBytes =
-                    try? await context.runtime
-                    .storedOrphanedOCIImageContent().totalBytes
-            }
-            containers = await reclaimableContainers()
+            workspaceRecords = try workspaceTargets(named: orphanedWorkspaceNames)
         } else {
             var locks = Set<TaskLock>()
             for declaration in pruneDeclarations {
                 locks.formUnion(try catalog.workflowLocks(for: declaration))
             }
-            for identity in orphanedWorkspaceIdentities {
-                locks.insert(
-                    .persistentWorkspace(
-                        identity,
-                        stateRoot: context.taskStateRoot))
-            }
-            for task in catalog.tasks where task.action?.imagePreparations.isEmpty == false {
-                locks.formUnion(task.locks)
-            }
-            (targetRecords, workspaceRecords, images, containers, removalFailures) =
+            (targetRecords, workspaceRecords, removalFailures) =
                 try await context.runtime.withTaskLocks(
                     locks,
                     stateRoot: context.taskStateRoot,
@@ -608,43 +395,11 @@ struct RepositoryCache {
                             }
                         }
                     }
-                    let workspaces = try await persistentWorkspaceTargets(
-                        matching: orphanedWorkspaceIdentities
-                    ).filter { !$0.active }
-                    for workspace in workspaces {
-                        try await context.runtime.deleteOCIPersistentWorkspace(
-                            named: workspace.name)
-                    }
-                    // Before images, because a container record names an
-                    // image and holds it active for as long as it exists.
-                    let containers = await reclaimableContainers()
-                    for name in containers.selected {
-                        try await context.runtime.deleteOCIContainer(named: name)
-                    }
-                    var images = await reclaimableImages()
-                    if !images.selected.isEmpty {
-                        try await context.runtime.deleteOCIImages(
-                            references: images.selected.map(\.reference))
-                    }
-                    // Unconditionally, and after any deletion. Content is
-                    // orphaned by rebuilding an image, not by pruning one:
-                    // every rebuild replaces the reference its layers and
-                    // unpacked filesystem belonged to and leaves them reachable
-                    // from nothing. A store therefore accumulates collectable
-                    // bytes across runs that select no image at all, and gating
-                    // collection on a non-empty selection is what let that
-                    // accumulation run to the size of the images themselves.
-                    if images.unavailable == nil {
-                        images.collectedBytes =
-                            try await context.runtime.collectOrphanedOCIImageContent()
-                    }
-                    return (
-                        resolved.records,
-                        workspaces,
-                        images,
-                        containers,
-                        failures
-                    )
+                    // An orphan belongs to no declared workspace, so no task
+                    // takes a lock that names it.
+                    let workspaces = try workspaceTargets(named: orphanedWorkspaceNames)
+                    try removeWorkspaces(workspaces)
+                    return (resolved.records, workspaces, failures)
                 }
             try await registry.remove(reclaimableRuns)
         }
@@ -681,14 +436,8 @@ struct RepositoryCache {
                 removedRuns: reclaimableRuns.map(\.id.rawValue),
                 targets: targetRecords,
                 persistentWorkspaces: workspaceRecords,
-                persistentWorkspacesUnavailable: workspacesUnavailable,
-                ociImages: images.selected,
-                ociContainers: containers.selected,
-                ociContainersUnavailable: containers.unavailable,
-                ociImagesUnavailable: images.unavailable,
                 selectedAllocatedBytes: selectedAllocatedBytes,
                 recoveredBytes: dryRun ? nil : recoveredBytes(since: availableBefore),
-                ociCollectedBytes: images.collectedBytes,
                 dryRun: dryRun))
         guard removalFailures.isEmpty else {
             throw StorageRemovalFailures(failures: removalFailures)
@@ -705,7 +454,6 @@ struct RepositoryCache {
                 FilePath(FileManager.default.homeDirectoryForCurrentUser),
             ])
         try StorageCatalog.validateProducers(storageDeclarations, tasks: catalog.tasks)
-        try validateImageFamilies()
         _ = try persistentWorkspaceUsage()
     }
 
@@ -743,130 +491,6 @@ struct RepositoryCache {
             }
         }
         return unknown.sorted()
-    }
-
-    private func validateImageFamilies() throws {
-        var rollbackCounts: [String: UInt32] = [:]
-        for preparation in catalog.imagePreparations {
-            let repository = preparation.imageName
-            guard repository.hasPrefix("localhost/"),
-                !repository.contains(where: { $0.isWhitespace || $0 == "@" }),
-                !repository.dropFirst("localhost/".count).contains(":")
-            else {
-                throw WorkspaceFailure.message(
-                    "Collider-owned image family must use an untagged localhost repository: \(repository)"
-                )
-            }
-            if let existing = rollbackCounts[repository],
-                existing != preparation.rollbackGenerationCount
-            {
-                throw WorkspaceFailure.message(
-                    "Collider-owned image family has conflicting rollback retention: \(repository)"
-                )
-            }
-            rollbackCounts[repository] = preparation.rollbackGenerationCount
-        }
-    }
-
-    /// The image a maintenance container runs. Any first-party Linux image
-    /// carries the tool, and one is present on every host that has built, so
-    /// reclamation introduces no pinned input of its own. A host that has never
-    /// built has nothing to reclaim.
-    static let reclamationImageRepositories = [
-        "localhost/nucleus-linux-build-dependencies",
-        "localhost/nucleus-apt-resolver",
-    ]
-
-    func reclaim(dryRun: Bool) async throws {
-        try validateStorageDeclarations()
-        let declared = try persistentWorkspaceUsage()
-        // Read from the store. A preview must be available to whoever asks,
-        // and the reclamation itself is what needs the service.
-        let present = try await context.runtime.storedOCIPersistentWorkspaces()
-        let allocationBefore = Dictionary(
-            present.map { ($0.identity, $0.allocatedBytes) },
-            uniquingKeysWith: { first, _ in first })
-        let selected = present.compactMap { state in
-            declared[state.identity].map { ($0.declaration, state) }
-        }
-        guard !selected.isEmpty else {
-            try context.console.human("cache reclaim: no declared workspace is present")
-            return
-        }
-        if dryRun {
-            try emit(
-                ReclaimResult(
-                    workspaces: selected.map {
-                        ReclaimedWorkspaceRecord(
-                            key: $0.0.identity.key,
-                            allocatedBeforeBytes: $0.1.allocatedBytes,
-                            allocatedAfterBytes: $0.1.allocatedBytes)
-                    },
-                    reclaimedBytes: 0,
-                    dryRun: true))
-            return
-        }
-        let images = try await context.runtime.storedOCIImages()
-        guard
-            let image = Self.reclamationImageRepositories.lazy.compactMap({ repository in
-                images.first { $0.repository == repository }
-            }).first
-        else {
-            throw WorkspaceFailure.message(
-                "no first-party Linux image is present to run workspace reclamation; "
-                    + "run a build or bootstrap first")
-        }
-        let phase = try await context.hostPhases.begin(
-            "reclaiming workspace allocation",
-            totalItems: selected.count)
-        do {
-            for (index, entry) in selected.enumerated() {
-                try Task.checkCancellation()
-                try await context.runtime.reclaimOCIPersistentWorkspace(
-                    entry.0,
-                    imageReference: image.reference)
-                try await context.hostPhases.advance(
-                    phase,
-                    completedItems: index + 1,
-                    totalItems: selected.count)
-            }
-            try await context.hostPhases.finish(phase)
-        } catch {
-            try? await context.hostPhases.fail(phase)
-            throw error
-        }
-        let after = try await context.runtime.storedOCIPersistentWorkspaces()
-        var records: [ReclaimedWorkspaceRecord] = []
-        var reclaimed: UInt64 = 0
-        for state in after {
-            guard let before = allocationBefore[state.identity] else { continue }
-            guard declared[state.identity] != nil else { continue }
-            records.append(
-                ReclaimedWorkspaceRecord(
-                    key: state.identity.key,
-                    allocatedBeforeBytes: before,
-                    allocatedAfterBytes: state.allocatedBytes))
-            if before > state.allocatedBytes { reclaimed &+= before - state.allocatedBytes }
-        }
-        records.sort { $0.key < $1.key }
-        try emit(
-            ReclaimResult(workspaces: records, reclaimedBytes: reclaimed, dryRun: false))
-    }
-
-    private func emit(_ result: ReclaimResult) throws {
-        var lines = [
-            result.dryRun
-                ? "cache reclaim: would trim \(result.workspaces.count) workspace(s)"
-                : "cache reclaim: trimmed \(result.workspaces.count) workspace(s), "
-                    + "\(formatted(result.reclaimedBytes)) returned to the host"
-        ]
-        for workspace in result.workspaces
-        where workspace.allocatedBeforeBytes > workspace.allocatedAfterBytes {
-            lines.append(
-                "  \(workspace.key): \(formatted(workspace.allocatedBeforeBytes)) -> "
-                    + formatted(workspace.allocatedAfterBytes))
-        }
-        try context.console.report(result, text: lines.joined(separator: "\n"))
     }
 
     private func persistentWorkspaceUsage() throws -> [PersistentWorkspaceIdentity:
@@ -1254,241 +878,43 @@ struct RepositoryCache {
         }
     }
 
-    /// Selects the images no declared identity reaches, or says why the store
-    /// could not be read.
-    ///
-    /// The image store answers only in the builder's session, so an inspection
-    /// run from the developer account cannot reach it. That is a result worth
-    /// reporting rather than an empty selection: a store nothing enumerated
-    /// and a store holding nothing collectable are the same output otherwise,
-    /// and only one of them means the report is complete.
-    /// Container records no execution owns.
-    ///
-    /// Collider deletes its own container on completion, cancellation, and
-    /// failure alike, so a record that is not running belongs to an execution
-    /// none of those paths reached. It is not inert: it holds an unpacked root
-    /// filesystem, and while it exists it names an image the store must keep.
-    /// The runtime's own builder container is excluded, because the runtime
-    /// creates it and the next image build expects it.
-    private func reclaimableContainers() async -> ContainerPruneOutcome {
-        guard context.runtime.hasOCIStoreInspection else {
-            return ContainerPruneOutcome(
-                unavailable: "no container store is configured")
-        }
-        do {
-            let containers = try await context.runtime.storedOCIContainers()
-            return ContainerPruneOutcome(
-                selected:
-                    containers
-                    .filter { !$0.running && !$0.infrastructure }
-                    .map(\.name)
-                    .sorted())
-        } catch {
-            return ContainerPruneOutcome(unavailable: "\(error)")
-        }
-    }
+    /// Where the Linux sandbox keeps persistent workspaces: one directory per
+    /// workspace identity, named by `PersistentWorkspaceIdentity.directoryName`.
+    private var workspaceRoot: FilePath { context.cacheRoot.appending("workspaces") }
 
-    private func reclaimableImages() async -> ImagePruneOutcome {
-        // Asked rather than attempted. Absence is a property of this runtime,
-        // not a failure of the store, and reporting it as a caught error made
-        // "there is no container backend here" read as a claim that the host
-        // could not support one.
-        guard context.runtime.hasOCIStoreInspection else {
-            return ImagePruneOutcome(
-                unavailable: "no container store is configured")
-        }
-        do {
-            let images = try await context.runtime.storedOCIImages()
-            let infrastructure =
-                try await context.runtime.storedOCIInfrastructureImages()
-            return ImagePruneOutcome(
-                selected: containerImageRetention(
-                    images: images,
-                    infrastructure: infrastructure
-                ).filter { $0.state == "reclaimable" })
-        } catch {
-            return ImagePruneOutcome(unavailable: "\(error)")
-        }
-    }
-
-    /// The base image each declared preparation builds `FROM`.
-    ///
-    /// A base is reachable and the catalog names it, but it names it in a
-    /// Containerfile rather than in a storage declaration, so nothing that
-    /// reads declarations alone can see it. Removing one is recoverable only by
-    /// a registry pull, which is a host action a container can never perform,
-    /// so a base that a preparation still selects is retained like any other
-    /// reachable input.
-    ///
-    /// Matching is by digest. Every first-party Containerfile pins its base by
-    /// digest, and a pull stores the result under repository and digest with
-    /// the tag dropped, so the tag written in the `FROM` line never appears in
-    /// the store and only the digest identifies the same bytes in both places.
-    private func declaredBaseImages() -> (repositories: Set<String>, digests: Set<String>) {
-        var repositories: Set<String> = []
-        var digests: Set<String> = []
-        for preparation in catalog.imagePreparations {
-            guard
-                let contents = try? String(
-                    contentsOfFile: preparation.containerFile.string,
-                    encoding: .utf8)
-            else { continue }
-            for line in contents.split(whereSeparator: \.isNewline) {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard trimmed.hasPrefix("FROM ") else { continue }
-                guard
-                    let reference = trimmed.dropFirst("FROM ".count)
-                        .split(separator: " ").first
-                else { continue }
-                let parts = reference.split(separator: "@", maxSplits: 1)
-                guard let name = parts.first else { continue }
-                // A tag may or may not be present, and a registry host may
-                // carry a port, so only a colon after the final path separator
-                // is a tag separator.
-                let repository: Substring
-                if let colon = name.lastIndex(of: ":"),
-                    !name[colon...].contains(where: { $0 == "/" })
-                {
-                    repository = name[name.startIndex..<colon]
-                } else {
-                    repository = name
-                }
-                repositories.insert(String(repository))
-                if parts.count == 2 { digests.insert(String(parts[1])) }
+    private func workspaceDirectories() throws -> [FilePath] {
+        guard FileManager.default.fileExists(atPath: workspaceRoot.string) else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: workspaceRoot.string)
+            .sorted()
+            .map { workspaceRoot.appending($0) }
+            .filter {
+                (try? URL(fileURLWithPath: $0.string)
+                    .resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
             }
-        }
-        return (repositories, digests)
     }
 
-    func containerImageRetention(
-        images: [OCIImageState],
-        infrastructure: OCIInfrastructureImages
-    ) -> [OCIImageRetentionRecord] {
-        let base = declaredBaseImages()
-        var families: [String: OCIImageFamily] = [:]
-        for preparation in catalog.imagePreparations {
-            var family =
-                families[preparation.imageName]
-                ?? OCIImageFamily(
-                    repository: preparation.imageName,
-                    rollbackGenerationCount: preparation.rollbackGenerationCount,
-                    activeDigests: [])
-            if let digest = activeImageDigest(preparation) {
-                family.activeDigests.insert(digest)
-            }
-            families[preparation.imageName] = family
-        }
-
-        var states: [String: String] = [:]
-        for image in images {
-            guard let family = families[image.repository] else {
-                // An image in a repository the catalog or the runtime names, at
-                // a version neither selects, is superseded rather than
-                // unaccountable. That is what makes the previous runtime
-                // version and the previous base collectable while the current
-                // ones are never candidates.
-                if let current = infrastructure.currentByRepository[image.repository] {
-                    states[image.reference] =
-                        image.reference == current ? "infrastructure" : "reclaimable"
-                } else if base.repositories.contains(image.repository) {
-                    states[image.reference] =
-                        base.digests.contains(image.digest) ? "base" : "reclaimable"
-                } else {
-                    states[image.reference] = "unknown"
-                }
-                continue
-            }
-            if image.active || image.tag == "latest"
-                || image.tag.map({ family.activeDigests.contains(digest(forTag: $0) ?? "") })
-                    == true
-            {
-                states[image.reference] = "active"
-            } else if image.tag == nil {
-                states[image.reference] = "reclaimable"
-            } else if image.tag?.hasPrefix("digest-") != true {
-                states[image.reference] = "retained"
-            }
-        }
-
-        for family in families.values {
-            let candidates = images.filter {
-                $0.repository == family.repository
-                    && states[$0.reference] == nil
-                    && $0.tag?.hasPrefix("digest-") == true
-            }.sorted {
-                if $0.creationDate != $1.creationDate {
-                    return ($0.creationDate ?? .distantPast)
-                        > ($1.creationDate ?? .distantPast)
-                }
-                return $0.reference < $1.reference
-            }
-            for (index, image) in candidates.enumerated() {
-                states[image.reference] =
-                    index < Int(family.rollbackGenerationCount)
-                    ? "retained" : "reclaimable"
-            }
-        }
-
-        return images.map {
-            OCIImageRetentionRecord(
-                reference: $0.reference,
-                repository: $0.repository,
-                digest: $0.digest,
-                creationDate: $0.creationDate,
-                state: states[$0.reference] ?? "retained")
-        }.sorted { $0.reference < $1.reference }
-    }
-
-    private func activeImageDigest(_ preparation: OCIImagePreparation) -> String? {
-        guard
-            let contents = try? String(
-                contentsOfFile: preparation.imageID.string,
-                encoding: .utf8)
-        else { return nil }
-        let components = contents.split(whereSeparator: \.isNewline).map(String.init)
-        guard components.count == 2,
-            components[0] == preparation.imageName,
-            components[1].hasPrefix("sha256:"),
-            components[1].count == 71,
-            components[1].dropFirst("sha256:".count).allSatisfy(\.isHexDigit)
-        else { return nil }
-        return components[1]
-    }
-
-    private func digest(forTag tag: String) -> String? {
-        guard tag.hasPrefix("digest-") else { return nil }
-        let value = tag.dropFirst("digest-".count)
-        guard value.count == 64, value.allSatisfy(\.isHexDigit) else { return nil }
-        return "sha256:" + value
-    }
-
-    /// An unreachable workspace store is not an empty one. Reclamation is
-    /// part of what prune is for, so a failure to enumerate is reported and
-    /// the orphan set is withheld rather than silently reported as zero.
-    private func containerPersistentWorkspaces() async -> Result<
-        [OCIPersistentWorkspaceState], any Error
-    > {
-        do {
-            return .success(try await context.runtime.storedOCIPersistentWorkspaces())
-        } catch {
-            return .failure(error)
-        }
-    }
-
-    private func persistentWorkspaceTargets(
-        matching identities: Set<PersistentWorkspaceIdentity>
-    ) async throws -> [PersistentWorkspaceRemovalTarget] {
-        guard !identities.isEmpty else { return [] }
-        return try await context.runtime.storedOCIPersistentWorkspaces()
-            .filter { identities.contains($0.identity) }
+    private func workspaceTargets(
+        named names: Set<String>
+    ) throws -> [PersistentWorkspaceRemovalTarget] {
+        try workspaceDirectories()
+            .filter { names.contains($0.lastComponent?.string ?? "") }
             .map {
                 PersistentWorkspaceRemovalTarget(
-                    name: $0.name,
-                    identity: $0.identity,
-                    allocatedBytes: $0.allocatedBytes,
-                    active: $0.active)
+                    name: $0.lastComponent?.string ?? "",
+                    path: $0.string,
+                    allocatedBytes: try allocatedSize(URL(fileURLWithPath: $0.string)))
             }
-            .sorted { $0.name < $1.name }
+    }
+
+    private func removeWorkspaces(_ workspaces: [PersistentWorkspaceRemovalTarget]) throws {
+        for workspace in workspaces {
+            let path = FilePath(workspace.path)
+            guard path.removingLastComponent() == workspaceRoot else {
+                throw WorkspaceFailure.message(
+                    "persistent workspace is outside the workspace root: \(workspace.path)")
+            }
+            try FileManager.default.removeItem(atPath: workspace.path)
+        }
     }
 
     private func cleanResult(
@@ -1518,34 +944,21 @@ struct RepositoryCache {
     private func storageTotals(
         storage: [StorageStatusRecord],
         measuredDeclaredRoots: Bool,
-        ociRuntime: RuntimeObservation<OCIRuntimeDiskUsage>,
-        persistentWorkspaces: RuntimeObservation<[PersistentWorkspaceStatusRecord]>
+        persistentWorkspaces: [PersistentWorkspaceStatusRecord]
     ) -> StorageTotalsRecord {
         let declaredRootBytes: UInt64? =
             measuredDeclaredRoots
             ? storage.reduce(UInt64(0)) { $0 &+ ($1.allocatedBytes ?? 0) }
             : nil
-        var workspaces: [PersistentWorkspaceStatusRecord]?
-        if case .available(let value) = persistentWorkspaces { workspaces = value }
-        var containerStoreBytes: UInt64?
-        if case .available(let usage) = ociRuntime {
-            containerStoreBytes =
-                usage.images.sizeInBytes &+ usage.containers.sizeInBytes
-        }
-        let workspaceAllocated = workspaces.map { workspaces in
-            workspaces.reduce(UInt64(0)) { $0 &+ $1.allocatedBytes }
-        }
+        let workspaceAllocated: UInt64? =
+            persistentWorkspaces.contains { $0.allocatedBytes == nil }
+            ? nil
+            : persistentWorkspaces.reduce(UInt64(0)) { $0 &+ ($1.allocatedBytes ?? 0) }
         return StorageTotalsRecord(
             declaredRootBytes: declaredRootBytes,
-            workspaceCount: workspaces?.count ?? 0,
+            workspaceCount: persistentWorkspaces.count,
             workspaceAllocatedBytes: workspaceAllocated,
-            workspaceCapacityBytes: workspaces.map { workspaces in
-                workspaces.reduce(UInt64(0)) { $0 &+ $1.capacityBytes }
-            },
-            workspacesNearCapacity: workspaces?.filter(\.isNearCapacity).count ?? 0,
-            containerStoreBytes: containerStoreBytes,
-            accountedBytes: (declaredRootBytes ?? 0) &+ (workspaceAllocated ?? 0)
-                &+ (containerStoreBytes ?? 0))
+            accountedBytes: (declaredRootBytes ?? 0) &+ (workspaceAllocated ?? 0))
     }
 
     private func storageState(
@@ -1618,65 +1031,24 @@ struct RepositoryCache {
             lines.append("  \(entry.path)")
             lines.append("  \(entry.retentionPolicy.description)")
         }
-        switch report.ociRuntime {
-        case .available(let usage):
+        for workspace in report.persistentWorkspaces {
+            let allocation =
+                workspace.allocatedBytes.map { "\(formatted($0)) allocated" }
+                ?? "allocation not measured"
             lines.append(
-                "oci-runtime: \(formatted(usage.images.sizeInBytes)) images, "
-                    + "\(formatted(usage.containers.sizeInBytes)) containers, "
-                    + "\(formatted(usage.images.reclaimable)) runtime-unattached images")
-        case .unavailable(let reason):
-            lines.append("oci-runtime: unavailable (\(reason))")
-        }
-        switch report.ociImages {
-        case .available(let images) where !images.isEmpty:
-            let counts = Dictionary(
-                grouping: images,
-                by: \.state
-            ).mapValues(\.count)
-            lines.append(
-                "oci-images: \(counts["active", default: 0]) active, "
-                    + "\(counts["retained", default: 0]) retained, "
-                    + "\(counts["infrastructure", default: 0]) infrastructure, "
-                    + "\(counts["base", default: 0]) base, "
-                    + "\(counts["reclaimable", default: 0]) reclaimable, "
-                    + "\(counts["unknown", default: 0]) unknown")
-            for image in images where image.state == "unknown" {
-                // An image nothing accounts for is not collected, and is not
-                // silently retained either: the catalog failing to explain what
-                // the store holds is the finding.
-                lines.append("  unknown \(image.reference)")
-            }
-            for image in images where image.state == "reclaimable" {
-                lines.append("  reclaimable \(image.reference)")
-            }
-        case .available:
-            lines.append("oci-images: none")
-        case .unavailable(let reason):
-            lines.append("oci-images: unavailable (\(reason))")
-        }
-        switch report.persistentWorkspaces {
-        case .available(let workspaces):
-            for workspace in workspaces {
-                let warning = workspace.isNearCapacity ? ", capacity warning" : ""
-                lines.append(
-                    "persistent-workspace:\(workspace.identity.key): \(workspace.state)\(warning), "
-                        + "\(formatted(workspace.allocatedBytes)) allocated / "
-                        + "\(formatted(workspace.capacityBytes)) logical, "
-                        + "\(formatted(workspace.headroomBytes)) headroom")
-                let target = workspace.identity.artifactTarget
+                "persistent-workspace:\(workspace.name): \(workspace.state), \(allocation)")
+            if let identity = workspace.identity {
+                let target = identity.artifactTarget
                 lines.append(
                     "  "
                         + (target.map {
                             "\($0.operatingSystem.rawValue)/\($0.architecture.rawValue)"
                         } ?? "any target")
                         + " · "
-                        + workspace.identity.role
+                        + identity.role
                         + (workspace.retentionPolicy.map { " · \($0.name)" } ?? "")
                         + (workspace.residency.map { " · \($0)" } ?? ""))
-                lines.append("  \(workspace.name)")
             }
-        case .unavailable(let reason):
-            lines.append("persistent-workspaces: unavailable (\(reason))")
         }
         for path in report.unknownPaths {
             lines.append("unknown: \(path)")
@@ -1692,22 +1064,9 @@ struct RepositoryCache {
             components.append("declared roots \(formatted(declared))")
         }
         if let allocated = totals.workspaceAllocatedBytes {
-            let logical =
-                totals.workspaceCapacityBytes.map {
-                    " of \(formatted($0)) logical"
-                } ?? ""
-            components.append(
-                "\(totals.workspaceCount) workspaces \(formatted(allocated))\(logical)")
-        }
-        if let store = totals.containerStoreBytes {
-            components.append("container store \(formatted(store))")
-        }
-        // Workspace and container-store figures come from the container
-        // service, which one account owns on a host with a build store. Saying
-        // the total is partial is the report's job; printing nothing would read
-        // as a host holding nothing.
-        if totals.workspaceAllocatedBytes == nil {
-            components.append("workspaces unavailable without the container service")
+            components.append("\(totals.workspaceCount) workspaces \(formatted(allocated))")
+        } else if totals.workspaceCount > 0 {
+            components.append("\(totals.workspaceCount) workspaces")
         }
         guard !components.isEmpty else { return [] }
         let unmeasured =
@@ -1718,42 +1077,24 @@ struct RepositoryCache {
         // empty.
         let measuredAnything =
             totals.declaredRootBytes != nil || totals.workspaceAllocatedBytes != nil
-            || totals.containerStoreBytes != nil
         let headline =
             measuredAnything
             ? "storage-total: \(formatted(totals.accountedBytes)) accounted\(unmeasured)"
             : "storage-total: nothing measurable from this account\(unmeasured)"
-        var lines = [
+        return [
             headline,
             "  " + components.joined(separator: " · "),
         ]
-        if totals.workspacesNearCapacity > 0 {
-            lines.append(
-                "  \(totals.workspacesNearCapacity) workspace(s) within 20% of declared capacity")
-        }
-        return lines
     }
 
     private func emit(_ result: PruneResult) throws {
         let action = result.dryRun ? "would remove" : "removed"
-        let workspaceSummary =
-            result.persistentWorkspacesUnavailable == nil
-            ? "\(result.persistentWorkspaces.count) orphaned workspace(s)"
-            : "orphaned workspaces not evaluated"
-        let imageSummary =
-            result.ociImagesUnavailable == nil
-            ? "\(result.ociImages.count) unreachable image(s)"
-            : "images not evaluated"
         var lines = [
             "cache prune: \(action) \(result.removedRuns.count) run(s), "
                 + "\(result.targets.count) declared storage target(s), "
-                + workspaceSummary + ", "
-                + imageSummary + ", "
+                + "\(result.persistentWorkspaces.count) orphaned workspace(s), "
                 + "\(formatted(result.selectedAllocatedBytes)) selected allocation"
         ]
-        if let reason = result.persistentWorkspacesUnavailable {
-            lines.append("  persistent workspaces unavailable: \(reason)")
-        }
         if let recoveredBytes = result.recoveredBytes {
             lines.append("  \(formatted(recoveredBytes)) physical space recovered")
         }
@@ -1762,31 +1103,7 @@ struct RepositoryCache {
             lines.append("  \(target.id): \(target.path)")
         }
         for workspace in result.persistentWorkspaces {
-            lines.append(
-                "  persistent-workspace:\(workspace.identity.key): \(workspace.name)")
-        }
-        for image in result.ociImages {
-            lines.append("  oci-image: \(image.reference)")
-        }
-        for name in result.ociContainers {
-            lines.append("  oci-container: \(name)")
-        }
-        if let reason = result.ociContainersUnavailable {
-            lines.append("  oci-container records unavailable: \(reason)")
-        }
-        if let reason = result.ociImagesUnavailable {
-            lines.append("  oci-images unavailable: \(reason)")
-        } else if let collected = result.ociCollectedBytes {
-            // A preview states the size. Reachability over blobs and snapshots
-            // is computed from the store, so the question "how much would this
-            // return" has an answer before anything is deleted rather than
-            // only after.
-            lines.append(
-                "  \(formatted(collected)) "
-                    + (result.dryRun ? "collectable from" : "collected from")
-                    + " orphaned image content")
-        } else {
-            lines.append("  orphaned image content is collected on execution")
+            lines.append("  persistent-workspace: \(workspace.path)")
         }
         try context.console.report(result, text: lines.joined(separator: "\n"))
     }
@@ -1805,9 +1122,7 @@ struct RepositoryCache {
             lines.append("  \(target.id): \(target.path)")
         }
         for workspace in result.persistentWorkspaces {
-            let active = workspace.active ? " (active)" : ""
-            lines.append(
-                "  persistent-workspace:\(workspace.identity.key): \(workspace.name)\(active)")
+            lines.append("  persistent-workspace: \(workspace.path)")
         }
         try context.console.report(result, text: lines.joined(separator: "\n"))
     }
