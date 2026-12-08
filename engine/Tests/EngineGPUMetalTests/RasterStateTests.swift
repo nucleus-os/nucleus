@@ -482,7 +482,7 @@ func nearly(_ a: SIMD4<Float>, _ b: SIMD4<Float>, tolerance: Float = 1e-3) -> Bo
     @Test func deviceOverAnExistingMetalDevice() throws {
         let metal = try #require(MTLCreateSystemDefaultDevice())
         var device = try MetalDevice(device: metal, shaders: .source(rasterShaders))
-        #expect((device.device as AnyObject) === (metal as AnyObject))
+        #expect(ObjectIdentifier(device.device) == ObjectIdentifier(metal))
         #expect(device.adapterName == metal.name)
         let target = try device.makeTexture(
             TextureDescriptor(
