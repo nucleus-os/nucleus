@@ -65,7 +65,7 @@ struct RecordLinuxHostEnvironmentAction: ColliderAction {
         }
         lines.append("ubuntu \(version)")
 
-        let frontend = swiftToolchain.appending("bin/swift-frontend")
+        let frontend = swiftToolchain.appending("usr/bin/swift-frontend")
         lines.append("swift-frontend \(try files.digest(file: frontend))")
 
         if let androidNDK {
