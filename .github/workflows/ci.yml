@@ -99,9 +99,7 @@ jobs:
   # every other machine import them.
   verify-linux:
     needs: admission
-    runs-on:
-      group: nucleus-protected-main
-      labels: ubuntu-26.04-x64-16core
+    runs-on: ubuntu-26.04
     timeout-minutes: 360
     permissions:
       contents: read
@@ -176,9 +174,7 @@ jobs:
 
   verify-macos:
     needs: [admission, verify-linux]
-    runs-on:
-      group: nucleus-protected-main
-      labels: xcode-27-xlarge
+    runs-on: xcode-27
     timeout-minutes: 360
     permissions:
       contents: read

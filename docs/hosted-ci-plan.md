@@ -46,10 +46,11 @@ incremental build tree, or machine store exists in CI. C and C++ compiler
 caches persist through the GitHub Actions cache, keyed by lane and toolchain,
 and make builds faster without deciding whether anything is current.
 
-Protected main runs on larger runners, in runner groups restricted to
-`.github/workflows/ci.yml` on `refs/heads/main`. Pull requests run on standard
-runners under the [contributor CI plan](contributor-ci-plan.md) and can never
-address a larger runner.
+Protected main runs on standard runners, which are free for this public
+repository; the organization's free plan offers no larger runners. Pull
+requests run on standard runners under the
+[contributor CI plan](contributor-ci-plan.md) and never receive protected
+main's product-store write access or attestation identity.
 
 What hosted runners cannot evidence is qualified by hand, from a development
 store against protected main's fetched products:
@@ -109,12 +110,12 @@ nothing to recover.
 
 ## Decisions and Their Costs
 
-- **Larger runners are billed.** Protected main uses larger Linux x86_64
-  runners and the `xcode-27` or `xcode-27-xlarge` macOS label. Phase 1 assigns
-  sizes, and Phase 6 records the cost per sweep beside its wall time. Standard
-  runners are free for public repositories, and with no builder image or
-  target Swift SDK to hold, their disk fits more of the graph, but their 3 to 4
-  vCPUs put a broad sweep far behind its critical path.
+- **Standard runners bound a cold sweep.** Protected main uses the standard
+  `ubuntu-26.04` and `xcode-27` labels, because the organization's plan has no
+  larger runners. A cold build of Skia, Hermes, and CEF must fit their disk and
+  the six-hour job limit; once the product store is warm a sweep builds only
+  what changed. Their 3 to 4 vCPUs put a broad cold sweep far
+  behind its critical path; larger runners would need a paid plan.
 - **No incremental build trees.** A task whose identity changed rebuilds its
   whole output from fetched inputs, restoring only its compiler cache. Sweeps
   that change widely depended source take longer than on the warm M2, whose
@@ -406,8 +407,8 @@ Status: implemented; the gate runs on the first hosted protected-main run.
 
 `ci.yml` replaces the self-hosted `verify` job with role jobs:
 
-- **`verify-linux`** runs `collider verify all --role linux-x86_64` on a larger
-  Linux runner.
+- **`verify-linux`** runs `collider verify all --role linux-x86_64` on the standard
+  `ubuntu-26.04` runner.
 - **`verify-macos`** runs `collider verify all --role macos-arm64` on the
   macOS label Phase 1 chose.
 - **`sdk-release`** runs on macOS after both. It fetches both roles' products
@@ -416,8 +417,8 @@ Status: implemented; the gate runs on the first hosted protected-main run.
 Each role job publishes its products as it completes them, so the other role
 fetches them from the store.
 
-- **Runners.** The larger-runner groups are restricted to `ci.yml` on
-  `refs/heads/main`.
+- **Runners.** Standard hosted runners; write access to the product store
+  comes from the job token on admitted protected-main runs only.
 - **Concurrency.** The concurrency group keeps cancelling the run for a
   superseded tip. No machine admission remains.
 - **GPU lanes.** `gpu-headless` runs on lavapipe and `gpu-drm` against `vkms`,

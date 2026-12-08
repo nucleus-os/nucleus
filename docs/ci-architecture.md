@@ -41,8 +41,8 @@ The `admission` job checks the repository, ref, workflow ref, event, and that
 the revision is a full commit on `main` before any job checks out source or
 runs a repository file. Every other event fails there. Pull requests are
 verified only under the [contributor CI plan](contributor-ci-plan.md), on
-standard runners, and can never address the protected-main runner groups,
-which admit only `ci.yml` on `refs/heads/main`.
+standard runners like protected main, but never with its product-store write
+access or attestation identity.
 
 A Markdown-only push starts no run. Every admitted push shares one concurrency
 group and cancels the run in flight; a dispatch keeps a per-revision group.
@@ -97,11 +97,11 @@ Actions cache, keyed by lane and toolchain, and never decide currency.
 ## Jobs
 
 - `admission` admits the revision.
-- `verify-linux` runs `collider verify all` for the Linux role on the larger
+- `verify-linux` runs `collider verify all` for the Linux role on the standard
   `ubuntu-26.04` runner, with `vkms` loaded for `gpu-drm`, and attests what it
   publishes.
 - `verify-macos` runs the hygiene check, the protected-main source assertion,
-  and `collider verify all` for the macOS role on the larger `xcode-27`
+  and `collider verify all` for the macOS role on the standard `xcode-27`
   runner, fetching the Linux role's products, then packages the SDK.
 - `hygiene` runs `tools/check-hygiene.sh` over the whole tree.
 - `publish-sdk` publishes the SDK from `verify-macos`'s release artifact in a
