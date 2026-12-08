@@ -227,17 +227,21 @@ private func executeSkiaDependencyAction(
 private func runGit(_ arguments: [String]) throws -> String {
     let process = Process()
     let output = Pipe()
+    let diagnostics = Pipe()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
     process.arguments = arguments
     process.standardOutput = output
-    process.standardError = output
+    process.standardError = diagnostics
     try process.run()
-    process.waitUntilExit()
     let bytes = output.fileHandleForReading.readDataToEndOfFile()
+    let diagnosticBytes = diagnostics.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
     guard process.terminationStatus == 0 else {
         throw CocoaError(
             .fileReadUnknown,
-            userInfo: [NSDebugDescriptionErrorKey: String(decoding: bytes, as: UTF8.self)])
+            userInfo: [
+                NSDebugDescriptionErrorKey: String(decoding: diagnosticBytes, as: UTF8.self)
+            ])
     }
     return String(decoding: bytes, as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)

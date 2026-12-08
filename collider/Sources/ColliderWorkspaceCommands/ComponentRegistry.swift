@@ -909,6 +909,9 @@ package struct ComponentRegistry {
             from: context.layout.swiftSDK.appending("toolchain-inputs.json")
         ).compilerIdentity
         let toolchainIdentity = "nucleus-linux-build-\(sourceID)-\(architecture.rawValue)"
+        // C and C++ targets import Swift annotations from <swift/bridging>,
+        // which ships in the toolchain rather than the system include path.
+        let swiftIncludeRoot = NativeLinuxTarget.swiftToolchainRoot.appending("usr/include")
         let nativeSDK = context.nativeSDKRoot(for: target)
         let waylandSDK = nativeSDK.appending("wayland")
         let swiftPMRoot = context.cacheRoot.appending(
@@ -953,10 +956,12 @@ package struct ComponentRegistry {
             configuration: configuration,
             sanitizer: sanitizer,
             cFlags: nativeCompiler.cFlags + [
-                "-I\(waylandSDK.appending("include").string)"
+                "-I\(waylandSDK.appending("include").string)",
+                "-I\(swiftIncludeRoot.string)",
             ],
             cxxFlags: nativeCompiler.cxxFlags + [
-                "-I\(waylandSDK.appending("include").string)"
+                "-I\(waylandSDK.appending("include").string)",
+                "-I\(swiftIncludeRoot.string)",
             ],
             linkerFlags: nativeCompiler.linkerFlags + [
                 "-L\(waylandSDK.appending("lib").string)",

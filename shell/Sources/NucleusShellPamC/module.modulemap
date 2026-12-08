@@ -4,5 +4,6 @@
 // existing.
 module NucleusShellPamC {
     header "NucleusShellPamC.h"
+    link "pam"
     export *
 }
