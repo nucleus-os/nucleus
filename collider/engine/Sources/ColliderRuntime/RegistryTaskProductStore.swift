@@ -100,49 +100,79 @@ public struct RegistryTaskProductStore: TaskProductStore {
     ) async throws -> Bool {
         guard task.isProductEligible(placement: placement) else { return false }
         do {
-            return try await importProduct(task, identity: identity, placement: placement)
+            try await importProduct(task, identity: identity, placement: placement)
+            return true
+        } catch let miss as ProductMiss {
+            if case .rejected(let reason) = miss {
+                Self.report("\(task.id.rawValue): product rejected, building here: \(reason)")
+            }
+            return false
         } catch {
+            Self.report("\(task.id.rawValue): product fetch failed, building here: \(error)")
             return false
         }
+    }
+
+    /// Why a fetch fell back to building. An absent product is the ordinary
+    /// case and stays quiet; a product that exists but is refused names its
+    /// reason on standard error, so a store that never serves is visible.
+    private enum ProductMiss: Error {
+        case absent
+        case rejected(String)
+    }
+
+    private static func report(_ message: String) {
+        FileHandle.standardError.write(Data(("collider: " + message + "\n").utf8))
     }
 
     private func importProduct(
         _ task: TaskDeclaration,
         identity: ArtifactDigest,
         placement: IdentityPathMap
-    ) async throws -> Bool {
+    ) async throws {
         guard
             let (manifestBytes, manifestDigest) = try await client.manifest(
                 tag: Self.tag(identity))
-        else { return false }
-        guard try verifyAttestation(manifestDigest: manifestDigest) else { return false }
-        let manifest = try JSONDecoder().decode(OCIManifest.self, from: manifestBytes)
-        let configBytes = try await client.blob(manifest.config.digest)
-        guard Self.digest(configBytes) == manifest.config.digest else { return false }
-        let product = try JSONDecoder().decode(TaskProductManifest.self, from: configBytes)
-        guard product.task == task.id, product.identity == identity,
-            product.entries.count == manifest.layers.count
-        else { return false }
-
+        else { throw ProductMiss.absent }
         let staging = configuration.scratch.appending(
             "fetch-\(identity.hexadecimal)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
             atPath: staging.string, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: staging.string) }
+        if let failure = try verifyAttestation(
+            manifest: manifestBytes, digest: manifestDigest, staging: staging)
+        {
+            throw ProductMiss.rejected("attestation of \(manifestDigest): \(failure)")
+        }
+        let manifest = try JSONDecoder().decode(OCIManifest.self, from: manifestBytes)
+        let configBytes = try await client.blob(manifest.config.digest)
+        guard Self.digest(configBytes) == manifest.config.digest else {
+            throw ProductMiss.rejected("config blob does not match its digest")
+        }
+        let product = try JSONDecoder().decode(TaskProductManifest.self, from: configBytes)
+        guard product.task == task.id, product.identity == identity,
+            product.entries.count == manifest.layers.count
+        else { throw ProductMiss.rejected("manifest names another task or identity") }
+
         var placed: [(entry: TaskProductManifest.Entry, staged: FilePath)] = []
         for (index, (entry, layer)) in zip(product.entries, manifest.layers).enumerated() {
             guard
                 let destination = placement.resolve(
                     root: entry.root, relativePath: entry.relativePath),
                 task.productPaths.contains(where: { $0.path == destination })
-            else { return false }
+            else {
+                throw ProductMiss.rejected(
+                    "entry \(entry.relativePath) is not a declared product path")
+            }
             let archive = staging.appending("layer-\(index).tar")
             try await client.download(layer.digest, to: archive)
-            guard try Self.digest(file: archive) == layer.digest else { return false }
+            guard try Self.digest(file: archive) == layer.digest else {
+                throw ProductMiss.rejected("layer \(layer.digest) does not match its digest")
+            }
             let extracted = staging.appending("layer-\(index)")
             try FileManager.default.createDirectory(
                 atPath: extracted.string, withIntermediateDirectories: true)
-            try runTool("tar", ["-xf", archive.string, "-C", extracted.string])
+            _ = try runTool("tar", ["-xf", archive.string, "-C", extracted.string])
             placed.append((entry, extracted.appending(entry.archivePath)))
             _ = destination
         }
@@ -160,7 +190,6 @@ public struct RegistryTaskProductStore: TaskProductStore {
             }
             try FileManager.default.moveItem(atPath: staged.string, toPath: destination.string)
         }
-        return true
     }
 
     public func publish(
@@ -183,7 +212,7 @@ public struct RegistryTaskProductStore: TaskProductStore {
             let (root, relative) = placement.placement(of: output.path)!
             let name = output.path.lastComponent?.string ?? "output"
             let archive = staging.appending("layer-\(index).tar")
-            try runTool(
+            _ = try runTool(
                 "tar",
                 [
                     "-cf", archive.string,
@@ -231,20 +260,30 @@ public struct RegistryTaskProductStore: TaskProductStore {
 
     // MARK: - Verification
 
-    private func verifyAttestation(manifestDigest: String) throws -> Bool {
-        let subject =
-            "oci://\(configuration.registry)/\(configuration.repository)@\(manifestDigest)"
-        let status = try runTool(
+    /// Verifies the manifest's provenance and returns why it failed, or nil.
+    /// The manifest bytes go to `gh` as a file, whose sha256 is the manifest
+    /// digest the attestation names: an `oci://` subject would make `gh`
+    /// resolve the image through Docker's registry credentials, which no CI
+    /// job or developer machine is asked to configure.
+    private func verifyAttestation(
+        manifest: Data, digest: String, staging: FilePath
+    ) throws -> String? {
+        guard Self.digest(manifest) == digest else {
+            return "manifest bytes do not match \(digest)"
+        }
+        let subject = staging.appending("manifest.json")
+        try manifest.write(to: URL(fileURLWithPath: subject.string))
+        let (status, errors) = try runTool(
             "gh",
             [
-                "attestation", "verify", subject,
+                "attestation", "verify", subject.string,
                 "--repo", configuration.sourceRepository,
                 "--signer-workflow", configuration.signerWorkflow,
                 "--source-ref", configuration.sourceRef,
             ],
             environment: configuration.token.map { ["GH_TOKEN": $0] } ?? [:],
             allowFailure: true)
-        return status == 0
+        return status == 0 ? nil : errors.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: - Helpers
@@ -303,7 +342,7 @@ public struct RegistryTaskProductStore: TaskProductStore {
         _ arguments: [String],
         environment: [String: String] = [:],
         allowFailure: Bool = false
-    ) throws -> Int32 {
+    ) throws -> (status: Int32, errors: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = [name] + arguments
@@ -320,7 +359,7 @@ public struct RegistryTaskProductStore: TaskProductStore {
                 "\(name) \(arguments.first ?? "") failed: "
                     + String(decoding: message, as: UTF8.self))
         }
-        return process.terminationStatus
+        return (process.terminationStatus, String(decoding: message, as: UTF8.self))
     }
 }
 
