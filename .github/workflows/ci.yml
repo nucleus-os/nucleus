@@ -322,11 +322,11 @@ jobs:
         continue-on-error: true
         run: collider bootstrap native-deps
       - &build-prebuilts
-        name: Build and publish the missing prebuilts
+        name: Build, install, and publish the missing prebuilts
         if: ${{ steps.prebuilts.outcome == 'failure' }}
         env:
           NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
-        run: collider build native-deps
+        run: collider build native-deps && collider bootstrap native-deps
       - *attest
       - *collect
       - *upload-diagnostics

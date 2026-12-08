@@ -111,8 +111,9 @@ it shows whether the store spared the work.
 - `native-deps-linux` and `native-deps-macos` install each role's prebuilt
   third-party native dependencies with `collider bootstrap native-deps`, a
   product fetch keyed by each prebuilt's fingerprint rather than the runner
-  image. Only on a miss do they run `collider build native-deps`, which builds
-  the missing prebuilts from source and publishes them. Each role's verify jobs
+  image. Only on a miss do they run `collider build native-deps` and then the
+  bootstrap again, which build the missing prebuilts from source, install, and
+  publish them. Each role's verify jobs
   wait for its job and never build third-party native code; the
   [prebuilt native dependencies plan](prebuilt-native-dependencies-plan.md)
   defines the fingerprint and the producer and consumer split.

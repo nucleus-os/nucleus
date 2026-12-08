@@ -1277,7 +1277,9 @@ func skiaGNArguments(for platform: SkiaPlatform) -> [String] {
     let container = platform == .container
     return (container ? [#"cc_wrapper="ccache""#] : []) + [
         "is_official_build=true", "skia_enable_tools=false",
-        "skia_enable_graphite=true", "skia_use_dawn=false",
+        // Graphite is the only backend Nucleus renders through; Ganesh is on
+        // in Skia's defaults and would otherwise compile into every build.
+        "skia_enable_graphite=true", "skia_enable_ganesh=false", "skia_use_dawn=false",
         "skia_use_vulkan=\(container)", "skia_use_freetype=\(container)",
     ] + sharedGNArguments
 }

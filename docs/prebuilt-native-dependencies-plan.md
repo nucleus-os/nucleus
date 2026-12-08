@@ -26,7 +26,9 @@ reads that tree. The **producer** side -- the recipe's build, exporting into
 `native-deps.package.<name>.<platform>`, writing
 `<cache>/native-deps/<name>-<platform>/builds/<fingerprint>` -- is reached only
 by `collider build native-deps`. `collider bootstrap native-deps` reaches only
-the consumers. A consumer runs on the role that builds its prebuilt.
+the consumers, which never depend on the producer side, so a local build runs
+`build` and then `bootstrap`. A consumer runs on the role that builds its
+prebuilt.
 
 ## Fingerprint
 
@@ -68,8 +70,9 @@ fingerprint, and with none fails naming `collider build native-deps`.
 
 `ci.yml`'s `native-deps-linux` and `native-deps-macos` jobs run before each
 role's verify jobs. Each runs `collider bootstrap native-deps`, a product fetch
-per fingerprint; only when one misses does it run `collider build native-deps`,
-which builds, packages, installs, and publishes the missing prebuilts. They are
+per fingerprint; only when one misses does it run `collider build native-deps`
+and `collider bootstrap native-deps` again, which build, package, install, and
+publish the missing prebuilts. They are
 jobs of `ci.yml` rather than a workflow of their own because the product store
 accepts only products attested by `ci.yml` on `refs/heads/main`.
 

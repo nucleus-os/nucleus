@@ -164,7 +164,8 @@ package enum NativeDependencyFailure: Error, CustomStringConvertible {
             "\(path) is not a submodule gitlink in the index"
         case .notBuilt(let key, let fingerprint):
             "native dependency \(key) at fingerprint \(fingerprint) is neither published "
-                + "nor built here; `collider build native-deps` builds it from source"
+                + "nor built here; `collider build native-deps` builds it from source, "
+                + "then `collider bootstrap native-deps` installs it"
         }
     }
 }

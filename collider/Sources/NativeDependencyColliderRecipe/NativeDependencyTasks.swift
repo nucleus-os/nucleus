@@ -38,9 +38,10 @@ package struct NativeDependencyLayout: Sendable {
 /// The component that owns every prebuilt's consumer and packaging tasks.
 /// Recipes contribute each dependency's definition and build; this component
 /// turns them into the tasks consumers read through. `bootstrap native-deps`
-/// installs every prebuilt from the product store; `build native-deps`
-/// builds each from source, packages, and installs it, and no other
-/// entrypoint reaches that producer side.
+/// installs every prebuilt: from the product store, or from the local build
+/// for its fingerprint. `build native-deps` builds each from source and
+/// packages it, and no other entrypoint reaches that producer side; a consumer
+/// never depends on it, so the two run in that order.
 package enum NativeDependencyComponent {
     package static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "native-deps"),
@@ -98,9 +99,7 @@ package enum NativeDependencyComponent {
                     roots: contributions.reduce(into: Set()) { $0.formUnion($1.consumerRoots) }),
                 ComponentEntrypoint(
                     id: .build,
-                    roots: contributions.reduce(into: Set()) {
-                        $0.formUnion($1.producerRoots.union($1.consumerRoots))
-                    }),
+                    roots: contributions.reduce(into: Set()) { $0.formUnion($1.producerRoots) }),
             ],
             storage: contributions.flatMap(\.storage))
     }
@@ -199,6 +198,7 @@ package struct InstallNativeDependencyAction: ColliderAction {
         ActionRequirements(
             effects: [
                 ActionEffect(.read, scope: .input(build)),
+                ActionEffect(.readWrite, scope: .scratch(FilePath(tree.string + ".candidate"))),
                 ActionEffect(.readWrite, scope: .output(tree)),
             ],
             executionPlatform: execution)
@@ -281,7 +281,9 @@ package struct PackageNativeDependencyAction: ColliderAction {
     package var requirements: ActionRequirements {
         ActionRequirements(
             effects: entries.map { ActionEffect(.read, scope: .input($0.source)) } + [
-                ActionEffect(.readWrite, scope: .output(destination))
+                ActionEffect(
+                    .readWrite, scope: .scratch(FilePath(destination.string + ".candidate"))),
+                ActionEffect(.readWrite, scope: .output(destination)),
             ],
             executionPlatform: execution)
     }
