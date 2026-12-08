@@ -11,7 +11,6 @@ import Testing
 
     #expect(runner.operatingSystem == .macOS)
     #expect(runner.architecture == .arm64)
-    #expect(execution.environment == .native)
     #expect(execution.operatingSystem == .linux)
     #expect(execution.architecture == .x86_64)
     #expect(artifact.operatingSystem == .android)

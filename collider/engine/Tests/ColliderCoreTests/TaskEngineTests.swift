@@ -451,7 +451,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
     let maximumActive = await probe.maximum()
 
     #expect(report.executed == tasks.map(\.id))
@@ -485,7 +485,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: stateRoot,
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 1, sandbox: 1)))
+            laneLimits: TaskLaneLimits(lightweight: 1, linuxBuild: 1)))
     let serialOutputs = try tasks.map { task in
         try Data(contentsOf: URL(fileURLWithPath: task.outputs[0].path.string))
     }
@@ -499,7 +499,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: stateRoot,
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
     let concurrentOutputs = try tasks.map { task in
         try Data(contentsOf: URL(fileURLWithPath: task.outputs[0].path.string))
     }
@@ -539,7 +539,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
     let maximumActive = await probe.maximum()
 
     #expect(maximumActive == 1)
@@ -564,7 +564,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
                     probe: probe,
                     output: output,
                     persistentWorkspaceEffects: [workspace],
-                    lane: .sandbox)))
+                    lane: .linuxBuild)))
     }
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
@@ -573,7 +573,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             role: .linuxX86_64,
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     #expect(await probe.maximum() == 1)
 }
@@ -596,7 +596,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
                     probe: probe,
                     output: output,
                     persistentWorkspaceEffects: [schedulerWorkspace(key: name)],
-                    lane: .sandbox,
+                    lane: .linuxBuild,
                     rendezvousParticipants: 2)))
     }
 
@@ -606,7 +606,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             role: .linuxX86_64,
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     #expect(await probe.maximum() == 2)
 }
@@ -637,7 +637,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
                     persistentWorkspaceEffects: [
                         schedulerWorkspace(key: "build", target: target)
                     ],
-                    lane: .sandbox,
+                    lane: .linuxBuild,
                     // Wait for the overlap rather than sampling for it. The
                     // default probe sleeps a fixed 100 ms and asks afterwards
                     // whether both happened to be active, which a loaded
@@ -654,7 +654,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
             role: .linuxX86_64,
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     #expect(await probe.maximum() == 2)
 }
@@ -678,7 +678,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
                     probe: probe,
                     output: output,
                     publicationClaim: publication,
-                    lane: index == 0 ? .lightweight : .sandbox)))
+                    lane: index == 0 ? .lightweight : .linuxBuild)))
     }
 
     let report = try await ColliderEngine(runtime: ColliderRuntime()).execute(
@@ -686,7 +686,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     let maximumActive = await probe.maximum()
     #expect(maximumActive == 1)
@@ -733,7 +733,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
             selected: tasks.map { $0.id },
             stateRoot: stateRoot,
             options: TaskExecutionOptions(
-                laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+                laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
     }
 
     // Read the durable archive rather than an estimate, because an estimate
@@ -787,7 +787,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
     // alone hands the machine to `long`, after which the barrier cannot run
     // until everything drains -- so the cheapest moment to pay for it is spent
     // on work that did not need the whole machine.
-    let long = try probeTask("long", lane: .sandbox, duration: .milliseconds(400))
+    let long = try probeTask("long", lane: .linuxBuild, duration: .milliseconds(400))
     let successor = try probeTask(
         "successor", lane: .lightweight, duration: .milliseconds(1),
         dependencies: [TaskID(rawValue: "fixture.barrier-placement.long")])
@@ -800,7 +800,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     #expect(await probe.startOrder().first == "barrier")
 }
@@ -851,7 +851,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     let timings = Dictionary(
         uniqueKeysWithValues: report.taskTimings.map { ($0.task, $0) })
@@ -890,7 +890,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     let maximumActive = await probe.maximum()
     #expect(maximumActive == 1)
@@ -905,7 +905,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
     let lanes: [(String, TaskExecutionLane)] = [
         ("exclusive", .hostExclusive),
         ("lightweight", .lightweight),
-        ("sandbox", .sandbox),
+        ("linuxBuild", .linuxBuild),
     ]
     let tasks = try lanes.map { name, lane in
         let output = root.appending(name)
@@ -926,7 +926,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     #expect(await probe.maximum() == 2)
 }
@@ -1018,7 +1018,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: stateRoot,
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 2, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 2, linuxBuild: 2)))
 
     let order = await probe.startOrder()
     let exclusiveIndex = try #require(order.firstIndex(of: "exclusive"))
@@ -1043,7 +1043,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
                     identity: ParallelismProbeIdentity(name: name),
                     probe: probe,
                     output: output,
-                    lane: .sandbox)))
+                    lane: .linuxBuild)))
     }
 
     _ = try await ColliderEngine(runtime: ColliderRuntime()).execute(
@@ -1051,7 +1051,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
-            laneLimits: TaskLaneLimits(lightweight: 1, sandbox: 2)))
+            laneLimits: TaskLaneLimits(lightweight: 1, linuxBuild: 2)))
 
     #expect(await probe.maximum() == 2)
 }
@@ -1437,7 +1437,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
     // change, never to make the test agree with what the encoder now emits.
     #expect(
         report.plan[0].identity.description
-            == "sha256:08e4f4defc1ea0d4ebaca422a95d8b373390e00a77cf21c8d3fc4b44765964cb")
+            == "sha256:b32895a50a11067e3cc6b9630f50966bc832fb7a2badb1c2f6bb230dd25d01aa")
 }
 
 @Test func taskEngineExplainsInvalidationAndThenSkipsCleanWork() async throws {

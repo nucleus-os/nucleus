@@ -19,7 +19,7 @@ public struct TaskDurationEstimateSnapshot: Sendable {
         return switch workload.lane {
         case .lightweight: 1_000_000_000
         case .hostExclusive: 10_000_000_000
-        case .sandbox: 60_000_000_000
+        case .linuxBuild: 60_000_000_000
         }
     }
 }

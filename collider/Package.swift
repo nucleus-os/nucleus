@@ -108,7 +108,7 @@ let package = Package(
                 "CoreColliderRecipe",
                 "LinuxColliderRecipe",
                 "LinuxPackageContracts",
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
                 "ReactNativeColliderRecipe",
                 "ReleaseGateColliderRecipe",
                 "ShellColliderRecipe",
@@ -132,19 +132,19 @@ let package = Package(
             name: "CEFColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
             ]),
         .target(
             name: "CompositorColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
             ]),
         .target(
             name: "CoreColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
             ]),
         .target(
             name: "LinuxColliderRecipe",
@@ -153,7 +153,7 @@ let package = Package(
                 .product(name: "ColliderPersistence", package: "engine"),
                 "LinuxPackageAssembly",
                 "LinuxPackageContracts",
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
                 "ShellColliderRecipe",
             ]),
         .target(
@@ -170,26 +170,26 @@ let package = Package(
                 .product(name: "ColliderPersistence", package: "engine"),
             ]),
         .target(
-            name: "SandboxColliderRecipe",
+            name: "LinuxHostColliderRecipe",
             dependencies: [.product(name: "ColliderCore", package: "engine")]),
         .target(
             name: "ReactNativeColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
             ]),
         .target(
             name: "ReleaseGateColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
             ]),
         .target(
             name: "ShellColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
                 "LinuxPackageContracts",
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
             ]),
         .target(
             name: "SwiftAndroidSDKColliderRecipe",
@@ -201,14 +201,14 @@ let package = Package(
             name: "WaylandColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
             ]),
         .testTarget(
             name: "CEFColliderRecipeTests",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
                 "CEFColliderRecipe",
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
             ]),
         .testTarget(
             name: "ColliderCLITests",
@@ -237,7 +237,7 @@ let package = Package(
                 .product(name: "ColliderTesting", package: "engine"),
                 "CoreColliderRecipe",
                 "LinuxColliderRecipe",
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
                 "ReactNativeColliderRecipe",
                 "ReleaseGateColliderRecipe",
                 "SwiftAndroidSDKColliderRecipe",
@@ -288,7 +288,7 @@ let package = Package(
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
                 "LinuxPackageContracts",
-                "SandboxColliderRecipe",
+                "LinuxHostColliderRecipe",
                 "ShellColliderRecipe",
             ]),
     ]

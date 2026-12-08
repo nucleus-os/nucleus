@@ -1,6 +1,6 @@
 import Testing
 
-@testable import SandboxColliderRecipe
+@testable import LinuxHostColliderRecipe
 
 @Test func hostEnvironmentRecordReadsInstalledPackageVersions() {
     let status = """

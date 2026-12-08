@@ -398,8 +398,7 @@ public struct ColliderPlanner {
                 execution: execution,
                 role: context.role)
         }
-        if execution.environment == .native,
-            let artifact = action.requirements.artifactTarget,
+        if let artifact = action.requirements.artifactTarget,
             artifact.operatingSystem != context.runner.operatingSystem
                 || artifact.architecture != context.runner.architecture
         {
@@ -599,7 +598,7 @@ public enum ColliderPlanningFailure: Error, CustomStringConvertible, Sendable {
         case .unsupportedExecution(let execution, let role):
             {
                 let platform =
-                    "\(execution.environment.rawValue)/\(execution.operatingSystem.rawValue)/"
+                    "\(execution.operatingSystem.rawValue)/"
                     + execution.architecture.rawValue
                 let owners = BuildRole.allCases.filter {
                     BuildExecutorContext(role: $0).executor(for: execution) != nil

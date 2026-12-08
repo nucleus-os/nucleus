@@ -260,9 +260,7 @@ public struct ActionRequirements: Hashable, Sendable {
         self.tools = tools
         self.effects = effects
         self.persistentWorkspaceEffects = persistentWorkspaceEffects
-        self.lane =
-            lane
-            ?? (executionPlatform.environment == .sandbox ? .sandbox : .lightweight)
+        self.lane = lane ?? .lightweight
         self.networkAccess = networkAccess
         self.executionPlatform = executionPlatform
         self.artifactTarget = artifactTarget

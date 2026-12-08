@@ -78,7 +78,6 @@ struct AssembleDevelopmentRuntimeAction: ColliderAction {
                 ActionEffect(.readWrite, scope: .scratch(relocationScratch)),
             ],
             executionPlatform: ExecutionPlatform(
-                environment: .native,
                 operatingSystem: .linux,
                 architecture: targetArchitecture),
             artifactTarget: ArtifactTarget(

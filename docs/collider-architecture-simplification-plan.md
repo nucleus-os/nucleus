@@ -1,6 +1,7 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phases 1 through 3 are complete; Phase 4 is in progress.
+Status: active. Phases 1 through 3 are complete; Phase 4 is implemented and
+awaits its protected-main gate.
 
 ## Invariant
 
@@ -119,10 +120,10 @@ and its mounts, translated targets, pipelines, and policies; the rebuilt image
 layout and `sandbox/entrypoint.sh`, whose per-command checks become each
 action's own native commands; `IdentityPathMap`'s execution-path mapping;
 `SwiftPMSandboxExecution`, so SwiftPM runs on Linux exactly as on macOS; and
-the bubblewrap mount policy, leaving only the network namespace. Rename the
-`native-builder` component to `sandbox` for the host environment record and
-SwiftPM overlay it still owns, and the manifest's `builderImageIdentity` to
-the host environment identity. A persistent workspace becomes a task-owned
+the bubblewrap mount policy, leaving only the network namespace. The
+`native-builder` component becomes `linux-host`, owning only the host
+environment record, and the manifest's `builderImageIdentity` becomes the host
+environment identity. A persistent workspace becomes a task-owned
 directory in the store; its separate identity and volume model are deleted.
 Narrow `SwiftBuildContext` to native host contexts plus Android.
 
@@ -130,16 +131,19 @@ Gate: identities of unchanged tasks change at most once, in this phase; no
 source constructs a mount or translates a path; host tests pass; protected
 main stays green.
 
-Progress: Linux actions run as `LinuxCommand`s at real paths, wrapped by the
-runtime in a network namespace (`bwrap --dev-bind / / --unshare-net`) unless
-they declare network access. `SandboxExecution`, its mounts and policies,
-`sandbox/entrypoint.sh`, the SwiftPM overlay and package-root views, path
-translation, and sandbox run observations are deleted; SwiftPM runs on Linux
-as on macOS, after a networked task resolves its locked dependencies. A
-persistent workspace is a directory under the store's `workspaces` root. The
-`sandbox` component still owns the host environment record, and
-`SwiftBuildContext` still carries Android; renaming the component and
-narrowing the context remain.
+Status: implemented; protected main's run is the gate. Linux actions run as
+`LinuxCommand`s at real paths, wrapped by the runtime in a network namespace
+(`bwrap --dev-bind / / --unshare-net`) unless they declare network access.
+`SandboxExecution`, its mounts and policies, `sandbox/entrypoint.sh`, the
+SwiftPM overlay and package-root views, path translation, sandbox run
+observations, `ExecutionPlatform`'s execution environment, and
+`SwiftBuildTarget.triple` are deleted. SwiftPM runs on Linux as on macOS,
+after a networked task resolves its locked dependencies. A persistent
+workspace is a directory under the store's `workspaces` root. The host
+environment record belongs to the `linux-host` component at
+`collider/linux-host`, and the Linux build lane is `linuxBuild`. Task
+identities changed once, with the encoding test's pinned digest. Both
+Collider host packages pass.
 
 ## Phase 5: Separate storage inventory, policy, and mutation
 

@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import Synchronization
 import SystemPackage
 import Testing

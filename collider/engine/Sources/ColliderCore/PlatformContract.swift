@@ -27,32 +27,22 @@ public struct RunnerPlatform: Codable, Hashable, Sendable {
 }
 
 public struct ExecutionPlatform: Codable, Hashable, Sendable {
-    public enum Environment: String, Codable, Hashable, Sendable {
-        case native
-        case sandbox
-    }
-
-    public let environment: Environment
     public let operatingSystem: PlatformOperatingSystem
     public let architecture: PlatformArchitecture
 
     public init(
-        environment: Environment,
         operatingSystem: PlatformOperatingSystem,
         architecture: PlatformArchitecture
     ) {
-        self.environment = environment
         self.operatingSystem = operatingSystem
         self.architecture = architecture
     }
 
     public static let macOSARM64Native = ExecutionPlatform(
-        environment: .native,
         operatingSystem: .macOS,
         architecture: .arm64)
 
     public static let linuxX86_64Native = ExecutionPlatform(
-        environment: .native,
         operatingSystem: .linux,
         architecture: .x86_64)
 }
@@ -183,7 +173,6 @@ public struct BuildExecutorContext: Hashable, Sendable {
     /// Native execution on this role's own host.
     public var host: ExecutionPlatform {
         ExecutionPlatform(
-            environment: .native,
             operatingSystem: runner.operatingSystem,
             architecture: runner.architecture)
     }

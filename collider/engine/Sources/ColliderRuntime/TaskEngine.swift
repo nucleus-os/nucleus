@@ -83,19 +83,19 @@ public struct TaskExecutionOptions: Sendable {
 /// machinery than the wall clock it saves is worth.
 public struct TaskLaneLimits: Hashable, Sendable {
     public let lightweight: Int
-    public let sandbox: Int
+    public let linuxBuild: Int
 
-    public init(lightweight: Int = 4, sandbox: Int = 1) {
+    public init(lightweight: Int = 4, linuxBuild: Int = 1) {
         precondition(lightweight > 0)
-        precondition(sandbox > 0)
+        precondition(linuxBuild > 0)
         self.lightweight = lightweight
-        self.sandbox = sandbox
+        self.linuxBuild = linuxBuild
     }
 
     fileprivate func limit(for lane: TaskExecutionLane) -> Int {
         switch lane {
         case .lightweight: lightweight
-        case .sandbox: sandbox
+        case .linuxBuild: linuxBuild
         case .hostExclusive: 1
         }
     }
@@ -267,7 +267,7 @@ private func estimatedCriticalPathPriorities(
         return switch plan.lane {
         case .lightweight: 1_000_000_000
         case .hostExclusive: 10_000_000_000
-        case .sandbox: 60_000_000_000
+        case .linuxBuild: 60_000_000_000
         }
     }
 

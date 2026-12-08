@@ -91,7 +91,7 @@ import Testing
                 isClean: false,
                 explanation: "dirty",
                 coordinates: nil,
-                lane: .sandbox),
+                lane: .linuxBuild),
             TaskPlanEntry(
                 task: second,
                 identity: identity,
@@ -119,7 +119,7 @@ import Testing
             runID: runID,
             payload: .operation(.started(progressOperation(task: first)))))
     snapshot = reducer.progressSnapshot(at: progressDate(3))
-    #expect(snapshot.activeRows.first?.lane == .sandbox)
+    #expect(snapshot.activeRows.first?.lane == .linuxBuild)
     #expect(snapshot.activeRows.first?.detail == .operation("compile"))
 
     try reducer.consume(
@@ -318,7 +318,7 @@ import Testing
     ) -> TaskPlanEntry {
         let workload = TaskDurationWorkload(
             task: task,
-            lane: .sandbox,
+            lane: .linuxBuild,
             coordinates: nil,
             mode: "release")
         return TaskPlanEntry(
@@ -327,7 +327,7 @@ import Testing
             isClean: false,
             explanation: "dirty",
             coordinates: nil,
-            lane: .sandbox,
+            lane: .linuxBuild,
             durationWorkload: workload,
             durationEstimate: TaskDurationEstimate(
                 workload: workload,

@@ -1,5 +1,5 @@
 import ColliderCore
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 enum BenchmarkEntrypoints {
@@ -52,7 +52,7 @@ enum BenchmarkColliderRecipe: ColliderComponent {
     ) throws -> ComponentDefinition {
         let native = try context.configuration(
             SandboxGraphConfiguration.self,
-            for: SandboxColliderRecipe.descriptor.id)
+            for: LinuxHostColliderRecipe.descriptor.id)
         let targetArtifacts = try native.artifacts(
             for: NativeLinuxTarget.builder)
         let swiftPM = try context.swiftPM(
@@ -170,7 +170,7 @@ enum SanitizerColliderRecipe: ColliderComponent {
     ) throws -> ComponentDefinition {
         let native = try context.configuration(
             SandboxGraphConfiguration.self,
-            for: SandboxColliderRecipe.descriptor.id)
+            for: LinuxHostColliderRecipe.descriptor.id)
         let targetArtifacts = try native.artifacts(
             for: NativeLinuxTarget.builder)
         var tasks: [TaskDeclaration] = []

@@ -22,8 +22,7 @@ public struct LinuxNetworkNamespace: Sendable {
     /// Whether an action's commands run in a namespace: native Linux
     /// execution that declares no network access.
     public static func applies(to requirements: ActionRequirements) -> Bool {
-        requirements.executionPlatform.environment == .native
-            && requirements.executionPlatform.operatingSystem == .linux
+        requirements.executionPlatform.operatingSystem == .linux
             && requirements.networkAccess == .none
     }
 

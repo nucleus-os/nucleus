@@ -1,7 +1,7 @@
 import CEFColliderRecipe
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 import Testing
 
@@ -78,8 +78,8 @@ private func manifestJSON(
 @Test func everyTargetPackagesFromItsOwnDigestPinnedDownload() throws {
     let root = FilePath("/state")
     var producer = TaskBuilder(
-        id: TaskID(rawValue: "sandbox.host-environment"),
-        component: ComponentID(rawValue: "sandbox"))
+        id: TaskID(rawValue: "linux-host.environment"),
+        component: ComponentID(rawValue: "linux-host"))
     let environmentRecord: ArtifactReference = try producer.output(
         "image-id", path: root.appending("native/image-id"), validation: .regularFile)
     let layout = CEFLayout(
@@ -89,7 +89,7 @@ private func manifestJSON(
         manifest: FilePath(repositoryRoot.appendingPathComponent("cef/distribution.json").path),
         entrypoint: FilePath(repositoryRoot.appendingPathComponent("cef/entrypoint.sh").path),
         layout: layout,
-        builder: NativeSandboxBaseConfiguration(
+        builder: LinuxHostBaseConfiguration(
             environmentRecord: environmentRecord,
             ccache: root.appending("ccache"),
             workspaceRoot: root.appending("workspaces"),
@@ -108,7 +108,7 @@ private func manifestJSON(
             #expect(Set(distribution.dependencies).isSuperset(of: [CEFTaskIDs.unpack(target)]))
             #expect(
                 Set(distribution.dependencies).contains(
-                    TaskID(rawValue: "sandbox.host-environment")))
+                    TaskID(rawValue: "linux-host.environment")))
             #expect(
                 try task(CEFTaskIDs.unpack(target)).dependencies == [CEFTaskIDs.download(target)])
         }

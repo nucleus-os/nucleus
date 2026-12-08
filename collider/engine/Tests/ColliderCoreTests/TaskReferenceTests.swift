@@ -283,5 +283,5 @@ private func inertActionFileSystem() -> ActionFileSystem {
 /// A Linux build is given the whole machine, which is only sound while one
 /// runs at a time.
 @Test func oneLinuxBuildRunsAtATime() {
-    #expect(TaskLaneLimits().sandbox == 1)
+    #expect(TaskLaneLimits().linuxBuild == 1)
 }

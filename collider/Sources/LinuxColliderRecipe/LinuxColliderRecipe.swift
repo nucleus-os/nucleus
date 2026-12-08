@@ -1,6 +1,6 @@
 import ColliderCore
 import LinuxPackageContracts
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import ShellColliderRecipe
 import SystemPackage
 
@@ -204,7 +204,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
     ) throws -> ComponentDefinition {
         let native = try context.configuration(
             SandboxGraphConfiguration.self,
-            for: SandboxColliderRecipe.descriptor.id)
+            for: LinuxHostColliderRecipe.descriptor.id)
         let runtimeArtifact = try context.configuration(
             LinuxRuntimeArtifactConfiguration.self,
             for: descriptor.id)

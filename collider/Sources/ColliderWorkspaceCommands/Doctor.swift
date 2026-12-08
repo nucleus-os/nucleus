@@ -2,7 +2,7 @@ import ArgumentParser
 import ColliderCore
 import ColliderRuntime
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 enum DoctorScope: String, CaseIterable, ExpressibleByArgument {
@@ -141,7 +141,7 @@ struct WorkspaceDoctor {
     private var linuxRolePrerequisites: [HostPrerequisite] {
         [swiftVersion(scope: "runtime"), hostSwiftPMDriver(scope: "runtime")]
             + executables(["git", "tar", "python3", "unzip", "bwrap"], scope: "runtime")
-            + [linuxPackages(scope: "runtime"), buildSandbox(scope: "runtime")]
+            + [linuxPackages(scope: "runtime"), networkNamespace(scope: "runtime")]
     }
 
     private func linuxPackages(scope: String) -> HostPrerequisite {
@@ -171,9 +171,9 @@ struct WorkspaceDoctor {
         }
     }
 
-    private func buildSandbox(scope: String) -> HostPrerequisite {
+    private func networkNamespace(scope: String) -> HostPrerequisite {
         HostPrerequisite(
-            id: "build-sandbox",
+            id: "network-namespace",
             scope: scope,
             description: "bubblewrap creates the network namespace Linux commands run in",
             remediation:
@@ -232,30 +232,20 @@ struct WorkspaceDoctor {
                 scope: "cef")
     }
 
-    /// The host answers package-graph questions with the SwiftPM fork the
-    /// Linux overlay carries, so the two must be one revision. A host build of
-    /// a modified or different fork would describe a graph no container build
-    /// shares.
+    /// The host answers package-graph questions with the driver the launcher
+    /// builds from the pinned SwiftPM checkout.
     private func hostSwiftPMDriver(scope: String) -> HostPrerequisite {
-        let overlayInputs = context.root.appending(
-            "collider/sandbox/swiftpm-overlay-inputs.json")
-        return HostPrerequisite(
+        HostPrerequisite(
             id: "host-swiftpm-driver",
             scope: scope,
-            description: "host SwiftPM driver built from the overlay's SwiftPM revision",
+            description: "host SwiftPM driver built from the pinned SwiftPM checkout",
             remediation:
                 "run Collider through the installed `collider` command, which rebuilds "
-                + "the driver from swift-sdk/source/swift-package-manager; that "
-                + "submodule and swiftPackageManagerRevision in \(overlayInputs) "
-                + "must name the same commit"
+                + "the driver from swift-sdk/source/swift-package-manager"
         ) {
             guard
                 let driver = try? HostSwiftPMDriver(
-                    processEnvironment: ProcessInfo.processInfo.environment),
-                let data = try? Data(contentsOf: URL(fileURLWithPath: overlayInputs.string)),
-                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let overlay = object["swiftPackageManagerRevision"] as? String,
-                driver.revision == overlay
+                    processEnvironment: ProcessInfo.processInfo.environment)
             else { return nil }
             return "\(driver.revision) at \(driver.executable)"
         }

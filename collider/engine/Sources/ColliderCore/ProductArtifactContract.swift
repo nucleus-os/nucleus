@@ -472,7 +472,6 @@ public struct ProductArtifactQualificationCapability: Codable, Hashable, Sendabl
         case .nativeLinuxKernel, .nativeLinuxPerformance, .release,
             .physicalGPU, .physicalDRM:
             guard runnerPlatform.operatingSystem == .linux,
-                executionPlatform.environment == .native,
                 executionPlatform.operatingSystem == .linux,
                 runnerPlatform.architecture == executionPlatform.architecture,
                 !binaryTranslation
@@ -665,7 +664,6 @@ extension IdentityEncoder {
     }
 
     fileprivate mutating func append(platform: ExecutionPlatform) {
-        appendEnum(platform.environment)
         appendEnum(platform.operatingSystem)
         appendEnum(platform.architecture)
     }

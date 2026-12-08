@@ -61,7 +61,7 @@ package struct NativeLinuxTarget: Hashable, Sendable {
 
 /// The Linux role's recorded host environment and the store directories its
 /// tasks share.
-package struct NativeSandboxBaseConfiguration: Sendable {
+package struct LinuxHostBaseConfiguration: Sendable {
     package let environmentRecord: ArtifactReference
     package let ccache: FilePath
     /// Where persistent workspaces live: one directory per workspace identity.
@@ -87,14 +87,14 @@ package struct NativeSandboxBaseConfiguration: Sendable {
     package var environmentRecordPath: FilePath { environmentRecord.path }
 }
 
-package struct NativeSandboxConfiguration: Sendable {
-    package let base: NativeSandboxBaseConfiguration
+package struct LinuxHostConfiguration: Sendable {
+    package let base: LinuxHostBaseConfiguration
     /// The Linux build role's own system, which is the sysroot every native
     /// build compiles and links against: its identity is the recorded host
     /// environment.
     package let nativeSysroot: ArtifactReference
 
-    package init(base: NativeSandboxBaseConfiguration, nativeSysroot: ArtifactReference) {
+    package init(base: LinuxHostBaseConfiguration, nativeSysroot: ArtifactReference) {
         self.base = base
         self.nativeSysroot = nativeSysroot
     }
@@ -134,12 +134,12 @@ package struct NativeSandboxConfiguration: Sendable {
 }
 
 package struct SandboxGraphConfiguration: RecipeConfiguration {
-    package let builder: NativeSandboxConfiguration
+    package let builder: LinuxHostConfiguration
     package let nativeSDKRoot: FilePath
     package let targetArtifacts: [NativeLinuxTarget: ArtifactReferenceSet]
 
     package init(
-        builder: NativeSandboxConfiguration,
+        builder: LinuxHostConfiguration,
         nativeSDKRoot: FilePath,
         targetArtifacts: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
     ) {

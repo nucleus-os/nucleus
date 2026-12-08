@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 /// Builds the SDK consumer fixture on Linux the way an application developer
@@ -16,7 +16,7 @@ struct LinuxSDKConsumer {
         fixture: FilePath,
         snapshot: ArtifactReference,
         workspace: FilePath,
-        builder: NativeSandboxConfiguration,
+        builder: LinuxHostConfiguration,
         lock: TaskLock
     ) throws {
         let hostSwift = ArtifactInput.tool(.path("/usr/bin/swift"))

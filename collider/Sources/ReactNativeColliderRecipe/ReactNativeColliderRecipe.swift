@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 package enum ReactNativeTaskIDs {
@@ -94,7 +94,7 @@ public enum ReactNativeColliderRecipe {
     ) throws -> PreparedComponent {
         let native = try context.configuration(
             SandboxGraphConfiguration.self,
-            for: SandboxColliderRecipe.descriptor.id)
+            for: LinuxHostColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         let javascript = try installJavaScriptDependencies(
             root: root,
@@ -479,7 +479,7 @@ public enum ReactNativeColliderRecipe {
         dependencies: ArtifactReference,
         skiaExternalSources: ArtifactReference,
         icuLibrary: ArtifactReference,
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) throws -> HermesArtifacts {
         let source = root.appending("third-party/hermes")
         let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/hermes")
@@ -612,7 +612,7 @@ public enum ReactNativeColliderRecipe {
         environment: [String: String],
         target: NativeLinuxTarget,
         dependencies: ArtifactReference,
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) throws -> SupportLibraryArtifacts {
         let artifacts = sdkRoot.appending("rn/lib/rn/support")
         let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
@@ -725,7 +725,7 @@ public enum ReactNativeColliderRecipe {
         boost: ArtifactReference,
         hermes: HermesArtifacts,
         support: SupportLibraryArtifacts,
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) throws -> CxxRuntimeArtifacts {
         let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/runtime")
         let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
@@ -1302,7 +1302,7 @@ private struct ReactNativeBuildWorkspaces {
     let intermediates: LinuxCommandWorkspace
     let compilerCache: LinuxCommandWorkspace
 
-    init(component: String, target: NativeLinuxTarget, builder: NativeSandboxConfiguration) {
+    init(component: String, target: NativeLinuxTarget, builder: LinuxHostConfiguration) {
         intermediates = builder.workspace(
             PersistentWorkspaceDeclaration(
                 identity: PersistentWorkspaceIdentity(
@@ -1353,7 +1353,7 @@ private func nativeCMake(
     nodeModules: FilePath,
     environment: [String: String],
     target: NativeLinuxTarget,
-    builder: NativeSandboxConfiguration,
+    builder: LinuxHostConfiguration,
     workspaces: ReactNativeBuildWorkspaces,
     compileDefinitions: [String] = [],
     additionalCXXFlags: [String] = [],
@@ -1381,7 +1381,7 @@ private func nativeNinja(
     nodeModules: FilePath,
     environment: [String: String],
     target: NativeLinuxTarget,
-    builder: NativeSandboxConfiguration,
+    builder: LinuxHostConfiguration,
     workspaces: ReactNativeBuildWorkspaces,
     inputs: [FilePath] = []
 ) -> LinuxCommand {
@@ -1401,7 +1401,7 @@ private func nativeNinja(
 private func nativeOperation(
     root: FilePath,
     nodeModules: FilePath,
-    builder: NativeSandboxConfiguration,
+    builder: LinuxHostConfiguration,
     command: [String],
     environment: [String: String],
     target: NativeLinuxTarget,

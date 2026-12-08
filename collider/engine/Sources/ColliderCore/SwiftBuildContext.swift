@@ -21,7 +21,6 @@ public enum SwiftBuildTarget: Hashable, Sendable {
     /// Uses SwiftPM's default host target. The identity names the resolved host
     /// platform without forcing a `--triple` argument.
     case host(identity: String)
-    case triple(String)
     case swiftSDK(name: String, targetTriple: String)
 }
 
@@ -205,9 +204,6 @@ public struct SwiftBuildContext: Hashable, Sendable {
         case .host(let identity):
             encoder.append("host")
             encoder.append(identity)
-        case .triple(let triple):
-            encoder.append("triple")
-            encoder.append(triple)
         case .swiftSDK(let name, let targetTriple):
             encoder.append("swift-sdk")
             encoder.append(name)
@@ -454,9 +450,6 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         ]
         if let debugInformationFormat = context.debugInformationFormat {
             arguments += ["-debug-info-format", debugInformationFormat.rawValue]
-        }
-        if case .triple(let triple) = context.target {
-            arguments += ["--triple", triple]
         }
         if case .swiftSDK(let name, let targetTriple) = context.target {
             arguments += ["--swift-sdk", name, "--triple", targetTriple]

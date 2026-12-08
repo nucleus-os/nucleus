@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 /// Skia for the SDK's Linux applications: a SwiftPM artifact bundle holding one
@@ -75,7 +75,7 @@ struct LinuxSkiaSDKBundle {
         externalSources: ArtifactReference,
         headerRoots: (checkout: FilePath, dependencies: FilePath),
         bridgeSources: [FilePath],
-        builder: NativeSandboxConfiguration,
+        builder: LinuxHostConfiguration,
         lock: TaskLock
     ) throws {
         var tasks: [TaskDeclaration] = []
@@ -205,7 +205,7 @@ struct LinuxSkiaSDKBundle {
         workingDirectory: FilePath,
         inputs: [FilePath],
         output: FilePath,
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) -> LinuxCommand {
         LinuxCommand(
             artifactTarget: .linuxBuild,

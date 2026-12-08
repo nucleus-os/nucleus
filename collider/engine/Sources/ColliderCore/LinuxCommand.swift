@@ -193,7 +193,7 @@ public struct LinuxCommandPipeline: Sendable {
         return ActionRequirements(
             effects: effects,
             persistentWorkspaceEffects: workspaces,
-            lane: .sandbox,
+            lane: .linuxBuild,
             executionPlatform: .linuxBuild,
             artifactTarget: commands.first?.artifactTarget)
     }

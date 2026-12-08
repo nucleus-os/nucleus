@@ -259,7 +259,7 @@ private struct FixtureReport: Codable, Equatable {
     try console.progress(
         progressSnapshot(task: lowered, additionalActiveTask: plain))
 
-    #expect(standardError.text.contains("core:NucleusCore [sandbox]  compile\n"))
+    #expect(standardError.text.contains("core:NucleusCore [linuxBuild]  compile\n"))
     #expect(standardError.text.contains("core.skia [lightweight]  running\n"))
     #expect(!standardError.text.contains("swift.package.build.sha256:abc123"))
 }
@@ -513,7 +513,7 @@ private struct FixtureReport: Codable, Equatable {
 
     #expect(standardError.text.contains("fixture.verbose | first\n"))
     #expect(standardError.text.contains("fixture.verbose | second\n"))
-    #expect(standardError.text.contains("fixture.verbose [sandbox]  second"))
+    #expect(standardError.text.contains("fixture.verbose [linuxBuild]  second"))
     #expect(standardError.text.hasSuffix("fixture.sibling [lightweight]  running"))
 }
 
@@ -552,7 +552,7 @@ private func progressSnapshot(
     var activeRows = [
         RunProgressRow(
             task: task,
-            lane: .sandbox,
+            lane: .linuxBuild,
             startedAt: "2026-08-08T00:00:00Z",
             detail: .operation("compile"))
     ]

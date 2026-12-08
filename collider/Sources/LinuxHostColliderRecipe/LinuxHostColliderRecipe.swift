@@ -3,21 +3,21 @@ import Foundation
 import SystemPackage
 
 package enum SandboxTaskIDs {
-    package static let dependencies = TaskID(rawValue: "sandbox.host-environment")
+    package static let dependencies = TaskID(rawValue: "linux-host.environment")
 }
 
-package struct SandboxArtifacts: Sendable {
+package struct LinuxHostArtifacts: Sendable {
     package let component: ComponentDefinition
-    package let configuration: NativeSandboxBaseConfiguration
+    package let configuration: LinuxHostBaseConfiguration
 }
 
 /// The Linux role's recorded host environment: the toolchain, packages, and
 /// NDK every Linux task's identity names, and the compiler cache they share.
-public enum SandboxColliderRecipe {
+public enum LinuxHostColliderRecipe {
     public static let descriptor = ComponentDescriptor(
-        id: ComponentID(rawValue: "sandbox"),
-        canonicalName: "sandbox",
-        directoryName: "collider/sandbox")
+        id: ComponentID(rawValue: "linux-host"),
+        canonicalName: "linux-host",
+        directoryName: "collider/linux-host")
 
     package static func prepare(
         repositoryRoot: FilePath,
@@ -25,7 +25,7 @@ public enum SandboxColliderRecipe {
         workspaceRoot: FilePath,
         ccache: FilePath,
         environment: [String: String]
-    ) throws -> SandboxArtifacts {
+    ) throws -> LinuxHostArtifacts {
         let hostEnvironmentRecordPath = cacheRoot.appending("dependency-image-id")
         var dependencyBuilder = TaskBuilder(
             id: SandboxTaskIDs.dependencies,
@@ -53,13 +53,13 @@ public enum SandboxColliderRecipe {
                     record: cacheRoot.appending("host-environment"),
                     environmentRecord: hostEnvironmentRecordPath,
                     ccache: ccache)))
-        let configuration = NativeSandboxBaseConfiguration(
+        let configuration = LinuxHostBaseConfiguration(
             environmentRecord: hostEnvironmentRecord,
             ccache: ccache,
             workspaceRoot: workspaceRoot,
             environment: environment,
             androidNDKRoot: NativeLinuxTarget.androidNDKRoot.string)
-        return SandboxArtifacts(
+        return LinuxHostArtifacts(
             component: try ComponentDefinition(
                 descriptor: descriptor,
                 tasks: [dependencyTask],
@@ -68,7 +68,7 @@ public enum SandboxColliderRecipe {
                 ],
                 storage: [
                     StorageDeclaration(
-                        id: "sandbox-metadata",
+                        id: "linux-host-metadata",
                         owner: descriptor.id,
                         producers: [.task(dependencyTask.id)],
                         storageClass: .cache,

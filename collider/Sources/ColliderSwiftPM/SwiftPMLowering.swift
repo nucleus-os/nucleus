@@ -645,7 +645,7 @@ private struct SwiftPMAction: ColliderAction {
                 ActionEffect(.read, scope: .input(packageRoot)),
                 ActionEffect(.readWrite, scope: .scratch(scratchPath)),
             ] + linkedLibraryDirectories.map { ActionEffect(.read, scope: .input($0)) },
-            lane: platform.operatingSystem == .macOS ? .hostExclusive : .sandbox,
+            lane: platform.operatingSystem == .macOS ? .hostExclusive : .linuxBuild,
             executionPlatform: platform,
             artifactTarget: artifactTarget)
     }

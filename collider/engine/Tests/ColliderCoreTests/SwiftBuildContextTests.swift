@@ -61,13 +61,13 @@ private let fixturePackageRoot = FilePath("/workspace")
     let swiftBuild = SwiftBuildContext(
         packageRoot: fixturePackageRoot,
         configuration: .release,
-        target: .triple("x86_64-unknown-linux-gnu"),
+        target: .host(identity: "x86_64-unknown-linux-gnu"),
         toolchainIdentity: "swiftc@fixture")
     let native = SwiftBuildContext(
         packageRoot: fixturePackageRoot,
         buildSystem: .native,
         configuration: .release,
-        target: .triple("x86_64-unknown-linux-gnu"),
+        target: .host(identity: "x86_64-unknown-linux-gnu"),
         toolchainIdentity: "swiftc@fixture")
 
     #expect(swiftBuild.identityBytes != native.identityBytes)
@@ -94,7 +94,7 @@ private let fixturePackageRoot = FilePath("/workspace")
         packageRoot: fixturePackageRoot,
         configuration: .release,
         debugInformationFormat: SwiftDebugInformationFormat.none,
-        target: .triple("aarch64-unknown-linux-gnu"),
+        target: .host(identity: "aarch64-unknown-linux-gnu"),
         toolchainIdentity: "swiftc@fixture",
         sanitizer: "address",
         traits: ["diagnostics", "renderer"],
@@ -121,7 +121,6 @@ private let fixturePackageRoot = FilePath("/workspace")
             "--scratch-path", scratch.string,
             "--package-path", fixturePackageRoot.string,
             "-debug-info-format", "none",
-            "--triple", "aarch64-unknown-linux-gnu",
             "--sanitize", "address",
             "--traits", "diagnostics,renderer",
             "-Xswiftc", "-enable-a",
@@ -161,7 +160,6 @@ private let fixturePackageRoot = FilePath("/workspace")
                 "--scratch-path", scratch.string,
                 "--package-path", fixturePackageRoot.string,
                 "-debug-info-format", "none",
-                "--triple", "aarch64-unknown-linux-gnu",
                 "--sanitize", "address",
                 "--traits", "diagnostics,renderer",
                 "-Xswiftc", "-enable-a",
@@ -379,7 +377,7 @@ private let fixturePackageRoot = FilePath("/workspace")
             context: SwiftBuildContext(
                 packageRoot: fixturePackageRoot,
                 configuration: configuration,
-                target: .triple("aarch64-unknown-linux-gnu"),
+                target: .host(identity: "aarch64-unknown-linux-gnu"),
                 toolchainIdentity: "swiftc@fixture"),
             scratchPath: FilePath("/scratch/\(configuration.rawValue)"))
     }

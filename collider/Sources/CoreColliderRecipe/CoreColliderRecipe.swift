@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 package enum CoreEntrypoints {
@@ -107,7 +107,7 @@ public enum CoreColliderRecipe: ColliderComponent {
     ) throws -> ComponentArtifacts {
         let native = try context.configuration(
             SandboxGraphConfiguration.self,
-            for: SandboxColliderRecipe.descriptor.id)
+            for: LinuxHostColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         let skiaInputRoot = context.cacheRoot.appending("inputs/skia")
         let skiaSourceRoot = skiaMaterializationRoot(cacheRoot: context.cacheRoot)
@@ -724,7 +724,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         downloadRoot: FilePath,
         materializationRoot: FilePath,
         environment: [String: String],
-        builder: NativeSandboxBaseConfiguration
+        builder: LinuxHostBaseConfiguration
     ) throws -> SkiaSourceArtifacts {
         let skia = root.appending("third-party/skia")
         let gnArchive = downloadRoot.appending("gn-linux-arm64.zip")
@@ -873,7 +873,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         environment: [String: String],
         target: NativeLinuxTarget,
         sources: SkiaSourceArtifacts,
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) throws -> SkiaBuildArtifacts {
         try skiaTask(
             id: CoreTaskIDs.skia(target),
@@ -894,7 +894,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         minimumAndroidAPI: UInt32,
         environment: [String: String],
         sources: SkiaSourceArtifacts,
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) throws -> SkiaBuildArtifacts {
         // The image's own NDK, named by the manifest that puts it there. This
         // was a literal, and an NDK bump moved the directory out from under it.
@@ -1733,7 +1733,7 @@ private struct InstallSkiaGNAction: ColliderAction {
     init(
         archive: FilePath,
         executable: FilePath,
-        builder: NativeSandboxBaseConfiguration
+        builder: LinuxHostBaseConfiguration
     ) {
         self.executable = executable
         let output = executable.removingLastComponent()
@@ -1914,7 +1914,7 @@ private func skiaTask(
     artifactTarget: ArtifactTarget,
     sandboxEnvironment: [String: String],
     sources: CoreColliderRecipe.SkiaSourceArtifacts,
-    builder: NativeSandboxConfiguration
+    builder: LinuxHostConfiguration
 ) throws -> CoreColliderRecipe.SkiaBuildArtifacts {
     let gn = sources.gn
     let skia = root.appending("third-party/skia")

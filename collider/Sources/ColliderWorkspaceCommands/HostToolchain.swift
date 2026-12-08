@@ -1,5 +1,5 @@
 import ColliderCore
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import ColliderRuntime
 import Foundation
 import SystemPackage

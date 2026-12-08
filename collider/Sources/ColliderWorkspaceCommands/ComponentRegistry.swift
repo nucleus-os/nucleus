@@ -6,7 +6,7 @@ import CompositorColliderRecipe
 import CoreColliderRecipe
 import Foundation
 import LinuxColliderRecipe
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import ReactNativeColliderRecipe
 import ReleaseGateColliderRecipe
 import ShellColliderRecipe
@@ -49,12 +49,12 @@ package struct ComponentRegistry {
         let productEnvironment = recipeEnvironment.merging(
             productProvenanceEnvironment,
             uniquingKeysWith: { _, provenance in provenance })
-        let sandboxCache = context.cacheRoot
-        let sandboxBase = try SandboxColliderRecipe.prepare(
+        let linuxHostCache = context.cacheRoot
+        let sandboxBase = try LinuxHostColliderRecipe.prepare(
             repositoryRoot: context.root,
-            cacheRoot: sandboxCache.appending("build-sandbox/native"),
-            workspaceRoot: sandboxCache.appending("workspaces"),
-            ccache: sandboxCache.appending("ccache/native"),
+            cacheRoot: linuxHostCache.appending("linux-host"),
+            workspaceRoot: linuxHostCache.appending("workspaces"),
+            ccache: linuxHostCache.appending("ccache/native"),
             environment: recipeEnvironment)
         let androidToolchain = try AndroidToolchainVersions.load(
             workspaceRoot: context.root)
@@ -64,7 +64,7 @@ package struct ComponentRegistry {
             inputsFile: context.layout.swiftSDK.appending("toolchain-inputs.json"),
             cacheRoot: context.cacheRoot.appending("swift-android-sdk"),
             ndkRoot: NativeLinuxTarget.androidNDKRoot)
-        let nativeConfiguration = NativeSandboxConfiguration(
+        let nativeConfiguration = LinuxHostConfiguration(
             base: sandboxBase.configuration,
             nativeSysroot: sandboxBase.configuration.environmentRecord)
         var buildContexts: [RecipeBuildContextID: SwiftPMInvocation] = [
@@ -103,7 +103,7 @@ package struct ComponentRegistry {
             toolchain: androidToolchain,
             sdk: androidSDK)
         var configurations: [ComponentID: any RecipeConfiguration] = [
-            SandboxColliderRecipe.descriptor.id:
+            LinuxHostColliderRecipe.descriptor.id:
                 SandboxGraphConfiguration(
                     builder: nativeConfiguration,
                     nativeSDKRoot: context.nativeSDKRoot.removingLastComponent())
@@ -144,7 +144,7 @@ package struct ComponentRegistry {
             targetArtifacts[target, default: ArtifactReferenceSet()]
                 .append(nativeConfiguration.nativeSysroot)
         }
-        configurations[SandboxColliderRecipe.descriptor.id] =
+        configurations[LinuxHostColliderRecipe.descriptor.id] =
             SandboxGraphConfiguration(
                 builder: nativeConfiguration,
                 nativeSDKRoot: context.nativeSDKRoot.removingLastComponent(),
@@ -244,7 +244,7 @@ package struct ComponentRegistry {
         let shell = ShellColliderRecipe.descriptor.id
         let collider = ColliderSelfComponent.descriptor.id
         let runtime = Set([
-            SandboxColliderRecipe.descriptor.id,
+            LinuxHostColliderRecipe.descriptor.id,
             core,
             reactNative,
             wayland,
@@ -510,7 +510,7 @@ package struct ComponentRegistry {
                 ])
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [
-            "all", "runtime", "linux", "sandbox", "core",
+            "all", "runtime", "linux", "linux-host", "core",
             "react-native", "rn", "wayland", "compositor", "shell",
             "cef",
         ]
@@ -851,7 +851,7 @@ package struct ComponentRegistry {
         configuration: SwiftBuildConfiguration = .debug,
         sanitizer: String? = nil,
         linkerFlags additionalLinkerFlags: [String] = [],
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) async throws -> SwiftPMInvocation {
         let root = context.layout.root
         let target = NativeLinuxTarget(architecture: architecture)
@@ -924,7 +924,7 @@ package struct ComponentRegistry {
     }
 
     private func linuxAssemblerSwiftPMInvocation(
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) async throws -> SwiftPMInvocation {
         let sourceID = try LinuxToolchainPin.load(
             from: context.layout.swiftSDK.appending("toolchain-inputs.json")

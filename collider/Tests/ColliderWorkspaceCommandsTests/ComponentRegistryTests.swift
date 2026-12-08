@@ -9,7 +9,7 @@ import CoreColliderRecipe
 import Foundation
 import LinuxColliderRecipe
 import LinuxPackageContracts
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import ReactNativeColliderRecipe
 import ReleaseGateColliderRecipe
 import ShellColliderRecipe
@@ -282,7 +282,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     let storageOwners = Dictionary(
         uniqueKeysWithValues: withoutLinuxOperations.storage.map { ($0.id, $0.owner.rawValue) })
     #expect(storageOwners["collider-state"] == ColliderStorageComponent.descriptor.id.rawValue)
-    #expect(storageOwners["sandbox-metadata"] == "sandbox")
+    #expect(storageOwners["linux-host-metadata"] == "linux-host")
     #expect(storageOwners["core-skia-inputs"] == "core")
     #expect(storageOwners["rn-boost-inputs"] == "rn")
     #expect(storageOwners["linux-x86_64-runtime-generations"] == "linux")
@@ -297,12 +297,12 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(sandboxHostEnvironment.dependencies.isEmpty)
     #expect(
         sandboxHostEnvironment.action?.kind
-            == "sandbox.record-host-environment")
+            == "linux-host.record-environment")
     let selectedNativeBootstrap = Set(
         try selectedTasks(
             in: withoutLinuxOperations,
             entrypoint: .bootstrap,
-            selection: "sandbox"))
+            selection: "linux-host"))
     #expect(selectedNativeBootstrap.contains(SandboxTaskIDs.dependencies))
     let persistentWorkspaces = withoutLinuxOperations.components.flatMap(
         \.persistentWorkspaces)
@@ -597,16 +597,16 @@ private func fixtureSandbox(
     environmentRecordPath: FilePath,
     ccache: FilePath,
     environment: [String: String]
-) throws -> NativeSandboxConfiguration {
+) throws -> LinuxHostConfiguration {
     var producer = TaskBuilder(
-        id: TaskID(rawValue: "sandbox.host-environment"),
-        component: ComponentID(rawValue: "sandbox"))
+        id: TaskID(rawValue: "linux-host.environment"),
+        component: ComponentID(rawValue: "linux-host"))
     let environmentRecord: ArtifactReference = try producer.output(
         "image-id",
         path: environmentRecordPath,
         validation: .regularFile)
-    return NativeSandboxConfiguration(
-        base: NativeSandboxBaseConfiguration(
+    return LinuxHostConfiguration(
+        base: LinuxHostBaseConfiguration(
             environmentRecord: environmentRecord,
             ccache: ccache,
             workspaceRoot: environmentRecordPath.removingLastComponent().appending("workspaces"),

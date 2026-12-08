@@ -1,5 +1,5 @@
 import ColliderCore
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 
 package enum ReleaseGateEntrypoints {
     package static let test = ComponentEntrypointID(rawValue: "test.release-gate")
@@ -33,7 +33,7 @@ public enum ReleaseGateColliderRecipe: ColliderComponent {
     ) throws -> ComponentDefinition {
         let native = try context.configuration(
             SandboxGraphConfiguration.self,
-            for: SandboxColliderRecipe.descriptor.id)
+            for: LinuxHostColliderRecipe.descriptor.id)
         let swiftPM = try context.swiftPM(
             .linux(NativeLinuxTarget.builder.architecture, configuration: .release))
         let targetArtifacts = try native.artifacts(

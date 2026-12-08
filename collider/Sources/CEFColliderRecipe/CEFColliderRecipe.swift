@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 package enum CEFTaskIDs {
@@ -38,7 +38,7 @@ public enum CEFColliderRecipe: ColliderComponent {
         try distribution.validate()
         let native = try context.configuration(
             SandboxGraphConfiguration.self,
-            for: SandboxColliderRecipe.descriptor.id)
+            for: LinuxHostColliderRecipe.descriptor.id)
         let layout = CEFLayout(
             cacheRoot: context.cacheRoot.appending("cef"),
             artifactRoot: context.artifactRoot.appending("cef"))
@@ -97,7 +97,7 @@ public enum CEFColliderRecipe: ColliderComponent {
         manifest: FilePath,
         entrypoint: FilePath,
         layout: CEFLayout,
-        builder: NativeSandboxBaseConfiguration
+        builder: LinuxHostBaseConfiguration
     ) throws -> [TaskDeclaration] {
         var tasks: [TaskDeclaration] = []
         for target in CEFTarget.allCases {

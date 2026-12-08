@@ -86,7 +86,6 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
             // Wherever the publishing process runs: the Linux role's host, or a
             // build guest the runtime publisher runs in.
             executionPlatform: ExecutionPlatform(
-                environment: .native,
                 operatingSystem: .linux,
                 architecture: RunnerPlatform.current.architecture),
             artifactTarget: ArtifactTarget(

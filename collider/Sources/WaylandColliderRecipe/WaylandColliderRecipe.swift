@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 package enum WaylandTaskIDs {
@@ -44,7 +44,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
     ) throws -> ComponentArtifacts {
         let native = try context.configuration(
             SandboxGraphConfiguration.self,
-            for: SandboxColliderRecipe.descriptor.id)
+            for: LinuxHostColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         // The Linux build role compiles Wayland natively, and the same build
         // produces the wayland-scanner protocol generation runs.
@@ -118,7 +118,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
         sdkRoot: FilePath,
         environment: [String: String],
         target: NativeLinuxTarget,
-        builder: NativeSandboxConfiguration
+        builder: LinuxHostConfiguration
     ) throws -> NativeSDKArtifacts {
         let source = root.appending("third-party/wayland")
         let sdk = sdkRoot.appending("wayland")
@@ -218,7 +218,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
         generationRoot: FilePath,
         environment: [String: String],
         swiftPM: SwiftPMInvocation,
-        builder: NativeSandboxConfiguration,
+        builder: LinuxHostConfiguration,
         scanner: ExecutableReference
     ) throws -> Generation {
         let protocolsRoot = root.appending("Protocols")
@@ -572,7 +572,7 @@ private func sourceGenerationCommand(
     generatedDirectories: [FilePath],
     generatorScratch: FilePath,
     scannerSDK: FilePath,
-    builder: NativeSandboxConfiguration,
+    builder: LinuxHostConfiguration,
     command: [String],
     environment: [String: String]
 ) -> LinuxCommand {
@@ -631,7 +631,7 @@ private struct WaylandNativeWorkspaces {
     let intermediates: LinuxCommandWorkspace
     let compilerCache: LinuxCommandWorkspace
 
-    init(target: NativeLinuxTarget, builder: NativeSandboxConfiguration) {
+    init(target: NativeLinuxTarget, builder: LinuxHostConfiguration) {
         intermediates = builder.workspace(
             PersistentWorkspaceDeclaration(
                 identity: PersistentWorkspaceIdentity(
@@ -653,7 +653,7 @@ private struct WaylandNativeWorkspaces {
 private func nativeCommand(
     source: FilePath,
     sdk: FilePath,
-    builder: NativeSandboxConfiguration,
+    builder: LinuxHostConfiguration,
     target: NativeLinuxTarget,
     workspaces: WaylandNativeWorkspaces,
     environment: [String: String],

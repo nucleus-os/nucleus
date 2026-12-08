@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import SandboxColliderRecipe
+import LinuxHostColliderRecipe
 import SystemPackage
 
 public struct RuntimeELFReport: Codable, Hashable, Sendable {
@@ -309,8 +309,7 @@ private func linuxArtifactTarget(
     for executionPlatform: ExecutionPlatform
 ) -> ArtifactTarget {
     precondition(
-        executionPlatform.environment == .native
-            && executionPlatform.operatingSystem == .linux)
+        executionPlatform.operatingSystem == .linux)
     precondition(executionPlatform.architecture == .x86_64)
     return .linuxX86_64
 }
