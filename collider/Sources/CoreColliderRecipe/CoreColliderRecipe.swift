@@ -35,6 +35,8 @@ package enum CoreTaskIDs {
     package static let macOSGNInstall = TaskID(rawValue: "core.gn-install.macos-arm64")
     package static let macOSNinjaDownload = TaskID(rawValue: "core.ninja-download.macos-arm64")
     package static let macOSNinjaInstall = TaskID(rawValue: "core.ninja-install.macos-arm64")
+    package static let macOSCCacheDownload = TaskID(rawValue: "core.ccache-download.macos-arm64")
+    package static let macOSCCacheInstall = TaskID(rawValue: "core.ccache-install.macos-arm64")
     package static let macOSSkia = TaskID(rawValue: "core.skia.macos-arm64")
     package static let macOSNativeSDK = TaskID(rawValue: "core.native-sdk.macos-arm64")
 
@@ -219,6 +221,10 @@ public enum CoreColliderRecipe {
             ndk: ndk)
         let macOSSDKRoot = native.nativeSDKRoot.appending(macOSNativeSDKName)
         let macOSTools = try installMacOSBuildTools(downloadRoot: skiaInputRoot)
+        // Under `workspaces/`, beside the Linux build's compiler caches, which
+        // CI restores between runs.
+        let macOSSkiaCompilerCache = context.cacheRoot.appending(
+            "workspaces/core-skia-ccache-macos-arm64")
         let macOSSkiaDependency = skiaDependency(
             platform: macOSNativeSDKName, gnArguments: macOSGNArguments,
             archives: skiaArchives(for: .macOS), builtOn: .macOSARM64Native)
@@ -230,6 +236,7 @@ public enum CoreColliderRecipe {
                 buildDirectory: context.buildRoot.appending("core/skia-macos-arm64"),
                 environment: context.environment,
                 sources: sources,
+                compilerCache: macOSSkiaCompilerCache,
                 tools: macOSTools))
         let macOSNativeSDK = try publishMacOSRenderSDK(
             root: root,
@@ -434,6 +441,8 @@ public enum CoreColliderRecipe {
                         || $0 == CoreTaskIDs.macOSGNInstall.rawValue
                         || $0 == CoreTaskIDs.macOSNinjaDownload.rawValue
                         || $0 == CoreTaskIDs.macOSNinjaInstall.rawValue
+                        || $0 == CoreTaskIDs.macOSCCacheDownload.rawValue
+                        || $0 == CoreTaskIDs.macOSCCacheInstall.rawValue
                         || $0 == CoreTaskIDs.skiaSourceView.rawValue
                 },
                 storageClass: .cache,
@@ -464,6 +473,14 @@ public enum CoreColliderRecipe {
                 safetyRoot: androidSDKRoot,
                 retentionPolicy: .singleWorkingSet))
         storage += [
+            StorageDeclaration(
+                id: "core-skia-ccache-macos-arm64",
+                owner: descriptor.id,
+                producers: [.task(CoreTaskIDs.macOSSkia)],
+                storageClass: .cache,
+                root: macOSSkiaCompilerCache,
+                safetyRoot: macOSSkiaCompilerCache.removingLastComponent(),
+                retentionPolicy: .toolManagedLimit(maximumBytes: 5 * 1_024 * 1_024 * 1_024)),
             StorageDeclaration(
                 id: "core-skia-intermediates-macos-arm64",
                 owner: descriptor.id,
@@ -567,6 +584,7 @@ public enum CoreColliderRecipe {
         package let tasks: [TaskDeclaration]
         package let gn: ExecutableReference
         package let ninja: ExecutableReference
+        package let ccache: ExecutableReference
     }
 
     /// GN and ninja for the macOS host. GN is pinned to the revision the Linux
@@ -605,23 +623,45 @@ public enum CoreColliderRecipe {
             downloadTask: CoreTaskIDs.macOSNinjaDownload,
             installTask: CoreTaskIDs.macOSNinjaInstall,
             downloadRoot: downloadRoot)
+        // The Linux Skia build compiles through the builder image's ccache;
+        // the macOS one through this upstream release, so a rebuild of a
+        // prebuilt with a changed fingerprint recompiles only what changed.
+        let ccache = try installMacOSTool(
+            "ccache",
+            url:
+                "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz",
+            sha256: "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72",
+            member: "ccache-4.14.4-darwin/ccache",
+            permittedRedirectOrigins: [
+                "https://github.com",
+                "https://objects.githubusercontent.com",
+                "https://release-assets.githubusercontent.com",
+            ],
+            acceptedMediaTypes: ["application/octet-stream", "application/gzip"],
+            downloadTask: CoreTaskIDs.macOSCCacheDownload,
+            installTask: CoreTaskIDs.macOSCCacheInstall,
+            downloadRoot: downloadRoot)
         return MacOSBuildTools(
-            tasks: gn.tasks + ninja.tasks, gn: gn.executable, ninja: ninja.executable)
+            tasks: gn.tasks + ninja.tasks + ccache.tasks, gn: gn.executable,
+            ninja: ninja.executable, ccache: ccache.executable)
     }
 
-    /// Downloads a pinned zip holding one executable named `name` and unpacks
-    /// it for host execution.
+    /// Downloads a pinned archive holding one executable named `name` -- a zip
+    /// with it at the root, or a gzipped tarball with it at `member` -- and
+    /// unpacks it for host execution.
     private static func installMacOSTool(
         _ name: String,
         url: String,
         sha256: String,
+        member: String? = nil,
         permittedRedirectOrigins: Set<String>,
         acceptedMediaTypes: Set<String>,
         downloadTask: TaskID,
         installTask: TaskID,
         downloadRoot: FilePath
     ) throws -> (tasks: [TaskDeclaration], executable: ExecutableReference) {
-        let archivePath = downloadRoot.appending("\(name)-mac-arm64.zip")
+        let archivePath = downloadRoot.appending(
+            "\(name)-mac-arm64" + (member == nil ? ".zip" : ".tar.gz"))
         guard let url = URL(string: url), let digest = ArtifactDigest(sha256Hex: sha256)
         else {
             preconditionFailure("the pinned macOS arm64 \(name) artifact is invalid")
@@ -655,7 +695,8 @@ public enum CoreColliderRecipe {
             locks: [.checkout("core-sources")],
             action:
                 try AnyColliderAction(
-                    ExtractHostToolAction(archive: archivePath, executable: path)))
+                    ExtractHostToolAction(
+                        archive: archivePath, member: member, executable: path)))
         return ([download, install], executable)
     }
 
@@ -668,6 +709,7 @@ public enum CoreColliderRecipe {
         buildDirectory: FilePath,
         environment: [String: String],
         sources: SkiaSourceArtifacts,
+        compilerCache: FilePath,
         tools: MacOSBuildTools
     ) throws -> SkiaBuildArtifacts {
         let archives = skiaArchives(for: .macOS)
@@ -676,6 +718,7 @@ public enum CoreColliderRecipe {
         task.consume(sources.externalSources)
         task.consume(tools.gn)
         task.consume(tools.ninja)
+        task.consume(tools.ccache)
         let directory: ArtifactReference = try task.output(
             "archives",
             path: exportDirectory,
@@ -707,6 +750,8 @@ public enum CoreColliderRecipe {
                         exportDirectory: exportDirectory,
                         gn: tools.gn,
                         ninja: tools.ninja,
+                        ccache: tools.ccache,
+                        compilerCache: compilerCache,
                         gnArguments: gnArguments,
                         archives: archives,
                         environment: environment)))

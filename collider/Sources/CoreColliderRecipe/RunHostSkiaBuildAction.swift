@@ -41,6 +41,10 @@ struct RunHostSkiaBuildAction: ColliderAction {
     let exportDirectory: FilePath
     let gn: ExecutableReference
     let ninja: ExecutableReference
+    /// Wraps every compile. Its cache never decides whether the build is
+    /// current, so neither it nor its directory is part of the identity.
+    let ccache: ExecutableReference
+    let compilerCache: FilePath
     let gnArguments: [String]
     let archives: [String]
     let environment: [String: String]
@@ -64,6 +68,8 @@ struct RunHostSkiaBuildAction: ColliderAction {
                     "clang++", executable: .named("clang++"), role: .semantic),
                 ActionToolRequirement("ninja", executable: ninja.executable, role: .operational),
                 ActionToolRequirement(
+                    "ccache", executable: ccache.executable, role: .operational),
+                ActionToolRequirement(
                     "python3", executable: .operationalNamed("python3"),
                     role: .operational),
             ],
@@ -71,6 +77,7 @@ struct RunHostSkiaBuildAction: ColliderAction {
                 ActionEffect(.read, scope: .input(skia)),
                 ActionEffect(.read, scope: .input(materializationRoot)),
                 ActionEffect(.readWrite, scope: .scratch(buildDirectory)),
+                ActionEffect(.readWrite, scope: .scratch(compilerCache)),
                 ActionEffect(.readWrite, scope: .output(exportDirectory)),
             ],
             executionPlatform: .macOSARM64Native)
@@ -109,7 +116,9 @@ struct RunHostSkiaBuildAction: ColliderAction {
             gn.executable,
             [
                 "gen", output.string, "--root=" + source.string,
-                "--args=" + gnArguments.joined(separator: " "),
+                "--args="
+                    + (gnArguments + [#"cc_wrapper="\#(ccache.path.string)""#])
+                    .joined(separator: " "),
             ],
             context: context)
         try await run(
@@ -161,6 +170,21 @@ struct RunHostSkiaBuildAction: ColliderAction {
             target: materializationRoot.appending("third_party/externals").string)
     }
 
+    /// ccache keys on paths below the build directory relative to it, so a
+    /// build in another slot or checkout reuses the same entries, and on the
+    /// compiler's own output, since `clang` is the shim Xcode selection moves.
+    private var compilerEnvironment: [String: String] {
+        environment.merging(
+            [
+                "CCACHE_DIR": compilerCache.string,
+                "CCACHE_BASEDIR": buildDirectory.string,
+                "CCACHE_COMPILERCHECK": "%compiler% --version",
+                "CCACHE_MAXSIZE": "5G",
+                "CCACHE_SLOPPINESS": "include_file_ctime,include_file_mtime,locale,time_macros",
+            ],
+            uniquingKeysWith: { _, new in new })
+    }
+
     private func run(
         _ executable: CommandSpec.Executable,
         _ arguments: [String],
@@ -172,7 +196,7 @@ struct RunHostSkiaBuildAction: ColliderAction {
                 executable: executable,
                 arguments: arguments,
                 workingDirectory: buildDirectory,
-                environment: environment,
+                environment: compilerEnvironment,
                 output: .logged))
         guard result.succeeded else {
             throw result.executionFailure(reason: "Skia host build failed")
