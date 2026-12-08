@@ -15,7 +15,7 @@ struct DownloadCEFAction: ColliderAction {
         ActionRequirements(
             effects: [ActionEffect(.readWrite, scope: .output(identity.destination))],
             networkAccess: .contentAddressed,
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: nil)
     }
 
     func execute(in context: ActionContext) async throws {
@@ -79,7 +79,8 @@ struct UnpackCEFAction: ColliderAction {
                 ActionEffect(.readWrite, scope: .output(destination)),
                 ActionEffect(.readWrite, scope: .scratch(candidate)),
             ],
-            executionPlatform: .macOSARM64Native)
+            // Each distribution unpacks on the role that builds for it.
+            executionPlatform: packagesForMacOS ? .macOSARM64Native : .linuxBuild)
     }
 
     private var candidate: FilePath {

@@ -301,7 +301,7 @@ public struct ColliderPlanner {
         var dependencies: [TaskID: [TaskID]] = [:]
         for task in ordered {
             dependencies[task.id] = task.dependencies
-            if let role = try placement(for: task.action, context: context).1 {
+            if let role = try foreignRole(of: task, context: context) {
                 foreign[task.id] = role
             }
         }
@@ -328,7 +328,11 @@ public struct ColliderPlanner {
             }
         }
         return (
-            ordered.filter { needed.contains($0.id) }, foreign.filter { needed.contains($0.key) }
+            ordered.compactMap {
+                guard needed.contains($0.id) else { return nil }
+                return foreign[$0.id] == nil ? $0 : $0.fetchedFromOtherRole()
+            },
+            foreign.filter { needed.contains($0.key) }
         )
     }
 
@@ -432,6 +436,46 @@ public struct ColliderPlanner {
         }
     }
 
+    /// The other role that executes a task, or nil when this role does. A
+    /// task without an action, such as a lane of Swift package builds or
+    /// tests, runs where its Swift requirements build; one with neither
+    /// belongs to every role.
+    private func foreignRole(
+        of task: TaskDeclaration,
+        context: BuildExecutorContext
+    ) throws -> BuildRole? {
+        let execution: ExecutionPlatform
+        let artifact: ArtifactTarget?
+        if let action = task.action {
+            execution = action.requirements.executionPlatform ?? context.host
+            artifact = action.requirements.artifactTarget
+        } else if let invocation =
+            (task.swiftProducts.map(\.invocation) + task.swiftTests.map(\.invocation)).first
+        {
+            execution = invocation.context.execution.platform
+            artifact = invocation.context.execution.artifactTarget
+        } else {
+            return nil
+        }
+        if context.executor(for: execution) != nil {
+            if let artifact, !context.role.produces(artifact) {
+                throw ColliderPlanningFailure.unsupportedNativeArtifact(
+                    artifact: artifact,
+                    role: context.role)
+            }
+            return nil
+        }
+        guard
+            let owner = BuildRole.allCases.first(where: {
+                $0 != context.role && BuildExecutorContext(role: $0).executor(for: execution) != nil
+            })
+        else {
+            throw ColliderPlanningFailure.unsupportedExecution(
+                execution: execution, role: context.role)
+        }
+        return owner
+    }
+
     /// Where an action executes: on this role, or on the other role whose
     /// product this one fetches.
     private func placement(
@@ -457,16 +501,13 @@ public struct ColliderPlanner {
         context: BuildExecutorContext
     ) throws -> TaskExecutionCoordinates? {
         guard let action else { return nil }
-        let execution = action.requirements.executionPlatform
+        let execution = action.requirements.executionPlatform ?? context.host
         guard let executor = context.executor(for: execution) else {
             throw ColliderPlanningFailure.unsupportedExecution(
                 execution: execution,
                 role: context.role)
         }
-        if let artifact = action.requirements.artifactTarget,
-            artifact.operatingSystem != context.runner.operatingSystem
-                || artifact.architecture != context.runner.architecture
-        {
+        if let artifact = action.requirements.artifactTarget, !context.role.produces(artifact) {
             throw ColliderPlanningFailure.unsupportedNativeArtifact(
                 artifact: artifact,
                 role: context.role)

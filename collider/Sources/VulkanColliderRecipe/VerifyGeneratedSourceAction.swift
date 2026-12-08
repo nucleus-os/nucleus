@@ -34,7 +34,8 @@ struct VerifyVulkanGeneratedSourceAction: ColliderAction {
                     ActionEffect(.read, scope: .checkout($0.committed)),
                 ]
             },
-            executionPlatform: .host)
+            // It checks what the macOS role generates.
+            executionPlatform: .macOSARM64Native)
     }
 
     func execute(in context: ActionContext) async throws {

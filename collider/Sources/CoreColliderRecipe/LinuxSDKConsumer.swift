@@ -125,7 +125,7 @@ struct ResolveSDKConsumerAction: ColliderAction, ColliderActionIdentity {
             ],
             // Resolution clones the dependencies the fixture's lockfile pins.
             networkAccess: .contentAddressed,
-            executionPlatform: .host)
+            executionPlatform: nil)
     }
 
     func execute(in context: ActionContext) async throws {

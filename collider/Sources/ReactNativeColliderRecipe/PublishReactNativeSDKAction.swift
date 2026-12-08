@@ -61,7 +61,7 @@ struct PublishReactNativeSDKAction: ColliderAction {
                 // include directory holds so it can remove links it no longer
                 // declares.
                 ActionEffect(.readWrite, scope: .publication(sdk)),
-            ], executionPlatform: .macOSARM64Native)
+            ], executionPlatform: .linuxBuild)
     }
 
     func execute(in context: ActionContext) async throws {

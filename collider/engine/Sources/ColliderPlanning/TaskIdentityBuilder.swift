@@ -242,7 +242,8 @@ struct TaskIdentityBuilder {
         }
         encoder.append(action.kind.rawValue)
         encoder.append(bytes: action.identity(using: services.identityPathMap))
-        let execution = action.requirements.executionPlatform
+        let execution =
+            action.requirements.executionPlatform ?? services.executorContext.host
         encoder.append(execution.operatingSystem.rawValue)
         encoder.append(execution.architecture.rawValue)
         if let artifact = action.requirements.artifactTarget {

@@ -20,7 +20,7 @@ struct DownloadSkiaGNAction: ColliderAction {
                 ActionEffect(.readWrite, scope: .output(identity.destination))
             ],
             networkAccess: .contentAddressed,
-            executionPlatform: .host)
+            executionPlatform: nil)
     }
 
     func execute(in context: ActionContext) async throws {

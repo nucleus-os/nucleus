@@ -59,7 +59,7 @@ struct VerifyAndroidProjectAction: ColliderAction {
                 ActionEffect(.read, scope: .input(swiftJavaLibrary)),
                 ActionEffect(.read, scope: .input(generatedJava)),
             ],
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .linuxBuild)
     }
 
     func execute(in context: ActionContext) async throws {

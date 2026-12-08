@@ -254,7 +254,11 @@ public struct ActionRequirements: Hashable, Sendable {
     }
     public let lane: TaskExecutionLane
     public let networkAccess: ActionNetworkAccess
-    public let executionPlatform: ExecutionPlatform
+    /// Where the action runs, or nil for a portable action -- a download, a
+    /// source materialization, a JavaScript install -- that runs natively on
+    /// whichever role plans it, so each role produces its own and never waits
+    /// on the other.
+    public let executionPlatform: ExecutionPlatform?
     public let artifactTarget: ArtifactTarget?
 
     public init(
@@ -263,7 +267,7 @@ public struct ActionRequirements: Hashable, Sendable {
         persistentWorkspaceEffects: [ActionPersistentWorkspaceEffect] = [],
         lane: TaskExecutionLane? = nil,
         networkAccess: ActionNetworkAccess = .none,
-        executionPlatform: ExecutionPlatform,
+        executionPlatform: ExecutionPlatform?,
         artifactTarget: ArtifactTarget? = nil
     ) {
         self.tools = tools

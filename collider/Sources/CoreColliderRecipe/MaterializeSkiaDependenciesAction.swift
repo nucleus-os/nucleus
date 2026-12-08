@@ -71,7 +71,7 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
             ],
             // Each dependency is fetched at the exact commit DEPS pins.
             networkAccess: .contentAddressed,
-            executionPlatform: .host)
+            executionPlatform: nil)
     }
 
     package func execute(in context: ActionContext) async throws {

@@ -49,7 +49,7 @@ struct ProvisionBoostAction: ColliderAction {
                 ActionEffect(.readWrite, scope: .output(generation)),
                 ActionEffect(.readWrite, scope: .publication(active)),
             ],
-            executionPlatform: .host)
+            executionPlatform: nil)
     }
 
     func execute(in context: ActionContext) async throws {

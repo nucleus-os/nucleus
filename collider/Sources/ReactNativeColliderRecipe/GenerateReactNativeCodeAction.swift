@@ -46,7 +46,7 @@ struct GenerateReactNativeCodeAction: ColliderAction {
                 ActionEffect(.read, scope: .input(nodeModules)),
                 ActionEffect(.write, scope: .output(output)),
             ],
-            executionPlatform: .host)
+            executionPlatform: nil)
     }
 
     func execute(in context: ActionContext) async throws {

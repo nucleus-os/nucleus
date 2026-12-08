@@ -297,6 +297,21 @@ public struct TaskDeclaration: Hashable, Sendable {
             action: action)
     }
 
+    /// The task as a role that fetches its product sees it: the same outputs,
+    /// consuming nothing, since that role never executes it.
+    public func fetchedFromOtherRole() -> TaskDeclaration {
+        TaskDeclaration(
+            id: id,
+            component: component,
+            outputSlots: outputSlots,
+            outputs: outputs,
+            postconditions: postconditions,
+            assessmentPolicy: assessmentPolicy,
+            recordsActiveArtifact: recordsActiveArtifact,
+            durationEstimationMode: durationEstimationMode,
+            action: action)
+    }
+
     public func addingLocks(_ additionalLocks: [TaskLock]) -> TaskDeclaration {
         TaskDeclaration(
             id: id,

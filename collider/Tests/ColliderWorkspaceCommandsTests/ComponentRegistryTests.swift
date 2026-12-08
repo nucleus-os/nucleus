@@ -359,7 +359,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(sourceSnapshot.action?.kind == "linux.capture-package-source")
     #expect(
         sourceSnapshot.action?.requirements.executionPlatform
-            == .macOSARM64Native)
+            == .linuxBuild)
     #expect(
         sourceSnapshot.action?.requirements.effects.contains(
             ActionEffect(
@@ -510,7 +510,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
                 == "linux.publish-runtime-package-products")
         #expect(
             productPublicationAction.requirements.executionPlatform
-                == .macOSARM64Native)
+                == .linuxBuild)
         #expect(
             productPublicationAction.requirements.effects.contains {
                 guard case .publication(let path) = $0.scope else {
@@ -731,7 +731,7 @@ private func fixtureReactNativeNodeModules(
     #expect(materializedRoot < stagedLink)
 }
 
-@Test func reactNativeDependencyInstallRunsOnHostForLinuxMultiarch() async throws {
+@Test func reactNativeDependencyInstallRunsOnEveryRole() async throws {
     // A workspace whose manifest names its members by pattern: one matched
     // directory is a member, the other holds no manifest and is not.
     let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -759,7 +759,8 @@ private func fixtureReactNativeNodeModules(
         environment: ["PATH": "/usr/bin"]
     ).task
     let action = try #require(task.action)
-    #expect(action.requirements.executionPlatform == .macOSARM64Native)
+    // Portable: each role installs its own.
+    #expect(action.requirements.executionPlatform == nil)
     #expect(action.requirements.artifactTarget == nil)
     #expect(action.requirements.networkAccess == .unrestricted)
 
@@ -851,11 +852,17 @@ private func fixtureReactNativeNodeModules(
         workspaceRoot: fixtureRepositoryRoot)
     let invocation = try await registry.androidSwiftPMInvocation(
         toolchain: toolchain,
-        sdk: sdk)
+        sdk: sdk,
+        builder: try fixtureSandbox(
+            environmentRecordPath: "/cache/linux-host/environment",
+            ccache: "/cache/ccache",
+            environment: [:]))
 
     let includeFlag = "-I/opt/swift/usr/include"
     #expect(invocation.context.cFlags.contains(includeFlag))
     #expect(invocation.context.cxxFlags.contains(includeFlag))
+    // The Linux role cross-compiles Android with the NDK.
+    #expect(invocation.context.execution.platform == .linuxBuild)
 }
 
 @Test func runtimeTestSelectionsUseTheNativeLinuxLane() async throws {
@@ -2273,41 +2280,61 @@ private func artifactInput(
             }
         }
     }
-    let services = TaskPlanningServices(
-        executorContext: BuildExecutorContext(role: .macOSARM64),
-        identityPathMap: map,
-        digestBytes: { ArtifactDigest.sha256(Data($0)) },
-        digestFile: { _ in digest },
-        digestTree: { _ in digest },
-        digestSourceCheckout: { _ in digest },
-        semanticToolIdentity: { _, _ in
-            ToolIdentitySnapshot(path: FilePath("/fixture/tool"), digest: digest)
-        },
-        taskState: { _ in .missing },
-        validateOutputs: { _ in },
-        observeIdentity: { task, _, bytes in
-            _ = observed.withLock { $0.insert(task) }
-            guard let nodes = IdentityTrace.decode(bytes) else { return }
-            scan(task, nodes)
-        })
+    func services(
+        _ role: BuildRole, otherRoleIdentities: [TaskID: ArtifactDigest]?
+    ) -> TaskPlanningServices {
+        TaskPlanningServices(
+            executorContext: BuildExecutorContext(role: role),
+            identityPathMap: map,
+            digestBytes: { ArtifactDigest.sha256(Data($0)) },
+            digestFile: { _ in digest },
+            digestTree: { _ in digest },
+            digestSourceCheckout: { _ in digest },
+            semanticToolIdentity: { _, _ in
+                ToolIdentitySnapshot(path: FilePath("/fixture/tool"), digest: digest)
+            },
+            taskState: { _ in .missing },
+            otherRoleIdentities: otherRoleIdentities,
+            validateOutputs: { _ in },
+            observeIdentity: { task, _, bytes in
+                _ = observed.withLock { $0.insert(task) }
+                guard let nodes = IdentityTrace.decode(bytes) else { return }
+                scan(task, nodes)
+            })
+    }
 
-    var session = try ColliderPlanningSession(
-        catalog: catalog,
-        services: services)
-    // One plan over every entrypoint rather than one plan each. `observeIdentity`
-    // fires per identity computed, so planning entrypoints separately rescans
-    // every task they share; the greedy coverage this replaced skipped only the
-    // entrypoints wholly subsumed by an earlier one. What the test needs is that
-    // each task is planned at least once, which one request set gives it.
-    _ = try await session.plan(
-        requests: catalog.publicEntrypoints,
-        rebuildSelected: false,
-        lowerings: [SwiftPMLowering()])
+    // Each role computes the identities of the tasks it executes, and the
+    // cross-role stage those of the tasks that consume the other role's work,
+    // so every task is hashed by one of the four plans and only by them.
+    // One plan per pass covers every entrypoint at once: `observeIdentity`
+    // fires per identity computed, and planning entrypoints separately would
+    // rescan every task they share.
+    var reachable: Set<TaskID> = []
+    for role in BuildRole.allCases {
+        for indexed in [false, true] {
+            var session = try ColliderPlanningSession(
+                catalog: catalog,
+                services: services(role, otherRoleIdentities: nil))
+            let selected = Set(
+                try session.preparedCatalog.selectedTasks(for: catalog.publicEntrypoints))
+            reachable.formUnion(selected)
+            if indexed {
+                session = try ColliderPlanningSession(
+                    catalog: catalog,
+                    services: services(
+                        role,
+                        otherRoleIdentities: Dictionary(
+                            catalog.tasks.map { ($0.id, digest) }, uniquingKeysWith: { $1 })))
+            }
+            _ = try await session.plan(
+                requests: catalog.publicEntrypoints,
+                rebuildSelected: false,
+                lowerings: [SwiftPMLowering()])
+        }
+    }
 
     // Coverage is the point: an identity nobody computed is an identity nobody
-    // checked. Planning every entrypoint at once selects their union, and this
-    // is what says so rather than assuming it.
-    let reachable = Set(try session.preparedCatalog.selectedTasks(for: catalog.publicEntrypoints))
+    // checked.
     let inspected = observed.withLock { $0 }
     #expect(reachable.subtracting(inspected).isEmpty)
     #expect(!reachable.isEmpty)
@@ -2317,6 +2344,48 @@ private func artifactInput(
         ["\(task)"] + (found[task] ?? []).sorted().map { "    \($0)" }
     }
     #expect(found.isEmpty, Comment(rawValue: report.joined(separator: "\n")))
+}
+
+/// Each role's own plan builds and tests its own Swift packages.
+///
+/// A lane of package tests has no action of its own: it belongs to the role
+/// its Swift requirements build on. Placed nowhere, it counted as every
+/// role's, and the role that owns it dropped it for consuming the other
+/// role's work, so neither role tested its packages.
+@Test func eachRolePlansItsOwnSwiftPackageTests() async throws {
+    let workspace = try await SharedFixtureCatalog.shared.workspace()
+    let catalog = workspace.catalog
+    let digest = ArtifactDigest(bytes: Array(repeating: 7, count: 32))
+    for role in BuildRole.allCases {
+        var session = try ColliderPlanningSession(
+            catalog: catalog,
+            services: TaskPlanningServices(
+                executorContext: BuildExecutorContext(role: role),
+                identityPathMap: workspace.context.identityPathMap,
+                digestBytes: { ArtifactDigest.sha256(Data($0)) },
+                digestFile: { _ in digest },
+                digestTree: { _ in digest },
+                digestSourceCheckout: { _ in digest },
+                semanticToolIdentity: { _, _ in
+                    ToolIdentitySnapshot(path: FilePath("/fixture/tool"), digest: digest)
+                },
+                taskState: { _ in .missing },
+                validateOutputs: { _ in }))
+        let plan = try await session.plan(
+            requests: catalog.publicEntrypoints,
+            rebuildSelected: false,
+            lowerings: [SwiftPMLowering()])
+        let tests = plan.loweredTasks.filter {
+            $0.task.id.rawValue.hasPrefix("swift.package.test.")
+        }
+        #expect(!tests.isEmpty, "the \(role.rawValue) role plans no package tests")
+        for test in tests {
+            #expect(
+                test.task.action?.requirements.executionPlatform?.operatingSystem
+                    == role.runner.operatingSystem,
+                "\(test.task.id) runs off the \(role.rawValue) role")
+        }
+    }
 }
 
 @Test func oneBuildContextHasOneIdentityFromTwoPlacements() {

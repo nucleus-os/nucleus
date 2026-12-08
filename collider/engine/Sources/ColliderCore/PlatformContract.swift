@@ -46,12 +46,6 @@ public struct ExecutionPlatform: Codable, Hashable, Sendable {
         operatingSystem: .linux,
         architecture: .x86_64)
 
-    /// This host, natively. A portable action -- a download, a source
-    /// materialization, a JavaScript install -- runs on whichever role plans
-    /// it, so each role produces its own and never waits on the other.
-    public static let host = ExecutionPlatform(
-        operatingSystem: RunnerPlatform.current.operatingSystem,
-        architecture: RunnerPlatform.current.architecture)
 }
 
 public struct ArtifactTarget: Codable, Hashable, Sendable {
@@ -112,6 +106,18 @@ public enum BuildRole: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .macOSARM64: RunnerPlatform(operatingSystem: .macOS, architecture: .arm64)
         case .linuxX86_64: RunnerPlatform(operatingSystem: .linux, architecture: .x86_64)
+        }
+    }
+
+    /// Whether this role's native builds produce a target's artifacts: its own
+    /// platform's, and on Linux also Android's, which the NDK cross-compiles.
+    public func produces(_ artifact: ArtifactTarget) -> Bool {
+        switch (self, artifact.operatingSystem, artifact.architecture) {
+        case (.macOSARM64, .macOS, .arm64), (.linuxX86_64, .linux, .x86_64),
+            (.linuxX86_64, .android, .arm64):
+            true
+        default:
+            false
         }
     }
 

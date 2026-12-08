@@ -35,6 +35,8 @@ struct PublishRenderSDKAction: ColliderAction {
     static let kind: ActionKind = "core.publish-render-sdk"
 
     let sdk: FilePath
+    /// The role of the platform the SDK is for, which builds what it links.
+    let executionPlatform: ExecutionPlatform
     /// Targets name what the consumer sees. This SDK's include directories are
     /// read only inside sandbox, where the checkout is mounted at its
     /// canonical location, so a link naming this host's path resolves where it
@@ -47,7 +49,7 @@ struct PublishRenderSDKAction: ColliderAction {
         ActionRequirements(
             effects: [
                 ActionEffect(.write, scope: .publication(sdk))
-            ], executionPlatform: .macOSARM64Native)
+            ], executionPlatform: executionPlatform)
     }
 
     func execute(in context: ActionContext) async throws {

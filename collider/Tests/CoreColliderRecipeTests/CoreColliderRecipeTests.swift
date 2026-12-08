@@ -1,6 +1,6 @@
 import ColliderCore
-import ColliderEngine
 import ColliderRuntime
+import ColliderTesting
 import CoreColliderRecipe
 import Foundation
 import SystemPackage
@@ -136,11 +136,15 @@ import Testing
         environment: [
             "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
         ])
-    let report = try await ColliderEngine(runtime: ColliderRuntime()).execute(
-        graph: TaskGraph([producer, validation.task]),
-        selected: [validation.task.id],
-        stateRoot: FilePath(directory.appendingPathComponent("state").path))
-    #expect(report.executed == [producer.id, validation.task.id])
+    // Validation belongs to the Linux role, so it runs here as an action, not
+    // through this host's plan.
+    #expect(validation.task.dependencies == [producer.id])
+    let runtime = ColliderRuntime()
+    let execution = try await recordActionExecution(
+        validation.task.action,
+        files: runtime.actionFileSystem(),
+        commandResult: { try await runtime.execute($0) })
+    #expect(!execution.commands.isEmpty)
 }
 
 private struct SkiaDependencyFixture {

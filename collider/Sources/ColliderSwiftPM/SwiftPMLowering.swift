@@ -428,7 +428,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
         // A Linux test process that crashes prints the backtrace of every
         // thread to the stage log, so a trap names where it happened.
         let testProcessEnvironment =
-            recordsTestResults
+            recordsTestResults && invocation.context.execution.platform.operatingSystem == .linux
             ? [
                 // Named outright: the test binaries' runtime does not sit
                 // beside the toolchain's libexec, where the runtime looks.

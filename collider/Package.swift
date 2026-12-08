@@ -239,8 +239,8 @@ let package = Package(
             name: "CoreColliderRecipeTests",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
-                .product(name: "ColliderEngine", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
+                .product(name: "ColliderTesting", package: "engine"),
                 "CoreColliderRecipe",
             ]),
         .testTarget(

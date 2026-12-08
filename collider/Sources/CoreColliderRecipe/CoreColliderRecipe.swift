@@ -697,7 +697,8 @@ public enum CoreColliderRecipe {
             locks: [.shared(sdkRoot.appending(".render.lock"))],
             action:
                 try AnyColliderAction(
-                    PublishRenderSDKAction(sdk: sdk, links: links)))
+                    PublishRenderSDKAction(
+                        sdk: sdk, executionPlatform: .macOSARM64Native, links: links)))
         return NativeSDKArtifacts(task: task, outputs: outputs)
     }
 
@@ -1121,7 +1122,8 @@ public enum CoreColliderRecipe {
             ],
             action:
                 try AnyColliderAction(
-                    PublishRenderSDKAction(sdk: sdk, links: links)))
+                    PublishRenderSDKAction(
+                        sdk: sdk, executionPlatform: .linuxBuild, links: links)))
         return NativeSDKArtifacts(task: task, outputs: outputs)
     }
 
@@ -1160,7 +1162,8 @@ public enum CoreColliderRecipe {
             locks: [.shared(sdkRoot.appending(".render.lock"))],
             action:
                 try AnyColliderAction(
-                    PublishRenderSDKAction(sdk: sdk, links: links)))
+                    PublishRenderSDKAction(
+                        sdk: sdk, executionPlatform: .linuxBuild, links: links)))
         return NativeSDKArtifacts(task: task, outputs: outputs)
     }
 }

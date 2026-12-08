@@ -46,7 +46,7 @@ struct ValidateAndroidHostAction: ColliderAction {
                 ActionEffect(.read, scope: .input(library)),
                 ActionEffect(.read, scope: .input(kotlinContract)),
             ],
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .linuxBuild)
     }
 
     func execute(in context: ActionContext) async throws {

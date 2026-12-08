@@ -119,7 +119,7 @@ package struct ComponentRegistry {
         }
         buildContexts[.androidARM64(apiLevel: inputs.androidToolchain.minimumSDK)] =
             try await androidSwiftPMInvocation(
-                toolchain: inputs.androidToolchain, sdk: inputs.androidSDK)
+                toolchain: inputs.androidToolchain, sdk: inputs.androidSDK, builder: native)
         return RoleContexts(
             native: native, buildContexts: buildContexts, linuxRelease: linuxRelease,
             assembler: assembler)
@@ -998,9 +998,11 @@ package struct ComponentRegistry {
             swiftExecutable: .path("/opt/swift/usr/bin/swift"))
     }
 
+    /// Android builds on the Linux role, which cross-compiles with the NDK.
     package func androidSwiftPMInvocation(
         toolchain: AndroidToolchainVersions,
-        sdk: SwiftAndroidSDKColliderRecipe.Artifacts
+        sdk: SwiftAndroidSDKColliderRecipe.Artifacts,
+        builder: LinuxHostConfiguration
     ) async throws -> SwiftPMInvocation {
         let swiftIncludeRoot = NativeLinuxTarget.swiftToolchainRoot.appending("usr/include")
         let nativeSDK = context.nativeSDKRoot(named: "android-arm64")
@@ -1024,6 +1026,14 @@ package struct ComponentRegistry {
             target: .swiftSDK(
                 name: sdk.bundleID,
                 targetTriple: "aarch64-unknown-linux-android\(toolchain.minimumSDK)"),
+            execution: SwiftPMExecution(
+                platform: .linuxBuild,
+                artifactTarget: .androidARM64(apiLevel: toolchain.minimumSDK),
+                environment: builder.commandEnvironment(
+                    [:], adding: ["LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux"]
+                ).filter { $0.key != "PATH" },
+                inputArtifacts: [builder.environmentRecord],
+                dependencyCache: context.cacheRoot.appending("swiftpm-user/cache")),
             toolchainIdentity: "\(sdk.snapshot)-android",
             swiftExecutable: .path(NativeLinuxTarget.swiftToolchainRoot.appending("usr/bin/swift")))
     }

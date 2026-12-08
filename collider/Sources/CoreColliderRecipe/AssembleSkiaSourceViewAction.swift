@@ -58,7 +58,7 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
                 ActionEffect(.read, scope: .input(skia)),
                 ActionEffect(.readWrite, scope: .output(view)),
             ],
-            executionPlatform: .host)
+            executionPlatform: nil)
     }
 
     package func execute(in context: ActionContext) async throws {

@@ -172,7 +172,8 @@ private struct GenerateVulkanBindingsAction: ColliderAction {
                 ActionEffect(.read, scope: .checkout(formatConfiguration)),
                 ActionEffect(.write, scope: .output(output)),
             ],
-            executionPlatform: .host)
+            // It runs the generator the macOS role builds.
+            executionPlatform: .macOSARM64Native)
     }
 
     func execute(in context: ActionContext) async throws {

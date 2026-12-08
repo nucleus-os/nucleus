@@ -39,7 +39,7 @@ struct InstallReactNativeJavaScriptDependenciesAction: ColliderAction {
             ],
             lane: .hostExclusive,
             networkAccess: .unrestricted,
-            executionPlatform: .host)
+            executionPlatform: nil)
     }
 
     /// The manifests bun reads to resolve `bun.lock`. Staging exactly these

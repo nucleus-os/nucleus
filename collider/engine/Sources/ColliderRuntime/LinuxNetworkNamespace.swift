@@ -20,9 +20,11 @@ public struct LinuxNetworkNamespace: Sendable {
     }
 
     /// Whether an action's commands run in a namespace: native Linux
-    /// execution that declares no network access.
+    /// execution that declares no network access. A portable action runs on
+    /// this host.
     public static func applies(to requirements: ActionRequirements) -> Bool {
-        requirements.executionPlatform.operatingSystem == .linux
+        (requirements.executionPlatform?.operatingSystem ?? RunnerPlatform.current.operatingSystem)
+            == .linux
             && requirements.networkAccess == .none
     }
 
