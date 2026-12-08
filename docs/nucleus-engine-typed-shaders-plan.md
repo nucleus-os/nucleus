@@ -16,8 +16,10 @@ declares GPU work; the engine executes it.
 - **Shader functions are TypeScript** in a typed subset, marked for the GPU and
   type-checked with the project. The project tool translates them to Slang, and
   the engine's shader pipeline compiles that Slang to SPIR-V and MSL with
-  reflection, exactly as it compiles the engine's own shaders. There is no
-  WebGPU implementation, no WGSL, and no second shader stack.
+  reflection, exactly as it compiles the engine's own shaders. Engine rendering
+  has no WebGPU, no WGSL, and no second shader stack; applications reach
+  WebGPU and TypeGPU through Phase 8 of the
+  [React Native SDK plan](react-native-sdk-plan.md), outside the engine.
 - **Declarative GPU work.** TypeScript declares materials, post effects, and
   compute passes with their typed resource bindings. The engine places them in
   its frame graph, owns every GPU resource, and records every command.

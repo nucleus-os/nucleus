@@ -7,7 +7,8 @@ the [Linux application host plan](linux-app-host-plan.md), and Phase 7 of the
 [Swift SDK distribution plan](swift-sdk-distribution-plan.md). Phases 3 through 6 publish the runtime and the sample
 without application native code. Phase 7, application native modules and
 views, follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose
-Nucleus platform it publishes; the plan is complete only with it.
+Nucleus platform it publishes. Phase 8, WebGPU and React Native Skia, follows
+Phase 7; the plan is complete only with both.
 
 ## Invariant
 
@@ -373,3 +374,42 @@ and views for Nucleus and shipping a library's Nucleus implementation, and
 `react-native-basics` gains a Nitro module and a Nitro view it implements in
 its own Swift and uses from its JavaScript. After the next publication the
 samples check passes on macOS and on Linux x86_64.
+
+## Phase 8 — WebGPU and React Native Skia
+
+Applications draw custom graphics and run GPU compute through the libraries the
+React Native ecosystem already uses for them: `react-native-webgpu`, which
+exposes WebGPU to JavaScript and so runs TypeGPU and three.js's WebGPU renderer
+(and React Three Fiber over it), and `@shopify/react-native-skia`,
+whose canvases render through Skia Graphite on Dawn. Both drive one Dawn device,
+sharing the code in `cpp/rnwgpu` that the two projects keep identical.
+
+- **One Dawn device per application.** Collider builds Dawn at a pinned commit
+  for macOS arm64 on Metal and Linux x86_64 on Vulkan, and the SDK exports it.
+  The application's Dawn device is separate from NucleusUI's renderer: a canvas
+  renders into a texture the platform shares with the renderer, an IOSurface on
+  macOS and a DMA-BUF on Linux, and NucleusUI composites it as an external image
+  in the view's frame, synchronized with the frame it belongs to.
+- **One Skia.** The SDK's Skia is built with Graphite's Dawn backend beside its
+  Metal and Vulkan ones, and React Native Skia compiles against it at the SDK's
+  Skia milestone instead of linking its own prebuilt Skia. The milestone
+  difference is carried as a `nucleus-os` fork of React Native Skia until
+  upstream reaches the same milestone; no application binary contains two
+  Skias.
+- **Nucleus platform layers.** Each library's canvas is a Fabric component
+  implemented for Nucleus, drawn from the main actor and driven by Reanimated
+  on the UI thread as on iOS and Android. Neither library is a Nitro module;
+  they bind through their own JSI host objects, so this phase also proves that
+  a native library outside Nitro builds into a consumer application.
+
+The engine's rendering stays on Slang through the
+[typed shaders plan](nucleus-engine-typed-shaders-plan.md); WebGPU is for
+applications.
+
+Gate: on macOS and Linux x86_64, `react-native-basics` draws a React Native
+Skia canvas with a path, an image filter, and an SkSL runtime effect animated
+by Reanimated, and runs a TypeGPU compute shader through `react-native-webgpu`
+whose result it renders, and a React Three Fiber scene on three.js's WebGPU
+renderer; the application binary links one Skia; a canvas
+updates in the same presented frame as the views around it.
+

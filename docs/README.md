@@ -94,9 +94,12 @@ Linux SDK above.
 6. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
    fork with its core on macOS and Linux, installed in the React Native
    runtime, and the `@Nucleus` platform with NucleusUI hybrid views.
-7. Complete the React Native SDK plan with Phase 7: application and library
+7. Phase 7 of the React Native SDK plan: application and library
    modules and views through Nitro, published with the SDK and shown in the
    sample.
+8. Complete the React Native SDK plan with Phase 8: WebGPU and React Native Skia on one
+   Dawn device per application, so TypeGPU, three.js, and React Native Skia
+   applications run on Nucleus.
 
 ### Upstream convergence
 
