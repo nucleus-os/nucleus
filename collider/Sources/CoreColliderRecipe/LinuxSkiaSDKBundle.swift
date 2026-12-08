@@ -229,7 +229,9 @@ struct AssembleLinuxSkiaBundleAction: ColliderAction, ColliderActionIdentity {
     }
 
     static let kind: ActionKind = "core.assemble-linux-skia-bundle"
-    private static let ditto = CommandSpec.Executable.path("/usr/bin/ditto")
+    /// It packages Linux libraries, so the Linux role assembles it, with the
+    /// declared `zip` package.
+    private static let zipTool = CommandSpec.Executable.path("/usr/bin/zip")
 
     let headers: FilePath
     let libraries: [Library]
@@ -252,14 +254,15 @@ struct AssembleLinuxSkiaBundleAction: ColliderAction, ColliderActionIdentity {
 
     var requirements: ActionRequirements {
         ActionRequirements(
-            tools: [ActionToolRequirement("ditto", executable: Self.ditto, role: .semantic)],
+            tools: [ActionToolRequirement("zip", executable: Self.zipTool, role: .semantic)],
             effects: [ActionEffect(.read, scope: .input(headers))]
                 + libraries.map { ActionEffect(.read, scope: .input($0.path)) } + [
                     ActionEffect(.readWrite, scope: .output(bundle)),
                     ActionEffect(.readWrite, scope: .output(zip)),
                     ActionEffect(.readWrite, scope: .output(checksum)),
                 ],
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: .linuxBuild,
+            artifactTarget: .linuxBuild)
     }
 
     /// The `info.json` of a bundle holding these libraries, whose headers are
@@ -320,8 +323,10 @@ struct AssembleLinuxSkiaBundleAction: ColliderAction, ColliderActionIdentity {
             to: bundle.appending("info.json"))
         let result = try await context.commands.execute(
             CommandSpec(
-                executable: Self.ditto,
-                arguments: ["-c", "-k", "--keepParent", bundle.string, zip.string],
+                executable: Self.zipTool,
+                // `-X` leaves out owner and extended timestamps; the archive
+                // holds the bundle directory itself, as SwiftPM expects.
+                arguments: ["-q", "-r", "-X", zip.string, bundle.lastComponent?.string ?? ""],
                 workingDirectory: bundle.removingLastComponent(),
                 environment: [:],
                 output: .combined(limit: 65_536)))
