@@ -137,18 +137,12 @@ struct RunCommand {
             environment: context.environment)
         try requireLaunchableSeatEnvironment()
 
-        let prefix = URL(context.layout.developmentRuntimeCurrent)
-        let store = DevelopmentRuntimeStore()
-        let runtime: DevelopmentRuntimeGeneration
+        let runtime = DevelopmentRuntime(prefix: URL(context.layout.developmentRuntime))
         if options.build {
-            try await ComponentRegistry(context: context).publishDevelopmentRuntime(
-                prefix: FilePath(prefix),
+            try await ComponentRegistry(context: context).buildDevelopmentRuntime(
                 selection: options.buildOptions)
-            runtime = DevelopmentRuntimeGeneration(prefix: prefix)
         } else {
-            runtime = try store.existingGeneration(
-                prefix: prefix,
-                options: options.buildOptions)
+            try runtime.requireBuilt(for: options.buildOptions)
         }
 
         var environment = context.environment
@@ -252,7 +246,7 @@ struct RunCommand {
 
     private func runSession(
         options: RunOptions,
-        runtime: DevelopmentRuntimeGeneration,
+        runtime: DevelopmentRuntime,
         arguments: [String],
         environment: [String: String]
     ) async throws {

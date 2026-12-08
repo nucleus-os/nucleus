@@ -2,7 +2,8 @@ import ColliderWorkspaceCommands
 import Foundation
 import SystemPackage
 
-struct DevelopmentRuntimeGeneration {
+/// The runtime prefix `collider run` launches.
+struct DevelopmentRuntime {
     let prefix: URL
 
     var session: URL { prefix.appendingPathComponent("bin/nucleus-session") }
@@ -23,34 +24,23 @@ struct DevelopmentRuntimeGeneration {
     }
 }
 
-struct DevelopmentRuntimeStore {
-    func existingGeneration(
-        prefix: URL,
-        options: RuntimeBuildSelection
-    ) throws -> DevelopmentRuntimeGeneration {
-        let generation = DevelopmentRuntimeGeneration(prefix: prefix)
+extension DevelopmentRuntime {
+    /// Requires a runtime already built for `selection`, for `--no-build`.
+    func requireBuilt(for selection: RuntimeBuildSelection) throws {
         for executable in [
-            generation.session,
-            generation.sessionSupervisor,
-            generation.configService,
-            generation.controlService,
-            generation.compositor,
-            generation.shell,
-            generation.controlCLI,
-            generation.pamHelper,
+            session, sessionSupervisor, configService, controlService,
+            compositor, shell, controlCLI, pamHelper,
         ] where !FileManager.default.isExecutableFile(atPath: executable.path) {
             throw WorkspaceFailure.message(
-                "development runtime is not published at \(prefix.path); rerun without --no-build")
+                "no development runtime is built at \(prefix.path); rerun without --no-build")
         }
-
         let metadata = prefix.appendingPathComponent("share/nucleus/runtime-build.txt")
-        guard let installed = try? String(contentsOf: metadata, encoding: .utf8),
-            installed == options.metadata
+        guard let built = try? String(contentsOf: metadata, encoding: .utf8),
+            built == selection.metadata
         else {
             throw WorkspaceFailure.message(
-                "published development runtime does not match the requested build; rerun without --no-build"
-            )
+                "the built development runtime does not match the requested build; "
+                    + "rerun without --no-build")
         }
-        return generation
     }
 }

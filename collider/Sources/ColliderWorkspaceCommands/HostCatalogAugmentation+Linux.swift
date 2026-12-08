@@ -1,12 +1,9 @@
 extension ComponentRegistry {
-    package func defaultHostCatalogAugmentation() async throws -> HostCatalogAugmentation {
+    package var defaultHostCatalogAugmentation: HostCatalogAugmentation {
         #if os(Linux)
-        return .linux(
-            shellConfiguration: try await shellRuntimePublicationConfiguration(
-                prefix: context.layout.developmentRuntimeCurrent,
-                selection: RuntimeBuildSelection()))
+        .linux()
         #else
-        return .none
+        .none
         #endif
     }
 }

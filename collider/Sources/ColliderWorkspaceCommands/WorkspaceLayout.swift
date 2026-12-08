@@ -27,8 +27,9 @@ package struct WorkspaceLayout: Sendable {
             .appending(context.sanitizer ?? "unsanitized")
             .appending(identity)
     }
-    package var developmentRuntimeCurrent: FilePath {
-        runtimeState.appending("development-runtime/current")
+    /// The runtime prefix `collider run` builds and launches.
+    package var developmentRuntime: FilePath {
+        runtimeState.appending("development-runtime/runtime")
     }
 
     var swiftSDK: FilePath { root.appending("swift-sdk") }

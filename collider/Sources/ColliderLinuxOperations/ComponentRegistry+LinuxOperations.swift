@@ -18,16 +18,14 @@ extension ComponentRegistry {
             controls: controls)
     }
 
-    func publishDevelopmentRuntime(
-        prefix: FilePath,
+    func buildDevelopmentRuntime(
         selection: RuntimeBuildSelection,
         controls: TaskControls = TaskControls()
     ) async throws {
-        let configuration = try await shellRuntimePublicationConfiguration(
-            prefix: prefix,
+        let configuration = try await shellDevelopmentRuntimeConfiguration(
             selection: selection)
         let catalog = try await componentCatalog(
-            hostAugmentation: .linux(shellConfiguration: configuration))
+            hostAugmentation: .linux(developmentRuntime: configuration))
         try await context.execute(
             catalog: catalog,
             requests: [

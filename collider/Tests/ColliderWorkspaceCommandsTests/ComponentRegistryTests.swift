@@ -292,8 +292,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
             root: root,
             environment: [:],
             runtime: ColliderRuntime()))
-    let shellConfiguration = try await registry.shellRuntimePublicationConfiguration(
-        prefix: FilePath("/nucleus-runtime"),
+    let developmentRuntime = try await registry.shellDevelopmentRuntimeConfiguration(
         selection: RuntimeBuildSelection())
 
     // Concurrently: constructing a catalog is the expensive part of this suite
@@ -302,8 +301,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     async let withoutLinuxOperationsTask = registry.componentCatalog(
         hostAugmentation: HostCatalogAugmentation.none)
     async let withLinuxOperationsTask = registry.componentCatalog(
-        hostAugmentation: .linux(
-            shellConfiguration: shellConfiguration))
+        hostAugmentation: .linux(developmentRuntime: developmentRuntime))
     let withoutLinuxOperations = try await withoutLinuxOperationsTask
     let withLinuxOperations = try await withLinuxOperationsTask
 
@@ -381,6 +379,12 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(!withoutLinuxOperations.publicEntrypoints.contains(tracyBootstrap))
     #expect(withLinuxOperations.publicEntrypoints.contains(shellDevelopmentRuntime))
     #expect(withLinuxOperations.publicEntrypoints.contains(tracyBootstrap))
+    // Linux operations alone, as every Linux catalog but `collider run`'s has
+    // them, plan no development runtime.
+    let linuxWithoutRuntime = try await registry.componentCatalog(
+        hostAugmentation: .linux())
+    #expect(linuxWithoutRuntime.publicEntrypoints.contains(tracyBootstrap))
+    #expect(!linuxWithoutRuntime.publicEntrypoints.contains(shellDevelopmentRuntime))
     #expect(
         !withoutLinuxOperations.routes.contains {
             $0.spelling == "tracy" && $0.requestedEntrypoint == .bootstrap
@@ -2898,28 +2902,4 @@ func askingToRebuildThePackagesSelectsThePackages() async throws {
     #expect(
         packaging.subtracting(sweep).isEmpty,
         "\(packaging.subtracting(sweep).map(\.rawValue).sorted())")
-}
-
-@Test
-func theDevelopmentRuntimeKeepsItsActiveLinkInsideItsGenerationStorage() async throws {
-    let root = try #require(
-        discoverWorkspaceRoot(from: FileManager.default.currentDirectoryPath))
-    let registry = ComponentRegistry(
-        context: WorkspaceContext(
-            root: root,
-            environment: [:],
-            runtime: ColliderRuntime()))
-    let prefix = registry.context.layout.developmentRuntimeCurrent
-    let configuration = try await registry.shellRuntimePublicationConfiguration(
-        prefix: prefix,
-        selection: RuntimeBuildSelection())
-
-    // The Linux host's default catalog publishes to this prefix, and its
-    // storage bounds the generations by their parent directory. An active
-    // link outside that bound is rejected when the catalog is built, which is
-    // what failed the first hosted Linux run.
-    let bound = configuration.generationsRoot.removingLastComponent()
-    #expect(configuration.prefix.isContained(in: bound))
-    #expect(
-        configuration.packageManifestsRoot.removingLastComponent() == bound)
 }

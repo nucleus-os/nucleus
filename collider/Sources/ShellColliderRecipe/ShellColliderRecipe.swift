@@ -1,49 +1,41 @@
 import ColliderCore
 import SystemPackage
 
-public struct ShellRuntimePublicationConfiguration: RecipeConfiguration {
+/// The development runtime `collider run` builds: the build that produces its
+/// products, and the directory the assembled runtime is written to.
+public struct ShellDevelopmentRuntimeConfiguration: RecipeConfiguration {
     public let swiftPM: SwiftPMInvocation
-    public let prefix: FilePath
-    public let generationsRoot: FilePath
-    public let packageManifestsRoot: FilePath
+    /// The runtime prefix `collider run` launches, a build output the shell
+    /// owns. Its parent directory is the shell's runtime storage.
+    public let runtime: FilePath
     public let sessionPackage: FilePath
     public let buildMetadata: String
-    /// The sysroot this runtime's payload is assembled from, in search order.
-    public let targetLibraryRoots: [FilePath]
     public let environment: [String: String]
 
     public init(
         swiftPM: SwiftPMInvocation,
-        prefix: FilePath,
-        generationsRoot: FilePath,
-        packageManifestsRoot: FilePath,
+        runtime: FilePath,
         sessionPackage: FilePath,
         buildMetadata: String,
-        targetLibraryRoots: [FilePath],
         environment: [String: String]
     ) {
         self.swiftPM = swiftPM
-        self.prefix = prefix
-        self.generationsRoot = generationsRoot
-        self.packageManifestsRoot = packageManifestsRoot
+        self.runtime = runtime
         self.sessionPackage = sessionPackage
         self.buildMetadata = buildMetadata
-        self.targetLibraryRoots = targetLibraryRoots
         self.environment = environment
     }
 }
 
-/// The shell's development-runtime entrypoint: the checkout-private generation
-/// `collider run` publishes and launches. It stages a development runtime; it
-/// is not an installation of the product, which native packages own.
+/// The shell's development-runtime entrypoint: the runtime `collider run`
+/// builds and launches. It is a build output, not an installation of the
+/// product, which native packages own.
 package enum ShellEntrypoints {
     package static let developmentRuntime = ComponentEntrypointID(
         rawValue: "development-runtime")
 }
 
 public enum ShellColliderRecipe: ColliderComponent {
-    static let rollbackGenerationCount: UInt32 = 2
-
     public static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "shell"),
         canonicalName: "shell",
@@ -53,52 +45,48 @@ public enum ShellColliderRecipe: ColliderComponent {
         in context: RecipeContext
     ) throws -> ComponentDefinition {
         #if os(Linux)
-        let configuration = try context.configuration(
-            ShellRuntimePublicationConfiguration.self,
-            for: descriptor.id)
-        let task = try publicationTask(
-            configuration: configuration,
-            repositoryRoot: context.repositoryRoot)
         let tracy = try tracyReceiversTask(in: context)
+        var tasks = [tracy]
+        var entrypoints = [ComponentEntrypoint(id: .bootstrap, roots: [tracy.id])]
+        var storage = [
+            StorageDeclaration(
+                id: "shell-tracy-receivers",
+                owner: descriptor.id,
+                producers: [.task(tracy.id)],
+                storageClass: .incremental,
+                root: context.repositoryRoot.appending("compositor/.tracy-build"),
+                safetyRoot: context.repositoryRoot.appending("compositor"),
+                retentionPolicy: .singleWorkingSet)
+        ]
+        // Only `collider run` configures a development runtime; every other
+        // catalog plans none.
+        if let configuration = try context.configurationIfPresent(
+            ShellDevelopmentRuntimeConfiguration.self,
+            for: descriptor.id)
+        {
+            let runtime = try developmentRuntimeTask(
+                configuration: configuration,
+                repositoryRoot: context.repositoryRoot)
+            tasks.append(runtime)
+            entrypoints.append(
+                ComponentEntrypoint(
+                    id: ShellEntrypoints.developmentRuntime, roots: [runtime.id]))
+            let root = configuration.runtime.removingLastComponent()
+            storage.append(
+                StorageDeclaration(
+                    id: "shell-development-runtime",
+                    owner: descriptor.id,
+                    producers: [.task(runtime.id)],
+                    storageClass: .incremental,
+                    root: root,
+                    safetyRoot: root.removingLastComponent(),
+                    retentionPolicy: .singleWorkingSet))
+        }
         return try ComponentDefinition(
             descriptor: descriptor,
-            tasks: [task, tracy],
-            entrypoints: [
-                ComponentEntrypoint(id: ShellEntrypoints.developmentRuntime, roots: [task.id]),
-                ComponentEntrypoint(id: .bootstrap, roots: [tracy.id]),
-            ],
-            storage: [
-                StorageDeclaration(
-                    id: "shell-runtime-generations",
-                    owner: descriptor.id,
-                    producers: [.task(task.id)],
-                    storageClass: .generation,
-                    root: configuration.generationsRoot,
-                    safetyRoot: configuration.generationsRoot.removingLastComponent(),
-                    retentionPolicy: .keepActiveAndRollback(count: rollbackGenerationCount),
-                    activeGenerationLink: configuration.prefix,
-                    generationNaming: .contentIdentity,
-                    interruptedCandidateNaming: nil),
-                StorageDeclaration(
-                    id: "shell-package-manifest-generations",
-                    owner: descriptor.id,
-                    producers: [.task(task.id)],
-                    storageClass: .generation,
-                    root: configuration.packageManifestsRoot,
-                    safetyRoot: configuration.packageManifestsRoot.removingLastComponent(),
-                    retentionPolicy: .keepActiveAndRollback(count: rollbackGenerationCount),
-                    activeGenerationLink: configuration.packageManifestsRoot.appending("current"),
-                    generationNaming: .contentIdentity,
-                    interruptedCandidateNaming: nil),
-                StorageDeclaration(
-                    id: "shell-tracy-receivers",
-                    owner: descriptor.id,
-                    producers: [.task(tracy.id)],
-                    storageClass: .incremental,
-                    root: context.repositoryRoot.appending("compositor/.tracy-build"),
-                    safetyRoot: context.repositoryRoot.appending("compositor"),
-                    retentionPolicy: .singleWorkingSet),
-            ])
+            tasks: tasks,
+            entrypoints: entrypoints,
+            storage: storage)
         #else
         return try ComponentDefinition(
             descriptor: descriptor,
@@ -108,8 +96,8 @@ public enum ShellColliderRecipe: ColliderComponent {
     }
 
     #if os(Linux)
-    private static func publicationTask(
-        configuration: ShellRuntimePublicationConfiguration,
+    private static func developmentRuntimeTask(
+        configuration: ShellDevelopmentRuntimeConfiguration,
         repositoryRoot: FilePath
     ) throws -> TaskDeclaration {
         let products = [
@@ -139,25 +127,18 @@ public enum ShellColliderRecipe: ColliderComponent {
                 .file(configuration.sessionPackage.appending($0))
             })
         var builder = TaskBuilder(
-            id: TaskID(rawValue: "shell.publish-runtime"),
+            id: TaskID(rawValue: "shell.development-runtime"),
             component: descriptor.id)
         let _: ArtifactReference = try builder.output(
-            "active-runtime-generation",
-            path: configuration.prefix,
-            validation: .symlinkTarget)
-        let _: ArtifactReference = try builder.output(
-            "active-package-manifests",
-            path: configuration.packageManifestsRoot.appending("current"),
-            validation: .symlinkTarget)
+            "runtime",
+            path: configuration.runtime,
+            validation: .nonEmptyDirectory)
         return builder.build(
             swiftProducts: requirements,
             inputs: inputs,
-            locks: [
-                .shared(configuration.generationsRoot.appending(".publication.lock"))
-            ],
-            action:
-                try AnyColliderAction(
-                    PublishRuntimeGenerationAction(configuration: configuration)))
+            locks: [.checkout("shell-development-runtime")],
+            action: try AnyColliderAction(
+                AssembleDevelopmentRuntimeAction(configuration: configuration)))
     }
 
     private static func tracyReceiversTask(

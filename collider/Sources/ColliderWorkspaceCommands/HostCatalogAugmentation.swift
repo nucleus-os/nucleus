@@ -1,17 +1,21 @@
 import ShellColliderRecipe
 
+/// What a catalog adds for the host it is planned on. Linux operations, such
+/// as the Tracy receivers, exist only on Linux; a development runtime exists
+/// only in the catalog `collider run` builds.
 package struct HostCatalogAugmentation: Sendable {
-    package let shellConfiguration: ShellRuntimePublicationConfiguration?
+    package let exposesLinuxOperations: Bool
+    package let developmentRuntime: ShellDevelopmentRuntimeConfiguration?
 
-    package var exposesLinuxOperations: Bool {
-        shellConfiguration != nil
-    }
-
-    package static let none = HostCatalogAugmentation(shellConfiguration: nil)
+    package static let none = HostCatalogAugmentation(
+        exposesLinuxOperations: false,
+        developmentRuntime: nil)
 
     package static func linux(
-        shellConfiguration: ShellRuntimePublicationConfiguration
+        developmentRuntime: ShellDevelopmentRuntimeConfiguration? = nil
     ) -> HostCatalogAugmentation {
-        HostCatalogAugmentation(shellConfiguration: shellConfiguration)
+        HostCatalogAugmentation(
+            exposesLinuxOperations: true,
+            developmentRuntime: developmentRuntime)
     }
 }

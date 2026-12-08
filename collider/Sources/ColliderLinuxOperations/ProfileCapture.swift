@@ -9,7 +9,7 @@ struct ProfileCapture {
 
     func run(
         options: RunOptions,
-        runtime: DevelopmentRuntimeGeneration,
+        runtime: DevelopmentRuntime,
         environment configuredEnvironment: [String: String],
         sessionLog: URL?
     ) async throws {

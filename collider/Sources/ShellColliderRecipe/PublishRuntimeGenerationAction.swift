@@ -95,19 +95,6 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
                 abi: "glibc"))
     }
 
-    init(configuration: ShellRuntimePublicationConfiguration) {
-        products = configuration.swiftPM.productsDirectory
-        prefix = configuration.prefix
-        generationsRoot = configuration.generationsRoot
-        packageManifestsRoot = configuration.packageManifestsRoot
-        rollbackGenerationCount = ShellColliderRecipe.rollbackGenerationCount
-        sessionPackage = configuration.sessionPackage
-        buildMetadata = configuration.buildMetadata
-        targetArchitecture = RunnerPlatform.current.architecture
-        targetLibraryRoots = configuration.targetLibraryRoots
-        environment = configuration.environment
-    }
-
     package init(
         products: FilePath,
         prefix: FilePath,
@@ -132,6 +119,16 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
         self.environment = environment
     }
 
+    private var assembly: RuntimeAssembly {
+        RuntimeAssembly(
+            products: products,
+            sessionPackage: sessionPackage,
+            buildMetadata: buildMetadata,
+            targetArchitecture: targetArchitecture,
+            targetLibraryRoots: targetLibraryRoots,
+            environment: environment)
+    }
+
     package func execute(in context: ActionContext) async throws {
         if let metadata = try context.files.metadataWithoutFollowingSymlinks(
             for: prefix),
@@ -143,45 +140,14 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
 
         try context.files.createDirectory(generationsRoot)
         let candidate = generationsRoot.appending(".candidate-runtime")
-        try context.files.remove(candidate)
-        for directory in [
-            "bin",
-            "lib",
-            "libexec",
-            "share/nucleus",
-            "share/nucleus/host-integration/pam",
-            "share/nucleus/host-integration/systemd",
-            "share/nucleus/host-integration/wayland",
-        ] {
-            try context.files.createDirectory(candidate.appending(directory))
-        }
         var published = false
         defer {
             if !published { try? context.files.remove(candidate) }
         }
-
-        try await stageRuntimeELF(
-            products: products,
-            prefix: candidate,
-            targetLibraryRoots: targetLibraryRoots,
-            environment: environment,
-            targetArchitecture: targetArchitecture,
+        try await assembly.assemble(
+            into: candidate,
+            relocationScratch: generationsRoot.appending(".relocation-runtime"),
             context: context)
-        try await stageHostIntegration(candidate: candidate, context: context)
-        try context.files.write(
-            Array(buildMetadata.utf8),
-            to: candidate.appending("share/nucleus/runtime-build.txt"))
-        try validateStructure(candidate, files: context.files)
-
-        let report = candidate.appending("share/nucleus/runtime-elf-report.json")
-        try await validateRuntimeELF(
-            root: candidate,
-            report: report,
-            targetLibraryRoots: targetLibraryRoots,
-            environment: environment,
-            targetArchitecture: targetArchitecture,
-            context: context)
-        try await validateRelocation(candidate: candidate, context: context)
 
         let digest = try context.files.digest(tree: candidate)
         let generation = generationsRoot.appending(
@@ -252,131 +218,6 @@ package struct PublishRuntimeGenerationAction: ColliderAction {
             active: packageManifestsRoot.appending("current"))
     }
 
-    private func stageHostIntegration(
-        candidate: FilePath,
-        context: ActionContext
-    ) async throws {
-        var source: [String: [UInt8]] = [:]
-        for name in RuntimeHostIntegration.sourceFiles {
-            source[name] = try context.files.read(sessionPackage.appending(name))
-        }
-        for name in ["nucleus-session", "nucleus-session-validate"] {
-            try await requireSuccess(
-                CommandSpec(
-                    executable: .named("bash"),
-                    arguments: ["-n", sessionPackage.appending(name).string],
-                    workingDirectory: sessionPackage,
-                    environment: environment),
-                context: context)
-        }
-
-        for file in try RuntimeHostIntegration.payload(
-            source: source,
-            architecture: targetArchitecture)
-        {
-            let destination = candidate.appending(file.path)
-            try context.files.write(file.bytes, to: destination)
-            if file.executable {
-                try context.files.setPermissions(0o755, for: destination)
-            }
-        }
-
-        guard let unitBytes = source["nucleus@.service"] else {
-            throw RuntimePublicationFailure("missing nucleus@.service source")
-        }
-        let unitTemplate = String(decoding: unitBytes, as: UTF8.self)
-        let unit = candidate.appending(".nucleus-systemd-validation.service")
-        let validation = RuntimeHostIntegration.render(
-            unitTemplate,
-            activePrefix: candidate)
-        try context.files.write(Array(validation.utf8), to: unit)
-        let systemdRuntime = FilePath("/tmp/nucleus-systemd-analyze")
-        try context.files.remove(systemdRuntime)
-        try context.files.createDirectory(systemdRuntime)
-        defer { try? context.files.remove(systemdRuntime) }
-        var systemdEnvironment = environment
-        systemdEnvironment["XDG_RUNTIME_DIR"] = systemdRuntime.string
-        try await requireSuccess(
-            CommandSpec(
-                executable: .named("systemd-analyze"),
-                arguments: [
-                    "--user", "--recursive-errors=no", "verify", unit.string,
-                ],
-                workingDirectory: candidate,
-                environment: systemdEnvironment),
-            context: context)
-        try context.files.remove(unit)
-    }
-
-    private func validateStructure(
-        _ candidate: FilePath,
-        files: ActionFileSystem
-    ) throws {
-        for path in [
-            "bin/nucleus-session",
-            "libexec/NucleusSessionSupervisor",
-            "libexec/NucleusConfigService",
-            "libexec/NucleusControlService",
-            "bin/NucleusCompositor",
-            "bin/NucleusShell",
-            "bin/nucleus",
-            "libexec/NucleusShellPamHelper",
-        ] {
-            guard let metadata = try files.metadata(for: candidate.appending(path)),
-                metadata.type == .regular,
-                metadata.ownerExecutable
-            else {
-                throw RuntimePublicationFailure(
-                    "runtime candidate is missing executable \(path)")
-            }
-        }
-        for path in [
-            "bin/nucleus-session-validate",
-            "share/nucleus/host-integration/systemd/nucleus@.service.in",
-            "share/nucleus/host-integration/wayland/nucleus.desktop.in",
-            "share/nucleus/host-integration/pam/nucleus.pam.in",
-            "share/nucleus/host-requirements.json",
-        ] {
-            guard try files.metadata(for: candidate.appending(path))?.type == .regular else {
-                throw RuntimePublicationFailure(
-                    "runtime candidate is missing host integration file \(path)")
-            }
-        }
-    }
-
-    private func validateRelocation(
-        candidate: FilePath,
-        context: ActionContext
-    ) async throws {
-        let relocated = generationsRoot.appending(".relocation-runtime")
-        try context.files.remove(relocated)
-        try context.files.move(from: candidate, to: relocated)
-        do {
-            try await validateRuntimeELF(
-                root: relocated,
-                report: relocated.appending(
-                    "share/nucleus/runtime-elf-report.json"),
-                targetLibraryRoots: targetLibraryRoots,
-                environment: environment,
-                targetArchitecture: targetArchitecture,
-                context: context)
-            try context.files.move(from: relocated, to: candidate)
-        } catch {
-            try? context.files.move(from: relocated, to: candidate)
-            throw error
-        }
-    }
-
-    private func requireSuccess(
-        _ command: CommandSpec,
-        context: ActionContext
-    ) async throws {
-        let result = try await context.commands.execute(command)
-        guard result.succeeded else {
-            throw result.executionFailure(
-                reason: "runtime publication command failed: \(result.standardOutput)")
-        }
-    }
 }
 
 private func hex(_ bytes: some Sequence<UInt8>) -> String {

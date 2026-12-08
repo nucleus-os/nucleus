@@ -55,7 +55,7 @@ package struct ComponentRegistry {
         if let explicitHostAugmentation {
             hostAugmentation = explicitHostAugmentation
         } else {
-            hostAugmentation = try await defaultHostCatalogAugmentation()
+            hostAugmentation = defaultHostCatalogAugmentation
         }
         var recipeEnvironment = environmentOverride ?? context.taskEnvironment
         let productProvenanceEnvironment = context.productProvenanceEnvironment(
@@ -228,8 +228,8 @@ package struct ComponentRegistry {
                     builder: nativeConfiguration,
                     nativeSDKRoot: context.nativeSDKRoot.removingLastComponent())
         ]
-        if let shellConfiguration = hostAugmentation.shellConfiguration {
-            configurations[ShellColliderRecipe.descriptor.id] = shellConfiguration
+        if let developmentRuntime = hostAugmentation.developmentRuntime {
+            configurations[ShellColliderRecipe.descriptor.id] = developmentRuntime
         }
         let baseRecipeContext = RecipeContext(
             repositoryRoot: context.root,
@@ -582,7 +582,8 @@ package struct ComponentRegistry {
             ],
             routes: routes,
             publicEntrypoints: publicEntrypoints(
-                includeLinuxOperations: hostAugmentation.exposesLinuxOperations))
+                includeLinuxOperations: hostAugmentation.exposesLinuxOperations,
+                includeDevelopmentRuntime: hostAugmentation.developmentRuntime != nil))
         try StorageCatalog.validate(
             catalog.storage,
             forbiddenRemovalRoots: [
@@ -596,7 +597,8 @@ package struct ComponentRegistry {
     }
 
     private func publicEntrypoints(
-        includeLinuxOperations: Bool
+        includeLinuxOperations: Bool,
+        includeDevelopmentRuntime: Bool
     ) -> [ComponentEntrypointRequest] {
         var requests: [ComponentEntrypointRequest] = []
         func expose(
@@ -638,7 +640,7 @@ package struct ComponentRegistry {
         expose(.bootstrap, to: bootstrapSpellings)
         expose(.generate, to: ["vulkan", "wayland"])
         expose(LinuxEntrypoints.packageRuntime, to: ["linux-runtime"])
-        if includeLinuxOperations {
+        if includeDevelopmentRuntime {
             expose(ShellEntrypoints.developmentRuntime, to: ["shell"])
         }
         expose(BenchmarkEntrypoints.run, to: ["benchmark"])
@@ -948,37 +950,20 @@ package struct ComponentRegistry {
             quiet: true)
     }
 
-    package func shellRuntimePublicationConfiguration(
-        prefix: FilePath,
+    package func shellDevelopmentRuntimeConfiguration(
         selection: RuntimeBuildSelection
-    ) async throws -> ShellRuntimePublicationConfiguration {
+    ) async throws -> ShellDevelopmentRuntimeConfiguration {
         let swiftPM = try await context.swiftPMInvocation(
             configuration: selection.optimization == .debug ? .debug : .release,
             sanitizer: selection.sanitizer?.rawValue,
             cFlags: selection.tracy ? ["-DTRACY_ENABLE"] : [],
             linkerFlags: selection.sanitizer == .undefined ? ["-lubsan"] : [])
-        return ShellRuntimePublicationConfiguration(
+        return ShellDevelopmentRuntimeConfiguration(
             swiftPM: swiftPM,
-            prefix: prefix,
-            generationsRoot: runtimeGenerationsRoot(for: prefix),
-            packageManifestsRoot: runtimePackageManifestsRoot(for: prefix),
+            runtime: context.layout.developmentRuntime,
             sessionPackage: context.layout.compositorSessionPackage,
             buildMetadata: selection.metadata,
-            // A development runtime published natively resolves against the
-            // host it will run on, through each artifact's own RUNPATH and the
-            // staged library root. It is not assembled from a target sysroot.
-            targetLibraryRoots: [],
             environment: context.taskEnvironment)
-    }
-
-    // A prefix's generations live beside its active link, so the link is
-    // inside the storage that owns it and pruning never reaches past it.
-    private func runtimeGenerationsRoot(for prefix: FilePath) -> FilePath {
-        prefix.removingLastComponent().appending("generations")
-    }
-
-    private func runtimePackageManifestsRoot(for prefix: FilePath) -> FilePath {
-        prefix.removingLastComponent().appending("package-manifests")
     }
 
     func linuxSwiftPMInvocation(
