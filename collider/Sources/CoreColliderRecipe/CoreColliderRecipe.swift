@@ -719,18 +719,18 @@ public enum CoreColliderRecipe {
         builder: LinuxHostBaseConfiguration
     ) throws -> SkiaSourceArtifacts {
         let skia = root.appending("third-party/skia")
-        let gnArchive = downloadRoot.appending("gn-linux-arm64.zip")
+        let gnArchive = downloadRoot.appending("gn-linux-x86_64.zip")
         let dependencies = try skiaGitDependencies(from: skia.appending("DEPS"))
         guard
             let gnURL = URL(
                 string:
-                    "https://chrome-infra-packages.appspot.com/dl/gn/gn/linux-arm64/+/git_revision:b2afae122eeb6ce09c52d63f67dc53fc517dbdc8"
+                    "https://chrome-infra-packages.appspot.com/dl/gn/gn/linux-amd64/+/git_revision:b2afae122eeb6ce09c52d63f67dc53fc517dbdc8"
             ),
             let gnDigest = ArtifactDigest(
                 sha256Hex:
-                    "376e1358ded109d955b8eb55ba2a7dec0e95ab1f8dfe0e18011e06eed78a011f")
+                    "6a3bfc53d825bccac5e5b4b7bdcc10ce9396a04a689ac684ec3308ca5c7f3d9c")
         else {
-            preconditionFailure("the pinned Linux arm64 GN artifact is invalid")
+            preconditionFailure("the pinned Linux x86_64 GN artifact is invalid")
         }
         let gnDownload = try DownloadSpec(
             url: gnURL,

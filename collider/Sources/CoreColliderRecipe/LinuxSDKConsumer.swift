@@ -33,9 +33,9 @@ struct LinuxSDKConsumer {
                 ResolveSDKConsumerAction(
                     fixture: fixture, snapshot: snapshot.path, workspace: prepared)))
 
-        let export = workspace.appending("build-linux-arm64")
+        let export = workspace.appending("build-linux-x86_64")
         var build = TaskBuilder(
-            id: TaskID(rawValue: "sdk.consumer.linux-arm64"), component: component)
+            id: TaskID(rawValue: "sdk.consumer.linux-x86_64"), component: component)
         build.consume(input)
         build.consume(builder.environmentRecord)
         let _: ArtifactReference = try build.output(
@@ -89,7 +89,10 @@ struct ResolveSDKConsumerAction: ColliderAction, ColliderActionIdentity {
     static let kind: ActionKind = "core.resolve-sdk-consumer"
     static let package = "package"
     static let resolved = "resolved"
-    private static let swift = CommandSpec.Executable.path("/usr/bin/swift")
+    /// The pinned toolchain's `swift` on Linux, Xcode's on macOS.
+    private static let swift = CommandSpec.Executable.path(
+        RunnerPlatform.current.operatingSystem == .linux
+            ? "/opt/swift/usr/bin/swift" : "/usr/bin/swift")
     private static let sdkURL = "https://github.com/nucleus-os/nucleus-sdk"
     /// SwiftPM clones by running `git` from the search path; the system
     /// directories hold the Xcode `git` shim and nothing the account installed.
@@ -120,7 +123,9 @@ struct ResolveSDKConsumerAction: ColliderAction, ColliderActionIdentity {
                 ActionEffect(.read, scope: .input(snapshot)),
                 ActionEffect(.readWrite, scope: .output(workspace)),
             ],
-            executionPlatform: .macOSARM64Native)
+            // Resolution clones the dependencies the fixture's lockfile pins.
+            networkAccess: .contentAddressed,
+            executionPlatform: .host)
     }
 
     func execute(in context: ActionContext) async throws {
