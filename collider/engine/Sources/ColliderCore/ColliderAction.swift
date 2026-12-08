@@ -834,7 +834,14 @@ public struct ActionFileSystem: Sendable {
                 return try contentsEqualBody(first, second)
             },
             createDirectory: { path in
-                try require(.write, path)
+                // The directories leading to a declared write scope are
+                // created empty on a fresh host; creating one writes nothing
+                // the scope does not already own.
+                if !effects.contains(where: {
+                    $0.access.permits(.write) && $0.scope.root.isContained(in: path)
+                }) {
+                    try require(.write, path)
+                }
                 try createDirectoryBody(path)
             },
             copy: { source, destination in
@@ -938,7 +945,7 @@ package func actionEffects(
 }
 
 extension ActionEffectAccess {
-    fileprivate func permits(_ requested: ActionEffectAccess) -> Bool {
+    func permits(_ requested: ActionEffectAccess) -> Bool {
         switch (self, requested) {
         case (.readWrite, _), (.read, .read), (.write, .write):
             true

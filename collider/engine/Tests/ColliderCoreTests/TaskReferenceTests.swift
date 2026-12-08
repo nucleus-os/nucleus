@@ -119,6 +119,23 @@ private func inertActionFileSystem() -> ActionFileSystem {
     }
 }
 
+@Test func actionFileSystemCreatesTheDirectoriesLeadingToAWriteScope() throws {
+    let files = inertActionFileSystem().scoped(to: [
+        ActionEffect(.read, scope: .input(FilePath("/cache/inputs"))),
+        ActionEffect(.write, scope: .output(FilePath("/cache/records/host"))),
+    ])
+
+    try files.createDirectory(FilePath("/cache/records"))
+    try files.createDirectory(FilePath("/cache/records/host/nested"))
+
+    #expect(throws: ActionFileSystemFailure.self) {
+        try files.createDirectory(FilePath("/cache/elsewhere"))
+    }
+    #expect(throws: ActionFileSystemFailure.self) {
+        try files.createDirectory(FilePath("/cache/inputs/nested"))
+    }
+}
+
 @Test func actionFileSystemChecksBothSidesOfCopiesAndMoves() throws {
     let files = inertActionFileSystem().scoped(to: [
         ActionEffect(.read, scope: .input(FilePath("/inputs"))),
