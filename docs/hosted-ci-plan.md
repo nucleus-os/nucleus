@@ -322,11 +322,21 @@ records an absolute source path does not reach a fetched product's identity.
 Two checkouts of one revision on two Macs with one Xcode compute the same host
 identities, which Phase 5's fetch requires.
 
+A tool that only transforms content does not name itself in its task's
+identity when its output is fixed by its input. `rn.boost` unpacks a
+hash-verified archive into a header tree, yet its identity names the host's
+`tar`, so a `tar` update re-executes it and invalidates every React Native
+native build that consumes the headers, though the extracted bytes are
+unchanged. Such a task's identity is its input's content and its own
+parameters; its declared output is verified against the tree its input
+determines.
+
 Gate: a sweep after an unchanged revision executes none of Collider's tests,
 core's macOS tests, the SDK consumer, the CEF tests, or the release gates, and
 a change to any declared input re-executes exactly the tests that read it, and
 two checkouts of one revision in different directories compute identical host
-task identities.
+task identities, and a different `tar` on the host
+leaves `rn.boost` and its consumers clean.
 
 ## Phase 4: Retire the Remaining Forced Tasks
 
