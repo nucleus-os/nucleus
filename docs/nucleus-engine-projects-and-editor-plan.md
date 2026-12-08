@@ -130,7 +130,10 @@ there.
 
 ## Phase 5 — Build the editor shell
 
-The editor opens a project, builds its runtime through `nucleus`, and launches
+The editor shell builds on the workspace windows of Phase 5 of the
+[Nucleus code editor plan](nucleus-code-editor-plan.md): the viewport,
+hierarchy, inspector, and asset browser are pane items beside code editors and
+terminals. The editor opens a project, builds its runtime through `nucleus`, and launches
 it in editor mode with no window. The runtime renders the viewport into a
 shared texture (an IOSurface on macOS, a DMA-BUF on Linux) synchronized by a
 shared fence, which the editor shows in an `ExternalImageView`; the editor

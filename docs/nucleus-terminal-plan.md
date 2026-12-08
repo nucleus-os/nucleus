@@ -13,7 +13,8 @@ frontends are not used, and Nucleus carries no fork of them. The component is
 three root-package targets consumed by any Nucleus application:
 `NucleusTerminalCore`, `NucleusPTY`, and `TerminalView`. Its first consumer
 is the game engine's debug console, and it lands with game engine
-development. If the deferred [Collider UI](collider-ui-plan.md) resumes, its
+development. In the engine editor, terminals are items of the workspace
+windows of the [Nucleus code editor](nucleus-code-editor-plan.md). If the deferred [Collider UI](collider-ui-plan.md) resumes, its
 terminal pane is a second consumer.
 
 The terminal grid is the sole authority on where text is drawn. Every grapheme
@@ -93,7 +94,10 @@ an OSC 52 write reaches the owner and never the clipboard unaided.
 `TerminalView` is a NucleusUI view over a `TerminalSession`. It draws each
 snapshot's changed rows with the Nucleus text stack: one monospaced font with
 fallback, graphemes at their cell origins, wide and combining characters,
-colours and attributes, the cursor, and selection. Only changed rows redraw.
+colours and attributes, the cursor, and selection. It draws through a
+positioned glyph-run command that `GraphicsContext` gains in this phase,
+recording glyphs the text backend shaped at explicit origins, which the
+[code editor](nucleus-code-editor-plan.md) also draws through. Only changed rows redraw.
 Keyboard and mouse input encode through `NucleusTerminalCore`, text input
 composes through NucleusUI's input method support, paste is bracketed when the
 program asks for it, and the view resizes its session with its bounds. The

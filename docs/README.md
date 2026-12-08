@@ -129,20 +129,27 @@ Linux SDK above.
 5. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    for the game engine's debug console.
-6. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
+6. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
+   buffer, a display map drawn in retained bands, tree-sitter syntax, project
+   search, workspace windows of code editors and terminals, version control,
+   each language's own server for Swift, C++, TypeScript, Slang, and JSON,
+   build and test diagnostics, and lldb-dap and `js-debug` debugging.
+   Phases 1 through 6 depend on no engine phase; Phase 7 follows projects
+   and editor Phase 2, and Phases 8 and 9 follow its Phase 6.
+7. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
    the `nucleus` project tool on Collider's engine libraries, one generated
    command surface for the editor, the CLI, MCP, and agent skills, the
    scenario, time-travel, and capture verification loop, the runtime-hosting
    editor with agent change review, addons, export, and published tools, with
    Cutaway and Homo Infinitus as projects.
-7. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+8. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
    skeletal animation and its control with first-person view models, piloted
    walking machines, driven vehicles, and buoyant aircraft; navigation and
    crowds; combat queries and abilities; visual effects; a simulated wind
    field and environment, streamed terrain, cloud, translucent growth, and
    thermal view rendering; spatial audio with dialogue; and seeded stage
    generation with sweeps over seeds, proven in a playable generated run.
-8. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+9. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
    procedural modeling in TypeScript, look-development captures and metrics,
    spatial queries and rule placement, scene checks, variant contact sheets,
    and art direction.
