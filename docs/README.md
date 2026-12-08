@@ -139,8 +139,9 @@ Linux SDK above.
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    for the game engine's debug console.
 7. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
-   buffer, a display map drawn in retained bands, tree-sitter syntax, project
-   search, workspace windows of code editors and terminals, version control,
+   buffer, a display map drawn in retained bands with ligatures, proportional
+   fonts, and a minimap, tree-sitter syntax, project search, workspace
+   windows of code editors and terminals, version control,
    each language's own server for Swift, C++, TypeScript, Slang, and JSON,
    build and test diagnostics, and lldb-dap and `js-debug` debugging.
    Its buffer and syntax phases need no UI. Phases 1 through 6 depend on no

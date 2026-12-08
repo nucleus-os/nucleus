@@ -87,8 +87,8 @@ still never builds, cooks, or runs project code.
 - **A code buffer beside `TextView`.** NucleusUI's `TextField` and `TextView`
   remain the controls for form and prose text: a `String` model and
   paragraph layout through SkParagraph fit bounded rich text. Source files
-  need a rope, monospaced line layout, and a display map, so the code editor's
-  types serve only source.
+  need a rope, line layout cached per display line, and a display map, so the
+  code editor's types serve only source.
 - **No web editor.** Monaco or VS Code inside CEF would put a second text
   stack, a JavaScript UI, and Chromium's memory and input latency into the
   engine editor, sharing no drawing or input-method path with `TerminalView`.
@@ -213,12 +213,32 @@ and blocks, which hold excerpt headers and inline panels such as a
 diagnostic's full message. Soft wrap is computed on a background executor, and
 rows it has not reached display unwrapped until it does.
 
-Lines are shaped through the text backend's HarfBuzz shaper with font fallback
-and no programming ligatures. The font is the user's monospaced font, the same
-setting the terminal reads. Shaped lines are cached by their text and style
-runs. Printable ASCII in the primary font maps characters to glyphs directly,
-without shaping. A long line is shaped in fixed-length segments, so a
-multi-megabyte line shapes only the segments in view.
+The code font is a setting of its own, apart from the terminal's: any
+installed font, monospaced or proportional, with fallback, and the OpenType
+features the user names, which turn programming ligatures (`calt` and `liga`)
+and stylistic sets and character variants (`ss01`, `cv01`) on and off.
+`FontDescriptor` gains OpenType feature settings with this phase, and its
+`tabularDigits` flag becomes the `tnum` feature. Lines are shaped through the
+text backend's HarfBuzz shaper, the shaping the terminal view's glyph runs
+introduce, and cached by their text, style runs, font, and features. Shaping
+runs split only where the font or its features change, never where the
+highlight colour does, so highlighting never breaks a ligature, and a ligature
+takes the colour of its first character. A monospaced font with ligatures off
+takes a fast path: printable ASCII maps characters to glyphs directly, without
+shaping. A long line is shaped in fixed-length segments, so a multi-megabyte
+line shapes only the segments in view.
+
+Every position on screen comes from shaped advances, never from a fixed cell
+width, so proportional fonts lay out exactly. A tab advances to the next tab
+stop, a multiple of the tab size times the width of a space measured from the
+start of the line, and indent guides sit on those stops. Line numbers use
+tabular figures. A caret inside a ligature sits at the font's ligature caret
+position from its `GDEF` table, or else at an equal division of the glyph's
+advance among the characters it covers, so the caret and a selection stop
+between the `=` and `>` of `=>`. Vertical caret movement and column selection
+keep a goal position in points rather than a character column, so they follow
+what is drawn. Soft wrap measures with the font's cached character advances
+and never waits for shaping.
 
 Text draws through the positioned glyph-run command that `GraphicsContext`
 gains in Phase 3 of the terminal plan. The text area is a stack of band views
@@ -228,6 +248,18 @@ display rows changed. Selections, highlights, and the caret are separate
 layers, so moving a selection or blinking the caret records no text. The
 gutter draws line numbers and fold, diagnostic, breakpoint, and change markers
 on the same bands.
+
+The minimap beside the text area draws the editor's display rows at a small
+fixed row height, each token a block in its highlight colour at its character
+columns, never glyphs, so it neither shapes text nor depends on the font. Its
+bands keep retained recordings as the text area's do: scrolling records only
+bands that come into view, and an edit re-records only the bands of the rows
+it changed. When the file is taller than the minimap, the minimap scrolls with
+the editor in proportion. A slider shows the visible region and scrolls the
+editor when dragged or clicked. The minimap marks selections and search
+matches, and the same diagnostics, version-control changes, and breakpoints
+the gutter marks. Accessibility treats it as decorative, because the scroll bar
+already reports position. It is shown by default, and a setting hides it.
 
 Syntax highlights draw by capture name through the theme, a light and a dark
 one following the scene's appearance, and a breadcrumb bar shows the outline
@@ -255,10 +287,16 @@ rest of the buffer from its snapshot.
 
 Gate: on the macOS host and the Linux Wayland host, a two-million-line Swift
 file scrolls end to end and takes typing at its end within the frame budget
-while it reparses, and a 10 MiB single-line file scrolls horizontally within
-it. A keystroke shapes only its edited display lines and records only the
-bands that hold them; scrolling by one band records one band; caret blinking
-records only the caret layer. The frame-time report shows every key event's
+while it reparses, in a monospaced font, in a monospaced font with ligatures
+on, and in a proportional font, with the minimap shown; a 10 MiB single-line
+file scrolls horizontally within the frame budget. A keystroke shapes only its
+edited display lines and records only the text and minimap bands that hold
+them; scrolling by one band records one band; caret blinking records only the
+caret layer. In a ligature font, the caret stops between the characters of
+`=>`, `!=`, and `->`, and a ligature keeps its glyph across a highlight colour
+change. Column selection in a proportional font covers the same horizontal
+span on every line. The minimap's token blocks match their lines' highlights,
+and dragging its slider scrolls the editor to the rows under it. The frame-time report shows every key event's
 edit in the next presented frame. A multi-cursor edit undoes as one step, and
 input-method composition commits text and leaves no history for its
 provisional states.
@@ -503,8 +541,7 @@ ends its session and leaves the editor running.
 - An extension API for the code editor. Projects' React Native editor
   extensions add panels and tools, not languages.
 - Collaboration, remote development, and notebooks.
-- Vim and Emacs emulation, a minimap, programming ligatures, and proportional
-  code fonts.
+- Vim and Emacs emulation.
 - Staging, commit, branch, and history interfaces.
 - Restoring unsaved buffers across restarts; buffers save when their window
   loses focus.
