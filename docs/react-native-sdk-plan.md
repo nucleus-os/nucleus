@@ -7,8 +7,9 @@ the [Linux application host plan](linux-app-host-plan.md), and Phase 7 of the
 [Swift SDK distribution plan](swift-sdk-distribution-plan.md). Phases 3 through 6 publish the runtime and the sample
 without application native code. Phase 7, application native modules and
 views, follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose
-Nucleus platform it publishes. Phase 8, WebGPU and React Native Skia, follows
-Phase 7; the plan is complete only with both.
+Nucleus platform it publishes. Phase 8, WebGPU and React Native Skia, and
+Phase 9, three.js and React Three Fiber applications, follow it in order; the
+plan is complete only with all three.
 
 ## Invariant
 
@@ -412,4 +413,44 @@ by Reanimated, and runs a TypeGPU compute shader through `react-native-webgpu`
 whose result it renders, and a React Three Fiber scene on three.js's WebGPU
 renderer; the application binary links one Skia; a canvas
 updates in the same presented frame as the views around it.
+
+## Phase 9 — three.js and React Three Fiber applications
+
+A three.js or React Three Fiber application written for the web runs on
+Nucleus with its scene code unchanged. Phase 8 supplies WebGPU and three.js's
+`WebGPURenderer`; this phase supplies what such an application loads and how
+it is driven, none of which React Native provides upstream either: React Three
+Fiber's own React Native entry renders through `expo-gl`'s WebGL and loads
+assets through `expo-asset` and `expo-file-system`, and three.js's compressed
+asset decoders need WebAssembly and Web Workers, which Hermes does not have.
+
+- **`@nucleus-os/three`** mounts a React Three Fiber root through its core
+  `createRoot` on a `react-native-webgpu` canvas with `WebGPURenderer`,
+  presents each rendered frame, and drives R3F's pointer events from React
+  Native pointer events on the canvas, so `onClick`, `onPointerOver`, and
+  raycasting work on meshes with a mouse, a trackpad, and touch. It depends on
+  no Expo module. Orbit and pan controls are provided on React Native events,
+  since drei's DOM controls cannot attach.
+- **Assets resolve without Expo.** Bundled assets resolve through
+  `Image.resolveAssetSource` and load with `fetch`, from Metro in development
+  and from the application bundle in release.
+- **Textures decode natively.** `createImageBitmap` on encoded bytes, which
+  three.js's texture and glTF loaders call, decodes through NucleusUI's image
+  pipeline in the Nucleus platform context, with the same formats and color
+  handling as `Image`.
+- **Compressed assets decode natively.** Draco geometry, KTX2 textures with
+  Basis Universal transcoding, and meshopt-compressed buffers decode in C++
+  Nitro modules off the JavaScript thread, installed as the decoders of
+  three.js's `DRACOLoader`, `KTX2Loader`, and `MeshoptDecoder`, so a glTF that
+  uses them loads through `GLTFLoader` unchanged.
+
+Audio is not part of this phase: three.js's `Audio` and `PositionalAudio` need
+Web Audio, which is its own plan.
+
+Gate: on macOS and Linux x86_64, a sample loads a Draco-, KTX2-, and
+meshopt-compressed glTF with PBR textures, an HDR environment, and a skinned
+animation, renders it through React Three Fiber, answers `onClick` and hover
+on its meshes and orbit, pan, and zoom from a trackpad, a mouse, and touch, and
+reloads its scene code through Fast Refresh; the application contains no Expo
+module.
 

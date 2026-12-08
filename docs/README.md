@@ -97,9 +97,12 @@ Linux SDK above.
 7. Phase 7 of the React Native SDK plan: application and library
    modules and views through Nitro, published with the SDK and shown in the
    sample.
-8. Complete the React Native SDK plan with Phase 8: WebGPU and React Native Skia on one
-   Dawn device per application, so TypeGPU, three.js, and React Native Skia
-   applications run on Nucleus.
+8. Phase 8 of the React Native SDK plan: WebGPU and React Native Skia on one
+   Dawn device per application, so TypeGPU and React Native Skia applications
+   run on Nucleus.
+9. Complete the React Native SDK plan with Phase 9: three.js and React Three
+   Fiber applications with native texture and compressed-asset decoding, React
+   Native pointer events, and no Expo modules.
 
 ### Upstream convergence
 
