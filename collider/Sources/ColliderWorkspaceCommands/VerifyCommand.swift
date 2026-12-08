@@ -9,7 +9,7 @@ struct Verify: TaskControlledCommand {
     @Argument(help: "all, runtime, or a runtime component name.")
     var component: String?
 
-    var requiresExclusiveVerification: Bool { requiresExecutionAdmission }
+    var executionPolicy: CommandExecutionPolicy { .taskGraph(taskOptions, verification: true) }
 
     mutating func run(in context: WorkspaceContext) async throws {
         try await ComponentRegistry(context: context).verify(

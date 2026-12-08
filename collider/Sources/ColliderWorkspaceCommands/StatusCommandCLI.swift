@@ -8,7 +8,9 @@ enum StatusTarget: String, CaseIterable, ExpressibleByArgument {
     case repository
 }
 
-struct Status: ColliderInspectionCommand {
+struct Status: ColliderWorkspaceCommand {
+
+    var executionPolicy: CommandExecutionPolicy { .inspection }
     @OptionGroup var outputOptions: CommandOutputOptions
     @Argument var target: StatusTarget = .repository
 

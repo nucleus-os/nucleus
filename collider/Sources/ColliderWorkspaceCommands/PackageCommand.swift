@@ -12,6 +12,7 @@ package struct PackageArtifacts: AsyncParsableCommand {
 }
 
 private struct PackageLinuxRuntime: TaskControlledCommand {
+    var executionPolicy: CommandExecutionPolicy { .taskGraph(taskOptions) }
     static let configuration = CommandConfiguration(
         commandName: "linux-runtime",
         abstract: "Assemble the complete Linux runtime package cohort.")
@@ -25,6 +26,7 @@ private struct PackageLinuxRuntime: TaskControlledCommand {
 }
 
 private struct PackageSDK: TaskControlledCommand {
+    var executionPolicy: CommandExecutionPolicy { .taskGraph(taskOptions) }
     static let configuration = CommandConfiguration(
         commandName: "sdk",
         abstract: "Assemble the SDK release bundle and copy it out of the build store.")

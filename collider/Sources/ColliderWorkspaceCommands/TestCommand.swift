@@ -21,7 +21,7 @@ struct Test: TaskControlledCommand {
                 + "records the component's full test task as satisfied."))
     var filter: String?
 
-    var requiresExclusiveVerification: Bool { requiresExecutionAdmission }
+    var executionPolicy: CommandExecutionPolicy { .taskGraph(taskOptions, verification: true) }
 
     mutating func run(in context: WorkspaceContext) async throws {
         var controls = taskOptions.controls

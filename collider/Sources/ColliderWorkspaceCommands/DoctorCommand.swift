@@ -15,7 +15,7 @@ struct Doctor: ColliderWorkspaceCommand {
             "Prerequisite group: all, runtime, android, or cef.")
     var scope: DoctorScope = .all
 
-    var requiresExecutionAdmission: Bool { false }
+    var executionPolicy: CommandExecutionPolicy { .phase(executes: false) }
 
     mutating func run(in context: WorkspaceContext) async throws {
         try await WorkspaceDoctor(context: context).run(

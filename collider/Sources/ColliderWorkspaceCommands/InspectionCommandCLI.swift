@@ -9,7 +9,9 @@ struct Runs: AsyncParsableCommand {
         abstract: "Inspect active and historical Collider runs.",
         subcommands: [List.self, Show.self, Watch.self])
 
-    struct List: ColliderInspectionCommand {
+    struct List: ColliderWorkspaceCommand {
+
+        var executionPolicy: CommandExecutionPolicy { .inspection }
         @OptionGroup var outputOptions: CommandOutputOptions
         @Option(name: .shortAndLong, help: "Maximum number of runs to return.")
         var limit = RunRegistry.defaultRetainedRunCount
@@ -23,7 +25,9 @@ struct Runs: AsyncParsableCommand {
         }
     }
 
-    struct Show: ColliderInspectionCommand {
+    struct Show: ColliderWorkspaceCommand {
+
+        var executionPolicy: CommandExecutionPolicy { .inspection }
         @OptionGroup var outputOptions: CommandOutputOptions
         @Argument(help: "Run identifier, or latest.") var runID: String?
 
@@ -43,7 +47,9 @@ struct Runs: AsyncParsableCommand {
         }
     }
 
-    struct Watch: ColliderInspectionCommand {
+    struct Watch: ColliderWorkspaceCommand {
+
+        var executionPolicy: CommandExecutionPolicy { .inspection }
         static let configuration = CommandConfiguration(
             abstract: "Follow a run until it finishes, one line per task event.",
             discussion: """
@@ -77,7 +83,9 @@ struct TaskInventoryReport: Codable, Equatable, Sendable {
     let tasks: [TaskInventoryEntry]
 }
 
-struct Tasks: ColliderInspectionCommand {
+struct Tasks: ColliderWorkspaceCommand {
+
+    var executionPolicy: CommandExecutionPolicy { .inspection }
     static let configuration = CommandConfiguration(
         abstract: "List declared tasks from the current component catalog.")
 
@@ -153,7 +161,9 @@ struct GraphInspectionReport: Codable, Equatable, Sendable {
     let nodes: [GraphNodeReport]
 }
 
-struct Graph: ColliderInspectionCommand {
+struct Graph: ColliderWorkspaceCommand {
+
+    var executionPolicy: CommandExecutionPolicy { .inspection }
     static let configuration = CommandConfiguration(
         abstract: "Print the resolved declared task graph for an operation.")
 

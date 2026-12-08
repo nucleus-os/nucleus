@@ -87,38 +87,80 @@ package struct TaskControlOptions: ParsableArguments {
     }
 }
 
-package protocol ResumableRun {
-    var requestedRunID: RunID? { get }
-}
-
 package protocol OutputConfiguredCommand {
     var outputOptions: CommandOutputOptions { get }
 }
 
+/// How one invocation of a command presents itself, whether the host admits
+/// it, whether it records a run, and which run it resumes. Each command states
+/// its own; nothing is inferred from the protocols it conforms to.
+package struct CommandExecutionPolicy: Equatable, Sendable {
+    package enum Admission: Equatable, Sendable {
+        /// Runs beside anything: it reads, or it plans without executing.
+        case none
+        /// Executes, one admitted command at a time on the host.
+        case execution
+        /// Executes, and no other verification may interleave over the store.
+        case exclusiveVerification
+    }
+
+    package let presentation: CommandPresentationKind
+    package let admission: Admission
+    package let recordsRun: Bool
+    package let resumedRun: RunID?
+
+    package init(
+        presentation: CommandPresentationKind,
+        admission: Admission,
+        recordsRun: Bool,
+        resumedRun: RunID? = nil
+    ) {
+        self.presentation = presentation
+        self.admission = admission
+        self.recordsRun = recordsRun
+        self.resumedRun = resumedRun
+    }
+
+    /// Reads state and writes nothing: no admission, no run record.
+    package static let inspection = Self(
+        presentation: .none, admission: .none, recordsRun: false)
+
+    /// A host-side command reported in phases. One that executes is admitted
+    /// and recorded; a dry run is neither.
+    package static func phase(executes: Bool) -> Self {
+        Self(
+            presentation: .phase, admission: executes ? .execution : .none,
+            recordsRun: executes)
+    }
+
+    /// A task-graph command. A dry run plans without admission or a record; an
+    /// executing run is admitted, recorded, and resumes the run it names.
+    package static func taskGraph(
+        _ options: TaskControlOptions, verification: Bool = false
+    ) -> Self {
+        guard !options.dryRun else {
+            return Self(presentation: .taskGraph, admission: .none, recordsRun: false)
+        }
+        return Self(
+            presentation: .taskGraph,
+            admission: verification ? .exclusiveVerification : .execution,
+            recordsRun: true,
+            resumedRun: options.runID?.value)
+    }
+}
+
 package protocol ColliderWorkspaceCommand: AsyncParsableCommand, OutputConfiguredCommand {
-    var presentationKind: CommandPresentationKind { get }
-    var recordsRun: Bool { get }
-    var requiresExecutionAdmission: Bool { get }
-    /// Whether this command must be the only verification on the host.
-    ///
-    /// Distinct again from admission. Admission says the host may execute one
-    /// thing at a time; this says two verifications may not interleave over
-    /// one build store even where each would be admitted. A command that
-    /// plans without executing is not a verification: it produces no result
-    /// for another to race, and it stays in the invoking account, which
-    /// cannot take a builder-owned lock at all.
-    var requiresExclusiveVerification: Bool { get }
+    var executionPolicy: CommandExecutionPolicy { get }
     mutating func run(in context: WorkspaceContext) async throws
 }
 
 extension ColliderWorkspaceCommand {
-    package var presentationKind: CommandPresentationKind { .phase }
-    package var requiresExecutionAdmission: Bool { true }
-    /// Inspections never write durable run history.
-    package var recordsRun: Bool { requiresExecutionAdmission }
-    /// Verifications declare this. Everything else builds, inspects, or
-    /// provisions, and none of those serialize against a verification.
-    package var requiresExclusiveVerification: Bool { false }
+    package var presentationKind: CommandPresentationKind { executionPolicy.presentation }
+    package var recordsRun: Bool { executionPolicy.recordsRun }
+    package var requiresExecutionAdmission: Bool { executionPolicy.admission != .none }
+    package var requiresExclusiveVerification: Bool {
+        executionPolicy.admission == .exclusiveVerification
+    }
 
     package mutating func run() async throws {
         throw WorkspaceFailure.message(
@@ -126,28 +168,10 @@ extension ColliderWorkspaceCommand {
     }
 }
 
-package protocol ColliderInspectionCommand: ColliderWorkspaceCommand {}
-
-extension ColliderInspectionCommand {
-    package var presentationKind: CommandPresentationKind { .none }
-    package var recordsRun: Bool { false }
-    package var requiresExecutionAdmission: Bool { false }
-}
-
-package protocol TaskControlledCommand: ColliderWorkspaceCommand, ResumableRun {
+package protocol TaskControlledCommand: ColliderWorkspaceCommand {
     var taskOptions: TaskControlOptions { get set }
 }
 
 extension TaskControlledCommand {
-    package var presentationKind: CommandPresentationKind { .taskGraph }
-    package var requestedRunID: RunID? { taskOptions.runID?.value }
     package var outputOptions: CommandOutputOptions { taskOptions.outputOptions }
-    package var requiresExecutionAdmission: Bool { !taskOptions.dryRun }
-
-    /// Durable run history belongs to runs that execute.
-    package var recordsRun: Bool { requiresExecutionAdmission }
-}
-
-package func requestedRunID(for command: any ParsableCommand) -> RunID? {
-    (command as? any ResumableRun)?.requestedRunID
 }

@@ -6,7 +6,9 @@ struct Logs: AsyncParsableCommand {
         abstract: "Inspect durable run and task logs.",
         subcommands: [List.self, Path.self, Tail.self])
 
-    struct List: ColliderInspectionCommand {
+    struct List: ColliderWorkspaceCommand {
+
+        var executionPolicy: CommandExecutionPolicy { .inspection }
         @OptionGroup var outputOptions: CommandOutputOptions
         @Argument(help: "Run identifier, or latest.") var runID: String?
 
@@ -15,7 +17,9 @@ struct Logs: AsyncParsableCommand {
         }
     }
 
-    struct Path: ColliderInspectionCommand {
+    struct Path: ColliderWorkspaceCommand {
+
+        var executionPolicy: CommandExecutionPolicy { .inspection }
         @OptionGroup var outputOptions: CommandOutputOptions
         @Argument(help: "Run identifier, or latest.") var runID: String?
         @Option(help: "Select a task stage log instead of the complete run log.")
@@ -27,7 +31,9 @@ struct Logs: AsyncParsableCommand {
         }
     }
 
-    struct Tail: ColliderInspectionCommand {
+    struct Tail: ColliderWorkspaceCommand {
+
+        var executionPolicy: CommandExecutionPolicy { .inspection }
         @OptionGroup var outputOptions: CommandOutputOptions
         @Argument(help: "Run identifier, or latest.") var runID: String?
         @Option(help: "Select a task stage log instead of the complete run log.")

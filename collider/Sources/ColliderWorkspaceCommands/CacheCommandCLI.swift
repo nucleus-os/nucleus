@@ -19,7 +19,7 @@ struct Cache: AsyncParsableCommand {
         )
         var measureAllocations = false
         @OptionGroup var outputOptions: CommandOutputOptions
-        var requiresExecutionAdmission: Bool { false }
+        var executionPolicy: CommandExecutionPolicy { .phase(executes: false) }
         mutating func run(in context: WorkspaceContext) async throws {
             let catalog = try await ComponentRegistry(context: context).componentCatalog()
             try await StorageCommands(
@@ -38,7 +38,7 @@ struct Cache: AsyncParsableCommand {
         var dryRun = false
         @OptionGroup var outputOptions: CommandOutputOptions
 
-        var requiresExecutionAdmission: Bool { !dryRun }
+        var executionPolicy: CommandExecutionPolicy { .phase(executes: !dryRun) }
 
         mutating func run(in context: WorkspaceContext) async throws {
             let catalog = try await ComponentRegistry(context: context).componentCatalog()

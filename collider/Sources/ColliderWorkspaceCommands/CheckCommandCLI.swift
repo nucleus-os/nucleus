@@ -16,7 +16,7 @@ struct Check: TaskControlledCommand {
     @OptionGroup var taskOptions: TaskControlOptions
     @Argument var target: CheckTarget
 
-    var requiresExclusiveVerification: Bool { requiresExecutionAdmission }
+    var executionPolicy: CommandExecutionPolicy { .taskGraph(taskOptions, verification: true) }
 
     mutating func run(in context: WorkspaceContext) async throws {
         switch target {

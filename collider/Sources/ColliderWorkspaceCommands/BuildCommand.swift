@@ -5,6 +5,7 @@ import Foundation
 import SystemPackage
 
 struct Build: TaskControlledCommand {
+    var executionPolicy: CommandExecutionPolicy { .taskGraph(taskOptions) }
     @OptionGroup var taskOptions: TaskControlOptions
     @Argument(help: "all, runtime, swift-sdk, android, cef, or a component name.")
     var component: String?

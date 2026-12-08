@@ -5,6 +5,7 @@ import Foundation
 import SystemPackage
 
 struct Generate: TaskControlledCommand {
+    var executionPolicy: CommandExecutionPolicy { .taskGraph(taskOptions) }
     static let configuration = CommandConfiguration(
         abstract: "Regenerate a component's generated sources into the build store.")
 
@@ -35,9 +36,7 @@ struct Adopt: ColliderWorkspaceCommand {
     /// Reads the store and writes the checkout, so it needs no store write
     /// access, no run record, and no execution lease. Editing tracked files is
     /// not an execution.
-    var recordsRun: Bool { false }
-    var requiresExecutionAdmission: Bool { false }
-    var presentationKind: CommandPresentationKind { .none }
+    var executionPolicy: CommandExecutionPolicy { .inspection }
 
     mutating func run(in context: WorkspaceContext) async throws {
         let adoption = try await ComponentRegistry(context: context)

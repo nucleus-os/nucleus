@@ -91,9 +91,8 @@ func everyTaskControlledLeafParsesTheCompleteControlSet() throws {
         #expect(
             command.taskOptions.runID?.value
                 == RunID(rawValue: "run-capability-test"))
-        #expect(
-            requestedRunID(for: parsed)
-                == RunID(rawValue: "run-capability-test"))
+        // A dry run plans; it neither records nor resumes a run.
+        #expect(command.executionPolicy.resumedRun == nil)
     }
 }
 

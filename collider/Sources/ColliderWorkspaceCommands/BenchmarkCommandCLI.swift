@@ -7,7 +7,7 @@ import SystemPackage
 struct Benchmark: TaskControlledCommand {
     @OptionGroup var taskOptions: TaskControlOptions
 
-    var requiresExclusiveVerification: Bool { requiresExecutionAdmission }
+    var executionPolicy: CommandExecutionPolicy { .taskGraph(taskOptions, verification: true) }
 
     mutating func run(in context: WorkspaceContext) async throws {
         try await BenchmarkCommand(context: context).run(

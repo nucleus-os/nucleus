@@ -17,7 +17,7 @@ struct Clean: ColliderWorkspaceCommand {
 
     @OptionGroup var outputOptions: CommandOutputOptions
 
-    var requiresExecutionAdmission: Bool { !dryRun }
+    var executionPolicy: CommandExecutionPolicy { .phase(executes: !dryRun) }
 
     mutating func run(in context: WorkspaceContext) async throws {
         let catalog = try await ComponentRegistry(context: context).componentCatalog()

@@ -1,6 +1,6 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phases 1 through 3 are complete; Phases 4 through 7 are
+Status: active. Phases 1 through 3 are complete; Phases 4 through 8 are
 implemented and await their protected-main gate.
 
 ## Invariant
@@ -218,6 +218,13 @@ recording, and resumption. Marker protocols that only infer them are deleted.
 
 Gate: a table enumerates every command's policy for ordinary, dry-run, and
 resumed invocation, and inspection never records a run.
+
+Status: implemented; protected main's run is the gate. Every command declares
+`executionPolicy`; `ColliderInspectionCommand` and `ResumableRun` are deleted,
+and the CLI reads admission, run recording, and the resumed run from the
+policy. `CommandExecutionPolicyTests` enumerates every command's ordinary,
+dry-run, and resumed policy and holds that inspection is neither admitted nor
+recorded. Both Collider host packages pass.
 
 ## Phase 9: Reduce SwiftPM to the driver and build it once
 

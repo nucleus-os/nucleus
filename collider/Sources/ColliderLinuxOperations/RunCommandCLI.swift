@@ -6,6 +6,7 @@ import Foundation
 import SystemPackage
 
 struct Run: ColliderWorkspaceCommand {
+    var executionPolicy: CommandExecutionPolicy { .phase(executes: true) }
     static let configuration = CommandConfiguration(
         abstract: "Build, publish the development runtime, and launch a compositor session.")
     @OptionGroup var outputOptions: CommandOutputOptions

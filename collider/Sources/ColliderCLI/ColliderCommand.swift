@@ -71,7 +71,7 @@ public struct ColliderCommand: AsyncParsableCommand {
             } else {
                 nil
             }
-        let requestedRunID = requestedRunID(for: command)
+        let requestedRunID = workspaceCommand.executionPolicy.resumedRun
         let run: RunHandle?
         if workspaceCommand.recordsRun {
             run =
