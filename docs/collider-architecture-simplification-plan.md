@@ -1,227 +1,168 @@
-# Collider architecture simplification
+# Collider Architecture Simplification Plan
 
 Status: active. Phase 1 is next.
 
 ## Invariant
 
-Collider keeps its exact task identity, declared-effect, offline-execution,
-artifact-provenance, qualification, persistent-workspace, and authority
-boundaries while making their implementation direct to navigate and audit. One
-explicit composition root assembles the complete build graph. Storage policy is
-pure before any filesystem mutation. Package-family implementations own their
-format-specific behavior. Every command states its execution authority in one
-place.
+Collider builds two roles natively, on hosted runners and developer machines
+alike, as the [CI architecture](ci-architecture.md) defines. Every mechanism it
+carries serves that model: exact task identity, declared effects, offline
+sandboxed execution, attested products, and qualification. Nothing remains
+that existed only for the self-hosted Mac, its builder account and machine
+store, Apple containers, the builder image, cross-compiled Linux, or the
+assembled Swift target SDK, including names, storage classes, manifest fields,
+and forks.
 
-This work removes oversized implementation concentrations and implicit policy;
-it does not reduce the rigor of the build model. It introduces no plugin system,
-dependency-injection container, dynamic recipe registration, alternate graph,
-compatibility wrapper, feature flag, or deprecated API.
+Code that is kept is verified. A component whose plan is deferred either stays
+in `collider verify all` or is deleted; nothing is kept and skipped.
 
-## Current concentration
+Nucleus builds against upstream toolchain sources. A fork carries only patches
+that upstream lacks and that this plan names, each with the upstream change
+that retires it.
 
-Four areas carry unrelated responsibilities that now change for different
-reasons:
+## Decisions
 
-- `ComponentRegistry.swift` resolves source graphs, constructs package-root
-  views, prepares toolchains and every recipe, wires cross-recipe artifacts,
-  creates product lanes, and declares user-facing routes in one body;
-- `RepositoryCache.swift` combines inventory, live observation, allocation
-  measurement, reachability, retention decisions, filesystem mutation, and
-  console reporting;
-- `LinuxNativePackageAssemblyAction.swift` combines canonical payload assembly,
-  three native package formats, Android input validation, archive inspection,
-  lifecycle generation, subprocess execution, and publication validation; and
-- command marker protocols infer admission, builder identity, run recording,
-  presentation, and resumability through overlapping defaults.
+- **Linux packaging stays verified.** The package cohorts, family adapters,
+  and lifecycle qualification remain in `verify all` while the
+  [package distribution plan](linux-package-distribution-and-update-plan.md)
+  is deferred; the product store bounds their cost to revisions that change
+  their inputs. Code that serves only the unbuilt nightly release flow is
+  deleted.
+- **`collider run` launches what it built.** A developer's checkout has git
+  for rollback. The development runtime is an ordinary build task's output;
+  publication, rollback generations, and package-manifest generations are
+  deleted. Installed rollback belongs to the packaging plan, and the
+  development session that runs beside an installed one, with its stable
+  launcher, is built by Phase 9 of that plan in the Linux artifact graph, not
+  by today's shell publication.
+- **swift-build is upstream.** Its fork's patches let host tools and target
+  products build against different SDKs in one graph, which native roles never
+  do.
+- **The SwiftPM fork ends.** It shrinks to `swift-nucleus-driver` and is built
+  once per toolchain as a fetched product. Its remaining needs, building on
+  past a failing module and passing build settings through to swift-build, are
+  proposed upstream, and the fork ends when they land.
+- **Forks with no remaining patch are deleted:** `third-party/container`
+  serves no code. Tracy's one patch is proposed upstream.
 
-The action protocol, typed identity encoder, action-effect declarations,
-heterogeneous `AnyColliderAction` boundary, product artifact store, source-free
-qualification, and persistent-workspace model remain architectural foundations.
-They are not simplification targets.
+## Phase 1: Delete the infrastructure leftovers
 
-## Phase 1: Decompose catalog construction
+Delete:
 
-Keep `ComponentRegistry` as the sole explicit composition root. Extract concrete
-package-scoped builders for these sequential products:
+- the `third-party/container` submodule, its entry in the launcher's source
+  fingerprint, and the CI steps that check it out;
+- `OCIRuntimeBackend`, `OCIStoreInspection`, and every path that is only
+  reachable when they are non-nil, including container image and volume
+  reporting in `cache status`;
+- the `container` storage class;
+- the Swift SDK and builder-image identities in the product manifest;
+- `collider/images/native-builder/`, the `native-builder` spelling, and every
+  comment, hostname, and string naming a builder image, ext4 volume, or
+  container that no longer exists.
 
-1. resolved checkout and SwiftPM source inputs;
-2. build role and toolchain contexts;
-3. prepared recipe products;
-4. cross-recipe artifact and product-lane wiring; and
-5. the final component catalog, aliases, and entrypoint routes.
+Gate: Collider host tests pass; no source names Apple containers, the builder
+image, or ext4; protected main stays green.
 
-Each builder accepts a typed result from the preceding stage and returns a typed
-value consumed by the next. It performs work immediately and has no registration
-callback, service locator, global mutable state, existential configuration map,
-or protocol introduced only to enable mocking. Move route declarations next to
-one route-table constructor while keeping cross-component aliases visible in a
-single list.
+## Phase 2: Build against upstream toolchain sources
 
-Delete the old monolithic construction helpers after all callers use the staged
-assembly. Preserve action identities, task names, entrypoint spellings,
-dependency edges, declared effects, and artifact coordinates byte for byte.
+Point `swift-sdk/source/swift-build` at upstream `swift-6.4.3-RELEASE`. Drop
+the SwiftPM fork's cross-build patch (`Keep cross-build flags off host tools`)
+and repin it to upstream swift-build. Propose Tracy's `snprintf` patch upstream
+and record the proposal here.
 
-Gate: catalog tests cover every component, alias, and entrypoint; dry-run task
-graphs and identity explanations for every public build, test, bootstrap,
-package, benchmark, and sanitizer selection are unchanged before and after the
-move; and no recipe can register itself dynamically or depend back on the
-workspace command layer.
+Gate: protected main is green on both roles with upstream swift-build.
 
-## Phase 2: Separate storage inventory, policy, and mutation
+## Phase 3: Launch the development runtime from its build
 
-Replace the combined repository-cache implementation with four concrete layers:
+`collider run` selects the runtime build task and launches the compositor from
+that task's output. Delete `PublishRuntimeGenerationAction`, the shell's
+generation and package-manifest storage, the development-runtime entrypoint,
+the default Linux catalog augmentation that computes it, and the `generation`
+storage class unless the packaging recipe declares one of its own.
 
-- `StorageInventory` resolves declared roots, active links, persistent
-  workspaces, build trees, run records, and measured allocation into immutable
-  observations;
-- `StorageRetentionPlanner` consumes declarations, inventory, current graph
-  reachability, and retention limits and returns an ordered plan containing
-  retained objects, reclaimable objects, refusals, and reasons;
-- `StorageCollector` validates every planned target against its owning
-  declaration immediately before performing the requested removal; and
-- storage commands render status and prune results without participating in
-  either policy or mutation.
+Gate: `collider run --dry-run` plans the runtime build and nothing else; a
+Linux catalog builds without a shell publication configuration; host tests
+pass.
 
-Make retention planning deterministic and free of filesystem, process, clock,
-and console access. Represent live or unavailable observations
-as input data rather than control-flow callbacks. Preserve the rule that current
-reachability outranks retention count, automatic bounding failures do not fail a
-build, explicit prune reports refusals, and no declared root can authorize a
-target outside itself.
+## Phase 4: Name execution for what it is
 
-Move filesystem traversal, symlink handling, allocated-size measurement, and
-workspace observation behind the inventory boundary. Keep deletion narrow and
-never weaken explicit target validation.
+Every Linux action is a sandboxed execution that bubblewrap runs over the
+host. Rename the container vocabulary (`OCIExecution`,
+`containerEnvironment`, `LinuxImageLayout`, `NativeOCIConfiguration`, the
+workflow and runtime types) to sandbox terms. Narrow `SwiftBuildContext` and
+`IdentityPathMap` to native host contexts plus Android, deleting target-SDK
+triples, cross contexts, and container-to-host path mapping. A persistent
+workspace becomes a task-owned directory in the store; its separate identity
+and volume model are deleted.
 
-The store holds a steady state determined by the current build graph, which
-CI does not have: under the [hosted CI plan](hosted-ci-plan.md) CI keeps no
-store, so this governs development stores. Two rules land with the split:
+Gate: identities of unchanged tasks change at most once, in this phase; host
+tests pass; protected main stays green.
 
-- **Build trees are keyed by role.** A workspace holds one build tree per
-  stable role (component, architecture, build system), which incremental
-  builds update in place. The Linux and Android SwiftPM invocations use one
-  scratch directory per architecture and build system, so a change to flags or
-  inputs changes task identities, not the directory a build writes. The
-  retention planner reclaims build trees that no current role names.
-- **Collection follows every successful graph command.** A graph command that
-  succeeds ends with the same collection `collider cache prune` performs,
-  under the same admission, after its result is recorded. A failed or
-  cancelled command collects nothing, so the state a failure needs for
-  diagnosis remains. `collider cache prune` remains for explicit use.
+## Phase 5: Separate storage inventory, policy, and mutation
 
-Gate: table-driven planner tests require no temporary filesystem and cover every
-storage class and retention policy; mutation tests prove traversal, symlink,
-undeclared-root, changed-after-planning, live-workspace, and active-generation
-targets are rejected; existing status and prune command behavior remains
-equivalent; a collecting prune retains every graph-reachable object; changing a
-Swift flag and changing it back leaves one scratch directory in the SwiftPM
-workspace, and the second build reuses the first build's object files; and
-across three consecutive successful runs with unchanged inputs the store's
-total size stays flat, returning to that steady state at the next successful
-run after an input change.
+Replace `RepositoryCache` with three layers: an inventory of declared roots,
+active links, workspace directories, and run records; a pure retention planner
+that returns retained and reclaimable objects with reasons; and a collector
+that validates each target against its declaration immediately before removal.
+Allocation is measured on demand; the allocation ledger is deleted. Status and
+prune render results without deciding them.
 
-## Phase 3: Split native package assembly by durable contract
+Two rules land with the split. A workspace keeps one build tree per stable
+role, so changing flags changes identities, not directories. Collection
+follows every successful graph command under the same admission; a failed
+command collects nothing.
 
-Keep the existing canonical-payload, family-adapter, and cohort-publication task
-boundaries. Split their implementation into:
+Gate: table-driven planner tests need no filesystem and cover every storage
+class and policy; mutation tests reject traversal, symlink, undeclared-root,
+and changed-after-planning targets; three successful runs with unchanged
+inputs leave the store's size flat.
 
-- canonical payload materialization and validation;
-- Android package-input validation;
-- Debian metadata, lifecycle, assembly, and archive inspection;
-- RPM metadata, lifecycle, assembly, and archive inspection;
-- Arch metadata, lifecycle, assembly, and archive inspection;
-- cohort publication and product-artifact validation; and
-- narrowly shared deterministic filesystem and subprocess utilities.
+## Phase 6: Decompose catalog construction
 
-Define one small package-family adapter protocol only if all three implementations
-perform the same operation over the same domain inputs. Keep family-specific
-metadata and command construction concrete when their package managers differ.
-Do not introduce a generalized packaging DSL, template engine, arbitrary hook
-system, or intermediate package schema beyond the existing native package
-contract.
+`ComponentRegistry` stays the one composition root, staged as typed builders:
+source inputs, role and toolchain contexts, prepared recipes, cross-recipe
+wiring, and the catalog with its routes. No registration callback, service
+locator, or existential configuration map remains.
 
-Remove the aggregate implementation file after its declarations have durable
-owners. Preserve canonical payload reuse, independent family cache identities,
-archive bytes, metadata, permissions, lifecycle behavior, tool requirements,
-effect scopes, product identifiers, and qualification reports.
+Gate: dry-run graphs and identities of every public selection are unchanged.
 
-Gate: focused package-contract tests compare exact metadata and archive
-inventories for all package families; action-identity tests prove the split does
-not merge or invalidate unrelated family tasks; malformed Android provenance and
-unsafe lifecycle content still fail; and the graph-owned package qualification
-lane passes install, upgrade, downgrade, removal, reinstallation, and retention
-for every cohort member.
+## Phase 7: Give recipes and package families one owner per action
 
-## Phase 4: Give large recipes one declaration owner per action
+Each recipe file reads as its graph definition, and each substantial action
+lives in its own file with its helpers, in dependency order: core, Wayland,
+React Native, CEF, Android, Linux runtime, release gates. Native package
+assembly splits into canonical payload, Debian, RPM, Arch, and cohort
+publication. The nightly reservation code is deleted with the release flow it
+anticipated.
 
-Apply the same physical decomposition to the remaining recipe files whose
-preparation logic, models, action execution, and validation are colocated.
-Process recipes in dependency order: core, Wayland, React Native,
-CEF, Android runtime, Linux runtime, then release gates. The
-native builder and Swift target SDK recipes are not split: Phase 6 of the
-[hosted CI plan](hosted-ci-plan.md) deletes them.
+Gate: task identities are unchanged; package metadata and archive inventories
+match for every family; host tests pass.
 
-For each recipe:
+## Phase 8: Declare each command's execution policy
 
-1. keep its descriptor, public entrypoints, and `prepare` composition in one
-   recipe file;
-2. move each substantial action and its private helpers into a file named for
-   that action;
-3. move domain values shared by multiple actions into one narrowly named model
-   file;
-4. keep validation beside the contract it validates; and
-5. delete helpers and models that become unused or duplicate an engine
-   primitive.
+One `CommandExecutionPolicy` per command states presentation, admission, run
+recording, and resumption. Marker protocols that only infer them are deleted.
 
-Do not create one-file wrappers, directories containing a single declaration,
-or protocols that have one production implementation. A split is complete only
-when the recipe file reads as the graph definition and each action file owns a
-cohesive executable unit.
+Gate: a table enumerates every command's policy for ordinary, dry-run, and
+resumed invocation, and inspection never records a run.
 
-Gate: each recipe's focused tests pass after its step; public component and task
-identities remain unchanged; dependency direction continues from workspace
-composition to recipes to engine modules; and no action implementation imports
-the CLI or workspace-command target.
+## Phase 9: Reduce SwiftPM to the driver and build it once
 
-## Phase 5: Replace command capability inference with explicit policy
+The SwiftPM fork carries only the driver's commits. SwiftPM is built by one
+task per toolchain on each role, published as a product, and fetched by the
+launcher and every SwiftPM action, so no invocation builds it. The driver's
+remaining needs are written up as upstream proposals in this plan: building on
+past a failing module, and passing build settings to swift-build, which
+[hosted CI Phase 10](hosted-ci-plan.md) also needs.
 
-Introduce one immutable `CommandExecutionPolicy` containing presentation kind,
-execution-admission requirement, run-recording behavior, and resumption
-behavior. Every concrete workspace command declares one policy at its
-definition. Task options may derive a policy from `dry-run`, but the derivation
-remains one total function with explicit cases. Phase 7 of the
-[hosted CI plan](hosted-ci-plan.md) deletes identity crossing first, so no
-policy carries a builder identity.
+Gate: a warm protected-main job fetches SwiftPM and Collider and builds
+neither; the proposals are recorded.
 
-Retain Argument Parser option groups for shared syntax. Remove marker protocols
-and defaults whose only purpose is to infer execution authority. Keep a protocol
-only when the command runner calls behavior through it, not merely as a tag.
-Central preflight validates impossible combinations before workspace discovery,
-admission, or run creation.
+## Phase 10: Close the simplification
 
-Gate: a table enumerates every command and its effective policy for ordinary,
-dry-run, and resumed invocation where supported; command composition tests
-prove inspection never records a run, execution takes admission exactly once,
-and unsupported resumption fails before mutation.
+Delete single-caller abstractions, pass-through wrappers, and stale names the
+phases left. Update the [Collider architecture](collider-architecture.md) and
+regenerate the Collider skill.
 
-## Phase 6: Consolidate and close the simplification
-
-Audit the completed structure for abstractions with one caller, duplicate typed
-models, pass-through wrappers, stale compatibility names, and target dependencies
-made unnecessary by the moves. Delete them directly and fix every caller.
-Update Collider architecture documentation with the durable staged composition,
-storage planning, package adapter, recipe ownership, and command-policy
-boundaries, then regenerate the managed Collider skill from the final command
-grammar.
-
-Run the focused Collider host test suites throughout the phases. At completion,
-run the complete Collider package tests, compare representative full dry-run
-graphs and identity traces against the Phase 1 baseline, and use the protected
-`main` CI sweep for graph-executing Linux, Android, CEF, GPU, packaging, and
-release gates.
-
-Gate: the composition root and major subsystems have cohesive file ownership;
-the architecture contains no new dynamic extension mechanism; command grammar
-and documented skill agree; representative task graphs and identities match the
-baseline; complete Collider host tests pass; and protected-main CI accepts the
-unchanged product and qualification graph.
+Gate: complete Collider host tests pass, the skill matches the grammar, and
+protected main is green.
