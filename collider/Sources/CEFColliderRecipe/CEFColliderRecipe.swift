@@ -175,7 +175,7 @@ public enum CEFColliderRecipe: ColliderComponent {
                 "distribution", path: published, validation: .nonEmptyDirectory)
             let execution = OCIExecution(
                 executionPlatform: .linuxBuild,
-                artifactTarget: target == .linuxARM64 ? .linuxARM64 : .linuxX86_64,
+                artifactTarget: .linuxX86_64,
                 imageID: builder.imageID,
                 hostname: "cef-package",
                 workingDirectory: "/distribution",

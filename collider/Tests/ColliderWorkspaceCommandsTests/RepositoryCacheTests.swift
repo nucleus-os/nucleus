@@ -44,7 +44,7 @@ private struct WorkspaceFixtureAction: ColliderAction {
                     target: "/workspace",
                     access: .readWrite)
             ],
-            executionPlatform: .linuxARM64OCI,
+            executionPlatform: .linuxX86_64Native,
             artifactTarget: workspace.identity.artifactTarget)
     }
 
@@ -257,7 +257,7 @@ private func fixtureWorkspace(
     PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: key,
-            artifactTarget: .linuxARM64,
+            artifactTarget: .linuxX86_64,
             role: "build"),
         capacityBytes: 128 * 1_024 * 1_024,
         retentionPolicy: retentionPolicy)
@@ -415,8 +415,8 @@ private actor SlowObservationBackend: OCIRuntimeBackend, OCIStoreInspection {
         observationTimeout: .milliseconds(10))
 
     try await repository.status()
-    #expect(output.text.contains("apple-container: unavailable"))
-    #expect(output.text.contains("apple-container-images: unavailable"))
+    #expect(output.text.contains("oci-runtime: unavailable"))
+    #expect(output.text.contains("oci-images: unavailable"))
     #expect(output.text.contains("persistent-workspaces: unavailable"))
     #expect(output.text.contains("/cache/undeclared"))
 
@@ -496,7 +496,7 @@ private actor SlowObservationBackend: OCIRuntimeBackend, OCIStoreInspection {
     let imageID = root.appendingPathComponent("image-id")
     try Data("localhost/fixture\n\(activeDigest)\n".utf8).write(to: imageID)
     let preparation = OCIImagePreparation(
-        executionPlatform: .linuxARM64OCI,
+        executionPlatform: .linuxX86_64Native,
         context: FilePath(context.path),
         containerFile: FilePath(context.appendingPathComponent("Containerfile").path),
         imageID: FilePath(imageID.path),
@@ -636,7 +636,7 @@ private func imageFixtureCatalog(root: URL) throws -> ComponentCatalog {
                         action: try AnyColliderAction(
                             ImageFixtureAction(
                                 preparation: OCIImagePreparation(
-                                    executionPlatform: .linuxARM64OCI,
+                                    executionPlatform: .linuxX86_64Native,
                                     context: FilePath(context.path),
                                     containerFile: FilePath(
                                         context.appendingPathComponent("Containerfile").path),

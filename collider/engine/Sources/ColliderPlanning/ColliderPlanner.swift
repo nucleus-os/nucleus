@@ -121,7 +121,7 @@ public struct ColliderPlanner {
                         components: snapshot.bytes,
                         services: services)
             current[task.id] = assessment.isClean
-            let coordinates = try executionCoordinates(
+            let (coordinates, foreignRole) = try placement(
                 for: task.action,
                 context: services.executorContext)
             let lane = task.action?.requirements.lane ?? .lightweight
@@ -144,7 +144,8 @@ public struct ColliderPlanner {
                         TaskDurationEstimate(
                             workload: workload,
                             durationNanoseconds: $0)
-                    }, recipeIdentity: recipeIdentity, isDeferred: deferred, isForced: forced))
+                    }, recipeIdentity: recipeIdentity, isDeferred: deferred, isForced: forced,
+                    foreignRole: foreignRole))
         }
 
         let assessed = zip(ordered, entries).map {
@@ -222,7 +223,7 @@ public struct ColliderPlanner {
                         components: snapshot.bytes,
                         services: services)
             current[lowered.task.id] = assessment.isClean
-            let coordinates = try executionCoordinates(
+            let (coordinates, foreignRole) = try placement(
                 for: lowered.task.action,
                 context: services.executorContext)
             let lane = lowered.task.action?.requirements.lane ?? .lightweight
@@ -253,14 +254,51 @@ public struct ColliderPlanner {
                     identityComponents: lowered.identityBytes.isEmpty
                         ? nil : lowered.identityBytes,
                     recipeIdentity: recipeIdentity, isDeferred: deferred,
-                    isForced: forced))
+                    isForced: forced, foreignRole: foreignRole))
         }
+        let retained = Self.retainedForThisRole(
+            declared: zip(ordered, entries).map { ($0.0, $0.1) },
+            lowered: zip(lowered, loweredEntries).map { ($0.0, $0.1) })
         return ExecutionPlan(
-            declaredTasks: ordered,
-            declaredEntries: entries,
-            loweredTasks: lowered,
-            loweredEntries: loweredEntries,
+            declaredTasks: retained.declared.map(\.0),
+            declaredEntries: retained.declared.map(\.1),
+            loweredTasks: retained.lowered.map(\.0),
+            loweredEntries: retained.lowered.map(\.1),
             identityComponents: identityComponents)
+    }
+
+    /// What this role's run contains: every task it executes, and every task
+    /// the other role executes that one of those consumes, which it fetches.
+    /// A task of the other role that nothing here consumes is that role's
+    /// job to verify, so it leaves this plan.
+    static func retainedForThisRole(
+        declared: [(TaskDeclaration, TaskPlanEntry)],
+        lowered: [(LoweredExecutionTask, TaskPlanEntry)]
+    ) -> (
+        declared: [(TaskDeclaration, TaskPlanEntry)],
+        lowered: [(LoweredExecutionTask, TaskPlanEntry)]
+    ) {
+        var edges: [TaskID: [TaskID]] = [:]
+        var foreign: Set<TaskID> = []
+        for (task, entry) in declared {
+            edges[task.id] = task.dependencies
+            if entry.foreignRole != nil { foreign.insert(task.id) }
+        }
+        for (task, entry) in lowered {
+            edges[task.task.id] = task.task.dependencies + Array(task.prerequisites)
+            if entry.foreignRole != nil { foreign.insert(task.task.id) }
+        }
+        var needed: Set<TaskID> = Set(edges.keys).subtracting(foreign)
+        var pending = Array(needed)
+        while let next = pending.popLast() {
+            for dependency in edges[next] ?? [] where needed.insert(dependency).inserted {
+                pending.append(dependency)
+            }
+        }
+        return (
+            declared.filter { needed.contains($0.0.id) },
+            lowered.filter { needed.contains($0.0.task.id) }
+        )
     }
 
     private func assessment(
@@ -326,6 +364,26 @@ public struct ColliderPlanner {
             return TaskAssessment(
                 isClean: false,
                 explanation: "output validation failed: \(error)")
+        }
+    }
+
+    /// Where an action executes: on this role, or on the other role whose
+    /// product this one fetches.
+    private func placement(
+        for action: AnyColliderAction?,
+        context: BuildExecutorContext
+    ) throws -> (TaskExecutionCoordinates?, BuildRole?) {
+        do {
+            return (try executionCoordinates(for: action, context: context), nil)
+        } catch ColliderPlanningFailure.unsupportedExecution(let execution, let role) {
+            guard
+                let owner = BuildRole.allCases.first(where: {
+                    $0 != role && BuildExecutorContext(role: $0).executor(for: execution) != nil
+                })
+            else {
+                throw ColliderPlanningFailure.unsupportedExecution(execution: execution, role: role)
+            }
+            return (nil, owner)
         }
     }
 

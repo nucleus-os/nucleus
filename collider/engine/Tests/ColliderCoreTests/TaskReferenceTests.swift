@@ -91,8 +91,8 @@ private func inertActionFileSystem() -> ActionFileSystem {
         entrypoint: String? = nil
     ) throws -> [UInt8] {
         let execution = OCIExecution(
-            executionPlatform: .linuxARM64OCI,
-            artifactTarget: .linuxARM64,
+            executionPlatform: .linuxX86_64Native,
+            artifactTarget: .linuxX86_64,
             imageID: FilePath("/fixture/image-id"),
             hostname: "fixture",
             workingDirectory: "/workspace",
@@ -139,7 +139,7 @@ private func inertActionFileSystem() -> ActionFileSystem {
             ]
             : []
         let execution = OCIExecution(
-            executionPlatform: .linuxARM64OCI, artifactTarget: .linuxARM64,
+            executionPlatform: .linuxX86_64Native, artifactTarget: .linuxX86_64,
             imageID: FilePath("/fixture/image"), hostname: "fixture",
             workingDirectory: "/workspace", hostWorkingDirectory: FilePath("/fixture"),
             mounts: preparation + [
@@ -167,8 +167,8 @@ private func inertActionFileSystem() -> ActionFileSystem {
             IdentityPathRoot(name: "workspace", path: workspace)
         ])
         let execution = OCIExecution(
-            executionPlatform: .linuxARM64OCI,
-            artifactTarget: .linuxARM64,
+            executionPlatform: .linuxX86_64Native,
+            artifactTarget: .linuxX86_64,
             imageID: workspace.appending("image-id"),
             hostname: "fixture",
             workingDirectory: "/nucleus-workspace",
@@ -222,8 +222,8 @@ private func inertActionFileSystem() -> ActionFileSystem {
 
 @Test func ociExecutionPipelineRejectsANonzeroCommandStatus() async throws {
     let execution = OCIExecution(
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64,
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64,
         imageID: FilePath("/fixture/image-id"),
         hostname: "fixture",
         workingDirectory: "/workspace",
@@ -257,8 +257,8 @@ private func inertActionFileSystem() -> ActionFileSystem {
 
 @Test func containerRunRejectsNonzeroWhileExecuteReturnsTheResult() async throws {
     let execution = OCIExecution(
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64,
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64,
         imageID: FilePath("/fixture/image-id"),
         hostname: "fixture",
         workingDirectory: "/workspace",

@@ -46,24 +46,9 @@ public struct ExecutionPlatform: Codable, Hashable, Sendable {
         self.architecture = architecture
     }
 
-    public static let linuxAMD64OCI = ExecutionPlatform(
-        environment: .oci,
-        operatingSystem: .linux,
-        architecture: .x86_64)
-
-    public static let linuxARM64OCI = ExecutionPlatform(
-        environment: .oci,
-        operatingSystem: .linux,
-        architecture: .arm64)
-
     public static let macOSARM64Native = ExecutionPlatform(
         environment: .native,
         operatingSystem: .macOS,
-        architecture: .arm64)
-
-    public static let linuxARM64Native = ExecutionPlatform(
-        environment: .native,
-        operatingSystem: .linux,
         architecture: .arm64)
 
     public static let linuxX86_64Native = ExecutionPlatform(
@@ -95,11 +80,6 @@ public struct ArtifactTarget: Codable, Hashable, Sendable {
         architecture: .x86_64,
         abi: "glibc")
 
-    public static let linuxARM64 = ArtifactTarget(
-        operatingSystem: .linux,
-        architecture: .arm64,
-        abi: "glibc")
-
     public static func androidARM64(apiLevel: UInt32) -> ArtifactTarget {
         ArtifactTarget(
             operatingSystem: .android,
@@ -118,7 +98,6 @@ public struct ArtifactTarget: Codable, Hashable, Sendable {
 }
 
 public enum ExecutionBackend: String, Codable, Hashable, Sendable {
-    case appleContainer = "apple-container"
     case bubblewrap
     case native
 }
@@ -181,17 +160,13 @@ public struct BuildExecutorContext: Hashable, Sendable {
         self.role = role
         switch role {
         case .macOSARM64:
-            // The Linux arm64 guest remains until the Linux role builds the
-            // Linux graph natively; Rosetta runs the x86_64 tools it needs.
+            // Linux and Android work belongs to the linux-x86_64 role; this
+            // role fetches its products.
             executors = [
                 BuildExecutor(
                     platform: .macOSARM64Native,
                     backend: .native,
-                    executableArchitectures: [.arm64]),
-                BuildExecutor(
-                    platform: .linuxARM64OCI,
-                    backend: .appleContainer,
-                    executableArchitectures: [.arm64, .x86_64]),
+                    executableArchitectures: [.arm64])
             ]
         case .linuxX86_64:
             executors = [
@@ -217,15 +192,6 @@ public struct BuildExecutorContext: Hashable, Sendable {
         executors.first { $0.platform == platform }
     }
 
-    /// The executor that builds Linux artifacts on this role.
-    public var linuxExecutor: BuildExecutor {
-        guard let executor = executors.first(where: { $0.platform.operatingSystem == .linux })
-        else {
-            preconditionFailure("every build role builds Linux artifacts")
-        }
-        return executor
-    }
-
     /// The context of the host this process runs on.
     public static func current() throws -> BuildExecutorContext {
         guard let role = BuildRole(runner: .current) else {
@@ -236,19 +202,14 @@ public struct BuildExecutorContext: Hashable, Sendable {
 }
 
 extension ExecutionPlatform {
-    /// Where this host's role builds Linux artifacts: the Apple container
-    /// guest on macos-arm64, the host itself on linux-x86_64.
-    public static var linuxBuild: ExecutionPlatform {
-        ((try? BuildExecutorContext.current())?.linuxExecutor.platform) ?? .linuxARM64OCI
-    }
+    /// Where Linux artifacts build: natively on the linux-x86_64 role, which
+    /// every other role fetches them from.
+    public static let linuxBuild = ExecutionPlatform.linuxX86_64Native
 }
 
 extension ArtifactTarget {
-    /// The Linux target this host's role builds its own Linux tools for: the
-    /// architecture of `ExecutionPlatform.linuxBuild`.
-    public static var linuxBuild: ArtifactTarget {
-        ExecutionPlatform.linuxBuild.architecture == .x86_64 ? .linuxX86_64 : .linuxARM64
-    }
+    /// The one Linux target: x86_64 glibc.
+    public static let linuxBuild = ArtifactTarget.linuxX86_64
 }
 
 public enum BuildRoleFailure: Error, CustomStringConvertible, Sendable {

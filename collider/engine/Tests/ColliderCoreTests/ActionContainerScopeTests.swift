@@ -13,8 +13,8 @@ import Testing
             ActionEffect(.read, scope: .checkout(FilePath("/checkout/core"))),
         ],
         lane: .oci,
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64)
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64)
     let containers = ActionContainerExecutor(
         run: { execution in
             reached.withLock { $0 += execution.mounts.map(\.source) }
@@ -70,8 +70,8 @@ import Testing
                 access: .readWrite)
         ],
         lane: .oci,
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64)
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64)
     let containers = ActionContainerExecutor(
         run: { _ in CommandResult(status: 0) }
     ).scoped(to: declared)
@@ -102,7 +102,7 @@ private func fixtureWorkspace() -> PersistentWorkspaceDeclaration {
     PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: "container-scope-fixture",
-            artifactTarget: .linuxARM64,
+            artifactTarget: .linuxX86_64,
             role: "source"),
         capacityBytes: 64 * 1_024 * 1_024 * 1_024)
 }
@@ -113,8 +113,8 @@ private func fixtureExecution(
     attaching workspaces: [OCIPersistentWorkspaceMount] = []
 ) -> OCIExecution {
     OCIExecution(
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64,
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64,
         imageID: FilePath("/inputs/image-id"),
         hostname: "fixture",
         workingDirectory: "/workspace",

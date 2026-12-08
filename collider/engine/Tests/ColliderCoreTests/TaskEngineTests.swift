@@ -89,7 +89,7 @@ private struct ParallelismProbeAction: ColliderAction {
             persistentWorkspaceEffects: persistentWorkspaceEffects,
             lane: lane,
             executionPlatform: persistentWorkspaceEffects.isEmpty
-                ? .macOSARM64Native : .linuxARM64OCI,
+                ? .macOSARM64Native : .linuxX86_64Native,
             artifactTarget: persistentWorkspaceEffects.first?.workspace.identity.artifactTarget)
     }
 
@@ -104,7 +104,7 @@ private struct ParallelismProbeAction: ColliderAction {
 
 private func schedulerWorkspace(
     key: String,
-    target: ArtifactTarget = .linuxARM64,
+    target: ArtifactTarget = .linuxX86_64,
     access: OCIPersistentWorkspaceMount.Access = .readWrite
 ) -> ActionPersistentWorkspaceEffect {
     ActionPersistentWorkspaceEffect(
@@ -577,6 +577,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
+            role: .linuxX86_64,
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
 
     #expect(await probe.maximum() == 1)
@@ -609,6 +610,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
+            role: .linuxX86_64,
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
 
     #expect(await probe.maximum() == 2)
@@ -623,8 +625,8 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
     let root = FilePath(directory.path)
     let probe = ParallelismProbe()
     let targets: [(String, ArtifactTarget)] = [
-        ("arm64", .linuxARM64),
-        ("x86_64", .linuxX86_64),
+        ("glibc", .linuxX86_64),
+        ("musl", ArtifactTarget(operatingSystem: .linux, architecture: .x86_64, abi: "musl")),
     ]
     let tasks = try targets.map { name, target in
         let output = root.appending(name)
@@ -656,6 +658,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
         selected: tasks.map { $0.id },
         stateRoot: root.appending("state"),
         options: TaskExecutionOptions(
+            role: .linuxX86_64,
             laneLimits: TaskLaneLimits(lightweight: 2, oci: 2)))
 
     #expect(await probe.maximum() == 2)

@@ -1,6 +1,8 @@
 # Hosted CI Plan
 
-Status: active. Phase 1 is in progress.
+Status: active. Phases 2 through 7 are implemented without a hosted run; the
+first protected-main run on hosted runners is the gate for all of them and
+records Phase 1's probes. Phases 8 and 9 follow.
 
 ## Invariant
 
@@ -251,9 +253,7 @@ Assignments from these facts:
 
 ## Phase 2: Build the Linux Role Natively
 
-Status: active. The sandbox, its image layout, the host-environment record,
-setup, and the doctor's checks are implemented; the gate runs next on the
-hosted runner.
+Status: implemented; the gate runs on the first hosted protected-main run.
 
 The Linux role's executor is bubblewrap over the host, as the
 [Collider architecture](collider-architecture.md#sandbox-boundary) defines.
@@ -301,6 +301,8 @@ Gate:
 
 ## Phase 3: Identify Host Swift Work and Tests by What They Read
 
+Status: implemented; the gate runs on the first hosted protected-main run.
+
 Host Swift requirements get the identity container requirements already have:
 the package source graph's target digests, the resolved dependency pins, the
 build configuration, and the host toolchain, named by the selected Xcode's
@@ -340,6 +342,8 @@ leaves `rn.boost` and its consumers clean.
 
 ## Phase 4: Retire the Remaining Forced Tasks
 
+Status: implemented; the gate runs on the first hosted protected-main run.
+
 Each remaining task declared to run every time either gains an identity from
 what it reads, or states beside its declaration the state it checks that no
 identity can name:
@@ -359,6 +363,8 @@ Gate: a sweep after an unchanged revision executes only the Swift SDK tasks and
 tasks whose declarations state the state they check, in under one minute.
 
 ## Phase 5: Fetch Products by Task Identity
+
+Status: implemented; the gate runs on the first hosted protected-main run.
 
 Lands after the [npm native sources plan](npm-native-sources-plan.md), so a
 JavaScript-only lock-file change does not invalidate every fetched React Native
@@ -395,6 +401,8 @@ Gate:
 - Collider is compiled by no job whose revision leaves Collider unchanged.
 
 ## Phase 6: Run Protected Main on Hosted Runners
+
+Status: implemented; the gate runs on the first hosted protected-main run.
 
 `ci.yml` replaces the self-hosted `verify` job with role jobs:
 
@@ -461,6 +469,8 @@ Gate:
 
 ## Phase 7: Retire Self-Hosted CI
 
+Status: implemented; the gate runs on the first hosted protected-main run.
+
 Unregister the M2's runner and delete the `nucleus` runner group. Delete from
 the M2:
 
@@ -494,7 +504,7 @@ This phase lands with:
 - a new `ci-architecture.md`, carrying the protected-main event and trust
   contract, the admission job, the product artifact envelope, and the product
   store from the
-  [superseded self-hosted plan](github-actions-self-hosted-runner-plan.md);
+  superseded self-hosted plan, now [CI architecture](ci-architecture.md);
 - revisions of the [Collider architecture](collider-architecture.md), the
   [build storage architecture](collider-build-storage-architecture.md), and
   the [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md);

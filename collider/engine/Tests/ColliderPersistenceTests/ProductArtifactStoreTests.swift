@@ -52,7 +52,7 @@ import Testing
     let changedTarget = try productEnvelope(
         fixture: fixture,
         provenance: provenance,
-        artifactTarget: .linuxX86_64)
+        artifactTarget: .androidX86_64(apiLevel: 37))
     let changedArgument = try productEnvelope(
         fixture: fixture,
         provenance: provenance,
@@ -464,7 +464,7 @@ func productArtifactIdentityRejectsAbsoluteHostPaths(argument: String) throws {
 @Test func nativeQualificationRejectsCrossTranslatedAndVirtualCapabilities() throws {
     let crossBuild = ProductArtifactQualificationCapability(
         runnerPlatform: .current,
-        executionPlatform: .linuxARM64OCI,
+        executionPlatform: .linuxX86_64Native,
         physicalHardware: false,
         binaryTranslation: false)
     #expect(throws: ProductArtifactContractFailure.self) {
@@ -474,8 +474,8 @@ func productArtifactIdentityRejectsAbsoluteHostPaths(argument: String) throws {
     let translated = ProductArtifactQualificationCapability(
         runnerPlatform: RunnerPlatform(
             operatingSystem: .linux,
-            architecture: .arm64),
-        executionPlatform: .linuxARM64Native,
+            architecture: .x86_64),
+        executionPlatform: .linuxX86_64Native,
         physicalHardware: true,
         binaryTranslation: true)
     #expect(throws: ProductArtifactContractFailure.self) {
@@ -485,8 +485,8 @@ func productArtifactIdentityRejectsAbsoluteHostPaths(argument: String) throws {
     let virtual = ProductArtifactQualificationCapability(
         runnerPlatform: RunnerPlatform(
             operatingSystem: .linux,
-            architecture: .arm64),
-        executionPlatform: .linuxARM64Native,
+            architecture: .x86_64),
+        executionPlatform: .linuxX86_64Native,
         physicalHardware: false,
         binaryTranslation: false)
     #expect(throws: ProductArtifactContractFailure.self) {
@@ -496,7 +496,7 @@ func productArtifactIdentityRejectsAbsoluteHostPaths(argument: String) throws {
     #expect(throws: ProductArtifactContractFailure.self) {
         try virtual.validate(
             for: .nativeLinuxKernel,
-            artifactTarget: .linuxX86_64)
+            artifactTarget: .androidARM64(apiLevel: 37))
     }
 }
 
@@ -550,8 +550,8 @@ func productArtifactIdentityRejectsAbsoluteHostPaths(argument: String) throws {
     let capability = ProductArtifactQualificationCapability(
         runnerPlatform: RunnerPlatform(
             operatingSystem: .linux,
-            architecture: .arm64),
-        executionPlatform: .linuxARM64Native,
+            architecture: .x86_64),
+        executionPlatform: .linuxX86_64Native,
         physicalHardware: true,
         binaryTranslation: false)
     #expect(throws: ProductArtifactStoreFailure.self) {
@@ -671,11 +671,11 @@ private func productEnvelope(
     sourceSeed: String = "source",
     toolchainSeed: String = "toolchain",
     configuration: SwiftBuildConfiguration = .release,
-    artifactTarget: ArtifactTarget = .linuxARM64,
+    artifactTarget: ArtifactTarget = .linuxX86_64,
     additionalArgument: String? = nil,
     targetFilesystemRoots: [FilePath] = [],
     requiredRoles: [ProductArtifactQualificationRole] = [.bundleIntegrity],
-    producerTrustDomain: ProductArtifactProducerTrustDomain = .nucleusBuilder
+    producerTrustDomain: ProductArtifactProducerTrustDomain = .protectedMainCI
 ) throws -> ProductArtifactEnvelope {
     var arguments = [
         "family=deb",
@@ -698,7 +698,7 @@ private func productEnvelope(
         runnerPlatform: RunnerPlatform(
             operatingSystem: .macOS,
             architecture: .arm64),
-        executionPlatform: .linuxARM64OCI,
+        executionPlatform: .linuxX86_64Native,
         artifactTarget: artifactTarget,
         toolchainIdentity: digest(toolchainSeed),
         swiftSDKIdentity: digest("swift-sdk"),

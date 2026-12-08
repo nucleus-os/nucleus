@@ -7,7 +7,7 @@ fi
 
 unset XDG_CACHE_HOME
 export NUCLEUS_BUILD_ROOT="$HOME/Library/Developer/Nucleus/Collider/build"
-export NUCLEUS_NATIVE_SDK_ROOT="$HOME/Library/Caches/Nucleus/Collider/native-sdks/linux-arm64"
+export NUCLEUS_NATIVE_SDK_ROOT="$HOME/Library/Caches/Nucleus/Collider/native-sdks/linux-x86_64"
 export ANDROID_SDK_ROOT="$HOME/Library/Caches/Nucleus/Collider/android-sdks"
 export ANDROID_HOME="$ANDROID_SDK_ROOT"
 

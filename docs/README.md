@@ -9,6 +9,7 @@ Architecture and contract documents describe the current system. An implementati
 - [Runtime architecture](nucleus-runtime-architecture.md)
 - [Single-root SwiftPM architecture](single-root-swiftpm-architecture.md)
 - [Collider architecture](collider-architecture.md)
+- [CI architecture](ci-architecture.md)
 - [SwiftPM overlay driver](swiftpm-overlay-driver-architecture.md)
 - [NucleusUI API contract](nucleus-ui-api-contract.md)
 - [NucleusUI graphics contract](nucleus-ui-graphics-contract.md)
@@ -215,9 +216,6 @@ deferred Linux product delivery:
 - The [build input currency plan](build-input-currency-plan.md) is complete;
   its remaining Swift 6.4.4 floor is Phase 8 of the
   [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
-- The [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
-  is superseded by the [hosted CI plan](hosted-ci-plan.md), whose Phase 7
-  moves its durable contracts into `ci-architecture.md` and deletes it.
 
 ## Deferred product plans
 

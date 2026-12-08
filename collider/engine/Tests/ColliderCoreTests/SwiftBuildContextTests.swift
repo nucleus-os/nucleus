@@ -306,7 +306,7 @@ private let fixturePackageRoot = FilePath("/workspace")
             role: "compiler-cache"),
         capacityBytes: 50 * 1_024 * 1_024 * 1_024)
     let execution = SwiftPMOCIExecution(
-        executionPlatform: .linuxARM64OCI,
+        executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64,
         image: image,
         inputArtifacts: [overlay],
@@ -376,7 +376,7 @@ private let fixturePackageRoot = FilePath("/workspace")
             "PROJECT_PRIVATE": "secret",
         ])
 
-    #expect(operation.executionPlatform == .linuxARM64OCI)
+    #expect(operation.executionPlatform == .linuxX86_64Native)
     #expect(operation.artifactTarget == .linuxX86_64)
     #expect(
         operation.executableRequirements == [

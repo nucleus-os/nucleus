@@ -72,9 +72,7 @@ public func recordOCIActionExecution(
         _ in CommandResult(status: 0)
     }
 ) async throws -> RecordedActionExecution {
-    guard let action,
-        action.requirements.executionPlatform.environment == .oci
-    else {
+    guard let action else {
         return RecordedActionExecution(
             imagePreparations: [],
             ociExecutions: [])

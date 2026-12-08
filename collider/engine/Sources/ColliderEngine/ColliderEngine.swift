@@ -99,7 +99,9 @@ public struct ColliderEngine: Sendable {
                     digestIndex: stateRoot.appending("artifact-digests.json"))
                 let outputValidator = TaskOutputValidator(
                     fileSystem: runtime.actionFileSystem())
-                let executorContext = try BuildExecutorContext.current()
+                let executorContext =
+                    try options.role.map(BuildExecutorContext.init(role:))
+                    ?? BuildExecutorContext.current()
                 func services(
                     validatingOCIImages imageValidator: OCIImageOutputValidator? = nil
                 ) -> TaskPlanningServices {

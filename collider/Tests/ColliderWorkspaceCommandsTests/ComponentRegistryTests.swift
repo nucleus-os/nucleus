@@ -13,7 +13,7 @@ import NativeBuilderColliderRecipe
 import ReactNativeColliderRecipe
 import ReleaseGateColliderRecipe
 import ShellColliderRecipe
-import SwiftTargetSDKColliderRecipe
+import SwiftAndroidSDKColliderRecipe
 import Synchronization
 import SystemPackage
 import Testing
@@ -39,7 +39,7 @@ private let fixtureSwiftPackageRoot = FilePath("/workspace")
                 toolchainIdentity: "fixture",
                 execution: .oci(
                     SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI, artifactTarget: .linuxARM64,
+                        executionPlatform: .linuxX86_64Native, artifactTarget: .linuxX86_64,
                         image: image, hostname: "fixture", hostWorkingDirectory: packageRoot,
                         mounts: [], hostDependencyCache: FilePath("/cache/dependencies")))),
             scratchPath: FilePath(scratch))
@@ -231,14 +231,17 @@ func normalizedRootVerbsResolveTheRetiredDomainOperations() async throws {
         .componentCatalog(hostAugmentation: HostCatalogAugmentation.none)
     let defaultCatalog = try await defaultCatalogTask
     let overriddenCatalog = try await overriddenCatalogTask
-    let hostStorage = try MacOSHostStorageLayout.current()
 
     #expect(
         storageSignatures(defaultCatalog.storage, context: defaultContext)
             == storageSignatures(
                 overriddenCatalog.storage,
                 context: overriddenContext))
-    #expect(defaultContext.cacheRoot == hostStorage.cacheRoot)
+    #expect(
+        defaultContext.cacheRoot
+            == FilePath(
+                FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Caches/Nucleus/Collider").path))
     #expect(overriddenContext.cacheRoot == defaultContext.cacheRoot)
 }
 
@@ -312,12 +315,9 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         uniqueKeysWithValues: withoutLinuxOperations.storage.map { ($0.id, $0.owner.rawValue) })
     #expect(storageOwners["collider-state"] == ColliderStorageComponent.descriptor.id.rawValue)
     #expect(storageOwners["native-builder-metadata"] == "native")
-    #expect(storageOwners["swift-target-sdk-generations"] == "swift-sdk")
     #expect(storageOwners["core-skia-inputs"] == "core")
     #expect(storageOwners["rn-boost-inputs"] == "rn")
-    #expect(storageOwners["linux-arm64-runtime-generations"] == "linux")
     #expect(storageOwners["linux-x86_64-runtime-generations"] == "linux")
-    #expect(storageOwners["linux-arm64-native-package-generations"] == "linux")
     #expect(storageOwners["linux-x86_64-native-package-generations"] == "linux")
     #expect(storageOwners["linux-package-source-snapshot"] == "linux")
     #expect(storageOwners["cef-downloads"] == "cef")
@@ -366,7 +366,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(nativeBuilderDependencies.dependencies.isEmpty)
     #expect(
         nativeBuilderDependencies.action?.kind
-            == "native.prepare-builder-dependency-image")
+            == "native.record-host-environment")
     let overlayInputs = ArtifactInput.file(
         root.appending(
             "collider/images/native-builder/swiftpm-overlay-inputs.json"))
@@ -389,7 +389,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(
         persistentWorkspaces.contains {
             $0.identity.key == "nucleus-swiftbuild-tests"
-                && $0.identity.artifactTarget == .linuxARM64
+                && $0.identity.artifactTarget == .linuxX86_64
                 && $0.identity.role == "build"
         })
     for workspace in persistentWorkspaces where workspace.identity.role == "compiler-cache" {
@@ -454,7 +454,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(
         selected
             == Set(
-                [PlatformArchitecture.arm64, .x86_64].flatMap {
+                [PlatformArchitecture.x86_64].flatMap {
                     [
                         LinuxTaskIDs.packageCohort($0),
                         LinuxTaskIDs.packageProductPublication($0),
@@ -468,8 +468,8 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
             || kind == "linux.package-runtime-adapter"
             || kind == "linux.package-control-adapters"
     }
-    #expect(packageExecutionTasks.count == 12)
-    for architecture in PlatformArchitecture.allCases {
+    #expect(packageExecutionTasks.count == 6)
+    for architecture in NativeLinuxTarget.builtArchitectures {
         let packageNames = LinuxNativePackageName.allCases
         for package in packageNames where !package.isControlOnly {
             let payloadID = LinuxTaskIDs.packagePayload(architecture, package)
@@ -587,7 +587,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         #expect(
             execution.resourceLimits.cpuCount
                 == OCIResourceLimits.build.cpuCount)
-        #expect(execution.executionPlatform == .linuxARM64OCI)
+        #expect(execution.executionPlatform == .linuxX86_64Native)
         #expect(execution.artifactTarget.architecture == architecture)
         #expect(execution.executableRequirements.isEmpty)
         #expect(
@@ -653,7 +653,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
             qualificationExecutions.count
                 == LinuxDistributionFamily.allCases.count)
         for qualificationExecution in qualificationExecutions {
-            #expect(qualificationExecution.executionPlatform == .linuxARM64OCI)
+            #expect(qualificationExecution.executionPlatform == .linuxX86_64Native)
             #expect(
                 qualificationExecution.artifactTarget.architecture
                     == architecture)
@@ -694,20 +694,6 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
                 })
         }
     }
-    let armAssembly = try #require(
-        catalog.tasks.first { $0.id == LinuxTaskIDs.packageCohort(.arm64) })
-    let x86Assembly = try #require(
-        catalog.tasks.first { $0.id == LinuxTaskIDs.packageCohort(.x86_64) })
-    #expect(Set(armAssembly.locks).isDisjoint(with: Set(x86Assembly.locks)))
-    let armPublication = try #require(
-        catalog.tasks.first {
-            $0.id == LinuxTaskIDs.packageProductPublication(.arm64)
-        })
-    let x86Publication = try #require(
-        catalog.tasks.first {
-            $0.id == LinuxTaskIDs.packageProductPublication(.x86_64)
-        })
-    #expect(!Set(armPublication.locks).isDisjoint(with: Set(x86Publication.locks)))
 }
 
 private func nativePackageObservationFileSystem() -> ActionFileSystem {
@@ -734,7 +720,6 @@ private func nativePackageObservationFileSystem() -> ActionFileSystem {
 private func fixtureNativeBuilder(
     imageID: FilePath,
     ccache: FilePath,
-    swiftSDKRoot: FilePath,
     environment: [String: String]
 ) throws -> NativeOCIConfiguration {
     var producer = TaskBuilder(
@@ -751,13 +736,6 @@ private func fixtureNativeBuilder(
         "root",
         path: imageID.removingLastComponent().appending("swiftpm-overlay/artifact"),
         validation: .nonEmptyDirectory)
-    var swiftSDKProducer = TaskBuilder(
-        id: TaskID(rawValue: "swift-sdk.activate-target-sdks"),
-        component: ComponentID(rawValue: "swift-sdk"))
-    let swiftSDK: ArtifactReference = try swiftSDKProducer.output(
-        "active-sdk",
-        path: swiftSDKRoot,
-        validation: .symlinkTarget)
     var nucleusViewProducer = TaskBuilder(
         id: TaskID(rawValue: "native.package-root-view.nucleus"),
         component: ComponentID(rawValue: "native"))
@@ -781,8 +759,7 @@ private func fixtureNativeBuilder(
             swiftPMOverlayRevision:
                 "5f40ba93598ca18b00c114e6dad28acdeebbbb60",
             androidNDKRoot: "/opt/android-ndk-r30"),
-        swiftSDK: swiftSDK,
-        nativeSysroot: swiftSDK,
+        nativeSysroot: image,
         packageRootViews: [
             ComponentRegistry.nucleusPackageRootViewIdentifier: nucleusPackageRootView,
             ComponentRegistry.assemblerPackageRootViewIdentifier: assemblerPackageRootView,
@@ -815,16 +792,6 @@ private func fixtureSkiaExternalSources(
         validation: .nonEmptyDirectory)
 }
 
-private func fixtureHermesHostTools() throws -> ArtifactReference {
-    var producer = TaskBuilder(
-        id: TaskID(rawValue: "rn.hermes.release.linux-arm64"),
-        component: ComponentID(rawValue: "rn"))
-    return try producer.output(
-        "host-tools",
-        path: FilePath("/cache/native-sdk/linux-arm64/rn/lib/rn/release/hermes/host-tools"),
-        validation: .nonEmptyDirectory)
-}
-
 private func fixtureReactNativeNodeModules(
     root: FilePath
 ) throws -> ArtifactReference {
@@ -837,9 +804,7 @@ private func fixtureReactNativeNodeModules(
         validation: .nonEmptyDirectory)
 }
 
-@Test func linuxBuildLanesUsePatchedNativeSwiftPMForBothTargetArchitectures()
-    async throws
-{
+@Test func linuxBuildLaneUsesPatchedNativeSwiftPM() async throws {
     let environment = ["HOME": "/tmp/nucleus-fixture"]
     let registry = ComponentRegistry(
         context: WorkspaceContext(
@@ -849,184 +814,66 @@ private func fixtureReactNativeNodeModules(
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: environment)
-
-    let checkoutRoots = [fixtureRepositoryRoot.appending("core/swift")]
-    let arm64 = try await registry.linuxSwiftPMInvocation(
-        architecture: .arm64,
+    let invocation = try await registry.linuxSwiftPMInvocation(
         builder: builder,
-        checkoutRoots: checkoutRoots)
-    let amd64 = try await registry.linuxSwiftPMInvocation(
-        architecture: .x86_64,
-        builder: builder,
-        checkoutRoots: checkoutRoots)
+        checkoutRoots: [fixtureRepositoryRoot.appending("core/swift")])
 
-    // The one job count there is, rather than a number written twice.
     #expect(
-        arm64.context.maximumParallelism
+        invocation.context.maximumParallelism
             == SwiftBuildContext.defaultMaximumParallelism)
+    #expect(invocation.context.buildSystem == .swiftbuild)
     #expect(
-        amd64.context.maximumParallelism
-            == SwiftBuildContext.defaultMaximumParallelism)
-    #expect(arm64.context.buildSystem == .swiftbuild)
-    #expect(amd64.context.buildSystem == .swiftbuild)
-    #expect(
-        arm64.context.toolchainIdentity.contains(
+        invocation.context.toolchainIdentity.contains(
             "swiftpm-overlay-5f40ba93598ca18b00c114e6dad28acdeebbbb60"))
-    #expect(
-        amd64.context.toolchainIdentity.contains(
-            "swiftpm-overlay-5f40ba93598ca18b00c114e6dad28acdeebbbb60"))
-
-    guard case .oci(let armExecution) = arm64.context.execution,
-        case .oci(let x86Execution) = amd64.context.execution
-    else {
-        Issue.record("Linux SwiftPM builds must execute in OCI")
+    guard case .oci(let execution) = invocation.context.execution else {
+        Issue.record("Linux SwiftPM builds must execute in the build sandbox")
         return
     }
-    #expect(
-        arm64.swiftExecutable
-            == .path(FilePath("/opt/swift/usr/bin/swift")))
-    #expect(
-        amd64.swiftExecutable
-            == .path(FilePath("/opt/swift/usr/bin/swift")))
-    #expect(armExecution.executableRequirements.isEmpty)
-    #expect(x86Execution.executableRequirements.isEmpty)
-    // The package-root view is a preparation artifact rather than an input.
-    // The task producing it still runs before the build that reads it, which
-    // is what the declaration is for; what it no longer does is bind the
-    // view's bytes into the build's identity, because the build consumes the
-    // package structure and not the content of the view materializing it.
+    #expect(execution.executionPlatform == .linuxX86_64Native)
+    #expect(invocation.swiftExecutable == .path(FilePath("/opt/swift/usr/bin/swift")))
+    #expect(execution.executableRequirements.isEmpty)
+    // The package-root view is a preparation artifact rather than an input:
+    // the build consumes the package structure, not the view's bytes.
     let view = try builder.packageRootView(
         ComponentRegistry.nucleusPackageRootViewIdentifier)
-    #expect(armExecution.inputArtifacts == [builder.swiftPMOverlay])
-    #expect(x86Execution.inputArtifacts == [builder.swiftPMOverlay])
-    #expect(armExecution.preparationArtifacts == [view])
-    #expect(x86Execution.preparationArtifacts == [view])
-    #expect(
-        NativeLinuxTarget(architecture: .arm64).containerSwiftSDKRoot
-            .hasSuffix(
-                "/aarch64-unknown-linux-gnu/"
-                    + NucleusLinuxABI.sdkDirectoryName))
-    #expect(
-        NativeLinuxTarget(architecture: .x86_64).containerSwiftSDKRoot
-            .hasSuffix(
-                "/x86_64-unknown-linux-gnu/"
-                    + NucleusLinuxABI.sdkDirectoryName))
-    // The identity split does not change what the container sees: preparation
-    // mounts precede the build's own, and every assertion about visibility
-    // reads the union rather than either half.
-    let armMounts = armExecution.preparationMounts + armExecution.mounts
-    let x86Mounts = x86Execution.preparationMounts + x86Execution.mounts
+    #expect(execution.inputArtifacts == [builder.swiftPMOverlay])
+    #expect(execution.preparationArtifacts == [view])
+    let mounts = execution.preparationMounts + execution.mounts
     // The checkout is mounted where the declared placement roots put it, not
     // where the host keeps it, so a build cannot record which checkout it read.
-    let checkoutMounts = armMounts.filter {
-        $0.source.starts(with: fixtureRepositoryRoot)
-    }
+    let checkoutMounts = mounts.filter { $0.source.starts(with: fixtureRepositoryRoot) }
     #expect(!checkoutMounts.isEmpty)
     #expect(checkoutMounts.allSatisfy { $0.target.hasPrefix("/nucleus-workspace/") })
-    // The package root is a view rather than the checkout: a container sees the
-    // directories the manifest declares, and a root holding every vendored tree
-    // it never mentions is not one of them.
-    let packageRoot = try #require(
-        armMounts.first { $0.target == "/nucleus-workspace" })
+    let packageRoot = try #require(mounts.first { $0.target == "/nucleus-workspace" })
     #expect(packageRoot.source != fixtureRepositoryRoot)
     #expect(packageRoot.isReadOnly)
-    #expect(!armMounts.contains { $0.source == fixtureRepositoryRoot })
-    for mounts in [armMounts, x86Mounts] {
-        #expect(
-            mounts.allSatisfy {
-                !$0.target.hasPrefix(fixtureRepositoryRoot.string)
-            })
-    }
-    #expect(armMounts.allSatisfy { $0.isReadOnly })
-    #expect(x86Mounts.allSatisfy { $0.isReadOnly })
+    #expect(!mounts.contains { $0.source == fixtureRepositoryRoot })
+    #expect(mounts.allSatisfy { !$0.target.hasPrefix(fixtureRepositoryRoot.string) })
+    #expect(mounts.allSatisfy { $0.isReadOnly })
     #expect(
-        armMounts.contains {
-            $0.target == SwiftPMInvocation.ociSwiftSDKDirectory.string
-        })
-    #expect(
-        armMounts.contains(
+        mounts.contains(
             OCIMount(
                 source: builder.swiftPMOverlay.path,
                 target: "/swiftpm-overlay",
                 access: .readOnly)))
     #expect(
-        armExecution.containerEnvironment["LD_LIBRARY_PATH"]?.contains(
-            "/usr/lib/aarch64-linux-gnu") == false)
-    #expect(
-        x86Execution.containerEnvironment["LD_LIBRARY_PATH"]?.contains(
-            "/usr/lib/x86_64-linux-gnu") == false)
-    #expect(
-        armExecution.containerEnvironment["LD_LIBRARY_PATH"]?.hasPrefix(
-            SwiftPMInvocation.ociSwiftSDKDirectory.string
-                + "/nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
-                + NativeLinuxTarget(architecture: .arm64).targetTriple + "/"
-                + NucleusLinuxABI.sdkDirectoryName
-                + "/usr/lib/swift/linux:"
-                + "/opt/swift/usr/lib/swift/linux:") == true)
-    #expect(
-        x86Execution.containerEnvironment["LD_LIBRARY_PATH"]?.hasPrefix(
-            SwiftPMInvocation.ociSwiftSDKDirectory.string
-                + "/nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
-                + NativeLinuxTarget(architecture: .x86_64).targetTriple + "/"
-                + NucleusLinuxABI.sdkDirectoryName
-                + "/usr/lib/swift/linux:"
-                + "/opt/swift/usr/lib/swift/linux:") == true)
-    #expect(
-        armExecution.containerEnvironment["PATH"]?.hasPrefix(
+        execution.containerEnvironment["PATH"]?.hasPrefix(
             "/swiftpm-overlay/usr/bin:/opt/swift/usr/bin:") == true)
+    let targetLibraryRoots = try #require(
+        execution.containerEnvironment["NUCLEUS_TARGET_LIBRARY_PATH"]
+    ).split(separator: ":").map(String.init)
     #expect(
-        x86Execution.containerEnvironment["PATH"]?.hasPrefix(
-            "/swiftpm-overlay/usr/bin:/opt/swift/usr/bin:") == true)
-    let armTargetLibraryPath = try #require(
-        armExecution.containerEnvironment["NUCLEUS_TARGET_LIBRARY_PATH"])
+        targetLibraryRoots.dropLast(2).last?.hasSuffix(
+            "/nucleus-native-sdk/linux-x86_64/wayland/lib") == true)
     #expect(
-        armTargetLibraryPath.hasPrefix(
-            SwiftPMInvocation.ociSwiftSDKDirectory.string
-                + "/nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
-                + NativeLinuxTarget(architecture: .arm64).targetTriple + "/"
-                + NucleusLinuxABI.sdkDirectoryName
-                + "/usr/lib/swift/linux:"))
-    let armTargetLibraryRoots = armTargetLibraryPath.split(separator: ":").map(
-        String.init)
-    #expect(
-        armTargetLibraryRoots.dropLast(2).last?.hasSuffix(
-            "/native-sdks/linux-arm64/wayland/lib") == true)
-    #expect(
-        Array(armTargetLibraryRoots.suffix(2))
-            == ["/lib/aarch64-linux-gnu", "/usr/lib/aarch64-linux-gnu"])
-    let x86TargetLibraryPath = try #require(
-        x86Execution.containerEnvironment["NUCLEUS_TARGET_LIBRARY_PATH"])
-    #expect(
-        x86TargetLibraryPath.hasPrefix(
-            SwiftPMInvocation.ociSwiftSDKDirectory.string
-                + "/nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
-                + NativeLinuxTarget(architecture: .x86_64).targetTriple + "/"
-                + NucleusLinuxABI.sdkDirectoryName
-                + "/usr/lib/swift/linux:"))
-    let x86TargetLibraryRoots = x86TargetLibraryPath.split(separator: ":").map(
-        String.init)
-    #expect(
-        x86TargetLibraryRoots.dropLast(2).last?.hasSuffix(
-            "/native-sdks/linux-x86_64/wayland/lib") == true)
-    #expect(
-        Array(x86TargetLibraryRoots.suffix(2))
+        Array(targetLibraryRoots.suffix(2))
             == ["/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu"])
-    #expect(armExecution.hostDependencyCache == x86Execution.hostDependencyCache)
-    #expect(
-        armExecution.hostDependencyCache.string.hasSuffix(
-            "/swiftpm-user/cache"))
-    let armBuildWorkspace = try #require(armExecution.buildWorkspace)
-    let x86BuildWorkspace = try #require(x86Execution.buildWorkspace)
-    let armCacheWorkspace = try #require(armExecution.compilerCacheWorkspace)
-    let x86CacheWorkspace = try #require(x86Execution.compilerCacheWorkspace)
-    #expect(armBuildWorkspace.identity.artifactTarget == .linuxARM64)
-    #expect(x86BuildWorkspace.identity.artifactTarget == .linuxX86_64)
-    #expect(armCacheWorkspace.identity.artifactTarget == .linuxARM64)
-    #expect(x86CacheWorkspace.identity.artifactTarget == .linuxX86_64)
-    #expect(armBuildWorkspace.identity != x86BuildWorkspace.identity)
-    #expect(armCacheWorkspace.identity != x86CacheWorkspace.identity)
+    #expect(execution.hostDependencyCache.string.hasSuffix("/swiftpm-user/cache"))
+    let buildWorkspace = try #require(execution.buildWorkspace)
+    let cacheWorkspace = try #require(execution.compilerCacheWorkspace)
+    #expect(buildWorkspace.identity.artifactTarget == .linuxX86_64)
+    #expect(cacheWorkspace.identity.artifactTarget == .linuxX86_64)
 }
 
 /// Nucleus C++ compiled against Skia spells a vendored header the way Skia's
@@ -1045,10 +892,9 @@ private func fixtureReactNativeNodeModules(
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: environment)
     let invocation = try await registry.linuxSwiftPMInvocation(
-        architecture: .arm64,
+        architecture: .x86_64,
         builder: builder,
         checkoutRoots: [fixtureRepositoryRoot.appending("core/swift")])
     guard case .oci(let execution) = invocation.context.execution else {
@@ -1081,7 +927,7 @@ private func fixtureReactNativeNodeModules(
     // build reads those directories rather than a container's mounts, so the
     // order decides which tree a root-relative include reaches.
     let stagedSkia = registry.context.nativeSDKRoot(
-        for: NativeLinuxTarget(architecture: .arm64)
+        for: NativeLinuxTarget(architecture: .x86_64)
     ).appending("render/include/skia")
     let materializedRoot = try #require(
         flags.firstIndex(of: "-I\(placement.executionPath(materialized))"))
@@ -1205,16 +1051,6 @@ private func fixtureReactNativeNodeModules(
         ignored = { id = "example" }
         """.utf8
     ).write(to: catalog)
-    let ndk = workspace.appendingPathComponent("selected-ndk")
-    try FileManager.default.createDirectory(
-        at: ndk, withIntermediateDirectories: true)
-    try Data(
-        """
-        Pkg.Revision = 30.0.15729638-beta2
-        Pkg.BaseRevision = 30.0.15729638
-        """.utf8
-    ).write(to: ndk.appendingPathComponent("source.properties"))
-
     let versions = try AndroidToolchainVersions.load(workspaceRoot: FilePath(workspace.path))
 
     #expect(versions.androidGradlePlugin == "9.3.1")
@@ -1226,10 +1062,6 @@ private func fixtureReactNativeNodeModules(
     #expect(versions.buildTools == "37.0.0")
     #expect(versions.ndk == "30.0.15729638")
     #expect(versions.java == 17)
-    #expect(
-        try versions.ndkRoot(environment: [
-            "NUCLEUS_ANDROID_NDK_HOME": ndk.path
-        ]) == FilePath(ndk.path))
 }
 
 @Test func androidSwiftPMIncludesTheActiveToolchainInteropHeaders() async throws {
@@ -1238,31 +1070,26 @@ private func fixtureReactNativeNodeModules(
             root: fixtureRepositoryRoot,
             environment: ["HOME": "/tmp/nucleus-fixture"],
             runtime: ColliderRuntime()))
-    let inputs = try SwiftTargetSDKInputs.load(
-        from: fixtureRepositoryRoot.appending("swift-sdk/target-sdk-inputs.json"))
+    let sdk = try SwiftAndroidSDKColliderRecipe.prepare(
+        inputsFile: fixtureRepositoryRoot.appending("swift-sdk/toolchain-inputs.json"),
+        cacheRoot: FilePath("/cache/swift-android-sdk"),
+        ndkRoot: FilePath("/opt/android-ndk"))
     let toolchain = try AndroidToolchainVersions.load(
         workspaceRoot: fixtureRepositoryRoot)
-    let swiftSDKRoot = FilePath("/cache/swift-target-sdks/current/swift-sdks")
-    let swiftIncludeRoot = FilePath(
-        "/cache/swift-target-sdks/current/toolchain/usr/include")
     let invocation = try await registry.androidSwiftPMInvocation(
         toolchain: toolchain,
-        inputs: inputs,
-        swiftSDKRoot: swiftSDKRoot,
-        swiftIncludeRoot: swiftIncludeRoot,
-        swiftExecutable: .path(
-            FilePath("/cache/swift-target-sdks/current/toolchain/usr/bin/swift")))
+        sdk: sdk)
 
-    let includeFlag = "-I\(swiftIncludeRoot.string)"
+    let includeFlag = "-I/opt/swift/usr/include"
     #expect(invocation.context.cFlags.contains(includeFlag))
     #expect(invocation.context.cxxFlags.contains(includeFlag))
 }
 
-@Test func runtimeTestSelectionsUseNativeARM64LinuxLane() async throws {
+@Test func runtimeTestSelectionsUseTheNativeLinuxLane() async throws {
     let catalog = try await sharedFixtureCatalog()
     let armBuild = try #require(
         catalog.tasks.first {
-            $0.id == TaskID(rawValue: "linux.arm64.build")
+            $0.id == TaskID(rawValue: "linux.x86_64.build")
         })
     let x86Build = try #require(
         catalog.tasks.first {
@@ -1272,7 +1099,7 @@ private func fixtureReactNativeNodeModules(
         armBuild.locks == [.checkout("linux-swiftpm-execution")])
     #expect(x86Build.locks == armBuild.locks)
     let nativeTest = try #require(
-        catalog.tasks.first { $0.id == TaskID(rawValue: "linux.arm64.test") })
+        catalog.tasks.first { $0.id == TaskID(rawValue: "linux.x86_64.test") })
     let nativeTestRequirement = try #require(nativeTest.swiftTests.first)
     #expect(nativeTestRequirement.options.parallel)
     #expect(
@@ -1297,7 +1124,7 @@ private func fixtureReactNativeNodeModules(
             "collider.test.cli",
             "collider.test.engine",
             "core.test.macos-arm64",
-            "linux.arm64.test",
+            "linux.x86_64.test",
             "test.release-gate.stress",
         ])
     #expect(
@@ -1313,11 +1140,11 @@ private func fixtureReactNativeNodeModules(
     }
     #expect(
         try selectedTestTasks(in: catalog, selection: "runtime").map(\.rawValue) == [
-            "core.test.macos-arm64", "linux.arm64.test",
+            "core.test.macos-arm64", "linux.x86_64.test",
         ])
     #expect(
         try selectedTestTasks(in: catalog, selection: "core").map(\.rawValue) == [
-            "core.test.macos-arm64", "linux.arm64.test",
+            "core.test.macos-arm64", "linux.x86_64.test",
         ])
     #expect(
         try selectedTestTasks(in: catalog, selection: "macos").map(\.rawValue) == [
@@ -1331,23 +1158,23 @@ private func fixtureReactNativeNodeModules(
     }
     #expect(
         try selectedTestTasks(in: catalog, selection: "config").map(\.rawValue) == [
-            "linux.arm64.test"
+            "linux.x86_64.test"
         ])
     #expect(
         try selectedTestTasks(in: catalog, selection: "ipc").map(\.rawValue) == [
-            "linux.arm64.test"
+            "linux.x86_64.test"
         ])
     #expect(
         try selectedTestTasks(in: catalog, selection: "compositor").map(\.rawValue) == [
-            "linux.arm64.test"
+            "linux.x86_64.test"
         ])
     #expect(
         try selectedTestTasks(in: catalog, selection: "loader").map(\.rawValue) == [
-            "linux.arm64.test-loader"
+            "linux.x86_64.test-loader"
         ])
     #expect(
         try selectedTestTasks(in: catalog, selection: "gpu-headless").map(\.rawValue) == [
-            "linux.arm64.test-gpu-headless"
+            "linux.x86_64.test-gpu-headless"
         ])
     #expect(
         try selectedTestTasks(in: catalog, selection: "gpu-drm").map(\.rawValue) == [
@@ -1376,7 +1203,7 @@ private func fixtureReactNativeNodeModules(
         "nucleus:NucleusShellPamHelper",
         "nucleus:nucleus",
     ])
-    for architecture in PlatformArchitecture.allCases {
+    for architecture in NativeLinuxTarget.builtArchitectures {
         let id = TaskID(
             rawValue: "linux.\(architecture.rawValue).runtime-artifact")
         #expect(selected.contains(id))
@@ -1395,7 +1222,7 @@ private func fixtureReactNativeNodeModules(
         let action = try #require(task.action)
         #expect(action.kind == "linux.publish-runtime-artifact")
         let execution = try #require(try await ociExecutions(in: action).first)
-        #expect(execution.executionPlatform == .linuxARM64OCI)
+        #expect(execution.executionPlatform == .linuxX86_64Native)
         #expect(execution.artifactTarget.architecture == architecture)
         #expect(execution.executableRequirements.isEmpty)
         #expect(action.requirements.networkAccess == .none)
@@ -1404,36 +1231,25 @@ private func fixtureReactNativeNodeModules(
             execution.command.dropFirst().first?.hasSuffix(
                 "nucleus-linux-runtime-publisher") == true)
         #expect(execution.command.dropLast().last == architecture.rawValue)
-        // The sysroot the payload is assembled from is named on the command
-        // rather than inherited from the build environment, because what a
-        // package ships is not what the build linked against.
+        // The roots the payload is assembled from are named on the command
+        // rather than inherited from the build environment: the pinned
+        // toolchain's Swift runtime and the build host's own system, which is
+        // the pinned environment the products were linked against.
         let assemblyRoots = try #require(execution.command.last)
-            .split(separator: ":")
+            .split(separator: ":").map(String.init)
         #expect(
-            assemblyRoots.contains {
-                $0.contains(
-                    "/swift-linux/\(architecture == .arm64 ? "aarch64" : "x86_64")")
-            })
+            Array(assemblyRoots.prefix(3)) == [
+                "/opt/swift/usr/lib/swift/linux",
+                "/usr/lib/x86_64-linux-gnu",
+                "/usr/lib",
+            ])
         // Wayland is host-owned and never shipped, but staging resolves every
-        // dependency to check its architecture, and the Swift SDK sysroot has
-        // no libwayland.
+        // dependency to check its architecture.
         #expect(assemblyRoots.contains { $0.hasSuffix("/wayland/lib") })
-        // Never the execution image's own libraries: staging from them would
-        // ship that image's C library rather than the pinned one.
-        #expect(
-            assemblyRoots.allSatisfy {
-                $0 != "/lib" && $0 != "/usr/lib" && !$0.hasPrefix("/lib/")
-                    && !$0.hasPrefix("/usr/lib/")
-            })
         #expect(!execution.command.contains("swift"))
         #expect(
             execution.containerEnvironment["LD_LIBRARY_PATH"]
                 == "/opt/swift/usr/lib/swift/linux")
-        #expect(
-            execution.containerEnvironment["NUCLEUS_TARGET_LIBRARY_PATH"]?
-                .contains(
-                    "/swift-linux/\(architecture == .arm64 ? "aarch64" : "x86_64")"
-                ) == true)
     }
 }
 
@@ -1475,16 +1291,10 @@ private func artifactInput(
                     entrypoint: .testDefault,
                     selection: selection)))
     }
-    #expect(throws: (any Error).self) {
-        try selectedTasks(
-            in: catalog,
-            entrypoint: .testDefault,
-            selection: "swift-sdk")
-    }
 
     for selection in [
         "all", "runtime", "tracy", "vulkan", "wayland", "core", "config",
-        "ipc", "linux", "rn", "compositor", "shell", "cef", "swift-sdk",
+        "ipc", "linux", "rn", "compositor", "shell", "cef",
         "android",
     ] {
         #expect(
@@ -1642,7 +1452,7 @@ private func artifactInput(
             "NUCLEUS_PRODUCT_SOURCE_AUTHORITY": "protected-main",
             "NUCLEUS_PRODUCT_SOURCE_COMMIT": sourceCommit,
             "NUCLEUS_PRODUCT_SOURCE_REF": "refs/heads/main",
-            "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "nucleus-builder",
+            "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "protected-main-ci",
         ],
         runtime: ColliderRuntime(),
         cacheRoot: FilePath("/cache"))
@@ -1669,7 +1479,7 @@ private func artifactInput(
                 "NUCLEUS_PRODUCT_SOURCE_AUTHORITY": "protected-main",
                 "NUCLEUS_PRODUCT_SOURCE_COMMIT": sourceCommit,
                 "NUCLEUS_PRODUCT_SOURCE_REF": "refs/heads/main",
-                "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "nucleus-builder",
+                "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "protected-main-ci",
             ])
 }
 
@@ -1787,7 +1597,8 @@ private func artifactInput(
             != invocation("first").scratchPath.string)
     #expect(
         firstSwiftPM["scratchPath"] as? String
-            == MacOSHostStorageLayout.developerOwned().languageServerScratch.string)
+            == nucleusDeveloperRoot(hostBuildRoot: context.hostBuildRoot)
+            .appending("language-server/swiftpm").string)
     // The language server resolves a relative directory against each package it
     // finds, so the name has to be absolute to mean one directory.
     #expect((firstSwiftPM["scratchPath"] as? String)?.hasPrefix("/") == true)
@@ -1804,7 +1615,7 @@ private func artifactInput(
             == firstSwiftPM["scratchPath"] as? String)
 }
 
-@Test func releaseGatesDeclareTheLinuxARM64OCIContext() async throws {
+@Test func releaseGatesDeclareTheLinuxBuildContext() async throws {
     let catalog = try await sharedFixtureCatalog()
     let allTasks = catalog.tasks
     let releaseTasks = allTasks.filter {
@@ -1830,7 +1641,7 @@ private func artifactInput(
                 case .oci(let execution) =
                     task.swiftTests[0].invocation.context.execution
             else { return false }
-            return execution.executionPlatform == .linuxARM64OCI
+            return execution.executionPlatform == .linuxX86_64Native
         })
 }
 
@@ -1917,16 +1728,14 @@ private func artifactInput(
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: ["PATH": "/usr/bin"])
     let nativeSDK = try WaylandColliderRecipe.buildNativeSDK(
         root: root,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
+        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
         environment: ["PATH": "/usr/bin"],
-        target: NativeLinuxTarget(architecture: .arm64),
-        nativeScanner: nil,
+        target: NativeLinuxTarget(architecture: .x86_64),
         builder: builder)
-    let scanner = try #require(nativeSDK.scanner)
+    let scanner = nativeSDK.scanner
     let generation = try WaylandColliderRecipe.generate(
         root: root,
         generationRoot: FilePath("/cache/generation/wayland"),
@@ -1938,12 +1747,12 @@ private func artifactInput(
                 configuration: .debug,
                 target: .swiftSDK(
                     name: "nucleus-swift-6.4-linux",
-                    targetTriple: "aarch64-unknown-linux-gnu"),
+                    targetTriple: "x86_64-unknown-linux-gnu"),
                 toolchainIdentity: "swiftc@fixture",
                 execution: .oci(
                     SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64,
+                        executionPlatform: .linuxX86_64Native,
+                        artifactTarget: .linuxX86_64,
                         image: builder.image,
                         hostname: "swift-wayland-fixture",
                         hostWorkingDirectory: root,
@@ -2023,14 +1832,12 @@ private func artifactInput(
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: ["PATH": "/usr/bin"])
     let nativeSDK = try WaylandColliderRecipe.buildNativeSDK(
         root: root,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
+        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
         environment: ["PATH": "/usr/bin"],
-        target: NativeLinuxTarget(architecture: .arm64),
-        nativeScanner: nil,
+        target: NativeLinuxTarget(architecture: .x86_64),
         builder: builder)
     let generation = try WaylandColliderRecipe.generate(
         root: root,
@@ -2043,12 +1850,12 @@ private func artifactInput(
                 configuration: .debug,
                 target: .swiftSDK(
                     name: "nucleus-swift-6.4-linux",
-                    targetTriple: "aarch64-unknown-linux-gnu"),
+                    targetTriple: "x86_64-unknown-linux-gnu"),
                 toolchainIdentity: "swiftc@fixture",
                 execution: .oci(
                     SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64,
+                        executionPlatform: .linuxX86_64Native,
+                        artifactTarget: .linuxX86_64,
                         image: builder.image,
                         hostname: "swift-wayland-fixture",
                         hostWorkingDirectory: root,
@@ -2056,7 +1863,7 @@ private func artifactInput(
                         hostDependencyCache: FilePath("/cache/swiftpm")))),
             scratchPath: FilePath("/cache/swiftpm/fixture")),
         builder: builder,
-        scanner: try #require(nativeSDK.scanner))
+        scanner: nativeSDK.scanner)
     let action = try #require(generation.task.action)
     let context = ActionContext(
         files: ColliderRuntime().actionFileSystem(),
@@ -2122,9 +1929,8 @@ private func artifactInput(
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: environment)
-    let linuxARM64 = NativeLinuxTarget(architecture: .arm64)
+    let linuxX86_64 = NativeLinuxTarget(architecture: .x86_64)
     let sources = try CoreColliderRecipe.prepareSkiaDependencies(
         root: root,
         downloadRoot: FilePath("/cache/inputs/skia"),
@@ -2169,13 +1975,13 @@ private func artifactInput(
     let gnExecutions = try await ociExecutions(in: gnInstall.action)
     #expect(gnExecutions.count == 1)
     #expect(gnExecutions[0].command == ["extract-gn"])
-    #expect(gnExecutions[0].executionPlatform == .linuxARM64OCI)
-    #expect(gnExecutions[0].artifactTarget == .linuxARM64)
+    #expect(gnExecutions[0].executionPlatform == .linuxX86_64Native)
+    #expect(gnExecutions[0].artifactTarget == .linuxX86_64)
     let linuxTask = try CoreColliderRecipe.buildSkiaLinux(
         root: root,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
+        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
         environment: environment,
-        target: linuxARM64,
+        target: linuxX86_64,
         sources: sources,
         builder: builder
     ).task
@@ -2305,7 +2111,6 @@ private func artifactInput(
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: environment)
     let sources = try CoreColliderRecipe.prepareSkiaDependencies(
         root: root,
@@ -2318,7 +2123,7 @@ private func artifactInput(
         root: root,
         sdkRoot: sdkRoot,
         environment: environment,
-        target: NativeLinuxTarget(architecture: .arm64),
+        target: NativeLinuxTarget(architecture: .x86_64),
         sources: sources,
         builder: builder
     ).task
@@ -2339,163 +2144,14 @@ private func artifactInput(
     #expect(FileManager.default.fileExists(atPath: marker.path))
 }
 
-@Test func nativeArchitectureBuildsHaveIndependentWritableState() async throws {
-    let coreRoot = fixtureRepositoryRoot.appending("core")
-    let reactNativeRoot = FilePath("/workspace/react-native")
-    let environment = [
-        "PATH": "/usr/bin",
-        "NUCLEUS_ANDROID_NDK_HOME": "/opt/android-ndk",
-    ]
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
-        ccache: FilePath("/cache/ccache/native"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
-        environment: environment)
-    let arm64 = NativeLinuxTarget(architecture: .arm64)
-    let x8664 = NativeLinuxTarget(architecture: .x86_64)
-    let skiaSources = try CoreColliderRecipe.prepareSkiaDependencies(
-        root: coreRoot,
-        downloadRoot: FilePath("/cache/inputs/skia"),
-        materializationRoot: CoreColliderRecipe.skiaMaterializationRoot(
-            cacheRoot: FilePath("/cache")),
-        environment: environment,
-        builder: builder.base)
-    let boost = try ReactNativeColliderRecipe.provisionBoost(
-        root: reactNativeRoot,
-        cacheRoot: FilePath("/cache"),
-        environment: environment
-    ).active
-    let dependencies = try fixtureReactNativeNodeModules(root: reactNativeRoot)
-    let codegen = try ReactNativeColliderRecipe.generateReactNativeCode(
-        root: reactNativeRoot,
-        cacheRoot: FilePath("/cache"),
-        dependencies: dependencies,
-        environment: environment)
-    let armHermes = try ReactNativeColliderRecipe.buildHermes(
-        root: reactNativeRoot,
-        nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
-        environment: environment,
-        target: arm64,
-        flavor: .release,
-        dependencies: dependencies,
-        skiaExternalSources: skiaSources.externalSources,
-        icuLibrary: fixtureICULibrary(arm64, root: coreRoot),
-        builder: builder)
-    let x86Hermes = try ReactNativeColliderRecipe.buildHermes(
-        root: reactNativeRoot,
-        nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
-        environment: environment,
-        target: x8664,
-        flavor: .release,
-        dependencies: dependencies,
-        skiaExternalSources: skiaSources.externalSources,
-        icuLibrary: fixtureICULibrary(x8664, root: coreRoot),
-        importedHostTools: armHermes.hostTools,
-        builder: builder)
-    let armSupport = try ReactNativeColliderRecipe.buildSupportLibraries(
-        root: reactNativeRoot,
-        nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
-        environment: environment,
-        target: arm64,
-        dependencies: dependencies,
-        builder: builder)
-    let x86Support = try ReactNativeColliderRecipe.buildSupportLibraries(
-        root: reactNativeRoot,
-        nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
-        environment: environment,
-        target: x8664,
-        dependencies: dependencies,
-        builder: builder)
-    let architecturePairs = [
-        (
-            try CoreColliderRecipe.buildSkiaLinux(
-                root: coreRoot,
-                sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
-                environment: environment,
-                target: arm64,
-                sources: skiaSources,
-                builder: builder
-            ).task,
-            try CoreColliderRecipe.buildSkiaLinux(
-                root: coreRoot,
-                sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
-                environment: environment,
-                target: x8664,
-                sources: skiaSources,
-                builder: builder
-            ).task
-        ),
-        (armHermes.task, x86Hermes.task),
-        (armSupport.task, x86Support.task),
-        (
-            try ReactNativeColliderRecipe.buildCxxRuntime(
-                root: reactNativeRoot,
-                nodeModules: fixtureJavaScriptWorkspace,
-                sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
-                environment: environment,
-                target: arm64,
-                flavor: .release,
-                dependencies: dependencies,
-                codegen: codegen.output,
-                boost: boost,
-                hermes: armHermes,
-                support: armSupport,
-                builder: builder
-            ).task,
-            try ReactNativeColliderRecipe.buildCxxRuntime(
-                root: reactNativeRoot,
-                nodeModules: fixtureJavaScriptWorkspace,
-                sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
-                environment: environment,
-                target: x8664,
-                flavor: .release,
-                dependencies: dependencies,
-                codegen: codegen.output,
-                boost: boost,
-                hermes: x86Hermes,
-                support: x86Support,
-                builder: builder
-            ).task
-        ),
-    ]
-
-    for (armTask, x86Task) in architecturePairs {
-        #expect(Set(armTask.locks).isDisjoint(with: Set(x86Task.locks)))
-        let armWritable = try await ociExecutions(in: armTask.action).flatMap {
-            $0.mounts.filter { $0.purpose == .boundedExport }.map(\.source)
-        }
-        let x86Writable = try await ociExecutions(in: x86Task.action).flatMap {
-            $0.mounts.filter { $0.purpose == .boundedExport }.map(\.source)
-        }
-        #expect(
-            armWritable.allSatisfy { armPath in
-                x86Writable.allSatisfy { !$0.overlaps(armPath) }
-            })
-        let armWorkspaces = Set(
-            try await ociExecutions(in: armTask.action).flatMap {
-                $0.persistentWorkspaceMounts.map(\.workspace.identity)
-            })
-        let x86Workspaces = Set(
-            try await ociExecutions(in: x86Task.action).flatMap {
-                $0.persistentWorkspaceMounts.map(\.workspace.identity)
-            })
-        #expect(armWorkspaces.isDisjoint(with: x86Workspaces))
-    }
-}
-
 @Test func reactNativeSupportRecipesUseTheIsolatedNativeBuilder() async throws {
     let root = FilePath("/workspace/react-native")
     let environment = ["PATH": "/usr/bin"]
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: environment)
-    let target = NativeLinuxTarget(architecture: .arm64)
+    let target = NativeLinuxTarget(architecture: .x86_64)
     let boost = try ReactNativeColliderRecipe.provisionBoost(
         root: root,
         cacheRoot: FilePath("/cache"),
@@ -2510,7 +2166,7 @@ private func artifactInput(
     let hermes = try ReactNativeColliderRecipe.buildHermes(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
+        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
         environment: environment,
         target: target,
         flavor: .release,
@@ -2521,7 +2177,7 @@ private func artifactInput(
     let support = try ReactNativeColliderRecipe.buildSupportLibraries(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
+        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
         environment: environment,
         target: target,
         dependencies: dependencies,
@@ -2529,7 +2185,7 @@ private func artifactInput(
     let runtime = try ReactNativeColliderRecipe.buildCxxRuntime(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-arm64"),
+        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
         environment: environment,
         target: target,
         flavor: .release,
@@ -2584,22 +2240,20 @@ private func artifactInput(
     #expect(
         Set(runtime.task.dependencies) == [
             NativeBuilderTaskIDs.dependencies,
-            TaskID(rawValue: "rn.support.linux-arm64"),
+            TaskID(rawValue: "rn.support.linux-x86_64"),
             TaskID(rawValue: "rn.codegen"),
             TaskID(rawValue: "rn.boost"),
-            TaskID(rawValue: "rn.hermes.release.linux-arm64"),
+            TaskID(rawValue: "rn.hermes.release.linux-x86_64"),
             TaskID(rawValue: "rn.javascript-dependencies"),
-            TaskID(rawValue: "swift-sdk.activate-target-sdks"),
         ])
 }
 
-@Test func hermesRecipeBuildsAndMergesInsideTheARM64Guest() async throws {
+@Test func hermesRecipeBuildsAndMergesInsideTheLinuxBuilder() async throws {
     let root = FilePath("/workspace/react-native")
     let environment = ["PATH": "/usr/bin"]
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: environment)
     let task = try ReactNativeColliderRecipe.buildHermes(
         root: root,
@@ -2612,7 +2266,6 @@ private func artifactInput(
         skiaExternalSources: fixtureSkiaExternalSources(),
         icuLibrary: fixtureICULibrary(
             NativeLinuxTarget(architecture: .x86_64)),
-        importedHostTools: fixtureHermesHostTools(),
         builder: builder
     ).task
     guard let action = task.action else {
@@ -2632,14 +2285,10 @@ private func artifactInput(
         configure.command.contains(
             "-DJSI_DIR=/react-native/ReactCommon/jsi"
         ))
-    #expect(
-        configure.command.contains(
-            "-DIMPORT_HOST_COMPILERS=/host-hermes/ImportHostCompilers.cmake"
-        ))
-    #expect(
-        configure.mounts.contains(where: {
-            $0.target == "/host-hermes" && $0.isReadOnly
-        }))
+    // The Linux role builds Hermes natively, so it compiles its own host
+    // tools rather than importing another build's.
+    #expect(!configure.command.contains { $0.hasPrefix("-DIMPORT_HOST_COMPILERS=") })
+    #expect(!configure.mounts.contains { $0.target == "/host-hermes" })
     #expect(
         task.dependencies.contains(
             TaskID(rawValue: "rn.javascript-dependencies")))
@@ -2654,7 +2303,7 @@ private func artifactInput(
             executions.flatMap(\.persistentWorkspaceMounts).map {
                 $0.workspace.identity.key
             }) == ["rn-hermes-release-intermediates", "rn-hermes-release-ccache"])
-    #expect(executions.allSatisfy { $0.executionPlatform == .linuxARM64OCI })
+    #expect(executions.allSatisfy { $0.executionPlatform == .linuxX86_64Native })
     #expect(executions.allSatisfy { $0.artifactTarget == .linuxX86_64 })
     #expect(
         task.dependencies.contains(
@@ -2662,191 +2311,51 @@ private func artifactInput(
     #expect(executions.allSatisfy { $0.executableRequirements.isEmpty })
 }
 
-@Test func waylandCrossBuildUsesTheNativeARM64ScannerSDK() async throws {
+@Test func waylandBuildsNativelyAndProducesItsOwnScanner() async throws {
     let root = FilePath("/workspace/swift-wayland")
-    let armSDKRoot = FilePath("/cache/native-sdk/linux-arm64")
-    let x86SDKRoot = FilePath("/cache/native-sdk/linux-x86_64")
+    let sdkRoot = FilePath("/cache/native-sdk/linux-x86_64")
     let environment = ["PATH": "/usr/bin"]
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: environment)
-    let armArtifacts = try WaylandColliderRecipe.buildNativeSDK(
+    let artifacts = try WaylandColliderRecipe.buildNativeSDK(
         root: root,
-        sdkRoot: armSDKRoot,
-        environment: environment,
-        target: NativeLinuxTarget(architecture: .arm64),
-        nativeScanner: nil,
-        builder: builder)
-    let scanner = try #require(armArtifacts.scanner)
-    let x86Artifacts = try WaylandColliderRecipe.buildNativeSDK(
-        root: root,
-        sdkRoot: x86SDKRoot,
+        sdkRoot: sdkRoot,
         environment: environment,
         target: NativeLinuxTarget(architecture: .x86_64),
-        nativeScanner: scanner,
         builder: builder)
-    let arm = armArtifacts.task
-    let x86 = x86Artifacts.task
+    let task = artifacts.task
 
+    #expect(Set(task.dependencies) == [NativeBuilderTaskIDs.dependencies])
     #expect(
-        Set(arm.dependencies) == [
-            NativeBuilderTaskIDs.dependencies,
-            TaskID(rawValue: "swift-sdk.activate-target-sdks"),
-        ])
-    #expect(
-        Set(x86.dependencies) == [
-            NativeBuilderTaskIDs.dependencies,
-            TaskID(rawValue: "swift-sdk.activate-target-sdks"),
-            TaskID(rawValue: "wayland.native-sdk.linux-arm64"),
-        ])
-    #expect(
-        arm.outputs.contains {
-            $0.path
-                == FilePath(
-                    "/cache/native-sdk/linux-arm64/wayland/bin/wayland-scanner")
-        })
-
-    guard let armAction = arm.action,
-        let x86Action = x86.action
-    else {
-        Issue.record("Wayland SDK builds must configure inside the ARM64 builder")
-        return
-    }
-    #expect(armAction.kind == "wayland.build-native-sdk")
-    #expect(x86Action.kind == "wayland.build-native-sdk")
-    let armConfigure = try #require(
-        try await ociExecutions(in: arm.action).first {
+        artifacts.scanner.path
+            == FilePath("/cache/native-sdk/linux-x86_64/wayland/bin/wayland-scanner"))
+    #expect(task.action?.kind == "wayland.build-native-sdk")
+    let configure = try #require(
+        try await ociExecutions(in: task.action).first {
             $0.command.starts(with: ["wayland", "bash", "-lc"])
         })
-    let x86Configure = try #require(
-        try await ociExecutions(in: x86.action).first {
-            $0.command.starts(with: ["wayland", "bash", "-lc"])
-        })
-    let armSetup = try #require(armConfigure.command.last)
-    let x86Setup = try #require(x86Configure.command.last)
-
-    #expect(armConfigure.executionPlatform == .linuxARM64OCI)
-    #expect(armConfigure.artifactTarget == .linuxARM64)
-    #expect(armConfigure.executableRequirements.isEmpty)
-    #expect(armSetup.contains("--prefix=/native-wayland"))
-    #expect(!armSetup.contains("--cross-file"))
-    #expect(!armSetup.contains(NucleusLinuxABI.sdkDirectoryName))
-    #expect(
-        Set(armConfigure.persistentWorkspaceMounts.map(\.target)) == ["/build", "/ccache"])
-    #expect(armConfigure.containerEnvironment["CCACHE_DIR"] == "/ccache")
-    #expect(armConfigure.containerEnvironment["CC"] == "/usr/bin/clang")
-    #expect(armConfigure.containerEnvironment["LD_LIBRARY_PATH"] == nil)
-
-    #expect(x86Configure.executionPlatform == .linuxARM64OCI)
-    #expect(x86Configure.artifactTarget == .linuxX86_64)
-    #expect(x86Configure.executableRequirements.isEmpty)
-    #expect(x86Setup.contains("--prefix=/sdk"))
-    #expect(x86Setup.contains("--cross-file=/build/wayland/nucleus-configuration.ini"))
-    #expect(
-        x86Setup.contains(
-            "--sysroot=" + NativeLinuxTarget(architecture: .x86_64).containerSwiftSDKRoot))
-    #expect(
-        Set(x86Configure.persistentWorkspaceMounts.map(\.target)) == ["/build", "/ccache"])
-    let armWorkspaceIdentities = Set(
-        armConfigure.persistentWorkspaceMounts.map(\.workspace.identity))
-    let x86WorkspaceIdentities = Set(
-        x86Configure.persistentWorkspaceMounts.map(\.workspace.identity))
-    #expect(armWorkspaceIdentities.isDisjoint(with: x86WorkspaceIdentities))
-    #expect(
-        Set(
-            armAction.requirements.persistentWorkspaceEffects.map {
-                $0.workspace.identity
-            }) == armWorkspaceIdentities)
-    #expect(
-        Set(
-            x86Action.requirements.persistentWorkspaceEffects.map {
-                $0.workspace.identity
-            }) == x86WorkspaceIdentities)
-    #expect(
-        Set(x86Configure.persistentWorkspaceMounts.map(\.workspace.identity.key))
-            == ["wayland-native-intermediates", "wayland-native-ccache"])
-    let buildScannerMount = try #require(
-        x86Configure.mounts.first { $0.target == "/native-wayland" })
-    #expect(
-        buildScannerMount.source
-            == FilePath("/cache/native-sdk/linux-arm64/wayland"))
-    #expect(buildScannerMount.isReadOnly)
-    #expect(
-        x86Configure.containerEnvironment["PKG_CONFIG_PATH_FOR_BUILD"]
-            == "/native-wayland/lib/pkgconfig")
-    #expect(
-        x86Configure.containerEnvironment["PKG_CONFIG_LIBDIR_FOR_BUILD"]
-            == "/native-wayland/lib/pkgconfig")
-    #expect(x86Configure.containerEnvironment["LD_LIBRARY_PATH"] == nil)
+    let setup = try #require(configure.command.last)
+    #expect(configure.executionPlatform == .linuxX86_64Native)
+    #expect(configure.artifactTarget == .linuxX86_64)
+    #expect(setup.contains("--prefix=/native-wayland"))
+    #expect(setup.contains("-Dscanner=true"))
+    #expect(!setup.contains("--cross-file"))
 }
 
-@Test func mesonCrossFileNamesOneSysrootEverywhereItIsNeeded() {
-    let target = NativeLinuxTarget(architecture: .x86_64)
-    let sysroot = target.containerSwiftSDKRoot
-    let crossFile = MesonToolchain.crossFile(for: target)
-
-    // The three places meson needs the sysroot. A checked-in file supplied some
-    // of them as literals, so moving the ABI baseline moved only the rest and
-    // the compiler searched a sysroot that no longer existed.
-    #expect(
-        crossFile.contains(
-            "c = ['clang', '--target=\(target.targetTriple)', '--sysroot=\(sysroot)']"))
-    #expect(
-        crossFile.contains(
-            "cpp = ['clang++', '--target=\(target.targetTriple)', '--sysroot=\(sysroot)']"))
-    #expect(crossFile.contains("sys_root = '\(sysroot)'"))
-    #expect(crossFile.contains("-L\(target.containerSysrootLibraryRoot)"))
-    #expect(!crossFile.contains("libc++"))
-    // The guest's own multiarch tree is a fallback, so the sysroot decides
-    // what a product links against wherever it carries the library at all.
-    let sysrootLibrary = crossFile.range(of: "-L\(target.containerSysrootLibraryRoot)")
-    let guestLibrary = crossFile.range(of: "-L/usr/lib/\(target.gnuArchitecture)'")
-    #expect(sysrootLibrary != nil)
-    #expect(guestLibrary != nil)
-    if let sysrootLibrary, let guestLibrary {
-        #expect(sysrootLibrary.lowerBound < guestLibrary.lowerBound)
-    }
-    #expect(crossFile.contains("cpu_family = 'x86_64'"))
-
-    // Every sysroot path in the file is the declared one. A file naming two
-    // different sysroots is the failure this generator exists to prevent.
-    let sdkDirectories = crossFile.split(separator: "/").filter {
-        $0.hasPrefix("nucleus-linux-glibc-")
-    }
-    #expect(!sdkDirectories.isEmpty)
-    #expect(sdkDirectories.allSatisfy { $0.hasPrefix(NucleusLinuxABI.sdkDirectoryName) })
-}
-
-@Test func mesonBuildDirectoryDeliversTheToolchainItsTargetNeeds() {
-    let cross = MesonBuildDirectory(
-        path: "/build/host",
-        source: "/src",
-        target: NativeLinuxTarget(architecture: .x86_64),
-        options: ["-Dbuildtype=release"])
-    let native = MesonBuildDirectory(
+@Test func mesonBuildDirectoryConfiguresNativelyWithTheHostToolchain() {
+    let build = MesonBuildDirectory(
         path: "/build",
         source: "/src",
-        target: NativeLinuxTarget(architecture: .arm64),
+        target: NativeLinuxTarget(architecture: .x86_64),
         options: ["-Dbuildtype=release"])
 
-    // A cross build takes the toolchain through the machine file, because a
-    // cross build also needs `[binaries]`, which has no command-line form.
     #expect(
-        cross.configureArguments.contains(
-            "--cross-file=/build/host/nucleus-configuration.ini"))
-    #expect(cross.documentContent.contains("[binaries]"))
-
-    // A native build takes the builder guest's own toolchain.
-    #expect(!native.configureArguments.contains { $0.hasPrefix("--cross-file") })
-    #expect(!native.documentContent.contains("[binaries]"))
-    #expect(!native.documentContent.contains(NucleusLinuxABI.sdkDirectoryName))
-
+        build.configureArguments == ["meson", "setup", "/build", "/src", "-Dbuildtype=release"])
     // The document records the whole configure command, so a build directory
     // set up from different options is discarded rather than reconfigured.
-    #expect(cross.documentContent.contains("-Dbuildtype=release"))
-    #expect(native.documentContent.contains("-Dbuildtype=release"))
+    #expect(build.documentContent.contains("-Dbuildtype=release"))
 }
 
 @Test func mesonSetupScriptDiscardsADirectoryConfiguredFromSomethingElse() {
@@ -2869,20 +2378,10 @@ private func artifactInput(
     #expect(script.contains("if [ ! -f '/build/wayland/meson-private/coredata.dat' ]; then"))
     #expect(!script.contains("--reconfigure"))
     // Meson pins dependency libraries to absolute paths at setup, so the
-    // recorded configuration also fingerprints where they come from: the
-    // guest's installed packages, and for a cross build the sysroot's tree.
-    // A new builder image or sysroot then discards the directory.
+    // recorded configuration also fingerprints the host's installed packages,
+    // and a changed host discards the directory.
     #expect(script.contains("# nucleus-environment: "))
     #expect(script.contains("dpkg-query -W"))
-    #expect(
-        script.contains("find '\(NativeLinuxTarget(architecture: .x86_64).containerSwiftSDKRoot)'"))
-    let native = MesonBuildDirectory(
-        path: "/build/wayland",
-        source: "/src",
-        target: NativeLinuxTarget(architecture: .arm64),
-        options: ["--prefix=/sdk"])
-    #expect(native.setupScript.contains("dpkg-query -W"))
-    #expect(!native.setupScript.contains("find '"))
     // The heredoc terminator must start its own line for the shell to see it.
     #expect(script.contains("\nNUCLEUS_MESON_CONFIGURATION\n"))
 }
@@ -2933,7 +2432,7 @@ private func artifactInput(
 
 @Test func stagedSDKIncludePathsResolveToWhatTheyRead() {
     let root = FilePath("/workspace")
-    let sdk = FilePath("/cache/native-sdks/linux-arm64")
+    let sdk = FilePath("/cache/native-sdks/linux-x86_64")
     let rn = sdk.appending("rn/include")
 
     func roots(_ include: String) -> [String] {
@@ -3016,7 +2515,6 @@ private func artifactInput(
     let builder = try fixtureNativeBuilder(
         imageID: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
-        swiftSDKRoot: FilePath("/cache/swift-sdks"),
         environment: environment)
     let boost = try ReactNativeColliderRecipe.provisionBoost(
         root: root,
@@ -3039,7 +2537,6 @@ private func artifactInput(
         dependencies: dependencies,
         skiaExternalSources: fixtureSkiaExternalSources(),
         icuLibrary: fixtureICULibrary(target),
-        importedHostTools: fixtureHermesHostTools(),
         builder: builder)
     let support = try ReactNativeColliderRecipe.buildSupportLibraries(
         root: root,
@@ -3341,45 +2838,6 @@ private func artifactInput(
     #expect(authoritative == runner)
 }
 
-/// The image's NDK is named in two files, and they have to agree.
-///
-/// `native-builder-inputs.json` names the archive the image downloads, and the
-/// Containerfile copies that archive by name, unpacks it, and exports
-/// `ANDROID_NDK_HOME` at the directory it expands to. A bump that moved one and
-/// not the other left a build compiling against a directory the image no longer
-/// contained -- which is a container failure, discovered late, for a mistake
-/// visible in the tree.
-///
-/// The Skia Android build reads the path from the manifest rather than spelling
-/// the release again, so this asserts the two files that must still be written
-/// by hand.
-@Test func theImageAndItsManifestNameOneAndroidNDK() throws {
-    let root = fixtureRepositoryRoot.appending("collider/images/native-builder")
-    let inputs = try JSONSerialization.jsonObject(
-        with: Data(
-            contentsOf: URL(
-                fileURLWithPath: root.appending("native-builder-inputs.json").string)))
-    let archives =
-        ((inputs as? [String: Any])?["archives"] as? [[String: Any]]) ?? []
-    let archive = try #require(
-        archives.compactMap { $0["name"] as? String }.first {
-            $0.hasPrefix("android-ndk-") && $0.hasSuffix("-linux.zip")
-        })
-    let release = String(archive.dropLast("-linux.zip".count))
-
-    let containerfile = try String(
-        contentsOf: URL(
-            fileURLWithPath: root.appending("Dependencies.Containerfile").string),
-        encoding: .utf8)
-    // The archive it copies, and the directory it then points the build at.
-    #expect(containerfile.contains("inputs/archives/\(archive)"))
-    #expect(containerfile.contains("ANDROID_NDK_HOME=/opt/\(release)"))
-    // And no other NDK release survives anywhere in either file.
-    for line in containerfile.split(separator: "\n") where line.contains("android-ndk-") {
-        #expect(line.contains(release), "stale NDK reference: \(line)")
-    }
-}
-
 /// Both the build lane and the packaging lane compile the Linux runtime
 /// products. Product provenance names what triggered a run, not anything a
 /// compilation reads, so a product carrying it in one lane and not the other
@@ -3394,7 +2852,7 @@ private func artifactInput(
         "NUCLEUS_PRODUCT_SOURCE_AUTHORITY": "protected-main",
         "NUCLEUS_PRODUCT_SOURCE_COMMIT": String(repeating: "a", count: 40),
         "NUCLEUS_PRODUCT_SOURCE_REF": "refs/heads/main",
-        "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "nucleus-builder",
+        "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "protected-main-ci",
     ]
     let catalog = try await ComponentRegistry(
         context: WorkspaceContext(
@@ -3421,28 +2879,6 @@ private func artifactInput(
     #expect(Set(supervisor.map(\.environment)).count == 1)
 }
 
-/// The native builder's resolver and dependency images layer snapshot
-/// packages onto one pinned Ubuntu base. A resolver on a different base
-/// resolves a closure against packages the image does not carry.
-@Test func theBuilderImagesShareOneUbuntuBase() throws {
-    let root = try #require(
-        discoverWorkspaceRoot(from: FileManager.default.currentDirectoryPath))
-    var bases: Set<String> = []
-    for relative in [
-        "collider/images/native-builder/Dependencies.Containerfile",
-        "collider/images/native-builder/Resolver.Containerfile",
-    ] {
-        let text = try String(
-            contentsOf: URL(fileURLWithPath: root.appending(relative).string),
-            encoding: .utf8)
-        let from = try #require(
-            text.split(separator: "\n").first { $0.hasPrefix("FROM ") },
-            "\(relative) declares no FROM")
-        bases.insert(String(from))
-    }
-    #expect(bases.count == 1, "container bases disagree: \(bases.sorted())")
-}
-
 @Test
 func askingToRebuildThePackagesSelectsThePackages() async throws {
     let catalog = try await sharedFixtureCatalog()
@@ -3462,7 +2898,7 @@ func askingToRebuildThePackagesSelectsThePackages() async throws {
     // for. Naming the cohort is also what lets the delivery phase ask whether
     // one reproduces: it re-assembles at the identity it already has, and
     // publication meets the manifest the store retained.
-    for architecture in [PlatformArchitecture.arm64, .x86_64] {
+    for architecture in [PlatformArchitecture.x86_64] {
         #expect(
             selected.contains(
                 TaskID(rawValue: "linux.\(architecture.rawValue).package-cohort")))

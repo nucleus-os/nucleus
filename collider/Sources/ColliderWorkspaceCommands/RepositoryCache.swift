@@ -54,8 +54,8 @@ private struct StorageStatusReport: Codable {
     let hostFilesystem: HostFilesystemStatusRecord?
     let totals: StorageTotalsRecord
     let storage: [StorageStatusRecord]
-    let appleContainer: RuntimeObservation<OCIRuntimeDiskUsage>
-    let appleContainerImages: RuntimeObservation<[OCIImageRetentionRecord]>
+    let ociRuntime: RuntimeObservation<OCIRuntimeDiskUsage>
+    let ociImages: RuntimeObservation<[OCIImageRetentionRecord]>
     let persistentWorkspaces: RuntimeObservation<[PersistentWorkspaceStatusRecord]>
     let unknownPaths: [String]
 }
@@ -232,21 +232,21 @@ struct PruneResult: Codable, Equatable, Sendable {
     /// Absent means the listing succeeded and `persistentWorkspaces` is the
     /// complete set of orphans.
     let persistentWorkspacesUnavailable: String?
-    let appleContainerImages: [OCIImageRetentionRecord]
+    let ociImages: [OCIImageRetentionRecord]
     /// Container records removed because no execution owns them.
-    let appleContainers: [String]
+    let ociContainers: [String]
     /// Why the container records could not be read, when they could not be.
-    let appleContainersUnavailable: String?
+    let ociContainersUnavailable: String?
     /// Why the image store could not be read, when it could not be. Absent
-    /// means `appleContainerImages` is the complete selection rather than what
+    /// means `ociImages` is the complete selection rather than what
     /// survived a question nothing answered.
-    let appleContainerImagesUnavailable: String?
+    let ociImagesUnavailable: String?
     let selectedAllocatedBytes: UInt64
     let recoveredBytes: UInt64?
     /// Bytes returned by collecting stored image content no live image reaches.
     /// Absent on a plan, which performs no collection, and distinct from a
     /// collection that returned nothing.
-    let appleContainerCollectedBytes: UInt64?
+    let ociCollectedBytes: UInt64?
     let dryRun: Bool
 }
 
@@ -436,13 +436,13 @@ struct RepositoryCache {
         }
         let declaredWorkspaces = try persistentWorkspaceUsage().mapValues(\.declaration)
         async let ociUsage = boundedObservation(
-            "Apple Container disk usage",
+            "OCI runtime disk usage",
             timeout: observationTimeout
         ) {
             try await context.runtime.storedOCIDiskUsage()
         }
         async let imageRetention = boundedObservation(
-            "Apple Container images",
+            "OCI runtime images",
             timeout: observationTimeout
         ) {
             let images = try await context.runtime.storedOCIImages()
@@ -452,7 +452,7 @@ struct RepositoryCache {
                     try await context.runtime.storedOCIInfrastructureImages())
         }
         async let persistentWorkspaces = boundedObservation(
-            "Apple Container persistent workspaces",
+            "OCI runtime persistent workspaces",
             timeout: observationTimeout
         ) {
             try await context.runtime.storedOCIPersistentWorkspaces().map { workspace in
@@ -499,11 +499,11 @@ struct RepositoryCache {
             totals: storageTotals(
                 storage: records,
                 measuredDeclaredRoots: measureAllocations || !measurements.isEmpty,
-                appleContainer: resolvedContainer,
+                ociRuntime: resolvedContainer,
                 persistentWorkspaces: resolvedWorkspaces),
             storage: records,
-            appleContainer: resolvedContainer,
-            appleContainerImages: await imageRetention,
+            ociRuntime: resolvedContainer,
+            ociImages: await imageRetention,
             persistentWorkspaces: resolvedWorkspaces,
             unknownPaths: unknownOwnedPaths())
         try emit(report)
@@ -682,13 +682,13 @@ struct RepositoryCache {
                 targets: targetRecords,
                 persistentWorkspaces: workspaceRecords,
                 persistentWorkspacesUnavailable: workspacesUnavailable,
-                appleContainerImages: images.selected,
-                appleContainers: containers.selected,
-                appleContainersUnavailable: containers.unavailable,
-                appleContainerImagesUnavailable: images.unavailable,
+                ociImages: images.selected,
+                ociContainers: containers.selected,
+                ociContainersUnavailable: containers.unavailable,
+                ociImagesUnavailable: images.unavailable,
                 selectedAllocatedBytes: selectedAllocatedBytes,
                 recoveredBytes: dryRun ? nil : recoveredBytes(since: availableBefore),
-                appleContainerCollectedBytes: images.collectedBytes,
+                ociCollectedBytes: images.collectedBytes,
                 dryRun: dryRun))
         guard removalFailures.isEmpty else {
             throw StorageRemovalFailures(failures: removalFailures)
@@ -1518,7 +1518,7 @@ struct RepositoryCache {
     private func storageTotals(
         storage: [StorageStatusRecord],
         measuredDeclaredRoots: Bool,
-        appleContainer: RuntimeObservation<OCIRuntimeDiskUsage>,
+        ociRuntime: RuntimeObservation<OCIRuntimeDiskUsage>,
         persistentWorkspaces: RuntimeObservation<[PersistentWorkspaceStatusRecord]>
     ) -> StorageTotalsRecord {
         let declaredRootBytes: UInt64? =
@@ -1528,7 +1528,7 @@ struct RepositoryCache {
         var workspaces: [PersistentWorkspaceStatusRecord]?
         if case .available(let value) = persistentWorkspaces { workspaces = value }
         var containerStoreBytes: UInt64?
-        if case .available(let usage) = appleContainer {
+        if case .available(let usage) = ociRuntime {
             containerStoreBytes =
                 usage.images.sizeInBytes &+ usage.containers.sizeInBytes
         }
@@ -1618,23 +1618,23 @@ struct RepositoryCache {
             lines.append("  \(entry.path)")
             lines.append("  \(entry.retentionPolicy.description)")
         }
-        switch report.appleContainer {
+        switch report.ociRuntime {
         case .available(let usage):
             lines.append(
-                "apple-container: \(formatted(usage.images.sizeInBytes)) images, "
+                "oci-runtime: \(formatted(usage.images.sizeInBytes)) images, "
                     + "\(formatted(usage.containers.sizeInBytes)) containers, "
                     + "\(formatted(usage.images.reclaimable)) runtime-unattached images")
         case .unavailable(let reason):
-            lines.append("apple-container: unavailable (\(reason))")
+            lines.append("oci-runtime: unavailable (\(reason))")
         }
-        switch report.appleContainerImages {
+        switch report.ociImages {
         case .available(let images) where !images.isEmpty:
             let counts = Dictionary(
                 grouping: images,
                 by: \.state
             ).mapValues(\.count)
             lines.append(
-                "apple-container-images: \(counts["active", default: 0]) active, "
+                "oci-images: \(counts["active", default: 0]) active, "
                     + "\(counts["retained", default: 0]) retained, "
                     + "\(counts["infrastructure", default: 0]) infrastructure, "
                     + "\(counts["base", default: 0]) base, "
@@ -1650,9 +1650,9 @@ struct RepositoryCache {
                 lines.append("  reclaimable \(image.reference)")
             }
         case .available:
-            lines.append("apple-container-images: none")
+            lines.append("oci-images: none")
         case .unavailable(let reason):
-            lines.append("apple-container-images: unavailable (\(reason))")
+            lines.append("oci-images: unavailable (\(reason))")
         }
         switch report.persistentWorkspaces {
         case .available(let workspaces):
@@ -1741,8 +1741,8 @@ struct RepositoryCache {
             ? "\(result.persistentWorkspaces.count) orphaned workspace(s)"
             : "orphaned workspaces not evaluated"
         let imageSummary =
-            result.appleContainerImagesUnavailable == nil
-            ? "\(result.appleContainerImages.count) unreachable image(s)"
+            result.ociImagesUnavailable == nil
+            ? "\(result.ociImages.count) unreachable image(s)"
             : "images not evaluated"
         var lines = [
             "cache prune: \(action) \(result.removedRuns.count) run(s), "
@@ -1765,18 +1765,18 @@ struct RepositoryCache {
             lines.append(
                 "  persistent-workspace:\(workspace.identity.key): \(workspace.name)")
         }
-        for image in result.appleContainerImages {
-            lines.append("  apple-container-image: \(image.reference)")
+        for image in result.ociImages {
+            lines.append("  oci-image: \(image.reference)")
         }
-        for name in result.appleContainers {
-            lines.append("  apple-container: \(name)")
+        for name in result.ociContainers {
+            lines.append("  oci-container: \(name)")
         }
-        if let reason = result.appleContainersUnavailable {
-            lines.append("  apple-container records unavailable: \(reason)")
+        if let reason = result.ociContainersUnavailable {
+            lines.append("  oci-container records unavailable: \(reason)")
         }
-        if let reason = result.appleContainerImagesUnavailable {
-            lines.append("  apple-container images unavailable: \(reason)")
-        } else if let collected = result.appleContainerCollectedBytes {
+        if let reason = result.ociImagesUnavailable {
+            lines.append("  oci-images unavailable: \(reason)")
+        } else if let collected = result.ociCollectedBytes {
             // A preview states the size. Reachability over blobs and snapshots
             // is computed from the store, so the question "how much would this
             // return" has an answer before anything is deleted rather than

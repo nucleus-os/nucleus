@@ -22,7 +22,7 @@ struct RecordLinuxHostEnvironmentAction: ColliderAction {
         }
     }
 
-    static let kind: ActionKind = "linux.record-host-environment"
+    static let kind: ActionKind = "native.record-host-environment"
 
     static let osRelease: FilePath = "/usr/lib/os-release"
     static let dpkgStatus: FilePath = "/var/lib/dpkg/status"

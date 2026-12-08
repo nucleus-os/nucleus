@@ -19,7 +19,7 @@ private struct PersistentWorkspaceFixtureAction: ColliderAction {
 
 private func fixtureWorkspace(
     key: String = "build-output",
-    target: ArtifactTarget = .linuxARM64,
+    target: ArtifactTarget = .linuxX86_64,
     role: String = "build",
     capacityBytes: UInt64 = 100 * 1_024 * 1_024 * 1_024
 ) -> PersistentWorkspaceDeclaration {
@@ -48,8 +48,8 @@ private func fixtureWorkspaceEffect(
         PersistentWorkspaceFixtureAction(
             requirements: ActionRequirements(
                 persistentWorkspaceEffects: [effect],
-                executionPlatform: .linuxARM64OCI,
-                artifactTarget: .linuxARM64)))
+                executionPlatform: .linuxX86_64Native,
+                artifactTarget: .linuxX86_64)))
 
     #expect(action.requirements.effects.isEmpty)
     #expect(action.requirements.persistentWorkspaceEffects == [effect])
@@ -65,8 +65,8 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
                         fixtureWorkspaceEffect(
                             workspace: fixtureWorkspace(key: key))
                     ],
-                    executionPlatform: .linuxARM64OCI,
-                    artifactTarget: .linuxARM64)))
+                    executionPlatform: .linuxX86_64Native,
+                    artifactTarget: .linuxX86_64)))
     }
 }
 
@@ -83,8 +83,8 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
                         persistentWorkspaceEffects: [
                             fixtureWorkspaceEffect(workspace: workspace)
                         ],
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64)))
+                        executionPlatform: .linuxX86_64Native,
+                        artifactTarget: .linuxX86_64)))
         }
     }
 }
@@ -101,8 +101,8 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
                 PersistentWorkspaceFixtureAction(
                     requirements: ActionRequirements(
                         persistentWorkspaceEffects: [effect],
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64)))
+                        executionPlatform: .linuxX86_64Native,
+                        artifactTarget: .linuxX86_64)))
         }
     }
 
@@ -111,8 +111,9 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
             PersistentWorkspaceFixtureAction(
                 requirements: ActionRequirements(
                     persistentWorkspaceEffects: [fixtureWorkspaceEffect()],
-                    executionPlatform: .linuxARM64OCI,
-                    artifactTarget: .linuxX86_64)))
+                    executionPlatform: .linuxX86_64Native,
+                    artifactTarget: ArtifactTarget(
+                        operatingSystem: .linux, architecture: .x86_64, abi: "musl"))))
     }
 }
 
@@ -123,8 +124,8 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
             PersistentWorkspaceFixtureAction(
                 requirements: ActionRequirements(
                     persistentWorkspaceEffects: [effect, effect],
-                    executionPlatform: .linuxARM64OCI,
-                    artifactTarget: .linuxARM64)))
+                    executionPlatform: .linuxX86_64Native,
+                    artifactTarget: .linuxX86_64)))
     }
 
     #expect(throws: ActionDeclarationFailure.self) {
@@ -137,16 +138,16 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
                             workspace: fixtureWorkspace(key: "compiler-cache", role: "cache"),
                             target: "/build/cache"),
                     ],
-                    executionPlatform: .linuxARM64OCI,
-                    artifactTarget: .linuxARM64)))
+                    executionPlatform: .linuxX86_64Native,
+                    artifactTarget: .linuxX86_64)))
     }
 }
 
 @Test func persistentWorkspaceConfigurationDoesNotAffectOCIActionIdentity() throws {
     func identity(capacityBytes: UInt64) throws -> [UInt8] {
         let execution = OCIExecution(
-            executionPlatform: .linuxARM64OCI,
-            artifactTarget: .linuxARM64,
+            executionPlatform: .linuxX86_64Native,
+            artifactTarget: .linuxX86_64,
             imageID: FilePath("/fixture/image-id"),
             hostname: "fixture",
             workingDirectory: "/src",
@@ -180,8 +181,8 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
 @Test func OCIRequirementsDeclareEveryPersistentWorkspaceMount() {
     let workspace = fixtureWorkspace()
     let execution = OCIExecution(
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64,
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64,
         imageID: FilePath("/fixture/image-id"),
         hostname: "fixture",
         workingDirectory: "/src",
@@ -212,8 +213,8 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
     let input = FilePath("/fixture/source")
     let output = FilePath("/fixture/artifact")
     let execution = OCIExecution(
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64,
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64,
         imageID: FilePath("/fixture/image-id"),
         hostname: "fixture",
         workingDirectory: "/src",

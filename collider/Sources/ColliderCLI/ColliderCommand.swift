@@ -12,10 +12,6 @@ import Glibc
 import Darwin
 #endif
 
-#if os(macOS)
-import ColliderAppleContainer
-#endif
-
 public struct ColliderCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "collider",
@@ -64,18 +60,6 @@ public struct ColliderCommand: AsyncParsableCommand {
         environment = nucleusWorkspaceEnvironment(
             root: workspace,
             environment: environment)
-        // Before the registry opens a run, because recording one is itself a
-        // write into the store this account may not be permitted to make. The
-        // command does not fail here: it continues as the identity that may.
-        if workspaceCommand.requiresBuilderIdentity,
-            !BuilderElevation.executesDirectly()
-        {
-            #if os(macOS)
-            try BuilderElevation.reexecuteAsBuilder(
-                arguments: arguments,
-                workspaceRoot: workspace)
-            #endif
-        }
         let registry = RunRegistry(
             root: nucleusRunRegistryRoot(workspaceRoot: workspace))
         if workspaceCommand.recordsRun {
@@ -121,30 +105,20 @@ public struct ColliderCommand: AsyncParsableCommand {
             environment["NUCLEUS_RUN_LOG"] = run.directory.appending("run.log").string
         }
         let cacheLayout = nucleusCacheLayout(environment: environment)
-        #if os(macOS)
-        let ociBackend: (any OCIRuntimeBackend)? = AppleContainerRuntimeBackend()
-        // Reading the store needs no service and no admission, so it is
-        // constructed for every invocation rather than for the ones that can
-        // reach the builder's launchd domain. That is the whole point: the
-        // account that owns the checkout can ask what the store holds.
-        let ociStore: (any OCIStoreInspection)? = (try? MacOSHostStorageLayout.current())
-            .map {
-                AppleContainerStore(
-                    applicationRoot: $0.appleContainerApplicationRoot,
-                    executionLease: provisionedHostExecutionLease)
-            }
-        let nativeLinux: NativeLinuxIsolation? = nil
-        #else
+        // The macOS role executes natively; the Linux role runs every Linux
+        // action in bubblewrap from the host's packages, which
+        // `collider-setup.sh` installs.
         let ociBackend: (any OCIRuntimeBackend)? = nil
         let ociStore: (any OCIStoreInspection)? = nil
-        // The Linux role runs every native action in bubblewrap from the
-        // host's packages, which `collider-setup.sh` installs.
+        #if os(Linux)
         let nativeLinux: NativeLinuxIsolation? = .sandbox(
             BubblewrapSandbox(
                 executable: "/usr/bin/bwrap",
                 workspaceRoot: cacheLayout.root.appending("workspaces"),
                 imageLayout: nucleusLinuxImageLayout(
                     root: workspace, cacheRoot: cacheLayout.root, environment: environment)))
+        #else
+        let nativeLinux: NativeLinuxIsolation? = nil
         #endif
         let ociConfiguration = nucleusOCIRuntimeConfiguration(workspaceRoot: workspace)
         let runtime = ColliderRuntime(
@@ -200,8 +174,7 @@ public struct ColliderCommand: AsyncParsableCommand {
             if workspaceCommand.requiresExecutionAdmission {
                 executionAdmission = try await acquireColliderFileLock(
                     path: hostExecutionAdmissionLockPath(
-                        hostBuildRoot: application.workspace.hostBuildRoot,
-                        provisionedMachineLease: provisionedHostExecutionLease),
+                        hostBuildRoot: application.workspace.hostBuildRoot),
                     purpose: "Collider host execution admission",
                     resource: "host execution admission",
                     run: run,
@@ -345,9 +318,7 @@ public struct ColliderCommand: AsyncParsableCommand {
 ///
 /// Holding the machine's single execution admission means no other Collider
 /// execution is in flight, so a container existing at this moment was left
-/// behind by a run that is already over. `AppleContainerStore` states the same
-/// invariant from the other side, where a container record only names a
-/// running image while the admission is held.
+/// behind by a run that is already over.
 ///
 /// Cancellation is the ordinary way one is left. Child process groups are
 /// signalled synchronously from the signal handler precisely because a
@@ -399,39 +370,10 @@ private func commandPhaseName(_ arguments: [String]) -> String {
     return commandPath.isEmpty ? "collider" : commandPath.joined(separator: " ")
 }
 
-/// The machine-wide execution lease, where a privileged provisioning step has
-/// installed one. Only macOS builder hosts have one; on any other host a single
-/// account runs Collider at all.
-var provisionedHostExecutionLease: FilePath? {
-    #if os(macOS)
-    MacOSMachineStorageLayout.hostExecutionAdmission
-    #else
-    nil
-    #endif
-}
-
-/// The lock that admits one Collider task graph to this host.
-///
-/// A provisioned builder host owns one root-created lock file at a neutral
-/// machine path. Both the trusted builder identity and the interactive developer
-/// can hold it and read its holder record, and neither can replace it, so host
-/// execution serializes across accounts without either reading the other's
-/// storage. A host without that file runs Collider from one account, whose
-/// per-user state root carries the same lock.
-///
-/// Presence, not writability, selects the machine lease. A lease whose ownership
-/// or mode has drifted must fail the acquisition loudly; falling back would
-/// silently split one host's serialization into two independent halves.
-func hostExecutionAdmissionLockPath(
-    hostBuildRoot: FilePath,
-    provisionedMachineLease: FilePath?
-) -> FilePath {
-    if let provisionedMachineLease,
-        FileManager.default.fileExists(atPath: provisionedMachineLease.string)
-    {
-        return provisionedMachineLease
-    }
-    return hostBuildRoot.appending("state/locks/host-execution.lock")
+/// The lock that admits one Collider task graph to this host: the account's
+/// own, since one account runs Collider on a host.
+func hostExecutionAdmissionLockPath(hostBuildRoot: FilePath) -> FilePath {
+    hostBuildRoot.appending("state/locks/host-execution.lock")
 }
 
 private func reportTerminalSummary(

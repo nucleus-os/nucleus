@@ -24,7 +24,6 @@ Subcommands:
 - `generate`: Regenerate a component's generated sources into the build store.
 - `adopt`: Adopt generated sources from the build store into the checkout.
 - `package`: Assemble native Nucleus distribution packages.
-- `provision`: Provision and retire the trusted host builder identity.
 - `skill`: Maintain repository-scoped agent skills.
 - `benchmark`
 - `clean`: Remove a component's graph-declared rebuildable storage.
@@ -49,13 +48,13 @@ Arguments and options:
 - `--color` `<color>` — Color policy for human output.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress` `<progress>` — Progress rendering policy.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress-format` `<progress-format>` — Progress stream format.; values: `human`, `json`
-- `<scope>` — Prerequisite group: all, runtime, swift-sdk, android, cef, or ci-macos-builder.; values: `all`, `runtime`, `swift-sdk`, `android`, `cef`, `ci-macos-builder`; default: `all`
+- `<scope>` — Prerequisite group: all, runtime, android, or cef.; values: `all`, `runtime`, `android`, `cef`; default: `all`
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
 ## `collider bootstrap`
 
-Usage: `collider bootstrap [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] [<component>] [--version] [--help]`
+Usage: `collider bootstrap [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [<component>] [--version] [--help]`
 
 Arguments and options:
 
@@ -69,7 +68,6 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `<component>` — all, runtime, cef, or a component name.
 - `--version` — Show the version.
@@ -77,7 +75,7 @@ Arguments and options:
 
 ## `collider build`
 
-Usage: `collider build [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] [<component>] [--version] [--help]`
+Usage: `collider build [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [<component>] [--version] [--help]`
 
 Arguments and options:
 
@@ -91,7 +89,6 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `<component>` — all, runtime, swift-sdk, android, cef, or a component name.
 - `--version` — Show the version.
@@ -99,7 +96,7 @@ Arguments and options:
 
 ## `collider test`
 
-Usage: `collider test [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] [<component>] [--filter <filter>] [--version] [--help]`
+Usage: `collider test [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [<component>] [--filter <filter>] [--version] [--help]`
 
 Arguments and options:
 
@@ -113,7 +110,6 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `<component>` — all, runtime, collider, android, macos, cef, loader, gpu-headless, gpu-drm, or a component name.
 - `--filter` `<filter>` — Run only the tests whose names match this pattern. A filtered run is a distinct task from the unfiltered one, so it never records the component's full test task as satisfied.
@@ -122,7 +118,7 @@ Arguments and options:
 
 ## `collider verify`
 
-Usage: `collider verify [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] [<component>] [--version] [--help]`
+Usage: `collider verify [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [<component>] [--version] [--help]`
 
 Arguments and options:
 
@@ -136,7 +132,6 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `<component>` — all, runtime, or a runtime component name.
 - `--version` — Show the version.
@@ -144,7 +139,7 @@ Arguments and options:
 
 ## `collider check`
 
-Usage: `collider check [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] <target> [--version] [--help]`
+Usage: `collider check [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] <target> [--version] [--help]`
 
 Arguments and options:
 
@@ -158,7 +153,6 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `<target>` — values: `sanitizers`, `address-sanitizer`, `undefined-behavior-sanitizer`, `thread-sanitizer`, `protected-main-source`
 - `--version` — Show the version.
@@ -168,7 +162,7 @@ Arguments and options:
 
 Regenerate a component's generated sources into the build store.
 
-Usage: `collider generate [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] <target> [--version] [--help]`
+Usage: `collider generate [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] <target> [--version] [--help]`
 
 Arguments and options:
 
@@ -182,7 +176,6 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `<target>` — Generator target: vulkan or wayland.
 - `--version` — Show the version.
@@ -224,7 +217,7 @@ Subcommands:
 
 Assemble the complete Linux runtime package cohort.
 
-Usage: `collider package linux-runtime [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] [--version] [--help]`
+Usage: `collider package linux-runtime [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--version] [--help]`
 
 Arguments and options:
 
@@ -238,7 +231,6 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
@@ -247,7 +239,7 @@ Arguments and options:
 
 Assemble the SDK release bundle and copy it out of the build store.
 
-Usage: `collider package sdk [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] --output <output> [--version] [--help]`
+Usage: `collider package sdk [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] --output <output> [--version] [--help]`
 
 Arguments and options:
 
@@ -261,26 +253,8 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--output` `<output>` — The directory to create with the release bundle.
-- `--version` — Show the version.
-- `-h`, `--help` — Show help information.
-
-## `collider provision`
-
-Provision and retire the trusted host builder identity.
-
-Usage: `collider provision [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] <target> <operation> [--version] [--help]`
-
-Arguments and options:
-
-- `--format` `<format>` — Output format.; values: `text`, `json`; default: `text`
-- `--color` `<color>` — Color policy for human output.; values: `auto`, `always`, `never`; default: `auto`
-- `--progress` `<progress>` — Progress rendering policy.; values: `auto`, `always`, `never`; default: `auto`
-- `--progress-format` `<progress-format>` — Progress stream format.; values: `human`, `json`
-- `<target>` — Provisioning target: macos-builder.; values: `macos-builder`
-- `<operation>` — Provisioning operation.; values: `prepare`, `commission`, `retire`
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
@@ -339,7 +313,7 @@ Arguments and options:
 
 ## `collider benchmark`
 
-Usage: `collider benchmark [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--as-builder] [--verify-reproduction] [--version] [--help]`
+Usage: `collider benchmark [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--version] [--help]`
 
 Arguments and options:
 
@@ -353,7 +327,6 @@ Arguments and options:
 - `--quiet` — Keep task output in the durable run log without streaming it.
 - `--run-id` `<run-id>` — Resume an interrupted run.
 - `--explain-identity` `<explain-identity>` — Print the identity components of tasks whose name contains this text.
-- `--as-builder` — Plan as the identity that executes builds, without executing.
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
@@ -612,7 +585,7 @@ Arguments and options:
 - `--color` `<color>` — Color policy for human output.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress` `<progress>` — Progress rendering policy.; values: `auto`, `always`, `never`; default: `auto`
 - `--progress-format` `<progress-format>` — Progress stream format.; values: `human`, `json`
-- `<target>` — values: `repository`, `swift-sdk`; default: `repository`
+- `<target>` — values: `repository`; default: `repository`
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 

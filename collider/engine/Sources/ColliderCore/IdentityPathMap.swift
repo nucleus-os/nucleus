@@ -86,6 +86,29 @@ public struct IdentityPathMap: Hashable, Sendable {
 }
 
 extension IdentityPathMap {
+    /// The declared root a path lies under and its path below that root, or
+    /// nil for a path under no root. A task product names its outputs this
+    /// way, so the machine that fetches it places them under its own roots.
+    public func placement(of path: FilePath) -> (root: String, relativePath: String)? {
+        for root in roots {
+            let prefix = root.path.string
+            if path.string == prefix { return (root.name, "") }
+            guard path.string.hasPrefix(prefix + "/") else { continue }
+            return (root.name, String(path.string.dropFirst(prefix.count + 1)))
+        }
+        return nil
+    }
+
+    /// The path a placement names on this machine, or nil when this map
+    /// declares no root of that name or the relative path leaves the root.
+    public func resolve(root name: String, relativePath: String) -> FilePath? {
+        guard let root = roots.first(where: { $0.name == name }) else { return nil }
+        guard !relativePath.split(separator: "/").contains("..") else { return nil }
+        return relativePath.isEmpty ? root.path : root.path.appending(relativePath)
+    }
+}
+
+extension IdentityPathMap {
     /// Where a declared root appears inside an execution environment.
     ///
     /// One declaration of placement serves identity and execution alike: the

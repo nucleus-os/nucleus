@@ -227,11 +227,9 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 swiftPM: try context.swiftPM(.linux(architecture, configuration: .release)),
                 targetArtifacts: try native.artifacts(for: target))
             buildRoots.insert(LinuxTaskIDs.build(architecture))
-            if architecture == .arm64 {
-                testRoots.insert(LinuxTaskIDs.test(architecture))
-                loaderRoots.insert(LinuxTaskIDs.testLoader(architecture))
-                headlessRoots.insert(LinuxTaskIDs.testGPUHeadless(architecture))
-            }
+            testRoots.insert(LinuxTaskIDs.test(architecture))
+            loaderRoots.insert(LinuxTaskIDs.testLoader(architecture))
+            headlessRoots.insert(LinuxTaskIDs.testGPUHeadless(architecture))
             guard let lane = runtimeArtifact.lanes[architecture] else {
                 throw LinuxRuntimeArtifactFailure.missingArchitecture(architecture)
             }
@@ -1132,7 +1130,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
             postconditions: [swiftPM.postcondition],
             locks: [linuxSwiftPMExecutionLock],
             assessmentPolicy: .incremental)
-        guard architecture == .arm64 else { return [build] }
 
         let testRequirement = swiftPM.testProduct(
             package: "nucleus",

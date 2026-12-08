@@ -119,7 +119,7 @@ def collect_runs(bundle, runs_root, context):
             manifest = json.loads(data)
             provenance = manifest.get("provenance") or {}
             if (provenance.get("sourceAuthority") != "protected-main"
-                    or provenance.get("producerTrustDomain") != "nucleus-builder"
+                    or provenance.get("producerTrustDomain") != "protected-main-ci"
                     or provenance.get("sourceCommit") != context["revision"]
                     or not context["started"] <= timestamp(manifest["startedAt"]) <= context["finished"]):
                 continue
@@ -214,7 +214,7 @@ def main():
     bundle = Bundle(root / "bundle")
     bundle.root.mkdir(mode=0o700)
     context["crashReports"] = collect_crashes(bundle, Path.home() / "Library/Logs/DiagnosticReports", context)
-    context["runs"] = collect_runs(bundle, Path("/Library/Nucleus/Collider/logs/runs/runs"), context)
+    context["runs"] = collect_runs(bundle, Path(os.environ.get("GITHUB_WORKSPACE", ".")) / ".nucleus/runs/runs", context)
     # Background/privileged processes may be reported system-wide rather than
     # under the account's home. Never collect other users' crashes: require
     # Collider's exact PID from an already-selected run and its capture time.

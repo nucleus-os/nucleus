@@ -1,0 +1,113 @@
+# CI Architecture
+
+Every CI job runs on a GitHub-hosted runner. No machine the project owns runs
+an Actions runner, holds a builder account, or keeps state a CI job depends on.
+Collider runs in-process in the invoking account against that account's own
+store on every machine, CI included.
+
+## Build Roles
+
+Every Collider task belongs to exactly one build role:
+
+- **macOS arm64** runs host-native work: Collider's own tests, core's macOS
+  and Metal tests, the XCFramework, the SDK documentation, and the SDK
+  release. It runs no containers.
+- **Linux x86_64** runs every Linux and Android task in Collider's offline
+  bubblewrap sandbox, with swift.org's toolchain at `/opt/swift`, the declared
+  Ubuntu packages, the image's Android NDK at `/opt/android-ndk`, and
+  swift.org's Android Swift SDK. Package qualification in other distributions
+  is a workflow matrix of `container:` jobs.
+
+A role plans and executes only its own role's tasks, and only the other-role
+tasks a task of its own consumes. It fetches those from the product store and
+never builds them; a missing product fails the run with the task it needed.
+
+A task's identity names what it reads and never where it ran: the toolchain is
+named by its pinned release and digest
+([`swift-sdk/toolchain-inputs.json`](../swift-sdk/toolchain-inputs.json)),
+fixed toolchain paths replace host-resolved ones, and placement-only roots are
+canonicalized before encoding. The same revision therefore has the same
+identities on every runner and developer machine of a role.
+
+## Event and Trust Contract
+
+`.github/workflows/ci.yml` accepts two events:
+
+1. a push to `refs/heads/main`, which verifies that exact commit; and
+2. an owner-authorized `workflow_dispatch` naming an exact commit already on
+   protected `main`, which reruns the same graph.
+
+The `admission` job checks the repository, ref, workflow ref, event, and that
+the revision is a full commit on `main` before any job checks out source or
+runs a repository file. Every other event fails there. Pull requests are
+verified only under the [contributor CI plan](contributor-ci-plan.md), on
+standard runners, and can never address the protected-main runner groups,
+which admit only `ci.yml` on `refs/heads/main`.
+
+A Markdown-only push starts no run. Every admitted push shares one concurrency
+group and cancels the run in flight; a dispatch keeps a per-revision group.
+
+Verification jobs persist no checkout credentials and receive no repository,
+signing, or publication secret. Their job token can read the revision, write
+the product store, and create artifact attestations, and nothing else. SDK and
+npm publication, release signing, and version reservation run in protected
+environments with mutually exclusive identities; no verification job holds
+any of them.
+
+## Product Artifacts
+
+A product is the declared outputs of one task, addressed by its task identity.
+Its manifest records:
+
+- source and submodule closure identities;
+- the producing task identity;
+- runner, executor, and artifact platforms;
+- toolchain and native SDK identities;
+- build configuration and semantic build arguments;
+- archive, file-tree, and file digests;
+- executable metadata and dynamic-library closure;
+- the producer trust domain (`protected-main-ci` for CI); and
+- required qualification roles.
+
+Source identity comes from the effective Git-owned file tree, so identical
+bytes have one identity before and after commit and in any checkout.
+Provenance (base commit, dirty paths, protected-main authority) is recorded
+beside it and decides releasability, never cache identity. A test task's
+product is its pass record.
+
+Qualification consumes only an immutable product and emits a separate record
+bound to its digests. Physical GPU, DRM, scanout, benchmark, and beta-OS
+qualification run by hand against protected main's products.
+
+## Product Store
+
+Products live in GHCR under `ghcr.io/nucleus-os/products`, one per task
+identity, each with a GitHub artifact attestation naming `ci.yml` on
+`refs/heads/main`. Before a task executes, Collider looks up its identity,
+verifies the attestation offline against that workflow and ref, and imports
+the product; a hit executes nothing. A product that fails verification is
+ignored and the task builds locally.
+
+Only protected-main verification jobs publish, when `NUCLEUS_PRODUCT_PUBLISH`
+is set. Everyone else reads anonymously: other jobs of the same run, later
+runs, developers, and pull requests. No persistent workspace, incremental
+build tree, or machine store exists in CI. Compiler caches persist through the
+Actions cache, keyed by lane and toolchain, and never decide currency.
+
+## Jobs
+
+- `admission` admits the revision.
+- `verify-linux` runs `collider verify all` for the Linux role on the larger
+  `ubuntu-26.04` runner, with `vkms` loaded for `gpu-drm`, and attests what it
+  publishes.
+- `verify-macos` runs the hygiene check, the protected-main source assertion,
+  and `collider verify all` for the macOS role on the larger `xcode-27`
+  runner, fetching the Linux role's products, then packages the SDK.
+- `hygiene` runs `tools/check-hygiene.sh` over the whole tree.
+- `publish-sdk` publishes the SDK from `verify-macos`'s release artifact in a
+  protected environment.
+- `check-samples` and `check-samples-linux` build the public samples against
+  the published SDK on each role.
+
+Failure diagnostics follow the
+[CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md).

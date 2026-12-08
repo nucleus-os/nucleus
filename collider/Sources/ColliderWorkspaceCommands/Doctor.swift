@@ -8,10 +8,8 @@ import SystemPackage
 enum DoctorScope: String, CaseIterable, ExpressibleByArgument {
     case all
     case runtime
-    case swiftSDK = "swift-sdk"
     case android
     case cef
-    case ciMacOSBuilder = "ci-macos-builder"
 }
 
 private struct DoctorReport: Codable {
@@ -126,16 +124,10 @@ struct WorkspaceDoctor {
         scope: DoctorScope
     ) -> [HostPrerequisite] {
         let role = (try? BuildExecutorContext.current())?.role
-        var all =
+        let all =
             role == .linuxX86_64
-            ? linuxRolePrerequisites
-            : runtimePrerequisites + swiftSDKPrerequisites
-                + androidPrerequisites + cefPrerequisites
-        if role == .macOSARM64
-            || scope == .ciMacOSBuilder
-        {
-            all += macOSBuilderPrerequisites
-        }
+            ? linuxRolePrerequisites + androidPrerequisites
+            : runtimePrerequisites + cefPrerequisites
         let selected =
             scope == .all
             ? all
@@ -211,17 +203,11 @@ struct WorkspaceDoctor {
         }
     }
 
-    private var macOSBuilderPrerequisites: [HostPrerequisite] {
-        MacOSBuilderDoctor(context: context).prerequisites
-    }
-
+    /// What the macos-arm64 role builds from. Linux and Android products
+    /// arrive from the product store, so nothing Linux is required here.
     private var runtimePrerequisites: [HostPrerequisite] {
-        [ociExecutor(scope: "runtime")]
-            + executables(
-                [
-                    "git", "tar", "python3", "unzip",
-                ],
-                scope: "runtime")
+        [swiftVersion(scope: "runtime"), hostSwiftPMDriver(scope: "runtime")]
+            + executables(["git", "tar", "python3", "unzip"], scope: "runtime")
             + paths(
                 [
                     "Package.swift",
@@ -229,57 +215,11 @@ struct WorkspaceDoctor {
                 ],
                 under: context.root,
                 scope: "runtime")
-            + [nativeSDKLayout(scope: "runtime"), hostSwiftPMDriver(scope: "runtime")]
-            + paths(
-                [
-                    "render/include", "render/lib/skia-graphite",
-                    "rn/include", "rn/lib/rn",
-                    "wayland/bin/wayland-scanner", "wayland/include",
-                    "wayland/lib",
-                ],
-                under: context.nativeSDKRoot(
-                    for: NativeLinuxTarget(architecture: .arm64)),
-                scope: "runtime")
-            + paths(
-                [
-                    "render/include", "render/lib/skia-graphite",
-                    "rn/include", "rn/lib/rn",
-                    "wayland/include", "wayland/lib",
-                ],
-                under: context.nativeSDKRoot(
-                    for: NativeLinuxTarget(architecture: .x86_64)),
-                scope: "runtime")
-            + paths(
-                [
-                    "nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
-                        + "aarch64-unknown-linux-gnu/swift-sdk.json",
-                    "nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
-                        + "x86_64-unknown-linux-gnu/swift-sdk.json",
-                ],
-                under: runtimeSwiftSDKRoot(),
-                scope: "runtime")
-    }
-
-    private var swiftSDKPrerequisites: [HostPrerequisite] {
-        [swiftVersion(scope: "swift-sdk"), ociExecutor(scope: "swift-sdk")]
-            + executables(
-                [
-                    "swift", "git", "pkgutil", "tar", "xcrun",
-                ],
-                scope: "swift-sdk")
-            + paths(
-                [
-                    "swift-sdk/source",
-                    "swift-sdk/target-sdk-inputs.json",
-                ],
-                under: context.root,
-                scope: "swift-sdk")
     }
 
     private var androidPrerequisites: [HostPrerequisite] {
-        [ociExecutor(scope: "android")]
-            + executables(
-                ["swift", "swiftc", "java", "ccache"], scope: "android")
+        executables(
+            ["swift", "swiftc", "java", "ccache"], scope: "android")
             + paths(
                 [
                     "Package.swift", "core/android/gradlew",
@@ -289,67 +229,11 @@ struct WorkspaceDoctor {
     }
 
     private var cefPrerequisites: [HostPrerequisite] {
-        [ociExecutor(scope: "cef")]
-            + executables(["tar", "clang"], scope: "cef")
+        executables(["tar", "clang"], scope: "cef")
             + paths(
                 ["cef/distribution.json", "cef/entrypoint.sh"],
                 under: context.root,
                 scope: "cef")
-    }
-
-    private func ociExecutor(scope: String) -> HostPrerequisite {
-        guard let executorContext = try? BuildExecutorContext.current(),
-            executorContext.executors.contains(where: { $0.backend == .appleContainer })
-        else {
-            return HostPrerequisite(
-                id: "oci-executor",
-                scope: scope,
-                description: "supported OCI executor"
-            ) { nil }
-        }
-        let runner = executorContext.runner
-        let backend = ExecutionBackend.appleContainer.rawValue
-        return HostPrerequisite(
-            id: "oci-executor:\(backend)",
-            scope: scope,
-            description: "\(backend) OCI executor"
-        ) {
-            // On a store host the executor runs in the builder's launchd
-            // session, and a Mach service in another account's session cannot
-            // be reached from here at all. Asserting against it would tell
-            // every developer invocation that a healthy host is broken, so this
-            // states who owns the executor instead.
-            if !buildStoreIsWritableHere() {
-                return "owned by the builder account; "
-                    + "this account runs no container service"
-            }
-            guard let health = try? await context.runtime.ociRuntimeHealth(),
-                health.apiServerAppName == "container-apiserver"
-            else { return nil }
-            guard
-                let network = try? await context.runtime.ociRuntimeNetwork(
-                    named: context.ociConfiguration.isolatedNetwork),
-                network.mode == "hostOnly"
-            else { return nil }
-            return "\(runner.operatingSystem.rawValue)/"
-                + "\(runner.architecture.rawValue) via \(backend); "
-                + health.apiServerVersion
-        }
-    }
-
-    private func nativeSDKLayout(scope: String) -> HostPrerequisite {
-        let root = context.nativeSDKRoot
-        return HostPrerequisite(
-            id: "native-sdk:per-target-layout",
-            scope: scope,
-            description: "per-target native SDK ownership"
-        ) {
-            guard let executorContext = try? BuildExecutorContext.current() else { return nil }
-            let expected =
-                "linux-\(executorContext.linuxExecutor.platform.architecture.rawValue)"
-            guard root.lastComponent?.string == expected else { return nil }
-            return root.string
-        }
     }
 
     /// The host answers package-graph questions with the SwiftPM fork the
@@ -441,24 +325,4 @@ struct WorkspaceDoctor {
         return nil
     }
 
-    private func runtimeSwiftSDKRoot() -> FilePath {
-        context.cacheRoot.appending(
-            "swift-target-sdks/current/swift-sdks")
-    }
-}
-
-/// Whether this account is the one that executes builds on this host.
-///
-/// A host with no machine build store runs Collider from one account, which is
-/// therefore the executing account. A host with one has exactly one identity
-/// that may write it, and every other account only reads what that identity
-/// produced.
-private func buildStoreIsWritableHere() -> Bool {
-    #if os(macOS)
-    guard MacOSMachineStorageLayout.buildStoreIsInstalled() else { return true }
-    return FileManager.default.isWritableFile(
-        atPath: MacOSMachineStorageLayout.buildStore.string)
-    #else
-    return true
-    #endif
 }

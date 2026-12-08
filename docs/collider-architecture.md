@@ -404,9 +404,10 @@ never provisions workspace artifacts. The shim delegates to
 and refreshes its executable whenever the Git and toolchain source fingerprint
 changes. The executable rejects direct invocation and refuses to run outside a
 clone. Every operation materializes its own prerequisite graph. Collider runs
-in-process in the invoking account; the `nucleus-builder` account, its machine
-store, and the root launcher that re-runs graph commands as it remain only
-until Phase 7 of the hosted CI plan deletes them. Locally dirty or non-`main`
+in-process in the invoking account against that account's own store, on
+developer machines and hosted CI alike; the
+[CI architecture](ci-architecture.md) defines the build roles and product
+store. Locally dirty or non-`main`
 artifacts never qualify for delivery, and routine builds never wipe valid
 incremental state or force a clean rebuild.
 

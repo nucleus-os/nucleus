@@ -6,12 +6,12 @@ import Testing
     let runner = RunnerPlatform(
         operatingSystem: .macOS,
         architecture: .arm64)
-    let execution = ExecutionPlatform.linuxAMD64OCI
+    let execution = ExecutionPlatform.linuxX86_64Native
     let artifact = ArtifactTarget.androidX86_64(apiLevel: 37)
 
     #expect(runner.operatingSystem == .macOS)
     #expect(runner.architecture == .arm64)
-    #expect(execution.environment == .oci)
+    #expect(execution.environment == .native)
     #expect(execution.operatingSystem == .linux)
     #expect(execution.architecture == .x86_64)
     #expect(artifact.operatingSystem == .android)
@@ -19,8 +19,6 @@ import Testing
     #expect(artifact.abi == "bionic")
     #expect(artifact.androidAPILevel == 37)
 
-    #expect(ExecutionPlatform.linuxARM64OCI.architecture == .arm64)
-    #expect(ArtifactTarget.linuxARM64.architecture == .arm64)
     #expect(ArtifactTarget.androidARM64(apiLevel: 37).architecture == .arm64)
 
     let encoded = try JSONEncoder().encode(artifact)

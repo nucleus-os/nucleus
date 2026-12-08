@@ -6,7 +6,6 @@ import SystemPackage
 
 enum StatusTarget: String, CaseIterable, ExpressibleByArgument {
     case repository
-    case swiftSDK = "swift-sdk"
 }
 
 struct Status: ColliderInspectionCommand {
@@ -17,8 +16,6 @@ struct Status: ColliderInspectionCommand {
         switch target {
         case .repository:
             try await RepositoryState(context: context).status()
-        case .swiftSDK:
-            try await SwiftSDKStatus(context: context).run()
         }
     }
 }

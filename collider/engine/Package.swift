@@ -5,9 +5,6 @@ let package = Package(
     name: "engine",
     platforms: [.macOS("27")],
     products: [
-        .library(
-            name: "ColliderAppleContainer",
-            targets: ["ColliderAppleContainer"]),
         .library(name: "ColliderCore", targets: ["ColliderCore"]),
         .library(name: "ColliderEngine", targets: ["ColliderEngine"]),
         .library(name: "ColliderPersistence", targets: ["ColliderPersistence"]),
@@ -17,42 +14,12 @@ let package = Package(
         .library(name: "ColliderTesting", targets: ["ColliderTesting"]),
     ],
     dependencies: [
-        .package(path: "../../third-party/container"),
-        .package(url: "https://github.com/apple/containerization.git", exact: "0.54.0"),
         .package(url: "https://github.com/apple/swift-system.git", exact: "1.9.0"),
         .package(url: "https://github.com/swiftlang/swift-subprocess.git", exact: "1.0.2"),
         .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.5.2"),
         .package(url: "https://github.com/apple/swift-log.git", exact: "1.17.2"),
     ],
     targets: [
-        .target(
-            name: "ColliderAppleContainer",
-            dependencies: [
-                "ColliderCore",
-                "ColliderRuntime",
-                .product(
-                    name: "ContainerAPIClient", package: "container",
-                    condition: .when(platforms: [.macOS])),
-                .product(
-                    name: "ContainerBuild", package: "container",
-                    condition: .when(platforms: [.macOS])),
-                .product(
-                    name: "ContainerCommands", package: "container",
-                    condition: .when(platforms: [.macOS])),
-                .product(
-                    name: "ContainerResource", package: "container",
-                    condition: .when(platforms: [.macOS])),
-                .product(
-                    name: "Containerization", package: "containerization",
-                    condition: .when(platforms: [.macOS])),
-                .product(
-                    name: "ContainerizationOCI",
-                    package: "containerization",
-                    condition: .when(platforms: [.macOS])),
-                .product(name: "Logging", package: "swift-log"),
-                .product(name: "Crypto", package: "swift-crypto"),
-                .product(name: "SystemPackage", package: "swift-system"),
-            ]),
         .target(
             name: "ColliderCore",
             dependencies: [
@@ -120,7 +87,6 @@ let package = Package(
         .testTarget(
             name: "ColliderCoreTests",
             dependencies: [
-                .target(name: "ColliderAppleContainer", condition: .when(platforms: [.macOS])),
                 "ColliderCore", "ColliderDownloads",
                 "ColliderEngine",
                 "ColliderPersistence", "ColliderPlanning", "ColliderRuntime",

@@ -151,8 +151,6 @@ func rootGrammarRejectsEveryReplacedNamespace() {
 @Test
 func everyRetiredOperationHasOneNormalizedSpelling() throws {
     let replacements = [
-        ["build", "swift-sdk", "--rebuild"],
-        ["status", "swift-sdk"],
         ["build", "android"],
         ["build", "android-native"],
         ["test", "android"],
@@ -173,7 +171,6 @@ func everyRetiredOperationHasOneNormalizedSpelling() throws {
 func inspectionCommandsDoNotCreateRunRecords() throws {
     for arguments in [
         ["status"],
-        ["status", "swift-sdk"],
         ["runs", "list"],
         ["runs", "show"],
         ["logs", "list"],
@@ -195,8 +192,9 @@ func inspectionCommandsDoNotCreateRunRecords() throws {
         ["cache", "status", "--measure-allocations"])
     let measuredCacheStatusCommand = try #require(
         measuredCacheStatus as? any ColliderWorkspaceCommand)
-    #expect(measuredCacheStatusCommand.recordsRun)
-    #expect(measuredCacheStatusCommand.requiresBuilderIdentity)
+    // Measuring walks declared roots in the invoking account; nothing about it
+    // is a run.
+    #expect(!measuredCacheStatusCommand.recordsRun)
     let build = try ColliderCommand.parseAsRoot(["build", "core"])
     let buildCommand = try #require(build as? any ColliderWorkspaceCommand)
     #expect(buildCommand.recordsRun)
@@ -268,32 +266,6 @@ func onlyVerificationsSerializeAgainstEachOther() throws {
 }
 
 @Test
-func plannedIdentityCanBeReadAsTheBuilderWithoutExecuting() throws {
-    let parsed = try ColliderCommand.parseAsRoot([
-        "build", "all", "--dry-run", "--as-builder",
-        "--explain-identity", "core.native-sdk.linux-arm64",
-    ])
-    let command = try #require(parsed as? any ColliderWorkspaceCommand)
-
-    // Crossing for the answer alone: the builder computes the plan, nothing
-    // executes, no admission is taken, and no run history is written.
-    #expect(command.requiresBuilderIdentity)
-    #expect(!command.requiresExecutionAdmission)
-    #expect(!command.recordsRun)
-
-    let ordinary = try ColliderCommand.parseAsRoot(["build", "all", "--dry-run"])
-    let ordinaryCommand = try #require(ordinary as? any ColliderWorkspaceCommand)
-    #expect(!ordinaryCommand.requiresBuilderIdentity)
-}
-
-@Test
-func readingAPlanAsTheBuilderRequiresADryRun() {
-    #expect(throws: (any Error).self) {
-        try ColliderCommand.parseAsRoot(["build", "all", "--as-builder"])
-    }
-}
-
-@Test
 func mutatingCommandsAcquireHostExecutionAdmission() throws {
     for arguments in [
         ["build", "core"],
@@ -308,32 +280,7 @@ func mutatingCommandsAcquireHostExecutionAdmission() throws {
 
 @Test
 func hostExecutionAdmissionLivesOutsideTheCheckout() {
-    let hostBuildRoot = FilePath("/host/build")
     #expect(
-        hostExecutionAdmissionLockPath(
-            hostBuildRoot: hostBuildRoot,
-            provisionedMachineLease: nil)
+        hostExecutionAdmissionLockPath(hostBuildRoot: FilePath("/host/build"))
             == FilePath("/host/build/state/locks/host-execution.lock"))
-    #expect(
-        hostExecutionAdmissionLockPath(
-            hostBuildRoot: hostBuildRoot,
-            provisionedMachineLease: FilePath("/absent/host-execution.lock"))
-            == FilePath("/host/build/state/locks/host-execution.lock"))
-}
-
-/// A provisioned host serializes every account against one inode, so the
-/// installed lease supersedes the per-user lock whenever it is present.
-@Test
-func provisionedMachineLeaseSupersedesPerUserAdmission() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-machine-lease-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let lease = FilePath(directory.appendingPathComponent("host-execution.lock").path)
-    try Data().write(to: URL(fileURLWithPath: lease.string))
-
-    #expect(
-        hostExecutionAdmissionLockPath(
-            hostBuildRoot: FilePath("/host/build"),
-            provisionedMachineLease: lease) == lease)
 }

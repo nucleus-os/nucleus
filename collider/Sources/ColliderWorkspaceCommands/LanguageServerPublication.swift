@@ -22,8 +22,8 @@ extension WorkspaceContext {
         // so pointing it at shared build state would put an uncoordinated
         // second writer inside the state deliveries are built from.
         #if os(macOS)
-        let scratchPath = MacOSHostStorageLayout.developerOwned()
-            .languageServerScratch.string
+        let scratchPath = nucleusDeveloperRoot(hostBuildRoot: hostBuildRoot)
+            .appending("language-server/swiftpm").string
         #else
         let scratchPath = invocation.scratchPath.string
         #endif

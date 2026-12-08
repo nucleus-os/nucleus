@@ -347,9 +347,9 @@ private enum ObservationFixtureFailure: Error {
         explanation: "no prior task state",
         coordinates: TaskExecutionCoordinates(
             runner: .current,
-            execution: .linuxARM64OCI,
-            backend: .appleContainer,
-            artifact: .linuxARM64))
+            execution: .linuxX86_64Native,
+            backend: .bubblewrap,
+            artifact: .linuxX86_64))
     try await registry.recordPlan([plan], in: run)
     try await registry.recordTaskDuration(88, task: task, in: run)
     try await registry.recordTaskOutcome(.executed, task: task, in: run)
@@ -502,7 +502,7 @@ private enum ObservationFixtureFailure: Error {
         RunProvenance(
             sourceAuthority: .protectedMain,
             sourceCommit: commit,
-            producerTrustDomain: .nucleusBuilder)
+            producerTrustDomain: .protectedMainCI)
     }
 
     let failedVerification = "2026-01-01T00-00-00Z-100"
@@ -612,7 +612,7 @@ private enum ObservationFixtureFailure: Error {
                 containerExecutions: [
                     OCIExecutionObservation(
                         imageDigest: digest,
-                        executionPlatform: .linuxARM64OCI,
+                        executionPlatform: .linuxX86_64Native,
                         artifactTarget: .linuxX86_64,
                         userPolicy: .builder,
                         capabilityPolicy: .dropAll,

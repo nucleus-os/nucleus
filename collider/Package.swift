@@ -6,7 +6,6 @@ var packageDependencies: [Package.Dependency] = [
     .package(name: "Nucleus", path: ".."),
     .package(url: "https://github.com/apple/swift-async-algorithms.git", exact: "1.1.7"),
     .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
-    .package(url: "https://github.com/apple/containerization.git", exact: "0.54.0"),
 ]
 let nucleusSessionDependencies: [Target.Dependency] = [
     .product(
@@ -84,10 +83,6 @@ let package = Package(
             dependencies: [
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
                 .product(name: "AsyncAlgorithms", package: "swift-async-algorithms"),
-                .product(
-                    name: "ColliderAppleContainer",
-                    package: "engine",
-                    condition: .when(platforms: [.macOS])),
                 .product(name: "ColliderCore", package: "engine"),
                 .product(name: "ColliderPersistence", package: "engine"),
                 .product(name: "ColliderProcess", package: "engine"),
@@ -117,7 +112,7 @@ let package = Package(
                 "ReactNativeColliderRecipe",
                 "ReleaseGateColliderRecipe",
                 "ShellColliderRecipe",
-                "SwiftTargetSDKColliderRecipe",
+                "SwiftAndroidSDKColliderRecipe",
                 "VulkanColliderRecipe",
                 "WaylandColliderRecipe",
             ]),
@@ -197,15 +192,8 @@ let package = Package(
                 "NativeBuilderColliderRecipe",
             ]),
         .target(
-            name: "SwiftTargetSDKColliderRecipe",
-            dependencies: [
-                .product(name: "ColliderCore", package: "engine"),
-                "NativeBuilderColliderRecipe",
-                .product(
-                    name: "ContainerizationArchive",
-                    package: "containerization",
-                    condition: .when(platforms: [.macOS])),
-            ]),
+            name: "SwiftAndroidSDKColliderRecipe",
+            dependencies: [.product(name: "ColliderCore", package: "engine")]),
         .target(
             name: "VulkanColliderRecipe",
             dependencies: [.product(name: "ColliderCore", package: "engine")]),
@@ -241,10 +229,6 @@ let package = Package(
                 "ColliderWorkspaceCommands",
                 "CEFColliderRecipe",
                 "CompositorColliderRecipe",
-                .product(
-                    name: "ColliderAppleContainer",
-                    package: "engine",
-                    condition: .when(platforms: [.macOS])),
                 .product(name: "ColliderCore", package: "engine"),
                 .product(name: "ColliderEngine", package: "engine"),
                 .product(name: "ColliderPersistence", package: "engine"),
@@ -256,7 +240,7 @@ let package = Package(
                 "NativeBuilderColliderRecipe",
                 "ReactNativeColliderRecipe",
                 "ReleaseGateColliderRecipe",
-                "SwiftTargetSDKColliderRecipe",
+                "SwiftAndroidSDKColliderRecipe",
                 "VulkanColliderRecipe",
                 "WaylandColliderRecipe",
             ]),
@@ -286,15 +270,6 @@ let package = Package(
                 .product(name: "ColliderCore", package: "engine"),
                 .product(name: "ColliderEngine", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
-            ]),
-        .testTarget(
-            name: "SwiftTargetSDKColliderRecipeTests",
-            dependencies: [
-                .product(name: "ColliderCore", package: "engine"),
-                .product(name: "ColliderEngine", package: "engine"),
-                .product(name: "ColliderRuntime", package: "engine"),
-                .product(name: "ColliderTesting", package: "engine"),
-                "SwiftTargetSDKColliderRecipe",
             ]),
         .testTarget(
             name: "LinuxColliderRecipeTests",

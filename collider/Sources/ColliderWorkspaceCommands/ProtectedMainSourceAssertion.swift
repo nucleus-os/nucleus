@@ -30,11 +30,11 @@ package struct ProtectedMainSourceAssertion: Equatable, Sendable {
         }
         guard
             environment["NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN"]
-                == ProductArtifactProducerTrustDomain.nucleusBuilder.rawValue
+                == ProductArtifactProducerTrustDomain.protectedMainCI.rawValue
         else {
             throw WorkspaceFailure.message(
                 "protected-main verification requires "
-                    + "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN=nucleus-builder")
+                    + "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN=protected-main-ci")
         }
         self.commit = commit
     }
@@ -76,6 +76,6 @@ extension ProtectedMainSourceAssertion {
         return RunProvenance(
             sourceAuthority: .protectedMain,
             sourceCommit: assertion.commit,
-            producerTrustDomain: .nucleusBuilder)
+            producerTrustDomain: .protectedMainCI)
     }
 }

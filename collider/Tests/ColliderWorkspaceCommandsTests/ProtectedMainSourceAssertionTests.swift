@@ -8,7 +8,7 @@ import Testing
         "NUCLEUS_PRODUCT_SOURCE_AUTHORITY": "protected-main",
         "NUCLEUS_PRODUCT_SOURCE_COMMIT": String(repeating: "a", count: 40),
         "NUCLEUS_PRODUCT_SOURCE_REF": "refs/heads/main",
-        "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "nucleus-builder",
+        "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "protected-main-ci",
     ]
     #expect(
         try ProtectedMainSourceAssertion(environment: complete).commit
@@ -36,13 +36,13 @@ import Testing
         "NUCLEUS_PRODUCT_SOURCE_AUTHORITY": "protected-main",
         "NUCLEUS_PRODUCT_SOURCE_COMMIT": commit,
         "NUCLEUS_PRODUCT_SOURCE_REF": "refs/heads/main",
-        "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "nucleus-builder",
+        "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN": "protected-main-ci",
     ]
     let verification = try ProtectedMainSourceAssertion.runProvenance(
         environment: complete)
     #expect(verification.sourceAuthority == .protectedMain)
     #expect(verification.sourceCommit == commit)
-    #expect(verification.producerTrustDomain == .nucleusBuilder)
+    #expect(verification.producerTrustDomain == .protectedMainCI)
 
     #expect(try ProtectedMainSourceAssertion.runProvenance(environment: [:]) == .local)
     #expect(

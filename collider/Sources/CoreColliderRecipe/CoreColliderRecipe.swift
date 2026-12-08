@@ -146,10 +146,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         }
         let androidToolchain = try AndroidToolchainVersions.load(
             workspaceRoot: context.repositoryRoot)
-        let ndk = try androidToolchain.ndkRoot(
-            environment: context.environment,
-            validate: false,
-            fallbackHome: context.cacheRoot.appending("unconfigured-home"))
+        let ndk = NativeLinuxTarget.androidNDKRoot
         let androidSDKRoot = native.nativeSDKRoot.appending("android-arm64")
         let androidSkia = try buildSkiaAndroid(
             root: root,
@@ -1870,10 +1867,10 @@ private func linuxGNArguments(_ target: NativeLinuxTarget) -> [String] {
     // static inline helpers compiled for SSE alone. `-Wpsabi` reports the ABI
     // such a call would use across differently compiled code, which no call
     // here crosses, once per helper and instantiation.
-    let abiWarning = target.architecture == .arm64 ? "" : #","-Wno-psabi""#
+    let abiWarning = #","-Wno-psabi""#
     return [
         #"target_os="linux""#,
-        #"target_cpu="\#(target.architecture == .arm64 ? "arm64" : "x64")""#,
+        #"target_cpu="x64""#,
         "skia_use_partition_alloc=false",
         "skia_use_fontconfig=true",
         #"extra_cflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"\#(abiWarning)]"#,
@@ -1974,10 +1971,6 @@ private func skiaTask(
         OCIMount(
             boundedExport: exportDirectory,
             target: "/export"),
-        OCIMount(
-            source: builder.swiftSDKRoot,
-            target: "/swift-sdk",
-            access: .readOnly),
         // GN is mounted from the storage it was installed into, rather than
         // read out of the read-only source mount it used to be written into.
         OCIMount(

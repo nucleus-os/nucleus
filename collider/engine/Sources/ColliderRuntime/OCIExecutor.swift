@@ -31,12 +31,9 @@ func validateExecutionPolicies(
         execution.executableRequirements.lazy
             .map(\.architecture)
             .filter { $0 != execution.executionPlatform.architecture })
-    if !foreignArchitectures.isEmpty {
-        guard execution.executionPlatform == .linuxARM64OCI,
-            foreignArchitectures == [.x86_64]
-        else {
-            throw OCIExecutorFailure.invalidExecutableArchitectureContract
-        }
+    // Every role builds for its own architecture, so nothing runs translated.
+    guard foreignArchitectures.isEmpty else {
+        throw OCIExecutorFailure.invalidExecutableArchitectureContract
     }
 }
 

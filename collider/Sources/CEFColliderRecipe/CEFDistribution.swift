@@ -98,13 +98,11 @@ package struct CEFDistributionTarget: Decodable, Hashable, Sendable {
 }
 
 package enum CEFTarget: String, CaseIterable, Hashable, Sendable {
-    case linuxARM64 = "linux-arm64"
     case linuxX86_64 = "linux-x86_64"
     case macOSARM64 = "macos-arm64"
 
     package var cefPlatform: String {
         switch self {
-        case .linuxARM64: "linuxarm64"
         case .linuxX86_64: "linux64"
         case .macOSARM64: "macosarm64"
         }
@@ -113,7 +111,6 @@ package enum CEFTarget: String, CaseIterable, Hashable, Sendable {
     /// The architecture the Linux packaging step names; nil on macOS.
     package var linuxArchitecture: String? {
         switch self {
-        case .linuxARM64: "arm64"
         case .linuxX86_64: "x86_64"
         case .macOSARM64: nil
         }

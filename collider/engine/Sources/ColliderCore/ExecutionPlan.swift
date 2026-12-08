@@ -59,6 +59,10 @@ public struct TaskPlanEntry: Codable, Sendable {
     /// checkouts sharing one store, compare what they each encoded without
     /// either being able to read the other.
     public let identityComponents: [UInt8]?
+    /// The build role that executes this task when it is not the planning
+    /// host's. Such a task is never executed here: its product is fetched by
+    /// identity, and a run that finds none fails naming this role.
+    public let foreignRole: BuildRole?
 
     public init(
         task: TaskID,
@@ -75,7 +79,8 @@ public struct TaskPlanEntry: Codable, Sendable {
         identityComponents: [UInt8]? = nil,
         recipeIdentity: ArtifactDigest? = nil,
         isDeferred: Bool = false,
-        isForced: Bool = false
+        isForced: Bool = false,
+        foreignRole: BuildRole? = nil
     ) {
         self.task = task
         self.identity = identity
@@ -92,6 +97,7 @@ public struct TaskPlanEntry: Codable, Sendable {
         self.durationWorkload = durationWorkload
         self.durationEstimate = durationEstimate
         self.identityComponents = identityComponents
+        self.foreignRole = foreignRole
     }
 
     /// The same entry with what assessment concluded.
@@ -109,7 +115,8 @@ public struct TaskPlanEntry: Codable, Sendable {
             durationEstimate: durationEstimate,
             identityComponents: identityComponents, recipeIdentity: recipeIdentity,
             isDeferred: isDeferred,
-            isForced: isForced)
+            isForced: isForced,
+            foreignRole: foreignRole)
     }
 }
 

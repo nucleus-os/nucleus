@@ -336,10 +336,10 @@ public struct LocalProductArtifactStore: Sendable {
                     "release qualification requires protected-main provenance")
             }
             guard
-                stored.envelope.manifest.producerTrustDomain == .nucleusBuilder
+                stored.envelope.manifest.producerTrustDomain == .protectedMainCI
             else {
                 throw ProductArtifactStoreFailure(
-                    "release qualification requires nucleus-builder production")
+                    "release qualification requires protected-main-ci production")
             }
         }
         let record = try ProductArtifactQualificationRecord(

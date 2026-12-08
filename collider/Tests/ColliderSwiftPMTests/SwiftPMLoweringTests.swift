@@ -241,8 +241,8 @@ private func executeWithSwiftPM(
             toolchainIdentity: "fixture-toolchain",
             execution: .oci(
                 SwiftPMOCIExecution(
-                    executionPlatform: .linuxARM64OCI,
-                    artifactTarget: .linuxARM64,
+                    executionPlatform: .linuxX86_64Native,
+                    artifactTarget: .linuxX86_64,
                     image: image,
                     inputArtifacts: [overlay],
                     preparationArtifacts: [preparation],
@@ -276,7 +276,7 @@ private func executeWithSwiftPM(
         })
     let container = try #require(
         lowered.first {
-            $0.task.action?.requirements.executionPlatform == .linuxARM64OCI
+            $0.task.action?.requirements.executionPlatform == .linuxX86_64Native
         })
 
     #expect(lowered.count == 2)
@@ -1218,8 +1218,8 @@ private func executeWithSwiftPM(
                 toolchainIdentity: "fixture-toolchain",
                 execution: .oci(
                     SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64,
+                        executionPlatform: .linuxX86_64Native,
+                        artifactTarget: .linuxX86_64,
                         image: image,
                         hostname: "fixture",
                         hostWorkingDirectory: packageRoot,
@@ -1310,8 +1310,8 @@ private func commitFixtureCheckout(_ package: URL) throws {
                 toolchainIdentity: "fixture-toolchain",
                 execution: .oci(
                     SwiftPMOCIExecution(
-                        executionPlatform: .linuxARM64OCI,
-                        artifactTarget: .linuxARM64,
+                        executionPlatform: .linuxX86_64Native,
+                        artifactTarget: .linuxX86_64,
                         image: image,
                         inputArtifacts: [],
                         preparationArtifacts: [],
@@ -1349,15 +1349,15 @@ private func commitFixtureCheckout(_ package: URL) throws {
         return try #require(host.task.action)
     }
 
-    let builder = try dependencyAction(account: "nucleus-builder")
+    let builder = try dependencyAction(account: "runner")
     let interactive = try dependencyAction(account: "maddy")
 
     #expect(builder.identity == interactive.identity)
     // Not vacuous: the environment still reaches identity, and a variable that
     // says something about the build rather than about who ran it still moves.
-    let other = try dependencyAction(account: "nucleus-builder")
+    let other = try dependencyAction(account: "runner")
     #expect(builder.identity == other.identity)
-    #expect(builder.environment["HOME"] == "/Users/nucleus-builder")
+    #expect(builder.environment["HOME"] == "/Users/runner")
 }
 
 @Test func aSwiftPackageFailureNamesEveryFailedModuleOnce() throws {

@@ -22,8 +22,16 @@ public struct TaskExecutionOptions: Sendable {
     /// run revalidates against these rather than against the checkout at
     /// large. It observes only.
     public var sourceClosureObserver: (@Sendable ([PlannedSourceClosure]) -> Void)?
+    /// The build role this run plans and executes as. Nil means the role this
+    /// host plays.
+    public var role: BuildRole?
+    /// Where task products are fetched before executing and published after.
+    public var productStore: (any TaskProductStore)?
+    /// The placement roots product paths are named under on this machine.
+    public var productPlacement: IdentityPathMap
 
     public init(
+        role: BuildRole? = nil,
         dryRun: Bool = false,
         rebuildSelected: Bool = false,
         verbose: Bool = false,
@@ -34,7 +42,9 @@ public struct TaskExecutionOptions: Sendable {
             (@Sendable (TaskID, PlannedIdentityKind, [UInt8]) -> Void)? = nil,
         identityDivergenceObserver:
             (@Sendable (TaskID, [UInt8], [UInt8]) -> Void)? = nil,
-        sourceClosureObserver: (@Sendable ([PlannedSourceClosure]) -> Void)? = nil
+        sourceClosureObserver: (@Sendable ([PlannedSourceClosure]) -> Void)? = nil,
+        productStore: (any TaskProductStore)? = nil,
+        productPlacement: IdentityPathMap = .empty
     ) {
         self.dryRun = dryRun
         self.rebuildSelected = rebuildSelected
@@ -45,6 +55,9 @@ public struct TaskExecutionOptions: Sendable {
         self.identityObserver = identityObserver
         self.identityDivergenceObserver = identityDivergenceObserver
         self.sourceClosureObserver = sourceClosureObserver
+        self.productStore = productStore
+        self.productPlacement = productPlacement
+        self.role = role
     }
 }
 
@@ -959,6 +972,41 @@ extension ColliderRuntime {
             schedulingWaitDurationNanoseconds: schedulingWaitDuration)
     }
 
+    /// Imports the task's product when a trusted one exists for its identity,
+    /// and otherwise executes it and publishes what it produced. A task the
+    /// other build role executes is only ever fetched.
+    private func executeOrFetch(
+        _ task: TaskDeclaration,
+        plan: TaskPlanEntry,
+        options: TaskExecutionOptions
+    ) async throws -> TaskExecutionObservations {
+        if let store = options.productStore, !plan.isForced,
+            try await store.fetch(
+                task, identity: plan.identity, placement: options.productPlacement)
+        {
+            return TaskExecutionObservations()
+        }
+        if let role = plan.foreignRole {
+            throw ExecutionFailure(
+                task: task.id,
+                logPath: nil,
+                reason:
+                    "the \(role.rawValue) build role executes this task, and no trusted "
+                    + "product exists for identity \(plan.identity); "
+                    + "protected-main CI publishes it once that role builds this revision")
+        }
+        let observations = try await perform(
+            task,
+            stage: task.id,
+            options: options)
+        if let store = options.productStore {
+            try TaskOutputValidator(fileSystem: actionFileSystem()).validate(task)
+            try await store.publish(
+                task, identity: plan.identity, placement: options.productPlacement)
+        }
+        return observations
+    }
+
     private func executePlannedTask(
         _ task: TaskDeclaration,
         plan: TaskPlanEntry,
@@ -986,10 +1034,7 @@ extension ColliderRuntime {
                 in: eventRun)
         }
         do {
-            let observations = try await perform(
-                task,
-                stage: task.id,
-                options: options)
+            let observations = try await executeOrFetch(task, plan: plan, options: options)
             try TaskOutputValidator(fileSystem: actionFileSystem()).validate(task)
             try stateStore.persist(
                 TaskStateRecord(

@@ -12,7 +12,7 @@ import Testing
     try FileManager.default.removeItem(at: fixture.producer)
     for family in LinuxDistributionFamily.allCases {
         let resolved = try fixture.receipt.resolve(
-            family: family, architecture: .arm64, store: fixture.store)
+            family: family, architecture: .x86_64, store: fixture.store)
         #expect(resolved.packages.count == LinuxNativePackageName.allCases.count)
         #expect(
             resolved.packages.allSatisfy { $0.archive.string.hasPrefix(fixture.store.root.string) })
@@ -23,11 +23,11 @@ import Testing
     let fixture = try PackageQualificationFixture()
     defer { fixture.remove() }
     let resolved = try fixture.receipt.resolve(
-        family: .debian, architecture: .arm64, store: fixture.store)
+        family: .debian, architecture: .x86_64, store: fixture.store)
     try Data("substitution".utf8).write(
         to: URL(fileURLWithPath: resolved.packages[0].archive.string))
     #expect(throws: (any Error).self) {
-        try fixture.receipt.resolve(family: .debian, architecture: .arm64, store: fixture.store)
+        try fixture.receipt.resolve(family: .debian, architecture: .x86_64, store: fixture.store)
     }
 }
 
@@ -35,20 +35,20 @@ import Testing
     let fixture = try PackageQualificationFixture()
     defer { fixture.remove() }
     let incomplete = LinuxNativePackageProductStoreReceipt(
-        architecture: .arm64, packageGeneration: "unused",
+        architecture: .x86_64, packageGeneration: "unused",
         references: Array(fixture.receipt.references.dropLast()))
     #expect(throws: (any Error).self) {
-        try incomplete.resolve(family: .debian, architecture: .arm64, store: fixture.store)
+        try incomplete.resolve(family: .debian, architecture: .x86_64, store: fixture.store)
     }
     #expect(throws: (any Error).self) {
-        try fixture.receipt.resolve(family: .debian, architecture: .x86_64, store: fixture.store)
+        try fixture.receipt.resolve(family: .debian, architecture: .arm64, store: fixture.store)
     }
     var duplicate = fixture.receipt.references
     duplicate[0] = duplicate[1]
     #expect(throws: (any Error).self) {
         try LinuxNativePackageProductStoreReceipt(
-            architecture: .arm64, packageGeneration: "unused", references: duplicate
-        ).resolve(family: .debian, architecture: .arm64, store: fixture.store)
+            architecture: .x86_64, packageGeneration: "unused", references: duplicate
+        ).resolve(family: .debian, architecture: .x86_64, store: fixture.store)
     }
 }
 
@@ -73,8 +73,8 @@ import Testing
     }
     #expect(throws: (any Error).self) {
         try LinuxNativePackageProductStoreReceipt(
-            architecture: .arm64, packageGeneration: "unused", references: references
-        ).resolve(family: reference.family, architecture: .arm64, store: fixture.store)
+            architecture: .x86_64, packageGeneration: "unused", references: references
+        ).resolve(family: reference.family, architecture: .x86_64, store: fixture.store)
     }
 }
 
@@ -125,7 +125,7 @@ private struct PackageQualificationFixture {
             }
             let payload = producer.appendingPathComponent("\(family.rawValue)/cohort")
             let manifest = LinuxNativePackageCohortManifest(
-                family: family, canonicalVersion: version, architecture: .arm64,
+                family: family, canonicalVersion: version, architecture: .x86_64,
                 runtimeArtifactDigest: digest, packages: packages)
             try write(manifest, to: payload.appendingPathComponent("cohort.json"))
             try write(products, to: payload.appendingPathComponent("products.json"))
@@ -144,7 +144,7 @@ private struct PackageQualificationFixture {
                     provenance: cohort.envelope.provenanceIdentity))
         }
         receipt = LinuxNativePackageProductStoreReceipt(
-            architecture: .arm64, packageGeneration: "producer-generation", references: references)
+            architecture: .x86_64, packageGeneration: "producer-generation", references: references)
     }
 
     func remove() { try? FileManager.default.removeItem(at: root) }
@@ -159,10 +159,10 @@ private func publishFixture(
         payloadRoot: FilePath(payload.path), archive: FilePath(archive.path),
         sourceClosure: .sha256(Array("source".utf8)), submoduleClosures: [],
         producingTask: TaskID(rawValue: "fixture.packages"),
-        runnerPlatform: RunnerPlatform(operatingSystem: .macOS, architecture: .arm64),
-        executionPlatform: .linuxARM64OCI, artifactTarget: .linuxARM64,
+        runnerPlatform: RunnerPlatform(operatingSystem: .linux, architecture: .x86_64),
+        executionPlatform: .linuxX86_64Native, artifactTarget: .linuxX86_64,
         toolchainIdentity: .sha256(Array("toolchain".utf8)), buildConfiguration: .release,
-        semanticBuildArguments: arguments, executables: [], producerTrustDomain: .nucleusBuilder,
+        semanticBuildArguments: arguments, executables: [], producerTrustDomain: .protectedMainCI,
         requiredQualificationRoles: [.bundleIntegrity],
         provenance: ProductArtifactProvenance(
             baseCommit: String(repeating: "b", count: 40), branch: "local", dirtyPaths: [],

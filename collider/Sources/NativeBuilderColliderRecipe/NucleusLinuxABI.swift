@@ -98,36 +98,16 @@ public enum NucleusLinuxABI {
         "linux-vdso.so.1",
     ]
 
-    /// Where the Linux Swift SDK for a target sits inside an execution
-    /// environment that mounts the SDK bundle.
-    public static func guestTargetSDK(triple: String) -> String {
-        // The linux-x86_64 role builds against the host itself: the target
-        // SDK's paths become the host's own, `<sdk>/usr/lib` becoming `/usr/lib`.
-        guard ExecutionPlatform.linuxBuild != .linuxX86_64Native else { return "" }
-        return SwiftPMInvocation.ociSwiftSDKDirectory.string
-            + "/nucleus-swift-6.4-linux.artifactbundle/swift-linux/"
-            + triple + "/" + sdkDirectoryName
-    }
-
-    /// The sysroot a payload for this target is assembled from, in search
-    /// order: the Swift runtime, the target's multiarch directory, and the
-    /// sysroot's own library root, which is where the program interpreter
-    /// lives.
-    ///
-    /// Deliberately excludes the execution environment's own `/lib` and
-    /// `/usr/lib`. Those belong to whichever image is running the assembly,
-    /// and staging from them would ship that image's C library rather than the
-    /// pinned one the products were built against — silently, on any
-    /// architecture where the two happen to match.
-    public static func targetLibraryRoots(
-        triple: String,
-        gnuArchitecture: String
-    ) -> [FilePath] {
-        let sdk = guestTargetSDK(triple: triple)
-        return [
-            FilePath(sdk + "/usr/lib/swift/linux"),
-            FilePath(sdk + "/usr/lib/" + gnuArchitecture),
-            FilePath(sdk + "/usr/lib"),
+    /// Where a payload for the Linux build role is assembled from, in search
+    /// order: the pinned toolchain's Swift runtime, the system's multiarch
+    /// directory, and its library root, which is where the program interpreter
+    /// lives. The build role's host is the pinned environment products are
+    /// built and linked against, so it is also what they ship.
+    public static func targetLibraryRoots(gnuArchitecture: String) -> [FilePath] {
+        [
+            NativeLinuxTarget.swiftToolchainRoot.appending("usr/lib/swift/linux"),
+            FilePath("/usr/lib/" + gnuArchitecture),
+            FilePath("/usr/lib"),
         ]
     }
 

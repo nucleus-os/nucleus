@@ -88,7 +88,7 @@ public struct SwiftPMOCIExecution: Hashable, Sendable {
         commandPrefix: [String] = ["swiftpm"],
         swiftPMExecutable: FilePath? = nil
     ) {
-        precondition(executionPlatform == .linuxARM64OCI)
+        precondition(executionPlatform == .linuxBuild)
         self.executionPlatform = executionPlatform
         self.artifactTarget = artifactTarget
         self.image = image

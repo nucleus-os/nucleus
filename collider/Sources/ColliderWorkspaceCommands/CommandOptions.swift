@@ -58,11 +58,6 @@ package struct TaskControlOptions: ParsableArguments {
     package var explainIdentity: String?
 
     @Flag(
-        name: .customLong("as-builder"),
-        help: "Plan as the identity that executes builds, without executing.")
-    package var asBuilder = false
-
-    @Flag(
         name: .customLong("verify-reproduction"),
         help: "Produce beside the retained result and report whether it reproduces.")
     package var verifyReproduction = false
@@ -75,9 +70,6 @@ package struct TaskControlOptions: ParsableArguments {
         }
         guard explainIdentity == nil || dryRun else {
             throw ValidationError("--explain-identity requires --dry-run")
-        }
-        guard !asBuilder || dryRun else {
-            throw ValidationError("--as-builder requires --dry-run")
         }
         guard !verifyReproduction || !dryRun else {
             throw ValidationError("--verify-reproduction produces, so it cannot be a dry run")
@@ -107,15 +99,6 @@ package protocol ColliderWorkspaceCommand: AsyncParsableCommand, OutputConfigure
     var presentationKind: CommandPresentationKind { get }
     var recordsRun: Bool { get }
     var requiresExecutionAdmission: Bool { get }
-    /// Whether this command must run as the identity that owns the build store.
-    ///
-    /// Distinct from admission: one says which account executes, the other says
-    /// whether the host may execute anything else at the same time. Executing a
-    /// task graph needs both. Measuring what persistent workspaces allocate
-    /// needs only the first, because the container service answering that
-    /// question lives in the builder's session while the question itself
-    /// changes nothing and need not serialize against a running build.
-    var requiresBuilderIdentity: Bool { get }
     /// Whether this command must be the only verification on the host.
     ///
     /// Distinct again from admission. Admission says the host may execute one
@@ -131,10 +114,8 @@ package protocol ColliderWorkspaceCommand: AsyncParsableCommand, OutputConfigure
 extension ColliderWorkspaceCommand {
     package var presentationKind: CommandPresentationKind { .phase }
     package var requiresExecutionAdmission: Bool { true }
-    package var requiresBuilderIdentity: Bool { requiresExecutionAdmission }
-    /// Durable run history belongs to the builder-owned store. Commands that
-    /// stay in the invoking account are inspections and never write it.
-    package var recordsRun: Bool { requiresBuilderIdentity }
+    /// Inspections never write durable run history.
+    package var recordsRun: Bool { requiresExecutionAdmission }
     /// Verifications declare this. Everything else builds, inspects, or
     /// provisions, and none of those serialize against a verification.
     package var requiresExclusiveVerification: Bool { false }
@@ -163,18 +144,7 @@ extension TaskControlledCommand {
     package var outputOptions: CommandOutputOptions { taskOptions.outputOptions }
     package var requiresExecutionAdmission: Bool { !taskOptions.dryRun }
 
-    /// A plan is a property of the identity that would execute it, and only
-    /// that identity can be asked what it computes. Two accounts planning one
-    /// revision differently is otherwise visible only by pushing and reading
-    /// an automated run, which is a slow way to compare two answers from one
-    /// machine. Planning writes nothing, so this crosses for the answer alone
-    /// and takes no admission.
-    package var requiresBuilderIdentity: Bool {
-        requiresExecutionAdmission || taskOptions.asBuilder
-    }
-
-    /// Durable run history belongs to runs that execute. Crossing to read a
-    /// plan must not leave one behind.
+    /// Durable run history belongs to runs that execute.
     package var recordsRun: Bool { requiresExecutionAdmission }
 }
 

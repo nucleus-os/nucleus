@@ -5,7 +5,7 @@ products=${NUCLEUS_SWIFTPM_OVERLAY_PRODUCTS:?}
 output=${NUCLEUS_SWIFTPM_OVERLAY_OUTPUT:?}
 swiftpm_revision=${NUCLEUS_SWIFTPM_REVISION:?}
 swiftbuild_revision=${NUCLEUS_SWIFTBUILD_REVISION:?}
-compiler_digest=${NUCLEUS_SWIFT_COMPILER_ARCHIVE_SHA256:?}
+compiler_identity=${NUCLEUS_SWIFT_COMPILER_IDENTITY:?}
 source_date_epoch=${SOURCE_DATE_EPOCH:?}
 
 # Each source is checked against its manifest revision, and for cleanliness, on
@@ -39,7 +39,7 @@ grep --fixed-strings 'SDKROOT = "$(HOST_PLATFORM)";' \
 printf '%s\n' \
   "swift-package-manager=$swiftpm_revision" \
   "swift-build=$swiftbuild_revision" \
-  "swift-compiler-archive-sha256=$compiler_digest" \
+  "swift-compiler-identity=$compiler_identity" \
   "overlay-mtime-epoch=$source_date_epoch" \
   > "$output/usr/share/nucleus/swiftpm-overlay-provenance.txt"
 

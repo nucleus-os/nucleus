@@ -58,8 +58,10 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   documents it. The exception is Collider's own host code: run
   `swift test --package-path collider` and
   `swift test --package-path collider/engine`, both, before claiming those
-  tests pass. Never invoke the built Collider executable, `tools/host-env.sh`,
-  or `nucleus-builder-run` directly: Collider decides what runs as the builder.
+  tests pass. Never invoke the built Collider executable or `tools/host-env.sh`
+  directly. Each host builds its own role (macOS, or Linux x86_64 with
+  Android) and fetches the other role's tasks from CI's attested product
+  store; [CI architecture](docs/ci-architecture.md) defines both.
 - Protected-main CI runs the full graph on every pushed revision that changes
   more than Markdown. A Markdown-only push starts no run and supersedes none;
   the run for the last source-changing revision stands. Keep local runs to

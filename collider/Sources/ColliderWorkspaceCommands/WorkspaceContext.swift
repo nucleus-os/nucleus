@@ -41,16 +41,9 @@ package func nucleusOCIRuntimeConfiguration(
     workspaceRoot: FilePath,
     verifying: Bool = false
 ) -> OCIRuntimeConfiguration {
-    #if os(macOS)
-    let buildStore =
-        MacOSMachineStorageLayout.buildStoreIsInstalled()
-        ? MacOSMachineStorageLayout.buildStore : nil
-    #else
-    let buildStore: FilePath? = nil
-    #endif
     let owner = nucleusPersistentWorkspaceOwner(
         workspaceRoot: workspaceRoot,
-        buildStore: buildStore,
+        buildStore: nil,
         verifying: verifying)
     return OCIRuntimeConfiguration(
         isolatedNetwork: "nucleus-build-internal",
@@ -58,7 +51,7 @@ package func nucleusOCIRuntimeConfiguration(
         managedLabels: ["dev.nucleus.collider.managed=true"],
         managedLabelNamespace: "dev.nucleus.collider",
         persistentWorkspaceOwner: owner,
-        loggerLabel: "dev.nucleus.collider.apple-container")
+        loggerLabel: "dev.nucleus.collider.oci-runtime")
 }
 
 package let nucleusSwiftPMEnvironmentProjection = EnvironmentProjection(
@@ -92,11 +85,18 @@ private let nucleusInvocationEnvironmentNames: Set<String> = [
 ]
 
 package func nucleusLogRoot(workspaceRoot: FilePath) -> FilePath {
+    workspaceRoot.appending(".nucleus")
+}
+
+/// The account's own Collider state that feeds no artifact: package graphs
+/// and editor preparation.
+package func nucleusDeveloperRoot(hostBuildRoot: FilePath) -> FilePath {
     #if os(macOS)
-    return (try? MacOSHostStorageLayout.current().logsRoot)
-        ?? workspaceRoot.appending(".nucleus")
+    FilePath(
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Developer/Nucleus/Collider").path)
     #else
-    return workspaceRoot.appending(".nucleus")
+    hostBuildRoot
     #endif
 }
 
@@ -108,11 +108,9 @@ package func nucleusCacheLayout(
     environment: [String: String]
 ) -> ColliderCacheLayout {
     #if os(macOS)
-    let root =
-        (try? MacOSHostStorageLayout.current().cacheRoot)
-        ?? FilePath(
-            FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Caches/Nucleus/Collider").path)
+    let root = FilePath(
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Caches/Nucleus/Collider").path)
     #else
     let base: FilePath
     if let value = environment["XDG_CACHE_HOME"], !value.isEmpty {
@@ -183,45 +181,20 @@ package struct WorkspaceContext: Sendable {
         }
         let cacheLayout = nucleusCacheLayout(environment: normalizedEnvironment)
         let resolvedCacheRoot = cacheRoot ?? cacheLayout.root
-        // The native SDKs belong to the role's Linux build. A host that plays
-        // no role builds nothing, and x86_64 is the only Linux target.
-        let linuxArchitecture =
-            (try? BuildExecutorContext.current())?.linuxExecutor.platform.architecture
-            ?? .x86_64
-        #if os(macOS)
-        let hostLayout = try? MacOSHostStorageLayout.current()
-        let defaultNativeSDKRoot =
-            hostLayout?.nativeSDKs
-            .appending("linux-\(linuxArchitecture.rawValue)")
-            ?? resolvedCacheRoot.appending(
-                "native-sdks/linux-\(linuxArchitecture.rawValue)")
-        #else
+        // The native SDKs are the Linux role's x86_64 build, built there or
+        // fetched from the product store.
         let defaultNativeSDKRoot = resolvedCacheRoot.appending(
-            "nucleus-native-sdk/linux-\(linuxArchitecture.rawValue)")
-        #endif
+            "nucleus-native-sdk/linux-x86_64")
         let resolvedNativeSDKRoot =
             normalizedEnvironment["NUCLEUS_NATIVE_SDK_ROOT"]
             .flatMap { $0.isEmpty ? nil : FilePath($0) }
             ?? defaultNativeSDKRoot
         normalizedEnvironment["NUCLEUS_NATIVE_SDK_ROOT"] =
             resolvedNativeSDKRoot.string
-        #if os(macOS)
-        hostBuildRoot =
-            requestedHostBuildRoot ?? hostLayout?.hostBuildState
-            ?? resolvedCacheRoot.appending("build")
-        artifactRoot =
-            requestedArtifactRoot ?? hostLayout?.artifacts
-            ?? resolvedCacheRoot.appending("artifacts")
-        identityRoot =
-            requestedIdentityRoot ?? hostLayout?.identity
-            ?? resolvedCacheRoot.appending("identity")
-        logRoot = requestedLogRoot ?? nucleusLogRoot(workspaceRoot: root)
-        #else
         hostBuildRoot = requestedHostBuildRoot ?? resolvedCacheRoot.appending("build")
         artifactRoot = requestedArtifactRoot ?? resolvedCacheRoot.appending("artifacts")
         identityRoot = requestedIdentityRoot ?? resolvedCacheRoot.appending("identity")
         logRoot = requestedLogRoot ?? nucleusLogRoot(workspaceRoot: root)
-        #endif
         self.environment = normalizedEnvironment
         self.cacheRoot = resolvedCacheRoot
         self.nativeSDKRoot = resolvedNativeSDKRoot
@@ -322,12 +295,8 @@ package struct WorkspaceContext: Sendable {
     /// the per-checkout SwiftPM scratch is -- two accounts resolve into two
     /// directories and identity cannot tell them apart.
     static func hostPackageGraphRoot(hostBuildRoot: FilePath) -> FilePath {
-        #if os(macOS)
-        return MacOSHostStorageLayout.developerOwned().developerRoot
+        nucleusDeveloperRoot(hostBuildRoot: hostBuildRoot)
             .appending("swift-package-graphs")
-        #else
-        return hostBuildRoot.appending("swift-package-graphs")
-        #endif
     }
 
     static func hostSwiftPMScratchRoot(
@@ -486,16 +455,5 @@ package func nucleusWorkspaceEnvironment(
 ) -> [String: String] {
     var resolved = environment
     resolved["NUCLEUS_WORKSPACE_ROOT"] = root.string
-    #if os(macOS)
-    if let layout = try? MacOSHostStorageLayout.current() {
-        resolved.removeValue(forKey: "XDG_CACHE_HOME")
-        resolved["NUCLEUS_BUILD_ROOT"] = layout.hostBuildState.string
-        resolved["NUCLEUS_NATIVE_SDK_ROOT"] =
-            layout.nativeSDKs
-            .appending("linux-arm64").string
-        resolved["ANDROID_SDK_ROOT"] = layout.androidSDKs.string
-        resolved["ANDROID_HOME"] = layout.androidSDKs.string
-    }
-    #endif
     return resolved
 }

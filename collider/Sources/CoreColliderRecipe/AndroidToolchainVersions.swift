@@ -41,47 +41,6 @@ public struct AndroidToolchainVersions: Equatable, Sendable {
             java: unsigned("jvm", in: versions, catalog: catalog))
     }
 
-    public func ndkRoot(
-        environment: [String: String],
-        validate: Bool = true,
-        fallbackHome: FilePath? = nil
-    ) throws -> FilePath {
-        let root: FilePath
-        if let explicit = environment["NUCLEUS_ANDROID_NDK_HOME"]
-            ?? environment["ANDROID_NDK_HOME"],
-            !explicit.isEmpty
-        {
-            root = FilePath(explicit)
-        } else {
-            let sdk: FilePath
-            if let explicit = environment["ANDROID_SDK_ROOT"]
-                ?? environment["ANDROID_HOME"],
-                !explicit.isEmpty
-            {
-                sdk = FilePath(explicit)
-            } else {
-                let home =
-                    environment["HOME"].flatMap {
-                        $0.isEmpty ? nil : FilePath($0)
-                    } ?? fallbackHome
-                guard let home else {
-                    throw AndroidToolchainCatalogFailure.message(
-                        "HOME or an Android SDK/NDK location is required")
-                }
-                #if os(macOS)
-                sdk = home.appending("Library/Android/sdk")
-                #else
-                sdk = home.appending("Android/Sdk")
-                #endif
-            }
-            root = sdk.appending("ndk/\(ndk)")
-        }
-        if validate {
-            try validateNDK(at: root)
-        }
-        return root
-    }
-
     private func validateNDK(at root: FilePath) throws {
         let sourceProperties = URL(
             fileURLWithPath: root.appending("source.properties").string)

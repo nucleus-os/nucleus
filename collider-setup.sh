@@ -59,8 +59,8 @@ initialize_missing_submodules
 # True when the selected Xcode compiler resolves.
 toolchain_present() { ( source "$host_env" ) >/dev/null 2>&1; }
 
-# 1. On Linux, install the build role's packages and, where the host has no
-#    Swift 6.4, swift.org's toolchain into the account's prefix.
+# 1. On Linux, install the build role's packages and swift.org's pinned
+#    toolchain at /opt/swift, unless that release is already there.
 if [[ "$(uname -s)" == Linux ]]; then
   if [[ ! -r /etc/os-release ]] || ! grep -qx 'ID=ubuntu' /etc/os-release; then
     echo "error: the linux-x86_64 build role runs on Ubuntu 26.04 or newer" >&2
@@ -78,14 +78,22 @@ if [[ "$(uname -s)" == Linux ]]; then
     sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes \
       --no-install-recommends --quiet "${missing[@]}"
   fi
-  if ! toolchain_present; then
-    echo "collider-setup: no usable Swift 6.4 on this host:" >&2
-    # shellcheck source=tools/host-env.sh
-    ( source "$host_env" ) 2>&1 | sed 's/^/collider-setup:   /' >&2 || true
-    echo "collider-setup: installing swift.org's Swift 6.4..." >&2
-    "$root/tools/install-swift-toolchain-linux.sh" \
-      "$root/swift-sdk/target-sdk-inputs.json" \
-      "${XDG_DATA_HOME:-$HOME/.local/share}/nucleus/swift"
+  pinned_release="$(sed -n 's/.*"snapshot": "swift-\([0-9.]*\)-RELEASE".*/\1/p' \
+    "$root/swift-sdk/toolchain-inputs.json")"
+  if ! /opt/swift/usr/bin/swift --version 2>/dev/null \
+      | grep -q "Swift version $pinned_release "; then
+    echo "collider-setup: installing swift.org's Swift $pinned_release at /opt/swift..." >&2
+    sudo rm -rf /opt/swift
+    sudo "$root/tools/install-swift-toolchain-linux.sh" \
+      "$root/swift-sdk/toolchain-inputs.json" /opt/swift
+  fi
+  # Android tasks name the NDK at one fixed path on every machine, so the
+  # host's NDK location never reaches task identity. Link the NDK the host
+  # provides there.
+  ndk="${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}}"
+  if [[ -n "$ndk" && "$(readlink /opt/android-ndk 2>/dev/null)" != "$ndk" ]]; then
+    echo "collider-setup: linking /opt/android-ndk to $ndk..." >&2
+    sudo ln -sfn "$ndk" /opt/android-ndk
   fi
 fi
 

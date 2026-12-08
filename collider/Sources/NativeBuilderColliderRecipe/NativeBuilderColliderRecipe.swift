@@ -41,10 +41,6 @@ public enum NativeBuilderColliderRecipe {
         identityPathMap: IdentityPathMap,
         packageRootViews packageRootViewRequests: [PackageRootViewRequest] = []
     ) throws -> NativeBuilderArtifacts {
-        let inputRoot = cacheRoot.appending("inputs")
-        let dependencyContext = cacheRoot.appending("dependency-context")
-        let resolverOutput = cacheRoot.appending("apt-resolution")
-        let resolverImageID = cacheRoot.appending("resolver-image-id")
         let dependencyImageID = cacheRoot.appending("dependency-image-id")
         let overlayRoot = cacheRoot.appending("swiftpm-overlay/artifact")
         let swiftPMSource = repositoryRoot.appending(
@@ -63,32 +59,13 @@ public enum NativeBuilderColliderRecipe {
                 target: identityPathMap.executionPath($0),
                 access: .readOnly)
         }
-        let manifest = try NativeBuilderInputManifest.load(
-            from: sourceContext.appending("native-builder-inputs.json"))
+        // The Linux role compiles with swift.org's pinned toolchain, so the
+        // pin names the compiler identically wherever this graph is planned.
+        let swiftCompilerIdentity = try LinuxToolchainPin.load(
+            from: repositoryRoot.appending("swift-sdk/toolchain-inputs.json")
+        ).compilerIdentity
         let overlayManifest = try SwiftPMOverlayInputManifest.load(
             from: sourceContext.appending("swiftpm-overlay-inputs.json"))
-        guard
-            let swiftCompilerArchive = manifest.archives.first(where: {
-                $0.name == "swift-arm64.tar.gz"
-            })
-        else {
-            throw NativeBuilderInputFailure.invalidManifest
-        }
-        let downloads = try manifest.downloads(root: inputRoot)
-        let resolverPreparation = OCIImagePreparation(
-            executionPlatform: .linuxBuild,
-            context: sourceContext,
-            containerFile: sourceContext.appending("Resolver.Containerfile"),
-            imageID: resolverImageID,
-            imageName: "localhost/nucleus-apt-resolver",
-            environment: environment)
-        let dependencyPreparation = OCIImagePreparation(
-            executionPlatform: .linuxBuild,
-            context: dependencyContext,
-            containerFile: dependencyContext.appending("Containerfile"),
-            imageID: dependencyImageID,
-            imageName: "localhost/nucleus-linux-build-dependencies",
-            environment: environment)
 
         var dependencyBuilder = TaskBuilder(
             id: NativeBuilderTaskIDs.dependencies,
@@ -98,54 +75,28 @@ public enum NativeBuilderColliderRecipe {
                 "image-id",
                 path: dependencyImageID,
                 validation: .regularFile)
-        let dependencyTask: TaskDeclaration
-        if ExecutionPlatform.linuxBuild == .linuxX86_64Native {
-            // The linux-x86_64 role builds from the host: the record of its
-            // environment stands in for the image, re-read on every run.
-            guard let toolchain = environment["SWIFT_TOOLCHAIN"] else {
-                throw NativeBuilderInputFailure.missingHostToolchain
-            }
-            let packageList = repositoryRoot.appending("tools/linux-packages.txt")
-            dependencyTask = dependencyBuilder.build(
-                inputs: [
-                    .file(packageList),
-                    .file(sourceContext.appending("entrypoint.sh")),
-                ],
-                postconditions: [
-                    PathPostcondition(path: ccache, validation: .exists)
-                ],
-                locks: [.checkout("native-builder-image")],
-                assessmentPolicy: .always,
-                action: try AnyColliderAction(
-                    RecordLinuxHostEnvironmentAction(
-                        packageList: packageList,
-                        swiftToolchain: FilePath(toolchain),
-                        androidNDK: environment["ANDROID_NDK_ROOT"].map { FilePath($0) },
-                        record: cacheRoot.appending("host-environment"),
-                        imageID: dependencyImageID,
-                        ccache: ccache)))
-        } else {
-            dependencyTask = dependencyBuilder.build(
-                inputs: nativeBuilderDependencyInputs(sourceContext: sourceContext),
-                postconditions: [
-                    PathPostcondition(path: ccache, validation: .exists)
-                ],
-                locks: [.checkout("native-builder-image")],
-                assessmentPolicy: .incremental,
-                action:
-                    try AnyColliderAction(
-                        PrepareNativeBuilderDependencyImageAction(
-                            sourceContext: sourceContext,
-                            inputRoot: inputRoot,
-                            generatedContext: dependencyContext,
-                            resolverOutput: resolverOutput,
-                            ccache: ccache,
-                            ubuntuSnapshot: manifest.ubuntuSnapshot,
-                            ubuntuSuites: manifest.aptRepositories.map(\.suite),
-                            initialDownloads: downloads,
-                            resolverPreparation: resolverPreparation,
-                            dependencyPreparation: dependencyPreparation)))
-        }
+        // The linux-x86_64 role builds from the host: the record of its
+        // environment stands in for a builder image, and is re-read on every
+        // run because installed packages change without any input saying so.
+        let packageList = repositoryRoot.appending("tools/linux-packages.txt")
+        let dependencyTask = dependencyBuilder.build(
+            inputs: [
+                .file(packageList),
+                .file(sourceContext.appending("entrypoint.sh")),
+            ],
+            postconditions: [
+                PathPostcondition(path: ccache, validation: .exists)
+            ],
+            locks: [.checkout("native-builder-image")],
+            assessmentPolicy: .always,
+            action: try AnyColliderAction(
+                RecordLinuxHostEnvironmentAction(
+                    packageList: packageList,
+                    swiftToolchain: NativeLinuxTarget.swiftToolchainRoot,
+                    androidNDK: NativeLinuxTarget.androidNDKRoot,
+                    record: cacheRoot.appending("host-environment"),
+                    imageID: dependencyImageID,
+                    ccache: ccache)))
 
         let swiftBuildInvocation = SwiftPMInvocation(
             context: SwiftBuildContext(
@@ -312,7 +263,7 @@ public enum NativeBuilderColliderRecipe {
                     swiftPMSource: swiftPMSource,
                     swiftBuildSource: swiftBuildSource,
                     inputs: overlayManifest,
-                    swiftCompilerArchiveSHA256: swiftCompilerArchive.sha256,
+                    swiftCompilerIdentity: swiftCompilerIdentity,
                     identityPathMap: identityPathMap,
                     environment: environment)))
 
@@ -347,7 +298,7 @@ public enum NativeBuilderColliderRecipe {
             environment: environment,
             swiftPMOverlayRevision:
                 overlayManifest.swiftPackageManagerRevision,
-            androidNDKRoot: try manifest.androidNDKRoot)
+            androidNDKRoot: NativeLinuxTarget.androidNDKRoot.string)
         return NativeBuilderArtifacts(
             component: try ComponentDefinition(
                 descriptor: descriptor,
@@ -429,7 +380,7 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
         swiftPMSource: FilePath,
         swiftBuildSource: FilePath,
         inputs: SwiftPMOverlayInputManifest,
-        swiftCompilerArchiveSHA256: String,
+        swiftCompilerIdentity: String,
         identityPathMap: IdentityPathMap,
         environment: [String: String]
     ) throws {
@@ -471,8 +422,7 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
                 "NUCLEUS_SWIFTPM_OVERLAY_PRODUCTS": identityPathMap.executionPath(products),
                 "NUCLEUS_SWIFTPM_REVISION": inputs.swiftPackageManagerRevision,
                 "NUCLEUS_SWIFTBUILD_REVISION": inputs.swiftBuildRevision,
-                "NUCLEUS_SWIFT_COMPILER_ARCHIVE_SHA256":
-                    swiftCompilerArchiveSHA256,
+                "NUCLEUS_SWIFT_COMPILER_IDENTITY": swiftCompilerIdentity,
                 "SOURCE_DATE_EPOCH": String(inputs.sourceDateEpoch),
             ],
             imageEntrypointOverride: entrypoint.containerPath,
@@ -554,235 +504,5 @@ private enum SwiftPMOverlaySourceFailure: Error, CustomStringConvertible {
         case .modified(let source):
             return "pinned overlay source has uncommitted modifications: \(source)"
         }
-    }
-}
-
-private func nativeBuilderDependencyInputs(
-    sourceContext: FilePath
-) -> [ArtifactInput] {
-    [
-        "Dependencies.Containerfile",
-        "entrypoint.sh",
-        "Resolver.Containerfile",
-        "apt-install-packages.txt",
-        "native-builder-inputs.json",
-        "resolve-apt-packages.sh",
-    ].map { .file(sourceContext.appending($0)) }
-}
-
-private struct PrepareNativeBuilderDependencyImageAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let sourceContext: FilePath
-        let inputRoot: FilePath
-        let generatedContext: FilePath
-        let resolverOutput: FilePath
-        let cache: FilePath
-        let ubuntuSnapshot: String
-        let ubuntuSuites: [String]
-        let resolverPreparation: OCIImagePreparation
-        let dependencyPreparation: OCIImagePreparation
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: sourceContext)
-            encoder.append(path: inputRoot)
-            encoder.append(path: generatedContext)
-            encoder.append(path: resolverOutput)
-            encoder.append(path: cache)
-            encoder.append(ubuntuSnapshot)
-            encoder.append(ubuntuSuites.joined(separator: "\n"))
-            encoder.append(nested: OCIImagePreparationActionIdentity(resolverPreparation))
-            encoder.append(nested: OCIImagePreparationActionIdentity(dependencyPreparation))
-        }
-    }
-
-    static let kind: ActionKind = "native.prepare-builder-dependency-image"
-
-    let sourceContext: FilePath
-    let inputRoot: FilePath
-    let generatedContext: FilePath
-    let resolverOutput: FilePath
-    let ccache: FilePath
-    let ubuntuSnapshot: String
-    let ubuntuSuites: [String]
-    let initialDownloads: [NativeBuilderDownload]
-    let resolverPreparation: OCIImagePreparation
-    let dependencyPreparation: OCIImagePreparation
-
-    var identity: Identity {
-        Identity(
-            sourceContext: sourceContext,
-            inputRoot: inputRoot,
-            generatedContext: generatedContext,
-            resolverOutput: resolverOutput,
-            cache: ccache,
-            ubuntuSnapshot: ubuntuSnapshot,
-            ubuntuSuites: ubuntuSuites,
-            resolverPreparation: resolverPreparation,
-            dependencyPreparation: dependencyPreparation)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            effects: [
-                // The resolver mounts this context whole and both image
-                // preparations build from it, so the directory is what this
-                // reaches rather than the files it reads out of it.
-                ActionEffect(.read, scope: .input(sourceContext)),
-                ActionEffect(.readWrite, scope: .scratch(inputRoot)),
-                ActionEffect(.readWrite, scope: .scratch(generatedContext)),
-                ActionEffect(
-                    .readWrite,
-                    scope: .scratch(candidateContext)),
-                ActionEffect(.readWrite, scope: .scratch(resolverOutput)),
-                ActionEffect(
-                    .readWrite,
-                    scope: .scratch(resolverPreparation.imageID)),
-                ActionEffect(.readWrite, scope: .scratch(ccache)),
-                ActionEffect(
-                    .readWrite,
-                    scope: .output(dependencyPreparation.imageID)),
-            ],
-            lane: .hostExclusive,
-            networkAccess: .contentAddressed,
-            executionPlatform: .linuxBuild)
-    }
-
-    var environment: [String: String] { dependencyPreparation.environment }
-    var imagePreparations: [OCIImagePreparation] {
-        [resolverPreparation, dependencyPreparation]
-    }
-
-    func execute(in context: ActionContext) async throws {
-        try context.files.createDirectory(ccache)
-        try context.files.createDirectory(inputRoot)
-        try await download(initialDownloads, in: context)
-        let indexDownloads = try nativeBuilderAPTIndexDownloads(
-            releases: initialDownloads,
-            root: inputRoot,
-            files: context.files)
-        try await download(indexDownloads, in: context)
-
-        try await context.containers.prepareImage(resolverPreparation)
-        try context.files.remove(resolverOutput)
-        try context.files.createDirectory(resolverOutput)
-        try await context.containers.run(resolverExecution())
-
-        let closurePath = resolverOutput.appending("packages.tsv")
-        let closure = try String(
-            decoding: context.files.read(closurePath),
-            as: UTF8.self)
-        let packageDownloads = try nativeBuilderPackageDownloads(
-            manifest: closure,
-            root: inputRoot)
-        try await download(packageDownloads, in: context)
-        try assembleContext(
-            downloads: initialDownloads + indexDownloads + packageDownloads,
-            files: context.files)
-        try await context.containers.prepareImage(dependencyPreparation)
-    }
-
-    private func resolverExecution() -> OCIExecution {
-        OCIExecution(
-            executionPlatform: .linuxBuild,
-            artifactTarget: .linuxBuild,
-            imageID: resolverPreparation.imageID,
-            hostname: "native-apt-resolver",
-            workingDirectory: "/",
-            hostWorkingDirectory: sourceContext,
-            mounts: [
-                OCIMount(
-                    source: sourceContext,
-                    target: "/input",
-                    access: .readOnly),
-                OCIMount(
-                    source: inputRoot.appending("indexes"),
-                    target: "/indexes",
-                    access: .readOnly),
-                OCIMount(
-                    boundedExport: resolverOutput,
-                    target: "/output"),
-            ],
-            userPolicy: OCIUserPolicy(userID: 0, groupID: 0),
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: .standard,
-            resourceLimits: OCIResourceLimits(
-                cpuCount: 2,
-                memoryBytes: 4 * 1_024 * 1_024 * 1_024,
-                processCount: 1_024),
-            containerEnvironment: [
-                "LANG": "C.UTF-8",
-                "LC_ALL": "C.UTF-8",
-                "NUCLEUS_UBUNTU_SNAPSHOT": ubuntuSnapshot,
-                "NUCLEUS_UBUNTU_SUITES": ubuntuSuites.joined(separator: " "),
-            ],
-            command: ["/usr/local/bin/resolve-nucleus-apt-packages"],
-            environment: environment,
-            output: .logged)
-    }
-
-    private func download(
-        _ downloads: [NativeBuilderDownload],
-        in context: ActionContext
-    ) async throws {
-        var iterator = downloads.makeIterator()
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for _ in 0..<min(12, downloads.count) {
-                guard let download = iterator.next() else { break }
-                group.addTask {
-                    try await context.downloads.download(
-                        download.identity.specification,
-                        to: download.identity.destination)
-                }
-            }
-            while try await group.next() != nil {
-                guard let download = iterator.next() else { continue }
-                group.addTask {
-                    try await context.downloads.download(
-                        download.identity.specification,
-                        to: download.identity.destination)
-                }
-            }
-        }
-    }
-
-    private func assembleContext(
-        downloads: [NativeBuilderDownload],
-        files: ActionFileSystem
-    ) throws {
-        let candidate = candidateContext
-        try files.remove(candidate)
-        try files.createDirectory(candidate)
-        try files.copy(
-            from: sourceContext.appending("Dependencies.Containerfile"),
-            to: candidate.appending("Containerfile"))
-        try files.copy(
-            from: sourceContext.appending("entrypoint.sh"),
-            to: candidate.appending("entrypoint.sh"))
-        for download in downloads {
-            let destination: FilePath
-            switch download.placement {
-            case .archive(let name):
-                destination = candidate.appending("inputs/archives/\(name)")
-            case .aptRelease:
-                continue
-            case .aptIndex:
-                continue
-            case .aptPackage(let digest):
-                destination = candidate.appending(
-                    "inputs/apt/install/\(digest).deb")
-            }
-            try files.createDirectory(destination.removingLastComponent())
-            try files.copy(
-                from: download.identity.destination,
-                to: destination)
-        }
-        try files.remove(generatedContext)
-        try files.move(from: candidate, to: generatedContext)
-    }
-
-    private var candidateContext: FilePath {
-        generatedContext.removingLastComponent().appending(
-            "\(generatedContext.lastComponent?.string ?? "dependency-context").candidate")
     }
 }

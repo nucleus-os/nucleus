@@ -38,13 +38,6 @@
   ],
   "targets": [
     {
-      "name": "linux-arm64",
-      "platform": "linuxarm64",
-      "sha1": "3631929f252895b585ed044fa4c3ee26d1d6727d",
-      "sha256": "db98ffce22dc76d5cadc4a5ca3df0b861a17515d597d05112c7966511352e405",
-      "size": 435642106
-    },
-    {
       "name": "linux-x86_64",
       "platform": "linux64",
       "sha1": "8254a68ce46a6eff19c76ad964dcab5f5d50b02d",

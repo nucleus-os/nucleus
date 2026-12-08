@@ -1,0 +1,13 @@
+{
+  "snapshot": "swift-6.4.3-RELEASE",
+  "linuxToolchain": {
+    "maximumResponseSize": 2147483648,
+    "sha256": "0e408a922a6f00955cbc61ef7a1c40cee3bdbbecb7d50b98ad9aa3b943045613",
+    "url": "https://download.swift.org/swift-6.4.3-release/ubuntu2604/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-ubuntu26.04.tar.gz"
+  },
+  "androidSDK": {
+    "maximumResponseSize": 419430400,
+    "sha256": "a78839edf4ec161e03b9f1e22a0ef94e565ece3f3ce5c03e3c79246c6b71f0a9",
+    "url": "https://download.swift.org/swift-6.4.3-release/android-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_android.artifactbundle.tar.gz"
+  }
+}

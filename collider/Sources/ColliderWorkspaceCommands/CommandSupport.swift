@@ -5,7 +5,6 @@ import ColliderRuntime
 import ColliderSwiftPM
 import Foundation
 import NativeBuilderColliderRecipe
-import SwiftTargetSDKColliderRecipe
 import SystemPackage
 
 extension WorkspaceContext {
@@ -152,14 +151,18 @@ extension WorkspaceContext {
         controls: TaskControls
     ) async throws -> TaskExecutionReport {
         let stateRoot = taskStateRoot
-        let sdkRebuildLock = TaskLock.shared(
-            SwiftTargetSDKStoragePaths(
-                cacheRoot: cacheRoot,
-                hostBuildRoot: hostBuildRoot
-            ).rebuildLock)
         var options = controls.executionOptions
         if let sourceRevalidation {
             options.sourceClosureObserver = { sourceRevalidation.record($0) }
+        }
+        // Every machine fetches task products protected main published, and
+        // protected main publishes what it builds; the environment says which.
+        if let store = RegistryTaskProductStore.Configuration.fromEnvironment(
+            environment,
+            scratch: workRoot.appending("task-products"))
+        {
+            options.productStore = RegistryTaskProductStore(configuration: store)
+            options.productPlacement = identityPathMap
         }
         if !controls.dryRun {
             // Before executing, so a run never trims a directory it is about to
@@ -187,7 +190,7 @@ extension WorkspaceContext {
             requests: requests,
             stateRoot: stateRoot,
             identityPathMap: identityPathMap,
-            workflowLocks: [sdkRebuildLock],
+            workflowLocks: [],
             lowerings: [SwiftPMLowering(testFilter: controls.testFilter)],
             hostPhases: hostPhases,
             options: options)

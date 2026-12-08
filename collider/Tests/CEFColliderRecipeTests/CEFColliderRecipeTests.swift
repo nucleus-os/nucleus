@@ -24,10 +24,10 @@ private func decoded(_ json: String) throws -> CEFDistribution {
 private func manifestJSON(
     cefCommit: String = "89004482e7003e635a6178275ac8c294c1512103",
     libraries: [String] = ["libc.so.6", "libnss3.so"],
-    targetNames: [String] = ["linux-arm64", "linux-x86_64", "macos-arm64"]
+    targetNames: [String] = ["linux-x86_64", "macos-arm64"]
 ) -> String {
     let platforms = [
-        "linux-arm64": "linuxarm64", "linux-x86_64": "linux64", "macos-arm64": "macosarm64",
+        "linux-x86_64": "linux64", "macos-arm64": "macosarm64",
     ]
     let targets = targetNames.map { name in
         """
@@ -71,7 +71,7 @@ private func manifestJSON(
         try decoded(manifestJSON(libraries: ["libnss3.so", "libc.so.6"])).validate()
     }
     #expect(throws: CEFDistributionFailure.self) {
-        try decoded(manifestJSON(targetNames: ["linux-arm64", "macos-arm64"])).validate()
+        try decoded(manifestJSON(targetNames: ["linux-x86_64"])).validate()
     }
 }
 
@@ -116,5 +116,5 @@ private func manifestJSON(
                 try task(CEFTaskIDs.unpack(target)).dependencies == [CEFTaskIDs.download(target)])
         }
     }
-    #expect(tasks.count == 3 + 2 + 3)
+    #expect(tasks.count == 3 + 2)
 }

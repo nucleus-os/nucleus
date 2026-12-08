@@ -311,12 +311,8 @@ private func linuxArtifactTarget(
     precondition(
         executionPlatform.environment == .native
             && executionPlatform.operatingSystem == .linux)
-    switch executionPlatform.architecture {
-    case .arm64:
-        return .linuxARM64
-    case .x86_64:
-        return .linuxX86_64
-    }
+    precondition(executionPlatform.architecture == .x86_64)
+    return .linuxX86_64
 }
 
 func validateRuntimeELF(

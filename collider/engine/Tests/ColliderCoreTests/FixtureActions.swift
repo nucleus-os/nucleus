@@ -96,13 +96,17 @@ struct FixtureWriteAction: ColliderAction {
     let identity: Identity
     let requirements: ActionRequirements
 
-    init(path: FilePath, bytes: [UInt8]) {
+    init(
+        path: FilePath,
+        bytes: [UInt8],
+        executionPlatform: ExecutionPlatform = .macOSARM64Native
+    ) {
         identity = Identity(path: path, bytes: bytes)
         requirements = ActionRequirements(
             effects: [
                 ActionEffect(.write, scope: .output(path))
             ],
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: executionPlatform)
     }
 
     func execute(in context: ActionContext) async throws {
@@ -112,9 +116,11 @@ struct FixtureWriteAction: ColliderAction {
 
 func fixtureWriteAction(
     _ path: FilePath,
-    bytes: [UInt8]
+    bytes: [UInt8],
+    executionPlatform: ExecutionPlatform = .macOSARM64Native
 ) throws -> AnyColliderAction {
-    try AnyColliderAction(FixtureWriteAction(path: path, bytes: bytes))
+    try AnyColliderAction(
+        FixtureWriteAction(path: path, bytes: bytes, executionPlatform: executionPlatform))
 }
 
 struct FixtureCreateDirectoryAction: ColliderAction {

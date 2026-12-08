@@ -22,7 +22,7 @@ import Testing
     await #expect(throws: RuntimeFailure.self) {
         try await ColliderRuntime().runOCI(
             OCIExecution(
-                executionPlatform: .linuxAMD64OCI,
+                executionPlatform: .linuxX86_64Native,
                 artifactTarget: .linuxX86_64,
                 imageID: FilePath(imageID.path),
                 hostname: "fixture-builder",
@@ -65,7 +65,7 @@ import Testing
     let workspace = PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: "fixture-source",
-            artifactTarget: .linuxARM64,
+            artifactTarget: .linuxX86_64,
             role: "source"),
         capacityBytes: 1_024 * 1_024)
 
@@ -73,8 +73,8 @@ import Testing
     do {
         try await ColliderRuntime().runOCI(
             OCIExecution(
-                executionPlatform: .linuxARM64OCI,
-                artifactTarget: .linuxARM64,
+                executionPlatform: .linuxX86_64Native,
+                artifactTarget: .linuxX86_64,
                 imageID: FilePath(imageID.path),
                 hostname: "fixture-builder",
                 workingDirectory: "/src",
@@ -121,15 +121,15 @@ import Testing
     let workspace = PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: "fixture-build",
-            artifactTarget: .linuxARM64,
+            artifactTarget: .linuxX86_64,
             role: "build"),
         capacityBytes: 1_024 * 1_024)
 
     await #expect(throws: RuntimeFailure.self) {
         try await ColliderRuntime().runOCI(
             OCIExecution(
-                executionPlatform: .linuxARM64OCI,
-                artifactTarget: .linuxARM64,
+                executionPlatform: .linuxX86_64Native,
+                artifactTarget: .linuxX86_64,
                 imageID: FilePath(imageID.path),
                 hostname: "fixture-builder",
                 workingDirectory: "/src",
@@ -195,7 +195,7 @@ import Testing
         ociBackend: backend)
     let imageID = root.appendingPathComponent("image-id")
     let preparation = OCIImagePreparation(
-        executionPlatform: .linuxARM64OCI,
+        executionPlatform: .linuxX86_64Native,
         context: FilePath(context.path),
         containerFile: FilePath(containerFile.path),
         imageID: FilePath(imageID.path),
@@ -206,8 +206,8 @@ import Testing
         stage: TaskID(rawValue: "fixture.prepare"))
 
     let execution = OCIExecution(
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64,
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64,
         imageID: FilePath(imageID.path),
         hostname: "fixture",
         workingDirectory: "/src",
@@ -230,7 +230,7 @@ import Testing
                 workspace: PersistentWorkspaceDeclaration(
                     identity: PersistentWorkspaceIdentity(
                         key: "fixture-output",
-                        artifactTarget: .linuxARM64,
+                        artifactTarget: .linuxX86_64,
                         role: "build"),
                     capacityBytes: 1_024 * 1_024),
                 target: "/src/out",
@@ -251,7 +251,7 @@ import Testing
 
     #expect(observations.containerExecutions.count == 1)
     #expect(observations.containerExecutions.first?.status == 0)
-    #expect(observations.containerExecutions.first?.artifactTarget == .linuxARM64)
+    #expect(observations.containerExecutions.first?.artifactTarget == .linuxX86_64)
     #expect(observations.containerExecutions.first?.timings == .zero)
     #expect(await backend.preparation?.imageName == "localhost/fixture")
     let request = try #require(await backend.request)
@@ -286,8 +286,8 @@ import Testing
     let componentID = ComponentID(rawValue: "fixture")
     let imageDigest = "sha256:" + String(repeating: "c", count: 64)
     let execution = OCIExecution(
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .linuxARM64,
+        executionPlatform: .linuxX86_64Native,
+        artifactTarget: .linuxX86_64,
         imageID: imageID,
         hostname: "external-catalog",
         workingDirectory: "/work",
@@ -312,7 +312,10 @@ import Testing
                 id: hostTaskID,
                 component: componentID,
                 outputs: [OutputDeclaration(path: imageID, validation: .regularFile)],
-                action: try fixtureWriteAction(imageID, bytes: Array(imageDigest.utf8))),
+                action: try fixtureWriteAction(
+                    imageID,
+                    bytes: Array(imageDigest.utf8),
+                    executionPlatform: .linuxX86_64Native)),
             TaskDeclaration(
                 id: ociTaskID,
                 component: componentID,
@@ -340,7 +343,8 @@ import Testing
         requests: [request],
         stateRoot: root.appending("state"),
         run: run,
-        registry: registry)
+        registry: registry,
+        options: TaskExecutionOptions(role: .linuxX86_64))
     try await registry.finish(run, status: .succeeded)
 
     #expect(report.executed == [hostTaskID, ociTaskID])
@@ -373,7 +377,7 @@ import Testing
     ).write(to: URL(fileURLWithPath: containerFile.string))
     let imageID = root.appending("image-id")
     let preparation = OCIImagePreparation(
-        executionPlatform: .linuxARM64OCI,
+        executionPlatform: .linuxX86_64Native,
         context: context,
         containerFile: containerFile,
         imageID: imageID,
@@ -397,16 +401,19 @@ import Testing
     let first = try await engine.execute(
         graph: graph,
         selected: [task.id],
-        stateRoot: state)
+        stateRoot: state,
+        options: TaskExecutionOptions(role: .linuxX86_64))
     let clean = try await engine.execute(
         graph: graph,
         selected: [task.id],
-        stateRoot: state)
+        stateRoot: state,
+        options: TaskExecutionOptions(role: .linuxX86_64))
     await backend.removeImages()
     let missing = try await engine.execute(
         graph: graph,
         selected: [task.id],
-        stateRoot: state)
+        stateRoot: state,
+        options: TaskExecutionOptions(role: .linuxX86_64))
 
     #expect(first.executed == [task.id])
     #expect(clean.executed.isEmpty)
@@ -429,8 +436,8 @@ import Testing
 }
 
 @Test func ociPolicyValidationIsBackendIndependent() throws {
-    try validateOCIPlatform(.linuxAMD64OCI)
-    try validateOCIPlatform(.linuxARM64OCI)
+    try validateOCIPlatform(.linuxX86_64Native)
+    try validateOCIPlatform(.linuxX86_64Native)
     #expect(throws: OCIExecutorFailure.self) {
         try validateOCIPlatform(
             ExecutionPlatform(
@@ -438,57 +445,6 @@ import Testing
                 operatingSystem: .linux,
                 architecture: .arm64))
     }
-}
-
-@Test func taskPlanningReportsIndependentPlatformCoordinates() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-oci-plan-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let bin = root.appendingPathComponent("bin", isDirectory: true)
-    try FileManager.default.createDirectory(
-        at: bin, withIntermediateDirectories: true)
-    let container = bin.appendingPathComponent("container")
-    try Data("#!/bin/sh\nexit 0\n".utf8).write(to: container)
-    try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: container.path)
-
-    let taskID = TaskID(rawValue: "fixture.oci-plan")
-    let execution = OCIExecution(
-        executionPlatform: .linuxARM64OCI,
-        artifactTarget: .androidX86_64(apiLevel: 37),
-        imageID: FilePath(root.appendingPathComponent("image-id").path),
-        hostname: "fixture-builder",
-        workingDirectory: "/source",
-        hostWorkingDirectory: FilePath(root.path),
-        mounts: [],
-        userPolicy: .builder,
-        capabilityPolicy: .dropAll,
-        privilegePolicy: .prohibitAcquisition,
-        processFilesystemPolicy: .standard,
-        resourceLimits: .build,
-        containerEnvironment: [:],
-        command: ["true"],
-        environment: ["PATH": bin.path],
-        output: .logged)
-    let graph = try TaskGraph([
-        TaskDeclaration(
-            id: taskID,
-            component: ComponentID(rawValue: "fixture"),
-            action: try fixtureOCIExecutionAction(execution))
-    ])
-
-    let report = try await ColliderEngine(runtime: ColliderRuntime()).execute(
-        graph: graph,
-        selected: [taskID],
-        stateRoot: FilePath(root.appendingPathComponent("state").path),
-        options: TaskExecutionOptions(dryRun: true))
-    let coordinates = try #require(report.plan.first?.coordinates)
-
-    #expect(coordinates.runner == .current)
-    #expect(coordinates.execution == .linuxARM64OCI)
-    #expect(coordinates.backend == .appleContainer)
-    #expect(coordinates.artifact == .androidX86_64(apiLevel: 37))
-    #expect(report.executed.isEmpty)
 }
 
 private actor MutableImageOCIBackend: OCIRuntimeBackend {

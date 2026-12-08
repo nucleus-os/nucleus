@@ -12,7 +12,7 @@ package enum WaylandTaskIDs {
 public enum WaylandColliderRecipe: ColliderComponent {
     package struct NativeSDKArtifacts: Sendable {
         package let task: TaskDeclaration
-        package let scanner: ExecutableReference?
+        package let scanner: ExecutableReference
         package let outputs: ArtifactReferenceSet
     }
 
@@ -46,34 +46,17 @@ public enum WaylandColliderRecipe: ColliderComponent {
             NativeBuilderGraphConfiguration.self,
             for: NativeBuilderColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
-        // The builder's own target builds wayland-scanner; every other built
-        // target cross-compiles with it.
+        // The Linux build role compiles Wayland natively, and the same build
+        // produces the wayland-scanner protocol generation runs.
         let nativeTarget = NativeLinuxTarget.builder
         let nativeSDK = try buildNativeSDK(
             root: root,
             sdkRoot: native.nativeSDK(for: nativeTarget),
             environment: context.environment,
             target: nativeTarget,
-            nativeScanner: nil,
             builder: native.builder)
-        guard let scanner = nativeSDK.scanner else {
-            preconditionFailure("the native Wayland SDK must produce wayland-scanner")
-        }
-        let crossTargets = NativeLinuxTarget.builtArchitectures
-            .filter { $0 != nativeTarget.architecture }
-            .map { NativeLinuxTarget(architecture: $0) }
-        let crossSDKs =
-            try crossTargets
-            .map { target in
-                try buildNativeSDK(
-                    root: root,
-                    sdkRoot: native.nativeSDK(for: target),
-                    environment: context.environment,
-                    target: target,
-                    nativeScanner: scanner,
-                    builder: native.builder)
-            }
-        var tasks = [nativeSDK.task] + crossSDKs.map(\.task)
+        let scanner = nativeSDK.scanner
+        var tasks = [nativeSDK.task]
         let bootstrapRoots = Set(tasks.map(\.id))
         let generation = try generate(
             root: root,
@@ -128,10 +111,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
             generatedSources: generation.mappings)
         return ComponentArtifacts(
             component: component,
-            nativeSDKs: Dictionary(
-                uniqueKeysWithValues: zip(
-                    [nativeTarget] + crossTargets,
-                    [nativeSDK.outputs] + crossSDKs.map(\.outputs))))
+            nativeSDKs: [nativeTarget: nativeSDK.outputs])
     }
 
     package static func buildNativeSDK(
@@ -139,25 +119,15 @@ public enum WaylandColliderRecipe: ColliderComponent {
         sdkRoot: FilePath,
         environment: [String: String],
         target: NativeLinuxTarget,
-        nativeScanner: ExecutableReference?,
         builder: NativeOCIConfiguration
     ) throws -> NativeSDKArtifacts {
         let source = root.appending("third-party/wayland")
         let sdk = sdkRoot.appending("wayland")
         let workspaces = WaylandNativeWorkspaces(target: target)
-        let nativeScannerSDK =
-            nativeScanner?.path.removingLastComponent()
-            .removingLastComponent() ?? sdk
-        let targetSDKMount = target.architecture == .arm64 ? "/native-wayland" : "/sdk"
+        let targetSDKMount = "/native-wayland"
         let inputs: [ArtifactInput] = [
             .sourceCheckout(source)
         ]
-        if target.architecture == .x86_64 {
-            guard nativeScanner != nil else {
-                preconditionFailure("the x86_64 Wayland build requires the native scanner")
-            }
-        }
-
         let buildDirectory = MesonBuildDirectory(
             path: "/build/wayland",
             source: "/src",
@@ -167,7 +137,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
                 "--buildtype=release",
                 "-Dtests=false", "-Ddocumentation=false",
                 "-Ddtd_validation=false",
-                "-Dscanner=\(target.architecture == .arm64 ? "true" : "false")",
+                "-Dscanner=true",
             ])
         let configureArguments = ["bash", "-lc", buildDirectory.setupScript]
 
@@ -176,9 +146,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
             component: ComponentID(rawValue: "wayland"))
         task.consume(builder.image)
         task.consume(builder.nativeSysroot)
-        if let nativeScanner {
-            task.consume(nativeScanner)
-        }
         var outputs = ArtifactReferenceSet()
         let serverHeader: ArtifactReference = try task.output(
             "server-header",
@@ -199,18 +166,11 @@ public enum WaylandColliderRecipe: ColliderComponent {
             "client-library",
             path: sdk.appending("lib/libwayland-client.so"),
             validation: .symlinkTarget)
-        let scanner: ExecutableReference? =
-            if target.architecture == .arm64 {
-                try task.executableOutput(
-                    "scanner",
-                    path: sdk.appending("bin/wayland-scanner"))
-            } else {
-                nil
-            }
+        let scanner = try task.executableOutput(
+            "scanner",
+            path: sdk.appending("bin/wayland-scanner"))
         outputs.append(clientLibrary)
-        if let scanner {
-            outputs.append(scanner.artifact)
-        }
+        outputs.append(scanner.artifact)
         let declaration = task.build(
             inputs: inputs,
             locks: [.checkout("wayland-native-\(target.identifier)")],
@@ -224,7 +184,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 root: root,
                                 source: source,
                                 sdk: sdk,
-                                nativeScannerSDK: nativeScannerSDK,
                                 builder: builder,
                                 target: target,
                                 workspaces: workspaces,
@@ -234,7 +193,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 root: root,
                                 source: source,
                                 sdk: sdk,
-                                nativeScannerSDK: nativeScannerSDK,
                                 builder: builder,
                                 target: target,
                                 workspaces: workspaces,
@@ -244,7 +202,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 root: root,
                                 source: source,
                                 sdk: sdk,
-                                nativeScannerSDK: nativeScannerSDK,
                                 builder: builder,
                                 target: target,
                                 workspaces: workspaces,
@@ -316,7 +273,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
             id: TaskID(rawValue: "wayland.generator"),
             component: descriptor.id)
         generatorBuilder.consume(swiftOCI.image)
-        generatorBuilder.consume(builder.swiftSDK)
         let generator: ExecutableReference =
             try generatorBuilder.executableOutput(
                 "executable",
@@ -328,7 +284,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
                     product: "SwiftWaylandGen",
                     packageRoot: root,
                     environment: environment,
-                    compilationArtifacts: ArtifactReferenceSet(builder.swiftSDK),
+                    compilationArtifacts: ArtifactReferenceSet(builder.nativeSysroot),
                     expectedOutputs: [
                         PathPostcondition(
                             path: generator.path,
@@ -363,7 +319,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
         task.consume(generator)
         task.consume(scanner)
         task.consume(swiftOCI.image)
-        task.consume(builder.swiftSDK)
         var generatedOutputs: [ArtifactReference] = []
         for (index, directory) in generatedOutputDirectories.enumerated() {
             let output: ArtifactReference = try task.output(
@@ -395,7 +350,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 generatorScratch: swiftPM.productsDirectory,
                                 scannerSDK: scanner.path.removingLastComponent()
                                     .removingLastComponent(),
-                                swiftSDKRoot: builder.swiftSDKRoot,
                                 swiftOCI: swiftOCI,
                                 placement: placement,
                                 command: [placement.executionPath(generator.path)]
@@ -414,7 +368,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 generatorScratch: swiftPM.productsDirectory,
                                 scannerSDK: scanner.path.removingLastComponent()
                                     .removingLastComponent(),
-                                swiftSDKRoot: builder.swiftSDKRoot,
                                 swiftOCI: swiftOCI,
                                 placement: placement,
                                 command: [
@@ -431,7 +384,6 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 generatorScratch: swiftPM.productsDirectory,
                                 scannerSDK: scanner.path.removingLastComponent()
                                     .removingLastComponent(),
-                                swiftSDKRoot: builder.swiftSDKRoot,
                                 swiftOCI: swiftOCI,
                                 placement: placement,
                                 command: [placement.executionPath(generator.path)]
@@ -640,7 +592,6 @@ private func sourceGenerationExecution(
     generatedDirectories: [FilePath],
     generatorScratch: FilePath,
     scannerSDK: FilePath,
-    swiftSDKRoot: FilePath,
     swiftOCI: SwiftPMOCIExecution,
     placement: IdentityPathMap,
     command: [String],
@@ -665,10 +616,6 @@ private func sourceGenerationExecution(
             OCIMount(
                 source: scannerSDK,
                 target: "/native-wayland",
-                access: .readOnly),
-            OCIMount(
-                source: swiftSDKRoot,
-                target: "/swift-sdk",
                 access: .readOnly),
         ]
             + generatedDirectories.map {
@@ -752,47 +699,27 @@ private func nativeExecution(
     root: FilePath,
     source: FilePath,
     sdk: FilePath,
-    nativeScannerSDK: FilePath,
     builder: NativeOCIConfiguration,
     target: NativeLinuxTarget,
     workspaces: WaylandNativeWorkspaces,
     environment: [String: String],
     command: [String]
 ) throws -> OCIExecution {
-    var mounts = [
+    let mounts = [
         OCIMount(source: source, target: "/src", access: .readOnly),
         OCIMount(
             boundedExport: sdk,
-            target: target.architecture == .arm64 ? "/native-wayland" : "/sdk"),
-        OCIMount(
-            source: builder.swiftSDKRoot,
-            target: "/swift-sdk",
-            access: .readOnly),
+            target: "/native-wayland"),
     ]
-    var containerEnvironment = [
+    let containerEnvironment = [
         "CC": "/usr/bin/clang",
         "CCACHE_BASEDIR": "/src",
         "CCACHE_DIR": "/ccache",
         "CCACHE_LOGFILE": "/ccache/ccache.log",
-        "NUCLEUS_WAYLAND_SDK": target.architecture == .arm64 ? "/native-wayland" : "/sdk",
+        "NUCLEUS_WAYLAND_SDK": "/native-wayland",
         "PKG_CONFIG_LIBDIR":
             "/usr/lib/\(target.gnuArchitecture)/pkgconfig:/usr/share/pkgconfig",
     ]
-    if target.architecture == .x86_64 {
-        mounts.append(
-            OCIMount(
-                source: nativeScannerSDK,
-                target: "/native-wayland",
-                access: .readOnly))
-        containerEnvironment["PATH"] =
-            "/native-wayland/bin:/opt/cmake/bin:/opt/swift/usr/bin:/usr/lib/ccache:"
-            + "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-        containerEnvironment["PKG_CONFIG_PATH"] = "/native-wayland/lib/pkgconfig"
-        containerEnvironment["PKG_CONFIG_PATH_FOR_BUILD"] =
-            "/native-wayland/lib/pkgconfig"
-        containerEnvironment["PKG_CONFIG_LIBDIR_FOR_BUILD"] =
-            "/native-wayland/lib/pkgconfig"
-    }
     return OCIExecution(
         executionPlatform: .linuxBuild,
         artifactTarget: target.artifactTarget,

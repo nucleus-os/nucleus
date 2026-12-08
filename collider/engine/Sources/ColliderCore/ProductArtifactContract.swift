@@ -14,7 +14,7 @@ public struct ProductArtifactID: RawRepresentable, Codable, Hashable, Sendable,
 
 public enum ProductArtifactProducerTrustDomain: String, Codable, Hashable, Sendable {
     case localDeveloper = "local-developer"
-    case nucleusBuilder = "nucleus-builder"
+    case protectedMainCI = "protected-main-ci"
 }
 
 public enum ProductArtifactSourceAuthority: String, CaseIterable, Codable, Hashable,

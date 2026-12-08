@@ -87,14 +87,6 @@ enum ColliderStorageComponent {
                     safetyRoot: context.logRoot,
                     retentionPolicy: .protected),
                 StorageDeclaration(
-                    id: "apple-container-service-logs",
-                    owner: owner,
-                    producers: [.runtime("apple-container-service")],
-                    storageClass: .diagnostic,
-                    root: context.logRoot.appending("service"),
-                    safetyRoot: context.logRoot,
-                    retentionPolicy: .boundedHistory(maximumEntries: 2)),
-                StorageDeclaration(
                     id: "downloads",
                     owner: owner,
                     producers: [.runtime("download-manager")],

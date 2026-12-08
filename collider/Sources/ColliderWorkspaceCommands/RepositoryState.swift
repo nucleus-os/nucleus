@@ -329,7 +329,6 @@ struct RepositoryState {
     private func domain(of run: RunManifest) -> String {
         guard run.command.count > 1 else { return "runtime" }
         return switch run.command[1] {
-        case "swift-sdk": "swift-sdk"
         case "android": "android"
         case "cef": "cef"
         default: "runtime"

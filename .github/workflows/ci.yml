@@ -6,7 +6,7 @@ on:
       - main
     # Documentation runs no verification. Suppressing a docs-only heavy run is
     # what prevents it from joining this concurrency group and cancelling useful
-    # M2 Ultra work already in flight. Any path not
+    # work already in flight. Any path not
     # ignored here, including a source path in a mixed push, still runs the
     # complete protected-main graph.
     paths-ignore:
@@ -22,10 +22,8 @@ on:
 permissions:
   contents: read
 
-# Protected main has one tip and the machine has one execution admission, so
-# only the newest revision is worth running: a superseded one holds the
-# admission the run that replaced it is waiting for, and reports on a commit
-# nobody is on. Every admitted non-documentation push therefore shares one group
+# Protected main has one tip, so only the newest revision is worth running: a
+# superseded one reports on a commit nobody is on. Every admitted non-documentation push therefore shares one group
 # and cancels the run in flight. Documentation-only pushes never instantiate
 # this workflow and cannot enter its concurrency group. Keying this on the
 # revision made the group per-commit, so it only ever cancelled a duplicate of
@@ -93,97 +91,73 @@ jobs:
 
           printf 'revision=%s\n' "${revision}" >> "${GITHUB_OUTPUT}"
 
-  verify:
+  # Each build role verifies on its own hosted runner. A role executes its own
+  # tasks and fetches the other role's products from the task product store
+  # by identity, so the macOS role starts once the Linux role has published
+  # what it consumes. Each role job publishes every product it builds to
+  # ghcr.io/nucleus-os/products and attests the manifests, which is what lets
+  # every other machine import them.
+  verify-linux:
     needs: admission
     runs-on:
-      group: nucleus
-      labels: nucleus-m2-ultra
-    # A job that sets no timeout gets GitHub's 360-minute default, which is
-    # unrelated to the runner being self-hosted. This bound was sized for a
-    # cold sweep that built Chromium four times, about seventeen hours. The
-    # sweep builds no Chromium now, so the bound comes down once a cold sweep
-    # without it has been measured.
-    #
-    # Nothing here should normally be cold. This bounds the case where
-    # everything is, so raising it is not the answer to a sweep that got slower.
-    timeout-minutes: 1200
+      group: nucleus-protected-main
+      labels: ubuntu-26.04-x64-16core
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     env:
       NUCLEUS_PRODUCT_SOURCE_AUTHORITY: protected-main
       NUCLEUS_PRODUCT_SOURCE_COMMIT: ${{ needs.admission.outputs.revision }}
       NUCLEUS_PRODUCT_SOURCE_REF: refs/heads/main
-      NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN: nucleus-builder
+      NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN: protected-main-ci
+      NUCLEUS_PRODUCT_PUBLISH: "1"
+      NUCLEUS_PRODUCT_STORE_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Check out the admitted revision
+      - &checkout
+        name: Check out the admitted revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # Full history and tags are structurally required; shallowing this
-          # is a known trap. Provenance capture itself reads only the
-          # checked-out tree, while Collider resolves forked SwiftPM sources
-          # from immutable public revisions. Submodule repositories are source
-          # and provenance inputs, not Git remotes for package resolution.
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ needs.admission.outputs.revision }}
           submodules: false
-      - name: Check out the pinned submodules
+      - &submodules
+        name: Check out the pinned submodules
         run: tools/checkout-pinned-submodules.sh
-      # Formatting needs Xcode's own swift-format and the skill check needs
-      # Collider, so both run here, first. They report at once without stopping
-      # the sweep, and fail the job at the end, so a hygiene slip never hides a
-      # build result.
-      - name: Check Swift formatting and the Collider skill
-        id: swift-format
-        continue-on-error: true
-        run: tools/check-hygiene.sh swift skills
-      - name: Begin diagnostic capture
+      - name: Load vkms for the gpu-drm lane
+        run: sudo modprobe vkms
+      - &compiler-cache
+        name: Restore the compiler caches
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: ~/.cache/nucleus-collider/ccache
+          key: ccache-${{ runner.os }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-
+      - &setup
+        name: Set up Collider
+        run: ./collider-setup.sh
+      - &diagnostics
+        name: Begin diagnostic capture
         id: diagnostics
         run: python3 tools/ci-diagnostics.py begin
-      - name: Verify diagnostic export boundaries
-        run: python3 tools/ci-diagnostics-test.py
-      - name: Verify runner and checkout ownership
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf 'runner-user=%s runner-uid=%s\n' "$(id -un)" "$(id -u)"
-          printf 'checkout-owner=%s checkout-uid=%s\n' \
-            "$(stat -f '%Su' "${GITHUB_WORKSPACE}")" \
-            "$(stat -f '%u' "${GITHUB_WORKSPACE}")"
-          test "$(id -un)" = nucleus-builder
-          test "$(stat -f '%Su' "${GITHUB_WORKSPACE}")" = nucleus-builder
-      - name: Verify the builder host contract
-        run: collider doctor ci-macos-builder
-      - name: Verify protected main provenance
-        run: collider check protected-main-source
-      - name: Verify the catalog
+      - &verify
+        name: Verify this role
+        env:
+          NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
         run: collider verify all
-      # Publication receives the verified release; it never builds one. The
-      # sweep built it, so this only copies it out of the build store. Every
-      # verified revision hands one over, and publication itself decides
-      # whether that revision is still main's tip.
-      - name: Assemble the SDK release
-        if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
-        run: collider package sdk --output "${RUNNER_TEMP}/nucleus-sdk-release"
-      - name: Hand the SDK release to publication
-        if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      - &attest
+        name: Attest the published products
+        if: ${{ always() && hashFiles(format('{0}/product-subjects.txt', runner.temp)) != '' }}
+        uses: actions/attest@ce27ba3b4a9a139d9a20a4a07d69fabb52f1e5bc  # v3.0.0
         with:
-          name: nucleus-sdk-release-${{ github.run_id }}
-          path: ${{ runner.temp }}/nucleus-sdk-release
-          if-no-files-found: error
-          # The package carries `.claude-plugin/`, which the upload otherwise
-          # leaves out.
-          include-hidden-files: true
-          retention-days: 1
-          # The XCFramework is already a zip.
-          compression-level: 0
-      - name: Fail on Swift formatting or the Collider skill
-        if: ${{ steps.swift-format.outcome == 'failure' }}
-        run: |
-          echo "::error::Swift hygiene failed; run tools/check-hygiene.sh --fix swift skills"
-          exit 1
-      # Never invoke Collider to recover from a Collider crash. Preserve the
-      # verification outcome even if diagnostic collection itself fails.
-      - name: Collect this attempt's diagnostics
+          subject-checksums: ${{ runner.temp }}/product-subjects.txt
+          push-to-registry: false
+      - &collect
+        name: Collect this attempt's diagnostics
         if: ${{ always() && steps.diagnostics.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 2
@@ -194,15 +168,84 @@ jobs:
         if: ${{ always() && steps.diagnostics.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: collider-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          name: collider-diagnostics-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.diagnostics.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 6
+
+  verify-macos:
+    needs: [admission, verify-linux]
+    runs-on:
+      group: nucleus-protected-main
+      labels: xcode-27-xlarge
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      NUCLEUS_PRODUCT_SOURCE_AUTHORITY: protected-main
+      NUCLEUS_PRODUCT_SOURCE_COMMIT: ${{ needs.admission.outputs.revision }}
+      NUCLEUS_PRODUCT_SOURCE_REF: refs/heads/main
+      NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN: protected-main-ci
+      NUCLEUS_PRODUCT_PUBLISH: "1"
+      NUCLEUS_PRODUCT_STORE_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - *checkout
+      - *submodules
+      - name: Install the Metal compiler
+        run: xcrun --find metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - *compiler-cache
+      - *setup
+      # Formatting needs Xcode's own swift-format and the skill check needs
+      # Collider, so both run here. They fail the job at the end, so a
+      # hygiene slip never hides a build result.
+      - name: Check Swift formatting and the Collider skill
+        id: swift-format
+        continue-on-error: true
+        run: tools/check-hygiene.sh swift skills
+      - *diagnostics
+      - name: Verify protected main provenance
+        run: collider check protected-main-source
+      - *verify
+      - *attest
+      # Publication receives the verified release; it never builds one. Both
+      # roles' products are already built, so this fetches and assembles.
+      - name: Assemble the SDK release
+        if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
+        run: collider package sdk --output "${RUNNER_TEMP}/nucleus-sdk-release"
+      - name: Hand the SDK release to publication
+        if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: nucleus-sdk-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/nucleus-sdk-release
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+          compression-level: 0
+      - name: Fail on Swift formatting or the Collider skill
+        if: ${{ steps.swift-format.outcome == 'failure' }}
+        run: |
+          echo "::error::Swift hygiene failed; run tools/check-hygiene.sh --fix swift skills"
+          exit 1
+      - *collect
+      - name: Upload this attempt's diagnostics
+        if: ${{ always() && steps.diagnostics.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: collider-diagnostics-macos-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.diagnostics.outputs.path }}
           if-no-files-found: error
           retention-days: 14
           compression-level: 6
 
   # The React Native workspace's formatting, lint, and type check, and shell
-  # script lint. They need no Nucleus toolchain, so a GitHub-hosted runner
-  # checks them beside the sweep without taking the builder's admission.
+  # script lint. They need no Nucleus toolchain, so a standard runner checks
+  # them beside the role jobs.
   hygiene:
     needs: admission
     runs-on: ubuntu-26.04
@@ -226,9 +269,8 @@ jobs:
       - name: Check React Native and shell hygiene
         run: tools/check-hygiene.sh react-native shell
 
-  # Publishes the verified macOS SDK to nucleus-os/nucleus-sdk. It runs on a
-  # GitHub-hosted runner, so the builder never holds the publication
-  # credential, and the credential is a GitHub App token minted per run, scoped
+  # Publishes the verified SDK to nucleus-os/nucleus-sdk. The verifying jobs
+  # never hold the publication credential, and the credential is a GitHub App token minted per run, scoped
   # to that one repository's contents, and available only through the
   # main-only `nucleus-sdk` environment. It shares nothing with the Linux
   # package release authority. The App's client ID is a repository variable,
@@ -240,7 +282,7 @@ jobs:
   # serialized job: a push landing after the check waits for this job and then
   # publishes its newer tree on top.
   publish-sdk:
-    needs: [admission, verify, hygiene]
+    needs: [admission, verify-macos, hygiene]
     if: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID != '' }}
     runs-on: ubuntu-26.04
     environment: nucleus-sdk
@@ -307,7 +349,7 @@ jobs:
   # The samples consume the SDK the way any app does, so each new version is
   # built into every one of them, and a change that breaks a sample fails the
   # revision that made it. It runs on a stock GitHub-hosted Mac with macOS 27
-  # and Xcode's Swift 6.4, nothing of the builder's, and without a checkout:
+  # and Xcode's Swift 6.4, and without a checkout:
   # the job reads its one script at the revision.
   check-samples:
     needs: [admission, publish-sdk]
@@ -364,7 +406,7 @@ jobs:
           curl --fail --silent --show-error --location \
             "${raw}/tools/check-samples.sh" --output "${RUNNER_TEMP}/check-samples.sh"
           sudo bash "${RUNNER_TEMP}/install-swift.sh" \
-            "${raw}/swift-sdk/target-sdk-inputs.json" /opt/swift
+            "${raw}/swift-sdk/toolchain-inputs.json" /opt/swift
           echo "/opt/swift/usr/bin" >> "${GITHUB_PATH}"
       - name: Build the Linux samples against the published SDK
         env:

@@ -31,7 +31,7 @@ class DiagnosticTests(unittest.TestCase):
             (directory / "manifest.json").write_text(json.dumps({
                 "runID": name, "status": "running", "startedAt": "1970-01-01T00:%02d:%02dZ" % divmod(start, 60),
                 "provenance": {"sourceCommit": revision, "sourceAuthority": "protected-main",
-                               "producerTrustDomain": "nucleus-builder"},
+                               "producerTrustDomain": "protected-main-ci"},
                 "selectedInputHashingDurationNanoseconds": 42,
             }))
             (directory / "run.log").write_text("diagnostic output")

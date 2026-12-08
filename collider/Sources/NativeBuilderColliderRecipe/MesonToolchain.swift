@@ -1,86 +1,9 @@
 import ColliderCore
 
-/// How a meson build for a Linux target is configured inside the builder
-/// guest, and how a build directory is kept matched to that configuration.
-///
-/// Meson needs the target sysroot in three places: the compiler launch
-/// arguments, `sys_root` for pkg-config, and the sysroot library root that
-/// precedes the guest fallback. All three derive from `NucleusLinuxABI.sdkDirectoryName`
-/// here, because checking a machine file into the worktree wrote them a second
-/// time as literals and moving the ABI baseline moved only the derived copy.
-/// The compiler then took `--sysroot` from the file and `-isystem` from the
-/// command line, and no header search satisfies that pair. Command-line `-D`
-/// options replace a machine file's `[built-in options]` rather than merging
-/// with them, so the half naming the sysroot was the half that lost.
+/// Where a meson build directory records the configuration it was set up
+/// from, inside the directory itself, so the two are discarded together.
 package enum MesonToolchain {
-
-    /// The configuration document lives inside the build directory it
-    /// configured, so a directory always carries the description it was set up
-    /// from. For a cross build it is also the meson cross file.
     package static let documentName = "nucleus-configuration.ini"
-
-    /// The meson cross file for `target`, describing the toolchain that
-    /// produces it from the ARM64 builder guest.
-    package static func crossFile(for target: NativeLinuxTarget) -> String {
-        let sysroot = target.containerSwiftSDKRoot
-        let pkgConfigLibraryDirectories = [
-            "/usr/lib/\(target.gnuArchitecture)/pkgconfig",
-            "/usr/share/pkgconfig",
-        ]
-        return """
-            [binaries]
-            c = \(mesonArray(["clang", "--target=\(target.targetTriple)", "--sysroot=\(sysroot)"]))
-            cpp = \(mesonArray(["clang++", "--target=\(target.targetTriple)", "--sysroot=\(sysroot)"]))
-            ar = '/opt/swift/usr/bin/llvm-ar'
-            pkg-config = 'pkg-config'
-
-            [host_machine]
-            system = 'linux'
-            cpu_family = '\(target.mesonCPUFamily)'
-            cpu = '\(target.mesonCPUFamily)'
-            endian = 'little'
-
-            [properties]
-            sys_root = '\(sysroot)'
-            pkg_config_libdir = \(mesonArray(pkgConfigLibraryDirectories))
-
-            [built-in options]
-            c_args = \(mesonArray(fallbackIncludeArguments(for: target)))
-            cpp_args = \(mesonArray(fallbackIncludeArguments(for: target)))
-            c_link_args = \(mesonArray(cLinkArguments(for: target) + fallbackLibraryArguments(for: target)))
-            cpp_link_args = \(mesonArray(cLinkArguments(for: target) + fallbackLibraryArguments(for: target)))
-            """
-    }
-
-    private static func cLinkArguments(for target: NativeLinuxTarget) -> [String] {
-        ["-fuse-ld=lld", "-L" + target.containerSysrootLibraryRoot]
-    }
-
-    // The builder guest carries headers and libraries for both target
-    // architectures, and a cross build reaches for them where the pinned
-    // sysroot does not carry what the source expects: Wayland links `libffi`
-    // from there. Both fall back rather than lead, and that ordering is the
-    // whole of the guarantee — the sysroot decides what a product compiles and
-    // links against wherever it carries the header or library at all, and the
-    // guest supplies only what the sysroot does not pin. A native build has
-    // both trees on its default search paths already, which is why these
-    // appear in the cross file rather than in the options every target passes.
-
-    private static func fallbackIncludeArguments(
-        for target: NativeLinuxTarget
-    ) -> [String] {
-        ["-idirafter/usr/include", "-idirafter/usr/include/\(target.gnuArchitecture)"]
-    }
-
-    private static func fallbackLibraryArguments(
-        for target: NativeLinuxTarget
-    ) -> [String] {
-        ["-L/usr/lib/\(target.gnuArchitecture)"]
-    }
-
-    private static func mesonArray(_ elements: [String]) -> String {
-        "[" + elements.map { "'" + $0 + "'" }.joined(separator: ", ") + "]"
-    }
 }
 
 /// A meson build directory, the configuration that produced it, and the shell
@@ -114,25 +37,15 @@ package struct MesonBuildDirectory: Sendable {
     }
 
     package var configureArguments: [String] {
-        var arguments = ["meson", "setup", path, sourcePath] + options
-        // A cross build targets the Nucleus sysroot, because the builder
-        // guest's own toolchain cannot produce the target at all. A native
-        // build takes the guest's toolchain: Wayland, the only consumer, is a
-        // build-time SDK for libraries Nucleus never ships.
-        if target.isCrossCompiledInBuilder {
-            arguments.append("--cross-file=" + documentPath)
-        }
-        return arguments
+        // Every Linux build is native on the linux-x86_64 role, with the host's
+        // toolchain.
+        ["meson", "setup", path, sourcePath] + options
     }
 
-    /// The document recording what this directory was configured from. A cross
-    /// build's document is its machine file; a native build's records only the
+    /// The document recording what this directory was configured from: the
     /// configure command, which is the whole of what meson was told.
     package var documentContent: String {
-        let configuration = configureArguments.joined(separator: " ")
-        let header = "# nucleus-configuration: \(configuration)"
-        guard target.isCrossCompiledInBuilder else { return header }
-        return header + "\n" + MesonToolchain.crossFile(for: target)
+        "# nucleus-configuration: " + configureArguments.joined(separator: " ")
     }
 
     /// Shell that materializes the configuration document, discards a build
@@ -141,12 +54,10 @@ package struct MesonBuildDirectory: Sendable {
     ///
     /// The configure command is not the whole configuration. Meson resolves
     /// dependencies to absolute library paths when it sets a directory up and
-    /// never re-resolves them, and those libraries come from the builder guest
-    /// (natively, and as the cross build's fallback) and from the sysroot. The
-    /// document therefore also records a fingerprint of the guest's installed
-    /// packages and, for a cross build, of the sysroot's file tree, so a new
-    /// builder image or sysroot discards the directory instead of leaving Ninja
-    /// naming a library the new environment does not have.
+    /// never re-resolves them, and those libraries come from the build host's
+    /// installed packages. The document therefore also records a fingerprint of
+    /// those packages, so a changed host discards the directory instead of
+    /// leaving Ninja naming a library the new environment does not have.
     ///
     /// The document is written beside meson's own state inside the build
     /// directory, so the two are discarded together and can never disagree.
@@ -164,7 +75,7 @@ package struct MesonBuildDirectory: Sendable {
             \(documentContent)
             NUCLEUS_MESON_CONFIGURATION
             printf '# nucleus-environment: %s\\n' "$( {
-                dpkg-query -W -f='${Package} ${Version} ${Architecture}\\n'\(environmentSysrootListing)
+                dpkg-query -W -f='${Package} ${Version} ${Architecture}\\n'
             } | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" >> \(shellQuoted(pending))
             if ! cmp -s \(shellQuoted(pending)) \(shellQuoted(documentPath)); then
                 rm -rf \(shellQuoted(path))
@@ -176,11 +87,6 @@ package struct MesonBuildDirectory: Sendable {
                     || { status=$?; cat \(shellQuoted(path + "/meson-logs/meson-log.txt")); exit $status; }
             fi
             """
-    }
-
-    private var environmentSysrootListing: String {
-        guard target.isCrossCompiledInBuilder else { return "" }
-        return "\n    find " + shellQuoted(target.containerSwiftSDKRoot) + " -printf '%P %s %l\\n'"
     }
 
     private func shellQuoted(_ argument: String) -> String {

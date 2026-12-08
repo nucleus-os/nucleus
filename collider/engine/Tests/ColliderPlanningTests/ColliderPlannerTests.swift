@@ -332,29 +332,35 @@ import Testing
             id: TaskID(rawValue: "fixture.placement"),
             component: ComponentID(rawValue: "fixture"),
             action: action)
+        let consumer = TaskDeclaration(
+            id: TaskID(rawValue: "fixture.consumer"),
+            component: ComponentID(rawValue: "fixture"),
+            dependencies: [task.id])
         let services = deterministicHashingServices(role: role)
         let plan = try await ColliderPlanner().plan(
-            graph: TaskGraph([task]),
-            selected: [task.id],
+            graph: TaskGraph([task, consumer]),
+            selected: [consumer.id],
             rebuildSelected: false,
             lowerings: [],
             services: services)
-        return try #require(plan.declaredEntries.first).identity
+        return try #require(plan.declaredEntries.first { $0.task == task.id }).identity
     }
 
-    let armExecution = try await identity(
-        execution: .linuxARM64OCI,
+    // A product is fetched across roles by identity, so the role that plans a
+    // task never changes it; what it executes on and produces does.
+    let onMacOS = try await identity(
+        execution: .linuxX86_64Native,
         artifact: .linuxX86_64)
-    let amdExecution = try await identity(
+    let onLinux = try await identity(
         role: .linuxX86_64,
         execution: .linuxX86_64Native,
         artifact: .linuxX86_64)
-    let armArtifact = try await identity(
-        execution: .linuxARM64OCI,
-        artifact: .linuxARM64)
+    let macOSArtifact = try await identity(
+        execution: .macOSARM64Native,
+        artifact: ArtifactTarget(operatingSystem: .macOS, architecture: .arm64, abi: "darwin"))
 
-    #expect(armExecution != amdExecution)
-    #expect(armExecution != armArtifact)
+    #expect(onMacOS == onLinux)
+    #expect(onMacOS != macOSArtifact)
 }
 
 @Test func planningPlacesTasksByBuildRole() async throws {
@@ -362,7 +368,7 @@ import Testing
         role: BuildRole,
         execution: ExecutionPlatform,
         artifact: ArtifactTarget
-    ) async throws -> TaskExecutionCoordinates? {
+    ) async throws -> TaskPlanEntry {
         let action = try AnyColliderAction(
             PlacementIdentityAction(
                 executionPlatform: execution,
@@ -371,37 +377,53 @@ import Testing
             id: TaskID(rawValue: "fixture.placement"),
             component: ComponentID(rawValue: "fixture"),
             action: action)
+        let consumer = TaskDeclaration(
+            id: TaskID(rawValue: "fixture.consumer"),
+            component: ComponentID(rawValue: "fixture"),
+            dependencies: [task.id])
         let plan = try await ColliderPlanner().plan(
-            graph: TaskGraph([task]),
-            selected: [task.id],
+            graph: TaskGraph([task, consumer]),
+            selected: [consumer.id],
             rebuildSelected: false,
             lowerings: [],
             services: deterministicHashingServices(role: role))
-        return try #require(plan.declaredEntries.first).coordinates
+        return try #require(plan.declaredEntries.first { $0.task == task.id })
     }
 
-    let guest = try await plan(
-        role: .macOSARM64, execution: .linuxARM64OCI, artifact: .linuxARM64)
-    #expect(guest?.backend == .appleContainer)
     let linux = try await plan(
         role: .linuxX86_64, execution: .linuxX86_64Native, artifact: .linuxX86_64)
-    #expect(linux?.backend == .bubblewrap)
-    #expect(linux?.runner == BuildRole.linuxX86_64.runner)
+    #expect(linux.coordinates?.backend == .bubblewrap)
+    #expect(linux.coordinates?.runner == BuildRole.linuxX86_64.runner)
+    #expect(linux.foreignRole == nil)
 
-    do {
-        _ = try await plan(
-            role: .linuxX86_64, execution: .macOSARM64Native, artifact: .linuxX86_64)
-        Issue.record("a macOS action planned on the Linux role")
-    } catch let failure as ColliderPlanningFailure {
-        #expect(
-            failure.description
-                == "native/macos/arm64 executes on the macos-arm64 build role; "
-                + "this host is linux-x86_64")
-    }
-    await #expect(throws: ColliderPlanningFailure.self) {
-        _ = try await plan(
-            role: .macOSARM64, execution: .linuxX86_64Native, artifact: .linuxX86_64)
-    }
+    // The macOS role never executes Linux work: it fetches the product.
+    let fetched = try await plan(
+        role: .macOSARM64, execution: .linuxX86_64Native, artifact: .linuxX86_64)
+    #expect(fetched.coordinates == nil)
+    #expect(fetched.foreignRole == .linuxX86_64)
+
+    let macOS = try await plan(
+        role: .linuxX86_64, execution: .macOSARM64Native,
+        artifact: ArtifactTarget(operatingSystem: .macOS, architecture: .arm64, abi: "darwin"))
+    #expect(macOS.foreignRole == .macOSARM64)
+}
+
+@Test func otherRoleTasksNothingHereConsumesLeaveThePlan() async throws {
+    let action = try AnyColliderAction(
+        PlacementIdentityAction(
+            executionPlatform: .linuxX86_64Native,
+            artifactTarget: .linuxX86_64))
+    let linuxOnly = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.linux-test"),
+        component: ComponentID(rawValue: "fixture"),
+        action: action)
+    let plan = try await ColliderPlanner().plan(
+        graph: TaskGraph([linuxOnly]),
+        selected: [linuxOnly.id],
+        rebuildSelected: false,
+        lowerings: [],
+        services: deterministicHashingServices(role: .macOSARM64))
+    #expect(plan.declaredEntries.isEmpty)
 }
 
 @Test func taskIdentityIsStableAcrossWorkspaceAndCacheRelocation() async throws {
@@ -501,7 +523,7 @@ import Testing
     }
 
     let developer = try await plannedIdentity(account: "maddy")
-    let builder = try await plannedIdentity(account: "nucleus-builder")
+    let builder = try await plannedIdentity(account: "protected-main-ci")
 
     #expect(developer == builder)
 }

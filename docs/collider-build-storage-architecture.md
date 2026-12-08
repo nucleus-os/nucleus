@@ -47,10 +47,8 @@ user's login session. Editor SwiftPM scratch also stays in that user's
 Developer directory. Collider uses the default macOS Data filesystem. On Linux
 the roots are the account's XDG base directories.
 
-The provisioned machine store under `/Library/Nucleus/Collider`, written by the
-`nucleus-builder` account, and the sparse container volumes that hold
-case-sensitive Linux work on macOS are deleted by Phases 6 and 7 of the hosted
-CI plan.
+No machine-wide store exists: each account owns its store, and CI's is the
+job's own, warmed only from the product store.
 
 ## Sandbox Boundary
 
@@ -120,19 +118,11 @@ still enforced by the action filesystem but is never reported or reclaimed as
 Collider cache state.
 
 Persistent workspace identity consists of its owner key, artifact target, and
-role. Collider derives a checkout-scoped Apple volume name from that identity,
-creates and validates the volume through Apple container's Swift API, attaches
-it only for the action lifetime, and reports or removes it through Collider's
-storage operations. A recipe declares capacity, retention, guest target, and
-access; it does not manipulate the backing image. The EXT4 format and its 64
-MiB writeback journal are the Apple-container backend's policy.
-
-The Apple container service stores its application state and natural `volumes`
-subdirectory under `apple-container` in the resolved build-state root.
-These sparse image files live on the default macOS Data filesystem; Apple
-container owns EXT4 creation, formatting, attachment, and exclusive-use
-enforcement. DiskImageKit is not part of the build-workspace path because it
-would duplicate that ownership.
+role. On the Linux role a persistent workspace is a directory in the store,
+one per identity, that the bubblewrap sandbox binds only for the action
+lifetime; Collider reports and removes it through its storage operations. A
+recipe declares capacity, retention, guest target, and access; it does not
+manipulate the backing directory.
 
 The component graph is the workspace lifecycle registry. A workspace used by
 exactly one component belongs to that component; a workspace intentionally used
