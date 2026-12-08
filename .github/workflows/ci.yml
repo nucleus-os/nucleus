@@ -36,11 +36,6 @@ concurrency:
   group: protected-main-verification-${{ github.event_name == 'workflow_dispatch' && format('revision-{0}', inputs.revision) || 'push' }}
   cancel-in-progress: true
 
-# macOS jobs build with the newest Xcode the xcode-27 image carries rather than
-# its default; Linux jobs ignore this.
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-
 jobs:
   admission:
     runs-on: ubuntu-26.04
@@ -232,6 +227,12 @@ jobs:
     env: *publishing-env
     strategy: *dependencies-part
     steps:
+      # macOS jobs build with the newest Xcode the xcode-27 image carries
+      # rather than its default. Linux jobs must not see DEVELOPER_DIR:
+      # swift-build reads it on every platform.
+      - &xcode
+        name: Select Xcode 27.2
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "${GITHUB_ENV}"
       - *checkout
       - *submodules
       - &metal
@@ -273,6 +274,7 @@ jobs:
     permissions: *publishing
     env: *publishing-env
     steps:
+      - *xcode
       - *checkout
       - *submodules
       - *metal
@@ -329,6 +331,7 @@ jobs:
     env: *publishing-env
     strategy: *cross-role-part
     steps:
+      - *xcode
       - *checkout
       - *submodules
       - *metal
@@ -358,6 +361,7 @@ jobs:
       NUCLEUS_PRODUCT_SOURCE_REF: refs/heads/main
       GH_TOKEN: ${{ github.token }}
     steps:
+      - *xcode
       - *checkout
       - *submodules
       - *setup
@@ -490,6 +494,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 120
     steps:
+      - *xcode
       - name: Show the toolchain and install the Metal compiler
         run: |
           set -euo pipefail
