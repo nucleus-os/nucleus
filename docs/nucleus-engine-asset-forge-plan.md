@@ -13,13 +13,15 @@ person or an explicit auto-approval policy approves them, and nothing
 unpublished reaches a project.
 
 - **Control plane and model servers.** `nucleus-forge` is the control plane: a
-  Swift service built by Collider and delivered as a Linux package for the GPU
+  Swift service of the engine's closed tier under the
+  [engine product boundary plan](nucleus-engine-product-boundary-plan.md),
+  built in the engine repository and delivered as a Linux package for the GPU
   host, run as systemd user units. It schedules, stores, validates, and
   publishes, and never runs inference. Every runtime that holds a model is a
   **model server**: a long-running process implementing one gRPC service
   (`health`, `capabilities`, `load`, `unload`, streaming inference with
   progress and outputs, cancellation, and deadlines) defined once in
-  `engine/forge/proto/`, with Swift and Python bindings generated from it.
+  `forge/proto/`, with Swift and Python bindings generated from it.
   A model server process is the unit of residency: the forge frees a GPU by
   stopping the process that holds it.
 - **Capabilities and model server packages.** The forge defines capabilities
@@ -33,7 +35,7 @@ unpublished reaches a project.
   by digest. A host installs packages from pinned sources with `nucleus-forge
   servers add` and records them in its own configuration; the forge never
   assumes a particular model. Nucleus maintains a qualified set of reference
-  packages in `engine/forge/servers/` in the same format (Python generation
+  packages in `forge/servers/` in the same format (Python generation
   servers in their own `uv` environments, a ComfyUI adapter, and the MLX review
   cascade), which hosts install by default and may replace.
 - **Pipelines are data.** A pipeline is a declared graph of capabilities with
@@ -118,13 +120,13 @@ against the contract and by test-cooking it before review.
 
 ## Phase 1 — Build the service core
 
-`engine/forge/` holds `NucleusForgeProtocol`, the `nucleus-forge` service, and
-`NucleusForgeClient`. The service implements the SQLite store, the
-content-addressed file store, idempotent job submission, the candidate
-lifecycle, recovery after restart, lane registration, dispatch to model
-servers over the gRPC protocol, and the read side of the API: version, health,
-capabilities, lanes, jobs, candidates, and files. Mock model servers with
-configurable duration, memory, and failure modes drive the tests over Unix
+The engine repository's `forge/` holds `NucleusForgeProtocol`, the
+`nucleus-forge` service, and `NucleusForgeClient`. The service implements the
+SQLite store, the content-addressed file store, idempotent job submission, the
+candidate lifecycle, recovery after restart, lane registration, dispatch to
+model servers over the gRPC protocol, and the read side of the API: version,
+health, capabilities, lanes, jobs, candidates, and files. Mock model servers
+with configurable duration, memory, and failure modes drive the tests over Unix
 sockets and over mutual TLS. `nucleus forge` in the project tool is the client
 CLI: enroll, submit, status, wait, candidates, and pull.
 
@@ -138,9 +140,10 @@ refused.
 ## Phase 2 — Install model server packages and deploy
 
 Model server packages gain their manifest, installation with `nucleus-forge
-servers add`, and verification of their locks. Collider builds `nucleus-forge`
-for Linux x86_64 with systemd user units and for macOS arm64 with
-launchd agents. `nucleus-forge doctor` reports GPUs by UUID, driver and
+servers add`, and verification of their locks. The engine repository builds
+`nucleus-forge` for Linux x86_64 with systemd user units, packaged through
+`collider-engine`'s `LinuxPackageAssembly`, and for macOS arm64 with launchd
+agents. `nucleus-forge doctor` reports GPUs by UUID, driver and
 CUDA versions, memory, disk, the firewall state, model server environments,
 models, lanes, enrolled devices, and store integrity. `nucleus-forge envs
 sync` materializes each model server's locked environment and `nucleus-forge models fetch` downloads the weights each
@@ -165,7 +168,7 @@ Blender renders with Cycles on its lane.
 `nucleus-forge evaluate <capability>` runs every installed model server for a
 capability over an evaluation set and records outputs, scores, timings, memory
 peaks, and licence classes, so any host qualifies its own choices.
-`engine/forge/evaluation/` holds the reference evaluation set, which hosts
+`forge/evaluation/` holds the reference evaluation set, which hosts
 extend with their own items: round trips with a
 known answer, rendering Cutaway fixtures from one view and reconstructing them
 through image-to-3D, scored by shape distance, scale, silhouette, and texture;

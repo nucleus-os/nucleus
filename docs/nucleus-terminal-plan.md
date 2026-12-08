@@ -12,11 +12,14 @@ VT parsing, screen and scrollback state, Unicode cell widths, and key encoding;
 Nucleus owns the pseudo-terminal, threading, rendering, input, and the view.
 The Ghostty application, its renderer, its font stack, and its platform
 frontends are not used, and Nucleus carries no fork of them. The component is
-three root-package targets consumed by any Nucleus application:
-`NucleusTerminalCore`, `NucleusPTY`, and `TerminalView`. Its first consumer
-is the game engine's debug console, and it lands with game engine
-development. In the engine editor, terminals are items of the workspace
-windows of the [Nucleus code editor](nucleus-code-editor-plan.md). If the deferred [Collider UI](collider-ui-plan.md) resumes, its
+three root-package targets, `NucleusTerminalCore`, `NucleusPTY`, and
+`TerminalView`, published in the SDK as the `NucleusTerminal` product with
+libghostty-vt's archives as a binary target, so any Nucleus application
+consumes it, the proprietary engine editor included. Its first consumer is
+the game engine's debug console, and it lands with game engine development.
+In the engine editor, terminals are items of the workspace windows of the
+[Nucleus code editor](nucleus-code-editor-plan.md). If the deferred
+[Collider UI](collider-ui-plan.md) resumes, its
 terminal pane is a second consumer.
 
 The terminal grid is the sole authority on where text is drawn. libghostty-vt

@@ -21,12 +21,12 @@ window, focus, key-binding, or container machinery of their own:
   of an application reaches the process already running;
 - split, tab, and outline views arrange an application's content.
 
-Commands, windows, and views are public `Nucleus` API: each lands with its
-doc comments, and the SDK skill teaches it in the same change. The frame-time
-report is `package` API, because its consumers are first-party gates. Every
-view follows the [UI authoring model](ui-authoring-model.md): a retained view
-mutated through its properties, built with the view builder, with no
-reconciler.
+Commands, windows, views, and the frame-time report are public `Nucleus` API:
+each lands with its doc comments, and the SDK skill teaches it in the same
+change. The engine repository's frame-budget gates read the report through the
+published SDK. Every view follows the
+[UI authoring model](ui-authoring-model.md): a retained view mutated through
+its properties, built with the view builder, with no reconciler.
 
 Each platform window is a `WindowScene` with a `UIContext` of its own, and a
 view never moves between contexts. Content that moves between windows is a

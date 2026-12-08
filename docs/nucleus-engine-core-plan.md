@@ -4,12 +4,16 @@ Status: active.
 
 ## Invariant
 
-`NucleusEngine` is the Nucleus real-time 3D engine and a supported external
-Swift product, published through the
-[Swift SDK distribution](swift-sdk-distribution-plan.md) beside `Nucleus`.
-Anyone builds a game on it as an engine project; Homo Infinitus is one such
-project and owns no engine code. The engine's source lives in the monorepo's
-top-level `engine/` directory as root-package targets.
+`NucleusEngine` is the Nucleus real-time 3D engine, the source-available tier
+of the [engine product boundary plan](nucleus-engine-product-boundary-plan.md).
+Licensees build games on it as engine projects; Homo Infinitus is one such
+project and owns no engine code. The engine's source lives in the engine
+repository, `nucleus-os/nucleus-engine`, which builds against the published
+SDK and delivers the engine to licensees in the engine release. Its GPU layer
+is the platform's `NucleusGPU`, developed in this repository. Phase 3 of the
+boundary plan moves the engine's shaders to the engine repository, where every
+later phase here runs except Phase 6's Vulkan backend and Slang compiler,
+which move into the platform's GPU plan.
 
 The engine is the Swift engine the Homo Infinitus Swift port began, moved
 rather than rewritten, and it keeps that port's design:

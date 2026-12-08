@@ -4,9 +4,12 @@ Status: active.
 
 ## Invariant
 
-A game made with `NucleusEngine` is an engine project: a directory anyone
-creates, builds, runs, and ships with Nucleus's released tools and no Nucleus
-checkout. A project contains:
+A game made with `NucleusEngine` is an engine project: a directory a licensee
+creates, builds, runs, and ships with the engine's released tools and no
+Nucleus checkout. The tools are the engine's closed tier and the runtime its
+source-available tier under the
+[engine product boundary plan](nucleus-engine-product-boundary-plan.md). A
+project contains:
 
 - `project.json`: the project's name, entry scene, and export targets;
 - `scripts/`: TypeScript gameplay and React Native UI;
@@ -14,7 +17,7 @@ checkout. A project contains:
   back byte for byte when nothing changed;
 - `assets/`: source assets;
 - `native/`: an optional Swift package of project modules, depending on
-  `NucleusEngine` through the published SDK;
+  `NucleusEngine` through the engine release, `nucleus.engine`;
 - `editor/`: optional React Native editor extensions;
 - `tests/`: scenario tests and their recorded inputs and goldens.
 
@@ -58,23 +61,27 @@ disabled.
 ## Phase 1 — Make Collider's engine libraries consumable by the project tool
 
 The libraries of `collider/engine` that a host-only build needs (task graph,
-planning, content-addressed store, discovered inputs, run records) become
-products the project tool depends on. Anything they assume about the Nucleus
-checkout or the Linux sandbox moves into Collider's own package.
+planning, content-addressed store, discovered inputs, run records) become the
+products of `collider-engine`, a generated package that protected main
+publishes beside `nucleus-sdk` from the same revision and that the engine
+repository depends on. Anything they assume about the Nucleus checkout or the
+Linux sandbox moves into Collider's own package.
 
-Gate: Collider's host test suites pass, and a fixture tool graph built on the
-libraries alone runs, caches, and reuses tasks in a temporary store.
+Gate: Collider's host test suites pass, and a fixture tool graph that
+resolves the published `collider-engine` and builds on it alone runs, caches,
+and reuses tasks in a temporary store.
 
 ## Phase 2 — Build the project format and the `nucleus` tool
 
-`engine/tools/nucleus` is the tool's executable. `nucleus new` creates a
-project from a template; `nucleus build` compiles the project's native package
-against the SDK, cooks its assets through the engine's asset APIs, compiles its
-shaders, and bundles its scripts with Metro into Hermes bytecode; `nucleus
-run` builds and launches a development build. `project.json` and the scene and
-prefab formats are `Codable` engine types. The tool provisions the pinned
-toolchain on first use for its engine version and records what it uses in the
-project's lock file.
+The engine repository's `tools/nucleus` is the tool's executable. `nucleus new`
+creates a project from a template; `nucleus build` compiles the project's
+native package against the engine release, which Phase 4 of the boundary plan
+delivers with this phase, cooks its assets through the engine's asset APIs,
+compiles its shaders, and bundles its scripts with Metro into Hermes bytecode;
+`nucleus run` builds and launches a development build. `project.json` and the
+scene and prefab formats are `Codable` engine types. The tool provisions the
+pinned toolchain on first use for its engine version and records what it uses
+in the project's lock file.
 
 Gate: on a Mac with no Nucleus checkout, `nucleus new` followed by `nucleus run`
 opens a window showing the template scene; an unchanged rebuild reuses every
@@ -247,29 +254,32 @@ at resolution.
 
 `nucleus export --target macos-arm64` produces a signed, notarized
 application bundle, and `--target linux-x86_64` produces Linux packages
-through the Nucleus Linux packaging library. Each
-contains the engine binary, the project's and its addons' game modules, the
-Hermes bytecode bundles, and the cooked asset packs, and nothing that
-development builds, the editor, or cooking alone need. A server export contains
-only simulation contributions and runs headless.
+through Collider's Linux packaging library, `LinuxPackageAssembly`, which
+moves into `collider-engine` with this phase. Each contains the engine binary,
+the project's and its addons' game modules, the Hermes bytecode bundles, the
+cooked asset packs, and the third-party notices of everything it links, and
+nothing that development builds, the editor, or cooking alone need. A server
+export contains only simulation contributions and runs headless.
 
 Gate: an exported game runs on a clean macOS install and on a clean Ubuntu
 26.04 install with no developer tools present.
 
 ## Phase 11 — Publish the tool and the editor
 
-Each SDK release publishes the `nucleus` tool and the editor as signed
-artifacts for macOS and Linux, built from the same protected-main revision as
-the SDK tag.
+Each engine release publishes the `nucleus` tool and the editor as signed
+artifacts for macOS and Linux, built by the engine repository's CI from the
+release's revision, packaged by the export of Phase 10 with the third-party
+notices of everything they contain, and served beside the release to
+licensees.
 
 Gate: installing the published artifacts on a clean machine creates, runs, and
 exports the template project.
 
 ## Phase 12 — Move Cutaway and Homo Infinitus onto projects
 
-The Cutaway sample becomes an engine project in `nucleus-os/samples`, built
-by `nucleus`. Homo Infinitus becomes
-an engine project in its own repository, built with the published tool.
+The Cutaway sample becomes an engine project in the engine repository's
+`samples/`, built by `nucleus`. Homo Infinitus becomes an engine project in
+its own repository, built with the published tool.
 
 Gate: Cutaway's tests pass and it runs when built as a project, and Homo
-Infinitus builds, runs, and exports with the published tool and SDK.
+Infinitus builds, runs, and exports with the published tool and engine release.

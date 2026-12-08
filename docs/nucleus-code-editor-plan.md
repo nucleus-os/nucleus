@@ -1,6 +1,9 @@
 # Nucleus code editor plan
 
-Status: active. Phases 1 and 2, the buffer and syntax, need no UI. Phase 3
+Status: active. Phase 1 follows Phase 3 of the
+[engine product boundary plan](nucleus-engine-product-boundary-plan.md), which
+creates the engine repository the editor is built in. Phases 1 and 2, the
+buffer and syntax, need no UI. Phase 3
 follows Phase 7 of the [macOS Metal app host plan](macos-metal-app-host-plan.md)
 and Phase 2 of the [Linux application host plan](linux-app-host-plan.md), which
 bring text input to both hosts; the
@@ -31,10 +34,13 @@ JavaScript, in its gameplay scripts, React Native UI, and Nitro specs. Then
 Slang for shaders, JSON for `project.json`, `addon.json`, `tsconfig.json`, and
 `package.json`, and Markdown.
 
-The component is root-package targets in `engine/Sources`, compiled with the
-engine's Swift settings and `package`-visible. The engine editor application
-consumes them, `NucleusEngine` does not re-export them, and no exported game
-links them:
+The component is part of the engine's closed tier under the
+[engine product boundary plan](nucleus-engine-product-boundary-plan.md):
+targets of the engine repository's root package, compiled with the engine's
+Swift settings and `package`-visible within it. It reaches the platform only
+through the public API of the published SDK. The engine editor application
+consumes it, `NucleusEngine` does not re-export it, the engine release carries
+none of it, and no exported game links it:
 
 - `CodeBuffer`: the rope, buffers, anchors, transactions, multibuffers, and line
   diff, with no UI dependency;
@@ -111,10 +117,9 @@ still never builds, cooks, or runs project code.
   `swiftlang/swift-tools-protocols`, the LSP types and JSON-RPC transport
   sourcekit-lsp itself uses. DAP has no Swift package, so
   `DebugAdapterClient` declares the `Codable` messages it uses.
-- **Third-party native code arrives prebuilt.** tree-sitter, its grammars, and
-  PCRE2 are C, so they are `native-deps` prebuilts under the
-  [prebuilt native dependencies plan](prebuilt-native-dependencies-plan.md):
-  `tree-sitter` and `pcre2`, for `macos-arm64` and `linux-x86_64`.
+- **Third-party native code compiles in the engine repository.** tree-sitter,
+  its grammars, and PCRE2 are C submodules of the engine repository, compiled
+  as SwiftPM targets as the rest of its third-party code is.
 - **Version control through the `git` command.** Git's own porcelain and
   batch interfaces serve status, blobs, and blame, with no library binding.
 
@@ -167,12 +172,12 @@ changed lines.
 
 ## Phase 2 — Parse syntax
 
-The `tree-sitter` prebuilt carries tree-sitter and the grammars for Swift, C,
-C++, TypeScript and TSX, JavaScript, JSON, Markdown and its inline grammar, and
-Slang, each a submodule pinned at a revision that includes its generated
-parser, so no build runs the grammar generator. `CodeSyntax` wraps the library
-in a Swift API over parsers, trees, queries, and cursors. A parser reads the
-rope through tree-sitter's chunked input callback, never a contiguous copy.
+The editor compiles tree-sitter and the grammars for Swift, C, C++, TypeScript
+and TSX, JavaScript, JSON, Markdown and its inline grammar, and Slang, each a
+submodule pinned at a revision that includes its generated parser, so no build
+runs the grammar generator. `CodeSyntax` wraps the library in a Swift API over
+parsers, trees, queries, and cursors. A parser reads the rope through
+tree-sitter's chunked input callback, never a contiguous copy.
 
 A language is a definition: its grammar; the file names and extensions it
 claims (`.h` claims C++, because a project's headers are interop headers); its
@@ -317,15 +322,14 @@ focus and before the editor builds, plays, launches, or reloads anything, so
 what runs is what is shown. `.editorconfig` sets each file's indentation, tab
 width, final newline, and trailing-whitespace policy.
 
-Search runs on PCRE2 with its JIT compiler, from the `pcre2` prebuilt, with
-literal, regular-expression, case, and whole-word modes. The signed macOS
-application carries the hardened runtime's JIT entitlement for it. Find in a
-buffer highlights matches in view first and counts the rest in the
-background, and replace applies as one transaction. Project search scans
-files in parallel off the main actor, reading open buffers from their
-snapshots rather than from disk. It streams results into a multibuffer with
-context lines, in which matches edit in place, and replace-all edits each
-buffer as one transaction.
+Search runs on PCRE2 with its JIT compiler, with literal, regular-expression,
+case, and whole-word modes. The signed macOS application carries the hardened
+runtime's JIT entitlement for it. Find in a buffer highlights matches in view
+first and counts the rest in the background, and replace applies as one
+transaction. Project search scans files in parallel off the main actor, reading
+open buffers from their snapshots rather than from disk. It streams results
+into a multibuffer with context lines, in which matches edit in place, and
+replace-all edits each buffer as one transaction.
 
 Gate: project search over a 100,000-file fixture tree returns exactly the
 matches of a reference scan while the frame budget holds; results for an open
@@ -336,12 +340,13 @@ buffer shows the disk version for resolution.
 
 ## Phase 5 — Build workspace windows
 
-The editor application, the executable target `engine/tools/editor`, is a
-single-instance application under Phase 3 of the foundations plan: one process
-per login session holds every window, and launching it with a project opens or
-raises that project's window in the running process. Its workspace windows
-form a `WindowGroup` whose value names a window and its workspace, so a
-command opens another window over the same workspace.
+The editor application, the engine repository's executable target
+`tools/editor`, is a single-instance application under Phase 3 of the
+foundations plan: one process per login session holds every window, and
+launching it with a project opens or raises that project's window in the
+running process. Its workspace windows form a `WindowGroup` whose value names a
+window and its workspace, so a command opens another window over the same
+workspace.
 
 A workspace window's content is a tree of `SplitView`s whose leaves are
 `TabView` panes. A tab holds an item: a code editor; a terminal, which is a

@@ -93,7 +93,7 @@ fields by name.
 
 ## Phase 3 — Author gameplay with React
 
-`@nucleus-os/engine-react` is a React reconciler driven by the gameplay
+`@nucleus-engine/react` is a React reconciler driven by the gameplay
 runtime's tick. Rendering and committing are synchronous: a state change
 schedules nothing, and the reconciler renders at one point in the tick, after
 input and before the first system. A host component per entity and per

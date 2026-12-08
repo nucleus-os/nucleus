@@ -116,29 +116,36 @@ Linux SDK above.
 
 ### Engine
 
-1. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
+1. Complete Phases 1 through 3 of the
+   [engine product boundary plan](nucleus-engine-product-boundary-plan.md):
+   the platform relicensed under Apache-2.0 with its third-party notices, no
+   copyleft code in what applications link, and the engine split into the
+   private `nucleus-os/nucleus-engine` repository, with the GPU layer kept
+   here as `NucleusGPU`. Its Phase 4, delivering the engine to licensees,
+   lands with projects and editor Phase 2.
+2. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
    asset, bake, and renderer port,
    the world runtime, the Vulkan backend with Slang, and physics and audio.
-2. Complete the [Nitro plan](nitro-plan.md): first-party modules on Nitro,
+3. Complete the [Nitro plan](nitro-plan.md): first-party modules on Nitro,
    then engine contexts, commands, and the editor proxy.
-3. Complete [engine scripting](nucleus-engine-scripting-plan.md): the
+4. Complete [engine scripting](nucleus-engine-scripting-plan.md): the
    deterministic TypeScript gameplay runtime, state-preserving reload,
    gameplay authored as plain systems or with React through a tick-driven
    reconciler, React Native UI over the world, and application surfaces such
    as three.js minigames embedded in the world.
-4. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
+5. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
    layouts derived from component schemas, TypeScript shader functions
    translated to Slang, and declarative compute passes, materials, and post
    effects with shader reload.
-5. Complete the
+6. Complete the
    [NucleusUI desktop foundations](nucleus-ui-desktop-foundations-plan.md):
    the frame-time report every frame budget reads, windows opened and closed
    while running with single-instance launch, and split, tab, and outline
    views.
-6. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+7. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`
    with programming ligatures, for the game engine's debug console.
-7. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
+8. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
    buffer, a display map drawn in retained bands with ligatures, proportional
    fonts, and a minimap, tree-sitter syntax, project search, workspace
    windows of code editors and terminals, version control,
@@ -147,20 +154,20 @@ Linux SDK above.
    Its buffer and syntax phases need no UI. Phases 1 through 6 depend on no
    engine phase; Phase 7 follows projects and editor Phase 2, and Phases 8
    and 9 follow its Phase 6.
-8. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
+9. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
    the `nucleus` project tool on Collider's engine libraries, one generated
    command surface for the editor, the CLI, MCP, and agent skills, the
    scenario, time-travel, and capture verification loop, the runtime-hosting
    editor with agent change review, addons, export, and published tools, with
    Cutaway and Homo Infinitus as projects.
-9. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
-   skeletal animation and its control with first-person view models, piloted
-   walking machines, driven vehicles, and buoyant aircraft; navigation and
-   crowds; combat queries and abilities; visual effects; a simulated wind
-   field and environment, streamed terrain, cloud, translucent growth, and
-   thermal view rendering; spatial audio with dialogue; and seeded stage
-   generation with sweeps over seeds, proven in a playable generated run.
-10. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+10. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+    skeletal animation and its control with first-person view models, piloted
+    walking machines, driven vehicles, and buoyant aircraft; navigation and
+    crowds; combat queries and abilities; visual effects; a simulated wind
+    field and environment, streamed terrain, cloud, translucent growth, and
+    thermal view rendering; spatial audio with dialogue; and seeded stage
+    generation with sweeps over seeds, proven in a playable generated run.
+11. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
     procedural modeling in TypeScript, look-development captures and metrics,
     spatial queries and rule placement, scene checks, variant contact sheets,
     and art direction.
