@@ -8,11 +8,10 @@
 // registered host for the call, and the owner-thread check runs before any host state
 // is touched. No Java value is ever interpreted as a Swift pointer.
 //
-// This module is non-cxx and does not import NucleusAndroidCore, so the error codes
-// the host can set are mirrored here as raw Int32 values (the source of truth is
-// AndroidErrorCode in the core); they cross the C-ABI as Int32.
+// The error codes these thunks set are mirrored here as raw Int32 values (the
+// source of truth is AndroidErrorCode in the core); they cross the C-ABI as Int32.
 //
-// JNI ABI mapping (these thunks predate cxx-interop's jni.h and stay on raw pointers):
+// JNI ABI mapping (raw pointers, so the thunks never see jni.h's C++-mode types):
 //   JNIEnv* / jobject / jclass / jstring -> UnsafeMutableRawPointer?
 //   jint -> Int32, jlong -> Int64, jfloat -> Float, jboolean -> UInt8
 

@@ -2,7 +2,6 @@ import ArgumentParser
 import ColliderWorkspaceCommands
 import Foundation
 import Glibc
-import NucleusSessionProtocol
 import SystemPackage
 
 enum OptimizationMode: String, Equatable, ExpressibleByArgument {
@@ -84,7 +83,6 @@ struct RunOptions: ParsableArguments {
         if valgrind && sanitizer != nil {
             throw WorkspaceFailure.message("--valgrind and --sanitize cannot be combined")
         }
-        try validateSessionConfiguration()
         return self
     }
 }
@@ -96,35 +94,29 @@ func runtimeTimestamp() -> String {
 }
 
 extension PresentMode {
-    var sessionValue: SessionPresentMode {
+    /// The value of the session launcher's `--present-mode` option.
+    var sessionValue: String {
         switch self {
-        case .vsync: .vsync
-        case .mailboxLatestWins: .mailboxLatestWins
+        case .vsync: "vsync"
+        case .mailboxLatestWins: "mailbox-latest-wins"
         }
     }
 }
 
 extension RunOptions {
-    var sessionConfiguration: SessionConfiguration {
-        get throws {
-            try SessionConfiguration(
-                outputScale: scale ?? 1,
-                presentMode: (presentMode ?? .vsync).sessionValue,
-                enableVulkanValidation: validation,
-                traceProtocol: diagnostics,
-                traceDrmDemand: diagnostics,
-                drmDevicePath: drmDevice,
-                wallpaperPath: wallpaper,
-                xwaylandExecutablePath: xwaylandExecutablePath)
-        }
-    }
-
-    private func validateSessionConfiguration() throws {
-        do {
-            _ = try sessionConfiguration
-        } catch {
-            throw WorkspaceFailure.message("invalid session configuration: \(error)")
-        }
+    /// The session launcher's options for this run; the session supervisor
+    /// validates them.
+    var sessionArguments: [String] {
+        var arguments = [
+            "--output-scale", String(scale ?? 1),
+            "--present-mode", (presentMode ?? .vsync).sessionValue,
+        ]
+        if validation { arguments.append("--vulkan-validation") }
+        if diagnostics { arguments += ["--trace-protocol", "--trace-drm-demand"] }
+        if let drmDevice { arguments += ["--drm-device", drmDevice] }
+        if let wallpaper { arguments += ["--wallpaper", wallpaper] }
+        if let xwaylandExecutablePath { arguments += ["--xwayland", xwaylandExecutablePath] }
+        return arguments
     }
 }
 
@@ -185,10 +177,7 @@ struct RunCommand {
                 + options.compositorArguments
         }
         let sessionArguments =
-            [
-                "--configuration", try options.sessionConfiguration.hexEncoded,
-                "--",
-            ] + compositorCommand
+            options.sessionArguments + ["--"] + compositorCommand
         try await runSession(
             options: options,
             runtime: runtime,

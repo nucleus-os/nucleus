@@ -3,7 +3,6 @@ import Foundation
 import Testing
 
 @testable import ColliderWorkspaceCommands
-import NucleusSessionProtocol
 @testable import ColliderLinuxOperations
 
 @Test
@@ -43,7 +42,7 @@ func runParsesAUnifiedInstrumentedCapture() throws {
 }
 
 @Test
-func runProducesOneTypedConfigurationForBothSessionChildren() throws {
+func runPassesItsSessionSettingsToTheSessionLauncher() throws {
     let options = try parsedRunOptions([
         "--tracy",
         "--scale", "1.5",
@@ -55,19 +54,16 @@ func runProducesOneTypedConfigurationForBothSessionChildren() throws {
     ])
     var configuredOptions = options
     configuredOptions.xwaylandExecutablePath = "/usr/bin/Xwayland"
-    let configuration = try configuredOptions.sessionConfiguration
-
-    #expect(configuration.outputScale == 1.5)
-    #expect(configuration.presentMode == .mailboxLatestWins)
-    #expect(configuration.enableVulkanValidation)
-    #expect(configuration.traceProtocol)
-    #expect(configuration.traceDrmDemand)
-    #expect(configuration.drmDevicePath == "/dev/dri/renderD129")
-    #expect(configuration.wallpaperPath == "~/Pictures/typed.jpeg")
-    #expect(configuration.xwaylandExecutablePath == "/usr/bin/Xwayland")
     #expect(
-        try SessionConfiguration(encoded: configuration.encoded)
-            == configuration)
+        configuredOptions.sessionArguments == [
+            "--output-scale", "1.5",
+            "--present-mode", "mailbox-latest-wins",
+            "--vulkan-validation",
+            "--trace-protocol", "--trace-drm-demand",
+            "--drm-device", "/dev/dri/renderD129",
+            "--wallpaper", "~/Pictures/typed.jpeg",
+            "--xwayland", "/usr/bin/Xwayland",
+        ])
 }
 
 @Test

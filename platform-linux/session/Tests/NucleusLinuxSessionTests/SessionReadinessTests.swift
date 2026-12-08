@@ -13,7 +13,6 @@ import Testing
             drmDevicePath: "/dev/dri/renderD129",
             wallpaperPath: "~/Pictures/wallpaper.jpeg")
         #expect(try SessionConfiguration(encoded: expected.encoded) == expected)
-        #expect(try SessionConfiguration(hexEncoded: expected.hexEncoded) == expected)
     }
 
     @Test func typedConfigurationRejectsInvalidValuesAndBytes() {

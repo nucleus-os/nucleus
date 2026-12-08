@@ -49,7 +49,7 @@ private final class SupervisorFixture {
         self.controlService = controlService
         self.controlCLI = controlCLI
         self.child = child
-        self.statusFile = directory.appendingPathComponent("status.bin")
+        self.statusFile = directory.appendingPathComponent("status")
         self.configuration = configuration
         sessionID = String(
             UUID().uuidString
@@ -64,15 +64,16 @@ private final class SupervisorFixture {
     ) throws -> Process {
         let process = Process()
         process.executableURL = supervisor
-        process.arguments = [
-            "--status-file", statusFile.path,
-            "--configuration", configuration.hexEncoded,
-            "--startup-timeout-seconds", String(startupTimeoutSeconds),
-            "--config-service", configService.path,
-            "--control-service", controlService.path,
-            "--shell", child.path,
-            "--", child.path,
-        ]
+        process.arguments =
+            [
+                "--status-file", statusFile.path,
+            ] + configurationArguments + [
+                "--startup-timeout-seconds", String(startupTimeoutSeconds),
+                "--config-service", configService.path,
+                "--control-service", controlService.path,
+                "--shell", child.path,
+                "--", child.path,
+            ]
         var environment = ProcessInfo.processInfo.environment
         environment["NUCLEUS_SESSION_FIXTURE_DIRECTORY"] = directory.path
         environment["NUCLEUS_SESSION_FIXTURE_COMPOSITOR_MODE"] = compositorMode
@@ -148,9 +149,33 @@ private final class SupervisorFixture {
         return (UInt64(metadata.st_dev), UInt64(metadata.st_ino))
     }
 
-    func status() -> SessionReadinessMessage? {
-        guard let data = try? Data(contentsOf: statusFile) else { return nil }
-        return SessionReadinessMessage(encoded: Array(data))
+    /// The supervisor's status file: one `key=value` line per field.
+    func status() -> [String: String]? {
+        guard let text = try? String(contentsOf: statusFile, encoding: .utf8) else {
+            return nil
+        }
+        var fields: [String: String] = [:]
+        for line in text.split(separator: "\n") {
+            guard let separator = line.firstIndex(of: "=") else { continue }
+            fields[String(line[..<separator])] = String(line[line.index(after: separator)...])
+        }
+        return fields
+    }
+
+    /// The supervisor flags that carry this fixture's configuration.
+    var configurationArguments: [String] {
+        var arguments = [
+            "--output-scale", String(configuration.outputScale),
+            "--present-mode",
+            configuration.presentMode == .vsync ? "vsync" : "mailbox-latest-wins",
+        ]
+        if configuration.enableVulkanValidation { arguments.append("--vulkan-validation") }
+        if configuration.traceProtocol { arguments.append("--trace-protocol") }
+        if configuration.traceDrmDemand { arguments.append("--trace-drm-demand") }
+        if let path = configuration.drmDevicePath { arguments += ["--drm-device", path] }
+        if let path = configuration.wallpaperPath { arguments += ["--wallpaper", path] }
+        if let path = configuration.xwaylandExecutablePath { arguments += ["--xwayland", path] }
+        return arguments
     }
 
     func remove() {
@@ -238,11 +263,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
                 atPath: fixture.path("shell-pid").path))
         try fixture.release("compositor")
         #expect(fixture.waitForFile("shell-ready"))
-        #expect(
-            fixture.status()
-                == SessionReadinessMessage(
-                    role: .shell,
-                    milestone: .shellReady))
+        #expect(fixture.status() == ["milestone": "shellReady", "role": "shell"])
 
         let compositorConfiguration = try String(
             contentsOf: fixture.path("compositor-configuration"),
@@ -250,8 +271,8 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let shellConfiguration = try String(
             contentsOf: fixture.path("shell-configuration"),
             encoding: .utf8)
-        #expect(compositorConfiguration == configuration.hexEncoded)
-        #expect(shellConfiguration == configuration.hexEncoded)
+        #expect(compositorConfiguration == String(describing: configuration))
+        #expect(shellConfiguration == String(describing: configuration))
         let compositorLive = try String(
             contentsOf: fixture.path("compositor-live-configuration"),
             encoding: .utf8)
@@ -604,10 +625,10 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let shellPID = try fixture.processID("shell")
         #expect(waitForExit(process))
         #expect(process.terminationStatus == 1)
-        #expect(fixture.status()?.milestone == .failed)
+        #expect(fixture.status()?["milestone"] == "failed")
         #expect(
-            fixture.status()?.detail
-                == SessionFailureReason.shellReadinessInvalid.rawValue)
+            fixture.status()?["reason"]
+                == String(describing: SessionFailureReason.shellReadinessInvalid))
         #expect(processIsGone(compositorPID))
         #expect(processIsGone(shellPID))
     }
@@ -625,10 +646,10 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(
             !FileManager.default.fileExists(
                 atPath: fixture.path("shell-pid").path))
-        #expect(fixture.status()?.milestone == .failed)
+        #expect(fixture.status()?["milestone"] == "failed")
         #expect(
-            fixture.status()?.detail
-                == SessionFailureReason.compositorStartupTimedOut.rawValue)
+            fixture.status()?["reason"]
+                == String(describing: SessionFailureReason.compositorStartupTimedOut))
         #expect(processIsGone(compositorPID))
     }
 }

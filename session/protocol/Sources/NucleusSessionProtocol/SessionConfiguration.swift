@@ -171,33 +171,6 @@ public struct SessionConfiguration: Sendable, Equatable {
             xwaylandExecutablePath: xwayland.isEmpty ? nil : xwayland)
     }
 
-    public var hexEncoded: String {
-        encoded.map {
-            let value = String($0, radix: 16)
-            return value.count == 1 ? "0" + value : value
-        }.joined()
-    }
-
-    public init(hexEncoded value: String) throws {
-        guard value.utf8.count.isMultiple(of: 2),
-            value.utf8.count <= Self.maximumEncodedSize * 2
-        else {
-            throw SessionConfigurationFailure.invalidEncoding
-        }
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(value.utf8.count / 2)
-        var index = value.startIndex
-        while index < value.endIndex {
-            let next = value.index(index, offsetBy: 2)
-            guard let byte = UInt8(value[index..<next], radix: 16) else {
-                throw SessionConfigurationFailure.invalidEncoding
-            }
-            bytes.append(byte)
-            index = next
-        }
-        try self.init(encoded: bytes)
-    }
-
     public static func inherited(
         arguments: [String] = CommandLine.arguments
     ) throws -> SessionConfiguration {

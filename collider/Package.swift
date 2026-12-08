@@ -3,15 +3,8 @@ import PackageDescription
 
 var packageDependencies: [Package.Dependency] = [
     .package(path: "engine"),
-    .package(name: "Nucleus", path: ".."),
     .package(url: "https://github.com/apple/swift-async-algorithms.git", exact: "1.1.7"),
     .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
-]
-let nucleusSessionDependencies: [Target.Dependency] = [
-    .product(
-        name: "NucleusSessionProtocol",
-        package: "Nucleus",
-        condition: .when(platforms: [.linux]))
 ]
 
 let package = Package(
@@ -104,7 +97,7 @@ let package = Package(
                 .product(name: "ColliderRuntime", package: "engine"),
                 "ColliderWorkspaceCommands",
                 "ShellColliderRecipe",
-            ] + nucleusSessionDependencies),
+            ]),
         .target(
             name: "ColliderSwiftPM",
             dependencies: [.product(name: "ColliderCore", package: "engine")]),
@@ -234,7 +227,7 @@ let package = Package(
                 .product(name: "ColliderCore", package: "engine"),
                 .product(name: "ColliderPersistence", package: "engine"),
                 .product(name: "ColliderRuntime", package: "engine"),
-            ] + nucleusSessionDependencies),
+            ]),
         .testTarget(
             name: "CoreColliderRecipeTests",
             dependencies: [

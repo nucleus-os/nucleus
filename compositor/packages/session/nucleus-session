@@ -3,7 +3,12 @@ set -euo pipefail
 
 if [ "${1:-}" = "--help" ]; then
   cat <<'USAGE'
-usage: nucleus-session [--status-file PATH] [--configuration HEX] [--] [NucleusCompositor [args...]]
+usage: nucleus-session [--status-file PATH] [SESSION OPTIONS] [--] [NucleusCompositor [args...]]
+
+Session options pass through to the session supervisor:
+  --output-scale N  --present-mode vsync|mailbox-latest-wins
+  --vulkan-validation  --trace-protocol  --trace-drm-demand
+  --drm-device PATH  --wallpaper PATH  --xwayland PATH
 
 Construct the Nucleus Linux session environment and run the compositor inside a
 private session bus. The compositor consumes the resulting environment; it does
@@ -19,7 +24,7 @@ session_bin_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 export PATH="$session_bin_dir:$PATH"
 
 status_file=""
-configuration_hex=""
+session_options=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --status-file)
@@ -30,13 +35,17 @@ while [ "$#" -gt 0 ]; do
       status_file="$2"
       shift 2
       ;;
-    --configuration)
+    --output-scale | --present-mode | --drm-device | --wallpaper | --xwayland)
       [ "$#" -ge 2 ] || {
-        echo "nucleus-session: --configuration requires an encoding" >&2
+        echo "nucleus-session: $1 requires a value" >&2
         exit 64
       }
-      configuration_hex="$2"
+      session_options+=("$1" "$2")
       shift 2
+      ;;
+    --vulkan-validation | --trace-protocol | --trace-drm-demand)
+      session_options+=("$1")
+      shift
       ;;
     --)
       shift
@@ -346,9 +355,7 @@ supervisor_arguments=(
 if [ -n "$status_file" ]; then
   supervisor_arguments+=(--status-file "$status_file")
 fi
-if [ -n "$configuration_hex" ]; then
-  supervisor_arguments+=(--configuration "$configuration_hex")
-fi
+supervisor_arguments+=(${session_options[@]+"${session_options[@]}"})
 supervisor_arguments+=(-- "$compositor" "$@")
 
 set +e

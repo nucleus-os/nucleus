@@ -131,11 +131,6 @@ append_repository_state() {
 }
 
 collider_source_fingerprint() {
-  local source_repository
-  local source_repositories=(
-    third-party/swift-java
-    third-party/swift-java-jni-core
-  )
   local root_paths=(
     collider/Package.swift
     collider/Package.resolved
@@ -149,11 +144,6 @@ collider_source_fingerprint() {
   {
     swiftc --version 2>&1
     append_repository_state "$root" . "${root_paths[@]}"
-    # These are the root-owned source repositories in Collider's SwiftPM
-    # dependency closure. Remote transitive packages remain SwiftPM-owned.
-    for source_repository in "${source_repositories[@]}"; do
-      append_repository_state "$root/$source_repository" "$source_repository" .
-    done
   } | hash_standard_input
 }
 

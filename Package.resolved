@@ -1,5 +1,5 @@
 {
-  "originHash" : "4a7c18fa6f9d2031f42e99dba2980e5477542bb7c11a7ad4e7e8d9bd8620b18a",
+  "originHash" : "76cfbb84d82682c57fe5a39013889ba0d61cad118ace2bdfcd21ec858e9befab",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -62,6 +62,14 @@
       "state" : {
         "revision" : "8f0f56a795e36eff6d532b01e8e94f640e3443dd",
         "version" : "0.0.4"
+      }
+    },
+    {
+      "identity" : "swift-binding-generator-core",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-binding-generator-core.git",
+      "state" : {
+        "revision" : "4b82f0688694663158cfec4d50475a99a8fc84fa"
       }
     },
     {

@@ -20,8 +20,11 @@ for the Android compiler context. Third-party packages remain path
 dependencies.
 
 Component recipe modules live under `collider/Sources`. Collider and its engine
-remain separate tooling packages, so the runtime graph has no dependency back
-into orchestration.
+remain separate tooling packages with no dependency on the root package in
+either direction: the runtime graph never depends on orchestration, and
+Collider reaches product code only through executables' command-line
+interfaces, such as the session launcher's named options and its text status
+file. Each package therefore resolves its own dependency versions.
 
 The supported external Swift source products are `Nucleus`, `NucleusDesktop`,
 `NucleusReactRuntime`, `NucleusFoundation`, and `NucleusSessionProtocol`. They

@@ -46,7 +46,21 @@ private struct SupervisorArguments {
 
     static func parse(_ arguments: [String]) throws -> SupervisorArguments {
         var statusFile: String?
-        var configuration = SessionConfiguration.defaults
+        let defaults = SessionConfiguration.defaults
+        var outputScale = defaults.outputScale
+        var presentMode = defaults.presentMode
+        var enableVulkanValidation = defaults.enableVulkanValidation
+        var traceProtocol = defaults.traceProtocol
+        var traceDrmDemand = defaults.traceDrmDemand
+        var drmDevicePath = defaults.drmDevicePath
+        var wallpaperPath = defaults.wallpaperPath
+        var xwaylandExecutablePath = defaults.xwaylandExecutablePath
+        func value(after index: Int) throws -> String {
+            guard index + 1 < arguments.count else {
+                throw SupervisorFailure.usage(Self.usage)
+            }
+            return arguments[index + 1]
+        }
         var configService: String?
         var controlService: String?
         var shell: String?
@@ -78,18 +92,36 @@ private struct SupervisorArguments {
                 }
                 index += 1
                 controlService = arguments[index]
-            case "--configuration":
-                guard index + 1 < arguments.count else {
-                    throw SupervisorFailure.usage(Self.usage)
+            case "--output-scale":
+                guard let scale = Double(try value(after: index)) else {
+                    throw SupervisorFailure.usage("--output-scale must be a number")
+                }
+                outputScale = scale
+                index += 1
+            case "--present-mode":
+                switch try value(after: index) {
+                case "vsync": presentMode = .vsync
+                case "mailbox-latest-wins": presentMode = .mailboxLatestWins
+                default:
+                    throw SupervisorFailure.usage(
+                        "--present-mode must be vsync or mailbox-latest-wins")
                 }
                 index += 1
-                do {
-                    configuration = try SessionConfiguration(
-                        hexEncoded: arguments[index])
-                } catch {
-                    throw SupervisorFailure.usage(
-                        "invalid session configuration: \(error)")
-                }
+            case "--vulkan-validation":
+                enableVulkanValidation = true
+            case "--trace-protocol":
+                traceProtocol = true
+            case "--trace-drm-demand":
+                traceDrmDemand = true
+            case "--drm-device":
+                drmDevicePath = try value(after: index)
+                index += 1
+            case "--wallpaper":
+                wallpaperPath = try value(after: index)
+                index += 1
+            case "--xwayland":
+                xwaylandExecutablePath = try value(after: index)
+                index += 1
             case "--startup-timeout-seconds":
                 guard index + 1 < arguments.count,
                     let seconds = Int32(arguments[index + 1]),
@@ -108,6 +140,21 @@ private struct SupervisorArguments {
                     let shell, !shell.isEmpty, !compositor.isEmpty
                 else {
                     throw SupervisorFailure.usage(Self.usage)
+                }
+                let configuration: SessionConfiguration
+                do {
+                    configuration = try SessionConfiguration(
+                        outputScale: outputScale,
+                        presentMode: presentMode,
+                        enableVulkanValidation: enableVulkanValidation,
+                        traceProtocol: traceProtocol,
+                        traceDrmDemand: traceDrmDemand,
+                        drmDevicePath: drmDevicePath,
+                        wallpaperPath: wallpaperPath,
+                        xwaylandExecutablePath: xwaylandExecutablePath)
+                } catch {
+                    throw SupervisorFailure.usage(
+                        "invalid session configuration: \(error)")
                 }
                 return SupervisorArguments(
                     statusFile: statusFile,
@@ -128,7 +175,15 @@ private struct SupervisorArguments {
     }
 
     static let usage = """
-        usage: nucleus-session-supervisor [--status-file PATH] [--configuration HEX] [--startup-timeout-seconds N] --config-service PATH --control-service PATH --shell PATH -- COMMAND [ARGS...]
+        usage: nucleus-session-supervisor [--status-file PATH] [SESSION OPTIONS] [--startup-timeout-seconds N] --config-service PATH --control-service PATH --shell PATH -- COMMAND [ARGS...]
+
+        session options:
+          --output-scale N  --present-mode vsync|mailbox-latest-wins
+          --vulkan-validation  --trace-protocol  --trace-drm-demand
+          --drm-device PATH  --wallpaper PATH  --xwayland PATH
+
+        The status file holds the latest milestone as text lines:
+          milestone=<name>, role=<name>, and for a failure reason=<description>.
         """
 }
 
@@ -148,7 +203,15 @@ private struct SessionStatusPublisher {
 
     func publish(_ message: SessionReadinessMessage) throws {
         guard let path else { return }
-        try Data(message.encoded).write(
+        var text = "milestone=\(message.milestone)\nrole=\(message.role)\n"
+        if message.milestone == .failed {
+            let reason =
+                SessionFailureReason(rawValue: message.detail).map {
+                    String(describing: $0)
+                } ?? "unknown failure detail \(message.detail)"
+            text += "reason=\(reason)\n"
+        }
+        try Data(text.utf8).write(
             to: URL(fileURLWithPath: path),
             options: .atomic)
     }

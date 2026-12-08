@@ -4,11 +4,11 @@
 [submodule "third-party/swift-java"]
 	path = third-party/swift-java
 	url = git@github.com:nucleus-os/swift-java.git
-	branch = nucleus-0.7.0
+	branch = nucleus-pr927
 [submodule "third-party/swift-java-jni-core"]
 	path = third-party/swift-java-jni-core
 	url = git@github.com:nucleus-os/swift-java-jni-core.git
-	branch = nucleus-cxx-interop
+	branch = nucleus-pr25
 [submodule "react-native/third-party/hermes"]
 	path = react-native/third-party/hermes
 	url = https://github.com/facebook/hermes

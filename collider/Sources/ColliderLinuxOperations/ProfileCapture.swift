@@ -2,7 +2,6 @@ import ColliderCore
 import ColliderWorkspaceCommands
 import Foundation
 import Glibc
-import NucleusSessionProtocol
 
 struct ProfileCapture {
     let context: WorkspaceContext
@@ -58,11 +57,7 @@ struct ProfileCapture {
         var environment = configuredEnvironment
         environment["TRACY_PORT"] = String(port)
         let runtimeEnvironment = environment
-        let configuration = try options.sessionConfiguration
-        var sessionArguments = [
-            "--status-file", sessionStatus.path,
-            "--configuration", configuration.hexEncoded,
-        ]
+        var sessionArguments = ["--status-file", sessionStatus.path] + options.sessionArguments
         sessionArguments +=
             [
                 "--", runtime.compositor.path,
@@ -182,25 +177,22 @@ struct ProfileCapture {
         environment: [String: String]
     ) async throws {
         for _ in 0..<150 {
-            if let data = try? Data(contentsOf: statusFile),
-                let message = SessionReadinessMessage(encoded: Array(data))
-            {
-                switch message.milestone {
-                case .shellReady:
-                    guard message.role == .shell else { break }
+            // The supervisor's status file: `key=value` lines naming the
+            // latest milestone, its role, and a failure's reason.
+            if let text = try? String(contentsOf: statusFile, encoding: .utf8) {
+                var status: [Substring: Substring] = [:]
+                for line in text.split(separator: "\n") {
+                    guard let separator = line.firstIndex(of: "=") else { continue }
+                    status[line[..<separator]] = line[line.index(after: separator)...]
+                }
+                switch status["milestone"] {
+                case "shellReady" where status["role"] == "shell":
                     return
-                case .failed:
-                    let reason =
-                        SessionFailureReason(
-                            rawValue: message.detail
-                        )
-                        .map { String(describing: $0) }
-                        ?? "unknown failure detail \(message.detail)"
+                case "failed":
                     throw WorkspaceFailure.message(
                         "native session supervisor reported startup failure "
-                            + "(\(reason)); see \(log.path)")
-                case .configServiceReady, .controlServiceReady,
-                    .compositorReady, .terminating:
+                            + "(\(status["reason"] ?? "no reason")); see \(log.path)")
+                default:
                     break
                 }
             }

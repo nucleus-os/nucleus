@@ -198,7 +198,7 @@ private func run() throws -> Int32 {
         }
     }
     try writeText(
-        configuration.hexEncoded,
+        String(describing: configuration),
         to: directory + "/\(roleName)-configuration")
     try writeText(
         "\(publication.epoch.high):\(publication.epoch.low):"
