@@ -192,9 +192,9 @@ jobs:
       - &attest
         name: Attest the published products
         if: ${{ always() && steps.subjects.outputs.present == 'true' }}
-        # Build provenance, the predicate `gh attestation verify` checks when
-        # the product store fetches.
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        # Without a predicate, v4 attests build provenance, which is what
+        # `gh attestation verify` checks when the product store fetches.
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
         with:
           subject-checksums: ${{ runner.temp }}/product-subjects.txt
           push-to-registry: false
