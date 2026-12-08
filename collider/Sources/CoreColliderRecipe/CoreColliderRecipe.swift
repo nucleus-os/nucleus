@@ -46,7 +46,7 @@ package enum CoreTaskIDs {
     }
 }
 
-public enum CoreColliderRecipe: ColliderComponent {
+public enum CoreColliderRecipe {
     package struct ComponentArtifacts: Sendable {
         package let component: ComponentDefinition
         package let skiaExternalSources: ArtifactReference
@@ -96,18 +96,10 @@ public enum CoreColliderRecipe: ColliderComponent {
         canonicalName: "core",
         directoryName: "core")
 
-    public static func makeComponent(
-        in context: RecipeContext
-    ) throws -> ComponentDefinition {
-        try prepare(in: context).component
-    }
-
     package static func prepare(
-        in context: RecipeContext
+        in context: RecipeContext,
+        native: LinuxHostGraph
     ) throws -> ComponentArtifacts {
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         let skiaInputRoot = context.cacheRoot.appending("inputs/skia")
         let skiaSourceRoot = skiaMaterializationRoot(cacheRoot: context.cacheRoot)

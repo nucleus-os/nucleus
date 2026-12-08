@@ -89,12 +89,10 @@ public enum ReactNativeColliderRecipe {
 
     package static func prepare(
         in context: RecipeContext,
+        native: LinuxHostGraph,
         skiaExternalSources: ArtifactReference,
         icuLibraries: [NativeLinuxTarget: ArtifactReference]
     ) throws -> PreparedComponent {
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         let javascript = try installJavaScriptDependencies(
             root: root,

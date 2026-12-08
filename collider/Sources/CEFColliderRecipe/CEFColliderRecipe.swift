@@ -22,23 +22,21 @@ package enum CEFTaskIDs {
 /// CEF's official binary distributions for every target Nucleus embeds it on,
 /// acquired by digest, packaged without SwiftShader, and validated by linking
 /// an external consumer. Nucleus builds no Chromium.
-public enum CEFColliderRecipe: ColliderComponent {
+public enum CEFColliderRecipe {
     public static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "cef"),
         canonicalName: "cef",
         directoryName: "cef")
 
-    public static func makeComponent(
-        in context: RecipeContext
+    package static func makeComponent(
+        in context: RecipeContext,
+        native: LinuxHostGraph
     ) throws -> ComponentDefinition {
         let manifestPath = context.repositoryRoot.appending("cef/distribution.json")
         let distribution = try JSONDecoder().decode(
             CEFDistribution.self,
             from: Data(contentsOf: URL(fileURLWithPath: manifestPath.string)))
         try distribution.validate()
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
         let layout = CEFLayout(
             cacheRoot: context.cacheRoot.appending("cef"),
             artifactRoot: context.artifactRoot.appending("cef"))

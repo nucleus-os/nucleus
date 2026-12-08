@@ -150,7 +150,7 @@ package struct LinuxRuntimeArtifactLane: Sendable {
     }
 }
 
-package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
+package struct LinuxRuntimeArtifactConfiguration: Sendable {
     package let lanes: [PlatformArchitecture: LinuxRuntimeArtifactLane]
     package let assemblerSwiftPM: SwiftPMInvocation
     package let packageSourceSnapshotRoot: FilePath
@@ -191,7 +191,7 @@ package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
     }
 }
 
-public enum LinuxColliderRecipe: ColliderComponent {
+public enum LinuxColliderRecipe {
     static let rollbackGenerationCount: UInt32 = 1
 
     public static let descriptor = ComponentDescriptor(
@@ -199,15 +199,11 @@ public enum LinuxColliderRecipe: ColliderComponent {
         canonicalName: "linux",
         directoryName: ".")
 
-    public static func makeComponent(
-        in context: RecipeContext
+    package static func makeComponent(
+        in context: RecipeContext,
+        native: LinuxHostGraph,
+        runtimeArtifact: LinuxRuntimeArtifactConfiguration
     ) throws -> ComponentDefinition {
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
-        let runtimeArtifact = try context.configuration(
-            LinuxRuntimeArtifactConfiguration.self,
-            for: descriptor.id)
         var tasks: [TaskDeclaration] = []
         var buildRoots: Set<TaskID> = []
         var testRoots: Set<TaskID> = []

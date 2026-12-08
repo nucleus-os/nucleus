@@ -224,7 +224,9 @@ struct StorageCommands {
             measureAllocations
             ? try await allocationMeasurements(
                 declarations: storageDeclarations,
-                reclaimableTargets: reclaimable.mapValues { $0.map { URL(fileURLWithPath: $0.string) } })
+                reclaimableTargets: reclaimable.mapValues {
+                    $0.map { URL(fileURLWithPath: $0.string) }
+                })
             : [:]
         let workspaces = try inventory.workspaces.map { workspace in
             let declaration = inventory.declaredWorkspaces[workspace.name]
@@ -294,7 +296,10 @@ struct StorageCommands {
             ) {
                 let decisions = try await plannedReclaimable(scope: .explicitPrune)
                 let sizes = try decisions.map {
-                    ($0.object, try allocatedSize(URL(fileURLWithPath: $0.object.entry.path.string)))
+                    (
+                        $0.object,
+                        try allocatedSize(URL(fileURLWithPath: $0.object.entry.path.string))
+                    )
                 }
                 let result = StorageCollector().collect(decisions)
                 let removed = Set(result.removed)
@@ -326,7 +331,8 @@ struct StorageCommands {
         _ = StorageCollector().collect(try await plannedReclaimable(scope: .afterSuccessfulRun))
     }
 
-    private func plannedReclaimable(scope: StorageCollectionScope) async throws -> [StorageDecision] {
+    private func plannedReclaimable(scope: StorageCollectionScope) async throws -> [StorageDecision]
+    {
         try StorageRetentionPlanner.plan(
             try await StorageInventory.take(context: context, catalog: catalog), scope: scope
         ).filter(\.reclaimable)

@@ -193,8 +193,9 @@ struct StorageInventory: Sendable {
         else { return nil }
         return URL(
             fileURLWithPath: destination,
-            relativeTo: URL(fileURLWithPath: link.removingLastComponent().string))
-            .standardizedFileURL.lastPathComponent
+            relativeTo: URL(fileURLWithPath: link.removingLastComponent().string)
+        )
+        .standardizedFileURL.lastPathComponent
     }
 }
 

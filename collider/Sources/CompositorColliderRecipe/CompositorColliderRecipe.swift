@@ -11,21 +11,19 @@ package enum CompositorTaskIDs {
     package static let testGPUDRM = TaskID(rawValue: "compositor-core.test-gpu-drm")
 }
 
-public enum CompositorColliderRecipe: ColliderComponent {
+public enum CompositorColliderRecipe {
     public static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "compositor"),
         canonicalName: "compositor",
         directoryName: "compositor/compositor-core")
 
-    public static func makeComponent(
-        in context: RecipeContext
+    package static func makeComponent(
+        in context: RecipeContext,
+        native: LinuxHostGraph
     ) throws -> ComponentDefinition {
         let root = context.componentRoot(descriptor)
         let swiftPM = try context.swiftPM(
             .linux(NativeLinuxTarget.builder.architecture, configuration: .release))
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
         let test = testDRMGPU(
             root: root,
             environment: context.environment,

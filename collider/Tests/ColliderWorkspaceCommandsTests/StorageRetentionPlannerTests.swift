@@ -45,7 +45,8 @@ private func inventory(
         declared: storage,
         workspaceRoot: "/store/workspaces",
         workspaces: workspaces.map {
-            StorageEntry(path: FilePath("/store/workspaces").appending($0), modified: nil, fileID: nil)
+            StorageEntry(
+                path: FilePath("/store/workspaces").appending($0), modified: nil, fileID: nil)
         },
         declaredWorkspaces: Dictionary(
             uniqueKeysWithValues: declaredWorkspaces.map {
@@ -98,53 +99,55 @@ private let identityContexts = declaration(
     .taskIdentityContexts(
         .init(intermediateLevels: 0, naming: .artifactDigestDirectory), retaining: 1))
 
-private let policyCases: [PolicyCase] = [
-    PolicyCase(
-        name: "after a run, identity contexts keep the newest retained unreachable one",
-        storage: storage(identityContexts, entries: contexts), scope: .afterSuccessfulRun,
-        reachable: [], expected: ["sha256-1", "sha256-2", "sha256-3"]),
-    PolicyCase(
-        name: "an explicit prune collects every unreachable identity context",
-        storage: storage(identityContexts, entries: contexts), scope: .explicitPrune,
-        reachable: [contexts[3].path], expected: ["sha256-0", "sha256-1", "sha256-2"]),
-    PolicyCase(
-        name: "reachability outranks age and count",
-        storage: storage(identityContexts, entries: contexts), scope: .afterSuccessfulRun,
-        reachable: [contexts[3].path], expected: ["sha256-1", "sha256-2"]),
-    PolicyCase(
-        name: "bounded history keeps the newest entries",
-        storage: storage(
-            declaration(.diagnostic, .boundedHistory(maximumEntries: 2)),
-            entries: (0..<4).map { entry("h\($0)", age: TimeInterval($0)) }),
-        scope: .afterSuccessfulRun, reachable: [], expected: ["h2", "h3"]),
-    PolicyCase(
-        name: "run records are the run registry's to decide",
-        storage: storage(
-            declaration(.runRecord, .boundedHistory(maximumEntries: 1)),
-            entries: (0..<3).map { entry("r\($0)", age: TimeInterval($0)) }),
-        scope: .explicitPrune, reachable: [], expected: []),
-    PolicyCase(
-        name: "generations keep the active one and the newest rollbacks, never candidates",
-        storage: storage(
-            declaration(
-                .generation, .keepActiveAndRollback(count: 1),
-                activeLink: "/store/current", generationNaming: .artifactDigestDirectory),
-            entries: (0..<4).map { entry("g\($0)", age: TimeInterval($0)) },
-            interrupted: [entry(".g4.candidate", age: 9)],
-            active: "g3"),
-        scope: .afterSuccessfulRun, reachable: [], expected: [".g4.candidate", "g1", "g2"]),
-] + [
-    StorageRetentionPolicy.protected, .explicitClean, .singleWorkingSet,
-    .toolManagedLimit(maximumBytes: 1),
-].flatMap { policy in
-    [StorageClass.source, .identity, .incremental, .cache, .published, .diagnostic, .download]
-        .map { storageClass in
+private let policyCases: [PolicyCase] =
+    [
         PolicyCase(
-            name: "\(policy.name) \(storageClass.rawValue) storage reclaims nothing",
-            storage: storage(declaration(storageClass, policy), entries: contexts),
-            scope: .explicitPrune, reachable: [], expected: [])
+            name: "after a run, identity contexts keep the newest retained unreachable one",
+            storage: storage(identityContexts, entries: contexts), scope: .afterSuccessfulRun,
+            reachable: [], expected: ["sha256-1", "sha256-2", "sha256-3"]),
+        PolicyCase(
+            name: "an explicit prune collects every unreachable identity context",
+            storage: storage(identityContexts, entries: contexts), scope: .explicitPrune,
+            reachable: [contexts[3].path], expected: ["sha256-0", "sha256-1", "sha256-2"]),
+        PolicyCase(
+            name: "reachability outranks age and count",
+            storage: storage(identityContexts, entries: contexts), scope: .afterSuccessfulRun,
+            reachable: [contexts[3].path], expected: ["sha256-1", "sha256-2"]),
+        PolicyCase(
+            name: "bounded history keeps the newest entries",
+            storage: storage(
+                declaration(.diagnostic, .boundedHistory(maximumEntries: 2)),
+                entries: (0..<4).map { entry("h\($0)", age: TimeInterval($0)) }),
+            scope: .afterSuccessfulRun, reachable: [], expected: ["h2", "h3"]),
+        PolicyCase(
+            name: "run records are the run registry's to decide",
+            storage: storage(
+                declaration(.runRecord, .boundedHistory(maximumEntries: 1)),
+                entries: (0..<3).map { entry("r\($0)", age: TimeInterval($0)) }),
+            scope: .explicitPrune, reachable: [], expected: []),
+        PolicyCase(
+            name: "generations keep the active one and the newest rollbacks, never candidates",
+            storage: storage(
+                declaration(
+                    .generation, .keepActiveAndRollback(count: 1),
+                    activeLink: "/store/current", generationNaming: .artifactDigestDirectory),
+                entries: (0..<4).map { entry("g\($0)", age: TimeInterval($0)) },
+                interrupted: [entry(".g4.candidate", age: 9)],
+                active: "g3"),
+            scope: .afterSuccessfulRun, reachable: [], expected: [".g4.candidate", "g1", "g2"]),
+    ]
+    + [
+        StorageRetentionPolicy.protected, .explicitClean, .singleWorkingSet,
+        .toolManagedLimit(maximumBytes: 1),
+    ].flatMap { policy in
+        [StorageClass.source, .identity, .incremental, .cache, .published, .diagnostic, .download]
+            .map { storageClass in
+                PolicyCase(
+                    name: "\(policy.name) \(storageClass.rawValue) storage reclaims nothing",
+                    storage: storage(declaration(storageClass, policy), entries: contexts),
+                    scope: .explicitPrune, reachable: [], expected: [])
+            }
     }
-}
 
 @Test(arguments: policyCases)
 private func plannerAppliesEachPolicy(_ testCase: PolicyCase) throws {

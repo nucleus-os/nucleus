@@ -169,16 +169,6 @@ public struct ComponentDefinition: Sendable {
     }
 }
 
-public protocol ColliderComponent: Sendable {
-    static var descriptor: ComponentDescriptor { get }
-
-    static func makeComponent(
-        in context: RecipeContext
-    ) throws -> ComponentDefinition
-}
-
-public protocol RecipeConfiguration: Sendable {}
-
 public struct RecipeBuildContextID: RawRepresentable, Hashable, Codable, Sendable,
     CustomStringConvertible
 {
@@ -228,37 +218,31 @@ public struct RecipeContext: Sendable {
     public let cacheRoot: FilePath
     public let buildRoot: FilePath
     public let artifactRoot: FilePath
-    public let identityRoot: FilePath
     public let logRoot: FilePath
     public let environment: [String: String]
     /// The placement roots this workspace resolves through, so a recipe names
     /// container paths from the same declaration identity resolves through.
     public let identityPathMap: IdentityPathMap
     public let buildContexts: [RecipeBuildContextID: SwiftPMInvocation]
-    private let configurations: [ComponentID: any RecipeConfiguration]
 
     public init(
         repositoryRoot: FilePath,
         cacheRoot: FilePath,
         buildRoot: FilePath? = nil,
         artifactRoot: FilePath? = nil,
-        identityRoot: FilePath? = nil,
         logRoot: FilePath? = nil,
         environment: [String: String],
         identityPathMap: IdentityPathMap = .empty,
-        buildContexts: [RecipeBuildContextID: SwiftPMInvocation] = [:],
-        configurations: [ComponentID: any RecipeConfiguration] = [:]
+        buildContexts: [RecipeBuildContextID: SwiftPMInvocation] = [:]
     ) {
         self.repositoryRoot = repositoryRoot
         self.cacheRoot = cacheRoot
         self.buildRoot = buildRoot ?? cacheRoot.appending("build")
         self.artifactRoot = artifactRoot ?? cacheRoot.appending("artifacts")
-        self.identityRoot = identityRoot ?? cacheRoot.appending("identity")
         self.logRoot = logRoot ?? cacheRoot.appending("logs")
         self.environment = environment
         self.identityPathMap = identityPathMap
         self.buildContexts = buildContexts
-        self.configurations = configurations
     }
 
     public func componentRoot(_ descriptor: ComponentDescriptor) -> FilePath {
@@ -273,46 +257,15 @@ public struct RecipeContext: Sendable {
         }
         return invocation
     }
-
-    public func configuration<Value: RecipeConfiguration>(
-        _ type: Value.Type = Value.self,
-        for component: ComponentID
-    ) throws -> Value {
-        guard let value = configurations[component] else {
-            throw RecipeContextFailure.missingConfiguration(component)
-        }
-        guard let typed = value as? Value else {
-            throw RecipeContextFailure.invalidConfigurationType(component)
-        }
-        return typed
-    }
-
-    public func configurationIfPresent<Value: RecipeConfiguration>(
-        _ type: Value.Type = Value.self,
-        for component: ComponentID
-    ) throws -> Value? {
-        guard let value = configurations[component] else { return nil }
-        guard let typed = value as? Value else {
-            throw RecipeContextFailure.invalidConfigurationType(component)
-        }
-        return typed
-    }
-
 }
 
 public enum RecipeContextFailure: Error, CustomStringConvertible, Sendable {
     case missingBuildContext(RecipeBuildContextID)
-    case missingConfiguration(ComponentID)
-    case invalidConfigurationType(ComponentID)
 
     public var description: String {
         switch self {
         case .missingBuildContext(let id):
             "recipe build context '\(id)' is not declared"
-        case .missingConfiguration(let component):
-            "recipe configuration for component '\(component)' is not declared"
-        case .invalidConfigurationType(let component):
-            "recipe configuration for component '\(component)' has the wrong type"
         }
     }
 }

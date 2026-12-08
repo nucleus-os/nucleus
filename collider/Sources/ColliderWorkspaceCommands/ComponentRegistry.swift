@@ -30,213 +30,261 @@ package struct ComponentRegistry {
         self.context = context
     }
 
+    /// Builds the catalog in five typed stages, each consuming only what the
+    /// stages before it produced: source inputs, role and toolchain contexts,
+    /// prepared recipes, cross-recipe wiring, and the catalog with its routes.
     package func componentCatalog(
         environment environmentOverride: [String: String]? = nil,
         hostAugmentation explicitHostAugmentation: HostCatalogAugmentation? = nil
     ) async throws -> ComponentCatalog {
-        let hostAugmentation: HostCatalogAugmentation
-        if let explicitHostAugmentation {
-            hostAugmentation = explicitHostAugmentation
-        } else {
-            hostAugmentation = defaultHostCatalogAugmentation
-        }
-        var recipeEnvironment = environmentOverride ?? context.taskEnvironment
-        let productProvenanceEnvironment = context.productProvenanceEnvironment(
-            from: environmentOverride)
-        for name in productProvenanceEnvironment.keys {
-            recipeEnvironment.removeValue(forKey: name)
-        }
-        let productEnvironment = recipeEnvironment.merging(
-            productProvenanceEnvironment,
-            uniquingKeysWith: { _, provenance in provenance })
-        let linuxHostCache = context.cacheRoot
-        let sandboxBase = try LinuxHostColliderRecipe.prepare(
-            repositoryRoot: context.root,
-            cacheRoot: linuxHostCache.appending("linux-host"),
-            workspaceRoot: linuxHostCache.appending("workspaces"),
-            ccache: linuxHostCache.appending("ccache/native"),
-            environment: recipeEnvironment)
-        let androidToolchain = try AndroidToolchainVersions.load(
-            workspaceRoot: context.root)
-        // Android compiles on the linux-x86_64 role with the host's swift.org
-        // toolchain against swift.org's Android SDK for the same release.
-        let androidSDK = try SwiftAndroidSDKColliderRecipe.prepare(
-            inputsFile: context.layout.swiftSDK.appending("toolchain-inputs.json"),
-            cacheRoot: context.cacheRoot.appending("swift-android-sdk"),
-            ndkRoot: NativeLinuxTarget.androidNDKRoot)
-        let nativeConfiguration = LinuxHostConfiguration(
-            base: sandboxBase.configuration,
-            nativeSysroot: sandboxBase.configuration.environmentRecord)
+        let hostAugmentation = explicitHostAugmentation ?? defaultHostCatalogAugmentation
+        let inputs = try catalogInputs(environment: environmentOverride)
+        let roles = try await roleContexts(inputs)
+        let recipes = try prepareRecipes(inputs, roles)
+        let wiring = try wire(recipes, inputs, roles)
+        return try await assembleCatalog(
+            inputs: inputs, roles: roles, recipes: recipes, wiring: wiring,
+            hostAugmentation: hostAugmentation)
+    }
+
+    /// Stage 1: the environments recipes read and the pinned inputs every
+    /// role's contexts are made from.
+    private struct CatalogInputs {
+        let recipeEnvironment: [String: String]
+        let productEnvironment: [String: String]
+        let linuxHost: LinuxHostArtifacts
+        let androidToolchain: AndroidToolchainVersions
+        let androidSDK: SwiftAndroidSDKColliderRecipe.Artifacts
+    }
+
+    private func catalogInputs(environment override: [String: String]?) throws -> CatalogInputs {
+        var recipeEnvironment = override ?? context.taskEnvironment
+        let provenance = context.productProvenanceEnvironment(from: override)
+        for name in provenance.keys { recipeEnvironment.removeValue(forKey: name) }
+        let store = context.cacheRoot
+        return CatalogInputs(
+            recipeEnvironment: recipeEnvironment,
+            productEnvironment: recipeEnvironment.merging(provenance) { _, value in value },
+            linuxHost: try LinuxHostColliderRecipe.prepare(
+                repositoryRoot: context.root,
+                cacheRoot: store.appending("linux-host"),
+                workspaceRoot: store.appending("workspaces"),
+                ccache: store.appending("ccache/native"),
+                environment: recipeEnvironment),
+            androidToolchain: try AndroidToolchainVersions.load(workspaceRoot: context.root),
+            // Android compiles on the linux-x86_64 role with the host's
+            // swift.org toolchain against swift.org's Android SDK for the
+            // same release.
+            androidSDK: try SwiftAndroidSDKColliderRecipe.prepare(
+                inputsFile: context.layout.swiftSDK.appending("toolchain-inputs.json"),
+                cacheRoot: store.appending("swift-android-sdk"),
+                ndkRoot: NativeLinuxTarget.androidNDKRoot))
+    }
+
+    /// Stage 2: every SwiftPM context a recipe may name, and the Linux host
+    /// configuration native commands run under.
+    private struct RoleContexts {
+        let native: LinuxHostConfiguration
+        let buildContexts: [RecipeBuildContextID: SwiftPMInvocation]
+        let linuxRelease: [PlatformArchitecture: SwiftPMInvocation]
+        let assembler: SwiftPMInvocation
+    }
+
+    private func roleContexts(_ inputs: CatalogInputs) async throws -> RoleContexts {
+        let native = LinuxHostConfiguration(
+            base: inputs.linuxHost.configuration,
+            nativeSysroot: inputs.linuxHost.configuration.environmentRecord)
         var buildContexts: [RecipeBuildContextID: SwiftPMInvocation] = [
             .hostDebug: try await context.swiftPMInvocation(),
             .macOSARM64: try await macOSSwiftPMInvocation(),
         ]
-        var linuxReleaseContexts: [PlatformArchitecture: SwiftPMInvocation] = [:]
+        var linuxRelease: [PlatformArchitecture: SwiftPMInvocation] = [:]
         for architecture in NativeLinuxTarget.builtArchitectures {
             let invocation = try await linuxSwiftPMInvocation(
-                architecture: architecture,
-                configuration: .release,
-                builder: nativeConfiguration)
-            linuxReleaseContexts[architecture] = invocation
-            buildContexts[
-                .linux(architecture, configuration: .release)
-            ] = invocation
+                architecture: architecture, configuration: .release, builder: native)
+            linuxRelease[architecture] = invocation
+            buildContexts[.linux(architecture, configuration: .release)] = invocation
         }
-        let runtimeAssembler = try await linuxAssemblerSwiftPMInvocation(
-            builder: nativeConfiguration)
-        buildContexts[.linuxAssembler] = runtimeAssembler
+        let assembler = try await linuxAssemblerSwiftPMInvocation(builder: native)
+        buildContexts[.linuxAssembler] = assembler
         for sanitizer in SanitizerKind.allCases {
             buildContexts[
                 .linux(
-                    NativeLinuxTarget.builder.architecture,
-                    configuration: .debug,
+                    NativeLinuxTarget.builder.architecture, configuration: .debug,
                     sanitizer: sanitizer.rawValue)
-            ] =
-                try await linuxSwiftPMInvocation(
-                    sanitizer: sanitizer.rawValue,
-                    linkerFlags: sanitizer == .undefined ? ["-lubsan"] : [],
-                    builder: nativeConfiguration)
+            ] = try await linuxSwiftPMInvocation(
+                sanitizer: sanitizer.rawValue,
+                linkerFlags: sanitizer == .undefined ? ["-lubsan"] : [],
+                builder: native)
         }
-        buildContexts[
-            .androidARM64(apiLevel: androidToolchain.minimumSDK)
-        ] = try await androidSwiftPMInvocation(
-            toolchain: androidToolchain,
-            sdk: androidSDK)
-        var configurations: [ComponentID: any RecipeConfiguration] = [
-            LinuxHostColliderRecipe.descriptor.id:
-                SandboxGraphConfiguration(
-                    builder: nativeConfiguration,
-                    nativeSDKRoot: context.nativeSDKRoot.removingLastComponent())
-        ]
-        if let developmentRuntime = hostAugmentation.developmentRuntime {
-            configurations[ShellColliderRecipe.descriptor.id] = developmentRuntime
-        }
-        let baseRecipeContext = RecipeContext(
-            repositoryRoot: context.root,
-            cacheRoot: context.cacheRoot,
-            buildRoot: context.hostBuildRoot,
-            artifactRoot: context.artifactRoot,
-            identityRoot: context.identityRoot,
-            logRoot: context.logRoot,
-            environment: recipeEnvironment,
-            identityPathMap: context.identityPathMap,
-            buildContexts: buildContexts,
-            configurations: configurations)
-        let coreArtifacts = try CoreColliderRecipe.prepare(in: baseRecipeContext)
-        let waylandArtifacts = try WaylandColliderRecipe.prepare(
-            in: baseRecipeContext)
-        let reactNativeArtifacts = try ReactNativeColliderRecipe.prepare(
-            in: baseRecipeContext,
-            skiaExternalSources: coreArtifacts.skiaExternalSources,
-            icuLibraries: coreArtifacts.linuxICULibraries)
-        var targetArtifacts: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
-        func merge(_ artifacts: [NativeLinuxTarget: ArtifactReferenceSet]) {
-            for (target, references) in artifacts {
-                targetArtifacts[target, default: ArtifactReferenceSet()]
-                    .append(contentsOf: references)
-            }
-        }
-        merge(coreArtifacts.nativeSDKs)
-        merge(reactNativeArtifacts.artifacts.nativeSDKs)
-        merge(waylandArtifacts.nativeSDKs)
-        for architecture in NativeLinuxTarget.builtArchitectures {
-            let target = NativeLinuxTarget(architecture: architecture)
-            targetArtifacts[target, default: ArtifactReferenceSet()]
-                .append(nativeConfiguration.nativeSysroot)
-        }
-        configurations[LinuxHostColliderRecipe.descriptor.id] =
-            SandboxGraphConfiguration(
-                builder: nativeConfiguration,
-                nativeSDKRoot: context.nativeSDKRoot.removingLastComponent(),
-                targetArtifacts: targetArtifacts)
-        configurations[LinuxColliderRecipe.descriptor.id] =
-            LinuxRuntimeArtifactConfiguration(
-                lanes: try Dictionary(
-                    uniqueKeysWithValues: NativeLinuxTarget.builtArchitectures.map {
-                        architecture in
-                        guard let invocation = linuxReleaseContexts[architecture]
-                        else {
-                            throw WorkspaceFailure.message(
-                                "missing Linux release context for "
-                                    + architecture.rawValue)
-                        }
-                        let linuxTarget = NativeLinuxTarget(
-                            architecture: architecture)
-                        let waylandLibraries = context.nativeSDKRoot(
-                            for: linuxTarget
-                        ).appending("wayland/lib")
-                        return (
-                            architecture,
-                            LinuxRuntimeArtifactLane(
-                                runtimeSwiftPM: invocation,
-                                artifactRoot: context.artifactRoot.appending(
-                                    "runtime/linux-\(architecture.rawValue)"),
-                                packageRoot: context.artifactRoot.appending(
-                                    "packages/linux-\(architecture.rawValue)"),
-                                packageWorkRoot: context.artifactRoot.appending(
-                                    "package-work/linux-\(architecture.rawValue)"),
-                                productPublicationRoot: context.artifactRoot.appending(
-                                    "package-publication/linux-"
-                                        + architecture.rawValue),
-                                qualificationRoot: context.artifactRoot.appending(
-                                    "package-qualification/linux-"
-                                        + architecture.rawValue),
-                                targetLibraryRoots:
-                                    NucleusLinuxABI.targetLibraryRoots(
-                                        gnuArchitecture: linuxTarget
-                                            .gnuArchitecture)
-                                    + [
-                                        // Wayland is host-owned, so the payload
-                                        // does not ship it, but staging still
-                                        // resolves every dependency to check
-                                        // its architecture, and the native SDK
-                                        // is where this build's libwayland is.
-                                        waylandLibraries
-                                    ])
-                        )
-                    }),
-                assemblerSwiftPM: runtimeAssembler,
-                packageSourceSnapshotRoot: context.hostBuildRoot.appending(
-                    "product-source/linux-packages"),
-                productStoreRoot: context.artifactRoot.appending(
-                    "product-store"),
-                sessionPackage: context.layout.compositorSessionPackage,
-                environmentRecord: nativeConfiguration.environmentRecord,
-                environment: productEnvironment,
-                buildEnvironment: recipeEnvironment)
+        buildContexts[.androidARM64(apiLevel: inputs.androidToolchain.minimumSDK)] =
+            try await androidSwiftPMInvocation(
+                toolchain: inputs.androidToolchain, sdk: inputs.androidSDK)
+        return RoleContexts(
+            native: native, buildContexts: buildContexts, linuxRelease: linuxRelease,
+            assembler: assembler)
+    }
+
+    /// Stage 3: the recipes whose artifacts other recipes consume, prepared
+    /// against the Linux host before any target artifacts are wired.
+    private struct PreparedRecipes {
+        let recipeContext: RecipeContext
+        let linuxHost: LinuxHostGraph
+        let core: CoreColliderRecipe.ComponentArtifacts
+        let wayland: WaylandColliderRecipe.ComponentArtifacts
+        let reactNative: ReactNativeColliderRecipe.PreparedComponent
+        let cef: ComponentDefinition
+    }
+
+    private func prepareRecipes(
+        _ inputs: CatalogInputs, _ roles: RoleContexts
+    ) throws -> PreparedRecipes {
         let recipeContext = RecipeContext(
             repositoryRoot: context.root,
             cacheRoot: context.cacheRoot,
             buildRoot: context.hostBuildRoot,
             artifactRoot: context.artifactRoot,
             logRoot: context.logRoot,
-            environment: recipeEnvironment,
+            environment: inputs.recipeEnvironment,
             identityPathMap: context.identityPathMap,
-            buildContexts: buildContexts,
-            configurations: configurations)
-        let componentTypes: [any ColliderComponent.Type] = [
-            BenchmarkColliderRecipe.self,
-            SanitizerColliderRecipe.self,
-            ReleaseGateColliderRecipe.self,
-            ShellColliderRecipe.self,
-            LinuxColliderRecipe.self,
-            CompositorColliderRecipe.self,
-            VulkanColliderRecipe.self,
+            buildContexts: roles.buildContexts)
+        let linuxHost = LinuxHostGraph(
+            builder: roles.native, nativeSDKRoot: context.nativeSDKRoot.removingLastComponent())
+        let core = try CoreColliderRecipe.prepare(in: recipeContext, native: linuxHost)
+        return PreparedRecipes(
+            recipeContext: recipeContext,
+            linuxHost: linuxHost,
+            core: core,
+            wayland: try WaylandColliderRecipe.prepare(in: recipeContext, native: linuxHost),
+            reactNative: try ReactNativeColliderRecipe.prepare(
+                in: recipeContext, native: linuxHost,
+                skiaExternalSources: core.skiaExternalSources,
+                icuLibraries: core.linuxICULibraries),
+            cef: try CEFColliderRecipe.makeComponent(in: recipeContext, native: linuxHost))
+    }
+
+    /// Stage 4: what one recipe's artifacts give another: the native SDKs
+    /// every Linux target compiles against, and the runtime artifact lanes.
+    private struct CrossRecipeWiring {
+        let linuxHost: LinuxHostGraph
+        let runtimeArtifact: LinuxRuntimeArtifactConfiguration
+    }
+
+    private func wire(
+        _ recipes: PreparedRecipes, _ inputs: CatalogInputs, _ roles: RoleContexts
+    ) throws -> CrossRecipeWiring {
+        var targetArtifacts: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
+        for artifacts in [
+            recipes.core.nativeSDKs, recipes.reactNative.artifacts.nativeSDKs,
+            recipes.wayland.nativeSDKs,
+        ] {
+            for (target, references) in artifacts {
+                targetArtifacts[target, default: ArtifactReferenceSet()]
+                    .append(contentsOf: references)
+            }
+        }
+        for architecture in NativeLinuxTarget.builtArchitectures {
+            targetArtifacts[
+                NativeLinuxTarget(architecture: architecture), default: ArtifactReferenceSet()
+            ].append(roles.native.nativeSysroot)
+        }
+        return CrossRecipeWiring(
+            linuxHost: LinuxHostGraph(
+                builder: roles.native,
+                nativeSDKRoot: context.nativeSDKRoot.removingLastComponent(),
+                targetArtifacts: targetArtifacts),
+            runtimeArtifact: try runtimeArtifactConfiguration(inputs, roles))
+    }
+
+    private func runtimeArtifactConfiguration(
+        _ inputs: CatalogInputs, _ roles: RoleContexts
+    ) throws -> LinuxRuntimeArtifactConfiguration {
+        return LinuxRuntimeArtifactConfiguration(
+            lanes: try Dictionary(
+                uniqueKeysWithValues: NativeLinuxTarget.builtArchitectures.map {
+                    architecture in
+                    guard let invocation = roles.linuxRelease[architecture]
+                    else {
+                        throw WorkspaceFailure.message(
+                            "missing Linux release context for "
+                                + architecture.rawValue)
+                    }
+                    let linuxTarget = NativeLinuxTarget(
+                        architecture: architecture)
+                    let waylandLibraries = context.nativeSDKRoot(
+                        for: linuxTarget
+                    ).appending("wayland/lib")
+                    return (
+                        architecture,
+                        LinuxRuntimeArtifactLane(
+                            runtimeSwiftPM: invocation,
+                            artifactRoot: context.artifactRoot.appending(
+                                "runtime/linux-\(architecture.rawValue)"),
+                            packageRoot: context.artifactRoot.appending(
+                                "packages/linux-\(architecture.rawValue)"),
+                            packageWorkRoot: context.artifactRoot.appending(
+                                "package-work/linux-\(architecture.rawValue)"),
+                            productPublicationRoot: context.artifactRoot.appending(
+                                "package-publication/linux-"
+                                    + architecture.rawValue),
+                            qualificationRoot: context.artifactRoot.appending(
+                                "package-qualification/linux-"
+                                    + architecture.rawValue),
+                            targetLibraryRoots:
+                                NucleusLinuxABI.targetLibraryRoots(
+                                    gnuArchitecture: linuxTarget
+                                        .gnuArchitecture)
+                                + [
+                                    // Wayland is host-owned, so the payload
+                                    // does not ship it, but staging still
+                                    // resolves every dependency to check
+                                    // its architecture, and the native SDK
+                                    // is where this build's libwayland is.
+                                    waylandLibraries
+                                ])
+                    )
+                }),
+            assemblerSwiftPM: roles.assembler,
+            packageSourceSnapshotRoot: context.hostBuildRoot.appending(
+                "product-source/linux-packages"),
+            productStoreRoot: context.artifactRoot.appending(
+                "product-store"),
+            sessionPackage: context.layout.compositorSessionPackage,
+            environmentRecord: roles.native.environmentRecord,
+            environment: inputs.productEnvironment,
+            buildEnvironment: inputs.recipeEnvironment)
+    }
+
+    /// Stage 5: every component, the selection groups, and the routes and
+    /// public entrypoints that name them.
+    private func assembleCatalog(
+        inputs: CatalogInputs,
+        roles: RoleContexts,
+        recipes: PreparedRecipes,
+        wiring: CrossRecipeWiring,
+        hostAugmentation: HostCatalogAugmentation
+    ) async throws -> ComponentCatalog {
+        let recipeContext = recipes.recipeContext
+        let native = wiring.linuxHost
+        let components = [
+            try ColliderStorageComponent.makeComponent(in: context),
+            try await ColliderSelfComponent.makeComponent(in: context),
+            inputs.linuxHost.component,
+            recipes.cef,
+            recipes.core.component,
+            recipes.reactNative.component,
+            recipes.wayland.component,
+            inputs.androidSDK.component,
+            try BenchmarkColliderRecipe.makeComponent(in: recipeContext, native: native),
+            try SanitizerColliderRecipe.makeComponent(in: recipeContext, native: native),
+            try ReleaseGateColliderRecipe.makeComponent(in: recipeContext, native: native),
+            try ShellColliderRecipe.makeComponent(
+                in: recipeContext, developmentRuntime: hostAugmentation.developmentRuntime),
+            try LinuxColliderRecipe.makeComponent(
+                in: recipeContext, native: native, runtimeArtifact: wiring.runtimeArtifact),
+            try CompositorColliderRecipe.makeComponent(in: recipeContext, native: native),
+            try VulkanColliderRecipe.makeComponent(in: recipeContext),
         ]
-        let components =
-            await [
-                try ColliderStorageComponent.makeComponent(in: context),
-                try ColliderSelfComponent.makeComponent(in: context),
-                sandboxBase.component,
-                try CEFColliderRecipe.makeComponent(in: baseRecipeContext),
-                coreArtifacts.component,
-                reactNativeArtifacts.component,
-                waylandArtifacts.component,
-            ]
-            + [androidSDK.component]
-            + (try componentTypes.map {
-                try $0.makeComponent(in: recipeContext)
-            })
         let core = CoreColliderRecipe.descriptor.id
         let wayland = WaylandColliderRecipe.descriptor.id
         let reactNative = ReactNativeColliderRecipe.descriptor.id

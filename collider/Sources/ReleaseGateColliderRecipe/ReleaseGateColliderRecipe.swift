@@ -22,18 +22,16 @@ package enum ReleaseGateTaskIDs {
     ]
 }
 
-public enum ReleaseGateColliderRecipe: ColliderComponent {
+public enum ReleaseGateColliderRecipe {
     public static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "release-gate"),
         canonicalName: "release-gate",
         directoryName: "integration-tests")
 
-    public static func makeComponent(
-        in context: RecipeContext
+    package static func makeComponent(
+        in context: RecipeContext,
+        native: LinuxHostGraph
     ) throws -> ComponentDefinition {
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
         let swiftPM = try context.swiftPM(
             .linux(NativeLinuxTarget.builder.architecture, configuration: .release))
         let targetArtifacts = try native.artifacts(

@@ -9,7 +9,7 @@ package enum WaylandTaskIDs {
     }
 }
 
-public enum WaylandColliderRecipe: ColliderComponent {
+public enum WaylandColliderRecipe {
     package struct NativeSDKArtifacts: Sendable {
         package let task: TaskDeclaration
         package let scanner: ExecutableReference
@@ -33,18 +33,10 @@ public enum WaylandColliderRecipe: ColliderComponent {
         canonicalName: "wayland",
         directoryName: "swift-wayland")
 
-    public static func makeComponent(
-        in context: RecipeContext
-    ) throws -> ComponentDefinition {
-        try prepare(in: context).component
-    }
-
     package static func prepare(
-        in context: RecipeContext
+        in context: RecipeContext,
+        native: LinuxHostGraph
     ) throws -> ComponentArtifacts {
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         // The Linux build role compiles Wayland natively, and the same build
         // produces the wayland-scanner protocol generation runs.

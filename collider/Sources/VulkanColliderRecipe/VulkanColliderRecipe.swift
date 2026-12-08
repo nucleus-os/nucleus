@@ -1,7 +1,7 @@
 import ColliderCore
 import SystemPackage
 
-public enum VulkanColliderRecipe: ColliderComponent {
+public enum VulkanColliderRecipe {
     public static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "vulkan"),
         canonicalName: "vulkan",

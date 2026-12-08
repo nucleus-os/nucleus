@@ -3,7 +3,7 @@ import SystemPackage
 
 /// The development runtime `collider run` builds: the build that produces its
 /// products, and the directory the assembled runtime is written to.
-public struct ShellDevelopmentRuntimeConfiguration: RecipeConfiguration {
+public struct ShellDevelopmentRuntimeConfiguration: Sendable {
     public let swiftPM: SwiftPMInvocation
     /// The runtime prefix `collider run` launches, a build output the shell
     /// owns. Its parent directory is the shell's runtime storage.
@@ -35,14 +35,15 @@ package enum ShellEntrypoints {
         rawValue: "development-runtime")
 }
 
-public enum ShellColliderRecipe: ColliderComponent {
+public enum ShellColliderRecipe {
     public static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "shell"),
         canonicalName: "shell",
         directoryName: "shell")
 
-    public static func makeComponent(
-        in context: RecipeContext
+    package static func makeComponent(
+        in context: RecipeContext,
+        developmentRuntime: ShellDevelopmentRuntimeConfiguration?
     ) throws -> ComponentDefinition {
         #if os(Linux)
         let tracy = try tracyReceiversTask(in: context)
@@ -60,10 +61,7 @@ public enum ShellColliderRecipe: ColliderComponent {
         ]
         // Only `collider run` configures a development runtime; every other
         // catalog plans none.
-        if let configuration = try context.configurationIfPresent(
-            ShellDevelopmentRuntimeConfiguration.self,
-            for: descriptor.id)
-        {
+        if let configuration = developmentRuntime {
             let runtime = try developmentRuntimeTask(
                 configuration: configuration,
                 repositoryRoot: context.repositoryRoot)

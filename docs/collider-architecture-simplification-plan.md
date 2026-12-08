@@ -1,7 +1,7 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phases 1 through 3 are complete; Phases 4 and 5 are implemented
-and await their protected-main gate.
+Status: active. Phases 1 through 3 are complete; Phases 4 through 6 are
+implemented and await their protected-main gate.
 
 ## Invariant
 
@@ -180,6 +180,15 @@ wiring, and the catalog with its routes. No registration callback, service
 locator, or existential configuration map remains.
 
 Gate: dry-run graphs and identities of every public selection are unchanged.
+
+Status: implemented; protected main's run is the gate. `componentCatalog`
+runs five private stages with typed results: `CatalogInputs`,
+`RoleContexts`, `PreparedRecipes`, `CrossRecipeWiring`, and the assembled
+catalog. Each recipe takes the Linux host graph and its own configuration as
+parameters; `ColliderComponent`, `RecipeConfiguration`, the configuration map
+and its lookups, and `RecipeContext.identityRoot` are deleted, and
+`SandboxGraphConfiguration` is `LinuxHostGraph`. Recipe inputs are unchanged,
+so identities are; both Collider host packages pass.
 
 ## Phase 7: Give recipes and package families one owner per action
 

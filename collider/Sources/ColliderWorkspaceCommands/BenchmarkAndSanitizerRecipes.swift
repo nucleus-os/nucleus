@@ -41,18 +41,16 @@ package enum SanitizerKind: String, CaseIterable, Equatable, Sendable {
     }
 }
 
-enum BenchmarkColliderRecipe: ColliderComponent {
+enum BenchmarkColliderRecipe {
     static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "benchmark"),
         canonicalName: "benchmark",
         directoryName: "core/benchmarks")
 
     static func makeComponent(
-        in context: RecipeContext
+        in context: RecipeContext,
+        native: LinuxHostGraph
     ) throws -> ComponentDefinition {
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
         let targetArtifacts = try native.artifacts(
             for: NativeLinuxTarget.builder)
         let swiftPM = try context.swiftPM(
@@ -159,18 +157,16 @@ private struct RunBenchmarkAction: ColliderAction {
     }
 }
 
-enum SanitizerColliderRecipe: ColliderComponent {
+enum SanitizerColliderRecipe {
     static let descriptor = ComponentDescriptor(
         id: ComponentID(rawValue: "sanitize"),
         canonicalName: "sanitize",
         directoryName: "integration-tests/sanitizers")
 
     static func makeComponent(
-        in context: RecipeContext
+        in context: RecipeContext,
+        native: LinuxHostGraph
     ) throws -> ComponentDefinition {
-        let native = try context.configuration(
-            SandboxGraphConfiguration.self,
-            for: LinuxHostColliderRecipe.descriptor.id)
         let targetArtifacts = try native.artifacts(
             for: NativeLinuxTarget.builder)
         var tasks: [TaskDeclaration] = []

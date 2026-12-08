@@ -133,7 +133,7 @@ package struct LinuxHostConfiguration: Sendable {
     }
 }
 
-package struct SandboxGraphConfiguration: RecipeConfiguration {
+package struct LinuxHostGraph: Sendable {
     package let builder: LinuxHostConfiguration
     package let nativeSDKRoot: FilePath
     package let targetArtifacts: [NativeLinuxTarget: ArtifactReferenceSet]
@@ -156,13 +156,13 @@ package struct SandboxGraphConfiguration: RecipeConfiguration {
         -> ArtifactReferenceSet
     {
         guard let artifacts = targetArtifacts[target] else {
-            throw SandboxGraphConfigurationFailure.missingTargetArtifacts(target)
+            throw LinuxHostGraphFailure.missingTargetArtifacts(target)
         }
         return artifacts
     }
 }
 
-package enum SandboxGraphConfigurationFailure: Error,
+package enum LinuxHostGraphFailure: Error,
     CustomStringConvertible, Sendable
 {
     case missingTargetArtifacts(NativeLinuxTarget)
