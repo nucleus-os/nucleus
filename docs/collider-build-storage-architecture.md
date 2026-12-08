@@ -114,11 +114,23 @@ identities no longer exist in the current component graph. Dry-run reports the
 same targets without deleting them, and cache status classifies owned volumes
 as active, retained, or reclaimable.
 
-The same prune operation also removes expired run records, interrupted and
-superseded generations, and SwiftPM task-identity contexts absent from the
-current catalog. It deletes no unknown path. Mutating prune runs
-under host execution admission, reacquires the affected workflow and workspace
-locks, recomputes candidates, and revalidates every deletion boundary.
+Retention runs in three layers. An inventory reads declared roots, active
+generation links, workspace directories, and run records once. A pure planner
+decides from that inventory alone what each policy retains and what it may
+reclaim, with a reason for each object. A collector removes only what the plan
+reclaims, and refuses any target that traverses upward, leaves its declared
+root, is or passes through a symbolic link, or changed after the inventory saw
+it; one refusal never stops the rest.
+
+Collection follows every successful graph command under the same admission:
+expired run records, history and generations beyond their counts, and
+unreachable SwiftPM task-identity contexts beyond each declaration's retained
+count. A failed command collects nothing. An explicit `cache prune` also takes
+every unreachable context and every workspace directory no declaration claims;
+it deletes no unknown path, and under host execution admission it reacquires
+the affected workflow locks and plans again before collecting. A workspace
+keeps one build tree per stable role, so flags change identities, not
+directories.
 
 Each generation declaration supplies the exact naming contract for its durable
 generations and, separately, any interrupted candidates. Retention therefore
@@ -134,7 +146,8 @@ cache-prune logic.
 
 Default `collider cache status` reads only bounded metadata and shallow owned
 roots, with persistent workspaces measured as directories in the store.
-`--measure-allocations` is the explicit recursive measurement mode. Prune
+`--measure-allocations` is the explicit recursive measurement mode; nothing
+records a measurement between runs. Prune
 reports selected allocated bytes separately from post-operation physical space
 recovered, because sparse files and hard links make those values semantically
 different.

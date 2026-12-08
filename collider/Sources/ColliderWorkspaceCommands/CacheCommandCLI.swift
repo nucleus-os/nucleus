@@ -22,7 +22,7 @@ struct Cache: AsyncParsableCommand {
         var requiresExecutionAdmission: Bool { false }
         mutating func run(in context: WorkspaceContext) async throws {
             let catalog = try await ComponentRegistry(context: context).componentCatalog()
-            try await RepositoryCache(
+            try await StorageCommands(
                 context: context,
                 catalog: catalog
             ).status(measureAllocations: measureAllocations)
@@ -42,7 +42,7 @@ struct Cache: AsyncParsableCommand {
 
         mutating func run(in context: WorkspaceContext) async throws {
             let catalog = try await ComponentRegistry(context: context).componentCatalog()
-            try await RepositoryCache(
+            try await StorageCommands(
                 context: context,
                 catalog: catalog
             ).prune(dryRun: dryRun)

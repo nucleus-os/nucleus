@@ -1,7 +1,7 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phases 1 through 3 are complete; Phase 4 is implemented and
-awaits its protected-main gate.
+Status: active. Phases 1 through 3 are complete; Phases 4 and 5 are implemented
+and await their protected-main gate.
 
 ## Invariant
 
@@ -163,6 +163,14 @@ Gate: table-driven planner tests need no filesystem and cover every storage
 class and policy; mutation tests reject traversal, symlink, undeclared-root,
 and changed-after-planning targets; three successful runs with unchanged
 inputs leave the store's size flat.
+
+Status: implemented; protected main's run is the gate. `StorageInventory`,
+`StorageRetentionPlanner`, and `StorageCollector` replace `RepositoryCache`;
+`StorageCommands` renders status, prune, and clean. The allocation ledger is
+deleted. Collection follows every successful graph command and never a failed
+one. Workspace keys already named only a stable role. Planner table tests and
+collector mutation tests pass with both Collider host packages; the flat-store
+gate is read from protected main's consecutive runs.
 
 ## Phase 6: Decompose catalog construction
 

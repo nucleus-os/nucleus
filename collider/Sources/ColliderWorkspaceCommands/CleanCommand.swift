@@ -21,7 +21,7 @@ struct Clean: ColliderWorkspaceCommand {
 
     mutating func run(in context: WorkspaceContext) async throws {
         let catalog = try await ComponentRegistry(context: context).componentCatalog()
-        try await RepositoryCache(context: context, catalog: catalog).clean(
+        try await StorageCommands(context: context, catalog: catalog).clean(
             component: component,
             storage: storage,
             dryRun: dryRun)

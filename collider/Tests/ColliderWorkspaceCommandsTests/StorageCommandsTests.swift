@@ -154,7 +154,7 @@ private func repositoryContext(
         standardErrorIsTerminal: false,
         standardOutput: output.write,
         standardError: output.write)
-    try await RepositoryCache(
+    try await StorageCommands(
         context: repositoryContext(root: root, runtime: ColliderRuntime(), console: console),
         catalog: ComponentCatalog(components: [], publicEntrypoints: [])
     ).status()
@@ -184,14 +184,14 @@ private func repositoryContext(
         standardOutput: output.write,
         standardError: output.write)
 
-    try await RepositoryCache(
+    try await StorageCommands(
         context: repositoryContext(
             root: root, runtime: ColliderRuntime(), cacheRoot: cache, console: console),
         catalog: ComponentCatalog(components: [], publicEntrypoints: [])
     ).status()
     #expect(output.text.contains("/cache/undeclared"))
 
-    try await RepositoryCache(
+    try await StorageCommands(
         context: repositoryContext(root: root, runtime: ColliderRuntime(), cacheRoot: cache),
         catalog: ComponentCatalog(components: [], publicEntrypoints: [])
     ).prune(dryRun: false)
@@ -246,7 +246,7 @@ private func repositoryContext(
         ],
         publicEntrypoints: [])
 
-    try await RepositoryCache(context: context, catalog: catalog).prune(dryRun: false)
+    try await StorageCommands(context: context, catalog: catalog).prune(dryRun: false)
 
     #expect(!FileManager.default.fileExists(atPath: oldest.path))
     #expect(FileManager.default.fileExists(atPath: middle.path))
@@ -291,7 +291,7 @@ private func repositoryContext(
             ],
             entrypoints: [])
     }
-    let repository = RepositoryCache(
+    let repository = StorageCommands(
         context: repositoryContext(root: root, runtime: runtime),
         catalog: ComponentCatalog(
             components: [
@@ -337,7 +337,7 @@ private func repositoryContext(
                     WorkspaceFixtureAction(workspace: declared)))
         ],
         entrypoints: [])
-    let repository = RepositoryCache(
+    let repository = StorageCommands(
         context: repositoryContext(root: root, runtime: ColliderRuntime()),
         catalog: ComponentCatalog(components: [component], publicEntrypoints: []))
 
@@ -372,7 +372,7 @@ private func repositoryContext(
                     WorkspaceFixtureAction(workspace: workspace)))
         ],
         entrypoints: [])
-    let repository = RepositoryCache(
+    let repository = StorageCommands(
         context: repositoryContext(root: root, runtime: ColliderRuntime()),
         catalog: ComponentCatalog(
             components: [component],
@@ -447,7 +447,7 @@ private func repositoryContext(
                 storage: storage)
         ],
         publicEntrypoints: [])
-    try await RepositoryCache(
+    try await StorageCommands(
         context: context,
         catalog: catalog
     ).prune(dryRun: false)
@@ -532,7 +532,7 @@ private func repositoryContext(
         hostBuildRoot: FilePath(workspace.appendingPathComponent("host-build").path),
         artifactRoot: FilePath(workspace.appendingPathComponent("artifacts").path),
         logRoot: FilePath(workspace.appendingPathComponent("logs").path))
-    let cache = RepositoryCache(
+    let cache = StorageCommands(
         context: context,
         catalog: ComponentCatalog(
             components: [fixture, other],
@@ -598,7 +598,7 @@ private func repositoryContext(
     #expect(first.executed == [task.id])
     #expect(try String(contentsOfFile: output.string, encoding: .utf8) == "authoritative input\n")
 
-    try await RepositoryCache(context: context, catalog: catalog).clean(
+    try await StorageCommands(context: context, catalog: catalog).clean(
         component: "fixture",
         dryRun: false)
     #expect(!FileManager.default.fileExists(atPath: outputRoot.string))
@@ -674,7 +674,7 @@ private func repositoryContext(
         ],
         publicEntrypoints: [])
 
-    try await RepositoryCache(context: context, catalog: catalog).prune(dryRun: false)
+    try await StorageCommands(context: context, catalog: catalog).prune(dryRun: false)
 
     #expect(FileManager.default.fileExists(atPath: active.string))
     #expect(!FileManager.default.fileExists(atPath: obsolete.string))
@@ -724,7 +724,7 @@ private func repositoryContext(
         publicEntrypoints: [])
 
     await #expect(throws: StorageCatalogFailure.self) {
-        try await RepositoryCache(context: context, catalog: catalog).prune(dryRun: true)
+        try await StorageCommands(context: context, catalog: catalog).prune(dryRun: true)
     }
     #expect(FileManager.default.fileExists(atPath: stranded.string))
 }
@@ -808,8 +808,8 @@ private func identityContextFixture(
     let fixture = try identityContextFixture(
         workspace: workspace, retaining: 2, staleCount: 5)
 
-    try RepositoryCache(context: fixture.context, catalog: fixture.catalog)
-        .boundIdentityContexts()
+    try await StorageCommands(context: fixture.context, catalog: fixture.catalog)
+        .collectAfterSuccessfulRun()
 
     // The reachable context survives regardless of age.
     #expect(FileManager.default.fileExists(atPath: fixture.active.string))
@@ -829,8 +829,8 @@ private func identityContextFixture(
     let fixture = try identityContextFixture(
         workspace: workspace, retaining: 0, staleCount: 2)
 
-    try RepositoryCache(context: fixture.context, catalog: fixture.catalog)
-        .boundIdentityContexts()
+    try await StorageCommands(context: fixture.context, catalog: fixture.catalog)
+        .collectAfterSuccessfulRun()
 
     #expect(FileManager.default.fileExists(atPath: fixture.active.string))
     for stale in fixture.stale {
@@ -896,7 +896,7 @@ private func identityContextFixture(
         root: workspace,
         runtime: ColliderRuntime(),
         cacheRoot: cacheRoot)
-    let repository = RepositoryCache(context: context, catalog: catalog)
+    let repository = StorageCommands(context: context, catalog: catalog)
 
     async let status: Void = repository.status(measureAllocations: true)
     async let prune: Void = repository.prune(dryRun: false)
