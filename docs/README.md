@@ -62,9 +62,8 @@ Every other plan lands through the sweep, so its latency comes first.
    a failed task blocks only its dependents, a Swift package build reports
    every failing module, and one red run shows every breakage.
 2. Complete the [sweep latency plan](sweep-latency-plan.md): identify host
-   Swift work and tests by what they read, size and admit container work
-   concurrently within the machine, retire the remaining forced tasks, and
-   shrink the fixed cost of a CI run.
+   Swift work and tests by what they read, retire the remaining forced tasks,
+   and shrink the fixed cost of a CI run.
 
 ### macOS application host
 
