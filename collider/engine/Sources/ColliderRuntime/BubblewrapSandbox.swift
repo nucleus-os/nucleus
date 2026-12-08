@@ -187,7 +187,7 @@ public enum NativeLinuxIsolation: Sendable {
 ///
 /// Recipes describe Linux work as container executions against the builder
 /// image's layout: Swift at `/opt/swift`, Node and Bun under `/opt`, the
-/// Android NDK at `/opt/android-ndk-r30`, the build entrypoint, and the image's
+/// Android NDK at `/opt/android-ndk`, the build entrypoint, and the image's
 /// environment. On the linux-x86_64 role no image exists; the sandbox binds
 /// the host's toolchains at those paths over its fresh root, so one execution
 /// description runs in either place.

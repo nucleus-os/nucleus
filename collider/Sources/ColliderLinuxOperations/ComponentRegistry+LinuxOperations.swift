@@ -7,7 +7,7 @@ extension ComponentRegistry {
     func buildTracyReceivers(
         controls: TaskControls = TaskControls()
     ) async throws {
-        let catalog = try componentCatalog()
+        let catalog = try await componentCatalog()
         try await context.execute(
             catalog: catalog,
             requests: [
@@ -23,10 +23,10 @@ extension ComponentRegistry {
         selection: RuntimeBuildSelection,
         controls: TaskControls = TaskControls()
     ) async throws {
-        let configuration = try shellRuntimePublicationConfiguration(
+        let configuration = try await shellRuntimePublicationConfiguration(
             prefix: prefix,
             selection: selection)
-        let catalog = try componentCatalog(
+        let catalog = try await componentCatalog(
             hostAugmentation: .linux(shellConfiguration: configuration))
         try await context.execute(
             catalog: catalog,

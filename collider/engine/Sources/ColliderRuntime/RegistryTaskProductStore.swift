@@ -287,7 +287,9 @@ public struct RegistryTaskProductStore: TaskProductStore {
     private func appendLine(_ line: String, to file: FilePath) throws {
         let data = Data((line + "\n").utf8)
         if !FileManager.default.fileExists(atPath: file.string) {
-            FileManager.default.createFile(atPath: file.string, contents: nil)
+            guard FileManager.default.createFile(atPath: file.string, contents: nil) else {
+                throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: file.string])
+            }
         }
         let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: file.string))
         defer { try? handle.close() }

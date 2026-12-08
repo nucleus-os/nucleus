@@ -51,9 +51,12 @@ package struct ComponentRegistry {
         environment environmentOverride: [String: String]? = nil,
         hostAugmentation explicitHostAugmentation: HostCatalogAugmentation? = nil
     ) async throws -> ComponentCatalog {
-        let hostAugmentation =
-            try explicitHostAugmentation
-            ?? defaultHostCatalogAugmentation()
+        let hostAugmentation: HostCatalogAugmentation
+        if let explicitHostAugmentation {
+            hostAugmentation = explicitHostAugmentation
+        } else {
+            hostAugmentation = try await defaultHostCatalogAugmentation()
+        }
         var recipeEnvironment = environmentOverride ?? context.taskEnvironment
         let productProvenanceEnvironment = context.productProvenanceEnvironment(
             from: environmentOverride)

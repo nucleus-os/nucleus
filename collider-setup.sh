@@ -60,7 +60,8 @@ initialize_missing_submodules
 toolchain_present() { ( source "$host_env" ) >/dev/null 2>&1; }
 
 # 1. On Linux, install the build role's packages and swift.org's pinned
-#    toolchain at /opt/swift, unless that release is already there.
+#    toolchain at /opt/swift: the host's own when it is that release, as on
+#    GitHub's ubuntu-26.04 image, and swift.org's download otherwise.
 if [[ "$(uname -s)" == Linux ]]; then
   if [[ ! -r /etc/os-release ]] || ! grep -qx 'ID=ubuntu' /etc/os-release; then
     echo "error: the linux-x86_64 build role runs on Ubuntu 26.04 or newer" >&2
@@ -80,18 +81,37 @@ if [[ "$(uname -s)" == Linux ]]; then
   fi
   pinned_release="$(sed -n 's/.*"snapshot": "swift-\([0-9.]*\)-RELEASE".*/\1/p' \
     "$root/swift-sdk/toolchain-inputs.json")"
-  if ! /opt/swift/usr/bin/swift --version 2>/dev/null \
-      | grep -q "Swift version $pinned_release "; then
-    echo "collider-setup: installing swift.org's Swift $pinned_release at /opt/swift..." >&2
-    sudo rm -rf /opt/swift
-    sudo "$root/tools/install-swift-toolchain-linux.sh" \
-      "$root/swift-sdk/toolchain-inputs.json" /opt/swift
+  # Tasks name the toolchain at one fixed path. A host that already has the
+  # pinned release, as GitHub's ubuntu-26.04 image does, is linked there;
+  # only a host without it downloads swift.org's.
+  if ! grep -q "Swift version $pinned_release " \
+      <<<"$(/opt/swift/usr/bin/swift --version 2>/dev/null)"; then
+    host_swift="$(command -v swift 2>/dev/null || true)"
+    if [[ -n "$host_swift" ]] && grep -q "Swift version $pinned_release " \
+        <<<"$("$host_swift" --version 2>/dev/null)"; then
+      host_root="$(dirname "$(dirname "$(dirname "$(readlink -f "$host_swift")")")")"
+      echo "collider-setup: linking /opt/swift to the host's Swift $pinned_release at $host_root..." >&2
+      sudo rm -rf /opt/swift
+      sudo ln -sfn "$host_root" /opt/swift
+    else
+      echo "collider-setup: installing swift.org's Swift $pinned_release at /opt/swift..." >&2
+      sudo rm -rf /opt/swift
+      sudo "$root/tools/install-swift-toolchain-linux.sh" \
+        "$root/swift-sdk/toolchain-inputs.json" /opt/swift
+    fi
   fi
   # Android tasks name the NDK at one fixed path on every machine, so the
-  # host's NDK location never reaches task identity. Link the NDK the host
-  # provides there.
-  ndk="${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}}"
-  if [[ -n "$ndk" && "$(readlink /opt/android-ndk 2>/dev/null)" != "$ndk" ]]; then
+  # host's NDK location never reaches task identity. Link the newest installed
+  # NDK of the pinned major release there; the image's default NDK may be an
+  # older one.
+  ndk_major="$(sed -n 's/.*"androidNDKMajor": \([0-9]*\).*/\1/p' \
+    "$root/swift-sdk/toolchain-inputs.json")"
+  android_home="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+  ndk="$(find "$android_home/ndk" -mindepth 1 -maxdepth 1 -name "$ndk_major.*" \
+    2>/dev/null | sort -V | tail -n 1)"
+  if [[ -z "$ndk" ]]; then
+    echo "collider-setup: no Android NDK r$ndk_major under $android_home/ndk; Android tasks will fail" >&2
+  elif [[ "$(readlink /opt/android-ndk 2>/dev/null)" != "$ndk" ]]; then
     echo "collider-setup: linking /opt/android-ndk to $ndk..." >&2
     sudo ln -sfn "$ndk" /opt/android-ndk
   fi

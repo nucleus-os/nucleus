@@ -1,4 +1,5 @@
 import ColliderCore
+import NativeBuilderColliderRecipe
 import ColliderRuntime
 import Foundation
 import SystemPackage
@@ -169,20 +170,21 @@ package func stageHostToolchain(in context: WorkspaceContext) async throws {
         .stage(context: context)
 }
 
-/// The builder image's layout rebuilt from this linux-x86_64 host: its Swift
-/// toolchain at `/opt/swift`, the pinned Node and Bun, the Android NDK at the
-/// image's NDK path, the checkout's build entrypoint, and the image's
+/// The builder image's layout rebuilt from this linux-x86_64 host: the pinned
+/// Swift toolchain and Android NDK at the fixed paths setup links them to, the
+/// pinned Node and Bun, the checkout's build entrypoint, and the image's
 /// environment.
 package func nucleusLinuxImageLayout(
     root: FilePath,
     cacheRoot: FilePath,
     environment: [String: String]
 ) -> LinuxImageLayout {
-    var binds: [LinuxImageLayout.Bind] = []
-    if let toolchain = environment["SWIFT_TOOLCHAIN"] {
-        binds.append(
-            .init(source: FilePath(toolchain).removingLastComponent(), target: "/opt/swift"))
-    }
+    var binds: [LinuxImageLayout.Bind] = [
+        .init(
+            source: NativeLinuxTarget.swiftToolchainRoot,
+            target: NativeLinuxTarget.swiftToolchainRoot),
+        .init(source: NativeLinuxTarget.androidNDKRoot, target: NativeLinuxTarget.androidNDKRoot),
+    ]
     let toolchain = HostToolchain(
         manifest: (try? HostToolManifest.load(root: root)) ?? HostToolManifest(tools: []),
         cacheRoot: cacheRoot)
@@ -198,14 +200,11 @@ package func nucleusLinuxImageLayout(
             continue
         }
     }
-    if let ndk = environment["ANDROID_NDK_ROOT"] ?? environment["ANDROID_NDK_LATEST_HOME"] {
-        binds.append(.init(source: FilePath(ndk), target: "/opt/android-ndk-r30"))
-    }
     return LinuxImageLayout(
         binds: binds,
         entrypoint: root.appending("collider/images/native-builder/entrypoint.sh"),
         environment: [
-            "ANDROID_NDK_HOME": "/opt/android-ndk-r30",
+            "ANDROID_NDK_HOME": NativeLinuxTarget.androidNDKRoot.string,
             "CCACHE_COMPILERCHECK": "content",
             "CCACHE_DIR": "/ccache",
             "HOME": "/home/nucleus-build",
