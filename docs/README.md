@@ -198,10 +198,14 @@ Linux SDK above.
 5. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
 6. [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
 7. [Native shell completion](native-shell-completion-plan.md)
-8. [Screen capture and recording](screen-recording-plan.md)
-9. [View pixel alignment](view-pixel-alignment-plan.md)
-10. [Glyph dilation](text-glyph-dilation-plan.md)
-11. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
+8. Complete the [distributed actors plan](distributed-actors-plan.md): the
+   Linux session plane's conversations as distributed actor interfaces over
+   one actor system, with every hand-written request enum, codec, and
+   protocol version deleted, if the measurements in Phase 2 hold.
+9. [Screen capture and recording](screen-recording-plan.md)
+10. [View pixel alignment](view-pixel-alignment-plan.md)
+11. [Glyph dilation](text-glyph-dilation-plan.md)
+12. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
     runtimes from the Linux role's toolchain, every sanitizer selection
     passing, and sanitizers in the hosted Linux role job.
 

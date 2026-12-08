@@ -134,7 +134,12 @@ The editor opens a project, builds its runtime through `nucleus`, and launches
 it in editor mode with no window. The runtime renders the viewport into a
 shared texture (an IOSurface on macOS, a DMA-BUF on Linux) synchronized by a
 shared fence, which the editor shows in an `ExternalImageView`; the editor
-forwards viewport input and camera control over the inspector channel. Gizmos
+forwards viewport input and camera control over the inspector channel. The
+texture and fence cross processes as platform objects: on Linux as file
+descriptors over the inspector channel's Unix socket, and on macOS as Mach
+ports and XPC objects (`IOSurfaceCreateMachPort`, `MTLSharedEventHandle`),
+which a Unix socket cannot carry, so this phase also establishes a macOS
+channel for them between the editor and the runtime it launches. Gizmos
 render as an editor overlay pass inside the runtime, so they depth-test
 against the scene; 2D annotations draw in NucleusUI from the camera the
 runtime publishes. Beside the viewport sit a hierarchy, an inspector generated
