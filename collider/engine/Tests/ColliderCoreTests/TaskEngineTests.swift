@@ -104,18 +104,17 @@ private struct ParallelismProbeAction: ColliderAction {
 
 private func schedulerWorkspace(
     key: String,
-    target: ArtifactTarget = .linuxX86_64,
-    access: SandboxPersistentWorkspaceMount.Access = .readWrite
+    target: ArtifactTarget = .linuxX86_64
 ) -> ActionPersistentWorkspaceEffect {
-    ActionPersistentWorkspaceEffect(
-        workspace: PersistentWorkspaceDeclaration(
-            identity: PersistentWorkspaceIdentity(
-                key: key,
-                artifactTarget: target,
-                role: "build"),
-            capacityBytes: 1_024 * 1_024),
-        target: "/build",
-        access: access)
+    let workspace = PersistentWorkspaceDeclaration(
+        identity: PersistentWorkspaceIdentity(
+            key: key,
+            artifactTarget: target,
+            role: "build"),
+        capacityBytes: 1_024 * 1_024)
+    return ActionPersistentWorkspaceEffect(
+        workspace: workspace,
+        directory: workspace.directory(in: "/store/workspaces"))
 }
 
 private struct FailAfterWriteAction: ColliderAction {
@@ -553,7 +552,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
     let root = FilePath(directory.path)
     let probe = ParallelismProbe()
     let workspace = schedulerWorkspace(key: "shared-build")
-    let tasks = try ["first", "second"].enumerated().map { index, name in
+    let tasks = try ["first", "second"].map { name in
         let output = root.appending(name)
         return TaskDeclaration(
             id: TaskID(rawValue: "fixture.workspace.\(name)"),
@@ -564,11 +563,7 @@ private struct CyclicOwnerCompletionLowering: TaskPlanLowering {
                     identity: ParallelismProbeIdentity(name: name),
                     probe: probe,
                     output: output,
-                    persistentWorkspaceEffects: [
-                        schedulerWorkspace(
-                            key: workspace.workspace.identity.key,
-                            access: index == 0 ? .readOnly : .readWrite)
-                    ],
+                    persistentWorkspaceEffects: [workspace],
                     lane: .sandbox)))
     }
 

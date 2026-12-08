@@ -2,16 +2,13 @@ import ColliderCore
 import Synchronization
 import SystemPackage
 
+/// The commands an action ran, in order.
 public struct RecordedActionExecution: Sendable {
-    public let sandboxExecutions: [SandboxExecution]
+    public let commands: [CommandSpec]
 
-    public init(sandboxExecutions: [SandboxExecution]) {
-        self.sandboxExecutions = sandboxExecutions
+    public init(commands: [CommandSpec]) {
+        self.commands = commands
     }
-}
-
-private struct ActionExecutionRecording: Sendable {
-    var sandboxExecutions: [SandboxExecution] = []
 }
 
 public func recordActionExecution(
@@ -19,52 +16,21 @@ public func recordActionExecution(
     files: ActionFileSystem = inertActionFileSystem(),
     commandResult: @escaping @Sendable (CommandSpec) async throws -> CommandResult = {
         _ in CommandResult(status: 0)
-    },
-    sandboxResult: @escaping @Sendable (SandboxExecution) async throws -> CommandResult = {
-        _ in CommandResult(status: 0)
     }
 ) async throws -> RecordedActionExecution {
-    let recording = Mutex(ActionExecutionRecording())
-    guard let action else {
-        return RecordedActionExecution(sandboxExecutions: [])
-    }
+    let recording = Mutex<[CommandSpec]>([])
+    guard let action else { return RecordedActionExecution(commands: []) }
     try await action.execute(
         in: ActionContext(
             files: files,
             cancellation: ActionCancellation {},
             logger: ActionLogger { _ in },
-            commands: ActionCommandExecutor(execute: commandResult),
-            downloads: ActionDownloader { _, _ in },
-            sandbox: ActionSandboxExecutor(
-                run: { execution in
-                    recording.withLock {
-                        $0.sandboxExecutions.append(execution)
-                    }
-                    return try await sandboxResult(execution)
-                })))
-    return recording.withLock {
-        RecordedActionExecution(sandboxExecutions: $0.sandboxExecutions)
-    }
-}
-
-public func recordSandboxActionExecution(
-    _ action: AnyColliderAction?,
-    files: ActionFileSystem = inertActionFileSystem(),
-    commandResult: @escaping @Sendable (CommandSpec) async throws -> CommandResult = {
-        _ in CommandResult(status: 0)
-    },
-    sandboxResult: @escaping @Sendable (SandboxExecution) async throws -> CommandResult = {
-        _ in CommandResult(status: 0)
-    }
-) async throws -> RecordedActionExecution {
-    guard let action else {
-        return RecordedActionExecution(sandboxExecutions: [])
-    }
-    return try await recordActionExecution(
-        action,
-        files: files,
-        commandResult: commandResult,
-        sandboxResult: sandboxResult)
+            commands: ActionCommandExecutor { command in
+                recording.withLock { $0.append(command) }
+                return try await commandResult(command)
+            },
+            downloads: ActionDownloader { _, _ in }))
+    return RecordedActionExecution(commands: recording.withLock { $0 })
 }
 
 public func inertActionFileSystem() -> ActionFileSystem {

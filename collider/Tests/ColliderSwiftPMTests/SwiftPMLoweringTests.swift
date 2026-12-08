@@ -211,47 +211,31 @@ private func executeWithSwiftPM(
     #expect(lowered.allSatisfy { $0.prerequisites.isEmpty })
 }
 
-@Test func sandboxLoweringMaterializesLockedDependenciesOnTheHost() throws {
+@Test func anOfflineLinuxBuildMaterializesLockedDependenciesFirst() throws {
     let packageRoot = FilePath("/fixture/package")
     let scratch = FilePath("/fixture/scratch")
     let lock = packageRoot.appending("Package.resolved")
-    var imageBuilder = TaskBuilder(
-        id: TaskID(rawValue: "fixture.image"),
+    var environmentBuilder = TaskBuilder(
+        id: TaskID(rawValue: "fixture.host-environment"),
         component: ComponentID(rawValue: "fixture"))
-    let environmentRecord: ArtifactReference = try imageBuilder.output(
-        "image-id",
-        path: FilePath("/fixture/image-id"),
+    let environmentRecord: ArtifactReference = try environmentBuilder.output(
+        "record",
+        path: FilePath("/fixture/host-environment"),
         validation: .regularFile)
-    let imageTask = imageBuilder.build()
-    var preparationBuilder = TaskBuilder(
-        id: TaskID(rawValue: "fixture.preparation"),
-        component: ComponentID(rawValue: "fixture"))
-    let preparation = try preparationBuilder.output(
-        "package-root", path: FilePath("/fixture/prepared"), validation: .nonEmptyDirectory)
-    var overlayBuilder = TaskBuilder(
-        id: TaskID(rawValue: "fixture.overlay"),
-        component: ComponentID(rawValue: "fixture"))
-    let overlay = try overlayBuilder.output(
-        "overlay", path: FilePath("/fixture/overlay"), validation: .nonEmptyDirectory)
+    let environmentTask = environmentBuilder.build()
     let invocation = SwiftPMInvocation(
         context: SwiftBuildContext(
             packageRoot: packageRoot,
             configuration: .release,
-            target: .host(identity: "aarch64-unknown-linux-gnu"),
+            target: .host(identity: "x86_64-unknown-linux-gnu"),
             toolchainIdentity: "fixture-toolchain",
-            execution: .sandbox(
-                SwiftPMSandboxExecution(
-                    executionPlatform: .linuxX86_64Native,
-                    artifactTarget: .linuxX86_64,
-                    environmentRecord: environmentRecord,
-                    inputArtifacts: [overlay],
-                    preparationArtifacts: [preparation],
-                    hostname: "fixture",
-                    hostWorkingDirectory: packageRoot,
-                    mounts: [],
-                    hostDependencyCache: FilePath("/fixture/cache"),
-                    sandboxEnvironment: [:]))),
+            execution: SwiftPMExecution(
+                platform: .linuxX86_64Native,
+                artifactTarget: .linuxX86_64,
+                inputArtifacts: [environmentRecord],
+                dependencyCache: FilePath("/fixture/cache"))),
         scratchPath: scratch,
+        swiftExecutable: .path("/opt/swift/usr/bin/swift"),
         dependencyLock: lock)
     let owner = TaskBuilder(
         id: TaskID(rawValue: "fixture.product"),
@@ -264,42 +248,37 @@ private func executeWithSwiftPM(
                 packageRoot: packageRoot,
                 environment: [:])
         ],
-        locks: [.checkout("fixture-sandbox-capacity")])
+        locks: [.checkout("fixture-capacity")])
 
     let lowered = try SwiftPMLowering().lower([
-        AssessedTaskDeclaration(task: imageTask, isClean: false),
+        AssessedTaskDeclaration(task: environmentTask, isClean: false),
         AssessedTaskDeclaration(task: owner, isClean: false),
     ])
-    let host = try #require(
+    let materialization = try #require(
         lowered.first {
-            $0.task.action?.requirements.executionPlatform == .macOSARM64Native
+            $0.task.action?.requirements.networkAccess == .unrestricted
         })
-    let container = try #require(
+    let build = try #require(
         lowered.first {
-            $0.task.action?.requirements.executionPlatform == .linuxX86_64Native
+            $0.task.action?.requirements.networkAccess == ActionNetworkAccess.none
         })
 
     #expect(lowered.count == 2)
-    #expect(host.task.action?.requirements.networkAccess == .unrestricted)
     #expect(
-        container.task.action?.requirements.networkAccess
-            == ActionNetworkAccess.none)
+        materialization.task.action?.requirements.executionPlatform == .linuxX86_64Native)
+    #expect(build.task.action?.requirements.executionPlatform == .linuxX86_64Native)
     #expect(
-        container.task.action?.requirements.effects.contains(
+        build.task.action?.requirements.effects.contains(
             ActionEffect(.readWrite, scope: .scratch(scratch))) == true)
-    #expect(container.prerequisites.contains(host.task.id))
-    #expect(container.prerequisites.contains(preparationBuilder.id))
-    #expect(container.prerequisites.contains(overlayBuilder.id))
-    #expect(container.task.artifactReferences.contains(overlay))
-    #expect(!container.task.artifactReferences.contains(preparation))
-    #expect(host.task.inputs.contains(.file(lock)))
-    #expect(host.task.locks.contains(.checkout("fixture-sandbox-capacity")))
-    #expect(container.task.locks.contains(.checkout("fixture-sandbox-capacity")))
-    let execution = try invocation.sandboxExecution(
-        arguments: ["build"],
-        workingDirectory: packageRoot,
-        environment: [:])
-    #expect(execution.command.contains("--only-use-versions-from-resolved-file"))
+    #expect(build.prerequisites.contains(materialization.task.id))
+    #expect(build.prerequisites.contains(environmentBuilder.id))
+    #expect(build.task.artifactReferences.contains(environmentRecord))
+    #expect(materialization.task.inputs.contains(.file(lock)))
+    #expect(materialization.task.locks.contains(.checkout("fixture-capacity")))
+    #expect(build.task.locks.contains(.checkout("fixture-capacity")))
+    let arguments = invocation.commandArguments(["build"])
+    #expect(arguments.contains("--only-use-versions-from-resolved-file"))
+    #expect(arguments.contains("--disable-automatic-resolution"))
 }
 
 @Test func loweringConsumesAnArtifactBackedSwiftCompiler() throws {
@@ -1216,16 +1195,11 @@ private func executeWithSwiftPM(
                 configuration: .release,
                 target: .host(identity: "aarch64-unknown-linux-gnu"),
                 toolchainIdentity: "fixture-toolchain",
-                execution: .sandbox(
-                    SwiftPMSandboxExecution(
-                        executionPlatform: .linuxX86_64Native,
-                        artifactTarget: .linuxX86_64,
-                        environmentRecord: environmentRecord,
-                        hostname: "fixture",
-                        hostWorkingDirectory: packageRoot,
-                        mounts: [],
-                        hostDependencyCache: cache.appending("swiftpm"),
-                        sandboxEnvironment: [:])),
+                execution: SwiftPMExecution(
+                    platform: .linuxX86_64Native,
+                    artifactTarget: .linuxX86_64,
+                    inputArtifacts: [environmentRecord],
+                    dependencyCache: cache.appending("swiftpm")),
                 identityPathMap: placement),
             scratchPath: cache.appending("scratch"),
             dependencyLock: packageRoot.appending("Package.resolved"))
@@ -1246,7 +1220,7 @@ private func executeWithSwiftPM(
         ])
         return try #require(
             lowered.first {
-                $0.task.action?.requirements.executionPlatform == .macOSARM64Native
+                $0.task.action?.requirements.networkAccess == .unrestricted
             }
         ).task.id
     }
@@ -1308,18 +1282,11 @@ private func commitFixtureCheckout(_ package: URL) throws {
                 configuration: .release,
                 target: .host(identity: "aarch64-unknown-linux-gnu"),
                 toolchainIdentity: "fixture-toolchain",
-                execution: .sandbox(
-                    SwiftPMSandboxExecution(
-                        executionPlatform: .linuxX86_64Native,
-                        artifactTarget: .linuxX86_64,
-                        environmentRecord: environmentRecord,
-                        inputArtifacts: [],
-                        preparationArtifacts: [],
-                        hostname: "fixture",
-                        hostWorkingDirectory: packageRoot,
-                        mounts: [],
-                        hostDependencyCache: FilePath("/fixture/cache"),
-                        sandboxEnvironment: [:]))),
+                execution: SwiftPMExecution(
+                    platform: .linuxX86_64Native,
+                    artifactTarget: .linuxX86_64,
+                    inputArtifacts: [environmentRecord],
+                    dependencyCache: FilePath("/fixture/cache"))),
             scratchPath: FilePath("/fixture/scratch"),
             dependencyLock: packageRoot.appending("Package.resolved"))
         let owner = TaskBuilder(
@@ -1342,11 +1309,11 @@ private func commitFixtureCheckout(_ package: URL) throws {
             AssessedTaskDeclaration(task: imageBuilder.build(), isClean: false),
             AssessedTaskDeclaration(task: owner, isClean: false),
         ])
-        let host = try #require(
+        let materialization = try #require(
             lowered.first {
-                $0.task.action?.requirements.executionPlatform == .macOSARM64Native
+                $0.task.action?.requirements.networkAccess == .unrestricted
             })
-        return try #require(host.task.action)
+        return try #require(materialization.task.action)
     }
 
     let builder = try dependencyAction(account: "runner")
@@ -1358,21 +1325,4 @@ private func commitFixtureCheckout(_ package: URL) throws {
     let other = try dependencyAction(account: "runner")
     #expect(builder.identity == other.identity)
     #expect(builder.environment["HOME"] == "/Users/runner")
-}
-
-@Test func aSwiftPackageFailureNamesEveryFailedModuleOnce() throws {
-    let lines = [
-        #"{"kind":"started","message":"buildProduct"}"#,
-        #"{"kind":"commandFailed","message":"Compiling A","target":"NucleusUI"}"#,
-        #"{"kind":"commandFailed","message":"Compiling B","target":"NucleusUI"}"#,
-        #"{"kind":"commandFinished","message":"Compiling C","target":"NucleusLayers"}"#,
-        #"{"kind":"commandFailed","message":"Compiling D","target":"NucleusReactRuntime"}"#,
-    ]
-    let events = try lines.map {
-        try JSONDecoder().decode(SwiftPMDriverEvent.self, from: Data($0.utf8))
-    }
-    #expect(
-        swiftPackageFailureReason(events)
-            == "Swift package build failed in 2 modules: NucleusUI, NucleusReactRuntime")
-    #expect(swiftPackageFailureReason([]) == "Swift package command failed")
 }

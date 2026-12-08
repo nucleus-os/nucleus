@@ -41,8 +41,7 @@ private struct WorkspaceFixtureAction: ColliderAction {
             persistentWorkspaceEffects: [
                 ActionPersistentWorkspaceEffect(
                     workspace: workspace,
-                    target: "/workspace",
-                    access: .readWrite)
+                    directory: workspace.directory(in: "/store/workspaces"))
             ],
             executionPlatform: .linuxX86_64Native,
             artifactTarget: workspace.identity.artifactTarget)

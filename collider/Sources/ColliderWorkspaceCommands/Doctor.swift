@@ -175,14 +175,12 @@ struct WorkspaceDoctor {
         HostPrerequisite(
             id: "build-sandbox",
             scope: scope,
-            description: "bubblewrap creates the build sandbox's namespaces",
+            description: "bubblewrap creates the network namespace Linux commands run in",
             remediation:
                 "Ubuntu's AppArmor policy must let bwrap create user namespaces; "
                 + "the bubblewrap package installs that profile"
         ) {
-            let sandbox = BubblewrapSandbox(
-                executable: "/usr/bin/bwrap",
-                workspaceRoot: context.cacheRoot.appending("workspaces"))
+            let namespace = LinuxNetworkNamespace()
             let probe = CommandSpec(
                 executable: .named("true"),
                 arguments: [],
@@ -192,14 +190,12 @@ struct WorkspaceDoctor {
                 effects: [],
                 executionPlatform: .linuxX86_64Native,
                 artifactTarget: .linuxX86_64)
-            let wrapped = sandbox.wrapping(probe, requirements: requirements) {
-                FileManager.default.fileExists(atPath: $0.string)
-            }
+            let wrapped = namespace.wrapping(probe, requirements: requirements)
             guard
                 (try? await context.run(
-                    sandbox.executable.string, wrapped.arguments, capture: true)) != nil
+                    namespace.executable.string, wrapped.arguments, capture: true)) != nil
             else { return nil }
-            return "\(sandbox.executable) with every namespace unshared"
+            return "\(namespace.executable) with the network unshared"
         }
     }
 

@@ -25,7 +25,7 @@ struct NucleusLinuxPackageQualifier {
         }
         // This tool runs inside the build's container or sandbox, which isolates
         // the native Linux actions it executes.
-        let runtime = ColliderRuntime(nativeLinux: .enclosingBuild)
+        let runtime = ColliderRuntime()
         do {
             try await runtime.execute(
                 QualifyLinuxNativePackageLifecycleAction(

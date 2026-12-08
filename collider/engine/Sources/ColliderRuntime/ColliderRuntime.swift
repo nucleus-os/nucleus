@@ -32,21 +32,17 @@ public actor ColliderRuntime {
     public let cancellation: RuntimeCancellation
     /// Overridable so a test can reach the bound without waiting for it.
     let outputSilenceBound: Duration
-    /// How native Linux actions' commands run; nil on a runtime that executes
-    /// no native Linux action, which refuses one.
-    let nativeLinux: NativeLinuxIsolation?
-    /// The Linux role's build sandbox, when native Linux actions run in one.
-    nonisolated var sandbox: BubblewrapSandbox? {
-        guard case .sandbox(let sandbox) = nativeLinux else { return nil }
-        return sandbox
-    }
+    /// The network namespace native Linux commands run in. Nil where the
+    /// process itself already runs in one, as the tools a Linux build runs do,
+    /// and on macOS, which runs no native Linux action.
+    let linuxNetworkNamespace: LinuxNetworkNamespace?
 
     public init(
         logging: CommandLogging? = nil,
         cancellation: RuntimeCancellation = RuntimeCancellation(),
         taskOutputObserver: TaskOutputObserver = TaskOutputObserver(),
         outputSilenceBound: Duration = defaultOutputSilenceBound,
-        nativeLinux: NativeLinuxIsolation? = nil
+        linuxNetworkNamespace: LinuxNetworkNamespace? = nil
     ) {
         self.init(
             logging: logging,
@@ -54,7 +50,7 @@ public actor ColliderRuntime {
             taskOutputObserver: taskOutputObserver,
             downloadCacheRoot: defaultColliderDownloadCacheRoot(),
             outputSilenceBound: outputSilenceBound,
-            nativeLinux: nativeLinux)
+            linuxNetworkNamespace: linuxNetworkNamespace)
     }
 
     public init(
@@ -63,14 +59,14 @@ public actor ColliderRuntime {
         taskOutputObserver: TaskOutputObserver = TaskOutputObserver(),
         downloadCacheRoot: FilePath,
         outputSilenceBound: Duration = defaultOutputSilenceBound,
-        nativeLinux: NativeLinuxIsolation? = nil
+        linuxNetworkNamespace: LinuxNetworkNamespace? = nil
     ) {
         self.logging = logging
         self.outputSilenceBound = outputSilenceBound
         self.taskOutputObserver = taskOutputObserver
         downloads = ColliderDownloads(cacheRoot: downloadCacheRoot)
         self.cancellation = cancellation
-        self.nativeLinux = nativeLinux
+        self.linuxNetworkNamespace = linuxNetworkNamespace
     }
 
     public func execute(_ command: CommandSpec) async throws -> CommandResult {
@@ -114,46 +110,6 @@ public actor ColliderRuntime {
                     to: path,
                     progress: downloadProgress)
             },
-            sandbox: ActionSandboxExecutor(
-                run: { execution in
-                    let outcome = try await self.executeSandbox(
-                        execution,
-                        stage: stage,
-                        operationName: action.kind.rawValue)
-                    let result = outcome.result
-                    let imageIdentifier = try String(
-                        contentsOfFile: execution.environmentRecord.string,
-                        encoding: .utf8)
-                    guard
-                        let labelledDigest = hostEnvironmentDigest(
-                            in: imageIdentifier),
-                        let imageDigest = ArtifactDigest(
-                            sha256Hex: String(
-                                labelledDigest.dropFirst("sha256:".count)))
-                    else {
-                        throw RuntimeFailure.invalidOutput(
-                            "builder image ID is missing or invalid")
-                    }
-                    recordedObservations.withLock {
-                        $0.sandboxExecutions.append(
-                            SandboxExecutionObservation(
-                                imageDigest: imageDigest,
-                                executionPlatform: execution.executionPlatform,
-                                artifactTarget: execution.artifactTarget,
-                                userPolicy: execution.userPolicy,
-                                capabilityPolicy: execution.capabilityPolicy,
-                                privilegePolicy: execution.privilegePolicy,
-                                processFilesystemPolicy:
-                                    execution.processFilesystemPolicy,
-                                executableRequirements:
-                                    execution.executableRequirements,
-                                resourceLimits: execution.resourceLimits,
-                                status: result.status,
-                                timings: outcome.timings))
-                    }
-                    return result
-                }
-            ).scoped(to: action.requirements),
             observations: ActionObservationRecorder(
                 record: { observation in
                     recordedObservations.withLock {
@@ -210,19 +166,12 @@ public actor ColliderRuntime {
         _ command: CommandSpec,
         requirements: ActionRequirements
     ) throws -> CommandSpec {
-        guard BubblewrapSandbox.applies(to: requirements) else { return command }
-        let sandbox: BubblewrapSandbox
-        switch nativeLinux {
-        case .sandbox(let configured): sandbox = configured
-        case .enclosingBuild: return command
-        case nil: throw RuntimeFailure.noBuildSandbox
-        }
-        let exists = { (path: FilePath) in FileManager.default.fileExists(atPath: path.string) }
-        for directory in sandbox.preparedDirectories(for: requirements, exists: exists) {
+        guard LinuxNetworkNamespace.applies(to: requirements) else { return command }
+        for effect in requirements.persistentWorkspaceEffects {
             try FileManager.default.createDirectory(
-                atPath: directory.string, withIntermediateDirectories: true)
+                atPath: effect.directory.string, withIntermediateDirectories: true)
         }
-        return sandbox.wrapping(command, requirements: requirements, exists: exists)
+        return linuxNetworkNamespace?.wrapping(command, requirements: requirements) ?? command
     }
 
     public func shutdown() async {

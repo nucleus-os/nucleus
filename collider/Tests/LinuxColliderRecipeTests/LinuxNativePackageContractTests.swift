@@ -110,12 +110,6 @@ import Testing
     }
 }
 
-@Test func sandboxIdentityMountRetainsTheEnvironmentRecordAsARegularFile() {
-    #expect(
-        sandboxIdentityMountRoot(FilePath("/cache/native/image-id"))
-            == FilePath("/cache/native"))
-}
-
 @Test func nativePackageCohortsSplitOwnershipAndBindExactRelationships() throws {
     for family in LinuxDistributionFamily.allCases {
         let runtime = runtimeManifest(family: family, architecture: .arm64)

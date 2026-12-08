@@ -21,12 +21,6 @@ package struct RunTerminalDeferredSummary: Codable, Equatable, Sendable {
     package let schedulingWaitNanoseconds: UInt64
 }
 
-package struct RunTerminalSandboxSummary: Codable, Equatable, Sendable {
-    package let task: String
-    package let executionIndex: Int
-    package let timings: SandboxExecutionTimings
-}
-
 /// One task that failed, with why, where its log is, and how many tasks it
 /// kept from running.
 package struct RunTerminalFailureSummary: Codable, Equatable, Sendable {
@@ -76,7 +70,6 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
     /// How many tasks met that condition, which exceeds `deferredTasks` when a
     /// run defers more work than is worth naming in a summary.
     package let deferredTaskCount: Int
-    package let slowestSandboxExecutions: [RunTerminalSandboxSummary]
     /// Every observed test failure, up to the reported cap.
     package let failedTestCases: [RunTerminalFailedTestSummary]
     /// How many test failures the run observed, which exceeds `failedTestCases`
@@ -170,24 +163,6 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
         }
         deferredTaskCount = deferred.count
         deferredTasks = Array(deferred.prefix(Self.reportedDeferredTaskCap))
-
-        slowestSandboxExecutions = (manifest.tasks ?? [:]).flatMap { task, record in
-            (record.observations?.sandboxExecutions ?? []).enumerated().compactMap {
-                index, observation in
-                guard let timings = observation.timings else { return nil }
-                return RunTerminalSandboxSummary(
-                    task: task,
-                    executionIndex: index,
-                    timings: timings)
-            }
-        }.sorted {
-            if $0.timings.totalDurationNanoseconds == $1.timings.totalDurationNanoseconds {
-                if $0.task == $1.task { return $0.executionIndex < $1.executionIndex }
-                return $0.task < $1.task
-            }
-            return $0.timings.totalDurationNanoseconds
-                > $1.timings.totalDurationNanoseconds
-        }.prefix(5).map { $0 }
 
         let failures = (manifest.tasks ?? [:]).flatMap { task, record in
             (record.observations?.testCases ?? []).lazy.filter {
@@ -289,22 +264,6 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
                     "  waited \(formatDuration(task.schedulingWaitNanoseconds)), "
                         + "ran \(formatDuration(task.durationNanoseconds))  "
                         + "\(task.outcome)  \(task.task)")
-            }
-        }
-        if !slowestSandboxExecutions.isEmpty {
-            lines.append("slowest container executions")
-            for execution in slowestSandboxExecutions {
-                let timings = execution.timings
-                let setup =
-                    timings.configurationDurationNanoseconds
-                    &+ timings.creationDurationNanoseconds
-                    &+ timings.bootstrapDurationNanoseconds
-                lines.append(
-                    "  \(formatDuration(timings.totalDurationNanoseconds))  "
-                        + "process \(formatDuration(timings.processDurationNanoseconds)), "
-                        + "setup \(formatDuration(setup)), "
-                        + "cleanup \(formatDuration(timings.cleanupDurationNanoseconds))  "
-                        + "\(execution.task)#\(execution.executionIndex + 1)")
             }
         }
         return lines.joined(separator: "\n")

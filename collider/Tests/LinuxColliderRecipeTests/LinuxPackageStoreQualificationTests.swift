@@ -234,12 +234,7 @@ func packageQualificationArchiveInspectionKeepsStoreReadOnly(
             #expect(args.last!.hasPrefix(scratchRoot + "/"))
             return CommandResult(status: 0, standardOutput: "#mtree\n")
         },
-        downloads: ActionDownloader { _, _ in },
-        sandbox: ActionSandboxExecutor(
-            run: { _ in
-                Issue.record("archive inspection must not start another container")
-                return CommandResult(status: 1)
-            }))
+        downloads: ActionDownloader { _, _ in })
     try await AssembleLinuxNativePackagesAction.validate(
         package: LinuxNativePackageManifest(
             family: family, name: .complete, version: "1-1", architecture: "all",

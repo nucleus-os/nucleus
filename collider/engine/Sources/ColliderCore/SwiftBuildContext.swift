@@ -25,117 +25,32 @@ public enum SwiftBuildTarget: Hashable, Sendable {
     case swiftSDK(name: String, targetTriple: String)
 }
 
-public enum SwiftPMExecution: Hashable, Sendable {
-    case host
-    case sandbox(SwiftPMSandboxExecution)
-}
-
-public enum SwiftPMInvocationExecutionFailure: Error, CustomStringConvertible, Sendable {
-    case requiresSandboxContext
-
-    public var description: String {
-        switch self {
-        case .requiresSandboxContext:
-            "the requested SwiftPM executable action requires a sandbox build context"
-        }
-    }
-}
-
-public struct SwiftPMSandboxExecution: Hashable, Sendable {
-    public let executionPlatform: ExecutionPlatform
-    public let artifactTarget: ArtifactTarget
-    public let environmentRecord: ArtifactReference
+/// How SwiftPM runs: on the host at real paths, on every role. The
+/// environment the build adds to the task's, and the artifacts it consumes
+/// beyond its compilation inputs, such as the recorded host environment its
+/// identity names.
+public struct SwiftPMExecution: Hashable, Sendable {
+    /// The role the build runs on: the macOS host by default.
+    public let platform: ExecutionPlatform
+    public let artifactTarget: ArtifactTarget?
+    public let environment: [String: String]
     public let inputArtifacts: [ArtifactReference]
-    /// Materialized package structure needed to invoke SwiftPM. Its evaluated
-    /// target semantics are carried by the source graph, not by these bytes.
-    public let preparationArtifacts: [ArtifactReference]
-    public let preparationMounts: [SandboxMount]
-    public let hostname: String
-    public let hostWorkingDirectory: FilePath
-    public let mounts: [SandboxMount]
-    public let buildWorkspace: PersistentWorkspaceDeclaration?
-    public let compilerCacheWorkspace: PersistentWorkspaceDeclaration?
-    public let hostDependencyCache: FilePath
-    public let processFilesystemPolicy: SandboxProcessFilesystemPolicy
-    public let executableRequirements: Set<SandboxExecutableRequirement>
-    public let resourceLimits: SandboxResourceLimits
-    public let sandboxEnvironment: [String: String]
-    public let environmentProjection: EnvironmentProjection
-    public let commandPrefix: [String]
-    /// An installed unified SwiftPM executable used directly inside the Sandbox
-    /// environment. Its command mode is selected with `SWIFTPM_EXEC_NAME`, so
-    /// it does not need to be installed beside the Swift compiler driver.
-    public let swiftPMExecutable: FilePath?
+    /// Where dependencies resolve, in a networked task of their own, when the
+    /// build itself runs without a network. Nil when the build resolves them.
+    public let dependencyCache: FilePath?
 
     public init(
-        executionPlatform: ExecutionPlatform,
-        artifactTarget: ArtifactTarget,
-        environmentRecord: ArtifactReference,
+        platform: ExecutionPlatform = .macOSARM64Native,
+        artifactTarget: ArtifactTarget? = nil,
+        environment: [String: String] = [:],
         inputArtifacts: [ArtifactReference] = [],
-        preparationArtifacts: [ArtifactReference] = [],
-        preparationMounts: [SandboxMount] = [],
-        hostname: String,
-        hostWorkingDirectory: FilePath,
-        mounts: [SandboxMount],
-        buildWorkspace: PersistentWorkspaceDeclaration? = nil,
-        compilerCacheWorkspace: PersistentWorkspaceDeclaration? = nil,
-        hostDependencyCache: FilePath,
-        processFilesystemPolicy: SandboxProcessFilesystemPolicy = .standard,
-        executableRequirements: Set<SandboxExecutableRequirement> = [],
-        resourceLimits: SandboxResourceLimits = .build,
-        sandboxEnvironment: [String: String] = [:],
-        environmentProjection: EnvironmentProjection = .none,
-        commandPrefix: [String] = ["swiftpm"],
-        swiftPMExecutable: FilePath? = nil
+        dependencyCache: FilePath? = nil
     ) {
-        precondition(executionPlatform == .linuxBuild)
-        self.executionPlatform = executionPlatform
+        self.platform = platform
         self.artifactTarget = artifactTarget
-        self.environmentRecord = environmentRecord
+        self.environment = environment
         self.inputArtifacts = inputArtifacts
-        self.preparationArtifacts = preparationArtifacts
-        self.preparationMounts = preparationMounts
-        self.hostname = hostname
-        self.hostWorkingDirectory = hostWorkingDirectory
-        self.mounts = mounts
-        self.buildWorkspace = buildWorkspace
-        self.compilerCacheWorkspace = compilerCacheWorkspace
-        self.hostDependencyCache = hostDependencyCache
-        self.processFilesystemPolicy = processFilesystemPolicy
-        self.executableRequirements = executableRequirements
-        self.resourceLimits = resourceLimits
-        self.sandboxEnvironment = sandboxEnvironment
-        self.environmentProjection = environmentProjection
-        self.commandPrefix = commandPrefix
-        self.swiftPMExecutable = swiftPMExecutable
-    }
-
-    public var environmentRecordPath: FilePath { environmentRecord.path }
-}
-
-public struct EnvironmentProjection: Hashable, Sendable {
-    public let names: Set<String>
-    public let prefixes: Set<String>
-    public let excludedNames: Set<String>
-
-    public init(
-        names: Set<String> = [],
-        prefixes: Set<String> = [],
-        excludedNames: Set<String> = []
-    ) {
-        self.names = names
-        self.prefixes = prefixes
-        self.excludedNames = excludedNames
-    }
-
-    public static let none = EnvironmentProjection()
-
-    public func project(_ environment: [String: String]) -> [String: String] {
-        environment.filter { name, _ in
-            !excludedNames.contains(name)
-                && (names.contains(name)
-                    || prefixes.contains(where: name.hasPrefix))
-        }
+        self.dependencyCache = dependencyCache
     }
 }
 
@@ -225,7 +140,7 @@ public struct SwiftBuildContext: Hashable, Sendable {
         staticSwiftStandardLibrary: Bool = false,
         testability: Bool = false,
         maximumParallelism: UInt32 = SwiftBuildContext.defaultMaximumParallelism,
-        execution: SwiftPMExecution = .host,
+        execution: SwiftPMExecution = SwiftPMExecution(),
         identityPathMap: IdentityPathMap = .empty
     ) {
         precondition(packageRoot.isAbsolute && packageRoot.isLexicallyNormal)
@@ -307,51 +222,15 @@ public struct SwiftBuildContext: Hashable, Sendable {
         append(linkerFlags, into: &encoder)
         encoder.appendSequence(toolsets) { $0.append(path: $1) }
         encoder.append(staticSwiftStandardLibrary)
-        switch execution {
-        case .host:
-            encoder.append("host")
-        case .sandbox(let configuration):
-            encoder.append("sandbox")
-            encoder.append(configuration.executionPlatform.operatingSystem.rawValue)
-            encoder.append(configuration.executionPlatform.architecture.rawValue)
-            encoder.append(configuration.artifactTarget.operatingSystem.rawValue)
-            encoder.append(configuration.artifactTarget.architecture.rawValue)
-            encoder.append(path: configuration.environmentRecordPath)
-            encoder.appendSequence(configuration.inputArtifacts) {
-                $0.append(path: $1.path)
-            }
-            encoder.appendSequence(
-                configuration.executableRequirements.sorted {
-                    if $0.architecture != $1.architecture {
-                        return $0.architecture.rawValue < $1.architecture.rawValue
-                    }
-                    return $0.executable < $1.executable
-                }
-            ) { requirement, value in
-                requirement.appendEnum(value.architecture)
-                requirement.append(value.executable)
-            }
-            encoder.appendSequence(configuration.mounts) { mountEncoder, mount in
-                mountEncoder.append(path: mount.source)
-                mountEncoder.append(mount.target)
-                mountEncoder.appendEnum(mount.purpose)
-            }
-            encoder.appendOptional(configuration.buildWorkspace) {
-                append($1, into: &$0)
-            }
-            encoder.appendOptional(configuration.compilerCacheWorkspace) {
-                append($1, into: &$0)
-            }
-            encoder.appendSequence(configuration.commandPrefix) { $0.append($1) }
-            encoder.appendOptional(configuration.swiftPMExecutable) {
-                $0.append(path: $1)
-            }
-            encoder.append(path: configuration.hostDependencyCache)
+        encoder.append(execution.platform.operatingSystem.rawValue)
+        encoder.append(execution.platform.architecture.rawValue)
+        encoder.appendSequence(execution.environment.sorted { $0.key < $1.key }) {
+            $0.append($1.key)
+            $0.append(canonicalizingPathsIn: $1.value)
         }
+        encoder.appendSequence(execution.inputArtifacts) { $0.append(path: $1.path) }
         // A debug context is always testable, so only a release context's
-        // testability distinguishes it. Appended last and only when set, every
-        // other context keeps the identity it had before testability was
-        // named.
+        // testability distinguishes it.
         if testability && configuration != .debug {
             encoder.append("testability")
         }
@@ -361,8 +240,6 @@ public struct SwiftBuildContext: Hashable, Sendable {
 
 /// The shared construction contract for SwiftPM-backed task declarations.
 public struct SwiftPMInvocation: Hashable, Sendable {
-    public static let sandboxSwiftSDKDirectory = FilePath("/swift-sdks")
-
     public let context: SwiftBuildContext
     public let scratchPath: FilePath
     /// The scratch of ``testing``: ``scratchPath`` when this context's tests
@@ -411,10 +288,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         if case .artifact(let compiler) = swiftExecutable {
             references.append(compiler)
         }
-        if case .sandbox(let configuration) = context.execution {
-            references.append(configuration.environmentRecord)
-            references.append(contentsOf: configuration.inputArtifacts)
-        }
+        references.append(contentsOf: context.execution.inputArtifacts)
         return references
     }
 
@@ -436,14 +310,6 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             linkedLibraryDirectories: linkedLibraryDirectories)
     }
 
-    public var orderingDependencies: [TaskOrderingReference] {
-        if case .sandbox(let configuration) = context.execution {
-            configuration.preparationArtifacts.map(\.ordering)
-        } else {
-            []
-        }
-    }
-
     public var postcondition: PathPostcondition {
         PathPostcondition(
             path: productsDirectory,
@@ -462,25 +328,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     }
 
     public var testResultsDirectory: FilePath {
-        switch context.execution {
-        case .host: scratchPath.appending(".collider/test-results")
-        case .sandbox: productsDirectory.appending("test-results")
-        }
-    }
-
-    public var executionTestResultsDirectory: FilePath {
-        switch context.execution {
-        case .host: testResultsDirectory
-        case .sandbox: FilePath("/swiftpm-products/test-results")
-        }
-    }
-
-    public var executionScratchPath: FilePath {
-        guard case .sandbox(let configuration) = context.execution,
-            configuration.buildWorkspace != nil
-        else { return scratchPath }
-        let identity = ArtifactDigest.sha256(context.identityBytes).hexadecimal
-        return FilePath("/swiftpm-workspace").appending(identity)
+        scratchPath.appending(".collider/test-results")
     }
 
     public func executable(_ product: String) -> FilePath {
@@ -515,7 +363,6 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     /// build's compiler is its image, and a typed compiler artifact is
     /// identified by its producer.
     private var hostToolchainInputs: [ArtifactInput] {
-        guard case .host = context.execution else { return [] }
         if case .artifact = swiftExecutable { return [] }
         return [.tool(swiftExecutable)]
     }
@@ -530,10 +377,10 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         expectedBuildOutputs: [PathPostcondition] = []
     ) -> SwiftTestRequirement {
         var inputs = sourceGraph.testInputs + hostToolchainInputs
-        if case .host = context.execution {
-            // A host test exercises the system's frameworks, so an operating
-            // system update is a reason to run it again. A container test
-            // sees only its image, which the context already names.
+        if context.execution.inputArtifacts.isEmpty {
+            // A test exercises the system's frameworks, so an operating
+            // system update is a reason to run it again. A context that names
+            // a recorded host environment already carries that.
             inputs.append(
                 .string(
                     name: "host-operating-system",
@@ -565,179 +412,29 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             output: output)
     }
 
-    public func sandboxExecution(
+    /// One built product run natively, at real paths, in the environment
+    /// this invocation builds with.
+    public func executableCommand(
+        _ executable: FilePath,
         arguments: [String],
         workingDirectory: FilePath,
         environment: [String: String],
-        processEnvironment: [String: String] = [:],
-        output: CommandSpec.Output = .logged
-    ) throws -> SandboxExecution {
-        guard case .sandbox(let configuration) = context.execution else {
-            throw SwiftPMInvocationExecutionFailure.requiresSandboxContext
-        }
-        var sandboxEnvironment = configuration.environmentProjection.project(
-            environment)
-        sandboxEnvironment.merge(
-            configuration.sandboxEnvironment,
-            uniquingKeysWith: { _, configured in configured })
-        // Set for this process alone, past the projection of the host's
-        // environment.
-        sandboxEnvironment.merge(
-            processEnvironment,
-            uniquingKeysWith: { _, process in process })
-        configurePersistentWorkspaceEnvironment(
-            &sandboxEnvironment,
-            configuration: configuration)
-        let swiftPMCommand = sandboxSwiftPMCommand(
-            arguments: arguments,
-            configuration: configuration)
-        if let executableName = swiftPMCommand.executableName {
-            sandboxEnvironment["SWIFTPM_EXEC_NAME"] = executableName
-        }
-        return SandboxExecution(
-            executionPlatform: configuration.executionPlatform,
-            artifactTarget: configuration.artifactTarget,
-            environmentRecord: configuration.environmentRecordPath,
-            hostname: configuration.hostname,
-            workingDirectory: workingDirectory.string,
-            hostWorkingDirectory: configuration.hostWorkingDirectory,
-            mounts: sandboxMounts(configuration),
-            persistentWorkspaceMounts: sandboxPersistentWorkspaceMounts(configuration),
-            userPolicy: .builder,
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: configuration.processFilesystemPolicy,
-            executableRequirements: configuration.executableRequirements,
-            resourceLimits: configuration.resourceLimits,
-            sandboxEnvironment: sandboxEnvironment,
-            command: configuration.commandPrefix
-                + [swiftPMCommand.executable]
-                + swiftPMCommand.arguments,
-            environment: environment,
-            output: output)
-    }
-
-    private var sandboxSwiftExecutable: String {
-        switch swiftExecutable {
-        case .named(let name), .operationalNamed(let name):
-            name
-        case .path(let path), .taskOutput(let path):
-            path.string
-        case .artifact(let reference):
-            reference.path.string
-        }
-    }
-
-    private func sandboxSwiftPMCommand(
-        arguments: [String],
-        configuration: SwiftPMSandboxExecution
-    ) -> (executable: String, executableName: String?, arguments: [String]) {
-        guard let executable = configuration.swiftPMExecutable,
-            let subcommand = arguments.first
-        else {
-            return (sandboxSwiftExecutable, nil, commandArguments(arguments))
-        }
-        if subcommand == "nucleus-driver" {
-            return (
-                executable.string,
-                "swift-nucleus-driver",
-                Array(arguments.dropFirst())
-            )
-        }
-        return (
-            executable.string,
-            "swift-\(subcommand)",
-            contextArguments + arguments.dropFirst()
-        )
-    }
-
-    /// Runs one built product inside the builder image.
-    ///
-    /// The executable and working directory are named as the container sees
-    /// them: products are exported at one fixed mount rather than at their
-    /// host path, and the checkout is where the declared placement roots put
-    /// it. Naming either by its host location would both misname a real path
-    /// and make the execution's identity depend on this machine's layout. The
-    /// caller maps its own arguments for the same reason.
-    public func sandboxExecutableExecution(
-        executable: FilePath,
-        arguments: [String],
-        workingDirectory: FilePath,
-        placement: IdentityPathMap,
-        environment: [String: String]
-    ) throws -> SandboxExecution {
-        guard case .sandbox(let configuration) = context.execution else {
-            throw SwiftPMInvocationExecutionFailure.requiresSandboxContext
-        }
-        return sandboxExecutableExecution(
-            executable: executable,
+        artifactTarget: ArtifactTarget,
+        environmentRecord: FilePath,
+        inputs: [FilePath] = [],
+        outputs: [FilePath] = [],
+        fileOutputs: Set<FilePath> = []
+    ) -> LinuxCommand {
+        LinuxCommand(
+            artifactTarget: artifactTarget,
+            environmentRecord: environmentRecord,
+            executable: .taskOutput(executable),
             arguments: arguments,
             workingDirectory: workingDirectory,
-            placement: placement,
-            environment: environment,
-            configuration: configuration)
-    }
-
-    /// Where the container reaches one built product.
-    ///
-    /// A build that exports its products to the fixed mount reaches them only
-    /// there. Without one, nothing mounts the products directory and the
-    /// declared roots are the only placement the execution has.
-    private func executionExecutablePath(
-        _ executable: FilePath,
-        placement: IdentityPathMap,
-        configuration: SwiftPMSandboxExecution
-    ) -> String {
-        let products = productsDirectory.string
-        guard configuration.buildWorkspace != nil,
-            executable.string.hasPrefix(products + "/")
-        else {
-            return placement.executionPath(executable)
-        }
-        return "/swiftpm-products" + executable.string.dropFirst(products.count)
-    }
-
-    private func sandboxExecutableExecution(
-        executable: FilePath,
-        arguments: [String],
-        workingDirectory: FilePath,
-        placement: IdentityPathMap,
-        environment: [String: String],
-        configuration: SwiftPMSandboxExecution
-    ) -> SandboxExecution {
-        var sandboxEnvironment = configuration.environmentProjection.project(
-            environment)
-        sandboxEnvironment.merge(
-            configuration.sandboxEnvironment,
-            uniquingKeysWith: { _, configured in configured })
-        configurePersistentWorkspaceEnvironment(
-            &sandboxEnvironment,
-            configuration: configuration)
-        return SandboxExecution(
-            executionPlatform: configuration.executionPlatform,
-            artifactTarget: configuration.artifactTarget,
-            environmentRecord: configuration.environmentRecordPath,
-            hostname: configuration.hostname,
-            workingDirectory: placement.executionPath(workingDirectory),
-            hostWorkingDirectory: configuration.hostWorkingDirectory,
-            mounts: sandboxMounts(configuration),
-            persistentWorkspaceMounts: sandboxPersistentWorkspaceMounts(configuration),
-            userPolicy: .builder,
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: configuration.processFilesystemPolicy,
-            executableRequirements: configuration.executableRequirements,
-            resourceLimits: configuration.resourceLimits,
-            sandboxEnvironment: sandboxEnvironment,
-            command: configuration.commandPrefix
-                + [
-                    executionExecutablePath(
-                        executable,
-                        placement: placement,
-                        configuration: configuration)
-                ] + arguments,
-            environment: environment,
-            output: .logged)
+            environment: context.execution.environment.merging(environment) { $1 },
+            inputs: [productsDirectory] + inputs,
+            outputs: outputs,
+            fileOutputs: fileOutputs)
     }
 
     public func commandArguments(_ arguments: [String]) -> [String] {
@@ -747,39 +444,13 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         return [subcommand] + contextArguments + arguments.dropFirst()
     }
 
-    /// The package path the command sees.
-    ///
-    /// A container observes the package where the declared placement roots put
-    /// it, not where the host keeps it, and this must agree with the mount
-    /// target naming the same tree. Host execution observes the host.
-    public var executionPackageRoot: String { executionPath(context.packageRoot) }
-
-    public var executionToolsetPaths: [String] {
-        context.toolsets.map(executionPath)
-    }
-
-    public var usesSwiftPMOverlayDriver: Bool {
-        guard case .sandbox(let configuration) = context.execution else { return false }
-        return configuration.swiftPMExecutable != nil
-    }
-
-    /// Where a host path appears to this invocation's execution environment.
-    private func executionPath(_ path: FilePath) -> String {
-        switch context.execution {
-        case .host:
-            path.string
-        case .sandbox:
-            context.identityPathMap.executionPath(path)
-        }
-    }
-
     private var contextArguments: [String] {
         var arguments = [
             "--build-system", context.buildSystem.rawValue,
             "--configuration", context.configuration.rawValue,
             "--jobs", String(context.maximumParallelism),
-            "--scratch-path", executionScratchPath.string,
-            "--package-path", executionPackageRoot,
+            "--scratch-path", scratchPath.string,
+            "--package-path", context.packageRoot.string,
         ]
         if let debugInformationFormat = context.debugInformationFormat {
             arguments += ["-debug-info-format", debugInformationFormat.rawValue]
@@ -788,22 +459,21 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             arguments += ["--triple", triple]
         }
         if case .swiftSDK(let name, let targetTriple) = context.target {
-            if case .sandbox = context.execution {
-                arguments += [
-                    "--swift-sdks-path", Self.sandboxSwiftSDKDirectory.string,
-                ]
-            }
             arguments += ["--swift-sdk", name, "--triple", targetTriple]
         }
         for toolset in context.toolsets {
-            // Read by the build inside its environment, so named there.
-            arguments += ["--toolset", executionPath(toolset)]
+            arguments += ["--toolset", toolset.string]
         }
         if context.staticSwiftStandardLibrary {
             arguments.append("--static-swift-stdlib")
         }
         if dependencyLock != nil {
             arguments.append("--only-use-versions-from-resolved-file")
+        }
+        // A build that cannot reach the network uses the checkouts its
+        // dependency materialization resolved and never resolves itself.
+        if context.execution.dependencyCache != nil {
+            arguments.append("--disable-automatic-resolution")
         }
         if let sanitizer = context.sanitizer {
             arguments += ["--sanitize", sanitizer]
@@ -824,54 +494,6 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             arguments += ["-Xlinker", flag]
         }
         return arguments
-    }
-
-    private func sandboxMounts(_ configuration: SwiftPMSandboxExecution) -> [SandboxMount] {
-        let mounts = configuration.preparationMounts + configuration.mounts
-        guard configuration.buildWorkspace != nil else { return mounts }
-        return mounts + [
-            SandboxMount(
-                source: scratchPath,
-                target: "/swiftpm-input",
-                access: .readOnly),
-            SandboxMount(
-                boundedExport: productsDirectory,
-                target: "/swiftpm-products"),
-        ]
-    }
-
-    private func sandboxPersistentWorkspaceMounts(
-        _ configuration: SwiftPMSandboxExecution
-    ) -> [SandboxPersistentWorkspaceMount] {
-        var mounts: [SandboxPersistentWorkspaceMount] = []
-        if let workspace = configuration.buildWorkspace {
-            mounts.append(
-                SandboxPersistentWorkspaceMount(
-                    workspace: workspace,
-                    target: "/swiftpm-workspace",
-                    access: .readWrite))
-        }
-        if let workspace = configuration.compilerCacheWorkspace {
-            mounts.append(
-                SandboxPersistentWorkspaceMount(
-                    workspace: workspace,
-                    target: "/ccache",
-                    access: .readWrite))
-        }
-        return mounts
-    }
-
-    private func configurePersistentWorkspaceEnvironment(
-        _ environment: inout [String: String],
-        configuration: SwiftPMSandboxExecution
-    ) {
-        guard configuration.buildWorkspace != nil else { return }
-        environment["NUCLEUS_SWIFTPM_INPUT"] = "/swiftpm-input"
-        environment["NUCLEUS_SWIFTPM_SCRATCH"] = executionScratchPath.string
-        environment["NUCLEUS_SWIFTPM_PRODUCTS"] = "/swiftpm-products"
-        // Deliberately the host's own path: the container prints it back so
-        // the host learns where the export landed, and never resolves it.
-        environment["NUCLEUS_SWIFTPM_HOST_PRODUCTS"] = productsDirectory.string
     }
 }
 

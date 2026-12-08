@@ -31,19 +31,18 @@ private func fixtureWorkspace(
         capacityBytes: capacityBytes)
 }
 
+private let fixtureWorkspaceRoot = FilePath("/store/workspaces")
+
 private func fixtureWorkspaceEffect(
-    workspace: PersistentWorkspaceDeclaration = fixtureWorkspace(),
-    target: String = "/build",
-    access: SandboxPersistentWorkspaceMount.Access = .readWrite
+    workspace: PersistentWorkspaceDeclaration = fixtureWorkspace()
 ) -> ActionPersistentWorkspaceEffect {
     ActionPersistentWorkspaceEffect(
         workspace: workspace,
-        target: target,
-        access: access)
+        directory: workspace.directory(in: fixtureWorkspaceRoot))
 }
 
 @Test func persistentWorkspaceDeclarationIsAcceptedAsASeparateActionEffect() throws {
-    let effect = fixtureWorkspaceEffect(access: .readOnly)
+    let effect = fixtureWorkspaceEffect()
     let action = try AnyColliderAction(
         PersistentWorkspaceFixtureAction(
             requirements: ActionRequirements(
@@ -89,23 +88,7 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
     }
 }
 
-@Test func persistentWorkspaceRejectsTargetMismatchAndInvalidGuestPaths() {
-    let effects = [
-        fixtureWorkspaceEffect(target: "build"),
-        fixtureWorkspaceEffect(target: "/build/../host"),
-        fixtureWorkspaceEffect(target: "/"),
-    ]
-    for effect in effects {
-        #expect(throws: ActionDeclarationFailure.self) {
-            _ = try AnyColliderAction(
-                PersistentWorkspaceFixtureAction(
-                    requirements: ActionRequirements(
-                        persistentWorkspaceEffects: [effect],
-                        executionPlatform: .linuxX86_64Native,
-                        artifactTarget: .linuxX86_64)))
-        }
-    }
-
+@Test func persistentWorkspaceRejectsATargetMismatch() {
     #expect(throws: ActionDeclarationFailure.self) {
         _ = try AnyColliderAction(
             PersistentWorkspaceFixtureAction(
@@ -117,7 +100,7 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
     }
 }
 
-@Test func persistentWorkspaceRejectsDuplicateAndOverlappingMounts() {
+@Test func persistentWorkspaceRejectsADuplicate() {
     #expect(throws: ActionDeclarationFailure.self) {
         let effect = fixtureWorkspaceEffect()
         _ = try AnyColliderAction(
@@ -127,114 +110,60 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
                     executionPlatform: .linuxX86_64Native,
                     artifactTarget: .linuxX86_64)))
     }
-
-    #expect(throws: ActionDeclarationFailure.self) {
-        _ = try AnyColliderAction(
-            PersistentWorkspaceFixtureAction(
-                requirements: ActionRequirements(
-                    persistentWorkspaceEffects: [
-                        fixtureWorkspaceEffect(target: "/build"),
-                        fixtureWorkspaceEffect(
-                            workspace: fixtureWorkspace(key: "compiler-cache", role: "cache"),
-                            target: "/build/cache"),
-                    ],
-                    executionPlatform: .linuxX86_64Native,
-                    artifactTarget: .linuxX86_64)))
-    }
 }
 
-@Test func persistentWorkspaceConfigurationDoesNotAffectSandboxActionIdentity() throws {
-    func identity(capacityBytes: UInt64) throws -> [UInt8] {
-        let execution = SandboxExecution(
-            executionPlatform: .linuxX86_64Native,
-            artifactTarget: .linuxX86_64,
-            environmentRecord: FilePath("/fixture/image-id"),
-            hostname: "fixture",
-            workingDirectory: "/src",
-            hostWorkingDirectory: FilePath("/fixture"),
-            mounts: [],
-            persistentWorkspaceMounts: [
-                SandboxPersistentWorkspaceMount(
-                    workspace: fixtureWorkspace(
-                        capacityBytes: capacityBytes),
-                    target: "/build",
-                    access: .readWrite)
-            ],
-            userPolicy: .builder,
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: .standard,
-            resourceLimits: .build,
-            sandboxEnvironment: [:],
-            command: ["true"],
-            environment: [:],
-            output: .logged)
+private func fixtureCommand(
+    workspace: PersistentWorkspaceDeclaration = fixtureWorkspace(),
+    inputs: [FilePath] = [],
+    outputs: [FilePath] = []
+) -> LinuxCommand {
+    LinuxCommand(
+        artifactTarget: .linuxX86_64,
+        environmentRecord: "/fixture/host-environment",
+        executable: .named("true"),
+        arguments: [],
+        workingDirectory: "/fixture",
+        environment: [:],
+        inputs: inputs,
+        outputs: outputs,
+        workspaces: [LinuxCommandWorkspace(workspace, in: fixtureWorkspaceRoot)])
+}
+
+@Test func workspaceCapacityDoesNotAffectLinuxCommandIdentity() {
+    func identity(capacityBytes: UInt64) -> [UInt8] {
         var encoder = IdentityEncoder()
-        SandboxExecutionActionIdentity(execution).encode(into: &encoder)
+        LinuxCommandIdentity(
+            fixtureCommand(workspace: fixtureWorkspace(capacityBytes: capacityBytes))
+        ).encode(into: &encoder)
         return encoder.bytes
     }
 
-    #expect(
-        try identity(capacityBytes: 100) == identity(capacityBytes: 200))
+    #expect(identity(capacityBytes: 100) == identity(capacityBytes: 200))
 }
 
-@Test func SandboxRequirementsDeclareEveryPersistentWorkspaceMount() {
+@Test func linuxCommandRequirementsDeclareInputsOutputsAndWorkspaces() {
     let workspace = fixtureWorkspace()
-    let execution = SandboxExecution(
-        executionPlatform: .linuxX86_64Native,
-        artifactTarget: .linuxX86_64,
-        environmentRecord: FilePath("/fixture/image-id"),
-        hostname: "fixture",
-        workingDirectory: "/src",
-        hostWorkingDirectory: FilePath("/fixture"),
-        mounts: [],
-        persistentWorkspaceMounts: [
-            SandboxPersistentWorkspaceMount(
-                workspace: workspace,
-                target: "/build",
-                access: .readWrite)
-        ],
-        userPolicy: .builder,
-        capabilityPolicy: .dropAll,
-        privilegePolicy: .prohibitAcquisition,
-        processFilesystemPolicy: .standard,
-        resourceLimits: .build,
-        sandboxEnvironment: [:],
-        command: ["true"],
-        environment: [:],
-        output: .logged)
-
-    #expect(
-        sandboxActionRequirements(execution: execution).persistentWorkspaceEffects
-            == [fixtureWorkspaceEffect(workspace: workspace)])
-}
-
-@Test func SandboxRequirementsDistinguishInputsFromBoundedExports() {
     let input = FilePath("/fixture/source")
     let output = FilePath("/fixture/artifact")
-    let execution = SandboxExecution(
-        executionPlatform: .linuxX86_64Native,
-        artifactTarget: .linuxX86_64,
-        environmentRecord: FilePath("/fixture/image-id"),
-        hostname: "fixture",
-        workingDirectory: "/src",
-        hostWorkingDirectory: FilePath("/fixture"),
-        mounts: [
-            SandboxMount(source: input, target: "/src", access: .readOnly),
-            SandboxMount(boundedExport: output, target: "/export"),
-        ],
-        userPolicy: .builder,
-        capabilityPolicy: .dropAll,
-        privilegePolicy: .prohibitAcquisition,
-        processFilesystemPolicy: .standard,
-        resourceLimits: .build,
-        sandboxEnvironment: [:],
-        command: ["true"],
-        environment: [:],
-        output: .logged)
+    let requirements = fixtureCommand(
+        workspace: workspace, inputs: [input], outputs: [output]
+    ).requirements
 
-    let effects = sandboxActionRequirements(execution: execution).effects
-    #expect(effects.contains(ActionEffect(.read, scope: .input(input))))
-    #expect(effects.contains(ActionEffect(.readWrite, scope: .output(output))))
-    #expect(!effects.contains(ActionEffect(.readWrite, scope: .scratch(output))))
+    #expect(requirements.effects.contains(ActionEffect(.read, scope: .input(input))))
+    #expect(requirements.effects.contains(ActionEffect(.readWrite, scope: .output(output))))
+    #expect(
+        requirements.effects.contains(
+            ActionEffect(.read, scope: .input("/fixture/host-environment"))))
+    #expect(
+        requirements.persistentWorkspaceEffects == [fixtureWorkspaceEffect(workspace: workspace)])
+}
+
+@Test func linuxCommandPreparesItsOutputAndWorkspaceDirectories() {
+    let workspace = fixtureWorkspace()
+    let command = fixtureCommand(workspace: workspace, outputs: ["/fixture/artifact"])
+
+    #expect(
+        command.preparedDirectories == [
+            "/fixture/artifact", workspace.directory(in: fixtureWorkspaceRoot),
+        ])
 }

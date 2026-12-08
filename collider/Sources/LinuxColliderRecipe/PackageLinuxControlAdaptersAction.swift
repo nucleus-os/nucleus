@@ -5,24 +5,15 @@ import LinuxPackageContracts
 import SystemPackage
 
 package struct PackageLinuxControlAdaptersAction: ColliderAction {
-    package struct Identity: ColliderActionIdentity {
-        let execution: SandboxExecution
-
-        package func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(nested: SandboxExecutionActionIdentity(execution))
-        }
-    }
-
     package static let kind: ActionKind = "linux.package-control-adapters"
 
-    private let execution: SandboxExecution
-    private let pipeline: SandboxExecutionPipeline
+    private let command: LinuxCommand
     private let payloadRoot: FilePath
     private let outputRoot: FilePath
     private let stageObservationReport: FilePath
 
-    package var identity: Identity { Identity(execution: execution) }
-    package var requirements: ActionRequirements { pipeline.requirements }
+    package var identity: LinuxCommandIdentity { LinuxCommandIdentity(command) }
+    package var requirements: ActionRequirements { command.requirements }
 
     package init(
         architecture: PlatformArchitecture,
@@ -30,7 +21,7 @@ package struct PackageLinuxControlAdaptersAction: ColliderAction {
         payloadRoot: FilePath,
         assemblerSwiftPM: SwiftPMInvocation,
         outputRoot: FilePath,
-        placement: IdentityPathMap,
+        environmentRecord: FilePath,
         environment: [String: String]
     ) throws {
         self.payloadRoot = payloadRoot
@@ -40,82 +31,27 @@ package struct PackageLinuxControlAdaptersAction: ColliderAction {
                 + LinuxNativePackageName.controlOnly[0].rawValue)
         stageObservationReport = firstOutput.appending(
             ".control-stage-observations.json")
-        guard case .sandbox(let assemblerSandbox) = assemblerSwiftPM.context.execution else {
-            throw LinuxNativePackageExecutionFailure.requiresSandbox
-        }
-        // Every path this execution names is the path the container sees.
-        let sandboxPath = placement.executionPath
-        let repositoryRoot = assemblerSwiftPM.context.packageRoot
-            .removingLastComponent()
-        var mounts = assemblerSandbox.mounts.filter {
-            $0.target != sandboxPath(repositoryRoot)
-        }
-        for mount in [
-            SandboxMount(
-                source: assemblerSwiftPM.productsDirectory,
-                target: sandboxPath(assemblerSwiftPM.productsDirectory),
-                access: .readOnly),
-            SandboxMount(
-                source: runtimeArtifactRoot,
-                target: sandboxPath(runtimeArtifactRoot),
-                access: .readOnly),
-            SandboxMount(
-                source: payloadRoot,
-                target: sandboxPath(payloadRoot),
-                access: .readOnly),
-        ] {
-            try appendMount(mount, to: &mounts)
-        }
-        for family in LinuxDistributionFamily.allCases {
-            for package in LinuxNativePackageName.controlOnly {
-                let output = outputRoot.appending(
-                    "\(family.rawValue)/\(package.rawValue)")
-                try appendMount(
-                    SandboxMount(boundedExport: output, target: sandboxPath(output)),
-                    to: &mounts)
-            }
-        }
-        var sandboxEnvironment = assemblerSandbox.sandboxEnvironment
-        sandboxEnvironment["PATH"] =
-            "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:"
-            + "/usr/sbin:/usr/bin:/sbin:/bin"
-        sandboxEnvironment["LD_LIBRARY_PATH"] = [
-            assemblerSandbox.sandboxEnvironment["LD_LIBRARY_PATH"],
-            "/opt/swift/usr/lib/swift/linux",
-        ].compactMap { $0 }.joined(separator: ":")
         let assembler = assemblerSwiftPM.executable("nucleus-linux-assembler")
-        execution = SandboxExecution(
-            executionPlatform: .linuxBuild,
-            artifactTarget: ArtifactTarget(
-                operatingSystem: .linux,
-                architecture: architecture,
-                abi: "glibc"),
-            environmentRecord: assemblerSandbox.environmentRecordPath,
-            hostname: "nucleus-control-adapters-\(architecture.rawValue)",
-            workingDirectory: sandboxPath(firstOutput),
-            hostWorkingDirectory: firstOutput,
-            mounts: mounts,
-            userPolicy: .builder,
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: .standard,
-            resourceLimits: SandboxResourceLimits(
-                cpuCount: 2,
-                memoryBytes: 8 * 1_024 * 1_024 * 1_024,
-                processCount: 2_048),
-            sandboxEnvironment: sandboxEnvironment,
-            command: assemblerSandbox.commandPrefix + [
-                sandboxPath(assembler),
+        command = linuxAssemblerCommand(
+            assemblerSwiftPM,
+            arguments: [
                 "control-adapters",
-                sandboxPath(runtimeArtifactRoot),
-                sandboxPath(outputRoot),
+                runtimeArtifactRoot.string,
+                outputRoot.string,
                 architecture.rawValue,
-                sandboxPath(assembler),
-                sandboxPath(stageObservationReport),
+                assembler.string,
+                stageObservationReport.string,
             ],
+            architecture: architecture,
+            workingDirectory: firstOutput,
+            environmentRecord: environmentRecord,
             environment: environment,
-            output: .logged)
-        pipeline = try SandboxExecutionPipeline([execution])
+            inputs: [runtimeArtifactRoot, payloadRoot],
+            outputs: LinuxDistributionFamily.allCases.flatMap { family in
+                LinuxNativePackageName.controlOnly.map {
+                    outputRoot.appending("\(family.rawValue)/\($0.rawValue)")
+                }
+            })
     }
 
     package func execute(in context: ActionContext) async throws {
@@ -125,7 +61,7 @@ package struct PackageLinuxControlAdaptersAction: ColliderAction {
             removePayloadViews(files: context.files)
             try? context.files.remove(stageObservationReport)
         }
-        try await context.sandbox.run(execution)
+        try await context.run(command)
         let observations = try JSONDecoder().decode(
             [ActionStageObservation].self,
             from: Data(context.files.read(stageObservationReport)))

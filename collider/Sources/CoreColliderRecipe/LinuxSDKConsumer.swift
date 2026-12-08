@@ -6,8 +6,8 @@ import SystemPackage
 /// Builds the SDK consumer fixture on Linux the way an application developer
 /// does: the official Swift toolchain's own `swift build`, no Swift SDK, and the
 /// distribution's development packages, against the exported SDK. Dependencies
-/// resolve on the host, which reaches the network; the arm64 builder then
-/// builds offline from that resolution and runs the engine client.
+/// resolve on the host, which reaches the network; the Linux role then builds
+/// offline from that resolution and runs the engine client.
 struct LinuxSDKConsumer {
     let tasks: [TaskDeclaration]
 
@@ -40,47 +40,42 @@ struct LinuxSDKConsumer {
         build.consume(builder.environmentRecord)
         let _: ArtifactReference = try build.output(
             "build", path: export, validation: .nonEmptyDirectory)
-        let swift = "/opt/swift/usr/bin/swift"
-        let paths = ["--package-path", "/consumer", "--scratch-path", "/export/scratch"]
-        func execution(_ arguments: [String]) -> SandboxExecution {
-            SandboxExecution(
-                executionPlatform: .linuxBuild,
+        let package = prepared.appending(ResolveSDKConsumerAction.package)
+        let resolved = prepared.appending(ResolveSDKConsumerAction.resolved)
+        let scratch = export.appending("scratch")
+        let paths = ["--package-path", package.string, "--scratch-path", scratch.string]
+        func command(_ executable: CommandSpec.Executable, _ arguments: [String]) -> LinuxCommand {
+            LinuxCommand(
                 artifactTarget: .linuxBuild,
                 environmentRecord: builder.environmentRecordPath,
-                hostname: "sdk-consumer",
-                workingDirectory: "/consumer",
-                hostWorkingDirectory: prepared,
-                mounts: [
-                    SandboxMount(
-                        source: prepared.appending(ResolveSDKConsumerAction.package),
-                        target: "/consumer", access: .readOnly),
-                    SandboxMount(
-                        source: prepared.appending(ResolveSDKConsumerAction.resolved),
-                        target: "/resolved", access: .readOnly),
-                    SandboxMount(boundedExport: export, target: "/export"),
-                ],
-                userPolicy: .builder,
-                capabilityPolicy: .dropAll,
-                privilegePolicy: .prohibitAcquisition,
-                processFilesystemPolicy: .standard,
-                resourceLimits: .build,
-                sandboxEnvironment: [
-                    "NUCLEUS_SWIFTPM_INPUT": "/resolved",
-                    "NUCLEUS_SWIFTPM_SCRATCH": "/export/scratch",
-                    "NUCLEUS_SWIFTPM_PRODUCTS": "/export/products",
-                    "NUCLEUS_SWIFTPM_HOST_PRODUCTS": "/export/products",
-                ],
-                command: ["swiftpm", swift] + arguments,
-                environment: builder.base.environment,
-                output: .logged)
+                executable: executable,
+                arguments: arguments,
+                workingDirectory: package,
+                environment: builder.commandEnvironment(builder.base.environment),
+                inputs: [package, resolved],
+                outputs: [export])
         }
+        let swift = CommandSpec.Executable.path(
+            NativeLinuxTarget.swiftToolchainRoot.appending("usr/bin/swift"))
         let buildTask = build.build(
             locks: [lock],
             action: try AnyColliderAction(
                 RunSkiaBuildAction(
-                    executions: [
-                        execution(["build"] + paths + ["--disable-automatic-resolution"]),
-                        execution(["run"] + paths + ["--skip-build", "EngineConsumer"]),
+                    commands: [
+                        // The host resolved the dependencies; the build reads
+                        // them from its scratch path and never resolves.
+                        command(
+                            .named("bash"),
+                            [
+                                "-euc",
+                                #"input="$1"; scratch="$2"; mkdir -p "$scratch"; "#
+                                    + #"for name in artifacts checkouts repositories workspace-state.json; do "#
+                                    + #"rm -rf "$scratch/$name"; "#
+                                    + #"if [ -e "$input/$name" ]; then cp -a "$input/$name" "$scratch/$name"; fi; done"#,
+                                "seed-resolution", resolved.string, scratch.string,
+                            ]),
+                        command(swift, ["build"] + paths + ["--disable-automatic-resolution"]),
+                        command(swift, ["run"] + paths + ["--skip-build", "EngineConsumer"]),
                     ],
                     exportDirectory: export)))
         tasks = [resolveTask, buildTask]
@@ -88,8 +83,8 @@ struct LinuxSDKConsumer {
 }
 
 /// Copies the consumer fixture, points the SDK's URL at the exported snapshot,
-/// and resolves its dependencies into a directory the builder's `swiftpm` mode
-/// copies into its scratch path.
+/// and resolves its dependencies into a directory the build seeds its scratch
+/// path from.
 struct ResolveSDKConsumerAction: ColliderAction, ColliderActionIdentity {
     static let kind: ActionKind = "core.resolve-sdk-consumer"
     static let package = "package"

@@ -22,79 +22,6 @@ public enum TaskRunOutcome: String, Codable, Sendable {
     case executed
 }
 
-public struct SandboxExecutionTimings: Codable, Hashable, Sendable {
-    public let configurationDurationNanoseconds: UInt64
-    public let creationDurationNanoseconds: UInt64
-    public let bootstrapDurationNanoseconds: UInt64
-    public let processDurationNanoseconds: UInt64
-    public let cleanupDurationNanoseconds: UInt64
-    public let totalDurationNanoseconds: UInt64
-
-    public init(
-        configurationDurationNanoseconds: UInt64,
-        creationDurationNanoseconds: UInt64,
-        bootstrapDurationNanoseconds: UInt64,
-        processDurationNanoseconds: UInt64,
-        cleanupDurationNanoseconds: UInt64,
-        totalDurationNanoseconds: UInt64
-    ) {
-        self.configurationDurationNanoseconds = configurationDurationNanoseconds
-        self.creationDurationNanoseconds = creationDurationNanoseconds
-        self.bootstrapDurationNanoseconds = bootstrapDurationNanoseconds
-        self.processDurationNanoseconds = processDurationNanoseconds
-        self.cleanupDurationNanoseconds = cleanupDurationNanoseconds
-        self.totalDurationNanoseconds = totalDurationNanoseconds
-    }
-
-    public static let zero = Self(
-        configurationDurationNanoseconds: 0,
-        creationDurationNanoseconds: 0,
-        bootstrapDurationNanoseconds: 0,
-        processDurationNanoseconds: 0,
-        cleanupDurationNanoseconds: 0,
-        totalDurationNanoseconds: 0)
-}
-
-public struct SandboxExecutionObservation: Codable, Hashable, Sendable {
-    public let imageDigest: ArtifactDigest
-    public let executionPlatform: ExecutionPlatform
-    public let artifactTarget: ArtifactTarget
-    public let userPolicy: SandboxUserPolicy
-    public let capabilityPolicy: SandboxCapabilityPolicy
-    public let privilegePolicy: SandboxPrivilegePolicy
-    public let processFilesystemPolicy: SandboxProcessFilesystemPolicy
-    public let executableRequirements: Set<SandboxExecutableRequirement>
-    public let resourceLimits: SandboxResourceLimits
-    public let status: Int32
-    public let timings: SandboxExecutionTimings?
-
-    public init(
-        imageDigest: ArtifactDigest,
-        executionPlatform: ExecutionPlatform,
-        artifactTarget: ArtifactTarget,
-        userPolicy: SandboxUserPolicy,
-        capabilityPolicy: SandboxCapabilityPolicy,
-        privilegePolicy: SandboxPrivilegePolicy,
-        processFilesystemPolicy: SandboxProcessFilesystemPolicy,
-        executableRequirements: Set<SandboxExecutableRequirement>,
-        resourceLimits: SandboxResourceLimits,
-        status: Int32,
-        timings: SandboxExecutionTimings? = nil
-    ) {
-        self.imageDigest = imageDigest
-        self.executionPlatform = executionPlatform
-        self.artifactTarget = artifactTarget
-        self.userPolicy = userPolicy
-        self.capabilityPolicy = capabilityPolicy
-        self.privilegePolicy = privilegePolicy
-        self.processFilesystemPolicy = processFilesystemPolicy
-        self.executableRequirements = executableRequirements
-        self.resourceLimits = resourceLimits
-        self.status = status
-        self.timings = timings
-    }
-}
-
 public struct ActionStageObservation: Codable, Hashable, Sendable {
     public let name: String
     public let durationNanoseconds: UInt64
@@ -142,31 +69,27 @@ public struct TestCaseObservation: Codable, Hashable, Sendable {
 }
 
 public struct TaskExecutionObservations: Codable, Hashable, Sendable {
-    public var sandboxExecutions: [SandboxExecutionObservation]
     public var actionStages: [ActionStageObservation]
     public var testCases: [TestCaseObservation]
     /// Absolute paths the action reported reading, in report order.
     public var discoveredInputs: [String]
 
     public init(
-        sandboxExecutions: [SandboxExecutionObservation] = [],
         actionStages: [ActionStageObservation] = [],
         testCases: [TestCaseObservation] = [],
         discoveredInputs: [String] = []
     ) {
-        self.sandboxExecutions = sandboxExecutions
         self.actionStages = actionStages
         self.testCases = testCases
         self.discoveredInputs = discoveredInputs
     }
 
     public var isEmpty: Bool {
-        sandboxExecutions.isEmpty && actionStages.isEmpty && testCases.isEmpty
+        actionStages.isEmpty && testCases.isEmpty
             && discoveredInputs.isEmpty
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sandboxExecutions
         case actionStages
         case testCases
         case discoveredInputs
@@ -174,11 +97,6 @@ public struct TaskExecutionObservations: Codable, Hashable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        sandboxExecutions =
-            try container.decodeIfPresent(
-                [SandboxExecutionObservation].self,
-                forKey: .sandboxExecutions
-            ) ?? []
         actionStages =
             try container.decodeIfPresent(
                 [ActionStageObservation].self,
@@ -198,7 +116,6 @@ public struct TaskExecutionObservations: Codable, Hashable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(sandboxExecutions, forKey: .sandboxExecutions)
         if !actionStages.isEmpty {
             try container.encode(actionStages, forKey: .actionStages)
         }

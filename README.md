@@ -29,9 +29,8 @@ C++ standard library.
 
 macOS development and Collider use the selected Xcode 27 compiler and
 developer tools. Linux builds natively on an Ubuntu 26.04 or newer x86_64 host
-with swift.org's Swift 6.4, inside Collider's bubblewrap sandbox, from the
-host toolchain and the declared Ubuntu packages in `tools/linux-packages.txt`,
-and links against Ubuntu 26.04's packages. There is no cross-building, builder
+with swift.org's Swift 6.4 and the declared Ubuntu packages in
+`tools/linux-packages.txt`, and links against Ubuntu 26.04's packages. There is no cross-building, builder
 image, or Linux container. Android uses the official Android Swift SDK
 artifact. CI runs entirely on GitHub-hosted runners under the
 [hosted CI plan](docs/hosted-ci-plan.md), which also deletes the remaining

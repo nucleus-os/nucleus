@@ -3,7 +3,7 @@
 ## Invariant
 
 Collider orchestrates repository-scale work that no individual build system
-owns: cross-system dependency ordering, typed artifact handoff, sandboxed
+owns: cross-system dependency ordering, typed artifact handoff, offline
 execution, storage coordination, scheduling, run attribution, and boundary
 validation. SwiftPM, llbuild, CMake, Ninja, Soong, ccache, and package managers
 retain their own source-level dependency graphs, incremental state, and output
@@ -29,21 +29,18 @@ fails by naming the role that does, and a host that plays no role fails before
 planning. Windows is a third role under the
 [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md).
 
-The host is the Linux build environment. Every Linux action runs in a
-bubblewrap sandbox over the host's own root, read-only, with the toolchain,
-Ubuntu packages, and NDK the host installs. No builder image and no target
-Swift SDK exist: Linux builds compile natively against the host's root, as a
-consumer's stock `swift build` does. A Linux task's identity names the
+The host is the Linux build environment. Every Linux action runs natively at
+its real paths, with the toolchain, Ubuntu packages, and NDK the host
+installs, exactly as macOS actions run on the Mac. No builder image and no
+target Swift SDK exist: Linux builds compile natively against the host's root,
+as a consumer's stock `swift build` does. A Linux task's identity names the
 environment it reads: the Ubuntu release, the versions of the toolchain every
 build uses, the versions of the declared packages its recipe reads, and for
 Android the NDK revision and the Swift Android artifact bundle. Protected main
 builds on GitHub's `ubuntu-26.04` image, so Ubuntu 26.04 LTS is the build and
 link baseline of every delivered Linux product; a developer's machine on a
 newer release builds and tests the same graph with its own products and never
-becomes that baseline. Until the [hosted CI plan](hosted-ci-plan.md) completes
-Phase 6, the macOS role still builds Linux arm64 in an Apple-container guest
-and cross-compiles x86_64 there; that path, its builder image, and its target
-Swift SDK are deleted, not maintained.
+becomes that baseline.
 
 ## Engine and Application Boundary
 
@@ -77,27 +74,22 @@ without moving its output identity when its own inputs are unchanged; an
 always-run task whose output identity moves converts itself into an always-run
 subgraph. Two tasks never produce the same output under different identities.
 
-No tool that produces a delivered artifact receives a host path. In every
-product execution environment the workspace is `/nucleus/workspace` and the
-store is `/nucleus/cache`; on the Linux role the bubblewrap sandbox binds them
-there, and where the host keeps those trees is Collider's private bookkeeping.
-A product object, task identity, workspace name, and cache entry are therefore
-identical whichever checkout produced them, which is what lets a product
-fetched from the product store match a task on any machine. Placement
-independence is established by execution, not repaired afterward: Collider
-applies no prefix mapping to compiler invocations and no host-path rewriting to
-identities. The canonical paths are bind mounts, never symbolic links or
-conventions tools are asked to honor. They bind for one admitted run, so a
-store admits one run at a time. macOS host execution sees real paths; it
-produces Collider and build tools, and its host-path identity is resolved by
-Phase 3 of the hosted CI plan before its products are fetched across machines.
+A task's identity never names where its checkout or store sits. Every path an
+identity encodes passes through the `IdentityPathMap`, which replaces each
+declared placement root (the workspace and the store) with its name, and every
+Swift and Clang compilation maps the checkout's location away with
+`-file-prefix-map`, so a product records the same paths on every machine. A
+product object, task identity, and cache entry are therefore identical
+whichever checkout produced them, which is what lets a product fetched from
+the product store match a task on any machine. Tools receive real host paths;
+placement independence is a property of identity and of the compiler flags,
+not of where commands run.
 
 A Collider task represents a coarse-grained artifact or validation boundary.
-Host SwiftPM work always reaches SwiftPM, allowing SwiftPM and llbuild to decide
-whether compilation is necessary. Sandboxed work retains an outer input gate
-because avoiding sandbox and bind preparation is a meaningful boundary-level
-optimization. Phase 3 of the hosted CI plan gives host Swift work the same
-identity, so the planner stops forcing it.
+macOS SwiftPM work always reaches SwiftPM, allowing SwiftPM and llbuild to
+decide whether compilation is necessary. Linux work retains an outer input
+gate, because a fresh runner has no build tree for SwiftPM to consult and the
+product store answers first.
 
 Swift product and test requirements own their compilation artifacts separately
 from the action consuming their results. Lowering consumes those references
@@ -111,7 +103,7 @@ Downloaded bytes have one digest-addressed cache. Deterministic generators run
 from declared inputs and outputs; Collider does not snapshot their outputs into
 a second artifact cache. A successful process exit is sufficient for a terminal
 host product. Additional validation exists only for an artifact consumed by a
-downstream task or crossing a sandbox-to-host publication boundary.
+downstream task or published to the product store.
 
 SwiftPM product locations come from its public interfaces. Collider does not
 reconstruct private SwiftPM intermediate directories or duplicate SwiftPM's
@@ -142,42 +134,15 @@ them. Collider maps the driver's document directly onto
 `SwiftPackageSourceGraph` and never reconstructs package structure or settings
 from `describe` or `dump-package` output.
 
-The Linux role pairs the host's Swift 6.4 toolchain with a Collider-built
-Nucleus SwiftPM/SwiftBuild host-tool artifact. The pinned SwiftPM and
-SwiftBuild checkouts are root submodules. Collider resolves their exact package
-closure on the networked host, compiles `swift-package-manager` natively and
-offline, and publishes a bounded directory containing that unified executable,
-its `swift-package`, `swift-build`, and `swift-nucleus-driver` links, matching
-resources, and source/compiler provenance. Production SwiftPM actions bind
-that directory read-only. Their typed artifact references retain its producer
-edge, and its revision participates in every Linux SwiftPM action identity.
-
-Production Linux build and test actions cross a typed request/event boundary
-through `swift-nucleus-driver`. The driver maps requests directly into the
-pinned SwiftPM command and build-system APIs, uses SwiftBuild through SwiftPM,
-and emits structured progress, command, completion, and product-publication
-events. Collider neither rebuilds human-oriented SwiftPM argument lists for
-these actions nor parses console output for control data. The complete boundary
-is defined by the [SwiftPM overlay driver architecture](swiftpm-overlay-driver-architecture.md).
-
-Production actions invoke the bound unified executable directly, select its
-command mode explicitly, and use the host's Swift compiler through
-`SWIFTPM_CUSTOM_BIN_DIR`; they never resolve the toolchain's adjacent SwiftPM.
-No GitHub workflow or external release artifact is part of this graph. The
-overlay replaces no compiler, driver, LLVM, Clang, or standard library
-component. Its fork changes are limited to the typed Nucleus driver and to
-selecting Swift Testing tests from SwiftPM's parsed options rather than from
-the process command line, so a caller that is not the command line can select
-and skip tests. SwiftBuild is upstream `swiftlang/swift-build` at the pinned
-release, pinned by SwiftPM's own `Package.resolved`.
-
-Specialized build and packaging steps bind hashed, read-only entrypoints
-rather than deriving entrypoint-only images; the execution identity covers the
-bind and the entrypoint, and the task input covers the script bytes. Until
-Phase 6 of the hosted CI plan deletes the Apple-container backend, the builder
-image, and the target-SDK store, planning validates clean image outputs
-against the runtime image catalog so a deleted local image rebuilds through its
-declared preparation instead of falling through to a registry lookup.
+Linux SwiftPM actions run the host's stock `swift` at `/opt/swift`, as macOS
+actions run Xcode's. A build whose package has a `Package.resolved` runs after
+a networked task resolves that exact closure into its scratch and the store's
+dependency cache, and builds with `--disable-automatic-resolution`, so it never
+resolves itself. SwiftBuild is upstream `swiftlang/swift-build` at the pinned
+release, pinned by SwiftPM's own `Package.resolved`. The package graph query
+still runs through `swift-nucleus-driver` in Collider's SwiftPM build, which
+Phase 9 of the [simplification plan](collider-architecture-simplification-plan.md)
+builds once per toolchain.
 
 Collider cache identities use one `IdentityEncoder`. Values are appended in
 semantic source order with explicit primitive discriminators and unambiguous
@@ -291,8 +256,8 @@ rechecking facts that `TaskBuilder` minted together.
 ## Execution and Scheduling
 
 The scheduler protects declared filesystem effects and uses explicit execution
-lanes: host-exclusive work, bounded sandboxed build work, and bounded
-lightweight host work. It does not perform fractional CPU, memory, or I/O bin
+lanes: host-exclusive work, bounded Linux build work, and bounded lightweight
+host work. It does not perform fractional CPU, memory, or I/O bin
 packing. Concrete resource limits and job counts remain action inputs.
 
 A run reports what it can disprove as early as the graph allows. Scheduling
@@ -354,34 +319,29 @@ bound is silence rather than elapsed time: an execution that has produced no
 output for an hour is terminated with its process group and fails its task
 with the reason.
 
-The storage classes and sandbox bind rules are defined by
+The storage classes are defined by
 [Collider Build Storage Architecture](collider-build-storage-architecture.md).
 
-## Sandbox Boundary
+## Network Boundary
 
-The Linux role's executor is bubblewrap over the host. Every command a Linux
-action runs sees the host's `/usr`, `/etc`, and `/opt` read-only over a fresh
-root, a private `/tmp`, `/dev`, and `/proc`, and exactly the paths its effects
-declare, as the [build storage architecture](collider-build-storage-architecture.md#sandbox-boundary)
-defines. It unshares every namespace, the network included, and runs as the
-invoking user with no added capability and no credentials. A runtime with no
-sandbox refuses Linux actions. Collider runs no container on Linux; package
-qualification installs native packages into distribution images as workflow
-`container:` jobs, outside Collider.
+Every command a Linux action runs without declared network access runs in its
+own network namespace (`bwrap --dev-bind / / --unshare-net`), so a build cannot
+fetch what its identity does not name. Nothing else is isolated: the command
+sees the host at its real paths, runs as the invoking user, and reads and
+writes what its action declares. Hosted runners are fresh, and the product
+store guards what is shared, so the network is the one boundary a published
+product depends on. Collider runs no container on Linux; package qualification
+installs native packages into distribution images as workflow `container:`
+jobs, outside Collider.
 
-Sandboxed work compiles, tests, assembles, and packages only bound inputs.
-External networks belong to host-side acquisition actions alone: every
-dependency lookup, resolution, download, and source acquisition runs on the
-host and produces a pinned local input before any sandboxed action runs. Host
-SwiftPM resolution materializes the exact `Package.resolved` closure into the
-bound scratch and cache, and host Bun installs the exact `bun.lock` closure.
-Work that attempts network access moves that acquisition into a host action;
-enabling networking, adding retries, or changing package-manager behavior is
-never the fix.
-
-`ColliderAppleContainer`, the Apple-container OCI backend that runs the macOS
-role's Linux and Android work today, holds the same offline rule with a
-host-only network and DNS disabled. Phase 6 of the hosted CI plan deletes it.
+External networks belong to acquisition actions alone: every dependency
+lookup, resolution, download, and source acquisition is its own task with
+declared network access and produces a pinned local input before any offline
+action runs. SwiftPM resolution materializes the exact `Package.resolved`
+closure into the build's scratch and the store's cache, and Bun installs the
+exact `bun.lock` closure. Work that attempts network access moves that
+acquisition into its own task; enabling networking, adding retries, or
+changing package-manager behavior is never the fix.
 
 ## Hosts, Accounts, and Protected-Main CI
 
@@ -507,9 +467,9 @@ their spelling.
 One URL and one revision own each SwiftPM package identity across direct and
 transitive edges. Packages that depend on SwiftSyntax declare its upstream URL
 at the exact revision the `third-party/swift-syntax` gitlink pins; mixing a
-local path with an upstream URL for one identity is forbidden. Sandboxed work
-never resolves: host SwiftPM resolution materializes every declared dependency
-before compilation.
+local path with an upstream URL for one identity is forbidden. Offline builds
+never resolve: a networked resolution task materializes every declared
+dependency before compilation.
 
 ## Deliberate Omissions
 

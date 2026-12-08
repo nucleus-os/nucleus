@@ -33,7 +33,7 @@ extension WorkspaceContext {
         toolsets: [FilePath] = [],
         staticSwiftStandardLibrary: Bool = false,
         target: SwiftBuildTarget? = nil,
-        execution: SwiftPMExecution = .host,
+        execution: SwiftPMExecution = SwiftPMExecution(),
         toolchainIdentity: String? = nil,
         scratchRoot: FilePath? = nil,
         swiftExecutable: CommandSpec.Executable = .named("swift")
@@ -61,27 +61,17 @@ extension WorkspaceContext {
         // One count for both, because a container build and a host build now
         // face the same machine with nothing else on it.
         let maximumParallelism = SwiftBuildContext.defaultMaximumParallelism
-        // A compilation records where it read its sources, and a container is
-        // already given the canonical location, so only host execution needs
-        // the recorded paths mapped. Adding the mapping to a container build
-        // would map a prefix that never appears and would put the host's own
-        // directory into the identity through the flag itself.
-        let prefixMaps =
-            switch execution {
-            case .host: filePrefixMapFlags
-            case .sandbox: (swift: [String](), clang: [String]())
-            }
+        // A compilation records where it read its sources, so the checkout's
+        // own location is mapped away; the products of every machine then
+        // record the same paths.
+        let prefixMaps = filePrefixMapFlags
         // Source info records each source file's modification time, so a
-        // product built from one revision carries when its sources happened to
-        // be written or fetched and no second machine reproduces it. It exists
-        // for navigating to source in a debugger or an editor, which is what
-        // the host builds serve; a product built in a container is not read
-        // that way.
+        // Linux product built from one revision would carry when its sources
+        // happened to be written or fetched. It exists for navigating to
+        // source from a debugger or an editor, which macOS host builds serve.
         let productFlags =
-            switch execution {
-            case .host: [String]()
-            case .sandbox: ["-avoid-emit-module-source-info"]
-            }
+            execution.platform == .linuxBuild
+            ? ["-avoid-emit-module-source-info"] : [String]()
         let context = SwiftBuildContext(
             packageRoot: packageRoot,
             buildSystem: buildSystem,
@@ -131,7 +121,7 @@ extension WorkspaceContext {
             && linkerFlags.isEmpty
             && toolsets.isEmpty
             && !staticSwiftStandardLibrary
-            && execution == .host
+            && execution == SwiftPMExecution()
         if isDefaultContext {
             // Publishing the editor's view of the package build directory is
             // independent of compiler discovery. The selected synthesized

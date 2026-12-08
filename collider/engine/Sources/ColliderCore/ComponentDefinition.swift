@@ -163,21 +163,8 @@ public struct ComponentDefinition: Sendable {
     private static func persistentWorkspaces(
         in task: TaskDeclaration
     ) -> [PersistentWorkspaceDeclaration] {
-        var declarations =
+        let declarations =
             task.action?.requirements.persistentWorkspaceEffects.map(\.workspace) ?? []
-        for invocation in task.swiftProducts.map(\.invocation)
-            + task.swiftTests.map(\.invocation)
-        {
-            guard case .sandbox(let configuration) = invocation.context.execution else {
-                continue
-            }
-            if let buildWorkspace = configuration.buildWorkspace {
-                declarations.append(buildWorkspace)
-            }
-            if let compilerCacheWorkspace = configuration.compilerCacheWorkspace {
-                declarations.append(compilerCacheWorkspace)
-            }
-        }
         return declarations
     }
 }
@@ -276,11 +263,6 @@ public struct RecipeContext: Sendable {
 
     public func componentRoot(_ descriptor: ComponentDescriptor) -> FilePath {
         repositoryRoot.appending(descriptor.directoryName)
-    }
-
-    /// Where a host path appears inside an execution environment.
-    public func executionPath(_ path: FilePath) -> String {
-        identityPathMap.executionPath(path)
     }
 
     public func swiftPM(

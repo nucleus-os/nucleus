@@ -2,11 +2,12 @@ import ColliderCore
 import ColliderTesting
 import SystemPackage
 
-func sandboxExecutions(
+/// The commands `action` runs, in order.
+func actionCommands(
     in action: AnyColliderAction?,
     files: ActionFileSystem = inertActionFileSystem()
-) async throws -> [SandboxExecution] {
-    try await recordSandboxActionExecution(action, files: files).sandboxExecutions
+) async throws -> [CommandSpec] {
+    try await recordActionExecution(action, files: files).commands
 }
 
 func nonEmptyDirectoryActionFileSystem() -> ActionFileSystem {

@@ -161,7 +161,7 @@ Linux SDK above.
    changes leave native builds and their fetched products untouched; Phase 5
    of the hosted CI plan follows it.
 2. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
-   build the Linux role natively in the bubblewrap sandbox, identify host work
+   build the Linux role natively, identify host work
    and tests by what they read and retire forced tasks, fetch products by task
    identity from GHCR, run protected main as hosted role jobs with Linux and
    Android leaving macOS, retire every self-hosted runner, builder account,

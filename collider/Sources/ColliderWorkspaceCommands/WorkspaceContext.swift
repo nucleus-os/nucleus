@@ -4,17 +4,6 @@ import ColliderRuntime
 import Foundation
 import SystemPackage
 
-package let nucleusSwiftPMEnvironmentProjection = EnvironmentProjection(
-    names: ["LANG", "LC_ALL", "TZ", "TERM"],
-    prefixes: ["NUCLEUS_", "SWIFTPM_", "CCACHE_"],
-    excludedNames: [
-        "NUCLEUS_NATIVE_SDK_ROOT",
-        "NUCLEUS_PRODUCT_SOURCE_AUTHORITY",
-        "NUCLEUS_PRODUCT_SOURCE_COMMIT",
-        "NUCLEUS_PRODUCT_SOURCE_REF",
-        "NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN",
-    ])
-
 private let nucleusProductProvenanceEnvironmentNames: Set<String> = [
     "NUCLEUS_PRODUCT_SOURCE_AUTHORITY",
     "NUCLEUS_PRODUCT_SOURCE_COMMIT",

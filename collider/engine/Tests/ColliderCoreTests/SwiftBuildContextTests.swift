@@ -276,185 +276,38 @@ private let fixturePackageRoot = FilePath("/workspace")
             ])
 }
 
-@Test func swiftPMSandboxExecutionKeepsGuestArchitectureSeparateFromArtifactArchitecture() throws {
-    let environmentRecordPath = FilePath("/cache/nucleus-linux-build/image-id")
-    var producer = TaskBuilder(
-        id: TaskID(rawValue: "sandbox.host-environment"),
-        component: ComponentID(rawValue: "sandbox"))
-    let environmentRecord: ArtifactReference = try producer.output(
-        "image-id",
-        path: environmentRecordPath,
-        validation: .regularFile)
-    let overlayRoot = FilePath("/cache/nucleus-linux-build/swiftpm-overlay")
-    var overlayProducer = TaskBuilder(
-        id: TaskID(rawValue: "sandbox.swiftpm-overlay-artifact"),
-        component: ComponentID(rawValue: "sandbox"))
-    let overlay: ArtifactReference = try overlayProducer.output(
-        "root",
-        path: overlayRoot,
-        validation: .nonEmptyDirectory)
-    let buildWorkspace = PersistentWorkspaceDeclaration(
-        identity: PersistentWorkspaceIdentity(
-            key: "fixture-swiftpm",
-            artifactTarget: .linuxX86_64,
-            role: "build"),
-        capacityBytes: 100 * 1_024 * 1_024 * 1_024)
-    let compilerCacheWorkspace = PersistentWorkspaceDeclaration(
-        identity: PersistentWorkspaceIdentity(
-            key: "fixture-swiftpm-ccache",
-            artifactTarget: .linuxX86_64,
-            role: "compiler-cache"),
-        capacityBytes: 50 * 1_024 * 1_024 * 1_024)
-    let execution = SwiftPMSandboxExecution(
-        executionPlatform: .linuxX86_64Native,
-        artifactTarget: .linuxX86_64,
-        environmentRecord: environmentRecord,
-        inputArtifacts: [overlay],
-        hostname: "nucleus-linux-amd64-test",
-        hostWorkingDirectory: fixturePackageRoot,
-        mounts: [
-            SandboxMount(
-                source: fixturePackageRoot,
-                target: fixturePackageRoot.string,
-                access: .readOnly),
-            SandboxMount(
-                source: overlayRoot,
-                target: "/swiftpm-overlay",
-                access: .readOnly),
-        ],
-        buildWorkspace: buildWorkspace,
-        compilerCacheWorkspace: compilerCacheWorkspace,
-        hostDependencyCache: FilePath("/cache/swiftpm"),
-        executableRequirements: [
-            SandboxExecutableRequirement(
-                architecture: .x86_64,
-                executable: "/opt/swift-x86_64/usr/bin/swift")
-        ],
-        sandboxEnvironment: ["HOME": "/home/fixture"],
-        environmentProjection: EnvironmentProjection(
-            prefixes: ["PROJECT_"],
-            excludedNames: ["PROJECT_PRIVATE"]),
-        swiftPMExecutable: "/swiftpm-overlay/usr/bin/swift-package-manager")
+@Test func aLinuxSwiftPMExecutionRunsAtRealPathsForItsArtifactTarget() {
     let context = SwiftBuildContext(
-        packageRoot: fixturePackageRoot,
-        configuration: .debug,
-        target: .swiftSDK(
-            name: "swift-fixture-linux",
-            targetTriple: "x86_64-unknown-linux-gnu"),
-        toolchainIdentity: "nucleus-linux-build@fixture",
-        maximumParallelism: SwiftBuildContext.defaultMaximumParallelism,
-        execution: .sandbox(execution))
+        packageRoot: FilePath("/checkout"),
+        configuration: .release,
+        target: .host(identity: "x86_64-unknown-linux-gnu"),
+        toolchainIdentity: "fixture-linux",
+        execution: SwiftPMExecution(
+            platform: .linuxX86_64Native,
+            artifactTarget: .linuxX86_64,
+            environment: ["PKG_CONFIG_PATH": "/usr/lib/x86_64-linux-gnu/pkgconfig"]))
     let invocation = SwiftPMInvocation(
         context: context,
-        scratchPath: FilePath("/workspace/.nucleus/swiftpm/linux-amd64"),
-        swiftExecutable: .path(
-            FilePath("/opt/swift-x86_64/usr/bin/swift")))
+        scratchPath: FilePath("/store/swiftpm"),
+        swiftExecutable: .path("/opt/swift/usr/bin/swift"))
 
-    #expect(invocation.artifactReferences.map(\.path) == [environmentRecordPath, overlayRoot])
-    let logicalTest = TaskBuilder(
-        id: TaskID(rawValue: "fixture.test"),
-        component: ComponentID(rawValue: "fixture")
-    ).build(swiftTests: [
-        invocation.testProduct(
-            package: "fixture",
-            testProduct: "FixtureTests",
-            packageRoot: fixturePackageRoot,
-            environment: [:])
-    ])
-    #expect(
-        logicalTest.dependencies == [
-            TaskID(rawValue: "sandbox.host-environment"),
-            TaskID(rawValue: "sandbox.swiftpm-overlay-artifact"),
-        ])
+    let command = invocation.executableCommand(
+        "/store/swiftpm/release/tool",
+        arguments: ["--flag"],
+        workingDirectory: "/checkout",
+        environment: ["PKG_CONFIG_PATH": "/action"],
+        artifactTarget: .linuxX86_64,
+        environmentRecord: "/store/host-environment",
+        inputs: ["/checkout/input"],
+        outputs: ["/store/out"])
 
-    let operation = try invocation.sandboxExecution(
-        arguments: ["test"],
-        workingDirectory: fixturePackageRoot,
-        environment: [
-            "PATH": "/host/bin",
-            "PROJECT_MODE": "debug",
-            "PROJECT_PRIVATE": "secret",
-        ])
-
-    #expect(operation.executionPlatform == .linuxX86_64Native)
-    #expect(operation.artifactTarget == .linuxX86_64)
-    #expect(
-        operation.executableRequirements == [
-            SandboxExecutableRequirement(
-                architecture: .x86_64,
-                executable: "/opt/swift-x86_64/usr/bin/swift")
-        ])
-    // The overlay driver, reached directly. A `taskset --cpu-list` confined it
-    // to the first half of the cores its container was given, which was how
-    // two concurrent guests were kept off each other; one guest at a time has
-    // nothing to be kept off, and pinning would only leave cores idle.
-    #expect(
-        operation.command.starts(with: [
-            "swiftpm",
-            "/swiftpm-overlay/usr/bin/swift-package-manager", "--build-system",
-        ]))
-    #expect(!operation.command.contains("taskset"))
-    #expect(operation.sandboxEnvironment["PATH"] == nil)
-    #expect(operation.sandboxEnvironment["PROJECT_MODE"] == "debug")
-    #expect(operation.sandboxEnvironment["PROJECT_PRIVATE"] == nil)
-    #expect(operation.sandboxEnvironment["SWIFTPM_EXEC_NAME"] == "swift-test")
-    #expect(invocation.executionScratchPath.string.hasPrefix("/swiftpm-workspace/"))
-    #expect(operation.command.contains(invocation.executionScratchPath.string))
-    #expect(operation.command.contains("--swift-sdks-path"))
-    #expect(operation.command.contains(SwiftPMInvocation.sandboxSwiftSDKDirectory.string))
-    #expect(
-        Set(operation.persistentWorkspaceMounts.map(\.target))
-            == ["/swiftpm-workspace", "/ccache"])
-    #expect(
-        Set(operation.persistentWorkspaceMounts.map(\.workspace.identity))
-            == [buildWorkspace.identity, compilerCacheWorkspace.identity])
-    #expect(
-        operation.mounts.contains(
-            SandboxMount(
-                source: invocation.scratchPath,
-                target: "/swiftpm-input",
-                access: .readOnly)))
-    #expect(
-        operation.mounts.contains(
-            SandboxMount(
-                boundedExport: invocation.productsDirectory,
-                target: "/swiftpm-products")))
-    #expect(
-        operation.sandboxEnvironment["NUCLEUS_SWIFTPM_SCRATCH"]
-            == invocation.executionScratchPath.string)
-    #expect(
-        operation.sandboxEnvironment["NUCLEUS_SWIFTPM_HOST_PRODUCTS"]
-            == invocation.productsDirectory.string)
-    let driverOperation = try invocation.sandboxExecution(
-        arguments: [
-            "nucleus-driver",
-            "--request-path", "/swiftpm-products/request.json",
-            "--events-path", "/swiftpm-products/events.jsonl",
-        ],
-        workingDirectory: fixturePackageRoot,
-        environment: [:])
-    #expect(
-        driverOperation.sandboxEnvironment["SWIFTPM_EXEC_NAME"]
-            == "swift-nucleus-driver")
-    #expect(driverOperation.command.contains("--request-path"))
-    #expect(driverOperation.command.contains("/swiftpm-products/request.json"))
-    #expect(!driverOperation.command.contains("--build-system"))
-    let product = invocation.product(
-        package: "fixture",
-        product: "Fixture",
-        packageRoot: fixturePackageRoot,
-        environment: [:])
-    #expect(product.inputs.contains(.file(fixturePackageRoot.appending("Package.swift"))))
-    #expect(product.inputs.contains(.sourceCheckout(fixturePackageRoot)))
+    #expect(command.workingDirectory == "/checkout")
+    #expect(command.environment["PKG_CONFIG_PATH"] == "/action")
+    #expect(command.inputs.contains("/checkout/input"))
+    #expect(command.outputs == ["/store/out"])
+    #expect(invocation.testResultsDirectory.string.hasPrefix(invocation.scratchPath.string))
 }
 
-/// Two checkouts of identical source at different absolute locations compile
-/// once and share their results.
-///
-/// The CI checkout and the authoritative checkout are exactly that pair, and so
-/// is one checkout before and after it moves. Placement is not a compilation
-/// input, so it must not reach the identity that decides reuse, nor the
-/// directory names derived from it.
 @Test func swiftBuildContextIdentityIgnoresWhereTheCheckoutSits() {
     func context(checkout: FilePath) -> SwiftBuildContext {
         SwiftBuildContext(

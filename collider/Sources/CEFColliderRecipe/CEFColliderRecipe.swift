@@ -163,48 +163,33 @@ public enum CEFColliderRecipe: ColliderComponent {
                             archive: archivePath, destination: unpackedPath,
                             packagesForMacOS: false))))
 
-            let mountedEntrypoint = SandboxMountedEntrypoint(
-                environmentRecord: builder.environmentRecord,
-                executable: entrypoint,
-                sandboxDirectory: "/collider-entrypoints/cef")
             var package = TaskBuilder(
                 id: CEFTaskIDs.distribution(target), component: descriptor.id)
             package.consume(unpacked)
             package.consume(builder.environmentRecord)
             let _: ArtifactReference = try package.output(
                 "distribution", path: published, validation: .nonEmptyDirectory)
-            let execution = SandboxExecution(
-                executionPlatform: .linuxBuild,
+            let command = LinuxCommand(
                 artifactTarget: .linuxX86_64,
                 environmentRecord: builder.environmentRecordPath,
-                hostname: "cef-package",
-                workingDirectory: "/distribution",
-                hostWorkingDirectory: published,
-                mounts: [
-                    SandboxMount(source: unpackedPath, target: "/unpacked", access: .readOnly),
-                    SandboxMount(boundedExport: published, target: "/distribution"),
-                    mountedEntrypoint.mount,
-                ],
-                userPolicy: .builder,
-                capabilityPolicy: .dropAll,
-                privilegePolicy: .prohibitAcquisition,
-                processFilesystemPolicy: .standard,
-                resourceLimits: .build,
-                sandboxEnvironment: [
+                executable: .path(entrypoint),
+                arguments: ["package", architecture],
+                workingDirectory: published,
+                environment: builder.environment.merging([
+                    "NUCLEUS_CEF_UNPACKED": unpackedPath.string,
+                    "NUCLEUS_CEF_DISTRIBUTION": published.string,
                     "NUCLEUS_CEF_HOST_LIBRARIES":
                         distribution.linuxHostLibraries.joined(separator: " "),
                     "NUCLEUS_CEF_MAJOR_VERSION": String(distribution.majorVersion),
-                ],
-                imageEntrypointOverride: mountedEntrypoint.sandboxPath,
-                command: ["package", architecture],
-                environment: builder.environment,
-                output: .logged)
+                ]) { $1 },
+                inputs: [unpackedPath, entrypoint],
+                outputs: [published])
             tasks.append(
                 package.build(
-                    inputs: [mountedEntrypoint.input],
+                    inputs: [.file(entrypoint)],
                     locks: [lock],
                     action: try AnyColliderAction(
-                        PackageLinuxCEFAction(execution: execution, destination: published))))
+                        PackageLinuxCEFAction(command: command, destination: published))))
         }
         return tasks
     }

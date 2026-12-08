@@ -164,7 +164,6 @@ public enum ReactNativeColliderRecipe {
             }
             let sdk = try publishNativeSDK(
                 root: root,
-                executionPath: context.executionPath,
                 nodeModules: javaScriptWorkspace(cacheRoot: context.cacheRoot)
                     .appending("node_modules"),
                 codegen: codegenRoot(cacheRoot: context.cacheRoot),
@@ -486,9 +485,11 @@ public enum ReactNativeColliderRecipe {
         let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/hermes")
         let combined = artifacts.appending("libhermes_lean_combined.a")
         let hermesc = artifacts.appending("bin/hermesc")
+        let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
         let workspaces = ReactNativeBuildWorkspaces(
             component: "hermes-\(flavor.rawValue)",
-            target: target)
+            target: target,
+            builder: builder)
         // Derived from the artifact this already consumes rather than from
         // where the checkout happens to keep it. The externals are no longer
         // materialized into the Skia submodule, so a path spelled relative to
@@ -521,19 +522,19 @@ public enum ReactNativeColliderRecipe {
                     RunReactNativeNativeBuildAction(
                         artifactRoots: [artifacts],
                         executions: [
-                            try nativeCMake(
-                                sandboxSource: "/src/hermes",
-                                sandboxBuild: "/build/hermes",
+                            nativeCMake(
+                                source: "\(sources.thirdParty.string)/hermes",
+                                build: "\(workspaces.build)/hermes",
                                 arguments: [
                                     "-DBUILD_SHARED_LIBS=OFF",
                                     "-DHERMES_BUILD_SHARED_JSI=OFF",
                                     "-DHERMES_BUILD_APPLE_FRAMEWORK=OFF",
                                     "-DHERMES_ENABLE_DEBUGGER=\(flavor.debuggerEnabled ? "ON" : "OFF")",
                                     "-DHERMES_ENABLE_INTL=ON",
-                                    "-DJSI_DIR=/react-native/ReactCommon/jsi",
+                                    "-DJSI_DIR=\(sources.reactNative.string)/ReactCommon/jsi",
                                     "-DICU_FOUND=ON",
-                                    "-DICU_INCLUDE_DIRS=/icu/common;/icu/i18n",
-                                    "-DICU_LIBRARIES=/icu/lib/libicu.a",
+                                    "-DICU_INCLUDE_DIRS=\(icuSource.string)/common;\(icuSource.string)/i18n",
+                                    "-DICU_LIBRARIES=\(icuLibraryDirectory.string)/libicu.a",
                                 ],
                                 root: root,
                                 nodeModules: nodeModules,
@@ -546,25 +547,15 @@ public enum ReactNativeColliderRecipe {
                                     "U_STATIC_IMPLEMENTATION",
                                 ],
                                 additionalCXXFlags: [
-                                    "-I/icu/common",
-                                    "-I/icu/i18n",
+                                    "-I\(icuSource.string)/common",
+                                    "-I\(icuSource.string)/i18n",
                                 ],
-                                additionalMounts: [
-                                    SandboxMount(
-                                        source: icuSource.appending("common"),
-                                        target: "/icu/common",
-                                        access: .readOnly),
-                                    SandboxMount(
-                                        source: icuSource.appending("i18n"),
-                                        target: "/icu/i18n",
-                                        access: .readOnly),
-                                    SandboxMount(
-                                        source: icuLibraryDirectory,
-                                        target: "/icu/lib",
-                                        access: .readOnly),
+                                inputs: [
+                                    icuSource.appending("common"), icuSource.appending("i18n"),
+                                    icuLibraryDirectory,
                                 ]),
-                            try nativeNinja(
-                                sandboxBuild: "/build/hermes",
+                            nativeNinja(
+                                build: "\(workspaces.build)/hermes",
                                 targets: ["hermesvmlean", "jsi", "hermesc"],
                                 root: root,
                                 nodeModules: nodeModules,
@@ -572,54 +563,40 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces,
-                                additionalMounts: [
-                                    SandboxMount(
-                                        source: icuSource.appending("common"),
-                                        target: "/icu/common",
-                                        access: .readOnly),
-                                    SandboxMount(
-                                        source: icuSource.appending("i18n"),
-                                        target: "/icu/i18n",
-                                        access: .readOnly),
-                                    SandboxMount(
-                                        source: icuLibraryDirectory,
-                                        target: "/icu/lib",
-                                        access: .readOnly),
+                                inputs: [
+                                    icuSource.appending("common"), icuSource.appending("i18n"),
+                                    icuLibraryDirectory,
                                 ]),
-                            try nativeSandboxOperation(
+                            nativeOperation(
                                 root: root,
                                 nodeModules: nodeModules,
                                 builder: builder,
                                 command: [
-                                    "/tools/merge-static-archives.sh",
-                                    "/build/hermes",
-                                    "/build/hermes/libhermes_lean_combined.a",
+                                    "\(sources.tools.string)/merge-static-archives.sh",
+                                    "\(workspaces.build)/hermes",
+                                    "\(workspaces.build)/hermes/libhermes_lean_combined.a",
                                     "libgtest",
                                 ],
                                 environment: environment,
                                 target: target,
                                 workspaces: workspaces),
-                            try nativeSandboxOperation(
+                            nativeOperation(
                                 root: root,
                                 nodeModules: nodeModules,
                                 builder: builder,
                                 command: [
                                     "bash", "-lc",
-                                    "install -d /export/bin"
+                                    "install -d \(artifacts.string)/bin"
                                         + " && install -m 0644"
-                                        + " /build/hermes/libhermes_lean_combined.a"
-                                        + " /export/libhermes_lean_combined.a"
-                                        + " && install -m 0755 /build/hermes/bin/hermesc"
-                                        + " /export/bin/hermesc",
+                                        + " \(workspaces.build)/hermes/libhermes_lean_combined.a"
+                                        + " \(artifacts.string)/libhermes_lean_combined.a"
+                                        + " && install -m 0755 \(workspaces.build)/hermes/bin/hermesc"
+                                        + " \(artifacts.string)/bin/hermesc",
                                 ],
                                 environment: environment,
                                 target: target,
                                 workspaces: workspaces,
-                                additionalMounts: [
-                                    SandboxMount(
-                                        boundedExport: artifacts,
-                                        target: "/export")
-                                ]),
+                                outputs: [artifacts]),
                         ]))
         )
         return HermesArtifacts(
@@ -638,9 +615,11 @@ public enum ReactNativeColliderRecipe {
         builder: NativeSandboxConfiguration
     ) throws -> SupportLibraryArtifacts {
         let artifacts = sdkRoot.appending("rn/lib/rn/support")
+        let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
         let workspaces = ReactNativeBuildWorkspaces(
             component: "support",
-            target: target)
+            target: target,
+            builder: builder)
         var taskBuilder = TaskBuilder(
             id: TaskID(rawValue: "rn.support.\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
@@ -669,9 +648,9 @@ public enum ReactNativeColliderRecipe {
                     RunReactNativeNativeBuildAction(
                         artifactRoots: [artifacts],
                         executions: [
-                            try nativeCMake(
-                                sandboxSource: "/src/fmt",
-                                sandboxBuild: "/build/fmt",
+                            nativeCMake(
+                                source: "\(sources.thirdParty.string)/fmt",
+                                build: "\(workspaces.build)/fmt",
                                 arguments: [
                                     "-DFMT_TEST=OFF", "-DFMT_DOC=OFF", "-DFMT_INSTALL=OFF",
                                 ],
@@ -681,17 +660,17 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces),
-                            try nativeNinja(
-                                sandboxBuild: "/build/fmt",
+                            nativeNinja(
+                                build: "\(workspaces.build)/fmt",
                                 targets: ["fmt"],
                                 root: root,
                                 nodeModules: nodeModules, environment: environment,
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces),
-                            try nativeCMake(
-                                sandboxSource: "/src/double-conversion",
-                                sandboxBuild: "/build/double-conversion",
+                            nativeCMake(
+                                source: "\(sources.thirdParty.string)/double-conversion",
+                                build: "\(workspaces.build)/double-conversion",
                                 arguments: [
                                     "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
                                     "-DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON",
@@ -702,35 +681,31 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces),
-                            try nativeNinja(
-                                sandboxBuild: "/build/double-conversion",
+                            nativeNinja(
+                                build: "\(workspaces.build)/double-conversion",
                                 targets: ["double-conversion"],
                                 root: root,
                                 nodeModules: nodeModules, environment: environment,
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces),
-                            try nativeSandboxOperation(
+                            nativeOperation(
                                 root: root,
                                 nodeModules: nodeModules,
                                 builder: builder,
                                 command: [
                                     "bash", "-lc",
-                                    "install -d /export/fmt /export/double-conversion/src"
-                                        + " && install -m 0644 /build/fmt/libfmt.a"
-                                        + " /export/fmt/libfmt.a"
+                                    "install -d \(artifacts.string)/fmt \(artifacts.string)/double-conversion/src"
+                                        + " && install -m 0644 \(workspaces.build)/fmt/libfmt.a"
+                                        + " \(artifacts.string)/fmt/libfmt.a"
                                         + " && install -m 0644"
-                                        + " /build/double-conversion/src/libdouble-conversion.a"
-                                        + " /export/double-conversion/src/libdouble-conversion.a",
+                                        + " \(workspaces.build)/double-conversion/src/libdouble-conversion.a"
+                                        + " \(artifacts.string)/double-conversion/src/libdouble-conversion.a",
                                 ],
                                 environment: environment,
                                 target: target,
                                 workspaces: workspaces,
-                                additionalMounts: [
-                                    SandboxMount(
-                                        boundedExport: artifacts,
-                                        target: "/export")
-                                ]),
+                                outputs: [artifacts]),
                         ]))
         )
         return SupportLibraryArtifacts(
@@ -753,9 +728,11 @@ public enum ReactNativeColliderRecipe {
         builder: NativeSandboxConfiguration
     ) throws -> CxxRuntimeArtifacts {
         let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/runtime")
+        let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
         let workspaces = ReactNativeBuildWorkspaces(
             component: "runtime-\(flavor.rawValue)",
-            target: target)
+            target: target,
+            builder: builder)
         var taskBuilder = TaskBuilder(
             id: TaskID(rawValue: "rn.cxx.\(flavor.rawValue).\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
@@ -804,9 +781,9 @@ public enum ReactNativeColliderRecipe {
                     RunReactNativeNativeBuildAction(
                         artifactRoots: [artifacts],
                         executions: [
-                            try nativeCMake(
-                                sandboxSource: "/src/glog",
-                                sandboxBuild: "/build/glog",
+                            nativeCMake(
+                                source: "\(sources.thirdParty.string)/glog",
+                                build: "\(workspaces.build)/glog",
                                 arguments: [
                                     "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
                                     "-DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON",
@@ -819,33 +796,33 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces),
-                            try nativeNinja(
-                                sandboxBuild: "/build/glog",
+                            nativeNinja(
+                                build: "\(workspaces.build)/glog",
                                 targets: ["glog"],
                                 root: root,
                                 nodeModules: nodeModules, environment: environment,
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces),
-                            try nativeCMake(
-                                sandboxSource: "/core-cmake",
-                                sandboxBuild: "/build/reactnative",
+                            nativeCMake(
+                                source: "\(sources.coreCMake.string)",
+                                build: "\(workspaces.build)/reactnative",
                                 arguments: [
-                                    "-DFOLLY_DIR=/src/folly",
-                                    "-DBOOST_INC=/dependencies/boost/current",
-                                    "-DGLOG_INC=/build/glog",
-                                    "-DGLOG_SRC_INC=/src/glog/src",
-                                    "-DDOUBLE_CONVERSION_SOURCE_DIR=/src/double-conversion/src",
-                                    "-DFMT_INC=/src/fmt/include",
-                                    "-DFAST_FLOAT_INC=/src/fast_float/include",
-                                    "-DJSI_DIR=/react-native/ReactCommon/jsi",
-                                    "-DRN_ROOT=/react-native",
-                                    "-DRCXXP_ROOT=/src/react-native/packages/react-native/ReactCxxPlatform",
-                                    "-DRN_CODEGEN_ROOT=/react-native/React/FBReactNativeSpec",
-                                    "-DHERMES_DIR=/src/hermes",
-                                    "-DWORKLETS_ROOT=/worklets",
-                                    "-DREANIMATED_ROOT=/reanimated",
-                                    "-DRN_LIBRARY_CODEGEN_ROOT=/rn-codegen/android/app/build/generated/source/codegen/jni",
+                                    "-DFOLLY_DIR=\(sources.thirdParty.string)/folly",
+                                    "-DBOOST_INC=\(boost.path.removingLastComponent().string)/current",
+                                    "-DGLOG_INC=\(workspaces.build)/glog",
+                                    "-DGLOG_SRC_INC=\(sources.thirdParty.string)/glog/src",
+                                    "-DDOUBLE_CONVERSION_SOURCE_DIR=\(sources.thirdParty.string)/double-conversion/src",
+                                    "-DFMT_INC=\(sources.thirdParty.string)/fmt/include",
+                                    "-DFAST_FLOAT_INC=\(sources.thirdParty.string)/fast_float/include",
+                                    "-DJSI_DIR=\(sources.reactNative.string)/ReactCommon/jsi",
+                                    "-DRN_ROOT=\(sources.reactNative.string)",
+                                    "-DRCXXP_ROOT=\(sources.thirdParty.string)/react-native/packages/react-native/ReactCxxPlatform",
+                                    "-DRN_CODEGEN_ROOT=\(sources.reactNative.string)/React/FBReactNativeSpec",
+                                    "-DHERMES_DIR=\(sources.thirdParty.string)/hermes",
+                                    "-DWORKLETS_ROOT=\(sources.worklets.string)",
+                                    "-DREANIMATED_ROOT=\(sources.reanimated.string)",
+                                    "-DRN_LIBRARY_CODEGEN_ROOT=\(codegen.path.string)/android/app/build/generated/source/codegen/jni",
                                     "-DNUCLEUS_REACT_NATIVE_DEBUGGER=\(flavor.debuggerEnabled ? "ON" : "OFF")",
                                 ],
                                 root: root,
@@ -854,18 +831,9 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces,
-                                additionalMounts: [
-                                    SandboxMount(
-                                        source: boost.path.removingLastComponent(),
-                                        target: "/dependencies/boost",
-                                        access: .readOnly),
-                                    SandboxMount(
-                                        source: codegen.path,
-                                        target: "/rn-codegen",
-                                        access: .readOnly),
-                                ]),
-                            try nativeNinja(
-                                sandboxBuild: "/build/reactnative",
+                                inputs: [boost.path.removingLastComponent(), codegen.path]),
+                            nativeNinja(
+                                build: "\(workspaces.build)/reactnative",
                                 targets: [
                                     "folly_runtime", "jsi", "react_native",
                                     "react_cxx_platform", "yogacore", "worklets", "reanimated",
@@ -876,45 +844,32 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces,
-                                additionalMounts: [
-                                    SandboxMount(
-                                        source: boost.path.removingLastComponent(),
-                                        target: "/dependencies/boost",
-                                        access: .readOnly),
-                                    SandboxMount(
-                                        source: codegen.path,
-                                        target: "/rn-codegen",
-                                        access: .readOnly),
-                                ]),
-                            try nativeSandboxOperation(
+                                inputs: [boost.path.removingLastComponent(), codegen.path]),
+                            nativeOperation(
                                 root: root,
                                 nodeModules: nodeModules,
                                 builder: builder,
                                 command: [
                                     "bash", "-lc",
-                                    "install -d /export/glog/glog /export/reactnative"
-                                        + " && install -m 0644 /build/glog/libglog.a"
-                                        + " /export/glog/libglog.a"
+                                    "install -d \(artifacts.string)/glog/glog \(artifacts.string)/reactnative"
+                                        + " && install -m 0644 \(workspaces.build)/glog/libglog.a"
+                                        + " \(artifacts.string)/glog/libglog.a"
                                         + " && for header in"
                                         + " logging.h raw_logging.h stl_logging.h"
                                         + " vlog_is_on.h; do"
-                                        + " install -m 0644 /build/glog/glog/$header"
-                                        + " /export/glog/glog/$header; done"
+                                        + " install -m 0644 \(workspaces.build)/glog/glog/$header"
+                                        + " \(artifacts.string)/glog/glog/$header; done"
                                         + " && for library in"
                                         + " libfolly_runtime.a libjsi.a libreact_native.a"
                                         + " libreact_cxx_platform.a libyogacore.a"
                                         + " libworklets.a libreanimated.a; do"
-                                        + " install -m 0644 /build/reactnative/$library"
-                                        + " /export/reactnative/$library; done",
+                                        + " install -m 0644 \(workspaces.build)/reactnative/$library"
+                                        + " \(artifacts.string)/reactnative/$library; done",
                                 ],
                                 environment: environment,
                                 target: target,
                                 workspaces: workspaces,
-                                additionalMounts: [
-                                    SandboxMount(
-                                        boundedExport: artifacts,
-                                        target: "/export")
-                                ]),
+                                outputs: [artifacts]),
                         ]))
         )
         return CxxRuntimeArtifacts(task: task, outputs: outputArtifacts)
@@ -923,7 +878,7 @@ public enum ReactNativeColliderRecipe {
     /// The React Native SDK include links for a checkout and staged SDK pair.
     ///
     /// One definition, used both to create the links and to work out which
-    /// checkout directories a container following them has to be able to see.
+    /// checkout directories a build following them reads.
     /// Each states what a root-relative include reaches rather than its whole
     /// linked root: Hermes vendors 7,704 files of `external` and 3,499 more of
     /// tests, tools, and benchmarks that no include names, against 536 in the
@@ -967,7 +922,6 @@ public enum ReactNativeColliderRecipe {
 
     package static func publishNativeSDK(
         root: FilePath,
-        executionPath: (FilePath) -> String,
         nodeModules: FilePath,
         codegen: FilePath,
         sdkRoot: FilePath,
@@ -1020,10 +974,7 @@ public enum ReactNativeColliderRecipe {
                     codegen.appending("android/app/build/generated/source/codegen/jni")
                 ),
             ]
-        // Read only inside sandbox, where the checkout and the cache are
-        // mounted at their canonical locations, so a link naming this host's
-        // paths resolves where it is written and dangles where it is used.
-        let links = hostLinks.map { ($0.0, executionPath($0.1)) }
+        let links = hostLinks.map { ($0.0, $0.1.string) }
         var builder = TaskBuilder(
             id: TaskID(rawValue: "rn.native-sdk.\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
@@ -1345,30 +1296,58 @@ private func commonCMakeArguments(
     ]
 }
 
+/// The persistent build tree and compiler cache of one native React Native
+/// build, at their directories in the store.
 private struct ReactNativeBuildWorkspaces {
-    let intermediates: PersistentWorkspaceDeclaration
-    let compilerCache: PersistentWorkspaceDeclaration
+    let intermediates: LinuxCommandWorkspace
+    let compilerCache: LinuxCommandWorkspace
 
-    init(component: String, target: NativeLinuxTarget) {
-        intermediates = PersistentWorkspaceDeclaration(
-            identity: PersistentWorkspaceIdentity(
-                key: "rn-\(component)-intermediates",
-                artifactTarget: target.artifactTarget,
-                role: "build"),
-            capacityBytes: 100 * 1_024 * 1_024 * 1_024)
-        compilerCache = PersistentWorkspaceDeclaration(
-            identity: PersistentWorkspaceIdentity(
-                key: "rn-\(component)-ccache",
-                artifactTarget: target.artifactTarget,
-                role: "compiler-cache"),
-            capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-            retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024))
+    init(component: String, target: NativeLinuxTarget, builder: NativeSandboxConfiguration) {
+        intermediates = builder.workspace(
+            PersistentWorkspaceDeclaration(
+                identity: PersistentWorkspaceIdentity(
+                    key: "rn-\(component)-intermediates",
+                    artifactTarget: target.artifactTarget,
+                    role: "build"),
+                capacityBytes: 100 * 1_024 * 1_024 * 1_024))
+        compilerCache = builder.workspace(
+            PersistentWorkspaceDeclaration(
+                identity: PersistentWorkspaceIdentity(
+                    key: "rn-\(component)-ccache",
+                    artifactTarget: target.artifactTarget,
+                    role: "compiler-cache"),
+                capacityBytes: 50 * 1_024 * 1_024 * 1_024,
+                retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024)))
     }
+
+    /// The build tree's root.
+    var build: String { intermediates.directory.string }
+}
+
+/// The checkouts and packages every native React Native build reads.
+private struct ReactNativeNativeSources {
+    let thirdParty: FilePath
+    let reactNative: FilePath
+    let worklets: FilePath
+    let reanimated: FilePath
+    let coreCMake: FilePath
+    let tools: FilePath
+
+    init(root: FilePath, nodeModules: FilePath) {
+        thirdParty = root.appending("third-party")
+        reactNative = nodeModules.appending("react-native")
+        worklets = nodeModules.appending("react-native-worklets")
+        reanimated = nodeModules.appending("react-native-reanimated")
+        coreCMake = root.appending("../core/swiftpm/cmake/reactnative").lexicallyNormalized()
+        tools = root.appending("../tools").lexicallyNormalized()
+    }
+
+    var all: [FilePath] { [thirdParty, reactNative, worklets, reanimated, coreCMake, tools] }
 }
 
 private func nativeCMake(
-    sandboxSource: String,
-    sandboxBuild: String,
+    source: String,
+    build: String,
     arguments: [String],
     root: FilePath,
     nodeModules: FilePath,
@@ -1378,17 +1357,13 @@ private func nativeCMake(
     workspaces: ReactNativeBuildWorkspaces,
     compileDefinitions: [String] = [],
     additionalCXXFlags: [String] = [],
-    additionalMounts: [SandboxMount] = []
-) throws -> SandboxExecution {
-    return try nativeSandboxOperation(
+    inputs: [FilePath] = []
+) -> LinuxCommand {
+    nativeOperation(
         root: root,
         nodeModules: nodeModules,
         builder: builder,
-        command: [
-            "cmake",
-            "-S", sandboxSource,
-            "-B", sandboxBuild,
-        ]
+        command: ["cmake", "-S", source, "-B", build]
             + commonCMakeArguments(
                 target,
                 compileDefinitions: compileDefinitions,
@@ -1396,11 +1371,11 @@ private func nativeCMake(
         environment: environment,
         target: target,
         workspaces: workspaces,
-        additionalMounts: additionalMounts)
+        inputs: inputs)
 }
 
 private func nativeNinja(
-    sandboxBuild: String,
+    build: String,
     targets: [String],
     root: FilePath,
     nodeModules: FilePath,
@@ -1408,20 +1383,22 @@ private func nativeNinja(
     target: NativeLinuxTarget,
     builder: NativeSandboxConfiguration,
     workspaces: ReactNativeBuildWorkspaces,
-    additionalMounts: [SandboxMount] = []
-) throws -> SandboxExecution {
-    return try nativeSandboxOperation(
+    inputs: [FilePath] = []
+) -> LinuxCommand {
+    nativeOperation(
         root: root,
         nodeModules: nodeModules,
         builder: builder,
-        command: ["ninja", "-C", sandboxBuild] + targets,
+        command: ["ninja", "-C", build] + targets,
         environment: environment,
         target: target,
         workspaces: workspaces,
-        additionalMounts: additionalMounts)
+        inputs: inputs)
 }
 
-private func nativeSandboxOperation(
+/// One command of a native React Native build, run in the third-party
+/// checkout with the build tree and compiler cache of `workspaces`.
+private func nativeOperation(
     root: FilePath,
     nodeModules: FilePath,
     builder: NativeSandboxConfiguration,
@@ -1429,64 +1406,26 @@ private func nativeSandboxOperation(
     environment: [String: String],
     target: NativeLinuxTarget,
     workspaces: ReactNativeBuildWorkspaces,
-    additionalMounts: [SandboxMount] = []
-) throws -> SandboxExecution {
-    return SandboxExecution(
-        executionPlatform: .linuxBuild,
+    inputs: [FilePath] = [],
+    outputs: [FilePath] = []
+) -> LinuxCommand {
+    let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
+    return LinuxCommand(
         artifactTarget: target.artifactTarget,
         environmentRecord: builder.environmentRecordPath,
-        hostname: "native-react-build",
-        workingDirectory: "/src",
-        hostWorkingDirectory: root,
-        mounts: [
-            SandboxMount(
-                source: root.appending("third-party"),
-                target: "/src",
-                access: .readOnly),
-            SandboxMount(
-                source: nodeModules.appending("react-native"),
-                target: "/react-native",
-                access: .readOnly),
-            SandboxMount(
-                source: nodeModules.appending("react-native-worklets"),
-                target: "/worklets",
-                access: .readOnly),
-            SandboxMount(
-                source: nodeModules.appending("react-native-reanimated"),
-                target: "/reanimated",
-                access: .readOnly),
-            SandboxMount(
-                source: root.appending("../core/swiftpm/cmake/reactnative").lexicallyNormalized(),
-                target: "/core-cmake",
-                access: .readOnly),
-            SandboxMount(
-                source: root.appending("../tools").lexicallyNormalized(),
-                target: "/tools",
-                access: .readOnly),
-        ] + additionalMounts,
-        persistentWorkspaceMounts: [
-            SandboxPersistentWorkspaceMount(
-                workspace: workspaces.intermediates,
-                target: "/build",
-                access: .readWrite),
-            SandboxPersistentWorkspaceMount(
-                workspace: workspaces.compilerCache,
-                target: "/ccache",
-                access: .readWrite),
-        ],
-        userPolicy: .builder,
-        capabilityPolicy: .dropAll,
-        privilegePolicy: .prohibitAcquisition,
-        processFilesystemPolicy: .standard,
-        resourceLimits: .build,
-        sandboxEnvironment: [
-            "CCACHE_DIR": "/ccache",
-            "PKG_CONFIG_LIBDIR":
-                "/usr/lib/\(target.gnuArchitecture)/pkgconfig:/usr/share/pkgconfig",
-        ],
-        command: ["react-native"] + command,
-        environment: environment,
-        output: .logged)
+        executable: .named(command[0]),
+        arguments: Array(command.dropFirst()),
+        workingDirectory: sources.thirdParty,
+        environment: builder.commandEnvironment(
+            environment,
+            adding: [
+                "CCACHE_DIR": workspaces.compilerCache.directory.string,
+                "PKG_CONFIG_LIBDIR":
+                    "/usr/lib/\(target.gnuArchitecture)/pkgconfig:/usr/share/pkgconfig",
+            ]),
+        inputs: sources.all + inputs,
+        outputs: outputs,
+        workspaces: [workspaces.intermediates, workspaces.compilerCache])
 }
 
 private struct InstallReactNativeJavaScriptDependenciesAction: ColliderAction {
@@ -1779,7 +1718,7 @@ private struct GenerateReactNativeCodeAction: ColliderAction {
 private struct RunReactNativeNativeBuildAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let artifactRoots: [FilePath]
-        let pipeline: SandboxExecutionPipelineIdentity
+        let pipeline: LinuxCommandPipeline.Identity
 
         func encode(into encoder: inout IdentityEncoder) {
             encoder.appendSequence(artifactRoots) { $0.append(path: $1) }
@@ -1790,11 +1729,11 @@ private struct RunReactNativeNativeBuildAction: ColliderAction {
     static let kind: ActionKind = "rn.run-native-build"
 
     let artifactRoots: [FilePath]
-    let pipeline: SandboxExecutionPipeline
+    let pipeline: LinuxCommandPipeline
 
-    init(artifactRoots: [FilePath], executions: [SandboxExecution]) throws {
+    init(artifactRoots: [FilePath], executions: [LinuxCommand]) throws {
         self.artifactRoots = artifactRoots
-        pipeline = try SandboxExecutionPipeline(executions)
+        pipeline = try LinuxCommandPipeline(executions)
     }
 
     var identity: Identity {
@@ -1806,8 +1745,6 @@ private struct RunReactNativeNativeBuildAction: ColliderAction {
     var requirements: ActionRequirements {
         pipeline.requirements
     }
-
-    var environment: [String: String] { pipeline.environment }
 
     func execute(in context: ActionContext) async throws {
         for artifactRoot in artifactRoots {

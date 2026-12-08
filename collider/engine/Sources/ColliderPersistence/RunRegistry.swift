@@ -254,7 +254,6 @@ public actor RunRegistry {
     ) throws {
         guard !observations.isEmpty else { return }
         let scrubbed = TaskExecutionObservations(
-            sandboxExecutions: observations.sandboxExecutions,
             actionStages: observations.actionStages,
             testCases: observations.testCases)
         try updateManifest(run) {

@@ -105,7 +105,6 @@ public struct TaskExecutionReport: Codable, Sendable {
     public let plan: [TaskPlanEntry]
     public let executed: [TaskID]
     public let taskTimings: [TaskExecutionTiming]
-    public let sandboxExecutionTimings: [TaskSandboxExecutionTiming]
     public let planningDurationNanoseconds: UInt64
     public let selectedInputHashingDurationNanoseconds: UInt64
     public let swiftPMInvocationCount: Int
@@ -117,7 +116,6 @@ public struct TaskExecutionReport: Codable, Sendable {
         plan: [TaskPlanEntry],
         executed: [TaskID],
         taskTimings: [TaskExecutionTiming],
-        sandboxExecutionTimings: [TaskSandboxExecutionTiming],
         planningDurationNanoseconds: UInt64,
         selectedInputHashingDurationNanoseconds: UInt64,
         swiftPMInvocationCount: Int,
@@ -128,7 +126,6 @@ public struct TaskExecutionReport: Codable, Sendable {
         self.plan = plan
         self.executed = executed
         self.taskTimings = taskTimings
-        self.sandboxExecutionTimings = sandboxExecutionTimings
         self.planningDurationNanoseconds = planningDurationNanoseconds
         self.selectedInputHashingDurationNanoseconds =
             selectedInputHashingDurationNanoseconds
@@ -153,22 +150,6 @@ public struct TaskExecutionTiming: Codable, Sendable {
         self.task = task
         self.durationNanoseconds = durationNanoseconds
         self.schedulingWaitNanoseconds = schedulingWaitNanoseconds
-    }
-}
-
-public struct TaskSandboxExecutionTiming: Codable, Sendable {
-    public let task: TaskID
-    public let executionIndex: Int
-    public let timings: SandboxExecutionTimings
-
-    public init(
-        task: TaskID,
-        executionIndex: Int,
-        timings: SandboxExecutionTimings
-    ) {
-        self.task = task
-        self.executionIndex = executionIndex
-        self.timings = timings
     }
 }
 
@@ -440,7 +421,6 @@ extension ColliderRuntime {
                 plan: reportedPlan,
                 executed: [],
                 taskTimings: [],
-                sandboxExecutionTimings: [],
                 planningDurationNanoseconds: planningDurationNanoseconds,
                 selectedInputHashingDurationNanoseconds:
                     selectedInputHashingDurationNanoseconds,
@@ -528,7 +508,6 @@ extension ColliderRuntime {
         // `taskTimings` holds only tasks the group returned, so failed and
         // cancelled work never reaches it.
         defer { recordingCompletedTimings?(taskTimings, swiftBuildPlans + plan) }
-        var sandboxExecutionTimings: [TaskSandboxExecutionTiming] = []
         var running: [ScheduledTask: TaskExecutionLane] = [:]
         var runningClaims: [ScheduledTask: [PlannedTaskClaim]] = [:]
         var readySince: [ScheduledTask: ContinuousClock.Instant] = [:]
@@ -919,14 +898,6 @@ extension ColliderRuntime {
                         task: taskID,
                         durationNanoseconds: finished.durationNanoseconds,
                         schedulingWaitNanoseconds: schedulingWaitByTask[taskID, default: 0]))
-                for (index, observation) in finished.observations.sandboxExecutions.enumerated() {
-                    guard let timings = observation.timings else { continue }
-                    sandboxExecutionTimings.append(
-                        TaskSandboxExecutionTiming(
-                            task: finished.task,
-                            executionIndex: index,
-                            timings: timings))
-                }
             }
         }
 
@@ -956,7 +927,6 @@ extension ColliderRuntime {
             plan: swiftBuildPlans + plan,
             executed: executed,
             taskTimings: taskTimings,
-            sandboxExecutionTimings: sandboxExecutionTimings,
             planningDurationNanoseconds: planningDurationNanoseconds,
             selectedInputHashingDurationNanoseconds:
                 selectedInputHashingDurationNanoseconds,
@@ -1153,7 +1123,6 @@ public enum RuntimeFailure: Error, CustomStringConvertible, Sendable {
     case outputSilenceExceeded(Duration)
     case swiftBuildFailed(attribution: String, reason: String)
     case unschedulableTaskPlan([String])
-    case noBuildSandbox
 
     public var description: String {
         switch self {
@@ -1167,9 +1136,6 @@ public enum RuntimeFailure: Error, CustomStringConvertible, Sendable {
         case .unschedulableTaskPlan(let tasks):
             "task plan has unsatisfied synthesized-build dependencies: "
                 + tasks.joined(separator: ", ")
-        case .noBuildSandbox:
-            "a native Linux action runs only in the Linux role's build sandbox, "
-                + "and this runtime has none"
         }
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Packages one Linux CEF binary distribution in the native builder: the
-# unpacked official minimal distribution is read-only at /unpacked, and the
-# package is written to /distribution.
+# Packages one Linux CEF binary distribution: the unpacked official minimal
+# distribution is read from $NUCLEUS_CEF_UNPACKED, and the package is written
+# to $NUCLEUS_CEF_DISTRIBUTION.
 set -euo pipefail
 
 if [[ $# -ne 2 || "$1" != package ]]; then
@@ -24,34 +24,35 @@ case "$2" in
     exit 64
     ;;
 esac
-if [[ ! -f /unpacked/Release/libcef.so \
-    || ! -f /unpacked/include/cef_version_info.h \
-    || ! -d /unpacked/Resources \
-    || ! -d /distribution || ! -w /distribution \
+unpacked="${NUCLEUS_CEF_UNPACKED:-}"
+distribution="${NUCLEUS_CEF_DISTRIBUTION:-}"
+if [[ -z "$unpacked" || -z "$distribution" \
+    || ! -f "$unpacked/Release/libcef.so" \
+    || ! -f "$unpacked/include/cef_version_info.h" \
+    || ! -d "$unpacked/Resources" \
+    || ! -d "$distribution" || ! -w "$distribution" \
     || -z "${NUCLEUS_CEF_HOST_LIBRARIES:-}" \
     || -z "${NUCLEUS_CEF_MAJOR_VERSION:-}" ]]; then
-  echo "error: package requires /unpacked, a writable /distribution, and the declared host libraries and version" >&2
+  echo "error: package requires the unpacked distribution, a writable package directory, and the declared host libraries and version" >&2
   exit 64
 fi
 
-find /distribution -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-# The entries, not the directory: /distribution is a mount whose own times
-# the container may not set, which copying `/unpacked/.` would attempt.
-find /unpacked -mindepth 1 -maxdepth 1 -exec cp -a {} /distribution/ \;
+find "$distribution" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+find "$unpacked" -mindepth 1 -maxdepth 1 -exec cp -a {} "$distribution/" \;
 # Nucleus renders through the GPU or not at all, so the software Vulkan
 # fallback does not ship.
-rm -f /distribution/Release/libvk_swiftshader.so /distribution/Release/vk_swiftshader_icd.json
+rm -f "$distribution"/Release/libvk_swiftshader.so "$distribution"/Release/vk_swiftshader_icd.json
 # The official build carries full debug information.
-llvm-strip --strip-debug /distribution/Release/libcef.so
+llvm-strip --strip-debug "$distribution"/Release/libcef.so
 # CEF looks for its resources beside libcef.so.
-for resource in /distribution/Resources/*; do
-  ln -s "../Resources/$(basename "$resource")" "/distribution/Release/$(basename "$resource")"
+for resource in "$distribution"/Resources/*; do
+  ln -s "../Resources/$(basename "$resource")" "$distribution/Release/$(basename "$resource")"
 done
 
-llvm-readelf -h /distribution/Release/libcef.so \
+llvm-readelf -h "$distribution"/Release/libcef.so \
   | grep -Eq "^[[:space:]]*Machine:[[:space:]]+${machine}\$"
 allowed=" ${NUCLEUS_CEF_HOST_LIBRARIES} ${loader} "
-llvm-readelf -d /distribution/Release/libcef.so \
+llvm-readelf -d "$distribution"/Release/libcef.so \
   | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' \
   | while read -r library; do
       if [[ "$allowed" != *" $library "* ]]; then
@@ -68,7 +69,7 @@ cat > "$work/consumer.c" <<EOF
 #include "include/cef_version_info.h"
 int main(void) { return cef_version_info(0) == ${NUCLEUS_CEF_MAJOR_VERSION} ? 0 : 1; }
 EOF
-clang --target="$triple" -fuse-ld=lld -I /distribution "$work/consumer.c" \
-  -L /distribution/Release -Wl,-rpath,'$ORIGIN' -lcef -o "$work/consumer"
+clang --target="$triple" -fuse-ld=lld -I "$distribution" "$work/consumer.c" \
+  -L "$distribution"/Release -Wl,-rpath,'$ORIGIN' -lcef -o "$work/consumer"
 llvm-readelf -h "$work/consumer" \
   | grep -Eq "^[[:space:]]*Machine:[[:space:]]+${machine}\$"

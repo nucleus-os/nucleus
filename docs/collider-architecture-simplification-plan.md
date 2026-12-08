@@ -7,7 +7,7 @@ Status: active. Phases 1 through 3 are complete; Phase 4 is in progress.
 Collider builds two roles natively, on hosted runners and developer machines
 alike, as the [CI architecture](ci-architecture.md) defines. Every mechanism it
 carries serves that model: exact task identity, declared effects, offline
-sandboxed execution, attested products, and qualification. Nothing remains
+execution, attested products, and qualification. Nothing remains
 that existed only for the self-hosted Mac, its builder account and machine
 store, Apple containers, the builder image, cross-compiled Linux, or the
 assembled Swift target SDK, including names, storage classes, manifest fields,
@@ -130,9 +130,16 @@ Gate: identities of unchanged tasks change at most once, in this phase; no
 source constructs a mount or translates a path; host tests pass; protected
 main stays green.
 
-Progress: the container vocabulary is renamed to sandbox terms, the runtime's
-container configuration is deleted, and the `native-builder` component is the
-`sandbox` component at `collider/sandbox`. Native execution is next.
+Progress: Linux actions run as `LinuxCommand`s at real paths, wrapped by the
+runtime in a network namespace (`bwrap --dev-bind / / --unshare-net`) unless
+they declare network access. `SandboxExecution`, its mounts and policies,
+`sandbox/entrypoint.sh`, the SwiftPM overlay and package-root views, path
+translation, and sandbox run observations are deleted; SwiftPM runs on Linux
+as on macOS, after a networked task resolves its locked dependencies. A
+persistent workspace is a directory under the store's `workspaces` root. The
+`sandbox` component still owns the host environment record, and
+`SwiftBuildContext` still carries Android; renaming the component and
+narrowing the context remain.
 
 ## Phase 5: Separate storage inventory, policy, and mutation
 

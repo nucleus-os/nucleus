@@ -82,11 +82,6 @@ private func manifestJSON(
         component: ComponentID(rawValue: "sandbox"))
     let environmentRecord: ArtifactReference = try producer.output(
         "image-id", path: root.appending("native/image-id"), validation: .regularFile)
-    var overlayProducer = TaskBuilder(
-        id: TaskID(rawValue: "sandbox.swiftpm-overlay-artifact"),
-        component: ComponentID(rawValue: "sandbox"))
-    let overlay: ArtifactReference = try overlayProducer.output(
-        "root", path: root.appending("native/overlay"), validation: .nonEmptyDirectory)
     let layout = CEFLayout(
         cacheRoot: root.appending("cache/cef"), artifactRoot: root.appending("artifacts/cef"))
     let tasks = try CEFColliderRecipe.tasks(
@@ -95,9 +90,10 @@ private func manifestJSON(
         entrypoint: FilePath(repositoryRoot.appendingPathComponent("cef/entrypoint.sh").path),
         layout: layout,
         builder: NativeSandboxBaseConfiguration(
-            environmentRecord: environmentRecord, swiftPMOverlay: overlay,
+            environmentRecord: environmentRecord,
             ccache: root.appending("ccache"),
-            environment: [:], swiftPMOverlayRevision: String(repeating: "c", count: 40),
+            workspaceRoot: root.appending("workspaces"),
+            environment: [:],
             androidNDKRoot: "/opt/android-ndk-r30"))
     func task(_ id: TaskID) throws -> TaskDeclaration {
         try #require(tasks.first { $0.id == id })

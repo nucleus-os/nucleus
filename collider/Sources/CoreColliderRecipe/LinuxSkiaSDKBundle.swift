@@ -20,20 +20,15 @@ struct LinuxSkiaSDKBundle {
         enum Tree: Sendable {
             case checkout
             case dependencies
-
-            var sandboxPath: String {
-                switch self {
-                case .checkout: "/skia"
-                case .dependencies: "/skia-deps"
-                }
-            }
         }
 
         let tree: Tree
         let path: String
 
-        var sandboxPath: String {
-            path.isEmpty ? tree.sandboxPath : "\(tree.sandboxPath)/\(path)"
+        /// The directory on the host, beneath the given trees.
+        func directory(checkout: FilePath, dependencies: FilePath) -> String {
+            let root = tree == .checkout ? checkout : dependencies
+            return path.isEmpty ? root.string : root.appending(path).string
         }
     }
 
@@ -93,20 +88,24 @@ struct LinuxSkiaSDKBundle {
             task.consume(builder.environmentRecord)
             let library: ArtifactReference = try task.output(
                 "library", path: export.appending("libNucleusSkia.a"), validation: .regularFile)
-            let execution = Self.execution(
-                hostname: "sdk-skia-library",
-                hostWorkingDirectory: archives.path,
-                mounts: [
-                    SandboxMount(source: archives.path, target: "/build", access: .readOnly),
-                    SandboxMount(boundedExport: export, target: "/export"),
-                ],
-                command: ["skia-sdk-library"] + requiredArchives,
+            // llvm-ar writes the symbol index for any ELF target.
+            let command = Self.command(
+                script: #"build="$1"; export="$2"; shift 2; "#
+                    + #"find "$export" -mindepth 1 -maxdepth 1 -exec rm -rf {} +; "#
+                    + #"{ echo "create $export/libNucleusSkia.a"; "#
+                    + #"for archive; do echo "addlib $build/$archive"; done; "#
+                    + #"echo save; echo end; } | llvm-ar -M"#,
+                name: "skia-sdk-library",
+                arguments: [archives.path.string, export.string] + requiredArchives,
+                workingDirectory: export,
+                inputs: [archives.path],
+                output: export,
                 builder: builder)
             tasks.append(
                 task.build(
                     locks: [lock],
                     action: try AnyColliderAction(
-                        RunSkiaBuildAction(executions: [execution], exportDirectory: export))))
+                        RunSkiaBuildAction(commands: [command], exportDirectory: export))))
             libraries.append((target, library))
         }
 
@@ -119,25 +118,52 @@ struct LinuxSkiaSDKBundle {
             "headers", path: headersExport, validation: .nonEmptyDirectory)
         let bridgeDirectories = bridgeSources.map { $0.removingLastComponent() }
             .reduce(into: [FilePath]()) { if !$0.contains($1) { $0.append($1) } }
-        let bridgeMounts = bridgeDirectories.enumerated().map { index, directory in
-            SandboxMount(source: directory, target: "/bridges/\(index)", access: .readOnly)
-        }
-        let sandboxSources = bridgeSources.map { source in
-            let index = bridgeDirectories.firstIndex(of: source.removingLastComponent())!
-            return "/bridges/\(index)/\(source.lastComponent!.string)"
-        }
-        let headersExecution = Self.execution(
-            hostname: "sdk-skia-headers",
-            hostWorkingDirectory: headerRoots.checkout,
-            mounts: [
-                SandboxMount(source: headerRoots.checkout, target: "/skia", access: .readOnly),
-                SandboxMount(
-                    source: headerRoots.dependencies, target: "/skia-deps", access: .readOnly),
-                SandboxMount(boundedExport: headersExport, target: "/export"),
-            ] + bridgeMounts,
-            command: ["skia-sdk-headers"]
-                + Self.headerSearchRoots.flatMap { ["-I", $0.sandboxPath] } + ["--"]
-                + sandboxSources,
+        // The headers the bridges include, found by the compiler rather than
+        // listed, copied under their path relative to the Skia checkout, its
+        // dependencies, or the toolchain's include directory: the bridges'
+        // Swift import annotations come from the toolchain's <swift/bridging>,
+        // which a stock Linux toolchain's clang does not search.
+        let swiftToolchain = NativeLinuxTarget.swiftToolchainRoot.string
+        let headersCommand = Self.command(
+            script: ##"""
+                skia="$1"; deps="$2"; export="$3"; swift="$4"; shift 4
+                search=()
+                while [ "$1" != "--" ]; do search+=(-I "$1"); shift; done
+                shift
+                find "$export" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+                dependencies="$(mktemp)"
+                trap 'rm -f "$dependencies"' EXIT
+                for bridge; do
+                  clang++ -std=c++20 -DSK_GRAPHITE -DSK_VULKAN -DNDEBUG \
+                    -DSK_GAMMA_APPLY_TO_A8 -DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1 \
+                    -MM -MT bridge -MF "$dependencies" \
+                    -I "$(dirname "$bridge")/include" -I "$swift/usr/include" \
+                    "${search[@]}" "$bridge"
+                  sed -e 's/^bridge://' -e 's/\\$//' "$dependencies" | tr ' ' '\n' |
+                    while read -r header; do
+                      case "$header" in
+                        "$skia"/*) relative="${header#"$skia"/}" ;;
+                        "$deps"/*) relative="${header#"$deps"/}" ;;
+                        "$swift"/usr/include/*) relative="${header#"$swift"/usr/include/}" ;;
+                        *) continue ;;
+                      esac
+                      install -D --mode=0644 "$header" "$export/$relative"
+                    done
+                done
+                """##,
+            name: "skia-sdk-headers",
+            arguments: [
+                headerRoots.checkout.string, headerRoots.dependencies.string,
+                headersExport.string, swiftToolchain,
+            ]
+                + Self.headerSearchRoots.map {
+                    $0.directory(
+                        checkout: headerRoots.checkout,
+                        dependencies: headerRoots.dependencies)
+                } + ["--"] + bridgeSources.map(\.string),
+            workingDirectory: headersExport,
+            inputs: [headerRoots.checkout, headerRoots.dependencies] + bridgeDirectories,
+            output: headersExport,
             builder: builder)
         tasks.append(
             headersTask.build(
@@ -145,7 +171,7 @@ struct LinuxSkiaSDKBundle {
                 locks: [lock],
                 action: try AnyColliderAction(
                     RunSkiaBuildAction(
-                        executions: [headersExecution], exportDirectory: headersExport))))
+                        commands: [headersCommand], exportDirectory: headersExport))))
 
         var assembly = TaskBuilder(
             id: TaskID(rawValue: "sdk.skia-bundle.linux"), component: component)
@@ -171,33 +197,25 @@ struct LinuxSkiaSDKBundle {
         self.tasks = tasks
     }
 
-    private static func execution(
-        hostname: String,
-        hostWorkingDirectory: FilePath,
-        mounts: [SandboxMount],
-        command: [String],
+    /// A bash script run with its arguments.
+    private static func command(
+        script: String,
+        name: String,
+        arguments: [String],
+        workingDirectory: FilePath,
+        inputs: [FilePath],
+        output: FilePath,
         builder: NativeSandboxConfiguration
-    ) -> SandboxExecution {
-        SandboxExecution(
-            executionPlatform: .linuxBuild,
+    ) -> LinuxCommand {
+        LinuxCommand(
             artifactTarget: .linuxBuild,
             environmentRecord: builder.environmentRecordPath,
-            hostname: hostname,
-            workingDirectory: "/export",
-            hostWorkingDirectory: hostWorkingDirectory,
-            mounts: mounts,
-            userPolicy: .builder,
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: .standard,
-            resourceLimits: SandboxResourceLimits(
-                cpuCount: 2,
-                memoryBytes: 4 * 1_024 * 1_024 * 1_024,
-                processCount: 128),
-            sandboxEnvironment: [:],
-            command: command,
-            environment: builder.base.environment,
-            output: .logged)
+            executable: .named("bash"),
+            arguments: ["-euc", script, name] + arguments,
+            workingDirectory: workingDirectory,
+            environment: builder.commandEnvironment(builder.base.environment),
+            inputs: inputs,
+            outputs: [output])
     }
 }
 

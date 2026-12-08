@@ -21,26 +21,9 @@ private struct NativeSDKCompilerConfiguration {
     let linkerFlags: [String]
     /// The host directories `linkerFlags` searches.
     let libraryDirectories: [FilePath]
-    /// The checkout subtrees these flags name. A container has to be able to
-    /// see an include path for the flag naming it to mean anything, and the
-    /// two drift the moment they are written down separately.
-    let checkoutIncludeRoots: [FilePath]
-    /// The same obligation for headers that are materialized rather than
-    /// checked out. Stated apart from the checkout subtrees because the two
-    /// reach a container by different routes: a checkout subtree is a nested
-    /// directory of the package root view, which exists to project one tree,
-    /// while these are separate roots mounted where placement puts them.
-    let materializedIncludeRoots: [FilePath]
 }
 
 package struct ComponentRegistry {
-    /// Package projections are separated by semantic consumer. Architecture
-    /// variants of one product share a view, while the runtime assembler gets
-    /// its own superset: changing build-tool source or manifest-only inputs
-    /// must not invalidate Nucleus product compilation.
-    static let nucleusPackageRootViewIdentifier = "nucleus"
-    static let assemblerPackageRootViewIdentifier = "assembler"
-
     package let context: WorkspaceContext
 
     package init(context: WorkspaceContext) {
@@ -67,111 +50,12 @@ package struct ComponentRegistry {
             productProvenanceEnvironment,
             uniquingKeysWith: { _, provenance in provenance })
         let sandboxCache = context.cacheRoot
-        // What each Swift build reads from the checkout, decided once here so
-        // the view a lane mounts and the subtrees mounted inside it are the
-        // same derivation rather than two that must agree.
-        let nucleusGraph = try await context.swiftPackageGraphs.graph(
-            packageRoot: context.root)
-        let assemblerRoot = context.root.appending("collider")
-        let assemblerGraph = try await context.swiftPackageGraphs.graph(
-            packageRoot: assemblerRoot)
-        // Include roots are the same in every flavor.
-        let nucleusIncludeRoots = nativeSDKCompilerConfiguration(
-            nativeSDK: context.nativeSDKRoot(for: NativeLinuxTarget.builder),
-            placement: context.identityPathMap,
-            flavor: .release
-        ).checkoutIncludeRoots
-        let nucleusPackageRoots = nucleusGraph.manifestPaths.map {
-            $0.removingLastComponent()
-        }
-        let assemblerPackageRoots =
-            (nucleusGraph.manifestPaths + assemblerGraph.manifestPaths).map {
-                $0.removingLastComponent()
-            }
-        let pkgConfigRoot = context.layout.swiftSDK.appending("pkgconfig")
-        let assemblerPkgConfigFiles = try FileManager.default.contentsOfDirectory(
-            atPath: pkgConfigRoot.string
-        ).filter { $0.hasSuffix(".pc") }.map { pkgConfigRoot.appending($0) }
-        let nucleusExactRoots =
-            nucleusIncludeRoots + nucleusGraph.headerSearchRoots
-            // Not everything a container reads from the checkout is in
-            // the package graph. The session package's scripts, unit, and PAM
-            // template are data a product is assembled from rather than source
-            // it is compiled from. Every action reading them declares it, as
-            // file inputs and as a checkout read effect, so the gap was in
-            // what this consulted.
-            //
-            // This is the whole set. Of the actions across every recipe that
-            // declare a checkout read, the rest either run on the host, where
-            // nothing is mounted, or belong to a lane that mounts its own
-            // component root rather than a package view.
-            + [context.layout.compositorSessionPackage]
-        // What a Nucleus build reads. Collider's own source is not among it:
-        // the assembler is the only product compiled from that package, and a
-        // Nucleus product build that mounted it would be invalidated by every
-        // change to the build tool.
-        let checkoutRoots = checkoutSourceRoots(
-            root: context.root,
-            packageRoots: nucleusPackageRoots,
-            widened: nucleusGraph.targetRoots,
-            exact: nucleusExactRoots)
-        // The assembler compiles Collider's source and the Nucleus packages it
-        // depends on, so it reads both.
-        let assemblerCheckoutRoots = checkoutSourceRoots(
-            root: context.root,
-            packageRoots: assemblerPackageRoots,
-            widened: nucleusGraph.targetRoots + assemblerGraph.targetRoots,
-            exact: nucleusExactRoots + assemblerGraph.headerSearchRoots)
-        let packageRootViewRoot = sandboxCache.appending("package-root-views")
         let sandboxBase = try SandboxColliderRecipe.prepare(
             repositoryRoot: context.root,
-            context: context.root.appending("collider/sandbox"),
             cacheRoot: sandboxCache.appending("build-sandbox/native"),
+            workspaceRoot: sandboxCache.appending("workspaces"),
             ccache: sandboxCache.appending("ccache/native"),
-            environment: recipeEnvironment,
-            identityPathMap: context.identityPathMap,
-            packageRootViews: [
-                try PackageRootViewRequest(
-                    identifier: Self.nucleusPackageRootViewIdentifier,
-                    root: context.root,
-                    view: packageRootViewRoot.appending(
-                        Self.nucleusPackageRootViewIdentifier),
-                    // A resolved graph names every package it contains,
-                    // including external dependencies checked out into the
-                    // build store. Those reach a container through the
-                    // dependency scratch mount rather than the package root,
-                    // so the view carries only the manifests that are part of
-                    // the checkout it projects. `checkoutSourceRoots` applies
-                    // the same cut to directories.
-                    files: nucleusGraph.manifestPaths
-                        .filter { $0.starts(with: context.root) }
-                        + [
-                            context.root.appending("Package.resolved"),
-                            context.root.appending(
-                                "swift-sdk/linux-builder-toolset.json"),
-                        ],
-                    nestedDirectories: checkoutRoots),
-                try PackageRootViewRequest(
-                    identifier: Self.assemblerPackageRootViewIdentifier,
-                    root: context.root,
-                    view: packageRootViewRoot.appending(
-                        Self.assemblerPackageRootViewIdentifier),
-                    files: (nucleusGraph.manifestPaths + assemblerGraph.manifestPaths)
-                        .filter { $0.starts(with: context.root) }
-                        // The assembler parses the root manifest but does not
-                        // consume the target SDK that normally supplies these
-                        // first-party pkg-config contracts. Copying the files
-                        // into only this view makes their contents declared
-                        // inputs without widening Nucleus build identities.
-                        + assemblerPkgConfigFiles
-                        + [
-                            context.root.appending("Package.resolved"),
-                            assemblerRoot.appending("Package.resolved"),
-                            context.root.appending(
-                                "swift-sdk/linux-builder-toolset.json"),
-                        ],
-                    nestedDirectories: assemblerCheckoutRoots),
-            ])
+            environment: recipeEnvironment)
         let androidToolchain = try AndroidToolchainVersions.load(
             workspaceRoot: context.root)
         // Android compiles on the linux-x86_64 role with the host's swift.org
@@ -182,8 +66,7 @@ package struct ComponentRegistry {
             ndkRoot: NativeLinuxTarget.androidNDKRoot)
         let nativeConfiguration = NativeSandboxConfiguration(
             base: sandboxBase.configuration,
-            nativeSysroot: sandboxBase.configuration.environmentRecord,
-            packageRootViews: sandboxBase.packageRootViews)
+            nativeSysroot: sandboxBase.configuration.environmentRecord)
         var buildContexts: [RecipeBuildContextID: SwiftPMInvocation] = [
             .hostDebug: try await context.swiftPMInvocation(),
             .macOSARM64: try await macOSSwiftPMInvocation(),
@@ -193,16 +76,14 @@ package struct ComponentRegistry {
             let invocation = try await linuxSwiftPMInvocation(
                 architecture: architecture,
                 configuration: .release,
-                builder: nativeConfiguration,
-                checkoutRoots: checkoutRoots)
+                builder: nativeConfiguration)
             linuxReleaseContexts[architecture] = invocation
             buildContexts[
                 .linux(architecture, configuration: .release)
             ] = invocation
         }
         let runtimeAssembler = try await linuxAssemblerSwiftPMInvocation(
-            builder: nativeConfiguration,
-            checkoutRoots: assemblerCheckoutRoots)
+            builder: nativeConfiguration)
         buildContexts[.linuxAssembler] = runtimeAssembler
         for sanitizer in SanitizerKind.allCases {
             buildContexts[
@@ -214,8 +95,7 @@ package struct ComponentRegistry {
                 try await linuxSwiftPMInvocation(
                     sanitizer: sanitizer.rawValue,
                     linkerFlags: sanitizer == .undefined ? ["-lubsan"] : [],
-                    builder: nativeConfiguration,
-                    checkoutRoots: checkoutRoots)
+                    builder: nativeConfiguration)
         }
         buildContexts[
             .androidARM64(apiLevel: androidToolchain.minimumSDK)
@@ -311,9 +191,7 @@ package struct ComponentRegistry {
                                         // resolves every dependency to check
                                         // its architecture, and the native SDK
                                         // is where this build's libwayland is.
-                                        FilePath(
-                                            context.identityPathMap
-                                                .executionPath(waylandLibraries))
+                                        waylandLibraries
                                     ])
                         )
                     }),
@@ -323,7 +201,7 @@ package struct ComponentRegistry {
                 productStoreRoot: context.artifactRoot.appending(
                     "product-store"),
                 sessionPackage: context.layout.compositorSessionPackage,
-                placement: context.identityPathMap,
+                environmentRecord: nativeConfiguration.environmentRecord,
                 environment: productEnvironment,
                 buildEnvironment: recipeEnvironment)
         let recipeContext = RecipeContext(
@@ -973,11 +851,8 @@ package struct ComponentRegistry {
         configuration: SwiftBuildConfiguration = .debug,
         sanitizer: String? = nil,
         linkerFlags additionalLinkerFlags: [String] = [],
-        builder: NativeSandboxConfiguration,
-        checkoutRoots: [FilePath]
+        builder: NativeSandboxConfiguration
     ) async throws -> SwiftPMInvocation {
-        let packageRootView = try builder.packageRootView(
-            ComponentRegistry.nucleusPackageRootViewIdentifier)
         let root = context.layout.root
         let target = NativeLinuxTarget(architecture: architecture)
         let resolvedTriple = triple ?? target.targetTriple
@@ -985,171 +860,63 @@ package struct ComponentRegistry {
         let sourceID = try LinuxToolchainPin.load(
             from: context.layout.swiftSDK.appending("toolchain-inputs.json")
         ).compilerIdentity
-        let toolchainIdentity =
-            "nucleus-linux-build-\(sourceID)-swiftpm-overlay-"
-            + builder.swiftPMOverlayRevision + "-"
-            + architecture.rawValue
+        let toolchainIdentity = "nucleus-linux-build-\(sourceID)-\(architecture.rawValue)"
         let nativeSDK = context.nativeSDKRoot(for: target)
         let waylandSDK = nativeSDK.appending("wayland")
         let swiftPMRoot = context.cacheRoot.appending(
             "swiftpm/\(target.identifier)")
-        let swiftPMDependencyCache = context.cacheRoot.appending(
-            "swiftpm-user/cache")
         let targetRuntimeLibraryDirectory = "/usr/lib/\(target.gnuArchitecture)"
         let hostSwiftRuntimeLibraryDirectory = "/opt/swift/usr/lib/swift/linux"
-        let hostSwiftBinaryDirectory = "/opt/swift/usr/bin"
-        let placement = context.identityPathMap
         // A debug build links the development build of React Native, which
         // DevTools attaches to; a release build links what applications ship.
         let nativeCompiler = nativeSDKCompilerConfiguration(
             nativeSDK: nativeSDK,
-            placement: placement,
             flavor: configuration == .release ? .release : .development)
-        let execution = SwiftPMExecution.sandbox(
-            SwiftPMSandboxExecution(
-                executionPlatform: .linuxBuild,
-                artifactTarget: resolvedArtifactTarget,
-                environmentRecord: builder.environmentRecord,
-                inputArtifacts: [builder.swiftPMOverlay],
-                preparationArtifacts: [packageRootView],
-                preparationMounts: packageRootMounts(
-                    root: root, view: packageRootView.path,
-                    nested: checkoutRoots, placement: placement),
-                hostname: "nucleus-linux-\(architecture.rawValue)",
-                hostWorkingDirectory: root,
-                mounts: [
-                    SandboxMount(
-                        source: nativeSDK,
-                        target: placement.executionPath(nativeSDK),
-                        access: .readOnly),
-                    // The native SDK's include tree links into the materialized
-                    // JavaScript workspace and the generated sources beside it,
-                    // and those links record the path the container sees, so
-                    // both trees are mounted where the declared roots put them.
-                    SandboxMount(
-                        source: ReactNativeColliderRecipe.javaScriptWorkspace(
-                            cacheRoot: context.cacheRoot),
-                        target: placement.executionPath(
-                            ReactNativeColliderRecipe.javaScriptWorkspace(
-                                cacheRoot: context.cacheRoot)),
-                        access: .readOnly),
-                    SandboxMount(
-                        source: ReactNativeColliderRecipe.codegenRoot(
-                            cacheRoot: context.cacheRoot),
-                        target: placement.executionPath(
-                            ReactNativeColliderRecipe.codegenRoot(
-                                cacheRoot: context.cacheRoot)),
-                        access: .readOnly),
-                    // The React Native applications tests bundle and serve,
-                    // with the dependencies they resolve; React Native's
-                    // native SDK carries it, so it exists wherever that does.
-                    SandboxMount(
-                        source: ReactNativeColliderRecipe.javaScriptTestTree(
-                            cacheRoot: context.cacheRoot),
-                        target: placement.executionPath(
-                            ReactNativeColliderRecipe.javaScriptTestTree(
-                                cacheRoot: context.cacheRoot)),
-                        access: .readOnly),
-                    SandboxMount(
-                        source: builder.swiftPMOverlay.path,
-                        target: "/swiftpm-overlay",
-                        access: .readOnly),
-                ]
-                    // The Skia externals, which the render SDK's include tree
-                    // reaches by a root-relative path rather than through a
-                    // staged link. They are materialized outside the checkout,
-                    // so the package root view -- which projects the checkout
-                    // and nothing else -- cannot carry them, and each subtree
-                    // the flags name is mounted where placement puts it.
-                    //
-                    // Present before this runs because the build consumes the
-                    // render SDK, which is published from the Skia libraries,
-                    // which are compiled from these same checkouts.
-                    + nativeCompiler.materializedIncludeRoots.map {
-                        SandboxMount(
-                            source: $0,
-                            target: placement.executionPath($0),
-                            access: .readOnly)
-                    },
-                buildWorkspace: PersistentWorkspaceDeclaration(
-                    identity: PersistentWorkspaceIdentity(
-                        key: "nucleus-swiftpm",
-                        artifactTarget: resolvedArtifactTarget,
-                        role: "build"),
-                    // Sized against the reachable working set of a full
-                    // verification, which is the largest operation that mounts
-                    // this workspace. That sweep plans eight SwiftPM
-                    // invocations against linux-arm64-glibc, one build and
-                    // seven test products, and identity-context retention never
-                    // evicts a context a planned task will read. At the roughly
-                    // twelve gigabytes each measured here that is the whole
-                    // hundred gigabytes this held before, which is how a sweep
-                    // filled it and failed on ENOSPC mid-link. The ceiling is
-                    // the sweep's working set plus room for it to grow, not a
-                    // round number.
-                    capacityBytes: 200 * 1_024 * 1_024 * 1_024),
-                compilerCacheWorkspace: PersistentWorkspaceDeclaration(
-                    identity: PersistentWorkspaceIdentity(
-                        key: "nucleus-swiftpm-ccache",
-                        artifactTarget: resolvedArtifactTarget,
-                        role: "compiler-cache"),
-                    capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-                    retentionPolicy: .toolManagedLimit(
-                        maximumBytes: 50 * 1_024 * 1_024 * 1_024)),
-                hostDependencyCache: swiftPMDependencyCache,
-                resourceLimits: .build,
-                sandboxEnvironment: [
-                    "CCACHE_DIR": "/ccache",
-                    "HOME": "/home/nucleus-build",
-                    "NUCLEUS_NATIVE_SDK_ROOT": placement.executionPath(nativeSDK),
-                    "NUCLEUS_REACT_TEST_TREE": placement.executionPath(
-                        ReactNativeColliderRecipe.javaScriptTestTree(
-                            cacheRoot: context.cacheRoot)),
-                    "NUCLEUS_NODE": "/opt/node/bin/node",
+        let execution = SwiftPMExecution(
+            platform: .linuxBuild,
+            artifactTarget: resolvedArtifactTarget,
+            environment: builder.commandEnvironment(
+                [:],
+                adding: [
+                    "NUCLEUS_NATIVE_SDK_ROOT": nativeSDK.string,
+                    "NUCLEUS_REACT_TEST_TREE": ReactNativeColliderRecipe.javaScriptTestTree(
+                        cacheRoot: context.cacheRoot
+                    ).string,
                     "NUCLEUS_TARGET_LIBRARY_PATH": [
                         hostSwiftRuntimeLibraryDirectory,
-                        placement.executionPath(waylandSDK.appending("lib")),
+                        waylandSDK.appending("lib").string,
                         "/lib/\(target.gnuArchitecture)",
                         "/usr/lib/\(target.gnuArchitecture)",
                     ].joined(separator: ":"),
                     "LD_LIBRARY_PATH": [
                         hostSwiftRuntimeLibraryDirectory,
-                        placement.executionPath(waylandSDK.appending("lib")),
+                        waylandSDK.appending("lib").string,
                     ].joined(separator: ":"),
-                    "SWIFTPM_CUSTOM_BIN_DIR": hostSwiftBinaryDirectory,
-                    "PATH": "/swiftpm-overlay/usr/bin:"
-                        + hostSwiftBinaryDirectory
-                        + ":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                     "PKG_CONFIG_PATH":
                         "/usr/lib/\(target.gnuArchitecture)/pkgconfig:/usr/share/pkgconfig",
                     "VK_DRIVER_FILES": "/usr/share/vulkan/icd.d/lvp_icd.json",
                     "VK_ICD_FILENAMES": "/usr/share/vulkan/icd.d/lvp_icd.json",
-                ],
-                environmentProjection: nucleusSwiftPMEnvironmentProjection,
-                swiftPMExecutable: "/swiftpm-overlay/usr/bin/swift-package-manager"))
+                ]
+            ).filter { $0.key != "PATH" },
+            inputArtifacts: [builder.environmentRecord],
+            dependencyCache: context.cacheRoot.appending("swiftpm-user/cache"))
         return try await context.swiftPMInvocation(
             buildSystem: .swiftbuild,
             configuration: configuration,
             sanitizer: sanitizer,
             cFlags: nativeCompiler.cFlags + [
-                "-I\(placement.executionPath(waylandSDK.appending("include")))"
+                "-I\(waylandSDK.appending("include").string)"
             ],
             cxxFlags: nativeCompiler.cxxFlags + [
-                "-I\(placement.executionPath(waylandSDK.appending("include")))"
+                "-I\(waylandSDK.appending("include").string)"
             ],
             linkerFlags: nativeCompiler.linkerFlags + [
-                "-L\(placement.executionPath(waylandSDK.appending("lib")))",
+                "-L\(waylandSDK.appending("lib").string)",
                 "-L\(targetRuntimeLibraryDirectory)",
             ] + additionalLinkerFlags,
             linkedLibraryDirectories: nativeCompiler.libraryDirectories,
             toolsets: [root.appending("swift-sdk/linux-builder-toolset.json")],
-            // The linux-x86_64 role builds for its own host with the host's
-            // toolchain; macos-arm64's guest compiles against the target SDK.
-            target: ExecutionPlatform.linuxBuild == .linuxX86_64Native
-                ? .host(identity: resolvedTriple)
-                : .swiftSDK(
-                    name: "nucleus-swift-6.4-linux",
-                    targetTriple: resolvedTriple),
+            target: .host(identity: resolvedTriple),
             execution: execution,
             toolchainIdentity: toolchainIdentity,
             scratchRoot: swiftPMRoot,
@@ -1157,67 +924,29 @@ package struct ComponentRegistry {
     }
 
     private func linuxAssemblerSwiftPMInvocation(
-        builder: NativeSandboxConfiguration,
-        checkoutRoots: [FilePath]
+        builder: NativeSandboxConfiguration
     ) async throws -> SwiftPMInvocation {
-        let assemblerView = try builder.packageRootView(
-            ComponentRegistry.assemblerPackageRootViewIdentifier)
-        let root = context.layout.root
-        let packageRoot = root.appending("collider")
-        let scratchRoot = context.cacheRoot.appending(
-            "swiftpm-tools/runtime-assembler")
-        let swiftPMDependencyCache = context.cacheRoot.appending(
-            "swiftpm-user/cache")
-        let execution = SwiftPMExecution.sandbox(
-            SwiftPMSandboxExecution(
-                executionPlatform: .linuxBuild,
-                artifactTarget: .linuxBuild,
-                environmentRecord: builder.environmentRecord,
-                inputArtifacts: [builder.swiftPMOverlay],
-                preparationArtifacts: [assemblerView],
-                preparationMounts: packageRootMounts(
-                    root: root, view: assemblerView.path,
-                    nested: checkoutRoots, placement: context.identityPathMap),
-                hostname: "nucleus-linux-assembler",
-                hostWorkingDirectory: packageRoot,
-                mounts: [
-                    SandboxMount(
-                        source: builder.swiftPMOverlay.path,
-                        target: "/swiftpm-overlay",
-                        access: .readOnly)
-                ],
-                buildWorkspace: PersistentWorkspaceDeclaration(
-                    identity: PersistentWorkspaceIdentity(
-                        key: "collider-swiftpm-tools",
-                        artifactTarget: .linuxBuild,
-                        role: "build"),
-                    capacityBytes: 100 * 1_024 * 1_024 * 1_024),
-                hostDependencyCache: swiftPMDependencyCache,
-                resourceLimits: .build,
-                sandboxEnvironment: [
-                    "HOME": "/home/nucleus-build",
-                    "LD_LIBRARY_PATH":
-                        "/opt/swift/usr/lib/swift/linux",
-                    "PKG_CONFIG_PATH": context.identityPathMap.executionPath(
-                        context.layout.swiftSDK.appending("pkgconfig")),
-                    "SWIFTPM_CUSTOM_BIN_DIR": "/opt/swift/usr/bin",
-                    "PATH":
-                        "/swiftpm-overlay/usr/bin:/opt/swift/usr/bin:"
-                        + "/usr/local/sbin:/usr/local/bin:"
-                        + "/usr/sbin:/usr/bin:/sbin:/bin",
-                ],
-                environmentProjection: nucleusSwiftPMEnvironmentProjection,
-                swiftPMExecutable: "/swiftpm-overlay/usr/bin/swift-package-manager"))
+        let sourceID = try LinuxToolchainPin.load(
+            from: context.layout.swiftSDK.appending("toolchain-inputs.json")
+        ).compilerIdentity
+        let execution = SwiftPMExecution(
+            platform: .linuxBuild,
+            artifactTarget: .linuxBuild,
+            environment: [
+                "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
+                "PKG_CONFIG_PATH": context.layout.swiftSDK.appending("pkgconfig").string,
+            ],
+            inputArtifacts: [builder.environmentRecord],
+            dependencyCache: context.cacheRoot.appending("swiftpm-user/cache"))
         return try await context.swiftPMInvocation(
-            packageRoot: packageRoot,
+            packageRoot: context.layout.root.appending("collider"),
             configuration: .release,
             debugInformationFormat: SwiftDebugInformationFormat.none,
             swiftFlags: ["-use-ld=lld"],
             target: .host(identity: NativeLinuxTarget.builder.targetTriple),
             execution: execution,
-            toolchainIdentity: "nucleus-linux-builder-swiftpm-overlay-"
-                + builder.swiftPMOverlayRevision,
-            scratchRoot: scratchRoot,
+            toolchainIdentity: "nucleus-linux-build-\(sourceID)-assembler",
+            scratchRoot: context.cacheRoot.appending("swiftpm-tools/runtime-assembler"),
             swiftExecutable: .path("/opt/swift/usr/bin/swift"))
     }
 
@@ -1227,10 +956,8 @@ package struct ComponentRegistry {
     ) async throws -> SwiftPMInvocation {
         let swiftIncludeRoot = NativeLinuxTarget.swiftToolchainRoot.appending("usr/include")
         let nativeSDK = context.nativeSDKRoot(named: "android-arm64")
-        let placement = context.identityPathMap
         let nativeCompiler = nativeSDKCompilerConfiguration(
             nativeSDK: nativeSDK,
-            placement: placement,
             flavor: .release)
         let swiftCxxLibraries = sdk.sdkRoot.path.appending(
             "\(sdk.bundleID).artifactbundle/swift-android/"
@@ -1239,11 +966,11 @@ package struct ComponentRegistry {
             configuration: .release,
             swiftFlags: ["-disable-cmo"],
             cFlags: nativeCompiler.cFlags
-                + ["-I\(placement.executionPath(swiftIncludeRoot))"],
+                + ["-I\(swiftIncludeRoot.string)"],
             cxxFlags: nativeCompiler.cxxFlags
-                + ["-I\(placement.executionPath(swiftIncludeRoot))"],
+                + ["-I\(swiftIncludeRoot.string)"],
             linkerFlags: nativeCompiler.linkerFlags
-                + ["-L\(placement.executionPath(swiftCxxLibraries))"],
+                + ["-L\(swiftCxxLibraries.string)"],
             linkedLibraryDirectories: nativeCompiler.libraryDirectories,
             staticSwiftStandardLibrary: true,
             target: .swiftSDK(
@@ -1253,13 +980,10 @@ package struct ComponentRegistry {
             swiftExecutable: .path(NativeLinuxTarget.swiftToolchainRoot.appending("usr/bin/swift")))
     }
 
-    /// Search paths a container compilation receives, named where that
-    /// container sees them.
     /// The flags that compile and link against a native SDK, with React
     /// Native's `flavor` of Hermes and ReactCommon.
     private func nativeSDKCompilerConfiguration(
         nativeSDK: FilePath,
-        placement: IdentityPathMap,
         flavor: ReactNativeNativeFlavor
     ) -> NativeSDKCompilerConfiguration {
         let root = context.layout.root
@@ -1359,10 +1083,9 @@ package struct ComponentRegistry {
             reactCommon.appending("react/timing"),
             reactCommon.appending("react/utils"),
         ]
-        let executionPath = placement.executionPath
         let icuIncludeFlags = [icu.appending("common"), icu.appending("i18n")]
-            .flatMap { ["-iquote", executionPath($0)] }
-        let includeFlags = includeDirectories.map { "-I\(executionPath($0))" }
+            .flatMap { ["-iquote", $0.string] }
+        let includeFlags = includeDirectories.map { "-I\($0.string)" }
         let libraryDirectories = [
             render.appending("lib/skia-graphite"),
             render.appending("lib/skia-graphite-android-arm64"),
@@ -1372,29 +1095,14 @@ package struct ComponentRegistry {
             rn.appending("lib/rn/support/fmt"),
             rn.appending("lib/rn/support/double-conversion/src"),
         ]
-        let icuRoots = [icu.appending("common"), icu.appending("i18n")]
         let flavorDefinitions = flavor.compileDefinitions.map { "-D\($0)" }
         return NativeSDKCompilerConfiguration(
             cFlags: flavorDefinitions + icuIncludeFlags
                 + includeFlags,
             cxxFlags: flavorDefinitions + icuIncludeFlags
                 + includeFlags,
-            linkerFlags: libraryDirectories.map { "-L\(executionPath($0))" },
-            libraryDirectories: libraryDirectories,
-            checkoutIncludeRoots: checkoutIncludeRoots(
-                of: icuRoots + includeDirectories,
-                root: root,
-                nativeSDK: nativeSDK),
-            // The subtrees read, not the root the flags are spelled from.
-            // DEPS names forty-eight checkouts and three of them hold headers
-            // these flags reach for, so attaching the root whole would carry
-            // the other forty-five into every compilation. That is the
-            // accounting `rootRelativeSubtrees` already makes for a staged
-            // link, applied to a tree materialized rather than checked out.
-            materializedIncludeRoots: icuRoots + [
-                externals.appending("vulkanmemoryallocator/include"),
-                externals.appending("vulkan-headers/include"),
-            ])
+            linkerFlags: libraryDirectories.map { "-L\($0.string)" },
+            libraryDirectories: libraryDirectories)
     }
 
     /// The macOS host build against the Metal render SDK.
@@ -1424,84 +1132,6 @@ package struct ComponentRegistry {
             linkedLibraryDirectories: [skiaLibraries])
     }
 
-}
-
-/// The checkout subtrees a Swift package build reads, derived from the paths
-/// its manifest names.
-///
-/// A container sees what its task declares. The manifest-resolved graph names
-/// every target directory SwiftPM owns and the compiler configuration names
-/// the vendored include roots its own flags point at, so the set is derived
-/// rather than authored — a target that moves moves its mount with it.
-///
-/// `widened` paths are coalesced to two components below the root and `exact`
-/// paths are taken as given, because the two kinds tolerate widening
-/// differently. A manifest target sits in a first-party source directory whose
-/// siblings are more of the same, so widening `core/swift/Sources/Foo` to
-/// `core/swift` costs 56 files across the whole package and removes four
-/// fifths of the mounts. A vendored include root sits inside a third-party
-/// checkout, so widening it would mount the entire vendored tree and undo the
-/// point of deriving the set.
-///
-/// A path covered by another in the set is dropped, so nothing is mounted
-/// twice and the result does not depend on the order the paths arrived in.
-///
-/// Deliberately not filtered by what exists: these paths come from the
-/// manifest and from the include list the compiler flags are built from, so
-/// one that is absent is a defect rather than a path to drop. Dropping it
-/// would also make the mount set — and so the task identity — depend on the
-/// state of the filesystem it was planned against.
-func checkoutSourceRoots(
-    root: FilePath,
-    packageRoots: [FilePath],
-    widened: [FilePath],
-    exact: [FilePath]
-) -> [FilePath] {
-    let rootComponents = pathComponents(root)
-    // Package roots as components too, so coalescing can ask whether it has
-    // landed on one without building a path to ask with.
-    let packageRootComponents = Set(packageRoots.map { pathComponents($0) })
-    // Decomposed once. `FilePath.starts(with:)` builds a component view per
-    // call, and that view validates itself by reconstructing a whole path, so
-    // asking it n^2 times cost roughly a minute per catalog -- the entirety of
-    // it, by sampling, and paid twice per construction. Comparing component
-    // arrays that were computed once removes both the repetition and the
-    // reconstruction.
-    var decomposed: [(components: [String], path: FilePath)] = []
-    var seen: Set<[String]> = []
-    func consider(_ components: [String], _ path: FilePath) {
-        guard components != rootComponents,
-            components.starts(with: rootComponents),
-            seen.insert(components).inserted
-        else { return }
-        decomposed.append((components, path))
-    }
-    for path in widened {
-        let coalesced = coalesced(
-            path,
-            components: pathComponents(path),
-            under: root,
-            rootComponents: rootComponents,
-            avoiding: packageRootComponents)
-        consider(coalesced.components, coalesced.path)
-    }
-    for path in exact {
-        consider(pathComponents(path), path)
-    }
-    // Ordering by components rather than by string puts a path's descendants
-    // immediately after it: `/a/b` sorts before `/a-x` here and after it as a
-    // string, and only the former keeps a covering ancestor adjacent to what it
-    // covers. That is what lets one retained path decide the next one, instead
-    // of every candidate being compared against every other.
-    decomposed.sort { $0.components.lexicographicallyPrecedes($1.components) }
-    var retained: [FilePath] = []
-    var covering: [String]?
-    for entry in decomposed {
-        if let covering, entry.components.starts(with: covering) { continue }
-        retained.append(entry.path)
-        covering = entry.components
-    }
-    return retained.sorted { $0.string < $1.string }
 }
 
 /// `path` cut to two components below `root`, or `path` where it is already
@@ -1547,82 +1177,4 @@ private func coalesced(
         depth += 1
     }
     return (components, path)
-}
-
-/// The mounts for a package root that is a view, plus the subtrees nested
-/// inside it.
-func packageRootMounts(
-    root: FilePath,
-    view: FilePath,
-    nested: [FilePath],
-    placement: IdentityPathMap
-) -> [SandboxMount] {
-    [
-        SandboxMount(
-            source: view,
-            target: placement.executionPath(root),
-            access: .readOnly)
-    ]
-        + nested.map {
-            SandboxMount(
-                source: $0,
-                target: placement.executionPath($0),
-                access: .readOnly)
-        }
-}
-
-/// The checkout directories a set of include paths names.
-///
-/// A path under the checkout names itself. A path under one of the render
-/// SDK's include links names a checkout directory too, because that link is a
-/// symlink recording the path a container sees: following
-/// `render/include/skia/src` reaches `core/third-party/skia/src`, which a
-/// filter keeping only paths literally under the checkout root drops. The
-/// container then follows the link to a directory it cannot see, and the
-/// compiler reports a header it was explicitly pointed at as missing.
-///
-/// A path that is exactly a link resolves to that link's stated subtrees
-/// rather than to the directory it points at, because the linked root is
-/// Skia's whole vendored checkout.
-func checkoutIncludeRoots(
-    of includePaths: [FilePath],
-    root: FilePath,
-    nativeSDK: FilePath
-) -> [FilePath] {
-    // Every staged SDK that links back into the checkout, because a flag
-    // naming one SDK's link tree is the same problem as naming another's.
-    let links =
-        CoreColliderRecipe.renderSDKCheckoutLinks(
-            root: root.appending("core"),
-            sdkRoot: nativeSDK)
-        + ReactNativeColliderRecipe.nativeSDKCheckoutLinks(
-            root: root.appending("react-native"),
-            sdkRoot: nativeSDK)
-    // Decomposed once, for the same reason `checkoutSourceRoots` is: this
-    // compares every include path against every link, and `starts(with:)`
-    // rebuilds and revalidates a component view on each call.
-    let rootComponents = pathComponents(root)
-    let linked = links.map { (components: pathComponents($0.link), link: $0) }
-    return includePaths.flatMap { path -> [FilePath] in
-        let pathComponents = pathComponents(path)
-        if pathComponents.starts(with: rootComponents) { return [path] }
-        var reached: [FilePath] = []
-        for (linkComponents, link) in linked {
-            if pathComponents == linkComponents {
-                reached += link.rootRelativeSubtrees
-            } else if pathComponents.starts(with: linkComponents) {
-                // A flag naming something under a link resolves through it.
-                reached.append(
-                    pathComponents.dropFirst(linkComponents.count)
-                        .reduce(link.checkout) { $0.appending($1) })
-            } else if linkComponents.starts(with: pathComponents) {
-                // A flag naming the directory the links sit in reaches every
-                // one of them, because the include that resolves through a
-                // link never names the link: `<folly/dynamic.h>` against the
-                // staged SDK's include root is how folly is read at all.
-                reached += link.rootRelativeSubtrees
-            }
-        }
-        return reached
-    }
 }

@@ -58,28 +58,6 @@ func fixtureCommandAction(_ command: CommandSpec) throws -> AnyColliderAction {
     try AnyColliderAction(FixtureCommandAction(command: command))
 }
 
-struct FixtureSandboxExecutionAction: ColliderAction {
-    static let kind = ActionKind(rawValue: "fixture.sandbox-execution")
-
-    let identity: SandboxExecutionActionIdentity
-    var requirements: ActionRequirements {
-        sandboxActionRequirements(execution: identity.execution)
-    }
-    var environment: [String: String] { identity.execution.environment }
-
-    func execute(in context: ActionContext) async throws {
-        let result = try await context.sandbox.execute(identity.execution)
-        guard result.status == 0 else {
-            throw FixtureActionFailure.commandFailed(result.status)
-        }
-    }
-}
-
-func fixtureSandboxExecutionAction(_ execution: SandboxExecution) throws -> AnyColliderAction {
-    try AnyColliderAction(
-        FixtureSandboxExecutionAction(identity: SandboxExecutionActionIdentity(execution)))
-}
-
 struct FixtureWriteAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let path: FilePath

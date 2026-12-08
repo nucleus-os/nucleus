@@ -12,10 +12,13 @@ Every Collider task belongs to exactly one build role:
 - **macOS arm64** runs host-native work: Collider's own tests, core's macOS
   and Metal tests, the XCFramework, the SDK documentation, and the SDK
   release. It runs no containers.
-- **Linux x86_64** runs every Linux and Android task in Collider's offline
-  bubblewrap sandbox, with swift.org's toolchain at `/opt/swift`, the declared
-  Ubuntu packages, the image's Android NDK at `/opt/android-ndk`, and
-  swift.org's Android Swift SDK. Package qualification in other distributions
+- **Linux x86_64** runs every Linux and Android task natively at its real
+  paths, with swift.org's toolchain at `/opt/swift`, the declared Ubuntu
+  packages, the image's Android NDK at `/opt/android-ndk`, and swift.org's
+  Android Swift SDK. Each command without declared network access runs in its
+  own network namespace, so a build cannot fetch what its identity does not
+  name; downloads and SwiftPM dependency resolution are separate,
+  digest-pinned or lockfile-pinned tasks. Package qualification in other distributions
   is a workflow matrix of `container:` jobs.
 
 A role plans and executes only its own role's tasks, and only the other-role

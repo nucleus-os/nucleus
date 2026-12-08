@@ -156,8 +156,8 @@ package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
     package let packageSourceSnapshotRoot: FilePath
     package let productStoreRoot: FilePath
     package let sessionPackage: FilePath
-    /// Where declared placement roots put every path these executions name.
-    package let placement: IdentityPathMap
+    /// The recorded Linux host environment every packaging command names.
+    package let environmentRecord: ArtifactReference
     /// Carries the product provenance this lane stamps into what it publishes.
     /// It reaches actions and typed task inputs, never a compilation.
     package let environment: [String: String]
@@ -176,7 +176,7 @@ package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
         packageSourceSnapshotRoot: FilePath,
         productStoreRoot: FilePath,
         sessionPackage: FilePath,
-        placement: IdentityPathMap,
+        environmentRecord: ArtifactReference,
         environment: [String: String],
         buildEnvironment: [String: String]
     ) {
@@ -185,7 +185,7 @@ package struct LinuxRuntimeArtifactConfiguration: RecipeConfiguration {
         self.packageSourceSnapshotRoot = packageSourceSnapshotRoot
         self.productStoreRoot = productStoreRoot
         self.sessionPackage = sessionPackage
-        self.placement = placement
+        self.environmentRecord = environmentRecord
         self.environment = environment
         self.buildEnvironment = buildEnvironment
     }
@@ -668,13 +668,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
             id: LinuxTaskIDs.runtimeArtifact(architecture),
             component: descriptor.id)
         builder.consume(targetArtifacts)
-        guard
-            case .sandbox(let runtimeSandbox) =
-                lane.runtimeSwiftPM.context.execution
-        else {
-            throw LinuxRuntimeArtifactFailure.requiresSandbox
-        }
-        builder.consume(runtimeSandbox.environmentRecord)
+        builder.consume(configuration.environmentRecord)
         let runtime: ArtifactReference = try builder.output(
             "runtime",
             path: lane.artifactRoot.appending("current"),
@@ -705,7 +699,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     packageManifestsRoot: packageManifests,
                     rollbackGenerationCount: rollbackGenerationCount,
                     sessionPackage: configuration.sessionPackage,
-                    placement: configuration.placement,
+                    environmentRecord: configuration.environmentRecord.path,
                     environment: configuration.environment)))
         return PreparedRuntimeArtifact(
             task: task,
@@ -732,12 +726,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
                         "nucleus-linux-assembler"),
                     validation: .executableFile)
             ])
-        guard
-            case .sandbox(let assemblerSandbox) =
-                configuration.assemblerSwiftPM.context.execution
-        else {
-            throw LinuxRuntimeArtifactFailure.requiresSandbox
-        }
         var builder = TaskBuilder(
             id: LinuxTaskIDs.packageCohort(architecture),
             component: descriptor.id)
@@ -747,7 +735,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
             builder.consume(adapter.publication)
         }
         builder.consume(sourceSnapshot)
-        builder.consume(assemblerSandbox.environmentRecord)
+        builder.consume(configuration.environmentRecord)
         let publication: ArtifactReference = try builder.output(
             "native-packages",
             path: lane.packageRoot.appending("current"),
@@ -775,7 +763,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     outputRoot: lane.packageRoot,
                     producingTask: LinuxTaskIDs.packageCohort(architecture),
                     producerRunner: .current,
-                    placement: configuration.placement,
+                    environmentRecord: configuration.environmentRecord.path,
                     environment: configuration.environment)))
         return PreparedNativePackages(task: task, publication: publication)
     }
@@ -821,7 +809,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     runtimeArtifactRoot: lane.artifactRoot,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     outputRoot: outputRoot,
-                    placement: configuration.placement,
+                    environmentRecord: configuration.environmentRecord.path,
                     environment: configuration.environment)))
         return PreparedNativePackagePayload(
             package: package,
@@ -877,7 +865,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     runtimeArtifactRoot: lane.artifactRoot,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     payloadRoot: payloadRoot,
-                    placement: configuration.placement,
+                    environmentRecord: configuration.environmentRecord.path,
                     environment: configuration.environment)))
         return PreparedControlPayloads(
             task: task,
@@ -939,7 +927,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     payloadPublicationRoot: payloadRoot,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     outputRoot: outputRoot,
-                    placement: configuration.placement,
+                    environmentRecord: configuration.environmentRecord.path,
                     environment: configuration.environment)))
         return PreparedNativePackageAdapter(
             family: family,
@@ -1008,7 +996,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     payloadRoot: lane.packageWorkRoot.appending("payloads"),
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     outputRoot: adapterRoot,
-                    placement: configuration.placement,
+                    environmentRecord: configuration.environmentRecord.path,
                     environment: configuration.environment)))
         return PreparedControlAdapters(
             task: task,
@@ -1069,17 +1057,11 @@ public enum LinuxColliderRecipe: ColliderComponent {
                         "nucleus-linux-package-qualifier"),
                     validation: .executableFile)
             ])
-        guard
-            case .sandbox(let assemblerSandbox) =
-                configuration.assemblerSwiftPM.context.execution
-        else {
-            throw LinuxRuntimeArtifactFailure.requiresSandbox
-        }
         var builder = TaskBuilder(
             id: LinuxTaskIDs.packageLifecycleQualification(architecture),
             component: descriptor.id)
         builder.consume(productPublication.receipt)
-        builder.consume(assemblerSandbox.environmentRecord)
+        builder.consume(configuration.environmentRecord)
         let report: ArtifactReference = try builder.output(
             "package-lifecycle-qualification",
             path: lane.qualificationRoot,
@@ -1098,7 +1080,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     productStoreReceipt: productPublication.receipt.path,
                     assemblerSwiftPM: configuration.assemblerSwiftPM,
                     qualificationRoot: lane.qualificationRoot,
-                    placement: configuration.placement,
+                    environmentRecord: configuration.environmentRecord.path,
                     environment: configuration.environment)))
         return PreparedPackageQualification(task: task, report: report)
     }
@@ -1185,13 +1167,10 @@ public enum LinuxColliderRecipe: ColliderComponent {
 }
 
 private enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
-    case requiresSandbox
     case missingArchitecture(PlatformArchitecture)
 
     var description: String {
         switch self {
-        case .requiresSandbox:
-            "Linux runtime artifact assembly requires the canonical Sandbox builder"
         case .missingArchitecture(let architecture):
             "Linux runtime artifact assembly has no \(architecture.rawValue) lane"
         }

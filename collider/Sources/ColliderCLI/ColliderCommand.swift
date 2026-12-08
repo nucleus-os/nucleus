@@ -105,18 +105,12 @@ public struct ColliderCommand: AsyncParsableCommand {
             environment["NUCLEUS_RUN_LOG"] = run.directory.appending("run.log").string
         }
         let cacheLayout = nucleusCacheLayout(environment: environment)
-        // The macOS role executes natively; the Linux role runs every Linux
-        // action in bubblewrap from the host's packages, which
-        // `collider-setup.sh` installs.
+        // Linux actions run natively, each command in its own network
+        // namespace; macOS actions run natively.
         #if os(Linux)
-        let nativeLinux: NativeLinuxIsolation? = .sandbox(
-            BubblewrapSandbox(
-                executable: "/usr/bin/bwrap",
-                workspaceRoot: cacheLayout.root.appending("workspaces"),
-                sandboxLayout: nucleusLinuxSandboxLayout(
-                    root: workspace, cacheRoot: cacheLayout.root, environment: environment)))
+        let linuxNetworkNamespace: LinuxNetworkNamespace? = LinuxNetworkNamespace()
         #else
-        let nativeLinux: NativeLinuxIsolation? = nil
+        let linuxNetworkNamespace: LinuxNetworkNamespace? = nil
         #endif
         let runtime = ColliderRuntime(
             logging: logging,
@@ -132,7 +126,7 @@ public struct ColliderCommand: AsyncParsableCommand {
                 terminalWillBegin: { try? console.terminalWillSuspend() },
                 terminalDidEnd: { try? console.terminalDidResume() }),
             downloadCacheRoot: cacheLayout.downloads,
-            nativeLinux: nativeLinux)
+            linuxNetworkNamespace: linuxNetworkNamespace)
         let signals = RuntimeSignalHandlers(
             cancellation: cancellation,
             terminal: RuntimeTerminalSignalCallbacks(

@@ -71,7 +71,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
             ?? tests.first?.requirement.invocation
         let materialization: LoweredTask?
         if let invocation,
-            case .sandbox = invocation.context.execution,
+            invocation.context.execution.dependencyCache != nil,
             invocation.dependencyLock != nil
         {
             materialization = try dependencyMaterializationTask(
@@ -170,7 +170,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
         invocation: SwiftPMInvocation,
         environment: [String: String]
     ) throws -> LoweredTask {
-        guard case .sandbox(let execution) = invocation.context.execution,
+        guard let dependencyCache = invocation.context.execution.dependencyCache,
             let lock = invocation.dependencyLock
         else {
             throw SwiftPMLoweringFailure.invalidDependencyMaterialization
@@ -186,12 +186,12 @@ public struct SwiftPMLowering: TaskPlanLowering {
         var hostEnvironment = environment
         hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
         let command = CommandSpec(
-            executable: .named("swift"),
+            executable: invocation.swiftExecutable,
             arguments: [
                 "package",
                 "--package-path", invocation.context.packageRoot.string,
                 "--scratch-path", invocation.scratchPath.string,
-                "--cache-path", execution.hostDependencyCache.string,
+                "--cache-path", dependencyCache.string,
                 "--only-use-versions-from-resolved-file",
                 "resolve",
             ],
@@ -205,7 +205,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 inputs: [
                     .file(invocation.context.packageRoot.appending("Package.swift")),
                     .file(lock),
-                    .tool(.named("swift")),
+                    .tool(invocation.swiftExecutable),
                 ],
                 postconditions: [
                     PathPostcondition(path: marker, validation: .regularFile)
@@ -213,7 +213,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 locks: [
                     invocation.lock,
                     .shared(
-                        execution.hostDependencyCache.appending(
+                        dependencyCache.appending(
                             ".collider.lock")),
                 ],
                 assessmentPolicy: .incremental,
@@ -223,9 +223,10 @@ public struct SwiftPMLowering: TaskPlanLowering {
                         command: command,
                         packageRoot: invocation.context.packageRoot,
                         scratchPath: invocation.scratchPath,
-                        dependencyCache: execution.hostDependencyCache,
+                        dependencyCache: dependencyCache,
                         lock: lock,
-                        marker: marker))),
+                        marker: marker,
+                        platform: invocation.context.execution.platform))),
             identityBytes: identity.bytes)
     }
 
@@ -327,9 +328,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
         for reference in requirements.flatMap(\.artifactReferences) {
             builder.consume(reference)
         }
-        for ordering in first.invocation.orderingDependencies {
-            builder.after(ordering)
-        }
         return LoweredTask(
             task: builder.build(
                 inputs: inputs,
@@ -396,9 +394,6 @@ public struct SwiftPMLowering: TaskPlanLowering {
         for reference in requirements.flatMap(\.artifactReferences) {
             builder.consume(reference)
         }
-        for ordering in first.invocation.orderingDependencies {
-            builder.after(ordering)
-        }
         return LoweredTask(
             task: builder.build(
                 inputs: inputs,
@@ -443,176 +438,41 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     + "swift-backtrace=/opt/swift/usr/libexec/swift/linux/swift-backtrace"
             ]
             : [:]
-        let processes: [SwiftPMProcess]
-        switch invocation.context.execution {
-        case .host:
-            var hostEnvironment = environment
-            hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
-            processes = operations.enumerated().map { index, operation in
-                let results =
-                    recordsTestResults
-                    ? invocation.testResultsDirectory.appending("swift-test-\(index).xml")
-                    : nil
-                let executionResults =
-                    recordsTestResults
-                    ? invocation.executionTestResultsDirectory
-                        .appending("swift-test-\(index).xml")
-                    : nil
-                return SwiftPMProcess(
-                    stageName: operation.stageName,
-                    execution: .host(
-                        invocation.command(
-                            arguments: operation.commandArguments
-                                + (executionResults.map {
-                                    ["--xunit-output", $0.string]
-                                } ?? []),
-                            workingDirectory: invocation.context.packageRoot,
-                            environment: hostEnvironment)),
-                    testResults: results,
-                    driverRequest: nil,
-                    requestPath: nil,
-                    eventsPath: nil)
-            }
-        case .sandbox where invocation.usesSwiftPMOverlayDriver:
-            processes = try operations.enumerated().map { index, operation in
-                let results =
-                    recordsTestResults
-                    ? invocation.testResultsDirectory.appending("swift-test-\(index).xml")
-                    : nil
-                let executionResults =
-                    recordsTestResults
-                    ? invocation.executionTestResultsDirectory
-                        .appending("swift-test-\(index).xml")
-                    : nil
-                let requestPath = invocation.productsDirectory.appending(
-                    ".collider-driver/request-\(index).json")
-                let eventsPath = invocation.productsDirectory.appending(
-                    ".collider-driver/events-\(index).jsonl")
-                let executionRequestPath = FilePath(
-                    "/swiftpm-products/.collider-driver/request-\(index).json")
-                let executionEventsPath = FilePath(
-                    "/swiftpm-products/.collider-driver/events-\(index).jsonl")
-                return SwiftPMProcess(
-                    stageName: operation.stageName,
-                    execution: .sandbox(
-                        try invocation.sandboxExecution(
-                            arguments: [
-                                "nucleus-driver",
-                                "--request-path", executionRequestPath.string,
-                                "--events-path", executionEventsPath.string,
-                            ],
-                            workingDirectory: FilePath(
-                                invocation.executionPackageRoot),
-                            environment: environment,
-                            processEnvironment: testProcessEnvironment)),
-                    testResults: results,
-                    driverRequest: SwiftPMDriverRequest(
-                        invocation: invocation,
-                        operation: operation,
-                        xUnitOutputPath: executionResults?.string),
-                    requestPath: requestPath,
-                    eventsPath: eventsPath)
-            }
-        case .sandbox:
-            processes = try operations.enumerated().map { index, operation in
-                let results =
-                    recordsTestResults
-                    ? invocation.testResultsDirectory.appending("swift-test-\(index).xml")
-                    : nil
-                let executionResults =
-                    recordsTestResults
-                    ? invocation.executionTestResultsDirectory
-                        .appending("swift-test-\(index).xml")
-                    : nil
-                return SwiftPMProcess(
-                    stageName: operation.stageName,
-                    execution: .sandbox(
-                        try invocation.sandboxExecution(
-                            arguments: operation.commandArguments
-                                + (executionResults.map {
-                                    ["--xunit-output", $0.string]
-                                } ?? []),
-                            workingDirectory: FilePath(invocation.executionPackageRoot),
-                            environment: environment,
-                            processEnvironment: testProcessEnvironment)),
-                    testResults: results,
-                    driverRequest: nil,
-                    requestPath: nil,
-                    eventsPath: nil)
-            }
+        var hostEnvironment = environment.merging(invocation.context.execution.environment) {
+            $1
         }
-        let binPathQuery: SwiftPMProcess
-        switch invocation.context.execution {
-        case .host:
-            var hostEnvironment = environment
-            hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
-            binPathQuery = SwiftPMProcess(
-                stageName: "swift-package.products-publication",
-                execution: .host(
-                    invocation.command(
-                        arguments: ["build", "--show-bin-path"],
-                        workingDirectory: invocation.context.packageRoot,
-                        environment: hostEnvironment,
-                        output: .captured(limit: 64 * 1_024))),
-                testResults: nil,
-                driverRequest: nil,
-                requestPath: nil,
-                eventsPath: nil)
-        case .sandbox where invocation.usesSwiftPMOverlayDriver:
-            let index = operations.count
-            let requestPath = invocation.productsDirectory.appending(
-                ".collider-driver/request-\(index).json")
-            let eventsPath = invocation.productsDirectory.appending(
-                ".collider-driver/events-\(index).jsonl")
-            binPathQuery = SwiftPMProcess(
-                stageName: "swift-package.products-publication",
-                execution: .sandbox(
-                    try invocation.sandboxExecution(
-                        arguments: [
-                            "nucleus-driver",
-                            "--request-path",
-                            "/swiftpm-products/.collider-driver/request-\(index).json",
-                            "--events-path",
-                            "/swiftpm-products/.collider-driver/events-\(index).jsonl",
-                            "--export-products",
-                        ],
-                        workingDirectory: FilePath(invocation.executionPackageRoot),
-                        environment: environment,
-                        output: .captured(limit: 64 * 1_024))),
-                testResults: nil,
-                driverRequest: SwiftPMDriverRequest(
-                    invocation: invocation,
-                    operation: .productsPath,
-                    xUnitOutputPath: nil),
-                requestPath: requestPath,
-                eventsPath: eventsPath)
-        case .sandbox:
-            binPathQuery = SwiftPMProcess(
-                stageName: "swift-package.products-publication",
-                execution: .sandbox(
-                    try invocation.sandboxExecution(
-                        arguments: ["build", "--show-bin-path"],
-                        workingDirectory: FilePath(invocation.executionPackageRoot),
-                        environment: environment,
-                        output: .captured(limit: 64 * 1_024))),
-                testResults: nil,
-                driverRequest: nil,
-                requestPath: nil,
-                eventsPath: nil)
+        hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
+        let processes = operations.enumerated().map { index, operation in
+            let results =
+                recordsTestResults
+                ? invocation.testResultsDirectory.appending("swift-test-\(index).xml")
+                : nil
+            return SwiftPMProcess(
+                stageName: operation.stageName,
+                command: invocation.command(
+                    arguments: operation.commandArguments
+                        + (results.map { ["--xunit-output", $0.string] } ?? []),
+                    workingDirectory: invocation.context.packageRoot,
+                    environment: hostEnvironment.merging(testProcessEnvironment) { $1 }),
+                testResults: results)
         }
+        let binPathQuery = SwiftPMProcess(
+            stageName: "swift-package.products-publication",
+            command: invocation.command(
+                arguments: ["build", "--show-bin-path"],
+                workingDirectory: invocation.context.packageRoot,
+                environment: hostEnvironment,
+                output: .captured(limit: 64 * 1_024)),
+            testResults: nil)
         return try AnyColliderAction(
             SwiftPMAction(
                 processes: processes + [binPathQuery],
-                preparationMounts: {
-                    if case .sandbox(let configuration) = invocation.context.execution {
-                        return configuration.preparationMounts
-                    }
-                    return []
-                }(),
                 packageRoot: invocation.context.packageRoot,
                 scratchPath: invocation.scratchPath,
                 productsDirectory: invocation.productsDirectory,
-                linkedLibraryDirectories: invocation.linkedLibraryDirectories))
+                linkedLibraryDirectories: invocation.linkedLibraryDirectories,
+                platform: invocation.context.execution.platform,
+                artifactTarget: invocation.context.execution.artifactTarget))
     }
 
     /// The task name a SwiftPM invocation gets.
@@ -682,18 +542,10 @@ public struct SwiftPMLowering: TaskPlanLowering {
     }
 }
 
-private enum SwiftPMProcessExecution: Hashable, Sendable {
-    case host(CommandSpec)
-    case sandbox(SandboxExecution)
-}
-
 private struct SwiftPMProcess: Hashable, Sendable {
     let stageName: String
-    let execution: SwiftPMProcessExecution
+    let command: CommandSpec
     let testResults: FilePath?
-    let driverRequest: SwiftPMDriverRequest?
-    let requestPath: FilePath?
-    let eventsPath: FilePath?
 }
 
 private enum SwiftPMOperation: Hashable, Sendable {
@@ -742,152 +594,15 @@ private enum SwiftPMOperation: Hashable, Sendable {
     }
 }
 
-private struct SwiftPMDriverRequest: Codable, Hashable, Sendable {
-    struct TestOptions: Codable, Hashable, Sendable {
-        let product: String?
-        let filters: [String]
-        let skips: [String]
-        let parallel: Bool
-        let workers: Int?
-        let xUnitOutputPath: String?
-    }
-
-    let operation: String
-    let selection: String?
-    let test: TestOptions?
-    let packagePath: String
-    let scratchPath: String
-    let cachePath: String?
-    let swiftSDKsPath: String?
-    let buildSystem: String
-    let configuration: String
-    let jobs: UInt32
-    let debugInformationFormat: String?
-    let targetTriple: String?
-    let swiftSDK: String?
-    let toolsetPaths: [String]
-    let staticSwiftStandardLibrary: Bool
-    let forceResolvedVersions: Bool
-    let sanitizer: String?
-    let traits: [String]
-    let swiftCompilerFlags: [String]
-    let cCompilerFlags: [String]
-    let cxxCompilerFlags: [String]
-    let linkerFlags: [String]
-
-    init(
-        invocation: SwiftPMInvocation,
-        operation: SwiftPMOperation,
-        xUnitOutputPath: String?
-    ) {
-        switch operation {
-        case .buildProduct(let product):
-            self.operation = "buildProduct"
-            selection = product
-            test = nil
-        case .buildTarget(let target):
-            self.operation = "buildTarget"
-            selection = target
-            test = nil
-        case .test(let options, let product):
-            self.operation = "test"
-            selection = nil
-            test = TestOptions(
-                product: product,
-                filters: options.filters,
-                skips: options.skips,
-                parallel: options.parallel,
-                workers: options.workers,
-                xUnitOutputPath: xUnitOutputPath)
-        case .productsPath:
-            self.operation = "productsPath"
-            selection = nil
-            test = nil
-        }
-        packagePath = invocation.executionPackageRoot
-        scratchPath = invocation.executionScratchPath.string
-        cachePath = nil
-        if case .sandbox = invocation.context.execution,
-            case .swiftSDK = invocation.context.target
-        {
-            swiftSDKsPath = SwiftPMInvocation.sandboxSwiftSDKDirectory.string
-        } else {
-            swiftSDKsPath = nil
-        }
-        buildSystem = invocation.context.buildSystem.rawValue
-        configuration = invocation.context.configuration.rawValue
-        jobs = invocation.context.maximumParallelism
-        debugInformationFormat = invocation.context.debugInformationFormat?.rawValue
-        switch invocation.context.target {
-        case .host:
-            targetTriple = nil
-            swiftSDK = nil
-        case .triple(let triple):
-            targetTriple = triple
-            swiftSDK = nil
-        case .swiftSDK(let name, let triple):
-            targetTriple = triple
-            swiftSDK = name
-        }
-        toolsetPaths = invocation.executionToolsetPaths
-        staticSwiftStandardLibrary = invocation.context.staticSwiftStandardLibrary
-        forceResolvedVersions = invocation.dependencyLock != nil
-        sanitizer = invocation.context.sanitizer
-        traits = invocation.context.traits
-        swiftCompilerFlags = invocation.context.swiftFlags
-        cCompilerFlags = invocation.context.cFlags
-        cxxCompilerFlags = invocation.context.cxxFlags
-        linkerFlags = invocation.context.linkerFlags
-    }
-}
-
-struct SwiftPMDriverEvent: Codable, Sendable {
-    let kind: String
-    let message: String?
-    let target: String?
-    let success: Bool?
-    let productsPath: String?
-}
-
-/// Why a Swift package command failed, naming every module whose build
-/// failed. The driver keeps building past a failing module, so this lists all
-/// of them, not only the first.
-func swiftPackageFailureReason(_ events: [SwiftPMDriverEvent]) -> String {
-    var modules: [String] = []
-    for event in events where event.kind == "commandFailed" {
-        guard let module = event.target, !modules.contains(module) else { continue }
-        modules.append(module)
-    }
-    guard !modules.isEmpty else { return "Swift package command failed" }
-    let noun = modules.count == 1 ? "module" : "modules"
-    return "Swift package build failed in \(modules.count) \(noun): "
-        + modules.joined(separator: ", ")
-}
-
 private struct SwiftPMAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let processes: [SwiftPMProcess]
-        let preparationMounts: [SandboxMount]
         let productsDirectory: FilePath
 
         func encode(into encoder: inout IdentityEncoder) {
             encoder.append(UInt64(processes.count))
             for process in processes {
-                encoder.appendOptional(process.driverRequest) { requestEncoder, request in
-                    let jsonEncoder = JSONEncoder()
-                    jsonEncoder.outputFormatting = [.sortedKeys]
-                    requestEncoder.append(
-                        bytes: Array((try? jsonEncoder.encode(request)) ?? Data()))
-                }
-                switch process.execution {
-                case .host(let command):
-                    encoder.append(nested: HostSwiftPMCommandIdentity(command: command))
-                case .sandbox(let execution):
-                    encoder.append(
-                        nested: SandboxExecutionActionIdentity(
-                            execution,
-                            preparationMounts: preparationMounts))
-                }
+                encoder.append(nested: HostSwiftPMCommandIdentity(command: process.command))
             }
             encoder.append(path: productsDirectory)
         }
@@ -897,6 +612,8 @@ private struct SwiftPMAction: ColliderAction {
 
     let identity: Identity
     let requirements: ActionRequirements
+    /// The environment the first process runs with, which planning resolves
+    /// the declared `swift` tool through.
     let environment: [String: String]
     let productsDirectory: FilePath
     let scratchPath: FilePath
@@ -904,132 +621,54 @@ private struct SwiftPMAction: ColliderAction {
 
     init(
         processes: [SwiftPMProcess],
-        preparationMounts: [SandboxMount],
         packageRoot: FilePath,
         scratchPath: FilePath,
         productsDirectory: FilePath,
-        linkedLibraryDirectories: [FilePath] = []
+        linkedLibraryDirectories: [FilePath],
+        platform: ExecutionPlatform,
+        artifactTarget: ArtifactTarget?
     ) throws {
-        identity = Identity(
-            processes: processes,
-            preparationMounts: preparationMounts,
-            productsDirectory: productsDirectory)
+        guard let first = processes.first else {
+            throw SwiftPMLoweringFailure.emptyInvocation
+        }
+        identity = Identity(processes: processes, productsDirectory: productsDirectory)
+        environment = first.command.environment
         self.productsDirectory = productsDirectory
         self.scratchPath = scratchPath
         self.linkedLibraryDirectories = linkedLibraryDirectories
-        let libraryEffects = linkedLibraryDirectories.map {
-            ActionEffect(.read, scope: .input($0))
-        }
-        environment =
-            processes.first.map {
-                switch $0.execution {
-                case .host(let command): command.environment
-                case .sandbox(let execution): execution.environment
-                }
-            } ?? [:]
-        switch processes.first {
-        case .some(let process) where process.execution.isHost:
-            guard case .host(let command) = process.execution else {
-                throw SwiftPMLoweringFailure.emptyInvocation
-            }
-            requirements = ActionRequirements(
-                tools: [
-                    ActionToolRequirement(
-                        "swift",
-                        executable: command.executable,
-                        role: .semantic)
-                ],
-                effects: [
-                    ActionEffect(.read, scope: .input(packageRoot)),
-                    ActionEffect(.readWrite, scope: .scratch(scratchPath)),
-                ] + libraryEffects,
-                lane: .hostExclusive,
-                executionPlatform: .macOSARM64Native)
-        case .some:
-            let pipelineRequirements = try SandboxExecutionPipeline(
-                processes.compactMap {
-                    guard case .sandbox(let execution) = $0.execution else { return nil }
-                    return execution
-                }
-            ).requirements
-            requirements = ActionRequirements(
-                tools: pipelineRequirements.tools,
-                effects: pipelineRequirements.effects.filter {
-                    $0.scope.root != scratchPath
-                } + [ActionEffect(.readWrite, scope: .scratch(scratchPath))] + libraryEffects,
-                persistentWorkspaceEffects:
-                    pipelineRequirements.persistentWorkspaceEffects,
-                lane: pipelineRequirements.lane,
-                networkAccess: pipelineRequirements.networkAccess,
-                executionPlatform: pipelineRequirements.executionPlatform,
-                artifactTarget: pipelineRequirements.artifactTarget)
-        case nil:
-            throw SwiftPMLoweringFailure.emptyInvocation
-        }
+        requirements = ActionRequirements(
+            tools: [
+                ActionToolRequirement(
+                    "swift", executable: first.command.executable, role: .semantic)
+            ],
+            effects: [
+                ActionEffect(.read, scope: .input(packageRoot)),
+                ActionEffect(.readWrite, scope: .scratch(scratchPath)),
+            ] + linkedLibraryDirectories.map { ActionEffect(.read, scope: .input($0)) },
+            lane: platform.operatingSystem == .macOS ? .hostExclusive : .sandbox,
+            executionPlatform: platform,
+            artifactTarget: artifactTarget)
     }
 
     func execute(in context: ActionContext) async throws {
         try LinkedLibraryScratch.discardOutputBuiltAgainstOtherLibraries(
             scratch: scratchPath, libraries: linkedLibraryDirectories, files: context.files)
-        let usesDriver = identity.processes.contains(where: {
-            $0.driverRequest != nil
-        })
-        if usesDriver
-            || identity.processes.contains(where: {
-                guard case .sandbox = $0.execution else { return false }
-                return true
-            })
-        {
-            try context.files.createDirectory(scratchPath)
-            try context.files.remove(productsDirectory)
-            try context.files.createDirectory(productsDirectory)
-        }
         for results in identity.processes.compactMap(\.testResults) {
             try context.files.createDirectory(results.removingLastComponent())
             try context.files.remove(results)
         }
         for (index, process) in identity.processes.enumerated() {
             try context.cancellation.check()
-            if let request = process.driverRequest,
-                let requestPath = process.requestPath,
-                let eventsPath = process.eventsPath
-            {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.sortedKeys]
-                try context.files.createDirectory(requestPath.removingLastComponent())
-                try context.files.write(Array(try encoder.encode(request)), to: requestPath)
-                try context.files.remove(eventsPath)
-            }
             let start = ContinuousClock.now
-            let result: CommandResult
-            switch process.execution {
-            case .host(let command):
-                result = try await context.commands.execute(command)
-            case .sandbox(let execution):
-                result = try await context.sandbox.execute(execution)
-            }
+            let result = try await context.commands.execute(process.command)
             context.observations.record(
                 ActionStageObservation(
                     name: process.stageName,
                     durationNanoseconds: elapsedNanoseconds(since: start),
                     inputByteCount: 0,
                     outputByteCount: 0))
-            let driverEvents = try decodeDriverEvents(
-                at: process.eventsPath,
-                context: context)
             guard result.succeeded else {
-                throw result.executionFailure(
-                    reason: swiftPackageFailureReason(driverEvents))
-            }
-            if process.driverRequest != nil {
-                guard
-                    let completion = driverEvents.last(where: {
-                        $0.kind == "completed"
-                    }), completion.success == true
-                else {
-                    throw SwiftPMLoweringFailure.invalidDriverEvents(
-                        driverEvents.last?.message ?? "missing successful completion event")
-                }
+                throw result.executionFailure(reason: "Swift package command failed")
             }
             if let results = process.testResults,
                 try context.files.metadata(for: results) != nil
@@ -1039,26 +678,8 @@ private struct SwiftPMAction: ColliderAction {
                         context.files.read(results)))
             }
             if index == identity.processes.indices.last {
-                try publishProductsDirectory(
-                    driverEvents.last(where: { $0.kind == "completed" })?.productsPath
-                        ?? result.standardOutput,
-                    context: context)
+                try publishProductsDirectory(result.standardOutput, context: context)
             }
-        }
-    }
-
-    private func decodeDriverEvents(
-        at path: FilePath?,
-        context: ActionContext
-    ) throws -> [SwiftPMDriverEvent] {
-        guard let path else { return [] }
-        guard try context.files.metadata(for: path) != nil else {
-            throw SwiftPMLoweringFailure.invalidDriverEvents(
-                "driver produced no event stream")
-        }
-        let bytes = try context.files.read(path)
-        return try bytes.split(separator: 0x0A).map {
-            try JSONDecoder().decode(SwiftPMDriverEvent.self, from: Data($0))
         }
     }
 
@@ -1133,13 +754,6 @@ enum LinkedLibraryScratch {
     }
 }
 
-extension SwiftPMProcessExecution {
-    fileprivate var isHost: Bool {
-        guard case .host = self else { return false }
-        return true
-    }
-}
-
 private struct HostSwiftPMCommandIdentity: ColliderActionIdentity {
     let command: CommandSpec
 
@@ -1185,7 +799,8 @@ private struct SwiftPMDependencyMaterializationAction: ColliderAction {
         scratchPath: FilePath,
         dependencyCache: FilePath,
         lock: FilePath,
-        marker: FilePath
+        marker: FilePath,
+        platform: ExecutionPlatform
     ) throws {
         self.command = command
         packageManifest = packageRoot.appending("Package.swift")
@@ -1211,7 +826,7 @@ private struct SwiftPMDependencyMaterializationAction: ColliderAction {
             ],
             lane: .hostExclusive,
             networkAccess: .unrestricted,
-            executionPlatform: .macOSARM64Native)
+            executionPlatform: platform)
     }
 
     func execute(in context: ActionContext) async throws {
@@ -1242,7 +857,6 @@ public enum SwiftPMLoweringFailure: Error, CustomStringConvertible, Sendable {
     case emptyInvocation
     case invalidDependencyMaterialization
     case invalidBinPath(String)
-    case invalidDriverEvents(String)
 
     public var description: String {
         switch self {
@@ -1256,11 +870,9 @@ public enum SwiftPMLoweringFailure: Error, CustomStringConvertible, Sendable {
         case .emptyInvocation:
             "SwiftPM lowering produced an empty physical invocation"
         case .invalidDependencyMaterialization:
-            "SwiftPM dependency materialization requires a sandbox invocation with a lockfile"
+            "SwiftPM dependency materialization requires a dependency cache and a lockfile"
         case .invalidBinPath(let value):
             "SwiftPM returned an invalid binary output path: \(value)"
-        case .invalidDriverEvents(let value):
-            "Nucleus SwiftPM driver returned an invalid event stream: \(value)"
         }
     }
 }

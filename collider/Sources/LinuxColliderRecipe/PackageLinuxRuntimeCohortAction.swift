@@ -5,24 +5,15 @@ import LinuxPackageContracts
 import SystemPackage
 
 package struct PackageLinuxRuntimeCohortAction: ColliderAction {
-    package struct Identity: ColliderActionIdentity {
-        let execution: SandboxExecution
-
-        package func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(nested: SandboxExecutionActionIdentity(execution))
-        }
-    }
-
     package static let kind: ActionKind = "linux.package-runtime-cohort"
 
-    private let execution: SandboxExecution
-    private let pipeline: SandboxExecutionPipeline
+    private let command: LinuxCommand
     private let outputRoot: FilePath
     private let stageObservationReport: FilePath
     private let architecture: PlatformArchitecture
 
-    package var identity: Identity { Identity(execution: execution) }
-    package var requirements: ActionRequirements { pipeline.requirements }
+    package var identity: LinuxCommandIdentity { LinuxCommandIdentity(command) }
+    package var requirements: ActionRequirements { command.requirements }
 
     package init(
         architecture: PlatformArchitecture,
@@ -33,109 +24,42 @@ package struct PackageLinuxRuntimeCohortAction: ColliderAction {
         outputRoot: FilePath,
         producingTask: TaskID,
         producerRunner: RunnerPlatform,
-        placement: IdentityPathMap,
+        environmentRecord: FilePath,
         environment: [String: String]
     ) throws {
         self.outputRoot = outputRoot
         stageObservationReport = outputRoot.appending(
             ".package-stage-observations.json")
         self.architecture = architecture
-        guard case .sandbox(let assemblerSandbox) = assemblerSwiftPM.context.execution else {
-            throw LinuxNativePackageExecutionFailure.requiresSandbox
-        }
-        // Every path this execution names is the path the container sees.
-        let sandboxPath = placement.executionPath
-        let repositoryRoot = assemblerSwiftPM.context.packageRoot
-            .removingLastComponent()
-        var mounts = assemblerSandbox.mounts.filter {
-            $0.target != sandboxPath(repositoryRoot)
-        }
-        let sourceSnapshotRoot = sourceSnapshot.removingLastComponent()
-        try appendMount(
-            SandboxMount(
-                source: sourceSnapshotRoot,
-                target: sandboxPath(sourceSnapshotRoot),
-                access: .readOnly),
-            to: &mounts)
-        try appendMount(
-            SandboxMount(
-                source: assemblerSwiftPM.productsDirectory,
-                target: sandboxPath(assemblerSwiftPM.productsDirectory),
-                access: .readOnly),
-            to: &mounts)
-        try appendMount(
-            SandboxMount(
-                source: runtimeArtifactRoot,
-                target: sandboxPath(runtimeArtifactRoot),
-                access: .readOnly),
-            to: &mounts)
-        try appendMount(
-            SandboxMount(
-                source: adapterRoot,
-                target: sandboxPath(adapterRoot),
-                access: .readOnly),
-            to: &mounts)
-        try appendMount(
-            SandboxMount(
-                source: sandboxIdentityMountRoot(assemblerSandbox.environmentRecordPath),
-                target: sandboxPath(
-                    sandboxIdentityMountRoot(assemblerSandbox.environmentRecordPath)),
-                access: .readOnly),
-            to: &mounts)
-        try appendMount(
-            SandboxMount(boundedExport: outputRoot, target: sandboxPath(outputRoot)),
-            to: &mounts)
-        var sandboxEnvironment = assemblerSandbox.sandboxEnvironment
-        sandboxEnvironment["PATH"] =
-            "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:"
-            + "/usr/sbin:/usr/bin:/sbin:/bin"
-        sandboxEnvironment["LD_LIBRARY_PATH"] = [
-            assemblerSandbox.sandboxEnvironment["LD_LIBRARY_PATH"],
-            "/opt/swift/usr/lib/swift/linux",
-        ].compactMap { $0 }.joined(separator: ":")
-        let assembler = assemblerSwiftPM.executable(
-            "nucleus-linux-assembler")
-        execution = SandboxExecution(
-            executionPlatform: .linuxBuild,
-            artifactTarget: ArtifactTarget(
-                operatingSystem: .linux,
-                architecture: architecture,
-                abi: "glibc"),
-            environmentRecord: assemblerSandbox.environmentRecordPath,
-            hostname: "nucleus-package-\(architecture.rawValue)",
-            workingDirectory: sandboxPath(outputRoot),
-            hostWorkingDirectory: outputRoot,
-            mounts: mounts,
-            userPolicy: .builder,
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: .standard,
-            resourceLimits: .build,
-            sandboxEnvironment: sandboxEnvironment,
-            command: assemblerSandbox.commandPrefix + [
-                sandboxPath(assembler),
+        let assembler = assemblerSwiftPM.executable("nucleus-linux-assembler")
+        command = linuxAssemblerCommand(
+            assemblerSwiftPM,
+            arguments: [
                 "packages",
-                sandboxPath(sourceSnapshot),
-                sandboxPath(runtimeArtifactRoot),
-                sandboxPath(adapterRoot),
-                sandboxPath(outputRoot),
+                sourceSnapshot.string,
+                runtimeArtifactRoot.string,
+                adapterRoot.string,
+                outputRoot.string,
                 architecture.rawValue,
-                sandboxPath(assembler),
+                assembler.string,
                 producerRunner.operatingSystem.rawValue,
                 producerRunner.architecture.rawValue,
-                sandboxPath(assemblerSandbox.environmentRecordPath),
+                environmentRecord.string,
                 producingTask.rawValue,
-                sandboxPath(stageObservationReport),
+                stageObservationReport.string,
             ],
+            architecture: architecture,
+            workingDirectory: outputRoot,
+            environmentRecord: environmentRecord,
             environment: environment,
-            output: .logged)
-        pipeline = try SandboxExecutionPipeline([execution])
+            inputs: [sourceSnapshot.removingLastComponent(), runtimeArtifactRoot, adapterRoot],
+            outputs: [outputRoot])
     }
 
     package func execute(in context: ActionContext) async throws {
         try context.files.createDirectory(outputRoot)
         try context.files.remove(stageObservationReport)
-        try await context.sandbox.run(execution)
+        try await context.run(command)
         let observations = try JSONDecoder().decode(
             [ActionStageObservation].self,
             from: Data(context.files.read(stageObservationReport)))
@@ -163,36 +87,48 @@ package struct PackageLinuxRuntimeCohortAction: ColliderAction {
     }
 }
 
-package func sandboxIdentityMountRoot(_ environmentRecord: FilePath) -> FilePath {
-    environmentRecord.removingLastComponent()
-}
-
-package func appendMount(
-    _ mount: SandboxMount,
-    to mounts: inout [SandboxMount]
-) throws {
-    if let existing = mounts.first(where: { $0.target == mount.target }) {
-        guard existing == mount else {
-            throw LinuxNativePackageExecutionFailure.conflictingMount(mount.target)
-        }
-        return
-    }
-    mounts.append(mount)
+/// The Linux assembler, or another tool the assembler package builds, run
+/// natively for one packaging step.
+package func linuxAssemblerCommand(
+    _ assemblerSwiftPM: SwiftPMInvocation,
+    product: String = "nucleus-linux-assembler",
+    arguments: [String],
+    architecture: PlatformArchitecture,
+    workingDirectory: FilePath,
+    environmentRecord: FilePath,
+    environment: [String: String],
+    inputs: [FilePath],
+    outputs: [FilePath],
+    additions: [String: String] = [:]
+) -> LinuxCommand {
+    var commandEnvironment = environment
+    commandEnvironment["PATH"] =
+        "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    commandEnvironment["LD_LIBRARY_PATH"] = [
+        assemblerSwiftPM.context.execution.environment["LD_LIBRARY_PATH"],
+        "/opt/swift/usr/lib/swift/linux",
+    ].compactMap { $0 }.joined(separator: ":")
+    return assemblerSwiftPM.executableCommand(
+        assemblerSwiftPM.executable(product),
+        arguments: arguments,
+        workingDirectory: workingDirectory,
+        environment: commandEnvironment.merging(additions) { $1 },
+        artifactTarget: ArtifactTarget(
+            operatingSystem: .linux,
+            architecture: architecture,
+            abi: "glibc"),
+        environmentRecord: environmentRecord,
+        inputs: inputs,
+        outputs: outputs)
 }
 
 package enum LinuxNativePackageExecutionFailure: Error,
     CustomStringConvertible, Sendable
 {
-    case requiresSandbox
-    case conflictingMount(String)
     case invalidStageObservationReport
 
     package var description: String {
         switch self {
-        case .requiresSandbox:
-            "Linux native package assembly requires the Linux Sandbox builder"
-        case .conflictingMount(let target):
-            "Linux native package assembly has conflicting Sandbox mount '\(target)'"
         case .invalidStageObservationReport:
             "Linux native package assembly produced an incomplete stage observation report"
         }

@@ -17,7 +17,7 @@ Collider has two build roles, and every task belongs to exactly one:
   the XCFramework, the SDK documentation, and the SDK release. It runs no
   containers, because hosted macOS runners have no nested virtualization.
 - **Linux x86_64.** Every Linux and Android task, built with the runner's own
-  toolchain and Ubuntu packages in Collider's offline bubblewrap sandbox: the
+  toolchain and Ubuntu packages, natively and offline: the
   Linux runtime, the release gates, the native packages and their
   qualification, CEF's Linux distribution, Android with the image's official
   `linux-x86_64` NDK and swift.org's Android SDK.
@@ -146,10 +146,10 @@ nothing to recover.
   suites pass a placement test of each role, and a builder dry run of `verify
   all` re-executed only the Linux arm64 SwiftPM build and its tests when roles
   landed.
-- **Linux sandbox.** The bubblewrap executor, the builder image layout rebuilt
-  from host parts, the host-environment record that stands in for the image
-  ID, Linux setup, and the doctor's sandbox checks are implemented and
-  ungated; Phase 2 gates them.
+- **Linux execution.** Native execution with a per-command network namespace,
+  the host-environment record that every Linux identity reads, Linux setup,
+  and the doctor's namespace check are implemented and ungated; Phase 2 gates
+  them.
 - **Placement.** Planning places tasks through the host's build role. The
   macOS arm64 role runs native macOS and the Apple-container Linux arm64 guest,
   where Linux x86_64 cross-compiles; Swift build tools in that graph build for
@@ -256,19 +256,15 @@ Assignments from these facts:
 
 Status: implemented; the gate runs on the first hosted protected-main run.
 
-The Linux role's executor is bubblewrap over the host, as the
-[Collider architecture](collider-architecture.md#sandbox-boundary) defines.
+Linux actions run natively at their real paths, each command in its own
+network namespace, as the
+[Collider architecture](collider-architecture.md#network-boundary) defines.
 Persistent workspaces are directories in the store, one per workspace
-identity, and the Linux role has no OCI backend. Recipes still describe Linux
-work as container executions against the builder image's layout; on this role
-they run unchanged in the sandbox, with that layout rebuilt from host parts:
-the host's Swift at `/opt/swift`, the pinned Node and Bun under `/opt`, the
-Android NDK at `/opt/android-ndk-r30`, and the checkout's `entrypoint.sh` at
-`/opt/nucleus-build/bin/nucleus-build`. In place of the builder image the role
-records its host environment -- the Ubuntu release, the Swift frontend's
-digest, the NDK's `source.properties` digest, and the installed version of
-every package `tools/linux-packages.txt` declares -- and that record's digest
-is the image ID every dependent identity reads.
+identity, and the Linux role has no OCI backend. The role records its host
+environment -- the Ubuntu release, the Swift frontend's digest, the NDK's
+`source.properties` digest, and the installed version of every package
+`tools/linux-packages.txt` declares -- and that record's digest is an input of
+every Linux identity.
 
 Setup on Linux requires Ubuntu x86_64, initializes absent submodules, installs
 the declared packages and swift.org's pinned Swift 6.4 where the host has none,

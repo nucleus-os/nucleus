@@ -169,105 +169,6 @@ public struct ActionDownloader: Sendable {
     }
 }
 
-public struct ActionSandboxExecutor: Sendable {
-    private let runBody: @Sendable (SandboxExecution) async throws -> CommandResult
-
-    public init(
-        run: @escaping @Sendable (SandboxExecution) async throws -> CommandResult = {
-            _ in throw ActionSandboxExecutorFailure.unavailable
-        }
-    ) {
-        runBody = run
-    }
-
-    public func run(_ execution: SandboxExecution) async throws {
-        let result = try await execute(execution)
-        try result.requireSuccess(reason: "container command failed")
-    }
-
-    public func execute(_ execution: SandboxExecution) async throws -> CommandResult {
-        try await runBody(execution)
-    }
-
-    /// Holds a container execution to the same declaration its action's
-    /// filesystem access is held to.
-    ///
-    /// A mount is how an action reaches the host from inside a container, so
-    /// what it may mount is what it declared it may read and write. The
-    /// requirements an execution implies are already derived from its mounts;
-    /// scoping asks whether the action that constructed it declared them.
-    /// Where the action *is* the pipeline, its declaration comes from the same
-    /// derivation and the two agree by construction. Where an action writes
-    /// its own requirements and builds executions by hand, this is what keeps
-    /// the two from drifting.
-    package func scoped(to declared: ActionRequirements) -> Self {
-        Self(
-            run: { execution in
-                try requireDeclared(
-                    sandboxActionRequirements(execution: execution),
-                    within: declared,
-                    reaching: "container execution")
-                return try await runBody(execution)
-            })
-    }
-}
-
-private func requireDeclared(
-    _ implied: ActionRequirements,
-    within declared: ActionRequirements,
-    reaching subject: String
-) throws {
-    for effect in implied.effects {
-        guard
-            actionEffects(
-                declared.effects,
-                permit: effect.access,
-                at: effect.scope.root)
-        else {
-            throw ActionSandboxScopeFailure.undeclaredEffect(
-                subject: subject,
-                access: effect.access,
-                path: effect.scope.root)
-        }
-    }
-    for effect in implied.persistentWorkspaceEffects {
-        // A declaration bounds what an action may do, so mounting a workspace
-        // read-only where read-write was declared is within it. The workspace
-        // and where it appears must match exactly: those are what the action
-        // said it would mount, not how much of it.
-        guard
-            declared.persistentWorkspaceEffects.contains(where: {
-                $0.workspace == effect.workspace
-                    && $0.target == effect.target
-                    && ($0.access == effect.access || $0.access == .readWrite)
-            })
-        else {
-            throw ActionSandboxScopeFailure.undeclaredPersistentWorkspace(
-                subject: subject,
-                workspace: effect.workspace.identity,
-                target: effect.target)
-        }
-    }
-}
-
-public enum ActionSandboxScopeFailure: Error, CustomStringConvertible, Sendable {
-    case undeclaredEffect(
-        subject: String, access: ActionEffectAccess, path: FilePath)
-    case undeclaredPersistentWorkspace(
-        subject: String, workspace: PersistentWorkspaceIdentity, target: String)
-
-    public var description: String {
-        switch self {
-        case .undeclaredEffect(let subject, let access, let path):
-            "\(subject) reaches '\(path)' for \(access.rawValue), which no "
-                + "effect the action declares covers"
-        case .undeclaredPersistentWorkspace(let subject, let workspace, let target):
-            "\(subject) mounts persistent workspace '\(workspace.key)' at "
-                + "'\(target)', which the action does not declare"
-        }
-    }
-}
-
 public struct ActionObservationRecorder: Sendable {
     private let recordStageBody: @Sendable (ActionStageObservation) -> Void
     private let recordTestCasesBody: @Sendable ([TestCaseObservation]) -> Void
@@ -304,260 +205,6 @@ public struct ActionObservationRecorder: Sendable {
     }
 }
 
-public enum ActionSandboxExecutorFailure: Error, CustomStringConvertible, Sendable {
-    case unavailable
-
-    public var description: String {
-        switch self {
-        case .unavailable:
-            "container execution is unavailable"
-        }
-    }
-}
-
-public struct SandboxMountedEntrypointActionIdentity: ColliderActionIdentity {
-    public let entrypoint: SandboxMountedEntrypoint
-
-    public init(_ entrypoint: SandboxMountedEntrypoint) {
-        self.entrypoint = entrypoint
-    }
-
-    public func encode(into encoder: inout IdentityEncoder) {
-        encoder.append(path: entrypoint.environmentRecord.path)
-        encoder.append(path: entrypoint.executable)
-        encoder.append(entrypoint.sandboxPath)
-    }
-}
-
-public struct SandboxExecutionActionIdentity: ColliderActionIdentity {
-    public let execution: SandboxExecution
-    public let preparationMounts: [SandboxMount]
-
-    /// Preparation mounts are execution views whose selected semantic inputs
-    /// are declared separately by the owning action (for example SwiftPM's
-    /// resolved target closure). They grant access, not additional inputs.
-    public init(_ execution: SandboxExecution, preparationMounts: [SandboxMount] = []) {
-        self.execution = execution
-        self.preparationMounts = preparationMounts
-    }
-
-    public func encode(into encoder: inout IdentityEncoder) {
-        encoder.append(execution.executionPlatform.environment.rawValue)
-        encoder.append(execution.executionPlatform.operatingSystem.rawValue)
-        encoder.append(execution.executionPlatform.architecture.rawValue)
-        encoder.append(execution.artifactTarget.operatingSystem.rawValue)
-        encoder.append(execution.artifactTarget.architecture.rawValue)
-        encoder.append(execution.artifactTarget.abi ?? "")
-        encoder.append(UInt64(execution.artifactTarget.androidAPILevel ?? 0))
-        encoder.append(path: execution.environmentRecord)
-        encoder.append(execution.hostname)
-        encoder.append(execution.workingDirectory)
-        encoder.append(path: execution.hostWorkingDirectory)
-
-        encoder.appendSequence(execution.mounts.filter { !preparationMounts.contains($0) }) {
-            mountEncoder, mount in
-            mountEncoder.append(path: mount.source)
-            mountEncoder.append(mount.target)
-            mountEncoder.appendEnum(mount.purpose)
-        }
-        encoder.appendSequence(execution.persistentWorkspaceMounts) { workspace, mount in
-            workspace.append(mount.workspace.identity.key)
-            workspace.appendOptional(mount.workspace.identity.artifactTarget) {
-                target, value in
-                target.appendEnum(value.operatingSystem)
-                target.appendEnum(value.architecture)
-                target.appendOptional(value.abi) { $0.append($1) }
-                target.appendOptional(value.androidAPILevel) {
-                    $0.append(UInt64($1))
-                }
-            }
-            workspace.append(mount.workspace.identity.role)
-            workspace.append(mount.target)
-            workspace.appendEnum(mount.access)
-        }
-        encoder.append(UInt64(execution.userPolicy.userID))
-        encoder.append(UInt64(execution.userPolicy.groupID))
-        encoder.append(execution.capabilityPolicy.rawValue)
-        encoder.append(execution.privilegePolicy.rawValue)
-        encoder.append(execution.processFilesystemPolicy.rawValue)
-        encoder.appendSequence(
-            execution.executableRequirements.sorted {
-                if $0.architecture != $1.architecture {
-                    return $0.architecture.rawValue < $1.architecture.rawValue
-                }
-                return $0.executable < $1.executable
-            }
-        ) { requirement, value in
-            requirement.appendEnum(value.architecture)
-            requirement.append(value.executable)
-        }
-
-        // Resource limits schedule an execution but cannot change its declared
-        // result. Tuning them must not invalidate otherwise clean artifacts.
-
-        encoder.appendSequence(execution.sandboxEnvironment.sorted { $0.key < $1.key }) {
-            entry, value in
-            entry.append(value.key)
-            entry.append(argument: value.value)
-        }
-        encoder.appendOptional(execution.imageEntrypointOverride) {
-            $0.append($1)
-        }
-        // A command's arguments carry paths the same way environment values
-        // do, and for the same reason: a recipe names an output or an input by
-        // the path it has on this host. Encoding them opaquely kept that host's
-        // directories in the identity, so the same execution from a second
-        // checkout reused nothing. Container-internal paths canonicalize to
-        // themselves, so the ones that are already placement-free are
-        // unaffected.
-        encoder.appendSequence(execution.command) { $0.append(argument: $1) }
-        encoder.append(sandboxActionOutputIdentity(execution.output))
-    }
-}
-
-public struct SandboxExecutionPipelineIdentity: ColliderActionIdentity {
-    public let executions: [SandboxExecution]
-
-    public init(_ executions: [SandboxExecution]) {
-        self.executions = executions
-    }
-
-    public func encode(into encoder: inout IdentityEncoder) {
-        encoder.appendSequence(executions) { executionEncoder, execution in
-            SandboxExecutionActionIdentity(execution).encode(into: &executionEncoder)
-        }
-    }
-}
-
-public enum SandboxExecutionPipelineFailure: Error, CustomStringConvertible, Sendable {
-    case empty
-    case mixedExecutionPlatforms
-    case mixedArtifactTargets
-    case mixedEnvironments
-
-    public var description: String {
-        switch self {
-        case .empty:
-            "a sandbox execution pipeline must contain at least one execution"
-        case .mixedExecutionPlatforms:
-            "all Sandbox executions in one action must use the same execution platform"
-        case .mixedArtifactTargets:
-            "all Sandbox executions in one action must produce the same artifact target"
-        case .mixedEnvironments:
-            "all Sandbox executions in one action must use the same host environment"
-        }
-    }
-}
-
-public struct SandboxExecutionPipeline: Sendable {
-    public let executions: [SandboxExecution]
-    public let identity: SandboxExecutionPipelineIdentity
-    public let requirements: ActionRequirements
-    public let environment: [String: String]
-
-    public init(_ executions: [SandboxExecution]) throws {
-        guard let first = executions.first else {
-            throw SandboxExecutionPipelineFailure.empty
-        }
-        guard
-            executions.allSatisfy({
-                $0.executionPlatform == first.executionPlatform
-            })
-        else {
-            throw SandboxExecutionPipelineFailure.mixedExecutionPlatforms
-        }
-        guard
-            executions.allSatisfy({
-                $0.artifactTarget == first.artifactTarget
-            })
-        else {
-            throw SandboxExecutionPipelineFailure.mixedArtifactTargets
-        }
-        guard executions.allSatisfy({ $0.environment == first.environment }) else {
-            throw SandboxExecutionPipelineFailure.mixedEnvironments
-        }
-
-        var effects: [ActionEffect] = []
-        var persistentWorkspaceEffects: [ActionPersistentWorkspaceEffect] = []
-        for execution in executions {
-            let executionRequirements = sandboxActionRequirements(execution: execution)
-            for effect in executionRequirements.effects
-            where !effects.contains(effect) {
-                effects.append(effect)
-            }
-            for effect in executionRequirements.persistentWorkspaceEffects
-            where !persistentWorkspaceEffects.contains(effect) {
-                persistentWorkspaceEffects.append(effect)
-            }
-        }
-
-        self.executions = executions
-        identity = SandboxExecutionPipelineIdentity(executions)
-        requirements = ActionRequirements(
-            effects: effects,
-            persistentWorkspaceEffects: persistentWorkspaceEffects,
-            lane: .sandbox,
-            networkAccess: .none,
-            executionPlatform: first.executionPlatform,
-            artifactTarget: first.artifactTarget)
-        environment = first.environment
-    }
-
-    public func execute(in context: ActionContext) async throws {
-        for (index, execution) in executions.enumerated() {
-            try context.cancellation.check()
-            let result = try await context.sandbox.execute(execution)
-            try result.requireSuccess(
-                reason: "Sandbox pipeline command \(index) failed")
-        }
-    }
-}
-
-public func sandboxActionRequirements(
-    execution: SandboxExecution
-) -> ActionRequirements {
-    var effects = [
-        ActionEffect(.read, scope: .input(execution.environmentRecord))
-    ]
-    for mount in execution.mounts {
-        let effect = ActionEffect(
-            mount.isReadOnly ? .read : .readWrite,
-            scope: mount.isReadOnly
-                ? .input(mount.source) : .output(mount.source))
-        if !effects.contains(effect) { effects.append(effect) }
-    }
-    let persistentWorkspaceEffects = execution.persistentWorkspaceMounts.map {
-        ActionPersistentWorkspaceEffect(
-            workspace: $0.workspace,
-            target: $0.target,
-            access: $0.access)
-    }
-    return ActionRequirements(
-        effects: effects,
-        persistentWorkspaceEffects: persistentWorkspaceEffects,
-        lane: .sandbox,
-        networkAccess: .none,
-        executionPlatform: execution.executionPlatform,
-        artifactTarget: execution.artifactTarget)
-}
-
-private func sandboxActionOutputIdentity(_ output: CommandSpec.Output) -> String {
-    switch output {
-    case .inherited:
-        "inherited"
-    case .logged:
-        "logged"
-    case .terminal:
-        "terminal"
-    case .file(let path):
-        "file:\(path)"
-    case .captured(let limit):
-        "captured:\(limit)"
-    case .combined(let limit):
-        "combined:\(limit)"
-    }
-}
-
 public struct ActionEffect: Hashable, Sendable {
     public let access: ActionEffectAccess
     public let scope: ActionEffectScope
@@ -568,19 +215,14 @@ public struct ActionEffect: Hashable, Sendable {
     }
 }
 
+/// A persistent workspace an action writes, at its directory in the store.
 public struct ActionPersistentWorkspaceEffect: Hashable, Sendable {
     public let workspace: PersistentWorkspaceDeclaration
-    public let target: String
-    public let access: SandboxPersistentWorkspaceMount.Access
+    public let directory: FilePath
 
-    public init(
-        workspace: PersistentWorkspaceDeclaration,
-        target: String,
-        access: SandboxPersistentWorkspaceMount.Access
-    ) {
+    public init(workspace: PersistentWorkspaceDeclaration, directory: FilePath) {
         self.workspace = workspace
-        self.target = target
-        self.access = access
+        self.directory = directory
     }
 }
 
@@ -651,8 +293,6 @@ public enum ActionDeclarationFailure: Error, CustomStringConvertible, Sendable {
     case persistentWorkspaceTargetMismatch(
         workspace: PersistentWorkspaceIdentity,
         artifactTarget: ArtifactTarget?)
-    case invalidPersistentWorkspaceMountTarget(String)
-    case overlappingPersistentWorkspaceMountTargets(String, String)
 
     public var description: String {
         switch self {
@@ -682,10 +322,6 @@ public enum ActionDeclarationFailure: Error, CustomStringConvertible, Sendable {
             "persistent workspace has conflicting declarations: \(identity.key)"
         case .persistentWorkspaceTargetMismatch(let workspace, let artifactTarget):
             "persistent workspace target does not match action artifact target: \(workspace.key) (\(String(describing: artifactTarget)))"
-        case .invalidPersistentWorkspaceMountTarget(let target):
-            "persistent workspace mount target must be an absolute normalized guest path: \(target)"
-        case .overlappingPersistentWorkspaceMountTargets(let first, let second):
-            "persistent workspace mount targets overlap: \(first) and \(second)"
         }
     }
 }
@@ -775,7 +411,6 @@ public struct AnyColliderAction: Hashable, Sendable {
             }
         }
         var workspaces: [PersistentWorkspaceIdentity: PersistentWorkspaceDeclaration] = [:]
-        var mountTargets: [(path: FilePath, isReadOnly: Bool)] = []
         for effect in requirements.persistentWorkspaceEffects {
             let identity = effect.workspace.identity
             guard isValidPersistentWorkspaceField(identity.key) else {
@@ -818,33 +453,6 @@ public struct AnyColliderAction: Hashable, Sendable {
             }
             workspaces[identity] = effect.workspace
 
-            let target = FilePath(effect.target).lexicallyNormalized()
-            guard effect.target.hasPrefix("/"), effect.target != "/",
-                !effect.target.split(separator: "/").contains(".."),
-                target.string == effect.target
-            else {
-                throw ActionDeclarationFailure.invalidPersistentWorkspaceMountTarget(
-                    effect.target)
-            }
-            let isReadOnly = effect.access == .readOnly
-            // One workspace may nest inside another when nothing writes the
-            // outer one through the region the inner one hides, such as an
-            // output workspace inside the read-only source it is built from.
-            // Equal targets are always a conflict.
-            let overlapping = mountTargets.first { existing in
-                guard existing.path.overlaps(target) else { return false }
-                if existing.path == target { return true }
-                if target.string.hasPrefix(existing.path.string + "/") {
-                    return !existing.isReadOnly
-                }
-                return !isReadOnly
-            }
-            if let overlapping {
-                throw ActionDeclarationFailure.overlappingPersistentWorkspaceMountTargets(
-                    overlapping.path.string,
-                    target.string)
-            }
-            mountTargets.append((target, isReadOnly))
         }
     }
 
@@ -898,7 +506,6 @@ public struct ActionContext: Sendable {
     public let logger: ActionLogger
     public let commands: ActionCommandExecutor
     public let downloads: ActionDownloader
-    public let sandbox: ActionSandboxExecutor
     public let observations: ActionObservationRecorder
 
     public init(
@@ -907,7 +514,6 @@ public struct ActionContext: Sendable {
         logger: ActionLogger,
         commands: ActionCommandExecutor,
         downloads: ActionDownloader,
-        sandbox: ActionSandboxExecutor = ActionSandboxExecutor(),
         observations: ActionObservationRecorder = ActionObservationRecorder()
     ) {
         self.files = files
@@ -915,7 +521,6 @@ public struct ActionContext: Sendable {
         self.logger = logger
         self.commands = commands
         self.downloads = downloads
-        self.sandbox = sandbox
         self.observations = observations
     }
 }

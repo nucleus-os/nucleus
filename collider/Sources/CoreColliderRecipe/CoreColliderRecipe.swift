@@ -134,7 +134,6 @@ public enum CoreColliderRecipe: ColliderComponent {
                 builder: native.builder)
             let sdk = try publishLinuxRenderSDK(
                 root: root,
-                executionPath: context.executionPath,
                 sdkRoot: sdkRoot,
                 target: target,
                 skia: skia.buildDirectory)
@@ -157,7 +156,6 @@ public enum CoreColliderRecipe: ColliderComponent {
             builder: native.builder)
         let androidNativeSDK = try publishAndroidRenderSDK(
             root: root,
-            executionPath: context.executionPath,
             sdkRoot: androidSDKRoot,
             skia: androidSkia.buildDirectory)
         let androidSwiftPM = try context.swiftPM(
@@ -810,7 +808,7 @@ public enum CoreColliderRecipe: ColliderComponent {
                         archive: gnArchive,
                         executable: gnExecutable,
                         builder: builder)))
-        let sourceViewPath = downloadRoot.appending("container-source-view")
+        let sourceViewPath = downloadRoot.appending("source-view")
         var viewBuilder = TaskBuilder(
             id: CoreTaskIDs.skiaSourceView,
             component: ComponentID(rawValue: "core"))
@@ -825,6 +823,7 @@ public enum CoreColliderRecipe: ColliderComponent {
                 try AnyColliderAction(
                     AssembleSkiaSourceViewAction(
                         skia: skia,
+                        dependencies: materializationRoot,
                         view: sourceViewPath,
                         dependencyRoots: skiaDependencyRoots(dependencies))))
         return SkiaSourceArtifacts(
@@ -1096,7 +1095,6 @@ public enum CoreColliderRecipe: ColliderComponent {
 
     package static func publishAndroidRenderSDK(
         root: FilePath,
-        executionPath: (FilePath) -> String,
         sdkRoot: FilePath,
         skia: ArtifactReference
     ) throws -> NativeSDKArtifacts {
@@ -1107,7 +1105,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         ).map {
             (
                 String($0.link.string.dropFirst(sdk.string.count + 1)),
-                executionPath($0.checkout)
+                $0.checkout.string
             )
         }
         var builder = TaskBuilder(
@@ -1137,7 +1135,6 @@ public enum CoreColliderRecipe: ColliderComponent {
 
     package static func publishLinuxRenderSDK(
         root: FilePath,
-        executionPath: (FilePath) -> String,
         sdkRoot: FilePath,
         target: NativeLinuxTarget,
         skia: ArtifactReference
@@ -1149,7 +1146,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         ).map {
             (
                 String($0.link.string.dropFirst(sdk.string.count + 1)),
-                executionPath($0.checkout)
+                $0.checkout.string
             )
         }
         var builder = TaskBuilder(
@@ -1719,18 +1716,18 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
 
 private struct InstallSkiaGNAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
-        let execution: SandboxExecution
+        let command: LinuxCommand
         let executable: FilePath
 
         func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(nested: SandboxExecutionActionIdentity(execution))
+            encoder.append(nested: LinuxCommandIdentity(command))
             encoder.append(path: executable)
         }
     }
 
     static let kind: ActionKind = "core.install-skia-gn"
 
-    let execution: SandboxExecution
+    let command: LinuxCommand
     let executable: FilePath
 
     init(
@@ -1739,52 +1736,30 @@ private struct InstallSkiaGNAction: ColliderAction {
         builder: NativeSandboxBaseConfiguration
     ) {
         self.executable = executable
-        execution = SandboxExecution(
-            executionPlatform: .linuxBuild,
+        let output = executable.removingLastComponent()
+        command = LinuxCommand(
             artifactTarget: .linuxBuild,
             environmentRecord: builder.environmentRecordPath,
-            hostname: "native-gn-extract",
-            workingDirectory: "/output",
-            hostWorkingDirectory: executable.removingLastComponent(),
-            mounts: [
-                SandboxMount(
-                    source: archive.removingLastComponent(),
-                    target: "/archive",
-                    access: .readOnly),
-                SandboxMount(
-                    boundedExport: executable.removingLastComponent(),
-                    target: "/output"),
+            executable: .named("bash"),
+            arguments: [
+                "-euc",
+                #"unzip -o "$1" gn -d "$2" && chmod 0755 "$2/gn""#,
+                "extract-gn", archive.string, output.string,
             ],
-            userPolicy: .builder,
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: .standard,
-            resourceLimits: SandboxResourceLimits(
-                cpuCount: 1,
-                memoryBytes: 1 * 1_024 * 1_024 * 1_024,
-                processCount: 64),
-            sandboxEnvironment: [:],
-            command: ["extract-gn"],
+            workingDirectory: output,
             environment: builder.environment,
-            output: .logged)
+            inputs: [archive],
+            outputs: [output])
     }
 
     var identity: Identity {
-        Identity(execution: execution, executable: executable)
+        Identity(command: command, executable: executable)
     }
 
-    var requirements: ActionRequirements {
-        sandboxActionRequirements(execution: execution)
-    }
-
-    var environment: [String: String] { execution.environment }
+    var requirements: ActionRequirements { command.requirements }
 
     func execute(in context: ActionContext) async throws {
-        try context.files.createDirectory(executable.removingLastComponent())
-        let result = try await context.sandbox.execute(execution)
-        guard result.succeeded else {
-            throw result.executionFailure(reason: "Skia dependency extraction failed")
-        }
+        try await context.run(command, reason: "Skia GN extraction failed")
     }
 }
 
@@ -1943,86 +1918,64 @@ private func skiaTask(
 ) throws -> CoreColliderRecipe.SkiaBuildArtifacts {
     let gn = sources.gn
     let skia = root.appending("third-party/skia")
-    let sandboxBuildDirectory = "/build"
-    let buildWorkspace = PersistentWorkspaceDeclaration(
-        identity: PersistentWorkspaceIdentity(
-            key: "core-skia-intermediates",
-            artifactTarget: artifactTarget,
-            role: "build"),
-        capacityBytes: 100 * 1_024 * 1_024 * 1_024)
-    let compilerCacheWorkspace = PersistentWorkspaceDeclaration(
-        identity: PersistentWorkspaceIdentity(
-            key: "core-skia-ccache",
-            artifactTarget: artifactTarget,
-            role: "compiler-cache"),
-        capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-        retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024))
-    let mounts = [
-        SandboxMount(
-            source: sources.sourceViewPath,
-            target: "/src",
-            access: .readOnly),
-        SandboxMount(
-            source: skia,
-            target: AssembleSkiaSourceViewAction.checkoutMount.string,
-            access: .readOnly),
-        SandboxMount(
-            source: sources.materializationRoot,
-            target: AssembleSkiaSourceViewAction.dependencyMount.string,
-            access: .readOnly),
-        SandboxMount(
-            boundedExport: exportDirectory,
-            target: "/export"),
-        // GN is mounted from the storage it was installed into, rather than
-        // read out of the read-only source mount it used to be written into.
-        SandboxMount(
-            source: gn.path.removingLastComponent(),
-            target: "/gn",
-            access: .readOnly),
-    ]
-    let persistentWorkspaceMounts = [
-        SandboxPersistentWorkspaceMount(
-            workspace: buildWorkspace,
-            target: sandboxBuildDirectory,
-            access: .readWrite),
-        SandboxPersistentWorkspaceMount(
-            workspace: compilerCacheWorkspace,
-            target: "/ccache",
-            access: .readWrite),
-    ]
-    func execution(
-        _ command: [String],
-        entrypointMode: String = "skia-\(mode)"
-    ) -> SandboxExecution {
-        SandboxExecution(
-            executionPlatform: .linuxBuild,
+    let buildWorkspace = builder.workspace(
+        PersistentWorkspaceDeclaration(
+            identity: PersistentWorkspaceIdentity(
+                key: "core-skia-intermediates",
+                artifactTarget: artifactTarget,
+                role: "build"),
+            capacityBytes: 100 * 1_024 * 1_024 * 1_024))
+    let compilerCache = builder.workspace(
+        PersistentWorkspaceDeclaration(
+            identity: PersistentWorkspaceIdentity(
+                key: "core-skia-ccache",
+                artifactTarget: artifactTarget,
+                role: "compiler-cache"),
+            capacityBytes: 50 * 1_024 * 1_024 * 1_024,
+            retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024)))
+    let buildDirectory = buildWorkspace.directory
+    let processEnvironment = builder.commandEnvironment(
+        builder.environment,
+        adding: sandboxEnvironment.merging(
+            [
+                "CCACHE_DIR": compilerCache.directory.string,
+                "CCACHE_LOGFILE": compilerCache.directory.appending("ccache.log").string,
+            ],
+            uniquingKeysWith: { configured, _ in configured }))
+    func command(_ executable: CommandSpec.Executable, _ arguments: [String]) -> LinuxCommand {
+        LinuxCommand(
             artifactTarget: artifactTarget,
             environmentRecord: builder.environmentRecordPath,
-            hostname: "native-\(mode)-build",
-            workingDirectory: "/src",
-            hostWorkingDirectory: skia,
-            mounts: mounts,
-            persistentWorkspaceMounts: persistentWorkspaceMounts,
-            userPolicy: .builder,
-            capabilityPolicy: .dropAll,
-            privilegePolicy: .prohibitAcquisition,
-            processFilesystemPolicy: .standard,
-            resourceLimits: .build,
-            sandboxEnvironment: sandboxEnvironment.merging(
-                ["CCACHE_LOGFILE": "/ccache/ccache.log"],
-                uniquingKeysWith: { configured, _ in configured }),
-            command: [entrypointMode] + command,
-            environment: builder.environment,
-            output: .logged)
+            executable: executable,
+            arguments: arguments,
+            workingDirectory: sources.sourceViewPath,
+            environment: processEnvironment,
+            inputs: [
+                sources.sourceViewPath, skia, sources.materializationRoot,
+                gn.path.removingLastComponent(),
+            ],
+            outputs: [exportDirectory],
+            workspaces: [buildWorkspace, compilerCache])
     }
-    let executions = [
-        execution([
-            "/gn/gn", "gen", sandboxBuildDirectory,
-            "--args=" + gnArguments.joined(separator: " "),
-        ]),
-        execution(
-            ["ninja", "-C", sandboxBuildDirectory] + ninjaTargets),
-        execution(requiredArchives, entrypointMode: "skia-export"),
+    let commands = [
+        command(
+            .path(gn.path),
+            [
+                "gen", buildDirectory.string,
+                "--args=" + gnArguments.joined(separator: " "),
+            ]),
+        command(.named("ninja"), ["-C", buildDirectory.string] + ninjaTargets),
+        // Exports exactly the required archives, replacing what an earlier
+        // build exported.
+        command(
+            .named("bash"),
+            [
+                "-euc",
+                #"build="$1"; export="$2"; shift 2; "#
+                    + #"find "$export" -mindepth 1 -maxdepth 1 -delete; "#
+                    + #"for archive; do install --mode=0644 "$build/$archive" "$export/$archive"; done"#,
+                "skia-export", buildDirectory.string, exportDirectory.string,
+            ] + requiredArchives),
     ]
     var task = TaskBuilder(
         id: id,
@@ -2056,7 +2009,7 @@ private func skiaTask(
         action:
             try AnyColliderAction(
                 RunSkiaBuildAction(
-                    executions: executions,
+                    commands: commands,
                     exportDirectory: exportDirectory))
     )
     return CoreColliderRecipe.SkiaBuildArtifacts(
@@ -2298,51 +2251,53 @@ private struct RunHostSkiaBuildAction: ColliderAction {
     }
 }
 
-/// Skia's source root as its Linux and Android sandbox read it.
+/// Skia's source root as its Linux and Android builds read it.
 ///
 /// GN needs one root holding the checkout with the DEPS checkouts beneath it,
-/// at the paths DEPS names. The checkout is a read-only share this identity
-/// does not own, and Skia ignores the paths DEPS names, so a clean checkout
-/// does not have them. Mounting the dependencies over those paths asked the
-/// guest to create the mountpoints inside a read-only share, which fails, and
-/// it only ever worked where an older checkout had left the directories behind.
-/// The view is built where Collider writes instead: links to the checkout's
-/// top-level entries and to the dependency roots, and every top-level directory
-/// that holds a nested dependency root (`third_party`, `agents`) rebuilt as real
-/// directories of per-file links, so Skia's `../externals/...` references
-/// resolve beneath the view rather than the checkout. Every link names a
-/// container path, so one view serves every target and never names the host.
+/// at the paths DEPS names. Skia ignores those paths, so a clean checkout does
+/// not have them, and a build must not write the checkout it reads. The view is
+/// built in the store instead: links to the checkout's top-level entries and to
+/// the dependency roots, and every top-level directory that holds a nested
+/// dependency root (`third_party`, `agents`) rebuilt as real directories of
+/// per-file links, so Skia's `../externals/...` references resolve beneath the
+/// view rather than the checkout. Every link names a path in the checkout or
+/// the materialization root.
 package struct AssembleSkiaSourceViewAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
         let skia: FilePath
+        let dependencies: FilePath
         let view: FilePath
         let dependencyRoots: [String]
 
         package func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: skia)
+            encoder.append(path: dependencies)
             encoder.append(path: view)
             encoder.appendSequence(dependencyRoots) { $0.append($1) }
         }
     }
 
     package static let kind: ActionKind = "core.assemble-skia-source-view"
-    /// Where the sandbox mount the checkout.
-    package static let checkoutMount = FilePath("/skia")
-    /// Where the sandbox mount the DEPS materialization root.
-    package static let dependencyMount = FilePath("/skia-dependencies")
 
     package let skia: FilePath
+    /// The DEPS materialization root.
+    package let dependencies: FilePath
     package let view: FilePath
     package let dependencyRoots: [String]
 
-    package init(skia: FilePath, view: FilePath, dependencyRoots: [String]) {
+    package init(
+        skia: FilePath, dependencies: FilePath, view: FilePath, dependencyRoots: [String]
+    ) {
         self.skia = skia
+        self.dependencies = dependencies
         self.view = view
         self.dependencyRoots = dependencyRoots
     }
 
     package var identity: Identity {
-        Identity(skia: skia, view: view, dependencyRoots: dependencyRoots)
+        Identity(
+            skia: skia, dependencies: dependencies, view: view,
+            dependencyRoots: dependencyRoots)
     }
 
     package var requirements: ActionRequirements {
@@ -2372,7 +2327,7 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
         where !replaced.contains(entry.relativePath) {
             try files.replaceSymlink(
                 at: view.appending(entry.relativePath),
-                target: Self.checkoutMount.appending(entry.relativePath).string)
+                target: skia.appending(entry.relativePath).string)
         }
         for directory in expanded.sorted() {
             try files.createDirectory(view.appending(directory))
@@ -2392,7 +2347,7 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
                 default:
                     try files.replaceSymlink(
                         at: destination,
-                        target: Self.checkoutMount.appending(relative).string)
+                        target: skia.appending(relative).string)
                 }
             }
         }
@@ -2401,7 +2356,7 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
             try files.createDirectory(destination.removingLastComponent())
             try files.replaceSymlink(
                 at: destination,
-                target: Self.dependencyMount.appending(root).string)
+                target: dependencies.appending(root).string)
         }
     }
 }
@@ -2420,19 +2375,17 @@ private enum SkiaSourceViewFailure: Error, CustomStringConvertible {
 struct RunSkiaBuildAction: ColliderAction {
     static let kind: ActionKind = "core.build-skia"
 
-    let pipeline: SandboxExecutionPipeline
+    let pipeline: LinuxCommandPipeline
     let exportDirectory: FilePath
 
-    init(executions: [SandboxExecution], exportDirectory: FilePath) throws {
-        pipeline = try SandboxExecutionPipeline(executions)
+    init(commands: [LinuxCommand], exportDirectory: FilePath) throws {
+        pipeline = try LinuxCommandPipeline(commands)
         self.exportDirectory = exportDirectory
     }
 
-    var identity: SandboxExecutionPipelineIdentity { pipeline.identity }
+    var identity: LinuxCommandPipeline.Identity { pipeline.identity }
 
     var requirements: ActionRequirements { pipeline.requirements }
-
-    var environment: [String: String] { pipeline.environment }
 
     func execute(in context: ActionContext) async throws {
         if let metadata = try context.files.metadataWithoutFollowingSymlinks(

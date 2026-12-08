@@ -59,51 +59,32 @@ package struct NativeLinuxTarget: Hashable, Sendable {
 
 }
 
-/// The rootless native builder image and its host-owned mutable caches. This
-/// bootstrap configuration deliberately does not name a target Swift SDK: the
-/// image is required to produce that SDK.
+/// The Linux role's recorded host environment and the store directories its
+/// tasks share.
 package struct NativeSandboxBaseConfiguration: Sendable {
     package let environmentRecord: ArtifactReference
-    package let swiftPMOverlay: ArtifactReference
     package let ccache: FilePath
+    /// Where persistent workspaces live: one directory per workspace identity.
+    package let workspaceRoot: FilePath
     package let environment: [String: String]
-    package let swiftPMOverlayRevision: String
-    /// Where this image unpacks the Android NDK, as its inputs manifest names
-    /// it. A build that compiles against the NDK reads it from here rather
-    /// than spelling the release into a path of its own.
+    /// Where setup links the Android NDK.
     package let androidNDKRoot: String
 
     package init(
         environmentRecord: ArtifactReference,
-        swiftPMOverlay: ArtifactReference,
         ccache: FilePath,
+        workspaceRoot: FilePath,
         environment: [String: String],
-        swiftPMOverlayRevision: String,
         androidNDKRoot: String
     ) {
         self.environmentRecord = environmentRecord
-        self.swiftPMOverlay = swiftPMOverlay
         self.ccache = ccache
+        self.workspaceRoot = workspaceRoot
         self.environment = environment
-        self.swiftPMOverlayRevision = swiftPMOverlayRevision
         self.androidNDKRoot = androidNDKRoot
     }
 
     package var environmentRecordPath: FilePath { environmentRecord.path }
-}
-
-/// A native builder equipped with the generated target Swift SDK. Every native
-/// consumer receives the typed activation artifact rather than rediscovering
-/// its publication through a raw cache path.
-package enum NativeSandboxConfigurationFailure: Error, CustomStringConvertible {
-    case missingPackageRootView(String)
-
-    package var description: String {
-        switch self {
-        case .missingPackageRootView(let identifier):
-            "no package root view was declared for \(identifier)"
-        }
-    }
 }
 
 package struct NativeSandboxConfiguration: Sendable {
@@ -113,36 +94,43 @@ package struct NativeSandboxConfiguration: Sendable {
     /// environment.
     package let nativeSysroot: ArtifactReference
 
-    package let packageRootViews: [String: ArtifactReference]
-
-    package init(
-        base: NativeSandboxBaseConfiguration,
-        nativeSysroot: ArtifactReference,
-        packageRootViews: [String: ArtifactReference] = [:]
-    ) {
+    package init(base: NativeSandboxBaseConfiguration, nativeSysroot: ArtifactReference) {
         self.base = base
         self.nativeSysroot = nativeSysroot
-        self.packageRootViews = packageRootViews
-    }
-
-    /// The package-root view a lane mounts, which must exist: a lane whose
-    /// view was never declared would otherwise silently mount the checkout.
-    package func packageRootView(_ identifier: String) throws -> ArtifactReference {
-        guard let view = packageRootViews[identifier] else {
-            throw NativeSandboxConfigurationFailure.missingPackageRootView(identifier)
-        }
-        return view
     }
 
     package var environmentRecord: ArtifactReference { base.environmentRecord }
     package var environmentRecordPath: FilePath { base.environmentRecordPath }
-    package var swiftPMOverlay: ArtifactReference { base.swiftPMOverlay }
     package var ccache: FilePath { base.ccache }
     package func ccache(for target: NativeLinuxTarget) -> FilePath {
         base.ccache.appending(target.identifier)
     }
+    package var workspaceRoot: FilePath { base.workspaceRoot }
     package var environment: [String: String] { base.environment }
-    package var swiftPMOverlayRevision: String { base.swiftPMOverlayRevision }
+
+    /// The environment of a native Linux command: the task's environment with
+    /// the host toolchain and compiler cache first on `PATH`, a fixed locale
+    /// and time zone, and the NDK, then the command's own additions.
+    package func commandEnvironment(
+        _ taskEnvironment: [String: String],
+        adding additions: [String: String] = [:]
+    ) -> [String: String] {
+        var environment = taskEnvironment
+        environment["PATH"] =
+            "/usr/lib/ccache:\(NativeLinuxTarget.swiftToolchainRoot.string)/usr/bin:"
+            + (taskEnvironment["PATH"] ?? "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+        environment["LANG"] = "C.UTF-8"
+        environment["LC_ALL"] = "C.UTF-8"
+        environment["TZ"] = "UTC"
+        environment["ANDROID_NDK_HOME"] = base.androidNDKRoot
+        environment["CCACHE_COMPILERCHECK"] = "content"
+        return environment.merging(additions) { $1 }
+    }
+
+    /// The directory of a persistent workspace.
+    package func workspace(_ declaration: PersistentWorkspaceDeclaration) -> LinuxCommandWorkspace {
+        LinuxCommandWorkspace(declaration, in: base.workspaceRoot)
+    }
 }
 
 package struct SandboxGraphConfiguration: RecipeConfiguration {

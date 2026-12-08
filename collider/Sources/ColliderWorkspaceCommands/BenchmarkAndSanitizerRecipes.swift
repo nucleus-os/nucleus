@@ -69,13 +69,6 @@ enum BenchmarkColliderRecipe: ColliderComponent {
             let executable = swiftPM.executable(product)
             let output = context.logRoot.appending(
                 "benchmarks/\(outputDirectory)")
-            // The benchmark writes its results itself, so it is told where the
-            // container reaches them and that directory is bound there. Naming
-            // the host path instead described a location the container has no
-            // mount for, so the results were written into its own filesystem
-            // and went away with it, while the task still declared the host
-            // directory as an output nobody had filled.
-            let sandboxOutput = context.identityPathMap.executionPath(output)
             var builder = TaskBuilder(
                 id: TaskID(rawValue: "benchmark.\(outputDirectory)"),
                 component: descriptor.id)
@@ -108,19 +101,17 @@ enum BenchmarkColliderRecipe: ColliderComponent {
                     try AnyColliderAction(
                         RunBenchmarkAction(
                             output: output,
-                            execution: swiftPM.sandboxExecutableExecution(
-                                executable: executable,
+                            command: swiftPM.executableCommand(
+                                executable,
                                 arguments: [
-                                    "--output", sandboxOutput, "--iterations", "3",
+                                    "--output", output.string, "--iterations", "3",
                                 ],
                                 workingDirectory: context.repositoryRoot,
-                                placement: context.identityPathMap,
-                                environment: environment
-                            ).mounting([
-                                SandboxMount(
-                                    boundedExport: output,
-                                    target: sandboxOutput)
-                            ]))))
+                                environment: environment,
+                                artifactTarget: swiftPM.context.execution.artifactTarget
+                                    ?? .linuxBuild,
+                                environmentRecord: native.builder.environmentRecordPath,
+                                outputs: [output]))))
         }
         return try ComponentDefinition(
             descriptor: descriptor,
@@ -146,40 +137,25 @@ enum BenchmarkColliderRecipe: ColliderComponent {
 private struct RunBenchmarkAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let output: FilePath
-        let execution: SandboxExecution
+        let command: LinuxCommand
 
         func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: output)
-            encoder.append(nested: SandboxExecutionActionIdentity(execution))
+            encoder.append(nested: LinuxCommandIdentity(command))
         }
     }
 
     static let kind: ActionKind = "benchmark.run"
 
     let output: FilePath
-    let execution: SandboxExecution
+    let command: LinuxCommand
 
-    var identity: Identity { Identity(output: output, execution: execution) }
-
-    var requirements: ActionRequirements {
-        let executionRequirements = sandboxActionRequirements(execution: execution)
-        var effects = executionRequirements.effects
-        let outputEffect = ActionEffect(.write, scope: .output(output))
-        if !effects.contains(outputEffect) { effects.append(outputEffect) }
-        return ActionRequirements(
-            effects: effects,
-            persistentWorkspaceEffects: executionRequirements.persistentWorkspaceEffects,
-            lane: executionRequirements.lane,
-            networkAccess: executionRequirements.networkAccess,
-            executionPlatform: executionRequirements.executionPlatform,
-            artifactTarget: executionRequirements.artifactTarget)
-    }
-
-    var environment: [String: String] { execution.environment }
+    var identity: Identity { Identity(output: output, command: command) }
+    var requirements: ActionRequirements { command.requirements }
 
     func execute(in context: ActionContext) async throws {
         try context.files.remove(output)
-        try await context.sandbox.run(execution)
+        try await context.run(command)
     }
 }
 
@@ -223,7 +199,8 @@ enum SanitizerColliderRecipe: ColliderComponent {
                     swiftPM: swiftPM,
                     environment: environment,
                     context: context,
-                    targetArtifacts: targetArtifacts)
+                    targetArtifacts: targetArtifacts,
+                    environmentRecord: native.builder.environmentRecordPath)
             }
             tasks += sanitizerTasks
             entrypoints.append(
@@ -274,7 +251,8 @@ enum SanitizerColliderRecipe: ColliderComponent {
         swiftPM: SwiftPMInvocation,
         environment: [String: String],
         context: RecipeContext,
-        targetArtifacts: ArtifactReferenceSet
+        targetArtifacts: ArtifactReferenceSet,
+        environmentRecord: FilePath
     ) throws -> TaskDeclaration {
         let id = TaskID(rawValue: "sanitize.\(sanitizer.rawValue).\(invocation.id)")
         let prerequisiteIdentity = ArtifactInput.string(
@@ -322,12 +300,14 @@ enum SanitizerColliderRecipe: ColliderComponent {
                 action:
                     try AnyColliderAction(
                         RunSanitizerExecutableAction(
-                            execution: swiftPM.sandboxExecutableExecution(
-                                executable: executable,
+                            command: swiftPM.executableCommand(
+                                executable,
                                 arguments: [],
                                 workingDirectory: context.repositoryRoot,
-                                placement: context.identityPathMap,
-                                environment: environment))))
+                                environment: environment,
+                                artifactTarget: swiftPM.context.execution.artifactTarget
+                                    ?? .linuxBuild,
+                                environmentRecord: environmentRecord))))
         }
     }
 
@@ -413,19 +393,12 @@ enum SanitizerColliderRecipe: ColliderComponent {
 private struct RunSanitizerExecutableAction: ColliderAction {
     static let kind: ActionKind = "sanitize.run-executable"
 
-    let execution: SandboxExecution
+    let command: LinuxCommand
 
-    var identity: SandboxExecutionActionIdentity {
-        SandboxExecutionActionIdentity(execution)
-    }
-
-    var requirements: ActionRequirements {
-        sandboxActionRequirements(execution: execution)
-    }
-
-    var environment: [String: String] { execution.environment }
+    var identity: LinuxCommandIdentity { LinuxCommandIdentity(command) }
+    var requirements: ActionRequirements { command.requirements }
 
     func execute(in context: ActionContext) async throws {
-        try await context.sandbox.run(execution)
+        try await context.run(command)
     }
 }

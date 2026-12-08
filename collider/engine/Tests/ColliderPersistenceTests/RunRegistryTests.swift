@@ -609,30 +609,6 @@ private enum ObservationFixtureFailure: Error {
             outcome: .executed,
             durationNanoseconds: 123,
             observations: TaskExecutionObservations(
-                sandboxExecutions: [
-                    SandboxExecutionObservation(
-                        imageDigest: digest,
-                        executionPlatform: .linuxX86_64Native,
-                        artifactTarget: .linuxX86_64,
-                        userPolicy: .builder,
-                        capabilityPolicy: .dropAll,
-                        privilegePolicy: .prohibitAcquisition,
-                        processFilesystemPolicy: .standard,
-                        executableRequirements: [
-                            SandboxExecutableRequirement(
-                                architecture: .x86_64,
-                                executable: "/fixture/x86-tool")
-                        ],
-                        resourceLimits: .build,
-                        status: 0,
-                        timings: SandboxExecutionTimings(
-                            configurationDurationNanoseconds: 1,
-                            creationDurationNanoseconds: 2,
-                            bootstrapDurationNanoseconds: 3,
-                            processDurationNanoseconds: 4,
-                            cleanupDurationNanoseconds: 5,
-                            totalDurationNanoseconds: 15))
-                ],
                 actionStages: [
                     ActionStageObservation(
                         name: "fixture.materialization",
@@ -676,17 +652,6 @@ private enum ObservationFixtureFailure: Error {
     #expect(decodedTask.plan.attribution == "runtime release")
     #expect(decodedTask.outcome == .executed)
     #expect(decodedTask.durationNanoseconds == 123)
-    #expect(decodedTask.observations?.sandboxExecutions.first?.imageDigest == digest)
-    #expect(
-        decodedTask.observations?.sandboxExecutions.first?
-            .executableRequirements == [
-                SandboxExecutableRequirement(
-                    architecture: .x86_64,
-                    executable: "/fixture/x86-tool")
-            ])
-    #expect(
-        decodedTask.observations?.sandboxExecutions.first?.timings?
-            .totalDurationNanoseconds == 15)
     #expect(
         decodedTask.observations?.actionStages == [
             ActionStageObservation(

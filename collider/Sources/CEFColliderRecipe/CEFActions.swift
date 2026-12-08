@@ -169,23 +169,22 @@ struct UnpackCEFAction: ColliderAction {
     }
 }
 
-/// Packages one Linux distribution in the native builder: SwiftShader removed,
+/// Packages one Linux distribution on the Linux role: SwiftShader removed,
 /// `libcef.so` stripped and checked against the declared host libraries, and
 /// an external consumer linked for the target.
 struct PackageLinuxCEFAction: ColliderAction {
     static let kind: ActionKind = "cef.package-linux"
 
-    let pipeline: SandboxExecutionPipeline
+    let pipeline: LinuxCommandPipeline
     let destination: FilePath
 
-    init(execution: SandboxExecution, destination: FilePath) throws {
-        pipeline = try SandboxExecutionPipeline([execution])
+    init(command: LinuxCommand, destination: FilePath) throws {
+        pipeline = try LinuxCommandPipeline([command])
         self.destination = destination
     }
 
-    var identity: SandboxExecutionPipelineIdentity { pipeline.identity }
+    var identity: LinuxCommandPipeline.Identity { pipeline.identity }
     var requirements: ActionRequirements { pipeline.requirements }
-    var environment: [String: String] { pipeline.environment }
 
     func execute(in context: ActionContext) async throws {
         try context.files.createDirectory(destination)
