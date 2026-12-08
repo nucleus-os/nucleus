@@ -22,16 +22,30 @@ package final class PlanningInputProvider: @unchecked Sendable {
     }
 
     package func digest(file path: FilePath) throws -> ArtifactDigest {
-        try digests.digest(file: path)
+        try naming(path) { try digests.digest(file: path) }
     }
 
     package func digest(tree path: FilePath) throws -> ArtifactDigest {
-        try digests.digest(tree: path)
+        try naming(path) { try digests.digest(tree: path) }
+    }
+
+    /// Runs `body`, naming `path` in any system error it throws: a planning
+    /// input that cannot be read is reported by what it is.
+    private func naming<T>(_ path: FilePath, _ body: () throws -> T) throws -> T {
+        do {
+            return try body()
+        } catch let error as PersistenceFailure {
+            throw error
+        } catch {
+            throw PersistenceFailure.invalidPath("cannot read planning input \(path): \(error)")
+        }
     }
 
     package func digest(artifact reference: ArtifactReference) throws -> ArtifactDigest {
         let path = reference.path
-        let metadata = try path.stat(followTargetSymlink: reference.validation != .symlink)
+        let metadata = try naming(path) {
+            try path.stat(followTargetSymlink: reference.validation != .symlink)
+        }
         var encoder = IdentityEncoder()
         encoder.append(metadata.permissions.contains(.ownerExecute))
         switch metadata.type {
@@ -51,7 +65,14 @@ package final class PlanningInputProvider: @unchecked Sendable {
     }
 
     package func digest(sourceCheckout path: FilePath) async throws -> ArtifactDigest {
-        try await digests.digest(sourceCheckout: path)
+        do {
+            return try await digests.digest(sourceCheckout: path)
+        } catch let error as PersistenceFailure {
+            throw error
+        } catch {
+            throw PersistenceFailure.invalidPath(
+                "cannot read planning source checkout \(path): \(error)")
+        }
     }
 
     package func digest(
