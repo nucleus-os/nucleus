@@ -36,6 +36,11 @@ concurrency:
   group: protected-main-verification-${{ github.event_name == 'workflow_dispatch' && format('revision-{0}', inputs.revision) || 'push' }}
   cancel-in-progress: true
 
+# macOS jobs build with the newest Xcode the xcode-27 image carries rather than
+# its default; Linux jobs ignore this.
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
 jobs:
   admission:
     runs-on: ubuntu-26.04

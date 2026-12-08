@@ -238,7 +238,8 @@ recorded:
 - **Podman:** 5.7.0 runs an offline container with a bind mount.
 - **`xcode-27`:** an M1 virtual machine with 3 vCPUs, 7 GB of memory, and 45 GB
   free on the data volume. Xcodes 27.0, 27.1, and 27.2 are installed, with 27.1
-  (`27A9275`, Swift 6.4) selected, and the Metal toolchain is present.
+  (`27A9275`, Swift 6.4) the default; CI selects 27.2 through
+  `DEVELOPER_DIR`. The Metal toolchain is present.
   Hypervisor support is off.
 - **Metal on `xcode-27`:** `MTLCreateSystemDefaultDevice()` returns the Apple
   Paravirtual device, which supports none of the Apple 7, 8, or 9 GPU families.
