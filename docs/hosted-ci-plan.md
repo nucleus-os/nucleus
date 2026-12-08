@@ -2,7 +2,8 @@
 
 Status: active. Phases 2 through 7 are implemented without a hosted run; the
 first protected-main run on hosted runners is the gate for all of them and
-records Phase 1's probes. Phases 8 through 10 follow.
+records Phase 1's probes. Phases 8 and 9 follow; Phase 10 is implemented for
+every target but C++-interop Swift targets.
 
 ## Invariant
 
@@ -564,30 +565,32 @@ inputs, so a changed package recompiles only the jobs whose inputs changed. Like
 ccache, it makes a rebuild faster and never decides whether a task is current;
 task identity still does.
 
-swift-build implements it without platform gating
-(`SwiftCompiler.swift` `swiftCachingEnabled`, `CCompiler.swift` for clang): it
-needs `COMPILATION_CACHE_ENABLE_CACHING`, explicit modules
-(`SWIFT_ENABLE_EXPLICIT_MODULES`, `CLANG_ENABLE_EXPLICIT_MODULES`), a
-`COMPILATION_CACHE_CAS_PATH`, and a toolchain that reports the
-`compilation-caching` feature. With no CAS plugin it uses the compiler's
-built-in on-disk CAS, which is the only form swift-build loads for a swift.org
-toolchain. SwiftPM exposes none of these settings, and its override table is
-fixed.
+Status: implemented on stock toolchains for every target except C++-interop
+Swift targets; protected main's run is the gate.
 
-This phase:
+Mechanism. swift-build reads its feature flags and user defaults from the
+process environment, and SwiftPM hosts swift-build in process, so Collider's
+task environment turns caching on for every SwiftPM build:
+`EnableSwiftExplicitModulesByDefault`, `EnableSwiftCachingByDefault`, and
+`EnableClangCachingByDefault` set to `YES`, `CompilationCachingCASPath` naming
+the store's `swift-compilation-cache` directory, and
+`CompilationCachingDiskSizeLimit` bounding it, which swift-build enforces. The
+path and limit stay out of every task identity. The directory is declared cache
+storage, and CI persists it through the Actions cache beside the ccache
+directories, keyed by role part and toolchain. No SwiftPM or swift-build fork
+is involved.
 
-- adds the settings to the pinned SwiftPM overlay's synthesized overrides,
-  with the CAS path supplied by Collider, and runs the macOS role's SwiftPM
-  through the same overlay so both roles share one mechanism;
-- places the CAS in each role's store as declared cache storage, outside every
-  task identity, and persists it through the Actions cache beside ccache, keyed
-  by role and toolchain;
-- removes the reason a target falls out of caching. swift-build disables
-  explicit modules, and with them Swift caching, for targets using C++
-  interoperability unless `_SWIFT_EXPLICIT_MODULES_ALLOW_CXX_INTEROP` is set,
-  and most of the runtime uses it. The phase sets that override and fixes what
-  explicit C++-interop module builds break, or records which targets stay
-  uncached and why.
+C++ interop. swift-build builds a Swift target whose flags carry
+`-cxx-interoperability-mode=default` with implicit modules, and therefore
+uncached, unless the build setting `_SWIFT_EXPLICIT_MODULES_ALLOW_CXX_INTEROP`
+is set (`swiftExplicitModuleBuildEnabled`, rdar://122829880). Nothing a stock
+SwiftPM accepts sets a build setting, so those targets, most of the runtime,
+compile uncached. The gate is a default, not a known caching defect: the
+toolchains cache explicit C++-interop compiles correctly (the probe below), and
+swift-build briefly documented the setting as public in May 2025 before
+reverting that. Closing the gap is an upstream change: a swift-build feature
+flag allowing explicit modules with C++ interop, beside the three above, which
+the same environment then sets.
 
 The opening probe passed on both roles' toolchains. Xcode 27's toolchain and
 swift.org 6.4.3's Ubuntu 26.04 toolchain both declare `compilation-caching` in
@@ -597,15 +600,16 @@ under `-cxx-interoperability-mode=default`, built by the driver with
 first build and hit on the second from an empty build directory at the same
 path, on macOS arm64 and on swift.org 6.4.3 x86_64 Linux. The cache key
 includes the module cache and output paths, so builds keep stable paths, as
-Collider's placement already does. The toolchain therefore caches C++-interop
-compiles; what excludes them is only swift-build's default, which the override
-above lifts.
+Collider's placement already does.
 
-Gate: on each role, rebuilding the runtime after a one-line change in a Swift
-file of `NucleusRender`, with an empty build tree and a warm CAS, compiles only
-that file's jobs and the modules whose interfaces it changed, as counted from
-the build log; a clean store produces identical products with and without the
-CAS.
+Evidence so far: on the macOS role, Collider's own two package test tasks,
+rebuilt from empty build trees with a warm cache, took 33.9 s and 17.6 s
+against 2 min 2 s and 1 min 17 s cold, test execution included.
+
+Gate: on each role in CI, a part whose Swift package tasks re-execute with a
+restored cache compiles its non-C++-interop targets from the cache, as counted
+from the build log; a clean store produces identical products with and without
+the cache.
 
 ## Explicit Non-Goals
 

@@ -98,7 +98,10 @@ Only protected-main verification jobs publish, when `NUCLEUS_PRODUCT_PUBLISH`
 is set. Everyone else reads anonymously: other jobs of the same run, later
 runs, developers, and pull requests. No persistent workspace, incremental
 build tree, or machine store exists in CI. Compiler caches persist through the
-Actions cache, keyed by role part and toolchain, and never decide currency.
+Actions cache, keyed by role part and toolchain, and never decide currency:
+the ccache directories and Swift's content-addressed compilation cache, which
+Collider's task environment turns on for every SwiftPM build through
+swift-build's environment-read feature flags.
 A run's summary counts the tasks it fetched apart from those it executed, so
 it shows whether the store spared the work.
 

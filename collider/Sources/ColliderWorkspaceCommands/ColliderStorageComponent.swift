@@ -104,6 +104,15 @@ enum ColliderStorageComponent {
                     retentionPolicy: .toolManagedLimit(
                         maximumBytes: 50 * 1_024 * 1_024 * 1_024)),
                 StorageDeclaration(
+                    id: "swift-compilation-cache",
+                    owner: owner,
+                    producers: [.runtime("swiftpm")],
+                    storageClass: .cache,
+                    root: cache.appending(WorkspaceContext.swiftCompilationCacheDirectory),
+                    safetyRoot: cache,
+                    retentionPolicy: .toolManagedLimit(
+                        maximumBytes: WorkspaceContext.swiftCompilationCacheLimitBytes)),
+                StorageDeclaration(
                     id: "swift-package-cache",
                     owner: owner,
                     producers: [.runtime("swiftpm")],

@@ -239,10 +239,10 @@ of SwiftPM and its descriptor, `NUCLEUS_SWIFT_SOURCE_ID`, and the
 
 Two upstream SwiftPM proposals carry what the driver offered: exposing
 swift-build's `continueBuildingAfterErrors` (the [failure reporting
-plan](collider-complete-failure-reporting-plan.md)'s Phase 3), and passing
-build settings to swift-build where compiler flags do not reach, which
-[hosted CI Phase 10](hosted-ci-plan.md) needs only if `-Xswiftc` caching flags
-prove insufficient.
+plan](collider-complete-failure-reporting-plan.md)'s Phase 3). [Hosted CI
+Phase 10](hosted-ci-plan.md) turns compilation caching on through
+swift-build's environment-read feature flags and needs one swift-build feature
+flag upstream, allowing explicit modules with C++ interop.
 
 Gate: for every root, the source graphs from `dump-package` match the driver's
 graph in every target path, dependency, header search path, and manifest

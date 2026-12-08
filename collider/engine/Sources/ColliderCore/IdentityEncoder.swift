@@ -172,6 +172,9 @@ public enum IdentityEnvironment {
         "HOME", "JAVA_HOME", "LOGNAME", "NUCLEUS_RUN_DIR", "NUCLEUS_RUN_LOG",
         "PATH", "SDKROOT", "SWIFT", "SWIFTC", "SWIFT_BACKTRACE", "SWIFT_TOOLCHAIN",
         "TERM", "USER", "WAYLAND_DISPLAY",
+        // Where swift-build caches compile jobs and how large that cache may
+        // grow; neither changes what a task produces.
+        "CompilationCachingCASPath", "CompilationCachingDiskSizeLimit",
     ]
 
     public static func isVolatile(_ name: String) -> Bool {

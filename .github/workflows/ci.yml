@@ -135,13 +135,19 @@ jobs:
       - &vkms
         name: Load vkms for the gpu-drm lane
         run: sudo modprobe vkms
+      # ccache's directories and Swift's compilation cache, where Collider's
+      # store keeps them on each platform. They make a rebuild faster and
+      # never decide whether a task is current.
       - &compiler-cache
         name: Restore the compiler caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.cache/nucleus-collider/ccache
-          key: ccache-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-
+          path: |
+            ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/host-ccache
+            ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/workspaces/*-ccache-*
+            ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/swift-compilation-cache
+          key: compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
+          restore-keys: compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-
       - &setup
         name: Set up Collider
         run: ./collider-setup.sh

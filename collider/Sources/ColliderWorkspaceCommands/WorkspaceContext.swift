@@ -337,6 +337,13 @@ package struct WorkspaceContext: Sendable {
         return HostToolchain(manifest: manifest, cacheRoot: cacheRoot).binaryDirectories
     }
 
+    /// Swift's content-addressed compilation cache, beside ccache in the
+    /// store.
+    package static let swiftCompilationCacheDirectory = "swift-compilation-cache"
+    /// swift-build's size limit for that cache, which it enforces itself.
+    package static let swiftCompilationCacheLimit = "20G"
+    package static let swiftCompilationCacheLimitBytes: UInt64 = 20 * 1_024 * 1_024 * 1_024
+
     package var taskEnvironment: [String: String] {
         var environment = sanitizedEnvironment(self.environment)
         for name
@@ -362,6 +369,22 @@ package struct WorkspaceContext: Sendable {
         environment["CCACHE_MAXSIZE"] = "50G"
         environment["CCACHE_SLOPPINESS"] =
             "include_file_ctime,include_file_mtime,locale"
+        // swift-build reads its feature flags and user defaults from the
+        // process environment, and SwiftPM hosts it in process, so these turn
+        // on content-addressed compilation caching for every SwiftPM build:
+        // explicit modules, which caching requires, Swift and Clang job
+        // caching, and the store the jobs are cached in. Like ccache, the
+        // store makes a rebuild faster and never decides whether a task is
+        // current. swift-build still builds C++-interop Swift targets with
+        // implicit modules, and so uncached, unless the build setting
+        // `_SWIFT_EXPLICIT_MODULES_ALLOW_CXX_INTEROP` is set, which nothing
+        // a stock SwiftPM accepts can do.
+        environment["EnableSwiftExplicitModulesByDefault"] = "YES"
+        environment["EnableSwiftCachingByDefault"] = "YES"
+        environment["EnableClangCachingByDefault"] = "YES"
+        environment["CompilationCachingCASPath"] =
+            cacheRoot.appending(Self.swiftCompilationCacheDirectory).string
+        environment["CompilationCachingDiskSizeLimit"] = Self.swiftCompilationCacheLimit
         environment["BuildDescriptionInMemoryCacheSize"] = "64"
         environment["BuildDescriptionOnDiskCacheSize"] = "64"
         return environment
