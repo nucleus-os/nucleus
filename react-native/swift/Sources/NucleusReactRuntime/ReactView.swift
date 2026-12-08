@@ -686,7 +686,7 @@ package final class ReactDebuggerPausedOverlay: View {
         Size(width: label.intrinsicContentSize.width + 120, height: 32)
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         resumeButton.frame = Rect(
             x: max(0, bounds.size.width - 88), y: 2, width: 84, height: bounds.size.height - 4)

@@ -1,5 +1,5 @@
-internal import Foundation
-package import NucleusReactRuntimeCxxBridge
+import Foundation
+import NucleusReactRuntimeCxxBridge
 package import NucleusUI
 
 /// An `<Image>`'s source and styling, as Fabric resolves them.

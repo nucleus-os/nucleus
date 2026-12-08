@@ -97,6 +97,13 @@ extension TextStyle {
     /// A fragment's attributes as a NucleusUI text style.
     init(_ fragment: borrowing nucleus.react.TextFragment) {
         let family = String(fragment.fontFamily)
+        // React Native draws text black unless a color is set.
+        let foreground: Color =
+            if let color = fragment.color.value { Color(color) } else { Color(0, 0, 0, 1) }
+        let background: Color? =
+            if let color = fragment.backgroundColor.value { Color(color) } else { nil }
+        let decoration: Color? =
+            if let color = fragment.decorationColor.value { Color(color) } else { nil }
         self.init(
             font: Font(
                 descriptor: FontDescriptor(
@@ -104,12 +111,11 @@ extension TextStyle {
                     pointSize: fragment.fontSize,
                     weight: Font.Weight(rawValue: Int(fragment.fontWeight)),
                     slant: fragment.italic ? .italic : .upright)),
-            // React Native draws text black unless a color is set.
-            color: fragment.color.value.map(Color.init) ?? Color(0, 0, 0, 1),
-            backgroundColor: fragment.backgroundColor.value.map(Color.init),
+            color: foreground,
+            backgroundColor: background,
             underline: fragment.underline,
             strikethrough: fragment.strikethrough,
-            decorationColor: fragment.decorationColor.value.map(Color.init),
+            decorationColor: decoration,
             letterSpacing: Double(fragment.letterSpacing),
             lineHeight: fragment.lineHeight > 0 ? Double(fragment.lineHeight) : nil)
     }

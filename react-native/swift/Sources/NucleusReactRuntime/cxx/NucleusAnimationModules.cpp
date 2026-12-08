@@ -215,7 +215,8 @@ private:
             .nativeLoggingHook = {},
         });
     auto jsScheduler = std::make_shared<worklets::JSScheduler>(
-        runtime_, jsInvoker_, threads_.isOnJavaScriptThread);
+        runtime_, jsInvoker_,
+        std::function<bool()>(threads_.isOnJavaScriptThread));
     auto proxy = std::make_shared<worklets::WorkletsModuleProxy>(
         jsScheduler, uiScheduler_, runtimeBindings, runtimeStatus_);
     // Legacy mode: the UI Worklet Runtime starts from the unpacker the bundle

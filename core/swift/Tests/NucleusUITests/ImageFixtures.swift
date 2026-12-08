@@ -21,7 +21,7 @@ enum ImageFixtures {
             try? FileManager.default.createDirectory(
                 atPath: (path as NSString).deletingLastPathComponent,
                 withIntermediateDirectories: true)
-            FileManager.default.createFile(
+            _ = FileManager.default.createFile(
                 atPath: path, contents: Data(pngHeader(width: width, height: height)))
         }
         return path

@@ -220,7 +220,7 @@ private nonisolated func makeAnimationFrameCancel(
         ) -> Void
     ) -> RuntimeCall {
         let runtimeCall = RuntimeCall(operation)
-        call(&facade, makeCompletion(runtimeCall))
+        unsafe call(&facade, makeCompletion(runtimeCall))
         return runtimeCall
     }
 
@@ -232,12 +232,12 @@ private nonisolated func makeAnimationFrameCancel(
 
     @discardableResult
     package func evaluateBytecode(at path: String) -> RuntimeCall {
-        perform("evaluateBytecode") { unsafe $0.evaluateBytecode(std.string(path), $1) }
+        unsafe perform("evaluateBytecode") { unsafe $0.evaluateBytecode(std.string(path), $1) }
     }
 
     @discardableResult
     package func installFabric() -> RuntimeCall {
-        perform("installFabric") { unsafe $0.installFabric($1) }
+        unsafe perform("installFabric") { unsafe $0.installFabric($1) }
     }
 
     package func registerSurface(id: Int) {
@@ -267,14 +267,14 @@ private nonisolated func makeAnimationFrameCancel(
 
     @discardableResult
     package func runApplication(surfaceID: Int, appKey: String) -> RuntimeCall {
-        perform("runApplication") {
+        unsafe perform("runApplication") {
             unsafe $0.runApplication(CInt(surfaceID), std.string(appKey), $1)
         }
     }
 
     @discardableResult
     package func evaluateJavaScriptSource(_ source: String, sourceUrl: String) -> RuntimeCall {
-        perform("evaluateJavaScriptSource") {
+        unsafe perform("evaluateJavaScriptSource") {
             unsafe $0.evaluateJavaScriptSource(std.string(source), std.string(sourceUrl), $1)
         }
     }
@@ -286,7 +286,7 @@ private nonisolated func makeAnimationFrameCancel(
         _ source: String,
         sourceUrl: String
     ) -> RuntimeCall {
-        perform("evaluateJavaScriptForString") {
+        unsafe perform("evaluateJavaScriptForString") {
             unsafe $0.evaluateJavaScriptForString(std.string(source), std.string(sourceUrl), $1)
         }
     }
@@ -431,7 +431,7 @@ private nonisolated func makeAnimationFrameCancel(
         method: String,
         argumentsJSON: String
     ) -> RuntimeCall {
-        perform("callFunctionOnModule") {
+        unsafe perform("callFunctionOnModule") {
             unsafe $0.callFunctionOnModule(
                 std.string(module), std.string(method), std.string(argumentsJSON), $1)
         }
@@ -460,21 +460,23 @@ private nonisolated func makeAnimationFrameCancel(
     @discardableResult
     package func attach(to inspector: ReactInspector) -> RuntimeCall {
         let host = inspector.host
-        return perform("attachInspector") { unsafe $0.attachInspector(host, $1) }
+        return unsafe perform("attachInspector") { unsafe $0.attachInspector(host, $1) }
     }
 
     /// Starts Hermes's sampling profiler, which samples every Hermes runtime
     /// in the process.
     @discardableResult
     package func startSamplingProfiler() -> RuntimeCall {
-        perform("startSamplingProfiler") { unsafe $0.startSamplingProfiler($1) }
+        unsafe perform("startSamplingProfiler") { unsafe $0.startSamplingProfiler($1) }
     }
 
     /// Stops the sampling profiler and writes its profile to `path`, in the
     /// Chrome trace format.
     @discardableResult
     package func stopSamplingProfiler(writingTo path: String) -> RuntimeCall {
-        perform("stopSamplingProfiler") { unsafe $0.stopSamplingProfiler(std.string(path), $1) }
+        unsafe perform("stopSamplingProfiler") {
+            unsafe $0.stopSamplingProfiler(std.string(path), $1)
+        }
     }
 
     package var surfaceCount: UInt32 {

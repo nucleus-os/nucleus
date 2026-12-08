@@ -1,6 +1,6 @@
 import CxxStdlib
 import Foundation
-package import NucleusReactRuntimeCxxBridge
+import NucleusReactRuntimeCxxBridge
 
 /// A view's page in React Native DevTools: one page for the view's whole life,
 /// which every runtime the view loads attaches to, so DevTools keeps the page
@@ -41,7 +41,7 @@ package final class ReactInspector {
         let deviceName = ProcessInfo.processInfo.hostName
         deviceID = UUID().uuidString
         self.server = server
-        host = unsafe nucleus.react.InspectorHost(
+        host = nucleus.react.InspectorHost(
             transport.makeFacade(),
             std.string(appIdentifier),
             std.string(deviceName),

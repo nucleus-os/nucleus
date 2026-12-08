@@ -21,7 +21,7 @@ enum NucleusReactThreadSanitizerHarness {
                         .deletingLastPathComponent())
             }
             let host = try RuntimeHost()
-            try await host.evaluateBytecode(at: bytecode).value
+            _ = try await host.evaluateBytecode(at: bytecode).value
             let emitter = Task.detached { [host] in
                 for index in 0..<200 {
                     await host.emitDeviceEvent(name: "probe", payloadJson: "\(index)")
