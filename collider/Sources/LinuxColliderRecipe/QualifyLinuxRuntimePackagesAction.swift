@@ -8,7 +8,7 @@ import SystemPackage
 
 package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
-        let pipeline: OCIExecutionPipelineIdentity
+        let pipeline: SandboxExecutionPipelineIdentity
 
         package func encode(into encoder: inout IdentityEncoder) {
             encoder.append(nested: pipeline)
@@ -21,7 +21,7 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
     private let productStoreRoot: FilePath
     private let productStoreReceipt: FilePath
     private let qualificationRoot: FilePath
-    private let pipeline: OCIExecutionPipeline
+    private let pipeline: SandboxExecutionPipeline
 
     package init(
         architecture: PlatformArchitecture,
@@ -36,45 +36,46 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
         self.productStoreRoot = productStoreRoot
         self.productStoreReceipt = productStoreReceipt
         self.qualificationRoot = qualificationRoot
-        guard case .oci(let assemblerOCI) = assemblerSwiftPM.context.execution else {
-            throw LinuxNativePackageExecutionFailure.requiresOCI
+        guard case .sandbox(let assemblerSandbox) = assemblerSwiftPM.context.execution else {
+            throw LinuxNativePackageExecutionFailure.requiresSandbox
         }
         // Every path this execution names is the path the container sees.
-        let containerPath = placement.executionPath
+        let sandboxPath = placement.executionPath
         // Qualification inherits no source, dependency-cache, compiler-workspace,
         // or SwiftPM-overlay mounts from the tool's build invocation.
-        var mounts: [OCIMount] = []
+        var mounts: [SandboxMount] = []
         try appendQualificationMount(
-            OCIMount(
+            SandboxMount(
                 source: assemblerSwiftPM.productsDirectory,
-                target: containerPath(assemblerSwiftPM.productsDirectory),
+                target: sandboxPath(assemblerSwiftPM.productsDirectory),
                 access: .readOnly),
             to: &mounts)
         try appendQualificationMount(
-            OCIMount(
+            SandboxMount(
                 source: productStoreRoot,
-                target: containerPath(productStoreRoot),
+                target: sandboxPath(productStoreRoot),
                 access: .readOnly),
             to: &mounts)
         try appendQualificationMount(
-            OCIMount(
+            SandboxMount(
                 source: productStoreReceipt.removingLastComponent(),
-                target: containerPath(productStoreReceipt.removingLastComponent()),
+                target: sandboxPath(productStoreReceipt.removingLastComponent()),
                 access: .readOnly),
             to: &mounts)
         try appendQualificationMount(
-            OCIMount(
-                source: nativeBuilderIdentityMountRoot(assemblerOCI.imageID),
-                target: containerPath(nativeBuilderIdentityMountRoot(assemblerOCI.imageID)),
+            SandboxMount(
+                source: sandboxIdentityMountRoot(assemblerSandbox.environmentRecordPath),
+                target: sandboxPath(
+                    sandboxIdentityMountRoot(assemblerSandbox.environmentRecordPath)),
                 access: .readOnly),
             to: &mounts)
         try appendQualificationMount(
-            OCIMount(
+            SandboxMount(
                 boundedExport: qualificationRoot,
-                target: containerPath(qualificationRoot)),
+                target: sandboxPath(qualificationRoot)),
             to: &mounts)
 
-        let containerEnvironment = [
+        let sandboxEnvironment = [
             "HOME": "/tmp",
             "PATH":
                 "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -87,36 +88,36 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
             operatingSystem: .linux,
             architecture: architecture,
             abi: "glibc")
-        pipeline = try OCIExecutionPipeline(
+        pipeline = try SandboxExecutionPipeline(
             LinuxDistributionFamily.allCases.map { family in
-                OCIExecution(
+                SandboxExecution(
                     executionPlatform: .linuxBuild,
                     artifactTarget: artifactTarget,
-                    imageID: assemblerOCI.imageID,
+                    environmentRecord: assemblerSandbox.environmentRecordPath,
                     hostname:
                         "nucleus-package-qualification-\(architecture.rawValue)-"
                         + family.rawValue,
-                    workingDirectory: containerPath(qualificationRoot),
+                    workingDirectory: sandboxPath(qualificationRoot),
                     hostWorkingDirectory: qualificationRoot,
                     mounts: mounts,
-                    userPolicy: OCIUserPolicy(userID: 0, groupID: 0),
+                    userPolicy: SandboxUserPolicy(userID: 0, groupID: 0),
                     capabilityPolicy: .dropAll,
                     privilegePolicy: .prohibitAcquisition,
                     processFilesystemPolicy: .writableRoot,
-                    resourceLimits: OCIResourceLimits(
+                    resourceLimits: SandboxResourceLimits(
                         cpuCount: 4,
                         memoryBytes: 8 * 1_024 * 1_024 * 1_024,
                         processCount: 4_096),
-                    containerEnvironment: containerEnvironment,
-                    command: assemblerOCI.commandPrefix + [
-                        containerPath(qualifier),
+                    sandboxEnvironment: sandboxEnvironment,
+                    command: assemblerSandbox.commandPrefix + [
+                        sandboxPath(qualifier),
                         family.rawValue,
                         architecture.rawValue,
-                        containerPath(productStoreRoot),
-                        containerPath(productStoreReceipt),
-                        containerPath(qualificationRoot),
-                        containerPath(assembler),
-                        containerPath(assemblerOCI.imageID),
+                        sandboxPath(productStoreRoot),
+                        sandboxPath(productStoreReceipt),
+                        sandboxPath(qualificationRoot),
+                        sandboxPath(assembler),
+                        sandboxPath(assemblerSandbox.environmentRecordPath),
                     ],
                     environment: environment,
                     output: .logged)
@@ -171,8 +172,8 @@ package struct QualifyLinuxRuntimePackagesAction: ColliderAction {
 }
 
 private func appendQualificationMount(
-    _ mount: OCIMount,
-    to mounts: inout [OCIMount]
+    _ mount: SandboxMount,
+    to mounts: inout [SandboxMount]
 ) throws {
     if let existing = mounts.first(where: { $0.target == mount.target }) {
         guard existing == mount else {

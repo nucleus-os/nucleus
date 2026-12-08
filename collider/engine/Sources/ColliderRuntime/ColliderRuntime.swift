@@ -24,53 +24,12 @@ public struct CommandLogging: Sendable {
     }
 }
 
-public struct OCIRuntimeConfiguration: Hashable, Sendable {
-    public let isolatedNetwork: String
-    public let guestHome: String
-    public let managedLabels: [String]
-    public let managedLabelNamespace: String
-    public let persistentWorkspaceOwner: String?
-    public let loggerLabel: String
-
-    public init(
-        isolatedNetwork: String,
-        guestHome: String,
-        managedLabels: [String],
-        managedLabelNamespace: String,
-        persistentWorkspaceOwner: String?,
-        loggerLabel: String
-    ) {
-        precondition(!isolatedNetwork.isEmpty)
-        precondition(guestHome.hasPrefix("/"))
-        precondition(!managedLabels.isEmpty)
-        precondition(!managedLabelNamespace.isEmpty)
-        precondition(!managedLabelNamespace.contains("="))
-        precondition(persistentWorkspaceOwner?.isEmpty != true)
-        precondition(!loggerLabel.isEmpty)
-        self.isolatedNetwork = isolatedNetwork
-        self.guestHome = guestHome
-        self.managedLabels = managedLabels
-        self.managedLabelNamespace = managedLabelNamespace
-        self.persistentWorkspaceOwner = persistentWorkspaceOwner
-        self.loggerLabel = loggerLabel
-    }
-
-    public static let engineDefault = OCIRuntimeConfiguration(
-        isolatedNetwork: "collider-internal",
-        guestHome: "/home/collider",
-        managedLabels: ["dev.collider.managed=true"],
-        managedLabelNamespace: "dev.collider",
-        persistentWorkspaceOwner: nil,
-        loggerLabel: "dev.collider.apple-container")
-}
-
 public actor ColliderRuntime {
     let logging: CommandLogging?
     let downloads: ColliderDownloads
     var taskOutputPresentation: TaskOutputPresentation?
     let taskOutputObserver: TaskOutputObserver
     public let cancellation: RuntimeCancellation
-    let ociConfiguration: OCIRuntimeConfiguration
     /// Overridable so a test can reach the bound without waiting for it.
     let outputSilenceBound: Duration
     /// How native Linux actions' commands run; nil on a runtime that executes
@@ -94,7 +53,6 @@ public actor ColliderRuntime {
             cancellation: cancellation,
             taskOutputObserver: taskOutputObserver,
             downloadCacheRoot: defaultColliderDownloadCacheRoot(),
-            ociConfiguration: .engineDefault,
             outputSilenceBound: outputSilenceBound,
             nativeLinux: nativeLinux)
     }
@@ -104,7 +62,6 @@ public actor ColliderRuntime {
         cancellation: RuntimeCancellation = RuntimeCancellation(),
         taskOutputObserver: TaskOutputObserver = TaskOutputObserver(),
         downloadCacheRoot: FilePath,
-        ociConfiguration: OCIRuntimeConfiguration,
         outputSilenceBound: Duration = defaultOutputSilenceBound,
         nativeLinux: NativeLinuxIsolation? = nil
     ) {
@@ -113,7 +70,6 @@ public actor ColliderRuntime {
         self.taskOutputObserver = taskOutputObserver
         downloads = ColliderDownloads(cacheRoot: downloadCacheRoot)
         self.cancellation = cancellation
-        self.ociConfiguration = ociConfiguration
         self.nativeLinux = nativeLinux
     }
 
@@ -158,18 +114,18 @@ public actor ColliderRuntime {
                     to: path,
                     progress: downloadProgress)
             },
-            containers: ActionContainerExecutor(
+            sandbox: ActionSandboxExecutor(
                 run: { execution in
-                    let outcome = try await self.executeOCI(
+                    let outcome = try await self.executeSandbox(
                         execution,
                         stage: stage,
                         operationName: action.kind.rawValue)
                     let result = outcome.result
                     let imageIdentifier = try String(
-                        contentsOfFile: execution.imageID.string,
+                        contentsOfFile: execution.environmentRecord.string,
                         encoding: .utf8)
                     guard
-                        let labelledDigest = validOCIImageDigest(
+                        let labelledDigest = hostEnvironmentDigest(
                             in: imageIdentifier),
                         let imageDigest = ArtifactDigest(
                             sha256Hex: String(
@@ -179,8 +135,8 @@ public actor ColliderRuntime {
                             "builder image ID is missing or invalid")
                     }
                     recordedObservations.withLock {
-                        $0.containerExecutions.append(
-                            OCIExecutionObservation(
+                        $0.sandboxExecutions.append(
+                            SandboxExecutionObservation(
                                 imageDigest: imageDigest,
                                 executionPlatform: execution.executionPlatform,
                                 artifactTarget: execution.artifactTarget,

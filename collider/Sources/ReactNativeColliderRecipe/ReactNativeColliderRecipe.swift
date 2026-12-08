@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 package enum ReactNativeTaskIDs {
@@ -93,8 +93,8 @@ public enum ReactNativeColliderRecipe {
         icuLibraries: [NativeLinuxTarget: ArtifactReference]
     ) throws -> PreparedComponent {
         let native = try context.configuration(
-            NativeBuilderGraphConfiguration.self,
-            for: NativeBuilderColliderRecipe.descriptor.id)
+            SandboxGraphConfiguration.self,
+            for: SandboxColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         let javascript = try installJavaScriptDependencies(
             root: root,
@@ -480,7 +480,7 @@ public enum ReactNativeColliderRecipe {
         dependencies: ArtifactReference,
         skiaExternalSources: ArtifactReference,
         icuLibrary: ArtifactReference,
-        builder: NativeOCIConfiguration
+        builder: NativeSandboxConfiguration
     ) throws -> HermesArtifacts {
         let source = root.appending("third-party/hermes")
         let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/hermes")
@@ -498,7 +498,7 @@ public enum ReactNativeColliderRecipe {
         var taskBuilder = TaskBuilder(
             id: TaskID(rawValue: "rn.hermes.\(flavor.rawValue).\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
-        taskBuilder.consume(builder.image)
+        taskBuilder.consume(builder.environmentRecord)
         taskBuilder.consume(builder.nativeSysroot)
         taskBuilder.consume(dependencies)
         taskBuilder.consume(skiaExternalSources)
@@ -522,8 +522,8 @@ public enum ReactNativeColliderRecipe {
                         artifactRoots: [artifacts],
                         executions: [
                             try nativeCMake(
-                                containerSource: "/src/hermes",
-                                containerBuild: "/build/hermes",
+                                sandboxSource: "/src/hermes",
+                                sandboxBuild: "/build/hermes",
                                 arguments: [
                                     "-DBUILD_SHARED_LIBS=OFF",
                                     "-DHERMES_BUILD_SHARED_JSI=OFF",
@@ -550,21 +550,21 @@ public enum ReactNativeColliderRecipe {
                                     "-I/icu/i18n",
                                 ],
                                 additionalMounts: [
-                                    OCIMount(
+                                    SandboxMount(
                                         source: icuSource.appending("common"),
                                         target: "/icu/common",
                                         access: .readOnly),
-                                    OCIMount(
+                                    SandboxMount(
                                         source: icuSource.appending("i18n"),
                                         target: "/icu/i18n",
                                         access: .readOnly),
-                                    OCIMount(
+                                    SandboxMount(
                                         source: icuLibraryDirectory,
                                         target: "/icu/lib",
                                         access: .readOnly),
                                 ]),
                             try nativeNinja(
-                                containerBuild: "/build/hermes",
+                                sandboxBuild: "/build/hermes",
                                 targets: ["hermesvmlean", "jsi", "hermesc"],
                                 root: root,
                                 nodeModules: nodeModules,
@@ -573,20 +573,20 @@ public enum ReactNativeColliderRecipe {
                                 builder: builder,
                                 workspaces: workspaces,
                                 additionalMounts: [
-                                    OCIMount(
+                                    SandboxMount(
                                         source: icuSource.appending("common"),
                                         target: "/icu/common",
                                         access: .readOnly),
-                                    OCIMount(
+                                    SandboxMount(
                                         source: icuSource.appending("i18n"),
                                         target: "/icu/i18n",
                                         access: .readOnly),
-                                    OCIMount(
+                                    SandboxMount(
                                         source: icuLibraryDirectory,
                                         target: "/icu/lib",
                                         access: .readOnly),
                                 ]),
-                            try nativeContainerOperation(
+                            try nativeSandboxOperation(
                                 root: root,
                                 nodeModules: nodeModules,
                                 builder: builder,
@@ -599,7 +599,7 @@ public enum ReactNativeColliderRecipe {
                                 environment: environment,
                                 target: target,
                                 workspaces: workspaces),
-                            try nativeContainerOperation(
+                            try nativeSandboxOperation(
                                 root: root,
                                 nodeModules: nodeModules,
                                 builder: builder,
@@ -616,7 +616,7 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 workspaces: workspaces,
                                 additionalMounts: [
-                                    OCIMount(
+                                    SandboxMount(
                                         boundedExport: artifacts,
                                         target: "/export")
                                 ]),
@@ -635,7 +635,7 @@ public enum ReactNativeColliderRecipe {
         environment: [String: String],
         target: NativeLinuxTarget,
         dependencies: ArtifactReference,
-        builder: NativeOCIConfiguration
+        builder: NativeSandboxConfiguration
     ) throws -> SupportLibraryArtifacts {
         let artifacts = sdkRoot.appending("rn/lib/rn/support")
         let workspaces = ReactNativeBuildWorkspaces(
@@ -645,7 +645,7 @@ public enum ReactNativeColliderRecipe {
             id: TaskID(rawValue: "rn.support.\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
         taskBuilder.consume(dependencies)
-        taskBuilder.consume(builder.image)
+        taskBuilder.consume(builder.environmentRecord)
         taskBuilder.consume(builder.nativeSysroot)
         let fmt: ArtifactReference = try taskBuilder.output(
             "fmt-library",
@@ -670,8 +670,8 @@ public enum ReactNativeColliderRecipe {
                         artifactRoots: [artifacts],
                         executions: [
                             try nativeCMake(
-                                containerSource: "/src/fmt",
-                                containerBuild: "/build/fmt",
+                                sandboxSource: "/src/fmt",
+                                sandboxBuild: "/build/fmt",
                                 arguments: [
                                     "-DFMT_TEST=OFF", "-DFMT_DOC=OFF", "-DFMT_INSTALL=OFF",
                                 ],
@@ -682,7 +682,7 @@ public enum ReactNativeColliderRecipe {
                                 builder: builder,
                                 workspaces: workspaces),
                             try nativeNinja(
-                                containerBuild: "/build/fmt",
+                                sandboxBuild: "/build/fmt",
                                 targets: ["fmt"],
                                 root: root,
                                 nodeModules: nodeModules, environment: environment,
@@ -690,8 +690,8 @@ public enum ReactNativeColliderRecipe {
                                 builder: builder,
                                 workspaces: workspaces),
                             try nativeCMake(
-                                containerSource: "/src/double-conversion",
-                                containerBuild: "/build/double-conversion",
+                                sandboxSource: "/src/double-conversion",
+                                sandboxBuild: "/build/double-conversion",
                                 arguments: [
                                     "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
                                     "-DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON",
@@ -703,14 +703,14 @@ public enum ReactNativeColliderRecipe {
                                 builder: builder,
                                 workspaces: workspaces),
                             try nativeNinja(
-                                containerBuild: "/build/double-conversion",
+                                sandboxBuild: "/build/double-conversion",
                                 targets: ["double-conversion"],
                                 root: root,
                                 nodeModules: nodeModules, environment: environment,
                                 target: target,
                                 builder: builder,
                                 workspaces: workspaces),
-                            try nativeContainerOperation(
+                            try nativeSandboxOperation(
                                 root: root,
                                 nodeModules: nodeModules,
                                 builder: builder,
@@ -727,7 +727,7 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 workspaces: workspaces,
                                 additionalMounts: [
-                                    OCIMount(
+                                    SandboxMount(
                                         boundedExport: artifacts,
                                         target: "/export")
                                 ]),
@@ -750,7 +750,7 @@ public enum ReactNativeColliderRecipe {
         boost: ArtifactReference,
         hermes: HermesArtifacts,
         support: SupportLibraryArtifacts,
-        builder: NativeOCIConfiguration
+        builder: NativeSandboxConfiguration
     ) throws -> CxxRuntimeArtifacts {
         let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/runtime")
         let workspaces = ReactNativeBuildWorkspaces(
@@ -759,7 +759,7 @@ public enum ReactNativeColliderRecipe {
         var taskBuilder = TaskBuilder(
             id: TaskID(rawValue: "rn.cxx.\(flavor.rawValue).\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
-        taskBuilder.consume(builder.image)
+        taskBuilder.consume(builder.environmentRecord)
         taskBuilder.consume(builder.nativeSysroot)
         taskBuilder.consume(dependencies)
         taskBuilder.consume(codegen)
@@ -805,8 +805,8 @@ public enum ReactNativeColliderRecipe {
                         artifactRoots: [artifacts],
                         executions: [
                             try nativeCMake(
-                                containerSource: "/src/glog",
-                                containerBuild: "/build/glog",
+                                sandboxSource: "/src/glog",
+                                sandboxBuild: "/build/glog",
                                 arguments: [
                                     "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
                                     "-DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON",
@@ -820,7 +820,7 @@ public enum ReactNativeColliderRecipe {
                                 builder: builder,
                                 workspaces: workspaces),
                             try nativeNinja(
-                                containerBuild: "/build/glog",
+                                sandboxBuild: "/build/glog",
                                 targets: ["glog"],
                                 root: root,
                                 nodeModules: nodeModules, environment: environment,
@@ -828,8 +828,8 @@ public enum ReactNativeColliderRecipe {
                                 builder: builder,
                                 workspaces: workspaces),
                             try nativeCMake(
-                                containerSource: "/core-cmake",
-                                containerBuild: "/build/reactnative",
+                                sandboxSource: "/core-cmake",
+                                sandboxBuild: "/build/reactnative",
                                 arguments: [
                                     "-DFOLLY_DIR=/src/folly",
                                     "-DBOOST_INC=/dependencies/boost/current",
@@ -855,17 +855,17 @@ public enum ReactNativeColliderRecipe {
                                 builder: builder,
                                 workspaces: workspaces,
                                 additionalMounts: [
-                                    OCIMount(
+                                    SandboxMount(
                                         source: boost.path.removingLastComponent(),
                                         target: "/dependencies/boost",
                                         access: .readOnly),
-                                    OCIMount(
+                                    SandboxMount(
                                         source: codegen.path,
                                         target: "/rn-codegen",
                                         access: .readOnly),
                                 ]),
                             try nativeNinja(
-                                containerBuild: "/build/reactnative",
+                                sandboxBuild: "/build/reactnative",
                                 targets: [
                                     "folly_runtime", "jsi", "react_native",
                                     "react_cxx_platform", "yogacore", "worklets", "reanimated",
@@ -877,16 +877,16 @@ public enum ReactNativeColliderRecipe {
                                 builder: builder,
                                 workspaces: workspaces,
                                 additionalMounts: [
-                                    OCIMount(
+                                    SandboxMount(
                                         source: boost.path.removingLastComponent(),
                                         target: "/dependencies/boost",
                                         access: .readOnly),
-                                    OCIMount(
+                                    SandboxMount(
                                         source: codegen.path,
                                         target: "/rn-codegen",
                                         access: .readOnly),
                                 ]),
-                            try nativeContainerOperation(
+                            try nativeSandboxOperation(
                                 root: root,
                                 nodeModules: nodeModules,
                                 builder: builder,
@@ -911,7 +911,7 @@ public enum ReactNativeColliderRecipe {
                                 target: target,
                                 workspaces: workspaces,
                                 additionalMounts: [
-                                    OCIMount(
+                                    SandboxMount(
                                         boundedExport: artifacts,
                                         target: "/export")
                                 ]),
@@ -1020,7 +1020,7 @@ public enum ReactNativeColliderRecipe {
                     codegen.appending("android/app/build/generated/source/codegen/jni")
                 ),
             ]
-        // Read only inside containers, where the checkout and the cache are
+        // Read only inside sandbox, where the checkout and the cache are
         // mounted at their canonical locations, so a link naming this host's
         // paths resolves where it is written and dangles where it is used.
         let links = hostLinks.map { ($0.0, executionPath($0.1)) }
@@ -1311,7 +1311,7 @@ private func commonCMakeArguments(
     compileDefinitions: [String] = [],
     additionalCXXFlags: [String] = []
 ) -> [String] {
-    let sysroot = target.containerSwiftSDKRoot
+    let sysroot = target.sandboxSwiftSDKRoot
     let definitions = compileDefinitions.map { "-D\($0)" }.joined(separator: " ")
     // Compile flags only. `-fuse-ld=lld` lives on the link lines below and
     // nowhere else: CMake forwards these variables to every compile, so a
@@ -1338,8 +1338,8 @@ private func commonCMakeArguments(
         "-DCMAKE_SYSROOT=\(sysroot)",
         "-DCMAKE_C_FLAGS=-idirafter/usr/include -idirafter/usr/include/\(target.gnuArchitecture)",
         "-DCMAKE_CXX_FLAGS=\(joinedCXXFlags)",
-        "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -L\(target.containerSysrootLibraryRoot)",
-        "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -L\(target.containerSysrootLibraryRoot)",
+        "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -L\(target.sandboxSysrootLibraryRoot)",
+        "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -L\(target.sandboxSysrootLibraryRoot)",
         "-DCMAKE_C_COMPILER_LAUNCHER=ccache",
         "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
     ]
@@ -1367,27 +1367,27 @@ private struct ReactNativeBuildWorkspaces {
 }
 
 private func nativeCMake(
-    containerSource: String,
-    containerBuild: String,
+    sandboxSource: String,
+    sandboxBuild: String,
     arguments: [String],
     root: FilePath,
     nodeModules: FilePath,
     environment: [String: String],
     target: NativeLinuxTarget,
-    builder: NativeOCIConfiguration,
+    builder: NativeSandboxConfiguration,
     workspaces: ReactNativeBuildWorkspaces,
     compileDefinitions: [String] = [],
     additionalCXXFlags: [String] = [],
-    additionalMounts: [OCIMount] = []
-) throws -> OCIExecution {
-    return try nativeContainerOperation(
+    additionalMounts: [SandboxMount] = []
+) throws -> SandboxExecution {
+    return try nativeSandboxOperation(
         root: root,
         nodeModules: nodeModules,
         builder: builder,
         command: [
             "cmake",
-            "-S", containerSource,
-            "-B", containerBuild,
+            "-S", sandboxSource,
+            "-B", sandboxBuild,
         ]
             + commonCMakeArguments(
                 target,
@@ -1400,76 +1400,76 @@ private func nativeCMake(
 }
 
 private func nativeNinja(
-    containerBuild: String,
+    sandboxBuild: String,
     targets: [String],
     root: FilePath,
     nodeModules: FilePath,
     environment: [String: String],
     target: NativeLinuxTarget,
-    builder: NativeOCIConfiguration,
+    builder: NativeSandboxConfiguration,
     workspaces: ReactNativeBuildWorkspaces,
-    additionalMounts: [OCIMount] = []
-) throws -> OCIExecution {
-    return try nativeContainerOperation(
+    additionalMounts: [SandboxMount] = []
+) throws -> SandboxExecution {
+    return try nativeSandboxOperation(
         root: root,
         nodeModules: nodeModules,
         builder: builder,
-        command: ["ninja", "-C", containerBuild] + targets,
+        command: ["ninja", "-C", sandboxBuild] + targets,
         environment: environment,
         target: target,
         workspaces: workspaces,
         additionalMounts: additionalMounts)
 }
 
-private func nativeContainerOperation(
+private func nativeSandboxOperation(
     root: FilePath,
     nodeModules: FilePath,
-    builder: NativeOCIConfiguration,
+    builder: NativeSandboxConfiguration,
     command: [String],
     environment: [String: String],
     target: NativeLinuxTarget,
     workspaces: ReactNativeBuildWorkspaces,
-    additionalMounts: [OCIMount] = []
-) throws -> OCIExecution {
-    return OCIExecution(
+    additionalMounts: [SandboxMount] = []
+) throws -> SandboxExecution {
+    return SandboxExecution(
         executionPlatform: .linuxBuild,
         artifactTarget: target.artifactTarget,
-        imageID: builder.imageID,
+        environmentRecord: builder.environmentRecordPath,
         hostname: "native-react-build",
         workingDirectory: "/src",
         hostWorkingDirectory: root,
         mounts: [
-            OCIMount(
+            SandboxMount(
                 source: root.appending("third-party"),
                 target: "/src",
                 access: .readOnly),
-            OCIMount(
+            SandboxMount(
                 source: nodeModules.appending("react-native"),
                 target: "/react-native",
                 access: .readOnly),
-            OCIMount(
+            SandboxMount(
                 source: nodeModules.appending("react-native-worklets"),
                 target: "/worklets",
                 access: .readOnly),
-            OCIMount(
+            SandboxMount(
                 source: nodeModules.appending("react-native-reanimated"),
                 target: "/reanimated",
                 access: .readOnly),
-            OCIMount(
+            SandboxMount(
                 source: root.appending("../core/swiftpm/cmake/reactnative").lexicallyNormalized(),
                 target: "/core-cmake",
                 access: .readOnly),
-            OCIMount(
+            SandboxMount(
                 source: root.appending("../tools").lexicallyNormalized(),
                 target: "/tools",
                 access: .readOnly),
         ] + additionalMounts,
         persistentWorkspaceMounts: [
-            OCIPersistentWorkspaceMount(
+            SandboxPersistentWorkspaceMount(
                 workspace: workspaces.intermediates,
                 target: "/build",
                 access: .readWrite),
-            OCIPersistentWorkspaceMount(
+            SandboxPersistentWorkspaceMount(
                 workspace: workspaces.compilerCache,
                 target: "/ccache",
                 access: .readWrite),
@@ -1479,7 +1479,7 @@ private func nativeContainerOperation(
         privilegePolicy: .prohibitAcquisition,
         processFilesystemPolicy: .standard,
         resourceLimits: .build,
-        containerEnvironment: [
+        sandboxEnvironment: [
             "CCACHE_DIR": "/ccache",
             "PKG_CONFIG_LIBDIR":
                 "/usr/lib/\(target.gnuArchitecture)/pkgconfig:/usr/share/pkgconfig",
@@ -1779,7 +1779,7 @@ private struct GenerateReactNativeCodeAction: ColliderAction {
 private struct RunReactNativeNativeBuildAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let artifactRoots: [FilePath]
-        let pipeline: OCIExecutionPipelineIdentity
+        let pipeline: SandboxExecutionPipelineIdentity
 
         func encode(into encoder: inout IdentityEncoder) {
             encoder.appendSequence(artifactRoots) { $0.append(path: $1) }
@@ -1790,11 +1790,11 @@ private struct RunReactNativeNativeBuildAction: ColliderAction {
     static let kind: ActionKind = "rn.run-native-build"
 
     let artifactRoots: [FilePath]
-    let pipeline: OCIExecutionPipeline
+    let pipeline: SandboxExecutionPipeline
 
-    init(artifactRoots: [FilePath], executions: [OCIExecution]) throws {
+    init(artifactRoots: [FilePath], executions: [SandboxExecution]) throws {
         self.artifactRoots = artifactRoots
-        pipeline = try OCIExecutionPipeline(executions)
+        pipeline = try SandboxExecutionPipeline(executions)
     }
 
     var identity: Identity {

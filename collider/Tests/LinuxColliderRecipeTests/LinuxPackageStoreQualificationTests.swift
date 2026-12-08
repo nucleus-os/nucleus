@@ -235,7 +235,7 @@ func packageQualificationArchiveInspectionKeepsStoreReadOnly(
             return CommandResult(status: 0, standardOutput: "#mtree\n")
         },
         downloads: ActionDownloader { _, _ in },
-        containers: ActionContainerExecutor(
+        sandbox: ActionSandboxExecutor(
             run: { _ in
                 Issue.record("archive inspection must not start another container")
                 return CommandResult(status: 1)

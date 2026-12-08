@@ -13,7 +13,7 @@ import SystemPackage
 /// file keyed by this account and this clone, the same key its own build state
 /// uses, and names that file in `NUCLEUS_HOST_SWIFTPM_DRIVER_DESCRIPTOR`.
 /// Collider never looks for a SwiftPM of its own, so the host and the
-/// containers answer package-graph questions with one implementation.
+/// sandbox answer package-graph questions with one implementation.
 ///
 /// The driver is a tool of the Collider process, like its compiler, rather
 /// than a property of the workspace a context describes: a fixture workspace

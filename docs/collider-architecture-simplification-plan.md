@@ -1,6 +1,6 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phase 1 is complete; Phase 2 is next.
+Status: active. Phases 1 through 3 are complete; Phase 4 is in progress.
 
 ## Invariant
 
@@ -35,6 +35,9 @@ that retires it.
   development session that runs beside an installed one, with its stable
   launcher, is built by Phase 9 of that plan in the Linux artifact graph, not
   by today's shell publication.
+- **Linux actions run natively.** The Linux role runs at real paths like the
+  macOS role, and keeps only a network namespace, which protects the shared
+  product store from undeclared fetches.
 - **swift-build is upstream.** Its fork's patches let host tools and target
   products build against different SDKs in one graph, which native roles never
   do.
@@ -82,6 +85,10 @@ IDs in `TracySystem.cpp` (`83ff8c75`), goes upstream to `wolfpld/tracy`, whose
 
 Gate: protected main is green on both roles with upstream swift-build.
 
+Status: complete. SwiftPM's fork branch `nucleus-6.4.3-upstream-build` pins
+upstream SwiftBuild; both Collider host packages pass, and protected main's
+run for this revision is the gate.
+
 ## Phase 3: Launch the development runtime from its build
 
 `collider run` selects the runtime build task and launches the compositor from
@@ -94,24 +101,38 @@ Gate: `collider run --dry-run` plans the runtime build and nothing else; a
 Linux catalog builds without a shell publication configuration; host tests
 pass.
 
-## Phase 4: Name execution for what it is
+Status: complete. Only `collider run`'s catalog configures the development
+runtime, one task assembles it into a build output, and packaging shares the
+assembly while keeping its generations. Both Collider host packages pass.
 
-Every Linux action is a sandboxed execution that bubblewrap runs over the
-host. Rename the container vocabulary (`OCIExecution`,
-`containerEnvironment`, `LinuxImageLayout`, `NativeOCIConfiguration`, the
-workflow and runtime types) to sandbox terms, along with the live names they
-carry from the builder image: the `native-builder` component and
-`collider/images/native-builder/` (the sandbox entrypoint and SwiftPM overlay
-inputs), `imageID` (the recorded host environment), the manifest's
-`builderImageIdentity`, and every comment that still says builder image or
-container. Narrow `SwiftBuildContext` and
-`IdentityPathMap` to native host contexts plus Android, deleting target-SDK
-triples, cross contexts, and container-to-host path mapping. A persistent
-workspace becomes a task-owned directory in the store; its separate identity
-and volume model are deleted.
+## Phase 4: Run Linux actions natively
 
-Gate: identities of unchanged tasks change at most once, in this phase; host
-tests pass; protected main stays green.
+Every Linux action runs on the host at its real paths, as every macOS action
+already does. The runner is fresh, and identities name declared inputs, so
+filesystem isolation buys nothing a role does not already rely on. The one
+isolation kept is the network: each Linux command runs in its own network
+namespace, so a build cannot fetch what its identity does not name; downloads
+stay host-side, digest-pinned tasks.
+
+Delete the container-execution model the sandbox emulated: `SandboxExecution`
+and its mounts, translated targets, pipelines, and policies; the rebuilt image
+layout and `sandbox/entrypoint.sh`, whose per-command checks become each
+action's own native commands; `IdentityPathMap`'s execution-path mapping;
+`SwiftPMSandboxExecution`, so SwiftPM runs on Linux exactly as on macOS; and
+the bubblewrap mount policy, leaving only the network namespace. Rename the
+`native-builder` component to `sandbox` for the host environment record and
+SwiftPM overlay it still owns, and the manifest's `builderImageIdentity` to
+the host environment identity. A persistent workspace becomes a task-owned
+directory in the store; its separate identity and volume model are deleted.
+Narrow `SwiftBuildContext` to native host contexts plus Android.
+
+Gate: identities of unchanged tasks change at most once, in this phase; no
+source constructs a mount or translates a path; host tests pass; protected
+main stays green.
+
+Progress: the container vocabulary is renamed to sandbox terms, the runtime's
+container configuration is deleted, and the `native-builder` component is the
+`sandbox` component at `collider/sandbox`. Native execution is next.
 
 ## Phase 5: Separate storage inventory, policy, and mutation
 

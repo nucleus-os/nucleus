@@ -1,5 +1,5 @@
 import ColliderCore
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 package enum CompositorEntrypoints {
@@ -24,8 +24,8 @@ public enum CompositorColliderRecipe: ColliderComponent {
         let swiftPM = try context.swiftPM(
             .linux(NativeLinuxTarget.builder.architecture, configuration: .release))
         let native = try context.configuration(
-            NativeBuilderGraphConfiguration.self,
-            for: NativeBuilderColliderRecipe.descriptor.id)
+            SandboxGraphConfiguration.self,
+            for: SandboxColliderRecipe.descriptor.id)
         let test = testDRMGPU(
             root: root,
             environment: context.environment,

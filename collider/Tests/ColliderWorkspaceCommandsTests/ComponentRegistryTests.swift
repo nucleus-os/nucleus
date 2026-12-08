@@ -9,7 +9,7 @@ import CoreColliderRecipe
 import Foundation
 import LinuxColliderRecipe
 import LinuxPackageContracts
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import ReactNativeColliderRecipe
 import ReleaseGateColliderRecipe
 import ShellColliderRecipe
@@ -29,7 +29,7 @@ private let fixtureSwiftPackageRoot = FilePath("/workspace")
     let placement = fixturePlacement(workspace: root)
     var imageBuilder = TaskBuilder(
         id: TaskID(rawValue: "fixture.image"), component: ComponentID(rawValue: "fixture"))
-    let image = try imageBuilder.output(
+    let environmentRecord = try imageBuilder.output(
         "image", path: FilePath("/cache/image"), validation: .regularFile)
     func invocation(packageRoot: FilePath, scratch: String) -> SwiftPMInvocation {
         SwiftPMInvocation(
@@ -37,10 +37,11 @@ private let fixtureSwiftPackageRoot = FilePath("/workspace")
                 packageRoot: packageRoot, configuration: .release,
                 target: .host(identity: "aarch64-unknown-linux-gnu"),
                 toolchainIdentity: "fixture",
-                execution: .oci(
-                    SwiftPMOCIExecution(
+                execution: .sandbox(
+                    SwiftPMSandboxExecution(
                         executionPlatform: .linuxX86_64Native, artifactTarget: .linuxX86_64,
-                        image: image, hostname: "fixture", hostWorkingDirectory: packageRoot,
+                        environmentRecord: environmentRecord, hostname: "fixture",
+                        hostWorkingDirectory: packageRoot,
                         mounts: [], hostDependencyCache: FilePath("/cache/dependencies")))),
             scratchPath: FilePath(scratch))
     }
@@ -312,7 +313,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     let storageOwners = Dictionary(
         uniqueKeysWithValues: withoutLinuxOperations.storage.map { ($0.id, $0.owner.rawValue) })
     #expect(storageOwners["collider-state"] == ColliderStorageComponent.descriptor.id.rawValue)
-    #expect(storageOwners["native-builder-metadata"] == "native")
+    #expect(storageOwners["sandbox-metadata"] == "sandbox")
     #expect(storageOwners["core-skia-inputs"] == "core")
     #expect(storageOwners["rn-boost-inputs"] == "rn")
     #expect(storageOwners["linux-x86_64-runtime-generations"] == "linux")
@@ -322,37 +323,37 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(storageOwners["cef-distributions"] == "cef")
     let swiftPMOverlayArtifact = try #require(
         withoutLinuxOperations.tasks.first {
-            $0.id == NativeBuilderTaskIDs.swiftPMOverlayArtifact
+            $0.id == SandboxTaskIDs.swiftPMOverlayArtifact
         })
     #expect(
         swiftPMOverlayArtifact.dependencies.contains(
-            NativeBuilderTaskIDs.swiftPMOverlayBuild))
-    #expect(swiftPMOverlayArtifact.action?.kind == "native.assemble-swiftpm-overlay")
-    let nativeBuilderDependencies = try #require(
+            SandboxTaskIDs.swiftPMOverlayBuild))
+    #expect(swiftPMOverlayArtifact.action?.kind == "sandbox.assemble-swiftpm-overlay")
+    let sandboxHostEnvironment = try #require(
         withoutLinuxOperations.tasks.first {
-            $0.id == NativeBuilderTaskIDs.dependencies
+            $0.id == SandboxTaskIDs.dependencies
         })
-    #expect(nativeBuilderDependencies.dependencies.isEmpty)
+    #expect(sandboxHostEnvironment.dependencies.isEmpty)
     #expect(
-        nativeBuilderDependencies.action?.kind
-            == "native.record-host-environment")
+        sandboxHostEnvironment.action?.kind
+            == "sandbox.record-host-environment")
     let overlayInputs = ArtifactInput.file(
         root.appending(
-            "collider/images/native-builder/swiftpm-overlay-inputs.json"))
-    #expect(!nativeBuilderDependencies.inputs.contains(overlayInputs))
+            "collider/sandbox/swiftpm-overlay-inputs.json"))
+    #expect(!sandboxHostEnvironment.inputs.contains(overlayInputs))
     #expect(
-        !nativeBuilderDependencies.dependencies.contains(
-            NativeBuilderTaskIDs.swiftPMOverlayArtifact))
+        !sandboxHostEnvironment.dependencies.contains(
+            SandboxTaskIDs.swiftPMOverlayArtifact))
     #expect(swiftPMOverlayArtifact.inputs.contains(overlayInputs))
     let selectedNativeBootstrap = Set(
         try selectedTasks(
             in: withoutLinuxOperations,
             entrypoint: .bootstrap,
-            selection: "native-builder"))
-    #expect(selectedNativeBootstrap.contains(NativeBuilderTaskIDs.dependencies))
+            selection: "sandbox"))
+    #expect(selectedNativeBootstrap.contains(SandboxTaskIDs.dependencies))
     #expect(
         selectedNativeBootstrap.contains(
-            NativeBuilderTaskIDs.swiftPMOverlayArtifact))
+            SandboxTaskIDs.swiftPMOverlayArtifact))
     let persistentWorkspaces = withoutLinuxOperations.components.flatMap(
         \.persistentWorkspaces)
     #expect(
@@ -507,9 +508,9 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
                 "collider-cli:nucleus-linux-assembler"
             ])
         let assembler = try #require(task.swiftProducts.first)
-        if case .oci(let execution) = assembler.invocation.context.execution {
+        if case .sandbox(let execution) = assembler.invocation.context.execution {
             #expect(
-                execution.containerEnvironment["PKG_CONFIG_PATH"]
+                execution.sandboxEnvironment["PKG_CONFIG_PATH"]
                     == fixturePlacement.executionPath(
                         fixtureRepositoryRoot.appending("swift-sdk/pkgconfig")))
             // Package-root views are preparation artifacts: they order the
@@ -529,7 +530,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
                         && $0.target == fixturePlacement.executionPath(fixtureRepositoryRoot)
                 })
         } else {
-            Issue.record("the runtime assembler must execute in OCI")
+            Issue.record("the runtime assembler must execute in Sandbox")
         }
         #expect(
             assembler.inputs.contains {
@@ -555,19 +556,19 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         #expect(action.requirements.networkAccess == .none)
         #expect(task.locks.count == 1)
         let execution = try #require(
-            try await ociExecutions(
+            try await sandboxExecutions(
                 in: action,
                 files: nativePackageObservationFileSystem()
             ).first)
         #expect(
             execution.resourceLimits.cpuCount
-                == OCIResourceLimits.build.cpuCount)
+                == SandboxResourceLimits.build.cpuCount)
         #expect(execution.executionPlatform == .linuxX86_64Native)
         #expect(execution.artifactTarget.architecture == architecture)
         #expect(execution.executableRequirements.isEmpty)
         #expect(
             execution.mounts.contains(
-                OCIMount(
+                SandboxMount(
                     source: sourceSnapshotOutput.removingLastComponent(),
                     target: fixturePlacement.executionPath(
                         sourceSnapshotOutput.removingLastComponent()),
@@ -622,7 +623,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         let qualificationAction = try #require(qualification.action)
         #expect(qualificationAction.kind == "linux.qualify-runtime-packages")
         #expect(qualificationAction.requirements.networkAccess == .none)
-        let qualificationExecutions = try await ociExecutions(
+        let qualificationExecutions = try await sandboxExecutions(
             in: qualificationAction)
         #expect(
             qualificationExecutions.count
@@ -692,49 +693,50 @@ private func nativePackageObservationFileSystem() -> ActionFileSystem {
         write: { _, _ in })
 }
 
-private func fixtureNativeBuilder(
-    imageID: FilePath,
+private func fixtureSandbox(
+    environmentRecordPath: FilePath,
     ccache: FilePath,
     environment: [String: String]
-) throws -> NativeOCIConfiguration {
+) throws -> NativeSandboxConfiguration {
     var producer = TaskBuilder(
-        id: TaskID(rawValue: "native.builder-dependencies"),
-        component: ComponentID(rawValue: "native"))
-    let image: ArtifactReference = try producer.output(
+        id: TaskID(rawValue: "sandbox.host-environment"),
+        component: ComponentID(rawValue: "sandbox"))
+    let environmentRecord: ArtifactReference = try producer.output(
         "image-id",
-        path: imageID,
+        path: environmentRecordPath,
         validation: .regularFile)
     var overlayProducer = TaskBuilder(
-        id: TaskID(rawValue: "native.swiftpm-overlay-artifact"),
-        component: ComponentID(rawValue: "native"))
+        id: TaskID(rawValue: "sandbox.swiftpm-overlay-artifact"),
+        component: ComponentID(rawValue: "sandbox"))
     let swiftPMOverlay: ArtifactReference = try overlayProducer.output(
         "root",
-        path: imageID.removingLastComponent().appending("swiftpm-overlay/artifact"),
+        path: environmentRecordPath.removingLastComponent().appending("swiftpm-overlay/artifact"),
         validation: .nonEmptyDirectory)
     var nucleusViewProducer = TaskBuilder(
-        id: TaskID(rawValue: "native.package-root-view.nucleus"),
-        component: ComponentID(rawValue: "native"))
+        id: TaskID(rawValue: "sandbox.package-root-view.nucleus"),
+        component: ComponentID(rawValue: "sandbox"))
     let nucleusPackageRootView: ArtifactReference = try nucleusViewProducer.output(
         "view",
-        path: imageID.removingLastComponent().appending("package-root-views/nucleus"),
+        path: environmentRecordPath.removingLastComponent().appending("package-root-views/nucleus"),
         validation: .nonEmptyDirectory)
     var assemblerViewProducer = TaskBuilder(
-        id: TaskID(rawValue: "native.package-root-view.assembler"),
-        component: ComponentID(rawValue: "native"))
+        id: TaskID(rawValue: "sandbox.package-root-view.assembler"),
+        component: ComponentID(rawValue: "sandbox"))
     let assemblerPackageRootView: ArtifactReference = try assemblerViewProducer.output(
         "view",
-        path: imageID.removingLastComponent().appending("package-root-views/assembler"),
+        path: environmentRecordPath.removingLastComponent().appending(
+            "package-root-views/assembler"),
         validation: .nonEmptyDirectory)
-    return NativeOCIConfiguration(
-        base: NativeOCIBaseConfiguration(
-            image: image,
+    return NativeSandboxConfiguration(
+        base: NativeSandboxBaseConfiguration(
+            environmentRecord: environmentRecord,
             swiftPMOverlay: swiftPMOverlay,
             ccache: ccache,
             environment: environment,
             swiftPMOverlayRevision:
                 "5f40ba93598ca18b00c114e6dad28acdeebbbb60",
             androidNDKRoot: "/opt/android-ndk-r30"),
-        nativeSysroot: image,
+        nativeSysroot: environmentRecord,
         packageRootViews: [
             ComponentRegistry.nucleusPackageRootViewIdentifier: nucleusPackageRootView,
             ComponentRegistry.assemblerPackageRootViewIdentifier: assemblerPackageRootView,
@@ -786,8 +788,8 @@ private func fixtureReactNativeNodeModules(
             root: fixtureRepositoryRoot,
             environment: environment,
             runtime: ColliderRuntime()))
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
         environment: environment)
     let invocation = try await registry.linuxSwiftPMInvocation(
@@ -801,7 +803,7 @@ private func fixtureReactNativeNodeModules(
     #expect(
         invocation.context.toolchainIdentity.contains(
             "swiftpm-overlay-5f40ba93598ca18b00c114e6dad28acdeebbbb60"))
-    guard case .oci(let execution) = invocation.context.execution else {
+    guard case .sandbox(let execution) = invocation.context.execution else {
         Issue.record("Linux SwiftPM builds must execute in the build sandbox")
         return
     }
@@ -828,15 +830,15 @@ private func fixtureReactNativeNodeModules(
     #expect(mounts.allSatisfy { $0.isReadOnly })
     #expect(
         mounts.contains(
-            OCIMount(
+            SandboxMount(
                 source: builder.swiftPMOverlay.path,
                 target: "/swiftpm-overlay",
                 access: .readOnly)))
     #expect(
-        execution.containerEnvironment["PATH"]?.hasPrefix(
+        execution.sandboxEnvironment["PATH"]?.hasPrefix(
             "/swiftpm-overlay/usr/bin:/opt/swift/usr/bin:") == true)
     let targetLibraryRoots = try #require(
-        execution.containerEnvironment["NUCLEUS_TARGET_LIBRARY_PATH"]
+        execution.sandboxEnvironment["NUCLEUS_TARGET_LIBRARY_PATH"]
     ).split(separator: ":").map(String.init)
     #expect(
         targetLibraryRoots.dropLast(2).last?.hasSuffix(
@@ -864,16 +866,16 @@ private func fixtureReactNativeNodeModules(
             root: fixtureRepositoryRoot,
             environment: environment,
             runtime: ColliderRuntime()))
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
         environment: environment)
     let invocation = try await registry.linuxSwiftPMInvocation(
         architecture: .x86_64,
         builder: builder,
         checkoutRoots: [fixtureRepositoryRoot.appending("core/swift")])
-    guard case .oci(let execution) = invocation.context.execution else {
-        Issue.record("Linux SwiftPM builds must execute in OCI")
+    guard case .sandbox(let execution) = invocation.context.execution else {
+        Issue.record("Linux SwiftPM builds must execute in Sandbox")
         return
     }
     let placement = registry.context.identityPathMap
@@ -992,7 +994,7 @@ private func fixtureReactNativeNodeModules(
             #expect(command.arguments.contains("--cache-dir"))
             return CommandResult(status: 0)
         })
-    #expect(execution.ociExecutions.isEmpty)
+    #expect(execution.sandboxExecutions.isEmpty)
     #expect(
         staged.withLock { $0 } == [
             "bun.lock", "package.json", "packages/app/package.json",
@@ -1084,13 +1086,13 @@ private func fixtureReactNativeNodeModules(
     #expect(
         nativeTestRequirement.invocation.context.maximumParallelism
             == SwiftBuildContext.defaultMaximumParallelism)
-    if case .oci(let execution) = nativeTestRequirement.invocation.context.execution {
+    if case .sandbox(let execution) = nativeTestRequirement.invocation.context.execution {
         #expect(execution.resourceLimits == .build)
         #expect(
             execution.resourceLimits.cpuCount
-                == OCIResourceLimits.build.cpuCount)
+                == SandboxResourceLimits.build.cpuCount)
     } else {
-        Issue.record("native Linux tests must execute in the ARM64 OCI builder")
+        Issue.record("native Linux tests must execute in the ARM64 Sandbox builder")
     }
     let all = try selectedTestTasks(in: catalog, selection: nil).map(\.rawValue)
 
@@ -1196,7 +1198,7 @@ private func fixtureReactNativeNodeModules(
         #expect(task.outputs.allSatisfy { $0.validation == .symlinkTarget })
         let action = try #require(task.action)
         #expect(action.kind == "linux.publish-runtime-artifact")
-        let execution = try #require(try await ociExecutions(in: action).first)
+        let execution = try #require(try await sandboxExecutions(in: action).first)
         #expect(execution.executionPlatform == .linuxX86_64Native)
         #expect(execution.artifactTarget.architecture == architecture)
         #expect(execution.executableRequirements.isEmpty)
@@ -1223,7 +1225,7 @@ private func fixtureReactNativeNodeModules(
         #expect(assemblyRoots.contains { $0.hasSuffix("/wayland/lib") })
         #expect(!execution.command.contains("swift"))
         #expect(
-            execution.containerEnvironment["LD_LIBRARY_PATH"]
+            execution.sandboxEnvironment["LD_LIBRARY_PATH"]
                 == "/opt/swift/usr/lib/swift/linux")
     }
 }
@@ -1613,7 +1615,7 @@ private func artifactInput(
     #expect(
         releaseTasks.allSatisfy { task in
             guard task.swiftTests.count == 1,
-                case .oci(let execution) =
+                case .sandbox(let execution) =
                     task.swiftTests[0].invocation.context.execution
             else { return false }
             return execution.executionPlatform == .linuxX86_64Native
@@ -1700,8 +1702,8 @@ private func artifactInput(
         .deletingLastPathComponent()
         .deletingLastPathComponent()
     let root = FilePath(workspace.appendingPathComponent("swift-wayland").path)
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
         environment: ["PATH": "/usr/bin"])
     let nativeSDK = try WaylandColliderRecipe.buildNativeSDK(
@@ -1724,11 +1726,11 @@ private func artifactInput(
                     name: "nucleus-swift-6.4-linux",
                     targetTriple: "x86_64-unknown-linux-gnu"),
                 toolchainIdentity: "swiftc@fixture",
-                execution: .oci(
-                    SwiftPMOCIExecution(
+                execution: .sandbox(
+                    SwiftPMSandboxExecution(
                         executionPlatform: .linuxX86_64Native,
                         artifactTarget: .linuxX86_64,
-                        image: builder.image,
+                        environmentRecord: builder.environmentRecord,
                         hostname: "swift-wayland-fixture",
                         hostWorkingDirectory: root,
                         mounts: [],
@@ -1744,7 +1746,7 @@ private func artifactInput(
         Issue.record("Wayland generation must be one recipe-owned action")
         return
     }
-    let generationContainers = try await ociExecutions(
+    let generationContainers = try await sandboxExecutions(
         in: task.action,
         files: nonEmptyDirectoryActionFileSystem()
     ).filter { $0.hostname == "wayland-source-generation" }
@@ -1804,8 +1806,8 @@ private func artifactInput(
             to: URL(fileURLWithPath: directory.appending("committed.source").string))
     }
 
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
         environment: ["PATH": "/usr/bin"])
     let nativeSDK = try WaylandColliderRecipe.buildNativeSDK(
@@ -1827,11 +1829,11 @@ private func artifactInput(
                     name: "nucleus-swift-6.4-linux",
                     targetTriple: "x86_64-unknown-linux-gnu"),
                 toolchainIdentity: "swiftc@fixture",
-                execution: .oci(
-                    SwiftPMOCIExecution(
+                execution: .sandbox(
+                    SwiftPMSandboxExecution(
                         executionPlatform: .linuxX86_64Native,
                         artifactTarget: .linuxX86_64,
-                        image: builder.image,
+                        environmentRecord: builder.environmentRecord,
                         hostname: "swift-wayland-fixture",
                         hostWorkingDirectory: root,
                         mounts: [],
@@ -1846,7 +1848,7 @@ private func artifactInput(
         logger: ActionLogger { _ in },
         commands: ActionCommandExecutor { _ in CommandResult(status: 1) },
         downloads: ActionDownloader { _, _ in },
-        containers: ActionContainerExecutor(run: { _ in CommandResult(status: 1) }))
+        sandbox: ActionSandboxExecutor(run: { _ in CommandResult(status: 1) }))
 
     // A failed generation leaves the committed sources exactly as it found
     // them, because it never had any business writing them.
@@ -1865,7 +1867,7 @@ private func artifactInput(
         logger: ActionLogger { _ in },
         commands: ActionCommandExecutor { _ in CommandResult(status: 1) },
         downloads: ActionDownloader { _, _ in },
-        containers: ActionContainerExecutor(run: { execution in
+        sandbox: ActionSandboxExecutor(run: { execution in
             for mount in execution.mounts
             where mount.purpose == .boundedExport
                 && mount.source.starts(with: generationRoot)
@@ -1895,14 +1897,14 @@ private func artifactInput(
     }
 }
 
-@Test func skiaRecipesUseTheIsolatedNativeBuilder() async throws {
+@Test func skiaRecipesUseTheSandbox() async throws {
     let root = fixtureRepositoryRoot.appending("core")
     let environment = [
         "PATH": "/usr/bin",
         "NUCLEUS_ANDROID_NDK_HOME": "/opt/android-ndk",
     ]
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
         environment: environment)
     let linuxX86_64 = NativeLinuxTarget(architecture: .x86_64)
@@ -1944,10 +1946,10 @@ private func artifactInput(
     #expect(
         Set(gnInstall.dependencies) == [
             CoreTaskIDs.gnDownload,
-            NativeBuilderTaskIDs.dependencies,
+            SandboxTaskIDs.dependencies,
         ])
     #expect(gnInstall.assessmentPolicy == .incremental)
-    let gnExecutions = try await ociExecutions(in: gnInstall.action)
+    let gnExecutions = try await sandboxExecutions(in: gnInstall.action)
     #expect(gnExecutions.count == 1)
     #expect(gnExecutions[0].command == ["extract-gn"])
     #expect(gnExecutions[0].executionPlatform == .linuxX86_64Native)
@@ -1960,7 +1962,7 @@ private func artifactInput(
         sources: sources,
         builder: builder
     ).task
-    let linuxExecutions = try await ociExecutions(in: linuxTask.action)
+    let linuxExecutions = try await sandboxExecutions(in: linuxTask.action)
     // The build reads a Collider-owned view as its source root, beside the
     // checkout and the DEPS checkouts the view links to. Nothing is mounted
     // inside another read-only share, so no mountpoint has to exist in a
@@ -1992,7 +1994,7 @@ private func artifactInput(
         sources: sources,
         builder: builder
     ).task
-    let androidExecutions = try await ociExecutions(in: androidTask.action)
+    let androidExecutions = try await sandboxExecutions(in: androidTask.action)
     #expect(
         androidExecutions[0].command.contains {
             $0.contains(#"target_ar="/usr/bin/llvm-ar""#)
@@ -2015,19 +2017,19 @@ private func artifactInput(
             continue
         }
         #expect(action.kind == "core.build-skia")
-        let executions = try await ociExecutions(in: task.action)
+        let executions = try await sandboxExecutions(in: task.action)
         #expect(executions.count == 3)
         #expect(executions.allSatisfy { $0.executableRequirements.isEmpty })
-        #expect(executions.allSatisfy { $0.imageID == builder.imageID })
+        #expect(executions.allSatisfy { $0.environmentRecord == builder.environmentRecordPath })
         #expect(
             executions.allSatisfy {
                 $0.mounts.contains(
-                    OCIMount(
+                    SandboxMount(
                         source: sources.sourceViewPath,
                         target: "/src",
                         access: .readOnly))
                     && $0.mounts.contains(
-                        OCIMount(
+                        SandboxMount(
                             source: root.appending("third-party/skia"),
                             target: "/skia",
                             access: .readOnly))
@@ -2083,8 +2085,8 @@ private func artifactInput(
         "PATH": "/usr/bin",
         "NUCLEUS_ANDROID_NDK_HOME": "/opt/android-ndk",
     ]
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
         environment: environment)
     let sources = try CoreColliderRecipe.prepareSkiaDependencies(
@@ -2109,7 +2111,7 @@ private func artifactInput(
         logger: ActionLogger { _ in },
         commands: ActionCommandExecutor { _ in CommandResult(status: 1) },
         downloads: ActionDownloader { _, _ in },
-        containers: ActionContainerExecutor(run: { _ in CommandResult(status: 0) }))
+        sandbox: ActionSandboxExecutor(run: { _ in CommandResult(status: 0) }))
 
     try await action.execute(in: context)
 
@@ -2119,11 +2121,11 @@ private func artifactInput(
     #expect(FileManager.default.fileExists(atPath: marker.path))
 }
 
-@Test func reactNativeSupportRecipesUseTheIsolatedNativeBuilder() async throws {
+@Test func reactNativeSupportRecipesUseTheSandbox() async throws {
     let root = FilePath("/workspace/react-native")
     let environment = ["PATH": "/usr/bin"]
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
         environment: environment)
     let target = NativeLinuxTarget(architecture: .x86_64)
@@ -2176,14 +2178,14 @@ private func artifactInput(
             continue
         }
         #expect(action.kind == "rn.run-native-build")
-        let nativeOperations = try await ociExecutions(in: task.action)
+        let nativeOperations = try await sandboxExecutions(in: task.action)
         #expect(!nativeOperations.isEmpty)
         let usesExpectedMounts = nativeOperations.allSatisfy { operation in
             let workspaceTargets = Set(
                 operation.persistentWorkspaceMounts.map { $0.target })
             return operation.command.first == "react-native"
                 && operation.mounts.contains(
-                    OCIMount(
+                    SandboxMount(
                         source: root.appending("third-party"),
                         target: "/src",
                         access: .readOnly))
@@ -2203,8 +2205,8 @@ private func artifactInput(
         #expect(workspaceKeys == ["rn-\(component)-intermediates", "rn-\(component)-ccache"])
         let configuresToolchain = nativeOperations.allSatisfy { operation in
             let invokesCMake = operation.command.contains("cmake")
-            return operation.containerEnvironment["CCACHE_DIR"] == "/ccache"
-                && operation.containerEnvironment["LD_LIBRARY_PATH"] == nil
+            return operation.sandboxEnvironment["CCACHE_DIR"] == "/ccache"
+                && operation.sandboxEnvironment["LD_LIBRARY_PATH"] == nil
                 && operation.command.contains("-DCMAKE_C_COMPILER=/usr/bin/clang")
                     == invokesCMake
                 && operation.command.contains("-DCMAKE_CXX_COMPILER=/usr/bin/clang++")
@@ -2214,7 +2216,7 @@ private func artifactInput(
     }
     #expect(
         Set(runtime.task.dependencies) == [
-            NativeBuilderTaskIDs.dependencies,
+            SandboxTaskIDs.dependencies,
             TaskID(rawValue: "rn.support.linux-x86_64"),
             TaskID(rawValue: "rn.codegen"),
             TaskID(rawValue: "rn.boost"),
@@ -2226,8 +2228,8 @@ private func artifactInput(
 @Test func hermesRecipeBuildsAndMergesInsideTheLinuxBuilder() async throws {
     let root = FilePath("/workspace/react-native")
     let environment = ["PATH": "/usr/bin"]
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
         environment: environment)
     let task = try ReactNativeColliderRecipe.buildHermes(
@@ -2248,7 +2250,7 @@ private func artifactInput(
         return
     }
     #expect(action.kind == "rn.run-native-build")
-    let executions = try await ociExecutions(in: task.action)
+    let executions = try await sandboxExecutions(in: task.action)
     try #require(executions.count == 4)
     let configure = executions[0]
     let build = executions[1]
@@ -2290,8 +2292,8 @@ private func artifactInput(
     let root = FilePath("/workspace/swift-wayland")
     let sdkRoot = FilePath("/cache/native-sdk/linux-x86_64")
     let environment = ["PATH": "/usr/bin"]
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
         environment: environment)
     let artifacts = try WaylandColliderRecipe.buildNativeSDK(
@@ -2302,13 +2304,13 @@ private func artifactInput(
         builder: builder)
     let task = artifacts.task
 
-    #expect(Set(task.dependencies) == [NativeBuilderTaskIDs.dependencies])
+    #expect(Set(task.dependencies) == [SandboxTaskIDs.dependencies])
     #expect(
         artifacts.scanner.path
             == FilePath("/cache/native-sdk/linux-x86_64/wayland/bin/wayland-scanner"))
     #expect(task.action?.kind == "wayland.build-native-sdk")
     let configure = try #require(
-        try await ociExecutions(in: task.action).first {
+        try await sandboxExecutions(in: task.action).first {
             $0.command.starts(with: ["wayland", "bash", "-lc"])
         })
     let setup = try #require(configure.command.last)
@@ -2482,13 +2484,13 @@ private func artifactInput(
     #expect(strings.contains("/workspace/collider/Sources"))
 }
 
-@Test func reactNativeSDKPublishesArchitectureMatchedContainerArtifacts() throws {
+@Test func reactNativeSDKPublishesArchitectureMatchedSandboxArtifacts() throws {
     let root = FilePath("/workspace/react-native")
     let sdkRoot = FilePath("/cache/native-sdk/linux-x86_64")
     let target = NativeLinuxTarget(architecture: .x86_64)
     let environment = ["PATH": "/usr/bin"]
-    let builder = try fixtureNativeBuilder(
-        imageID: FilePath("/cache/native/image-id"),
+    let builder = try fixtureSandbox(
+        environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/ccache/native"),
         environment: environment)
     let boost = try ReactNativeColliderRecipe.provisionBoost(

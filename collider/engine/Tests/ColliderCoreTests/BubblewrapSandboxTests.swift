@@ -134,7 +134,6 @@ private struct SandboxedCommandAction: ColliderAction {
     }
     let runtime = ColliderRuntime(
         downloadCacheRoot: root.appending("downloads"),
-        ociConfiguration: .engineDefault,
         nativeLinux: .sandbox(
             BubblewrapSandbox(
                 executable: "/usr/bin/bwrap",
@@ -161,28 +160,28 @@ private struct SandboxedCommandAction: ColliderAction {
 }
 #endif
 
-@Test func containerExecutionsRunAgainstTheHostImageLayout() {
-    let layout = LinuxImageLayout(
+@Test func sandboxExecutionsRunAgainstTheHostImageLayout() {
+    let layout = LinuxSandboxLayout(
         binds: [.init(source: "/host/swift", target: "/opt/swift")],
         entrypoint: "/checkout/entrypoint.sh",
         environment: ["HOME": "/home/nucleus-build", "PATH": "/opt/swift/usr/bin:/usr/bin"])
-    let execution = OCIExecution(
+    let execution = SandboxExecution(
         executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64,
-        imageID: "/store/image-id",
+        environmentRecord: "/store/image-id",
         hostname: "native-build",
         workingDirectory: "/src",
         hostWorkingDirectory: "/checkout",
         mounts: [
-            OCIMount(source: "/checkout", target: "/src", access: .readOnly),
-            OCIMount(boundedExport: "/store/out", target: "/output"),
+            SandboxMount(source: "/checkout", target: "/src", access: .readOnly),
+            SandboxMount(boundedExport: "/store/out", target: "/output"),
         ],
         userPolicy: .builder,
         capabilityPolicy: .dropAll,
         privilegePolicy: .prohibitAcquisition,
         processFilesystemPolicy: .standard,
         resourceLimits: .build,
-        containerEnvironment: ["PATH": "/custom"],
+        sandboxEnvironment: ["PATH": "/custom"],
         command: ["swiftpm", "build"],
         environment: [:],
         output: .logged)

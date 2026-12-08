@@ -83,19 +83,19 @@ public struct TaskExecutionOptions: Sendable {
 /// machinery than the wall clock it saves is worth.
 public struct TaskLaneLimits: Hashable, Sendable {
     public let lightweight: Int
-    public let oci: Int
+    public let sandbox: Int
 
-    public init(lightweight: Int = 4, oci: Int = 1) {
+    public init(lightweight: Int = 4, sandbox: Int = 1) {
         precondition(lightweight > 0)
-        precondition(oci > 0)
+        precondition(sandbox > 0)
         self.lightweight = lightweight
-        self.oci = oci
+        self.sandbox = sandbox
     }
 
     fileprivate func limit(for lane: TaskExecutionLane) -> Int {
         switch lane {
         case .lightweight: lightweight
-        case .oci: oci
+        case .sandbox: sandbox
         case .hostExclusive: 1
         }
     }
@@ -105,7 +105,7 @@ public struct TaskExecutionReport: Codable, Sendable {
     public let plan: [TaskPlanEntry]
     public let executed: [TaskID]
     public let taskTimings: [TaskExecutionTiming]
-    public let containerExecutionTimings: [TaskContainerExecutionTiming]
+    public let sandboxExecutionTimings: [TaskSandboxExecutionTiming]
     public let planningDurationNanoseconds: UInt64
     public let selectedInputHashingDurationNanoseconds: UInt64
     public let swiftPMInvocationCount: Int
@@ -117,7 +117,7 @@ public struct TaskExecutionReport: Codable, Sendable {
         plan: [TaskPlanEntry],
         executed: [TaskID],
         taskTimings: [TaskExecutionTiming],
-        containerExecutionTimings: [TaskContainerExecutionTiming],
+        sandboxExecutionTimings: [TaskSandboxExecutionTiming],
         planningDurationNanoseconds: UInt64,
         selectedInputHashingDurationNanoseconds: UInt64,
         swiftPMInvocationCount: Int,
@@ -128,7 +128,7 @@ public struct TaskExecutionReport: Codable, Sendable {
         self.plan = plan
         self.executed = executed
         self.taskTimings = taskTimings
-        self.containerExecutionTimings = containerExecutionTimings
+        self.sandboxExecutionTimings = sandboxExecutionTimings
         self.planningDurationNanoseconds = planningDurationNanoseconds
         self.selectedInputHashingDurationNanoseconds =
             selectedInputHashingDurationNanoseconds
@@ -156,15 +156,15 @@ public struct TaskExecutionTiming: Codable, Sendable {
     }
 }
 
-public struct TaskContainerExecutionTiming: Codable, Sendable {
+public struct TaskSandboxExecutionTiming: Codable, Sendable {
     public let task: TaskID
     public let executionIndex: Int
-    public let timings: OCIExecutionTimings
+    public let timings: SandboxExecutionTimings
 
     public init(
         task: TaskID,
         executionIndex: Int,
-        timings: OCIExecutionTimings
+        timings: SandboxExecutionTimings
     ) {
         self.task = task
         self.executionIndex = executionIndex
@@ -286,7 +286,7 @@ private func estimatedCriticalPathPriorities(
         return switch plan.lane {
         case .lightweight: 1_000_000_000
         case .hostExclusive: 10_000_000_000
-        case .oci: 60_000_000_000
+        case .sandbox: 60_000_000_000
         }
     }
 
@@ -440,7 +440,7 @@ extension ColliderRuntime {
                 plan: reportedPlan,
                 executed: [],
                 taskTimings: [],
-                containerExecutionTimings: [],
+                sandboxExecutionTimings: [],
                 planningDurationNanoseconds: planningDurationNanoseconds,
                 selectedInputHashingDurationNanoseconds:
                     selectedInputHashingDurationNanoseconds,
@@ -528,7 +528,7 @@ extension ColliderRuntime {
         // `taskTimings` holds only tasks the group returned, so failed and
         // cancelled work never reaches it.
         defer { recordingCompletedTimings?(taskTimings, swiftBuildPlans + plan) }
-        var containerExecutionTimings: [TaskContainerExecutionTiming] = []
+        var sandboxExecutionTimings: [TaskSandboxExecutionTiming] = []
         var running: [ScheduledTask: TaskExecutionLane] = [:]
         var runningClaims: [ScheduledTask: [PlannedTaskClaim]] = [:]
         var readySince: [ScheduledTask: ContinuousClock.Instant] = [:]
@@ -919,10 +919,10 @@ extension ColliderRuntime {
                         task: taskID,
                         durationNanoseconds: finished.durationNanoseconds,
                         schedulingWaitNanoseconds: schedulingWaitByTask[taskID, default: 0]))
-                for (index, observation) in finished.observations.containerExecutions.enumerated() {
+                for (index, observation) in finished.observations.sandboxExecutions.enumerated() {
                     guard let timings = observation.timings else { continue }
-                    containerExecutionTimings.append(
-                        TaskContainerExecutionTiming(
+                    sandboxExecutionTimings.append(
+                        TaskSandboxExecutionTiming(
                             task: finished.task,
                             executionIndex: index,
                             timings: timings))
@@ -956,7 +956,7 @@ extension ColliderRuntime {
             plan: swiftBuildPlans + plan,
             executed: executed,
             taskTimings: taskTimings,
-            containerExecutionTimings: containerExecutionTimings,
+            sandboxExecutionTimings: sandboxExecutionTimings,
             planningDurationNanoseconds: planningDurationNanoseconds,
             selectedInputHashingDurationNanoseconds:
                 selectedInputHashingDurationNanoseconds,

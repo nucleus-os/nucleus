@@ -13,7 +13,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
         let productStoreReceipt: FilePath
         let qualificationRoot: FilePath
         let assemblerExecutable: FilePath
-        let builderImageID: FilePath
+        let hostEnvironmentID: FilePath
 
         package func encode(into encoder: inout IdentityEncoder) {
             encoder.append(family.rawValue)
@@ -22,7 +22,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             encoder.append(path: productStoreReceipt)
             encoder.append(path: qualificationRoot)
             encoder.append(path: assemblerExecutable)
-            encoder.append(path: builderImageID)
+            encoder.append(path: hostEnvironmentID)
         }
     }
 
@@ -35,7 +35,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
     private let productStoreReceipt: FilePath
     private let qualificationRoot: FilePath
     private let assemblerExecutable: FilePath
-    private let builderImageID: FilePath
+    private let hostEnvironmentID: FilePath
     package let environment: [String: String]
 
     package init(
@@ -45,7 +45,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
         productStoreReceipt: FilePath,
         qualificationRoot: FilePath,
         assemblerExecutable: FilePath,
-        builderImageID: FilePath,
+        hostEnvironmentID: FilePath,
         environment: [String: String]
     ) {
         self.family = family
@@ -54,7 +54,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
         self.productStoreReceipt = productStoreReceipt
         self.qualificationRoot = qualificationRoot
         self.assemblerExecutable = assemblerExecutable
-        self.builderImageID = builderImageID
+        self.hostEnvironmentID = hostEnvironmentID
         self.environment = environment
     }
 
@@ -66,7 +66,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             productStoreReceipt: productStoreReceipt,
             qualificationRoot: qualificationRoot,
             assemblerExecutable: assemblerExecutable,
-            builderImageID: builderImageID)
+            hostEnvironmentID: hostEnvironmentID)
     }
 
     package var requirements: ActionRequirements {
@@ -96,7 +96,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
                     .read, scope: .input(productStoreRoot)),
                 ActionEffect(.read, scope: .input(productStoreReceipt)),
                 ActionEffect(.read, scope: .input(assemblerExecutable)),
-                ActionEffect(.read, scope: .input(builderImageID)),
+                ActionEffect(.read, scope: .input(hostEnvironmentID)),
                 ActionEffect(
                     .readWrite,
                     scope: .unrestricted(FilePath("/"))),
@@ -128,7 +128,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
         let baseEnvelope = production.packages[runtimeIndex].envelope
         let assemblerIdentity = try context.files.digest(
             file: assemblerExecutable)
-        let builderImageIdentity = try context.files.digest(file: builderImageID)
+        let hostEnvironmentIdentity = try context.files.digest(file: hostEnvironmentID)
         let work = FilePath(
             "/tmp/nucleus-package-lifecycle-\(family.rawValue)-"
                 + architecture.rawValue)
@@ -148,7 +148,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             label: "old",
             baseEnvelope: baseEnvelope,
             assemblerIdentity: assemblerIdentity,
-            builderImageIdentity: builderImageIdentity,
+            hostEnvironmentIdentity: hostEnvironmentIdentity,
             store: fixtureStore,
             work: work,
             context: context)
@@ -157,7 +157,7 @@ package struct QualifyLinuxNativePackageLifecycleAction: ColliderAction {
             label: "new",
             baseEnvelope: baseEnvelope,
             assemblerIdentity: assemblerIdentity,
-            builderImageIdentity: builderImageIdentity,
+            hostEnvironmentIdentity: hostEnvironmentIdentity,
             store: fixtureStore,
             work: work,
             context: context)
@@ -266,7 +266,7 @@ private func assembleLifecycleFixture(
     label: String,
     baseEnvelope: ProductArtifactEnvelope,
     assemblerIdentity: ArtifactDigest,
-    builderImageIdentity: ArtifactDigest,
+    hostEnvironmentIdentity: ArtifactDigest,
     store: LocalProductArtifactStore,
     work: FilePath,
     context: ActionContext
@@ -310,7 +310,7 @@ private func assembleLifecycleFixture(
             executionPlatform: .linuxBuild,
             artifactTarget: baseEnvelope.manifest.artifactTarget,
             toolchainIdentity: assemblerIdentity,
-            builderImageIdentity: builderImageIdentity,
+            hostEnvironmentIdentity: hostEnvironmentIdentity,
             buildConfiguration: .release,
             semanticBuildArguments: [
                 "fixture=package-lifecycle", "family=\(cohort.family.rawValue)",

@@ -103,7 +103,7 @@ public struct DirectoryRetentionPlan: Hashable, Sendable {
     }
 }
 
-public struct OCIMount: Hashable, Sendable {
+public struct SandboxMount: Hashable, Sendable {
     public enum Access: String, Hashable, Sendable {
         case readOnly
     }
@@ -132,34 +132,34 @@ public struct OCIMount: Hashable, Sendable {
     public var isReadOnly: Bool { purpose == .input }
 }
 
-/// Selects an operational entrypoint without deriving another OCI image from
+/// Selects an operational entrypoint without deriving another sandbox image from
 /// an otherwise reusable dependency image. The executable remains a hashed
 /// host input and is exposed to the container read-only.
-public struct OCIMountedEntrypoint: Hashable, Sendable {
-    public let image: ArtifactReference
+public struct SandboxMountedEntrypoint: Hashable, Sendable {
+    public let environmentRecord: ArtifactReference
     public let executable: FilePath
-    public let containerDirectory: String
+    public let sandboxDirectory: String
 
     public init(
-        image: ArtifactReference,
+        environmentRecord: ArtifactReference,
         executable: FilePath,
-        containerDirectory: String
+        sandboxDirectory: String
     ) {
-        let normalized = FilePath(containerDirectory).lexicallyNormalized().string
+        let normalized = FilePath(sandboxDirectory).lexicallyNormalized().string
         precondition(
             executable.isAbsolute && executable.isLexicallyNormal,
-            "OCI mounted entrypoint executable must be absolute and normalized")
+            "Sandbox mounted entrypoint executable must be absolute and normalized")
         precondition(
-            containerDirectory.hasPrefix("/")
-                && containerDirectory != "/"
-                && normalized == containerDirectory,
-            "OCI mounted entrypoint directory must be absolute and normalized")
+            sandboxDirectory.hasPrefix("/")
+                && sandboxDirectory != "/"
+                && normalized == sandboxDirectory,
+            "Sandbox mounted entrypoint directory must be absolute and normalized")
         precondition(
             executable.lastComponent != nil,
-            "OCI mounted entrypoint executable must have a file name")
-        self.image = image
+            "Sandbox mounted entrypoint executable must have a file name")
+        self.environmentRecord = environmentRecord
         self.executable = executable
-        self.containerDirectory = containerDirectory
+        self.sandboxDirectory = sandboxDirectory
     }
 
     public var input: ArtifactInput { .file(executable) }
@@ -174,16 +174,16 @@ public struct OCIMountedEntrypoint: Hashable, Sendable {
         ActionEffect(.read, scope: .input(mount.source))
     }
 
-    public var containerPath: String {
-        FilePath(containerDirectory).appending(
+    public var sandboxPath: String {
+        FilePath(sandboxDirectory).appending(
             executable.lastComponent!.string
         ).string
     }
 
-    public var mount: OCIMount {
-        OCIMount(
+    public var mount: SandboxMount {
+        SandboxMount(
             source: executable.removingLastComponent(),
-            target: containerDirectory,
+            target: sandboxDirectory,
             access: .readOnly)
     }
 }
@@ -271,7 +271,7 @@ public struct PersistentWorkspaceDeclaration: Codable, Hashable, Sendable {
     }
 }
 
-public struct OCIPersistentWorkspaceMount: Hashable, Sendable {
+public struct SandboxPersistentWorkspaceMount: Hashable, Sendable {
     public enum Access: String, Hashable, Sendable {
         case readOnly
         case readWrite
@@ -292,7 +292,7 @@ public struct OCIPersistentWorkspaceMount: Hashable, Sendable {
     }
 }
 
-public struct OCIUserPolicy: Codable, Hashable, Sendable {
+public struct SandboxUserPolicy: Codable, Hashable, Sendable {
     public let userID: UInt32
     public let groupID: UInt32
 
@@ -301,26 +301,26 @@ public struct OCIUserPolicy: Codable, Hashable, Sendable {
         self.groupID = groupID
     }
 
-    public static let builder = OCIUserPolicy(userID: 1000, groupID: 1000)
+    public static let builder = SandboxUserPolicy(userID: 1000, groupID: 1000)
 }
 
-public enum OCICapabilityPolicy: String, Codable, Hashable, Sendable {
+public enum SandboxCapabilityPolicy: String, Codable, Hashable, Sendable {
     case dropAll
 }
 
-public enum OCIPrivilegePolicy: String, Codable, Hashable, Sendable {
+public enum SandboxPrivilegePolicy: String, Codable, Hashable, Sendable {
     case prohibitAcquisition
 }
 
-public enum OCIProcessFilesystemPolicy: String, Codable, Hashable, Sendable {
+public enum SandboxProcessFilesystemPolicy: String, Codable, Hashable, Sendable {
     case standard
     case unmasked
     case writableRoot = "writable-root"
 }
 
-/// Declares a non-native subprocess that an OCI action executes. Artifact target
+/// Declares a non-native subprocess that a sandbox action executes. Artifact target
 /// architecture never implies an executable requirement.
-public struct OCIExecutableRequirement: Codable, Hashable, Sendable {
+public struct SandboxExecutableRequirement: Codable, Hashable, Sendable {
     public let architecture: PlatformArchitecture
     public let executable: String
 
@@ -334,7 +334,7 @@ public struct OCIExecutableRequirement: Codable, Hashable, Sendable {
     }
 }
 
-public struct OCIResourceLimits: Codable, Hashable, Sendable {
+public struct SandboxResourceLimits: Codable, Hashable, Sendable {
     public let cpuCount: UInt32?
     public let memoryBytes: UInt64?
     public let processCount: UInt32
@@ -370,7 +370,7 @@ public struct OCIResourceLimits: Codable, Hashable, Sendable {
     /// which `TaskReferenceTests` asserts directly: how much a task was given
     /// does not change what it produced, so two machines still agree on what a
     /// build is while disagreeing about how much of themselves to spend on it.
-    public static let build = OCIResourceLimits(
+    public static let build = SandboxResourceLimits(
         cpuCount: hostProcessorCount,
         memoryBytes: hostMemoryBytes,
         processCount: 32_768,
@@ -385,28 +385,28 @@ public struct OCIResourceLimits: Codable, Hashable, Sendable {
     }
 }
 
-public struct OCIExecution: Hashable, Sendable {
+public struct SandboxExecution: Hashable, Sendable {
     public let executionPlatform: ExecutionPlatform
     public let artifactTarget: ArtifactTarget
-    public let imageID: FilePath
+    public let environmentRecord: FilePath
     public let hostname: String
     public let workingDirectory: String
     public let hostWorkingDirectory: FilePath
-    public let mounts: [OCIMount]
-    public let persistentWorkspaceMounts: [OCIPersistentWorkspaceMount]
-    public let userPolicy: OCIUserPolicy
-    public let capabilityPolicy: OCICapabilityPolicy
-    public let privilegePolicy: OCIPrivilegePolicy
-    public let processFilesystemPolicy: OCIProcessFilesystemPolicy
-    public let executableRequirements: Set<OCIExecutableRequirement>
-    public let resourceLimits: OCIResourceLimits
+    public let mounts: [SandboxMount]
+    public let persistentWorkspaceMounts: [SandboxPersistentWorkspaceMount]
+    public let userPolicy: SandboxUserPolicy
+    public let capabilityPolicy: SandboxCapabilityPolicy
+    public let privilegePolicy: SandboxPrivilegePolicy
+    public let processFilesystemPolicy: SandboxProcessFilesystemPolicy
+    public let executableRequirements: Set<SandboxExecutableRequirement>
+    public let resourceLimits: SandboxResourceLimits
     /// The environment the container process is given.
-    public let containerEnvironment: [String: String]
+    public let sandboxEnvironment: [String: String]
     public let imageEntrypointOverride: String?
     public let command: [String]
     /// The environment of the host-side work around an execution, not of the
     /// execution. Nothing here reaches the container process: that comes from
-    /// `containerEnvironment` alone. A recipe that puts a variable the build
+    /// `sandboxEnvironment` alone. A recipe that puts a variable the build
     /// needs into this one is accepted and has no effect, which is how the
     /// Chromium compiler cache spent months mounted and unwritten.
     public let environment: [String: String]
@@ -415,19 +415,19 @@ public struct OCIExecution: Hashable, Sendable {
     public init(
         executionPlatform: ExecutionPlatform,
         artifactTarget: ArtifactTarget,
-        imageID: FilePath,
+        environmentRecord: FilePath,
         hostname: String,
         workingDirectory: String,
         hostWorkingDirectory: FilePath,
-        mounts: [OCIMount],
-        persistentWorkspaceMounts: [OCIPersistentWorkspaceMount] = [],
-        userPolicy: OCIUserPolicy,
-        capabilityPolicy: OCICapabilityPolicy,
-        privilegePolicy: OCIPrivilegePolicy,
-        processFilesystemPolicy: OCIProcessFilesystemPolicy,
-        executableRequirements: Set<OCIExecutableRequirement> = [],
-        resourceLimits: OCIResourceLimits,
-        containerEnvironment: [String: String],
+        mounts: [SandboxMount],
+        persistentWorkspaceMounts: [SandboxPersistentWorkspaceMount] = [],
+        userPolicy: SandboxUserPolicy,
+        capabilityPolicy: SandboxCapabilityPolicy,
+        privilegePolicy: SandboxPrivilegePolicy,
+        processFilesystemPolicy: SandboxProcessFilesystemPolicy,
+        executableRequirements: Set<SandboxExecutableRequirement> = [],
+        resourceLimits: SandboxResourceLimits,
+        sandboxEnvironment: [String: String],
         imageEntrypointOverride: String? = nil,
         command: [String],
         environment: [String: String],
@@ -435,7 +435,7 @@ public struct OCIExecution: Hashable, Sendable {
     ) {
         self.executionPlatform = executionPlatform
         self.artifactTarget = artifactTarget
-        self.imageID = imageID
+        self.environmentRecord = environmentRecord
         self.hostname = hostname
         self.workingDirectory = workingDirectory
         self.hostWorkingDirectory = hostWorkingDirectory
@@ -447,7 +447,7 @@ public struct OCIExecution: Hashable, Sendable {
         self.processFilesystemPolicy = processFilesystemPolicy
         self.executableRequirements = executableRequirements
         self.resourceLimits = resourceLimits
-        self.containerEnvironment = containerEnvironment
+        self.sandboxEnvironment = sandboxEnvironment
         self.imageEntrypointOverride = imageEntrypointOverride
         self.command = command
         self.environment = environment
@@ -460,11 +460,11 @@ public struct OCIExecution: Hashable, Sendable {
     /// an action that produces into a directory has to say where that directory
     /// crosses after the execution is built. Rebuilding the whole value to add
     /// one mount is how a field gets dropped silently in the copy.
-    public func mounting(_ additional: [OCIMount]) -> OCIExecution {
-        OCIExecution(
+    public func mounting(_ additional: [SandboxMount]) -> SandboxExecution {
+        SandboxExecution(
             executionPlatform: executionPlatform,
             artifactTarget: artifactTarget,
-            imageID: imageID,
+            environmentRecord: environmentRecord,
             hostname: hostname,
             workingDirectory: workingDirectory,
             hostWorkingDirectory: hostWorkingDirectory,
@@ -476,7 +476,7 @@ public struct OCIExecution: Hashable, Sendable {
             processFilesystemPolicy: processFilesystemPolicy,
             executableRequirements: executableRequirements,
             resourceLimits: resourceLimits,
-            containerEnvironment: containerEnvironment,
+            sandboxEnvironment: sandboxEnvironment,
             imageEntrypointOverride: imageEntrypointOverride,
             command: command,
             environment: environment,

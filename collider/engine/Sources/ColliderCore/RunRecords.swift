@@ -22,7 +22,7 @@ public enum TaskRunOutcome: String, Codable, Sendable {
     case executed
 }
 
-public struct OCIExecutionTimings: Codable, Hashable, Sendable {
+public struct SandboxExecutionTimings: Codable, Hashable, Sendable {
     public let configurationDurationNanoseconds: UInt64
     public let creationDurationNanoseconds: UInt64
     public let bootstrapDurationNanoseconds: UInt64
@@ -55,31 +55,31 @@ public struct OCIExecutionTimings: Codable, Hashable, Sendable {
         totalDurationNanoseconds: 0)
 }
 
-public struct OCIExecutionObservation: Codable, Hashable, Sendable {
+public struct SandboxExecutionObservation: Codable, Hashable, Sendable {
     public let imageDigest: ArtifactDigest
     public let executionPlatform: ExecutionPlatform
     public let artifactTarget: ArtifactTarget
-    public let userPolicy: OCIUserPolicy
-    public let capabilityPolicy: OCICapabilityPolicy
-    public let privilegePolicy: OCIPrivilegePolicy
-    public let processFilesystemPolicy: OCIProcessFilesystemPolicy
-    public let executableRequirements: Set<OCIExecutableRequirement>
-    public let resourceLimits: OCIResourceLimits
+    public let userPolicy: SandboxUserPolicy
+    public let capabilityPolicy: SandboxCapabilityPolicy
+    public let privilegePolicy: SandboxPrivilegePolicy
+    public let processFilesystemPolicy: SandboxProcessFilesystemPolicy
+    public let executableRequirements: Set<SandboxExecutableRequirement>
+    public let resourceLimits: SandboxResourceLimits
     public let status: Int32
-    public let timings: OCIExecutionTimings?
+    public let timings: SandboxExecutionTimings?
 
     public init(
         imageDigest: ArtifactDigest,
         executionPlatform: ExecutionPlatform,
         artifactTarget: ArtifactTarget,
-        userPolicy: OCIUserPolicy,
-        capabilityPolicy: OCICapabilityPolicy,
-        privilegePolicy: OCIPrivilegePolicy,
-        processFilesystemPolicy: OCIProcessFilesystemPolicy,
-        executableRequirements: Set<OCIExecutableRequirement>,
-        resourceLimits: OCIResourceLimits,
+        userPolicy: SandboxUserPolicy,
+        capabilityPolicy: SandboxCapabilityPolicy,
+        privilegePolicy: SandboxPrivilegePolicy,
+        processFilesystemPolicy: SandboxProcessFilesystemPolicy,
+        executableRequirements: Set<SandboxExecutableRequirement>,
+        resourceLimits: SandboxResourceLimits,
         status: Int32,
-        timings: OCIExecutionTimings? = nil
+        timings: SandboxExecutionTimings? = nil
     ) {
         self.imageDigest = imageDigest
         self.executionPlatform = executionPlatform
@@ -142,31 +142,31 @@ public struct TestCaseObservation: Codable, Hashable, Sendable {
 }
 
 public struct TaskExecutionObservations: Codable, Hashable, Sendable {
-    public var containerExecutions: [OCIExecutionObservation]
+    public var sandboxExecutions: [SandboxExecutionObservation]
     public var actionStages: [ActionStageObservation]
     public var testCases: [TestCaseObservation]
     /// Absolute paths the action reported reading, in report order.
     public var discoveredInputs: [String]
 
     public init(
-        containerExecutions: [OCIExecutionObservation] = [],
+        sandboxExecutions: [SandboxExecutionObservation] = [],
         actionStages: [ActionStageObservation] = [],
         testCases: [TestCaseObservation] = [],
         discoveredInputs: [String] = []
     ) {
-        self.containerExecutions = containerExecutions
+        self.sandboxExecutions = sandboxExecutions
         self.actionStages = actionStages
         self.testCases = testCases
         self.discoveredInputs = discoveredInputs
     }
 
     public var isEmpty: Bool {
-        containerExecutions.isEmpty && actionStages.isEmpty && testCases.isEmpty
+        sandboxExecutions.isEmpty && actionStages.isEmpty && testCases.isEmpty
             && discoveredInputs.isEmpty
     }
 
     private enum CodingKeys: String, CodingKey {
-        case containerExecutions
+        case sandboxExecutions
         case actionStages
         case testCases
         case discoveredInputs
@@ -174,10 +174,10 @@ public struct TaskExecutionObservations: Codable, Hashable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        containerExecutions =
+        sandboxExecutions =
             try container.decodeIfPresent(
-                [OCIExecutionObservation].self,
-                forKey: .containerExecutions
+                [SandboxExecutionObservation].self,
+                forKey: .sandboxExecutions
             ) ?? []
         actionStages =
             try container.decodeIfPresent(
@@ -198,7 +198,7 @@ public struct TaskExecutionObservations: Codable, Hashable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(containerExecutions, forKey: .containerExecutions)
+        try container.encode(sandboxExecutions, forKey: .sandboxExecutions)
         if !actionStages.isEmpty {
             try container.encode(actionStages, forKey: .actionStages)
         }

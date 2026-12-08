@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 /// Skia for the SDK's Linux applications: a SwiftPM artifact bundle holding one
@@ -21,7 +21,7 @@ struct LinuxSkiaSDKBundle {
             case checkout
             case dependencies
 
-            var containerPath: String {
+            var sandboxPath: String {
                 switch self {
                 case .checkout: "/skia"
                 case .dependencies: "/skia-deps"
@@ -32,8 +32,8 @@ struct LinuxSkiaSDKBundle {
         let tree: Tree
         let path: String
 
-        var containerPath: String {
-            path.isEmpty ? tree.containerPath : "\(tree.containerPath)/\(path)"
+        var sandboxPath: String {
+            path.isEmpty ? tree.sandboxPath : "\(tree.sandboxPath)/\(path)"
         }
     }
 
@@ -80,7 +80,7 @@ struct LinuxSkiaSDKBundle {
         externalSources: ArtifactReference,
         headerRoots: (checkout: FilePath, dependencies: FilePath),
         bridgeSources: [FilePath],
-        builder: NativeOCIConfiguration,
+        builder: NativeSandboxConfiguration,
         lock: TaskLock
     ) throws {
         var tasks: [TaskDeclaration] = []
@@ -90,15 +90,15 @@ struct LinuxSkiaSDKBundle {
             var task = TaskBuilder(
                 id: TaskID(rawValue: "sdk.skia-library.\(target.identifier)"), component: component)
             task.consume(archives)
-            task.consume(builder.image)
+            task.consume(builder.environmentRecord)
             let library: ArtifactReference = try task.output(
                 "library", path: export.appending("libNucleusSkia.a"), validation: .regularFile)
             let execution = Self.execution(
                 hostname: "sdk-skia-library",
                 hostWorkingDirectory: archives.path,
                 mounts: [
-                    OCIMount(source: archives.path, target: "/build", access: .readOnly),
-                    OCIMount(boundedExport: export, target: "/export"),
+                    SandboxMount(source: archives.path, target: "/build", access: .readOnly),
+                    SandboxMount(boundedExport: export, target: "/export"),
                 ],
                 command: ["skia-sdk-library"] + requiredArchives,
                 builder: builder)
@@ -114,15 +114,15 @@ struct LinuxSkiaSDKBundle {
         var headersTask = TaskBuilder(
             id: TaskID(rawValue: "sdk.skia-headers.linux"), component: component)
         headersTask.consume(externalSources)
-        headersTask.consume(builder.image)
+        headersTask.consume(builder.environmentRecord)
         let headers: ArtifactReference = try headersTask.output(
             "headers", path: headersExport, validation: .nonEmptyDirectory)
         let bridgeDirectories = bridgeSources.map { $0.removingLastComponent() }
             .reduce(into: [FilePath]()) { if !$0.contains($1) { $0.append($1) } }
         let bridgeMounts = bridgeDirectories.enumerated().map { index, directory in
-            OCIMount(source: directory, target: "/bridges/\(index)", access: .readOnly)
+            SandboxMount(source: directory, target: "/bridges/\(index)", access: .readOnly)
         }
-        let containerSources = bridgeSources.map { source in
+        let sandboxSources = bridgeSources.map { source in
             let index = bridgeDirectories.firstIndex(of: source.removingLastComponent())!
             return "/bridges/\(index)/\(source.lastComponent!.string)"
         }
@@ -130,14 +130,14 @@ struct LinuxSkiaSDKBundle {
             hostname: "sdk-skia-headers",
             hostWorkingDirectory: headerRoots.checkout,
             mounts: [
-                OCIMount(source: headerRoots.checkout, target: "/skia", access: .readOnly),
-                OCIMount(
+                SandboxMount(source: headerRoots.checkout, target: "/skia", access: .readOnly),
+                SandboxMount(
                     source: headerRoots.dependencies, target: "/skia-deps", access: .readOnly),
-                OCIMount(boundedExport: headersExport, target: "/export"),
+                SandboxMount(boundedExport: headersExport, target: "/export"),
             ] + bridgeMounts,
             command: ["skia-sdk-headers"]
-                + Self.headerSearchRoots.flatMap { ["-I", $0.containerPath] } + ["--"]
-                + containerSources,
+                + Self.headerSearchRoots.flatMap { ["-I", $0.sandboxPath] } + ["--"]
+                + sandboxSources,
             builder: builder)
         tasks.append(
             headersTask.build(
@@ -174,14 +174,14 @@ struct LinuxSkiaSDKBundle {
     private static func execution(
         hostname: String,
         hostWorkingDirectory: FilePath,
-        mounts: [OCIMount],
+        mounts: [SandboxMount],
         command: [String],
-        builder: NativeOCIConfiguration
-    ) -> OCIExecution {
-        OCIExecution(
+        builder: NativeSandboxConfiguration
+    ) -> SandboxExecution {
+        SandboxExecution(
             executionPlatform: .linuxBuild,
             artifactTarget: .linuxBuild,
-            imageID: builder.imageID,
+            environmentRecord: builder.environmentRecordPath,
             hostname: hostname,
             workingDirectory: "/export",
             hostWorkingDirectory: hostWorkingDirectory,
@@ -190,11 +190,11 @@ struct LinuxSkiaSDKBundle {
             capabilityPolicy: .dropAll,
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
-            resourceLimits: OCIResourceLimits(
+            resourceLimits: SandboxResourceLimits(
                 cpuCount: 2,
                 memoryBytes: 4 * 1_024 * 1_024 * 1_024,
                 processCount: 128),
-            containerEnvironment: [:],
+            sandboxEnvironment: [:],
             command: command,
             environment: builder.base.environment,
             output: .logged)

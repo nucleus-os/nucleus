@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import Synchronization
 import SystemPackage
 import Testing

@@ -148,7 +148,7 @@ struct NucleusLinuxAssembler {
                     adapterRoot: FilePath(arguments[2]),
                     outputRoot: FilePath(arguments[3]),
                     assemblerExecutable: FilePath(arguments[5]),
-                    builderImageID: FilePath(arguments[8]),
+                    hostEnvironmentID: FilePath(arguments[8]),
                     producingTask: TaskID(rawValue: arguments[9]),
                     producerRunner: RunnerPlatform(
                         operatingSystem: runnerOperatingSystem,

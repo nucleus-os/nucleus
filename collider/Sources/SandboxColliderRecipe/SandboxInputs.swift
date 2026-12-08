@@ -12,7 +12,7 @@ struct SwiftPMOverlayInputManifest: Decodable, Hashable, Sendable {
         guard isGitRevision(manifest.swiftPackageManagerRevision),
             manifest.sourceDateEpoch > 0
         else {
-            throw NativeBuilderInputFailure.invalidManifest
+            throw SandboxInputFailure.invalidManifest
         }
         return manifest
     }
@@ -22,7 +22,7 @@ struct SwiftPMOverlayInputManifest: Decodable, Hashable, Sendable {
     }
 }
 
-enum NativeBuilderInputFailure: Error {
+enum SandboxInputFailure: Error {
     case invalidManifest
     case invalidPackageIndex
     case invalidPackageClosure

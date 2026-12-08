@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 package struct RuntimeHostRequirements: Codable, Equatable, Sendable {

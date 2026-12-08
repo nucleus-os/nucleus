@@ -1,7 +1,7 @@
 import CEFColliderRecipe
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 import Testing
 
@@ -78,13 +78,13 @@ private func manifestJSON(
 @Test func everyTargetPackagesFromItsOwnDigestPinnedDownload() throws {
     let root = FilePath("/state")
     var producer = TaskBuilder(
-        id: TaskID(rawValue: "native.builder-dependencies"),
-        component: ComponentID(rawValue: "native"))
-    let image: ArtifactReference = try producer.output(
+        id: TaskID(rawValue: "sandbox.host-environment"),
+        component: ComponentID(rawValue: "sandbox"))
+    let environmentRecord: ArtifactReference = try producer.output(
         "image-id", path: root.appending("native/image-id"), validation: .regularFile)
     var overlayProducer = TaskBuilder(
-        id: TaskID(rawValue: "native.swiftpm-overlay-artifact"),
-        component: ComponentID(rawValue: "native"))
+        id: TaskID(rawValue: "sandbox.swiftpm-overlay-artifact"),
+        component: ComponentID(rawValue: "sandbox"))
     let overlay: ArtifactReference = try overlayProducer.output(
         "root", path: root.appending("native/overlay"), validation: .nonEmptyDirectory)
     let layout = CEFLayout(
@@ -94,8 +94,9 @@ private func manifestJSON(
         manifest: FilePath(repositoryRoot.appendingPathComponent("cef/distribution.json").path),
         entrypoint: FilePath(repositoryRoot.appendingPathComponent("cef/entrypoint.sh").path),
         layout: layout,
-        builder: NativeOCIBaseConfiguration(
-            image: image, swiftPMOverlay: overlay, ccache: root.appending("ccache"),
+        builder: NativeSandboxBaseConfiguration(
+            environmentRecord: environmentRecord, swiftPMOverlay: overlay,
+            ccache: root.appending("ccache"),
             environment: [:], swiftPMOverlayRevision: String(repeating: "c", count: 40),
             androidNDKRoot: "/opt/android-ndk-r30"))
     func task(_ id: TaskID) throws -> TaskDeclaration {
@@ -111,7 +112,7 @@ private func manifestJSON(
             #expect(Set(distribution.dependencies).isSuperset(of: [CEFTaskIDs.unpack(target)]))
             #expect(
                 Set(distribution.dependencies).contains(
-                    TaskID(rawValue: "native.builder-dependencies")))
+                    TaskID(rawValue: "sandbox.host-environment")))
             #expect(
                 try task(CEFTaskIDs.unpack(target)).dependencies == [CEFTaskIDs.download(target)])
         }

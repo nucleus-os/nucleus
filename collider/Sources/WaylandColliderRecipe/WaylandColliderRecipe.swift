@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 package enum WaylandTaskIDs {
@@ -43,8 +43,8 @@ public enum WaylandColliderRecipe: ColliderComponent {
         in context: RecipeContext
     ) throws -> ComponentArtifacts {
         let native = try context.configuration(
-            NativeBuilderGraphConfiguration.self,
-            for: NativeBuilderColliderRecipe.descriptor.id)
+            SandboxGraphConfiguration.self,
+            for: SandboxColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         // The Linux build role compiles Wayland natively, and the same build
         // produces the wayland-scanner protocol generation runs.
@@ -119,7 +119,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
         sdkRoot: FilePath,
         environment: [String: String],
         target: NativeLinuxTarget,
-        builder: NativeOCIConfiguration
+        builder: NativeSandboxConfiguration
     ) throws -> NativeSDKArtifacts {
         let source = root.appending("third-party/wayland")
         let sdk = sdkRoot.appending("wayland")
@@ -144,7 +144,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
         var task = TaskBuilder(
             id: WaylandTaskIDs.nativeSDK(target),
             component: ComponentID(rawValue: "wayland"))
-        task.consume(builder.image)
+        task.consume(builder.environmentRecord)
         task.consume(builder.nativeSysroot)
         var outputs = ArtifactReferenceSet()
         let serverHeader: ArtifactReference = try task.output(
@@ -224,7 +224,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
         environment: [String: String],
         placement: IdentityPathMap,
         swiftPM: SwiftPMInvocation,
-        builder: NativeOCIConfiguration,
+        builder: NativeSandboxConfiguration,
         scanner: ExecutableReference
     ) throws -> Generation {
         let protocolsRoot = root.appending("Protocols")
@@ -266,13 +266,13 @@ public enum WaylandColliderRecipe: ColliderComponent {
             generatedClientDispatch,
         ]
         let waylandXML = root.appending("third-party/wayland/protocol/wayland.xml")
-        guard case .oci(let swiftOCI) = swiftPM.context.execution else {
-            throw SwiftPMInvocationExecutionFailure.requiresOCIContext
+        guard case .sandbox(let swiftSandbox) = swiftPM.context.execution else {
+            throw SwiftPMInvocationExecutionFailure.requiresSandboxContext
         }
         var generatorBuilder = TaskBuilder(
             id: TaskID(rawValue: "wayland.generator"),
             component: descriptor.id)
-        generatorBuilder.consume(swiftOCI.image)
+        generatorBuilder.consume(swiftSandbox.environmentRecord)
         let generator: ExecutableReference =
             try generatorBuilder.executableOutput(
                 "executable",
@@ -318,7 +318,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
             component: ComponentID(rawValue: "wayland"))
         task.consume(generator)
         task.consume(scanner)
-        task.consume(swiftOCI.image)
+        task.consume(swiftSandbox.environmentRecord)
         var generatedOutputs: [ArtifactReference] = []
         for (index, directory) in generatedOutputDirectories.enumerated() {
             let output: ArtifactReference = try task.output(
@@ -350,7 +350,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 generatorScratch: swiftPM.productsDirectory,
                                 scannerSDK: scanner.path.removingLastComponent()
                                     .removingLastComponent(),
-                                swiftOCI: swiftOCI,
+                                swiftSandbox: swiftSandbox,
                                 placement: placement,
                                 command: [placement.executionPath(generator.path)]
                                     + serverArguments(
@@ -368,7 +368,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 generatorScratch: swiftPM.productsDirectory,
                                 scannerSDK: scanner.path.removingLastComponent()
                                     .removingLastComponent(),
-                                swiftOCI: swiftOCI,
+                                swiftSandbox: swiftSandbox,
                                 placement: placement,
                                 command: [
                                     "sh", "-eu", "-c",
@@ -384,7 +384,7 @@ public enum WaylandColliderRecipe: ColliderComponent {
                                 generatorScratch: swiftPM.productsDirectory,
                                 scannerSDK: scanner.path.removingLastComponent()
                                     .removingLastComponent(),
-                                swiftOCI: swiftOCI,
+                                swiftSandbox: swiftSandbox,
                                 placement: placement,
                                 command: [placement.executionPath(generator.path)]
                                     + clientArguments(
@@ -430,7 +430,7 @@ private struct GenerateWaylandSwiftSourcesAction: ColliderAction {
         let generatedDirectories: [FilePath]
         let generatedOutputDirectories: [FilePath]
         let generatedProtocols: FilePath
-        let pipeline: OCIExecutionPipelineIdentity
+        let pipeline: SandboxExecutionPipelineIdentity
         let manifests: [FilePath]
 
         func encode(into encoder: inout IdentityEncoder) {
@@ -455,7 +455,7 @@ private struct GenerateWaylandSwiftSourcesAction: ColliderAction {
     let generatedDirectories: [FilePath]
     let generatedOutputDirectories: [FilePath]
     let generatedProtocols: FilePath
-    let pipeline: OCIExecutionPipeline
+    let pipeline: SandboxExecutionPipeline
     let manifests: [FilePath]
 
     init(
@@ -466,7 +466,7 @@ private struct GenerateWaylandSwiftSourcesAction: ColliderAction {
         generatedDirectories: [FilePath],
         generatedOutputDirectories: [FilePath],
         generatedProtocols: FilePath,
-        executions: [OCIExecution],
+        executions: [SandboxExecution],
         manifests: [FilePath]
     ) throws {
         self.generator = generator
@@ -476,7 +476,7 @@ private struct GenerateWaylandSwiftSourcesAction: ColliderAction {
         self.generatedDirectories = generatedDirectories
         self.generatedOutputDirectories = generatedOutputDirectories
         self.generatedProtocols = generatedProtocols
-        pipeline = try OCIExecutionPipeline(executions)
+        pipeline = try SandboxExecutionPipeline(executions)
         self.manifests = manifests
     }
 
@@ -537,14 +537,14 @@ private struct GenerateWaylandSwiftSourcesAction: ColliderAction {
 
         for execution in pipeline.executions.dropLast() {
             try context.cancellation.check()
-            try await context.containers.run(execution)
+            try await context.sandbox.run(execution)
         }
         for manifest in manifests {
             try context.files.remove(manifest)
         }
         if let clientExecution = pipeline.executions.last {
             try context.cancellation.check()
-            try await context.containers.run(clientExecution)
+            try await context.sandbox.run(clientExecution)
         }
         for manifest in manifests {
             try context.files.remove(manifest)
@@ -592,41 +592,41 @@ private func sourceGenerationExecution(
     generatedDirectories: [FilePath],
     generatorScratch: FilePath,
     scannerSDK: FilePath,
-    swiftOCI: SwiftPMOCIExecution,
+    swiftSandbox: SwiftPMSandboxExecution,
     placement: IdentityPathMap,
     command: [String],
     environment: [String: String]
-) -> OCIExecution {
-    return OCIExecution(
-        executionPlatform: swiftOCI.executionPlatform,
-        artifactTarget: swiftOCI.artifactTarget,
-        imageID: swiftOCI.imageID,
+) -> SandboxExecution {
+    return SandboxExecution(
+        executionPlatform: swiftSandbox.executionPlatform,
+        artifactTarget: swiftSandbox.artifactTarget,
+        environmentRecord: swiftSandbox.environmentRecordPath,
         hostname: "wayland-source-generation",
         workingDirectory: placement.executionPath(root),
         hostWorkingDirectory: root,
         mounts: [
-            OCIMount(
+            SandboxMount(
                 source: root,
                 target: placement.executionPath(root),
                 access: .readOnly),
-            OCIMount(
+            SandboxMount(
                 source: generatorScratch,
                 target: placement.executionPath(generatorScratch),
                 access: .readOnly),
-            OCIMount(
+            SandboxMount(
                 source: scannerSDK,
                 target: "/native-wayland",
                 access: .readOnly),
         ]
             + generatedDirectories.map {
-                OCIMount(boundedExport: $0, target: placement.executionPath($0))
+                SandboxMount(boundedExport: $0, target: placement.executionPath($0))
             },
         userPolicy: .builder,
         capabilityPolicy: .dropAll,
         privilegePolicy: .prohibitAcquisition,
-        processFilesystemPolicy: swiftOCI.processFilesystemPolicy,
-        resourceLimits: swiftOCI.resourceLimits,
-        containerEnvironment: swiftOCI.containerEnvironment,
+        processFilesystemPolicy: swiftSandbox.processFilesystemPolicy,
+        resourceLimits: swiftSandbox.resourceLimits,
+        sandboxEnvironment: swiftSandbox.sandboxEnvironment,
         command: ["wayland-generate"] + command,
         environment: environment,
         output: .logged)
@@ -699,19 +699,19 @@ private func nativeExecution(
     root: FilePath,
     source: FilePath,
     sdk: FilePath,
-    builder: NativeOCIConfiguration,
+    builder: NativeSandboxConfiguration,
     target: NativeLinuxTarget,
     workspaces: WaylandNativeWorkspaces,
     environment: [String: String],
     command: [String]
-) throws -> OCIExecution {
+) throws -> SandboxExecution {
     let mounts = [
-        OCIMount(source: source, target: "/src", access: .readOnly),
-        OCIMount(
+        SandboxMount(source: source, target: "/src", access: .readOnly),
+        SandboxMount(
             boundedExport: sdk,
             target: "/native-wayland"),
     ]
-    let containerEnvironment = [
+    let sandboxEnvironment = [
         "CC": "/usr/bin/clang",
         "CCACHE_BASEDIR": "/src",
         "CCACHE_DIR": "/ccache",
@@ -720,20 +720,20 @@ private func nativeExecution(
         "PKG_CONFIG_LIBDIR":
             "/usr/lib/\(target.gnuArchitecture)/pkgconfig:/usr/share/pkgconfig",
     ]
-    return OCIExecution(
+    return SandboxExecution(
         executionPlatform: .linuxBuild,
         artifactTarget: target.artifactTarget,
-        imageID: builder.imageID,
+        environmentRecord: builder.environmentRecordPath,
         hostname: "native-wayland-\(target.architecture.rawValue)",
         workingDirectory: "/src",
         hostWorkingDirectory: root,
         mounts: mounts,
         persistentWorkspaceMounts: [
-            OCIPersistentWorkspaceMount(
+            SandboxPersistentWorkspaceMount(
                 workspace: workspaces.intermediates,
                 target: "/build",
                 access: .readWrite),
-            OCIPersistentWorkspaceMount(
+            SandboxPersistentWorkspaceMount(
                 workspace: workspaces.compilerCache,
                 target: "/ccache",
                 access: .readWrite),
@@ -743,7 +743,7 @@ private func nativeExecution(
         privilegePolicy: .prohibitAcquisition,
         processFilesystemPolicy: .standard,
         resourceLimits: .build,
-        containerEnvironment: containerEnvironment,
+        sandboxEnvironment: sandboxEnvironment,
         command: ["wayland"] + command,
         environment: environment,
         output: .logged)
@@ -752,7 +752,7 @@ private func nativeExecution(
 private struct RunWaylandNativeBuildAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let sdk: FilePath
-        let pipeline: OCIExecutionPipelineIdentity
+        let pipeline: SandboxExecutionPipelineIdentity
 
         func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: sdk)
@@ -763,11 +763,11 @@ private struct RunWaylandNativeBuildAction: ColliderAction {
     static let kind: ActionKind = "wayland.build-native-sdk"
 
     let sdk: FilePath
-    let pipeline: OCIExecutionPipeline
+    let pipeline: SandboxExecutionPipeline
 
-    init(sdk: FilePath, executions: [OCIExecution]) throws {
+    init(sdk: FilePath, executions: [SandboxExecution]) throws {
         self.sdk = sdk
-        pipeline = try OCIExecutionPipeline(executions)
+        pipeline = try SandboxExecutionPipeline(executions)
     }
 
     var identity: Identity {

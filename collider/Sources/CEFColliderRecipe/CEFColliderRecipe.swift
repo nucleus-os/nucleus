@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 package enum CEFTaskIDs {
@@ -37,8 +37,8 @@ public enum CEFColliderRecipe: ColliderComponent {
             from: Data(contentsOf: URL(fileURLWithPath: manifestPath.string)))
         try distribution.validate()
         let native = try context.configuration(
-            NativeBuilderGraphConfiguration.self,
-            for: NativeBuilderColliderRecipe.descriptor.id)
+            SandboxGraphConfiguration.self,
+            for: SandboxColliderRecipe.descriptor.id)
         let layout = CEFLayout(
             cacheRoot: context.cacheRoot.appending("cef"),
             artifactRoot: context.artifactRoot.appending("cef"))
@@ -97,7 +97,7 @@ public enum CEFColliderRecipe: ColliderComponent {
         manifest: FilePath,
         entrypoint: FilePath,
         layout: CEFLayout,
-        builder: NativeOCIBaseConfiguration
+        builder: NativeSandboxBaseConfiguration
     ) throws -> [TaskDeclaration] {
         var tasks: [TaskDeclaration] = []
         for target in CEFTarget.allCases {
@@ -163,26 +163,26 @@ public enum CEFColliderRecipe: ColliderComponent {
                             archive: archivePath, destination: unpackedPath,
                             packagesForMacOS: false))))
 
-            let mountedEntrypoint = OCIMountedEntrypoint(
-                image: builder.image,
+            let mountedEntrypoint = SandboxMountedEntrypoint(
+                environmentRecord: builder.environmentRecord,
                 executable: entrypoint,
-                containerDirectory: "/collider-entrypoints/cef")
+                sandboxDirectory: "/collider-entrypoints/cef")
             var package = TaskBuilder(
                 id: CEFTaskIDs.distribution(target), component: descriptor.id)
             package.consume(unpacked)
-            package.consume(builder.image)
+            package.consume(builder.environmentRecord)
             let _: ArtifactReference = try package.output(
                 "distribution", path: published, validation: .nonEmptyDirectory)
-            let execution = OCIExecution(
+            let execution = SandboxExecution(
                 executionPlatform: .linuxBuild,
                 artifactTarget: .linuxX86_64,
-                imageID: builder.imageID,
+                environmentRecord: builder.environmentRecordPath,
                 hostname: "cef-package",
                 workingDirectory: "/distribution",
                 hostWorkingDirectory: published,
                 mounts: [
-                    OCIMount(source: unpackedPath, target: "/unpacked", access: .readOnly),
-                    OCIMount(boundedExport: published, target: "/distribution"),
+                    SandboxMount(source: unpackedPath, target: "/unpacked", access: .readOnly),
+                    SandboxMount(boundedExport: published, target: "/distribution"),
                     mountedEntrypoint.mount,
                 ],
                 userPolicy: .builder,
@@ -190,12 +190,12 @@ public enum CEFColliderRecipe: ColliderComponent {
                 privilegePolicy: .prohibitAcquisition,
                 processFilesystemPolicy: .standard,
                 resourceLimits: .build,
-                containerEnvironment: [
+                sandboxEnvironment: [
                     "NUCLEUS_CEF_HOST_LIBRARIES":
                         distribution.linuxHostLibraries.joined(separator: " "),
                     "NUCLEUS_CEF_MAJOR_VERSION": String(distribution.majorVersion),
                 ],
-                imageEntrypointOverride: mountedEntrypoint.containerPath,
+                imageEntrypointOverride: mountedEntrypoint.sandboxPath,
                 command: ["package", architecture],
                 environment: builder.environment,
                 output: .logged)

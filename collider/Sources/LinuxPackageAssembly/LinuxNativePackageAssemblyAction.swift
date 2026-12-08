@@ -12,7 +12,7 @@ package struct LinuxNativePackagePublication: Hashable, Sendable {
     package let adapterRoot: FilePath?
     package let outputRoot: FilePath
     package let assemblerExecutable: FilePath
-    package let builderImageID: FilePath
+    package let hostEnvironmentID: FilePath
     package let producingTask: TaskID
     package let producerRunner: RunnerPlatform
     package let environment: [String: String]
@@ -25,7 +25,7 @@ package struct LinuxNativePackagePublication: Hashable, Sendable {
         adapterRoot: FilePath? = nil,
         outputRoot: FilePath,
         assemblerExecutable: FilePath,
-        builderImageID: FilePath,
+        hostEnvironmentID: FilePath,
         producingTask: TaskID,
         producerRunner: RunnerPlatform,
         environment: [String: String]
@@ -37,7 +37,7 @@ package struct LinuxNativePackagePublication: Hashable, Sendable {
         self.adapterRoot = adapterRoot
         self.outputRoot = outputRoot
         self.assemblerExecutable = assemblerExecutable
-        self.builderImageID = builderImageID
+        self.hostEnvironmentID = hostEnvironmentID
         self.producingTask = producingTask
         self.producerRunner = producerRunner
         self.environment = environment
@@ -60,7 +60,7 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
             }
             encoder.append(path: publication.outputRoot)
             encoder.append(path: publication.assemblerExecutable)
-            encoder.append(path: publication.builderImageID)
+            encoder.append(path: publication.hostEnvironmentID)
             encoder.append(publication.producingTask.rawValue)
             encoder.append(publication.producerRunner.operatingSystem.rawValue)
             encoder.append(publication.producerRunner.architecture.rawValue)
@@ -96,7 +96,7 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
             ActionEffect(
                 .read,
                 scope: .input(publication.assemblerExecutable)),
-            ActionEffect(.read, scope: .input(publication.builderImageID)),
+            ActionEffect(.read, scope: .input(publication.hostEnvironmentID)),
             ActionEffect(
                 .readWrite,
                 scope: .publication(publication.outputRoot)),
@@ -139,8 +139,8 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
             from: Data(context.files.read(publication.sourceSnapshot)))
         let toolchainIdentity = try context.files.digest(
             file: publication.assemblerExecutable)
-        let builderImageIdentity = try context.files.digest(
-            file: publication.builderImageID)
+        let hostEnvironmentIdentity = try context.files.digest(
+            file: publication.hostEnvironmentID)
 
         let generations = publication.outputRoot.appending("generations")
         let candidate = generations.appending(".candidate")
@@ -365,7 +365,7 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                             name: "runtime-payload",
                             digest: cohort.manifest.runtimeArtifactDigest)
                     ],
-                    builderImageIdentity: builderImageIdentity,
+                    hostEnvironmentIdentity: hostEnvironmentIdentity,
                     buildConfiguration: .release,
                     semanticBuildArguments: [
                         "family=\(family.rawValue)",
@@ -414,7 +414,7 @@ package struct AssembleLinuxNativePackagesAction: ColliderAction {
                 staging: familyRoot,
                 source: source,
                 toolchainIdentity: toolchainIdentity,
-                builderImageIdentity: builderImageIdentity,
+                hostEnvironmentIdentity: hostEnvironmentIdentity,
                 producerTrustDomain: producerTrustDomain,
                 stageRecorder: stageRecorder,
                 context: context)
@@ -602,7 +602,7 @@ package struct MaterializeLinuxNativePackagePayloadAction: ColliderAction {
                 runtimeArtifactRoot: publication.runtimeArtifactRoot,
                 outputRoot: publication.outputRoot,
                 assemblerExecutable: FilePath("/unused/assembler"),
-                builderImageID: FilePath("/unused/builder-image"),
+                hostEnvironmentID: FilePath("/unused/builder-image"),
                 producingTask: TaskID(rawValue: "linux.payload"),
                 producerRunner: .current,
                 environment: [:]))
@@ -809,7 +809,7 @@ package struct AssembleLinuxNativePackageAdapterAction: ColliderAction {
                 runtimeArtifactRoot: publication.runtimeArtifactRoot,
                 outputRoot: publication.outputRoot,
                 assemblerExecutable: publication.assemblerExecutable,
-                builderImageID: FilePath("/unused/builder-image"),
+                hostEnvironmentID: FilePath("/unused/builder-image"),
                 producingTask: TaskID(rawValue: "linux.adapter"),
                 producerRunner: .current,
                 environment: [:]))
@@ -1489,7 +1489,7 @@ extension AssembleLinuxNativePackagesAction {
         staging: FilePath,
         source: ProductArtifactSourceSnapshot,
         toolchainIdentity: ArtifactDigest,
-        builderImageIdentity: ArtifactDigest,
+        hostEnvironmentIdentity: ArtifactDigest,
         producerTrustDomain: ProductArtifactProducerTrustDomain,
         stageRecorder: LinuxNativePackageStageRecorder,
         context: ActionContext
@@ -1554,7 +1554,7 @@ extension AssembleLinuxNativePackagesAction {
                     name: "runtime-payload",
                     digest: cohort.runtimeArtifactDigest)
             ],
-            builderImageIdentity: builderImageIdentity,
+            hostEnvironmentIdentity: hostEnvironmentIdentity,
             buildConfiguration: .release,
             semanticBuildArguments: [
                 "family=\(cohort.family.rawValue)", "cohort=\(cohort.canonicalVersion)",

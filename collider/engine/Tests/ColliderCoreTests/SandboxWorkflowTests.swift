@@ -8,32 +8,32 @@ import Testing
 
 @testable import ColliderRuntime
 
-@Test func ociExecutionRejectsDuplicateMountTargets() async throws {
+@Test func sandboxExecutionRejectsDuplicateMountTargets() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-build-container-invalid-\(UUID().uuidString)",
         isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(
         at: root, withIntermediateDirectories: true)
-    let imageID = root.appendingPathComponent("image-id")
+    let environmentRecord = root.appendingPathComponent("image-id")
     try Data(("sha256:" + String(repeating: "b", count: 64) + "\n").utf8)
-        .write(to: imageID)
+        .write(to: environmentRecord)
 
     await #expect(throws: RuntimeFailure.self) {
-        try await ColliderRuntime().runOCI(
-            OCIExecution(
+        try await ColliderRuntime().runSandbox(
+            SandboxExecution(
                 executionPlatform: .linuxX86_64Native,
                 artifactTarget: .linuxX86_64,
-                imageID: FilePath(imageID.path),
+                environmentRecord: FilePath(environmentRecord.path),
                 hostname: "fixture-builder",
                 workingDirectory: "/src",
                 hostWorkingDirectory: FilePath(root.path),
                 mounts: [
-                    OCIMount(
+                    SandboxMount(
                         source: FilePath(root.path),
                         target: "/src",
                         access: .readOnly),
-                    OCIMount(
+                    SandboxMount(
                         source: FilePath(root.path),
                         target: "/src",
                         access: .readOnly),
@@ -43,7 +43,7 @@ import Testing
                 privilegePolicy: .prohibitAcquisition,
                 processFilesystemPolicy: .standard,
                 resourceLimits: .build,
-                containerEnvironment: [:],
+                sandboxEnvironment: [:],
                 command: ["fixture"],
                 environment: [:],
                 output: .logged),
@@ -53,15 +53,15 @@ import Testing
 
 /// A read-only tree laid inside a read-only workspace is safe: nothing writes
 /// the workspace through the region the tree hides.
-@Test func ociExecutionAcceptsAReadOnlyMountInsideAReadOnlyWorkspace() async throws {
+@Test func sandboxExecutionAcceptsAReadOnlyMountInsideAReadOnlyWorkspace() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-readonly-workspace-overlay-\(UUID().uuidString)",
         isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let imageID = root.appendingPathComponent("image-id")
+    let environmentRecord = root.appendingPathComponent("image-id")
     try Data(("sha256:" + String(repeating: "b", count: 64) + "\n").utf8)
-        .write(to: imageID)
+        .write(to: environmentRecord)
     let workspace = PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: "fixture-source",
@@ -71,22 +71,22 @@ import Testing
 
     var reported: String?
     do {
-        try await ColliderRuntime().runOCI(
-            OCIExecution(
+        try await ColliderRuntime().runSandbox(
+            SandboxExecution(
                 executionPlatform: .linuxX86_64Native,
                 artifactTarget: .linuxX86_64,
-                imageID: FilePath(imageID.path),
+                environmentRecord: FilePath(environmentRecord.path),
                 hostname: "fixture-builder",
                 workingDirectory: "/src",
                 hostWorkingDirectory: FilePath(root.path),
                 mounts: [
-                    OCIMount(
+                    SandboxMount(
                         source: FilePath(root.path),
                         target: "/src/device/nucleus",
                         access: .readOnly)
                 ],
                 persistentWorkspaceMounts: [
-                    OCIPersistentWorkspaceMount(
+                    SandboxPersistentWorkspaceMount(
                         workspace: workspace,
                         target: "/src",
                         access: .readOnly)
@@ -96,7 +96,7 @@ import Testing
                 privilegePolicy: .prohibitAcquisition,
                 processFilesystemPolicy: .standard,
                 resourceLimits: .build,
-                containerEnvironment: [:],
+                sandboxEnvironment: [:],
                 command: ["fixture"],
                 environment: [:],
                 output: .logged),
@@ -106,18 +106,18 @@ import Testing
     }
     // No sandbox is configured here, so the execution cannot complete. What
     // must not happen is rejection before it is ever attempted.
-    #expect(reported?.contains("overlapping OCI mount") != true)
+    #expect(reported?.contains("overlapping Sandbox mount") != true)
 }
 
-@Test func ociExecutionRejectsHostAndPersistentWorkspaceMountOverlap() async throws {
+@Test func sandboxExecutionRejectsHostAndPersistentWorkspaceMountOverlap() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-persistent-workspace-overlap-\(UUID().uuidString)",
         isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let imageID = root.appendingPathComponent("image-id")
+    let environmentRecord = root.appendingPathComponent("image-id")
     try Data(("sha256:" + String(repeating: "b", count: 64) + "\n").utf8)
-        .write(to: imageID)
+        .write(to: environmentRecord)
     let workspace = PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: "fixture-build",
@@ -126,22 +126,22 @@ import Testing
         capacityBytes: 1_024 * 1_024)
 
     await #expect(throws: RuntimeFailure.self) {
-        try await ColliderRuntime().runOCI(
-            OCIExecution(
+        try await ColliderRuntime().runSandbox(
+            SandboxExecution(
                 executionPlatform: .linuxX86_64Native,
                 artifactTarget: .linuxX86_64,
-                imageID: FilePath(imageID.path),
+                environmentRecord: FilePath(environmentRecord.path),
                 hostname: "fixture-builder",
                 workingDirectory: "/src",
                 hostWorkingDirectory: FilePath(root.path),
                 mounts: [
-                    OCIMount(
+                    SandboxMount(
                         source: FilePath(root.path),
                         target: "/build/source",
                         access: .readOnly)
                 ],
                 persistentWorkspaceMounts: [
-                    OCIPersistentWorkspaceMount(
+                    SandboxPersistentWorkspaceMount(
                         workspace: workspace,
                         target: "/build",
                         access: .readWrite)
@@ -151,7 +151,7 @@ import Testing
                 privilegePolicy: .prohibitAcquisition,
                 processFilesystemPolicy: .standard,
                 resourceLimits: .build,
-                containerEnvironment: [:],
+                sandboxEnvironment: [:],
                 command: ["fixture"],
                 environment: [:],
                 output: .logged),
@@ -173,10 +173,10 @@ import Testing
     #expect(invocationCount.withLock { $0 } == 1)
 }
 
-@Test func ociPolicyValidationIsBackendIndependent() throws {
-    try validateOCIPlatform(.linuxX86_64Native)
-    #expect(throws: OCIExecutorFailure.self) {
-        try validateOCIPlatform(
+@Test func sandboxPolicyValidationIsBackendIndependent() throws {
+    try validateSandboxPlatform(.linuxX86_64Native)
+    #expect(throws: SandboxExecutorFailure.self) {
+        try validateSandboxPlatform(
             ExecutionPlatform(
                 environment: .native,
                 operatingSystem: .linux,

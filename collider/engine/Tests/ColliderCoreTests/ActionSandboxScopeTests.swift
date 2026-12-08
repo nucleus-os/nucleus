@@ -5,17 +5,17 @@ import Testing
 
 @testable import ColliderCore
 
-@Test func aContainerReachesOnlyWhatItsActionDeclares() async throws {
+@Test func aSandboxReachesOnlyWhatItsActionDeclares() async throws {
     let reached = Mutex<[FilePath]>([])
     let declared = ActionRequirements(
         effects: [
             ActionEffect(.read, scope: .input(FilePath("/inputs/image-id"))),
             ActionEffect(.read, scope: .checkout(FilePath("/checkout/core"))),
         ],
-        lane: .oci,
+        lane: .sandbox,
         executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64)
-    let containers = ActionContainerExecutor(
+    let sandbox = ActionSandboxExecutor(
         run: { execution in
             reached.withLock { $0 += execution.mounts.map(\.source) }
             return CommandResult(status: 0)
@@ -23,20 +23,20 @@ import Testing
     ).scoped(to: declared)
 
     // A tree the action declared is a tree it may mount.
-    try await containers.run(
+    try await sandbox.run(
         fixtureExecution(mounting: [FilePath("/checkout/core/swift-core")]))
     #expect(reached.withLock { $0 } == [FilePath("/checkout/core/swift-core")])
 
     // A tree it did not declare is not, and the container never starts.
-    await #expect(throws: ActionContainerScopeFailure.self) {
-        try await containers.run(
+    await #expect(throws: ActionSandboxScopeFailure.self) {
+        try await sandbox.run(
             fixtureExecution(mounting: [FilePath("/checkout/react-native")]))
     }
     #expect(reached.withLock { $0 } == [FilePath("/checkout/core/swift-core")])
 
     // Reading a tree is not writing it.
-    await #expect(throws: ActionContainerScopeFailure.self) {
-        try await containers.run(
+    await #expect(throws: ActionSandboxScopeFailure.self) {
+        try await sandbox.run(
             fixtureExecution(
                 exporting: [FilePath("/checkout/core/swift-core/generated")]))
     }
@@ -44,9 +44,9 @@ import Testing
 
 @Test func aPipelineActionDeclaresWhatItMounts() async throws {
     let execution = fixtureExecution(mounting: [FilePath("/checkout/core")])
-    let pipeline = try OCIExecutionPipeline([execution])
+    let pipeline = try SandboxExecutionPipeline([execution])
     let ran = Mutex(false)
-    let containers = ActionContainerExecutor(
+    let sandbox = ActionSandboxExecutor(
         run: { _ in
             ran.withLock { $0 = true }
             return CommandResult(status: 0)
@@ -55,7 +55,7 @@ import Testing
 
     // An action that is its pipeline derives its declaration from the same
     // executions, so the boundary holds without the action restating it.
-    try await containers.run(execution)
+    try await sandbox.run(execution)
     #expect(ran.withLock { $0 })
 }
 
@@ -69,28 +69,28 @@ import Testing
                 target: "/src",
                 access: .readWrite)
         ],
-        lane: .oci,
+        lane: .sandbox,
         executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64)
-    let containers = ActionContainerExecutor(
+    let sandbox = ActionSandboxExecutor(
         run: { _ in CommandResult(status: 0) }
     ).scoped(to: declared)
 
     // Mounting less of a workspace than was declared stays within the
     // declaration. Mounting it somewhere else does not.
-    try await containers.run(
+    try await sandbox.run(
         fixtureExecution(
             attaching: [
-                OCIPersistentWorkspaceMount(
+                SandboxPersistentWorkspaceMount(
                     workspace: workspace,
                     target: "/src",
                     access: .readOnly)
             ]))
-    await #expect(throws: ActionContainerScopeFailure.self) {
-        try await containers.run(
+    await #expect(throws: ActionSandboxScopeFailure.self) {
+        try await sandbox.run(
             fixtureExecution(
                 attaching: [
-                    OCIPersistentWorkspaceMount(
+                    SandboxPersistentWorkspaceMount(
                         workspace: workspace,
                         target: "/elsewhere",
                         access: .readOnly)
@@ -110,20 +110,20 @@ private func fixtureWorkspace() -> PersistentWorkspaceDeclaration {
 private func fixtureExecution(
     mounting readOnly: [FilePath] = [],
     exporting boundedExports: [FilePath] = [],
-    attaching workspaces: [OCIPersistentWorkspaceMount] = []
-) -> OCIExecution {
-    OCIExecution(
+    attaching workspaces: [SandboxPersistentWorkspaceMount] = []
+) -> SandboxExecution {
+    SandboxExecution(
         executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64,
-        imageID: FilePath("/inputs/image-id"),
+        environmentRecord: FilePath("/inputs/image-id"),
         hostname: "fixture",
         workingDirectory: "/workspace",
         hostWorkingDirectory: FilePath("/checkout"),
         mounts: readOnly.map {
-            OCIMount(source: $0, target: "/workspace", access: .readOnly)
+            SandboxMount(source: $0, target: "/workspace", access: .readOnly)
         }
             + boundedExports.map {
-                OCIMount(boundedExport: $0, target: "/exports")
+                SandboxMount(boundedExport: $0, target: "/exports")
             },
         persistentWorkspaceMounts: workspaces,
         userPolicy: .builder,
@@ -131,7 +131,7 @@ private func fixtureExecution(
         privilegePolicy: .prohibitAcquisition,
         processFilesystemPolicy: .standard,
         resourceLimits: .build,
-        containerEnvironment: [:],
+        sandboxEnvironment: [:],
         command: ["true"],
         environment: [:],
         output: .logged)

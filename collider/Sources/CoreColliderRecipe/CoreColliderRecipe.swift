@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 package enum CoreEntrypoints {
@@ -62,7 +62,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         /// What DEPS names, so a consumer attaches exactly those paths.
         package let dependencies: [SkiaGitDependency]
         package let externalSources: ArtifactReference
-        /// Skia's source root as the Linux and Android containers read it.
+        /// Skia's source root as the Linux and Android sandbox read it.
         package let sourceView: ArtifactReference
         package let sourceViewPath: FilePath
         package let gn: ExecutableReference
@@ -106,8 +106,8 @@ public enum CoreColliderRecipe: ColliderComponent {
         in context: RecipeContext
     ) throws -> ComponentArtifacts {
         let native = try context.configuration(
-            NativeBuilderGraphConfiguration.self,
-            for: NativeBuilderColliderRecipe.descriptor.id)
+            SandboxGraphConfiguration.self,
+            for: SandboxColliderRecipe.descriptor.id)
         let root = context.componentRoot(descriptor)
         let skiaInputRoot = context.cacheRoot.appending("inputs/skia")
         let skiaSourceRoot = skiaMaterializationRoot(cacheRoot: context.cacheRoot)
@@ -726,7 +726,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         downloadRoot: FilePath,
         materializationRoot: FilePath,
         environment: [String: String],
-        builder: NativeOCIBaseConfiguration
+        builder: NativeSandboxBaseConfiguration
     ) throws -> SkiaSourceArtifacts {
         let skia = root.appending("third-party/skia")
         let gnArchive = downloadRoot.appending("gn-linux-arm64.zip")
@@ -793,7 +793,7 @@ public enum CoreColliderRecipe: ColliderComponent {
             id: CoreTaskIDs.gnInstall,
             component: ComponentID(rawValue: "core"))
         installBuilder.consume(archive)
-        installBuilder.consume(builder.image)
+        installBuilder.consume(builder.environmentRecord)
         // GN is a build tool the checkout happens to name a location for, not
         // source. Installing it into the tree would have a build write the
         // source it is reading, which the executing identity is denied and
@@ -874,7 +874,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         environment: [String: String],
         target: NativeLinuxTarget,
         sources: SkiaSourceArtifacts,
-        builder: NativeOCIConfiguration
+        builder: NativeSandboxConfiguration
     ) throws -> SkiaBuildArtifacts {
         try skiaTask(
             id: CoreTaskIDs.skia(target),
@@ -884,7 +884,7 @@ public enum CoreColliderRecipe: ColliderComponent {
             gnArguments: linuxGNArguments(target),
             mode: "linux",
             artifactTarget: target.artifactTarget,
-            containerEnvironment: targetEnvironment(target),
+            sandboxEnvironment: targetEnvironment(target),
             sources: sources,
             builder: builder)
     }
@@ -895,7 +895,7 @@ public enum CoreColliderRecipe: ColliderComponent {
         minimumAndroidAPI: UInt32,
         environment: [String: String],
         sources: SkiaSourceArtifacts,
-        builder: NativeOCIConfiguration
+        builder: NativeSandboxConfiguration
     ) throws -> SkiaBuildArtifacts {
         // The image's own NDK, named by the manifest that puts it there. This
         // was a literal, and an NDK bump moved the directory out from under it.
@@ -919,7 +919,7 @@ public enum CoreColliderRecipe: ColliderComponent {
             ] + commonGNArguments,
             mode: "android",
             artifactTarget: .androidARM64(apiLevel: minimumAndroidAPI),
-            containerEnvironment: [:],
+            sandboxEnvironment: [:],
             sources: sources,
             builder: builder)
     }
@@ -1365,7 +1365,7 @@ private struct PublishRenderSDKAction: ColliderAction {
 
     let sdk: FilePath
     /// Targets name what the consumer sees. This SDK's include directories are
-    /// read only inside containers, where the checkout is mounted at its
+    /// read only inside sandbox, where the checkout is mounted at its
     /// canonical location, so a link naming this host's path resolves where it
     /// is written and dangles where it is used.
     let links: [(name: String, target: String)]
@@ -1719,39 +1719,39 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
 
 private struct InstallSkiaGNAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
-        let execution: OCIExecution
+        let execution: SandboxExecution
         let executable: FilePath
 
         func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(nested: OCIExecutionActionIdentity(execution))
+            encoder.append(nested: SandboxExecutionActionIdentity(execution))
             encoder.append(path: executable)
         }
     }
 
     static let kind: ActionKind = "core.install-skia-gn"
 
-    let execution: OCIExecution
+    let execution: SandboxExecution
     let executable: FilePath
 
     init(
         archive: FilePath,
         executable: FilePath,
-        builder: NativeOCIBaseConfiguration
+        builder: NativeSandboxBaseConfiguration
     ) {
         self.executable = executable
-        execution = OCIExecution(
+        execution = SandboxExecution(
             executionPlatform: .linuxBuild,
             artifactTarget: .linuxBuild,
-            imageID: builder.imageID,
+            environmentRecord: builder.environmentRecordPath,
             hostname: "native-gn-extract",
             workingDirectory: "/output",
             hostWorkingDirectory: executable.removingLastComponent(),
             mounts: [
-                OCIMount(
+                SandboxMount(
                     source: archive.removingLastComponent(),
                     target: "/archive",
                     access: .readOnly),
-                OCIMount(
+                SandboxMount(
                     boundedExport: executable.removingLastComponent(),
                     target: "/output"),
             ],
@@ -1759,11 +1759,11 @@ private struct InstallSkiaGNAction: ColliderAction {
             capabilityPolicy: .dropAll,
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
-            resourceLimits: OCIResourceLimits(
+            resourceLimits: SandboxResourceLimits(
                 cpuCount: 1,
                 memoryBytes: 1 * 1_024 * 1_024 * 1_024,
                 processCount: 64),
-            containerEnvironment: [:],
+            sandboxEnvironment: [:],
             command: ["extract-gn"],
             environment: builder.environment,
             output: .logged)
@@ -1774,14 +1774,14 @@ private struct InstallSkiaGNAction: ColliderAction {
     }
 
     var requirements: ActionRequirements {
-        ociActionRequirements(execution: execution)
+        sandboxActionRequirements(execution: execution)
     }
 
     var environment: [String: String] { execution.environment }
 
     func execute(in context: ActionContext) async throws {
         try context.files.createDirectory(executable.removingLastComponent())
-        let result = try await context.containers.execute(execution)
+        let result = try await context.sandbox.execute(execution)
         guard result.succeeded else {
             throw result.executionFailure(reason: "Skia dependency extraction failed")
         }
@@ -1864,7 +1864,7 @@ private let sharedGNArguments = [
     "skia_use_system_libwebp=false", "skia_use_system_zlib=false",
 ]
 private func linuxGNArguments(_ target: NativeLinuxTarget) -> [String] {
-    let sysroot = target.containerSwiftSDKRoot
+    let sysroot = target.sandboxSwiftSDKRoot
     // Skia's baseline x86-64 raster pipeline passes 8-wide vectors between
     // static inline helpers compiled for SSE alone. `-Wpsabi` reports the ABI
     // such a call would use across differently compiled code, which no call
@@ -1878,7 +1878,7 @@ private func linuxGNArguments(_ target: NativeLinuxTarget) -> [String] {
         #"extra_cflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"\#(abiWarning)]"#,
         #"extra_cflags_cc=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-idirafter/usr/include","-idirafter/usr/include/\#(target.gnuArchitecture)"]"#,
         #"extra_asmflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)"]"#,
-        #"extra_ldflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-fuse-ld=lld","-L\#(target.containerSysrootLibraryRoot)"]"#,
+        #"extra_ldflags=["--target=\#(target.targetTriple)","--sysroot=\#(sysroot)","-fuse-ld=lld","-L\#(target.sandboxSysrootLibraryRoot)"]"#,
         #"cc="/usr/bin/clang""#,
         #"cxx="/usr/bin/clang++""#,
     ] + commonGNArguments
@@ -1937,13 +1937,13 @@ private func skiaTask(
     gnArguments: [String],
     mode: String,
     artifactTarget: ArtifactTarget,
-    containerEnvironment: [String: String],
+    sandboxEnvironment: [String: String],
     sources: CoreColliderRecipe.SkiaSourceArtifacts,
-    builder: NativeOCIConfiguration
+    builder: NativeSandboxConfiguration
 ) throws -> CoreColliderRecipe.SkiaBuildArtifacts {
     let gn = sources.gn
     let skia = root.appending("third-party/skia")
-    let containerBuildDirectory = "/build"
+    let sandboxBuildDirectory = "/build"
     let buildWorkspace = PersistentWorkspaceDeclaration(
         identity: PersistentWorkspaceIdentity(
             key: "core-skia-intermediates",
@@ -1958,34 +1958,34 @@ private func skiaTask(
         capacityBytes: 50 * 1_024 * 1_024 * 1_024,
         retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024))
     let mounts = [
-        OCIMount(
+        SandboxMount(
             source: sources.sourceViewPath,
             target: "/src",
             access: .readOnly),
-        OCIMount(
+        SandboxMount(
             source: skia,
             target: AssembleSkiaSourceViewAction.checkoutMount.string,
             access: .readOnly),
-        OCIMount(
+        SandboxMount(
             source: sources.materializationRoot,
             target: AssembleSkiaSourceViewAction.dependencyMount.string,
             access: .readOnly),
-        OCIMount(
+        SandboxMount(
             boundedExport: exportDirectory,
             target: "/export"),
         // GN is mounted from the storage it was installed into, rather than
         // read out of the read-only source mount it used to be written into.
-        OCIMount(
+        SandboxMount(
             source: gn.path.removingLastComponent(),
             target: "/gn",
             access: .readOnly),
     ]
     let persistentWorkspaceMounts = [
-        OCIPersistentWorkspaceMount(
+        SandboxPersistentWorkspaceMount(
             workspace: buildWorkspace,
-            target: containerBuildDirectory,
+            target: sandboxBuildDirectory,
             access: .readWrite),
-        OCIPersistentWorkspaceMount(
+        SandboxPersistentWorkspaceMount(
             workspace: compilerCacheWorkspace,
             target: "/ccache",
             access: .readWrite),
@@ -1993,11 +1993,11 @@ private func skiaTask(
     func execution(
         _ command: [String],
         entrypointMode: String = "skia-\(mode)"
-    ) -> OCIExecution {
-        OCIExecution(
+    ) -> SandboxExecution {
+        SandboxExecution(
             executionPlatform: .linuxBuild,
             artifactTarget: artifactTarget,
-            imageID: builder.imageID,
+            environmentRecord: builder.environmentRecordPath,
             hostname: "native-\(mode)-build",
             workingDirectory: "/src",
             hostWorkingDirectory: skia,
@@ -2008,7 +2008,7 @@ private func skiaTask(
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
             resourceLimits: .build,
-            containerEnvironment: containerEnvironment.merging(
+            sandboxEnvironment: sandboxEnvironment.merging(
                 ["CCACHE_LOGFILE": "/ccache/ccache.log"],
                 uniquingKeysWith: { configured, _ in configured }),
             command: [entrypointMode] + command,
@@ -2017,11 +2017,11 @@ private func skiaTask(
     }
     let executions = [
         execution([
-            "/gn/gn", "gen", containerBuildDirectory,
+            "/gn/gn", "gen", sandboxBuildDirectory,
             "--args=" + gnArguments.joined(separator: " "),
         ]),
         execution(
-            ["ninja", "-C", containerBuildDirectory] + ninjaTargets),
+            ["ninja", "-C", sandboxBuildDirectory] + ninjaTargets),
         execution(requiredArchives, entrypointMode: "skia-export"),
     ]
     var task = TaskBuilder(
@@ -2030,7 +2030,7 @@ private func skiaTask(
     task.consume(sources.externalSources)
     task.consume(sources.sourceView)
     task.consume(gn)
-    task.consume(builder.image)
+    task.consume(builder.environmentRecord)
     task.consume(builder.nativeSysroot)
     let directory: ArtifactReference = try task.output(
         "archives",
@@ -2125,7 +2125,7 @@ private struct ExtractHostToolAction: ColliderAction {
 ///
 /// GN reads Skia's source root, and that root is a submodule this identity may
 /// read and never write, while its DEPS checkouts are materialized under a root
-/// Collider owns. The containers reconcile the two with mounts; on the host the
+/// Collider owns. The sandbox reconcile the two with mounts; on the host the
 /// build reads an overlay instead: the checkout's top-level entries linked in
 /// place, the materialized `buildtools`, and `third_party` rebuilt as real
 /// directories of per-file links. The directories have to be real, because
@@ -2298,7 +2298,7 @@ private struct RunHostSkiaBuildAction: ColliderAction {
     }
 }
 
-/// Skia's source root as its Linux and Android containers read it.
+/// Skia's source root as its Linux and Android sandbox read it.
 ///
 /// GN needs one root holding the checkout with the DEPS checkouts beneath it,
 /// at the paths DEPS names. The checkout is a read-only share this identity
@@ -2326,9 +2326,9 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
     }
 
     package static let kind: ActionKind = "core.assemble-skia-source-view"
-    /// Where the containers mount the checkout.
+    /// Where the sandbox mount the checkout.
     package static let checkoutMount = FilePath("/skia")
-    /// Where the containers mount the DEPS materialization root.
+    /// Where the sandbox mount the DEPS materialization root.
     package static let dependencyMount = FilePath("/skia-dependencies")
 
     package let skia: FilePath
@@ -2420,15 +2420,15 @@ private enum SkiaSourceViewFailure: Error, CustomStringConvertible {
 struct RunSkiaBuildAction: ColliderAction {
     static let kind: ActionKind = "core.build-skia"
 
-    let pipeline: OCIExecutionPipeline
+    let pipeline: SandboxExecutionPipeline
     let exportDirectory: FilePath
 
-    init(executions: [OCIExecution], exportDirectory: FilePath) throws {
-        pipeline = try OCIExecutionPipeline(executions)
+    init(executions: [SandboxExecution], exportDirectory: FilePath) throws {
+        pipeline = try SandboxExecutionPipeline(executions)
         self.exportDirectory = exportDirectory
     }
 
-    var identity: OCIExecutionPipelineIdentity { pipeline.identity }
+    var identity: SandboxExecutionPipelineIdentity { pipeline.identity }
 
     var requirements: ActionRequirements { pipeline.requirements }
 

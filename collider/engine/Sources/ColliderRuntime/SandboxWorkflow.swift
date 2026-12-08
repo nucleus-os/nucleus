@@ -4,26 +4,26 @@ import Foundation
 import SystemPackage
 
 extension ColliderRuntime {
-    func runOCI(
-        _ execution: OCIExecution,
+    func runSandbox(
+        _ execution: SandboxExecution,
         stage: TaskID?
     ) async throws {
-        let result = try await executeOCI(execution, stage: stage)
+        let result = try await executeSandbox(execution, stage: stage)
         try result.result.requireSuccess(reason: "container command failed")
     }
 
-    func executeOCI(
-        _ execution: OCIExecution,
+    func executeSandbox(
+        _ execution: SandboxExecution,
         stage: TaskID?,
         operationName: String? = nil
-    ) async throws -> OCIRuntimeExecutionOutcome {
+    ) async throws -> SandboxRuntimeExecutionOutcome {
         try validateExecutionPolicies(execution)
-        let imageID = try String(
-            contentsOfFile: execution.imageID.string,
+        let environmentRecord = try String(
+            contentsOfFile: execution.environmentRecord.string,
             encoding: .utf8
         )
         .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard validOCIImageDigest(in: imageID) != nil else {
+        guard hostEnvironmentDigest(in: environmentRecord) != nil else {
             throw RuntimeFailure.invalidOutput(
                 "builder image ID is missing or invalid")
         }
@@ -32,10 +32,13 @@ extension ColliderRuntime {
             !execution.command.isEmpty
         else {
             throw RuntimeFailure.invalidOutput(
-                "invalid OCI execution contract")
+                "invalid Sandbox execution contract")
         }
 
-        let reservedTargets = [FilePath("/tmp"), FilePath(ociConfiguration.guestHome)]
+        // The sandbox mounts a private tmpfs at /tmp and at the execution's
+        // HOME, so no mount may reach either.
+        let reservedTargets =
+            [FilePath("/tmp")] + (execution.sandboxEnvironment["HOME"].map { [FilePath($0)] } ?? [])
         var bindTargets: [(path: FilePath, isReadOnly: Bool)] = []
         var persistentTargets: [(path: FilePath, isReadOnly: Bool)] = []
         func normalizedMountTarget(_ rawTarget: String) throws -> FilePath {
@@ -46,7 +49,7 @@ extension ColliderRuntime {
                 !reservedTargets.contains(where: { $0.overlaps(target) })
             else {
                 throw RuntimeFailure.invalidOutput(
-                    "invalid, duplicate, or overlapping OCI mount: \(rawTarget)")
+                    "invalid, duplicate, or overlapping Sandbox mount: \(rawTarget)")
             }
             return target
         }
@@ -60,7 +63,7 @@ extension ColliderRuntime {
                 })
             else {
                 throw RuntimeFailure.invalidOutput(
-                    "invalid, duplicate, or overlapping OCI mount: \(mount.target)")
+                    "invalid, duplicate, or overlapping Sandbox mount: \(mount.target)")
             }
             bindTargets.append((target, mount.isReadOnly))
             if !mount.isReadOnly {
@@ -69,7 +72,7 @@ extension ColliderRuntime {
                     withIntermediateDirectories: true)
             } else if !FileManager.default.fileExists(atPath: mount.source.string) {
                 throw RuntimeFailure.invalidOutput(
-                    "read-only OCI input is missing: \(mount.source)")
+                    "read-only Sandbox input is missing: \(mount.source)")
             }
         }
         for mount in execution.persistentWorkspaceMounts {
@@ -101,7 +104,7 @@ extension ColliderRuntime {
                 })
             else {
                 throw RuntimeFailure.invalidOutput(
-                    "invalid, duplicate, or overlapping OCI mount: \(mount.target)")
+                    "invalid, duplicate, or overlapping Sandbox mount: \(mount.target)")
             }
             persistentTargets.append((target, isReadOnly))
         }
@@ -133,12 +136,12 @@ extension ColliderRuntime {
         }
         do {
             let outcome =
-                if let sandbox, let layout = sandbox.imageLayout {
+                if let sandbox, let layout = sandbox.sandboxLayout {
                     try await executeInSandbox(
                         execution, sandbox: sandbox, layout: layout, output: output,
                         stage: stage, operationName: operationName)
                 } else {
-                    throw OCIExecutorFailure.noRuntimeBackend
+                    throw SandboxExecutorFailure.noRuntimeBackend
                 }
             let result = outcome.result.recordingExecutionContext(context)
             if let logging {
@@ -152,7 +155,7 @@ extension ColliderRuntime {
                                 timedOut: result.timedOut))),
                     in: logging.run)
             }
-            return OCIRuntimeExecutionOutcome(
+            return SandboxRuntimeExecutionOutcome(
                 result: result,
                 timings: outcome.timings)
         } catch {
@@ -184,13 +187,13 @@ extension ColliderRuntime {
     /// A container execution on the linux-x86_64 role: the same process, run
     /// in the build sandbox against the image layout the host provides.
     func executeInSandbox(
-        _ execution: OCIExecution,
+        _ execution: SandboxExecution,
         sandbox: BubblewrapSandbox,
-        layout: LinuxImageLayout,
+        layout: LinuxSandboxLayout,
         output: CommandSpec.Output,
         stage: TaskID?,
         operationName: String?
-    ) async throws -> OCIRuntimeExecutionOutcome {
+    ) async throws -> SandboxRuntimeExecutionOutcome {
         for directory in sandbox.preparedDirectories(for: execution) {
             try FileManager.default.createDirectory(
                 atPath: directory.string, withIntermediateDirectories: true)
@@ -211,9 +214,9 @@ extension ColliderRuntime {
         let nanoseconds = UInt64(
             elapsed.components.seconds * 1_000_000_000
                 + elapsed.components.attoseconds / 1_000_000_000)
-        return OCIRuntimeExecutionOutcome(
+        return SandboxRuntimeExecutionOutcome(
             result: result,
-            timings: OCIExecutionTimings(
+            timings: SandboxExecutionTimings(
                 configurationDurationNanoseconds: 0,
                 creationDurationNanoseconds: 0,
                 bootstrapDurationNanoseconds: 0,
@@ -223,7 +226,7 @@ extension ColliderRuntime {
     }
 }
 
-func validOCIImageDigest(in identifier: String) -> String? {
+func hostEnvironmentDigest(in identifier: String) -> String? {
     let digest = identifier.split(whereSeparator: \.isNewline).last.map(String.init)
     guard let digest, digest.hasPrefix("sha256:"), digest.count == 71 else {
         return nil
@@ -232,11 +235,11 @@ func validOCIImageDigest(in identifier: String) -> String? {
 }
 
 /// One sandboxed execution's result and how long it took.
-public struct OCIRuntimeExecutionOutcome: Sendable {
+public struct SandboxRuntimeExecutionOutcome: Sendable {
     public let result: CommandResult
-    public let timings: OCIExecutionTimings
+    public let timings: SandboxExecutionTimings
 
-    public init(result: CommandResult, timings: OCIExecutionTimings) {
+    public init(result: CommandResult, timings: SandboxExecutionTimings) {
         self.result = result
         self.timings = timings
     }

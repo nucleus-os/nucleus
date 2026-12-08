@@ -3,17 +3,17 @@ import SystemPackage
 
 package struct PublishLinuxRuntimeArtifactAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
-        package let execution: OCIExecution
+        package let execution: SandboxExecution
 
         package func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(nested: OCIExecutionActionIdentity(execution))
+            encoder.append(nested: SandboxExecutionActionIdentity(execution))
         }
     }
 
     package static let kind: ActionKind = "linux.publish-runtime-artifact"
 
-    private let execution: OCIExecution
-    private let pipeline: OCIExecutionPipeline
+    private let execution: SandboxExecution
+    private let pipeline: SandboxExecutionPipeline
     private let artifactRoot: FilePath
 
     package var identity: Identity { Identity(execution: execution) }
@@ -33,9 +33,9 @@ package struct PublishLinuxRuntimeArtifactAction: ColliderAction {
         environment: [String: String]
     ) throws {
         self.artifactRoot = artifactRoot
-        guard case .oci(let runtimeOCI) = runtimeSwiftPM.context.execution,
-            case .oci(let assemblerOCI) = assemblerSwiftPM.context.execution,
-            runtimeOCI.imageID == assemblerOCI.imageID
+        guard case .sandbox(let runtimeSandbox) = runtimeSwiftPM.context.execution,
+            case .sandbox(let assemblerSandbox) = assemblerSwiftPM.context.execution,
+            runtimeSandbox.environmentRecord == assemblerSandbox.environmentRecord
         else {
             throw PublishLinuxRuntimeArtifactFailure.incompatibleBuildContexts
         }
@@ -44,61 +44,61 @@ package struct PublishLinuxRuntimeArtifactAction: ColliderAction {
         // These inputs live under declared placement roots, so naming them by
         // their host locations would make one artifact's identity depend on
         // where this checkout and cache happen to sit.
-        let containerPath = placement.executionPath
-        var mounts = runtimeOCI.mounts.filter {
-            $0.target != containerPath(runtimeSwiftPM.context.packageRoot)
+        let sandboxPath = placement.executionPath
+        var mounts = runtimeSandbox.mounts.filter {
+            $0.target != sandboxPath(runtimeSwiftPM.context.packageRoot)
         }
-        let runtimeProducts = OCIMount(
+        let runtimeProducts = SandboxMount(
             source: runtimeSwiftPM.productsDirectory,
-            target: containerPath(runtimeSwiftPM.productsDirectory),
+            target: sandboxPath(runtimeSwiftPM.productsDirectory),
             access: .readOnly)
         guard !mounts.contains(where: { $0.target == runtimeProducts.target }) else {
             throw PublishLinuxRuntimeArtifactFailure.conflictingMount(
                 runtimeProducts.target)
         }
         mounts.append(runtimeProducts)
-        let assemblerProducts = OCIMount(
+        let assemblerProducts = SandboxMount(
             source: assemblerSwiftPM.productsDirectory,
-            target: containerPath(assemblerSwiftPM.productsDirectory),
+            target: sandboxPath(assemblerSwiftPM.productsDirectory),
             access: .readOnly)
         guard !mounts.contains(where: { $0.target == assemblerProducts.target }) else {
             throw PublishLinuxRuntimeArtifactFailure.conflictingMount(
                 assemblerProducts.target)
         }
         mounts.append(assemblerProducts)
-        let sessionMount = OCIMount(
+        let sessionMount = SandboxMount(
             source: sessionPackage,
-            target: containerPath(sessionPackage),
+            target: sandboxPath(sessionPackage),
             access: .readOnly)
         guard !mounts.contains(where: { $0.target == sessionMount.target }) else {
             throw PublishLinuxRuntimeArtifactFailure.conflictingMount(sessionMount.target)
         }
         mounts.append(sessionMount)
-        let artifactMount = OCIMount(
+        let artifactMount = SandboxMount(
             boundedExport: artifactRoot,
-            target: containerPath(artifactRoot))
+            target: sandboxPath(artifactRoot))
         guard !mounts.contains(where: { $0.target == artifactMount.target }) else {
             throw PublishLinuxRuntimeArtifactFailure.conflictingMount(
                 artifactMount.target)
         }
         mounts.append(artifactMount)
 
-        var containerEnvironment = runtimeOCI.containerEnvironment
-        containerEnvironment["PATH"] =
+        var sandboxEnvironment = runtimeSandbox.sandboxEnvironment
+        sandboxEnvironment["PATH"] =
             "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:"
             + "/usr/sbin:/usr/bin:/sbin:/bin"
-        containerEnvironment["LD_LIBRARY_PATH"] =
-            assemblerOCI.containerEnvironment["LD_LIBRARY_PATH"]
+        sandboxEnvironment["LD_LIBRARY_PATH"] =
+            assemblerSandbox.sandboxEnvironment["LD_LIBRARY_PATH"]
 
-        execution = OCIExecution(
+        execution = SandboxExecution(
             executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: architecture,
                 abi: "glibc"),
-            imageID: runtimeOCI.imageID,
+            environmentRecord: runtimeSandbox.environmentRecordPath,
             hostname: "nucleus-runtime-artifact-\(architecture.rawValue)",
-            workingDirectory: containerPath(artifactRoot),
+            workingDirectory: sandboxPath(artifactRoot),
             hostWorkingDirectory: artifactRoot,
             mounts: mounts,
             userPolicy: .builder,
@@ -106,16 +106,16 @@ package struct PublishLinuxRuntimeArtifactAction: ColliderAction {
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
             resourceLimits: .build,
-            containerEnvironment: containerEnvironment,
-            command: assemblerOCI.commandPrefix + [
-                containerPath(
+            sandboxEnvironment: sandboxEnvironment,
+            command: assemblerSandbox.commandPrefix + [
+                sandboxPath(
                     assemblerSwiftPM.executable("nucleus-linux-runtime-publisher")),
-                containerPath(runtimeSwiftPM.productsDirectory),
-                containerPath(artifactRoot.appending("current")),
-                containerPath(generationsRoot),
-                containerPath(packageManifestsRoot),
+                sandboxPath(runtimeSwiftPM.productsDirectory),
+                sandboxPath(artifactRoot.appending("current")),
+                sandboxPath(generationsRoot),
+                sandboxPath(packageManifestsRoot),
                 String(rollbackGenerationCount),
-                containerPath(sessionPackage),
+                sandboxPath(sessionPackage),
                 "release",
                 architecture.rawValue,
                 // The sysroot the payload is assembled from, in search order.
@@ -125,12 +125,12 @@ package struct PublishLinuxRuntimeArtifactAction: ColliderAction {
             ],
             environment: environment,
             output: .logged)
-        pipeline = try OCIExecutionPipeline([execution])
+        pipeline = try SandboxExecutionPipeline([execution])
     }
 
     package func execute(in context: ActionContext) async throws {
         try context.files.createDirectory(artifactRoot)
-        try await context.containers.run(execution)
+        try await context.sandbox.run(execution)
     }
 }
 
@@ -143,9 +143,9 @@ package enum PublishLinuxRuntimeArtifactFailure: Error,
     package var description: String {
         switch self {
         case .incompatibleBuildContexts:
-            "runtime products and the assembler must use one OCI builder image"
+            "runtime products and the assembler must use one Sandbox builder image"
         case .conflictingMount(let target):
-            "Linux runtime artifact assembly has conflicting OCI mount '\(target)'"
+            "Linux runtime artifact assembly has conflicting Sandbox mount '\(target)'"
         }
     }
 }

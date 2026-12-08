@@ -2,11 +2,11 @@ import ColliderCore
 import ColliderTesting
 import SystemPackage
 
-func ociExecutions(
+func sandboxExecutions(
     in action: AnyColliderAction?,
     files: ActionFileSystem = inertActionFileSystem()
-) async throws -> [OCIExecution] {
-    try await recordOCIActionExecution(action, files: files).ociExecutions
+) async throws -> [SandboxExecution] {
+    try await recordSandboxActionExecution(action, files: files).sandboxExecutions
 }
 
 func nonEmptyDirectoryActionFileSystem() -> ActionFileSystem {

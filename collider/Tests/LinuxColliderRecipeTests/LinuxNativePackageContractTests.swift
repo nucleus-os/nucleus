@@ -110,9 +110,9 @@ import Testing
     }
 }
 
-@Test func nativeBuilderIdentityMountRetainsTheImageIDAsARegularFile() {
+@Test func sandboxIdentityMountRetainsTheEnvironmentRecordAsARegularFile() {
     #expect(
-        nativeBuilderIdentityMountRoot(FilePath("/cache/native/image-id"))
+        sandboxIdentityMountRoot(FilePath("/cache/native/image-id"))
             == FilePath("/cache/native"))
 }
 

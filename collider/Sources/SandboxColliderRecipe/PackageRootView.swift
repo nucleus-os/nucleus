@@ -79,7 +79,7 @@ struct MaterializePackageRootViewAction: ColliderAction {
         }
     }
 
-    static let kind: ActionKind = "native.materialize-package-root-view"
+    static let kind: ActionKind = "sandbox.materialize-package-root-view"
 
     let identity: Identity
 

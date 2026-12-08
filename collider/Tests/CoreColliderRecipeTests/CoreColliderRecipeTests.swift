@@ -242,7 +242,7 @@ private func runGit(_ arguments: [String]) throws -> String {
 /// The container source root is built where Collider writes, so a clean
 /// checkout that has none of the ignored paths DEPS names still yields a root
 /// holding every one of them.
-@Test func skiaSourceViewLinksTheCheckoutAndDependenciesByContainerPath() async throws {
+@Test func skiaSourceViewLinksTheCheckoutAndDependenciesBySandboxPath() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-skia-view-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }

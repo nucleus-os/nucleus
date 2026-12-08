@@ -175,15 +175,15 @@ struct UnpackCEFAction: ColliderAction {
 struct PackageLinuxCEFAction: ColliderAction {
     static let kind: ActionKind = "cef.package-linux"
 
-    let pipeline: OCIExecutionPipeline
+    let pipeline: SandboxExecutionPipeline
     let destination: FilePath
 
-    init(execution: OCIExecution, destination: FilePath) throws {
-        pipeline = try OCIExecutionPipeline([execution])
+    init(execution: SandboxExecution, destination: FilePath) throws {
+        pipeline = try SandboxExecutionPipeline([execution])
         self.destination = destination
     }
 
-    var identity: OCIExecutionPipelineIdentity { pipeline.identity }
+    var identity: SandboxExecutionPipelineIdentity { pipeline.identity }
     var requirements: ActionRequirements { pipeline.requirements }
     var environment: [String: String] { pipeline.environment }
 

@@ -53,7 +53,7 @@ private final class ProgressCapture: Sendable {
     #expect(capture.text == afterChange)
     await reporter.pulse(at: start.addingTimeInterval(30))
     #expect(capture.text != afterChange)
-    #expect(capture.text.hasSuffix("fixture.build [oci]  compile\n"))
+    #expect(capture.text.hasSuffix("fixture.build [sandbox]  compile\n"))
 }
 
 @Test func dynamicReporterCoalescesEventsUntilItsPulse() async {
@@ -98,7 +98,7 @@ private final class ProgressCapture: Sendable {
         snapshot(elapsed: 0, completionFraction: 0.051, detail: .running),
         at: date)
     #expect(capture.text != initial)
-    #expect(capture.text.hasSuffix("fixture.build [oci]  running\n"))
+    #expect(capture.text.hasSuffix("fixture.build [sandbox]  running\n"))
 }
 
 @Test func githubReporterEmitsDurableOutputGroupAndFailureAnnotation() async throws {
@@ -363,7 +363,7 @@ private func snapshot(
         activeRows: [
             RunProgressRow(
                 task: TaskID(rawValue: "fixture.build"),
-                lane: .oci,
+                lane: .sandbox,
                 startedAt: "2026-08-17T00:00:00Z",
                 detail: detail)
         ],
@@ -414,7 +414,7 @@ private func snapshot(
     // current state rather than a stale transition being replayed.
     await reporter.pulse(at: start.addingTimeInterval(21))
     #expect(capture.text != afterStart)
-    #expect(capture.text.hasSuffix("fixture.build [oci]  link\n"))
+    #expect(capture.text.hasSuffix("fixture.build [sandbox]  link\n"))
 
     // Finishing the task is a transition, so it does reach the log.
     let liveness = capture.text

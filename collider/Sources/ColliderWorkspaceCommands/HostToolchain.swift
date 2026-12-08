@@ -1,5 +1,5 @@
 import ColliderCore
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import ColliderRuntime
 import Foundation
 import SystemPackage
@@ -174,12 +174,12 @@ package func stageHostToolchain(in context: WorkspaceContext) async throws {
 /// Swift toolchain and Android NDK at the fixed paths setup links them to, the
 /// pinned Node and Bun, the checkout's build entrypoint, and the image's
 /// environment.
-package func nucleusLinuxImageLayout(
+package func nucleusLinuxSandboxLayout(
     root: FilePath,
     cacheRoot: FilePath,
     environment: [String: String]
-) -> LinuxImageLayout {
-    var binds: [LinuxImageLayout.Bind] = [
+) -> LinuxSandboxLayout {
+    var binds: [LinuxSandboxLayout.Bind] = [
         .init(
             source: NativeLinuxTarget.swiftToolchainRoot,
             target: NativeLinuxTarget.swiftToolchainRoot),
@@ -200,9 +200,9 @@ package func nucleusLinuxImageLayout(
             continue
         }
     }
-    return LinuxImageLayout(
+    return LinuxSandboxLayout(
         binds: binds,
-        entrypoint: root.appending("collider/images/native-builder/entrypoint.sh"),
+        entrypoint: root.appending("collider/sandbox/entrypoint.sh"),
         environment: [
             "ANDROID_NDK_HOME": NativeLinuxTarget.androidNDKRoot.string,
             "CCACHE_COMPILERCHECK": "content",

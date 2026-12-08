@@ -706,7 +706,7 @@ private func productEnvelope(
                 name: "render",
                 digest: digest("render-sdk"))
         ],
-        builderImageIdentity: digest("builder-image"),
+        hostEnvironmentIdentity: digest("builder-image"),
         buildConfiguration: configuration,
         semanticBuildArguments: arguments,
         targetFilesystemRoots: targetFilesystemRoots,

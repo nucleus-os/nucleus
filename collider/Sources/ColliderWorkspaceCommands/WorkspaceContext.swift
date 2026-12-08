@@ -4,56 +4,6 @@ import ColliderRuntime
 import Foundation
 import SystemPackage
 
-/// The domain that owns persistent workspaces.
-///
-/// Where a machine-wide build store exists, the store is that domain: the clean
-/// CI checkout and the authoritative development checkout resolve to the same
-/// value and therefore select the same volumes, which is the whole point of
-/// sharing warm state between them. Without a store, a checkout owns its own
-/// workspaces, which is the only correct answer where nothing is shared.
-///
-/// The value stays a digest rather than becoming absent. Volume names carry it,
-/// and two Collider domains sharing one container application root — production
-/// and an integration test among them — would otherwise collide on name alone
-/// while their labels disagreed.
-package func nucleusPersistentWorkspaceOwner(
-    workspaceRoot: FilePath,
-    buildStore: FilePath?,
-    verifying: Bool = false
-) -> String {
-    let domain =
-        buildStore
-        ?? FilePath(
-            URL(fileURLWithPath: workspaceRoot.string)
-                .standardizedFileURL
-                .resolvingSymlinksInPath()
-                .path)
-    // A verifying production owns its own workspaces. Sharing them would let
-    // the second production build on what the first left behind, which reports
-    // reuse as reproduction and destroys the intermediates the first would be
-    // compared against. Ownership is placement and never reaches an identity,
-    // so the two productions still answer for the same one.
-    let domainName = verifying ? domain.string + verificationScratchSuffix : domain.string
-    return ArtifactHasher.digest(bytes: Array(domainName.utf8)).hexadecimal
-}
-
-package func nucleusOCIRuntimeConfiguration(
-    workspaceRoot: FilePath,
-    verifying: Bool = false
-) -> OCIRuntimeConfiguration {
-    let owner = nucleusPersistentWorkspaceOwner(
-        workspaceRoot: workspaceRoot,
-        buildStore: nil,
-        verifying: verifying)
-    return OCIRuntimeConfiguration(
-        isolatedNetwork: "nucleus-build-internal",
-        guestHome: "/home/nucleus-build",
-        managedLabels: ["dev.nucleus.collider.managed=true"],
-        managedLabelNamespace: "dev.nucleus.collider",
-        persistentWorkspaceOwner: owner,
-        loggerLabel: "dev.nucleus.collider.oci-runtime")
-}
-
 package let nucleusSwiftPMEnvironmentProjection = EnvironmentProjection(
     names: ["LANG", "LC_ALL", "TZ", "TERM"],
     prefixes: ["NUCLEUS_", "SWIFTPM_", "CCACHE_"],
@@ -145,15 +95,6 @@ package struct WorkspaceContext: Sendable {
     /// that owns the invocation can decide whether the source it consumed
     /// changed while it ran. Absent when this invocation does not revalidate.
     package let sourceRevalidation: SourceRevalidation?
-    private let requestedOCIConfiguration: OCIRuntimeConfiguration?
-    /// Follows `producesIntoVerificationScratch`, because which workspaces a
-    /// production owns is decided by whether it is verifying.
-    package var ociConfiguration: OCIRuntimeConfiguration {
-        requestedOCIConfiguration
-            ?? nucleusOCIRuntimeConfiguration(
-                workspaceRoot: root,
-                verifying: producesIntoVerificationScratch)
-    }
     let swiftPackageGraphs: SwiftPackageGraphs
 
     package init(
@@ -163,7 +104,6 @@ package struct WorkspaceContext: Sendable {
         console: CommandConsole = .processDefault,
         hostPhases: HostPhaseRecorder = HostPhaseRecorder(registry: nil, run: nil),
         sourceRevalidation: SourceRevalidation? = nil,
-        ociConfiguration: OCIRuntimeConfiguration? = nil,
         cacheRoot: FilePath? = nil,
         hostBuildRoot requestedHostBuildRoot: FilePath? = nil,
         artifactRoot requestedArtifactRoot: FilePath? = nil,
@@ -202,7 +142,6 @@ package struct WorkspaceContext: Sendable {
         self.console = console
         self.hostPhases = hostPhases
         self.sourceRevalidation = sourceRevalidation
-        requestedOCIConfiguration = ociConfiguration
         swiftPackageGraphs = SwiftPackageGraphs(
             roots: [
                 root,

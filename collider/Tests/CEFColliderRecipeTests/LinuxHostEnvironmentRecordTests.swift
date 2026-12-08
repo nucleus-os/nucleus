@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NativeBuilderColliderRecipe
+@testable import SandboxColliderRecipe
 
 @Test func hostEnvironmentRecordReadsInstalledPackageVersions() {
     let status = """

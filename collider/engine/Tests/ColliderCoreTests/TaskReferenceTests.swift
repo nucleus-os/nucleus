@@ -85,15 +85,15 @@ private func inertActionFileSystem() -> ActionFileSystem {
     #expect(originalPath.bytes == relocatedPath.bytes)
 }
 
-@Test func ociResourceLimitsDoNotInvalidateActionResults() throws {
+@Test func sandboxResourceLimitsDoNotInvalidateActionResults() throws {
     func identity(
-        resourceLimits: OCIResourceLimits,
+        resourceLimits: SandboxResourceLimits,
         entrypoint: String? = nil
     ) throws -> [UInt8] {
-        let execution = OCIExecution(
+        let execution = SandboxExecution(
             executionPlatform: .linuxX86_64Native,
             artifactTarget: .linuxX86_64,
-            imageID: FilePath("/fixture/image-id"),
+            environmentRecord: FilePath("/fixture/image-id"),
             hostname: "fixture",
             workingDirectory: "/workspace",
             hostWorkingDirectory: FilePath("/fixture"),
@@ -103,13 +103,13 @@ private func inertActionFileSystem() -> ActionFileSystem {
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
             resourceLimits: resourceLimits,
-            containerEnvironment: [:],
+            sandboxEnvironment: [:],
             imageEntrypointOverride: entrypoint,
             command: ["build"],
             environment: [:],
             output: .logged)
         var encoder = IdentityEncoder()
-        OCIExecutionActionIdentity(execution).encode(into: &encoder)
+        SandboxExecutionActionIdentity(execution).encode(into: &encoder)
         return encoder.bytes
     }
 
@@ -119,7 +119,7 @@ private func inertActionFileSystem() -> ActionFileSystem {
     #expect(
         try identity(resourceLimits: .build)
             == identity(
-                resourceLimits: OCIResourceLimits(
+                resourceLimits: SandboxResourceLimits(
                     cpuCount: 2, memoryBytes: 2_147_483_648, processCount: 256)))
     #expect(
         try identity(resourceLimits: .build)
@@ -128,29 +128,30 @@ private func inertActionFileSystem() -> ActionFileSystem {
                 entrypoint: "/collider-entrypoints/build"))
 }
 
-@Test func preparationViewsDoNotChangeOCIIdentityButSemanticMountsDo() {
+@Test func preparationViewsDoNotChangeSandboxIdentityButSemanticMountsDo() {
     func identity(extraPreparation: Bool, input: String) -> [UInt8] {
         let preparation =
             extraPreparation
             ? [
-                OCIMount(
+                SandboxMount(
                     source: FilePath("/fixture/unrelated"), target: "/workspace/Other",
                     access: .readOnly)
             ]
             : []
-        let execution = OCIExecution(
+        let execution = SandboxExecution(
             executionPlatform: .linuxX86_64Native, artifactTarget: .linuxX86_64,
-            imageID: FilePath("/fixture/image"), hostname: "fixture",
+            environmentRecord: FilePath("/fixture/image"), hostname: "fixture",
             workingDirectory: "/workspace", hostWorkingDirectory: FilePath("/fixture"),
             mounts: preparation + [
-                OCIMount(source: FilePath(input), target: "/sdk", access: .readOnly)
+                SandboxMount(source: FilePath(input), target: "/sdk", access: .readOnly)
             ],
             userPolicy: .builder, capabilityPolicy: .dropAll,
             privilegePolicy: .prohibitAcquisition, processFilesystemPolicy: .standard,
-            resourceLimits: .build, containerEnvironment: [:],
+            resourceLimits: .build, sandboxEnvironment: [:],
             command: ["build"], environment: [:], output: .logged)
         var encoder = IdentityEncoder()
-        OCIExecutionActionIdentity(execution, preparationMounts: preparation).encode(into: &encoder)
+        SandboxExecutionActionIdentity(execution, preparationMounts: preparation).encode(
+            into: &encoder)
         return encoder.bytes
     }
     #expect(
@@ -161,20 +162,20 @@ private func inertActionFileSystem() -> ActionFileSystem {
             != identity(extraPreparation: false, input: "/sdk-b"))
 }
 
-@Test func ociEnvironmentIdentityIgnoresDeclaredHostPlacement() {
+@Test func sandboxEnvironmentIdentityIgnoresDeclaredHostPlacement() {
     func identity(workspace: FilePath) -> [UInt8] {
         let map = IdentityPathMap(roots: [
             IdentityPathRoot(name: "workspace", path: workspace)
         ])
-        let execution = OCIExecution(
+        let execution = SandboxExecution(
             executionPlatform: .linuxX86_64Native,
             artifactTarget: .linuxX86_64,
-            imageID: workspace.appending("image-id"),
+            environmentRecord: workspace.appending("image-id"),
             hostname: "fixture",
             workingDirectory: "/nucleus-workspace",
             hostWorkingDirectory: workspace,
             mounts: [
-                OCIMount(
+                SandboxMount(
                     source: workspace,
                     target: "/nucleus-workspace",
                     access: .readOnly)
@@ -184,12 +185,12 @@ private func inertActionFileSystem() -> ActionFileSystem {
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
             resourceLimits: .build,
-            containerEnvironment: ["CCACHE_BASEDIR": workspace.string],
+            sandboxEnvironment: ["CCACHE_BASEDIR": workspace.string],
             command: ["build"],
             environment: [:],
             output: .logged)
         var encoder = IdentityEncoder(identityPathMap: map)
-        OCIExecutionActionIdentity(execution).encode(into: &encoder)
+        SandboxExecutionActionIdentity(execution).encode(into: &encoder)
         return encoder.bytes
     }
 
@@ -198,33 +199,33 @@ private func inertActionFileSystem() -> ActionFileSystem {
             == identity(workspace: FilePath("/Users/builder/work/nucleus")))
 }
 
-@Test func mountedOCIEntrypointBindsItsContainingDirectory() throws {
+@Test func mountedSandboxEntrypointBindsItsContainingDirectory() throws {
     var builder = TaskBuilder(
         id: TaskID(rawValue: "fixture.image"),
         component: ComponentID(rawValue: "fixture"))
-    let image = try builder.output(
+    let environmentRecord = try builder.output(
         "image-id",
         path: FilePath("/cache/image-id"),
         validation: .regularFile)
-    let entrypoint = OCIMountedEntrypoint(
-        image: image,
+    let entrypoint = SandboxMountedEntrypoint(
+        environmentRecord: environmentRecord,
         executable: FilePath("/workspace/tools/build-entrypoint.sh"),
-        containerDirectory: "/collider-entrypoints/build")
+        sandboxDirectory: "/collider-entrypoints/build")
 
     #expect(entrypoint.mount.source == FilePath("/workspace/tools"))
     #expect(entrypoint.mount.target == "/collider-entrypoints/build")
     #expect(entrypoint.mount.isReadOnly)
     #expect(
-        entrypoint.containerPath
+        entrypoint.sandboxPath
             == "/collider-entrypoints/build/build-entrypoint.sh")
     #expect(entrypoint.input == .file(entrypoint.executable))
 }
 
-@Test func ociExecutionPipelineRejectsANonzeroCommandStatus() async throws {
-    let execution = OCIExecution(
+@Test func sandboxExecutionPipelineRejectsANonzeroCommandStatus() async throws {
+    let execution = SandboxExecution(
         executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64,
-        imageID: FilePath("/fixture/image-id"),
+        environmentRecord: FilePath("/fixture/image-id"),
         hostname: "fixture",
         workingDirectory: "/workspace",
         hostWorkingDirectory: FilePath("/fixture"),
@@ -234,32 +235,32 @@ private func inertActionFileSystem() -> ActionFileSystem {
         privilegePolicy: .prohibitAcquisition,
         processFilesystemPolicy: .standard,
         resourceLimits: .build,
-        containerEnvironment: [:],
+        sandboxEnvironment: [:],
         command: ["false"],
         environment: [:],
         output: .captured(limit: 1_024))
-    let pipeline = try OCIExecutionPipeline([execution])
+    let pipeline = try SandboxExecutionPipeline([execution])
     let context = ActionContext(
         files: inertActionFileSystem(),
         cancellation: ActionCancellation(check: {}),
         logger: ActionLogger(log: { _ in }),
         commands: ActionCommandExecutor(execute: { _ in CommandResult(status: 0) }),
         downloads: ActionDownloader(download: { _, _ in }),
-        containers: ActionContainerExecutor(
+        sandbox: ActionSandboxExecutor(
             run: { _ in CommandResult(status: 7) }))
 
     let failure = await #expect(throws: ExecutionFailure.self) {
         try await pipeline.execute(in: context)
     }
     #expect(failure?.status == 7)
-    #expect(failure?.reason == "OCI pipeline command 0 failed")
+    #expect(failure?.reason == "Sandbox pipeline command 0 failed")
 }
 
-@Test func containerRunRejectsNonzeroWhileExecuteReturnsTheResult() async throws {
-    let execution = OCIExecution(
+@Test func sandboxRunRejectsNonzeroWhileExecuteReturnsTheResult() async throws {
+    let execution = SandboxExecution(
         executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64,
-        imageID: FilePath("/fixture/image-id"),
+        environmentRecord: FilePath("/fixture/image-id"),
         hostname: "fixture",
         workingDirectory: "/workspace",
         hostWorkingDirectory: FilePath("/fixture"),
@@ -269,11 +270,11 @@ private func inertActionFileSystem() -> ActionFileSystem {
         privilegePolicy: .prohibitAcquisition,
         processFilesystemPolicy: .standard,
         resourceLimits: .build,
-        containerEnvironment: [:],
+        sandboxEnvironment: [:],
         command: ["false"],
         environment: [:],
         output: .captured(limit: 1_024))
-    let executor = ActionContainerExecutor(
+    let executor = ActionSandboxExecutor(
         run: { _ in CommandResult(status: 19) })
 
     let failure = await #expect(throws: ExecutionFailure.self) {
@@ -495,10 +496,10 @@ private func inertActionFileSystem() -> ActionFileSystem {
 /// never multiplied by what else is running.
 ///
 /// Reading the machine at all is only safe because allocation stays outside
-/// task identity, which `ociResourceLimitsDoNotInvalidateActionResults` above
+/// task identity, which `sandboxResourceLimitsDoNotInvalidateActionResults` above
 /// asserts directly.
-@Test func oneContainerAtATimeIsGivenTheWholeMachine() throws {
-    let whole = OCIResourceLimits.build
+@Test func oneSandboxAtATimeIsGivenTheWholeMachine() throws {
+    let whole = SandboxResourceLimits.build
 
     #expect(whole.cpuCount == UInt32(ProcessInfo.processInfo.activeProcessorCount))
     #expect(whole.memoryBytes == ProcessInfo.processInfo.physicalMemory)
@@ -507,5 +508,5 @@ private func inertActionFileSystem() -> ActionFileSystem {
 
     // The other half of the contract. A container is given the whole machine,
     // which is only sound while one of them runs at a time.
-    #expect(TaskLaneLimits().oci == 1)
+    #expect(TaskLaneLimits().sandbox == 1)
 }

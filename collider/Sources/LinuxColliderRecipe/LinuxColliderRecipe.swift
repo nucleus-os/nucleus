@@ -1,6 +1,6 @@
 import ColliderCore
 import LinuxPackageContracts
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import ShellColliderRecipe
 import SystemPackage
 
@@ -203,8 +203,8 @@ public enum LinuxColliderRecipe: ColliderComponent {
         in context: RecipeContext
     ) throws -> ComponentDefinition {
         let native = try context.configuration(
-            NativeBuilderGraphConfiguration.self,
-            for: NativeBuilderColliderRecipe.descriptor.id)
+            SandboxGraphConfiguration.self,
+            for: SandboxColliderRecipe.descriptor.id)
         let runtimeArtifact = try context.configuration(
             LinuxRuntimeArtifactConfiguration.self,
             for: descriptor.id)
@@ -669,12 +669,12 @@ public enum LinuxColliderRecipe: ColliderComponent {
             component: descriptor.id)
         builder.consume(targetArtifacts)
         guard
-            case .oci(let runtimeOCI) =
+            case .sandbox(let runtimeSandbox) =
                 lane.runtimeSwiftPM.context.execution
         else {
-            throw LinuxRuntimeArtifactFailure.requiresOCI
+            throw LinuxRuntimeArtifactFailure.requiresSandbox
         }
-        builder.consume(runtimeOCI.image)
+        builder.consume(runtimeSandbox.environmentRecord)
         let runtime: ArtifactReference = try builder.output(
             "runtime",
             path: lane.artifactRoot.appending("current"),
@@ -733,10 +733,10 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     validation: .executableFile)
             ])
         guard
-            case .oci(let assemblerOCI) =
+            case .sandbox(let assemblerSandbox) =
                 configuration.assemblerSwiftPM.context.execution
         else {
-            throw LinuxRuntimeArtifactFailure.requiresOCI
+            throw LinuxRuntimeArtifactFailure.requiresSandbox
         }
         var builder = TaskBuilder(
             id: LinuxTaskIDs.packageCohort(architecture),
@@ -747,7 +747,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
             builder.consume(adapter.publication)
         }
         builder.consume(sourceSnapshot)
-        builder.consume(assemblerOCI.image)
+        builder.consume(assemblerSandbox.environmentRecord)
         let publication: ArtifactReference = try builder.output(
             "native-packages",
             path: lane.packageRoot.appending("current"),
@@ -1070,16 +1070,16 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     validation: .executableFile)
             ])
         guard
-            case .oci(let assemblerOCI) =
+            case .sandbox(let assemblerSandbox) =
                 configuration.assemblerSwiftPM.context.execution
         else {
-            throw LinuxRuntimeArtifactFailure.requiresOCI
+            throw LinuxRuntimeArtifactFailure.requiresSandbox
         }
         var builder = TaskBuilder(
             id: LinuxTaskIDs.packageLifecycleQualification(architecture),
             component: descriptor.id)
         builder.consume(productPublication.receipt)
-        builder.consume(assemblerOCI.image)
+        builder.consume(assemblerSandbox.environmentRecord)
         let report: ArtifactReference = try builder.output(
             "package-lifecycle-qualification",
             path: lane.qualificationRoot,
@@ -1185,13 +1185,13 @@ public enum LinuxColliderRecipe: ColliderComponent {
 }
 
 private enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
-    case requiresOCI
+    case requiresSandbox
     case missingArchitecture(PlatformArchitecture)
 
     var description: String {
         switch self {
-        case .requiresOCI:
-            "Linux runtime artifact assembly requires the canonical OCI builder"
+        case .requiresSandbox:
+            "Linux runtime artifact assembly requires the canonical Sandbox builder"
         case .missingArchitecture(let architecture):
             "Linux runtime artifact assembly has no \(architecture.rawValue) lane"
         }

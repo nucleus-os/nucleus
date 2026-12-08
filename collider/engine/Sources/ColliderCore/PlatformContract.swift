@@ -29,7 +29,7 @@ public struct RunnerPlatform: Codable, Hashable, Sendable {
 public struct ExecutionPlatform: Codable, Hashable, Sendable {
     public enum Environment: String, Codable, Hashable, Sendable {
         case native
-        case oci
+        case sandbox
     }
 
     public let environment: Environment

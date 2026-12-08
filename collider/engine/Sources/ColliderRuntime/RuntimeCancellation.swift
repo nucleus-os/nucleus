@@ -118,7 +118,7 @@ public actor RuntimeCancellation {
     /// The first interruption asks every child and registered runtime resource
     /// to shut down normally. A subsequent interruption escalates active native
     /// process groups to SIGKILL while using the same registered cleanup path
-    /// for resources such as containers.
+    /// for resources such as sandbox.
     @discardableResult
     public func handleInterruption(signal number: Int32) -> SignalForwardingResult {
         #if !os(Windows)

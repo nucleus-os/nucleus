@@ -113,12 +113,11 @@ public struct ColliderCommand: AsyncParsableCommand {
             BubblewrapSandbox(
                 executable: "/usr/bin/bwrap",
                 workspaceRoot: cacheLayout.root.appending("workspaces"),
-                imageLayout: nucleusLinuxImageLayout(
+                sandboxLayout: nucleusLinuxSandboxLayout(
                     root: workspace, cacheRoot: cacheLayout.root, environment: environment)))
         #else
         let nativeLinux: NativeLinuxIsolation? = nil
         #endif
-        let ociConfiguration = nucleusOCIRuntimeConfiguration(workspaceRoot: workspace)
         let runtime = ColliderRuntime(
             logging: logging,
             cancellation: cancellation,
@@ -133,7 +132,6 @@ public struct ColliderCommand: AsyncParsableCommand {
                 terminalWillBegin: { try? console.terminalWillSuspend() },
                 terminalDidEnd: { try? console.terminalDidResume() }),
             downloadCacheRoot: cacheLayout.downloads,
-            ociConfiguration: ociConfiguration,
             nativeLinux: nativeLinux)
         let signals = RuntimeSignalHandlers(
             cancellation: cancellation,
@@ -158,8 +156,7 @@ public struct ColliderCommand: AsyncParsableCommand {
                 runtime: runtime,
                 console: console,
                 hostPhases: hostPhases,
-                sourceRevalidation: revalidation,
-                ociConfiguration: ociConfiguration),
+                sourceRevalidation: revalidation),
             signals: signals)
         defer {
             application.signals.cancel()

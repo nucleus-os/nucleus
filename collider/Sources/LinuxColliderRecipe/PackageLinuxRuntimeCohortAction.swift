@@ -6,17 +6,17 @@ import SystemPackage
 
 package struct PackageLinuxRuntimeCohortAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
-        let execution: OCIExecution
+        let execution: SandboxExecution
 
         package func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(nested: OCIExecutionActionIdentity(execution))
+            encoder.append(nested: SandboxExecutionActionIdentity(execution))
         }
     }
 
     package static let kind: ActionKind = "linux.package-runtime-cohort"
 
-    private let execution: OCIExecution
-    private let pipeline: OCIExecutionPipeline
+    private let execution: SandboxExecution
+    private let pipeline: SandboxExecutionPipeline
     private let outputRoot: FilePath
     private let stageObservationReport: FilePath
     private let architecture: PlatformArchitecture
@@ -40,69 +40,70 @@ package struct PackageLinuxRuntimeCohortAction: ColliderAction {
         stageObservationReport = outputRoot.appending(
             ".package-stage-observations.json")
         self.architecture = architecture
-        guard case .oci(let assemblerOCI) = assemblerSwiftPM.context.execution else {
-            throw LinuxNativePackageExecutionFailure.requiresOCI
+        guard case .sandbox(let assemblerSandbox) = assemblerSwiftPM.context.execution else {
+            throw LinuxNativePackageExecutionFailure.requiresSandbox
         }
         // Every path this execution names is the path the container sees.
-        let containerPath = placement.executionPath
+        let sandboxPath = placement.executionPath
         let repositoryRoot = assemblerSwiftPM.context.packageRoot
             .removingLastComponent()
-        var mounts = assemblerOCI.mounts.filter {
-            $0.target != containerPath(repositoryRoot)
+        var mounts = assemblerSandbox.mounts.filter {
+            $0.target != sandboxPath(repositoryRoot)
         }
         let sourceSnapshotRoot = sourceSnapshot.removingLastComponent()
         try appendMount(
-            OCIMount(
+            SandboxMount(
                 source: sourceSnapshotRoot,
-                target: containerPath(sourceSnapshotRoot),
+                target: sandboxPath(sourceSnapshotRoot),
                 access: .readOnly),
             to: &mounts)
         try appendMount(
-            OCIMount(
+            SandboxMount(
                 source: assemblerSwiftPM.productsDirectory,
-                target: containerPath(assemblerSwiftPM.productsDirectory),
+                target: sandboxPath(assemblerSwiftPM.productsDirectory),
                 access: .readOnly),
             to: &mounts)
         try appendMount(
-            OCIMount(
+            SandboxMount(
                 source: runtimeArtifactRoot,
-                target: containerPath(runtimeArtifactRoot),
+                target: sandboxPath(runtimeArtifactRoot),
                 access: .readOnly),
             to: &mounts)
         try appendMount(
-            OCIMount(
+            SandboxMount(
                 source: adapterRoot,
-                target: containerPath(adapterRoot),
+                target: sandboxPath(adapterRoot),
                 access: .readOnly),
             to: &mounts)
         try appendMount(
-            OCIMount(
-                source: nativeBuilderIdentityMountRoot(assemblerOCI.imageID),
-                target: containerPath(nativeBuilderIdentityMountRoot(assemblerOCI.imageID)),
+            SandboxMount(
+                source: sandboxIdentityMountRoot(assemblerSandbox.environmentRecordPath),
+                target: sandboxPath(
+                    sandboxIdentityMountRoot(assemblerSandbox.environmentRecordPath)),
                 access: .readOnly),
             to: &mounts)
         try appendMount(
-            OCIMount(boundedExport: outputRoot, target: containerPath(outputRoot)),
+            SandboxMount(boundedExport: outputRoot, target: sandboxPath(outputRoot)),
             to: &mounts)
-        var containerEnvironment = assemblerOCI.containerEnvironment
-        containerEnvironment["PATH"] =
+        var sandboxEnvironment = assemblerSandbox.sandboxEnvironment
+        sandboxEnvironment["PATH"] =
             "/opt/swift/usr/bin:/usr/local/sbin:/usr/local/bin:"
             + "/usr/sbin:/usr/bin:/sbin:/bin"
-        containerEnvironment["LD_LIBRARY_PATH"] = [
-            assemblerOCI.containerEnvironment["LD_LIBRARY_PATH"],
+        sandboxEnvironment["LD_LIBRARY_PATH"] = [
+            assemblerSandbox.sandboxEnvironment["LD_LIBRARY_PATH"],
             "/opt/swift/usr/lib/swift/linux",
         ].compactMap { $0 }.joined(separator: ":")
         let assembler = assemblerSwiftPM.executable(
             "nucleus-linux-assembler")
-        execution = OCIExecution(
+        execution = SandboxExecution(
             executionPlatform: .linuxBuild,
             artifactTarget: ArtifactTarget(
                 operatingSystem: .linux,
                 architecture: architecture,
                 abi: "glibc"),
-            imageID: assemblerOCI.imageID,
+            environmentRecord: assemblerSandbox.environmentRecordPath,
             hostname: "nucleus-package-\(architecture.rawValue)",
-            workingDirectory: containerPath(outputRoot),
+            workingDirectory: sandboxPath(outputRoot),
             hostWorkingDirectory: outputRoot,
             mounts: mounts,
             userPolicy: .builder,
@@ -110,31 +111,31 @@ package struct PackageLinuxRuntimeCohortAction: ColliderAction {
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
             resourceLimits: .build,
-            containerEnvironment: containerEnvironment,
-            command: assemblerOCI.commandPrefix + [
-                containerPath(assembler),
+            sandboxEnvironment: sandboxEnvironment,
+            command: assemblerSandbox.commandPrefix + [
+                sandboxPath(assembler),
                 "packages",
-                containerPath(sourceSnapshot),
-                containerPath(runtimeArtifactRoot),
-                containerPath(adapterRoot),
-                containerPath(outputRoot),
+                sandboxPath(sourceSnapshot),
+                sandboxPath(runtimeArtifactRoot),
+                sandboxPath(adapterRoot),
+                sandboxPath(outputRoot),
                 architecture.rawValue,
-                containerPath(assembler),
+                sandboxPath(assembler),
                 producerRunner.operatingSystem.rawValue,
                 producerRunner.architecture.rawValue,
-                containerPath(assemblerOCI.imageID),
+                sandboxPath(assemblerSandbox.environmentRecordPath),
                 producingTask.rawValue,
-                containerPath(stageObservationReport),
+                sandboxPath(stageObservationReport),
             ],
             environment: environment,
             output: .logged)
-        pipeline = try OCIExecutionPipeline([execution])
+        pipeline = try SandboxExecutionPipeline([execution])
     }
 
     package func execute(in context: ActionContext) async throws {
         try context.files.createDirectory(outputRoot)
         try context.files.remove(stageObservationReport)
-        try await context.containers.run(execution)
+        try await context.sandbox.run(execution)
         let observations = try JSONDecoder().decode(
             [ActionStageObservation].self,
             from: Data(context.files.read(stageObservationReport)))
@@ -162,13 +163,13 @@ package struct PackageLinuxRuntimeCohortAction: ColliderAction {
     }
 }
 
-package func nativeBuilderIdentityMountRoot(_ imageID: FilePath) -> FilePath {
-    imageID.removingLastComponent()
+package func sandboxIdentityMountRoot(_ environmentRecord: FilePath) -> FilePath {
+    environmentRecord.removingLastComponent()
 }
 
 package func appendMount(
-    _ mount: OCIMount,
-    to mounts: inout [OCIMount]
+    _ mount: SandboxMount,
+    to mounts: inout [SandboxMount]
 ) throws {
     if let existing = mounts.first(where: { $0.target == mount.target }) {
         guard existing == mount else {
@@ -182,16 +183,16 @@ package func appendMount(
 package enum LinuxNativePackageExecutionFailure: Error,
     CustomStringConvertible, Sendable
 {
-    case requiresOCI
+    case requiresSandbox
     case conflictingMount(String)
     case invalidStageObservationReport
 
     package var description: String {
         switch self {
-        case .requiresOCI:
-            "Linux native package assembly requires the Linux OCI builder"
+        case .requiresSandbox:
+            "Linux native package assembly requires the Linux Sandbox builder"
         case .conflictingMount(let target):
-            "Linux native package assembly has conflicting OCI mount '\(target)'"
+            "Linux native package assembly has conflicting Sandbox mount '\(target)'"
         case .invalidStageObservationReport:
             "Linux native package assembly produced an incomplete stage observation report"
         }

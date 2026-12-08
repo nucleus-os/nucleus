@@ -34,7 +34,7 @@ private func fixtureWorkspace(
 private func fixtureWorkspaceEffect(
     workspace: PersistentWorkspaceDeclaration = fixtureWorkspace(),
     target: String = "/build",
-    access: OCIPersistentWorkspaceMount.Access = .readWrite
+    access: SandboxPersistentWorkspaceMount.Access = .readWrite
 ) -> ActionPersistentWorkspaceEffect {
     ActionPersistentWorkspaceEffect(
         workspace: workspace,
@@ -143,18 +143,18 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
     }
 }
 
-@Test func persistentWorkspaceConfigurationDoesNotAffectOCIActionIdentity() throws {
+@Test func persistentWorkspaceConfigurationDoesNotAffectSandboxActionIdentity() throws {
     func identity(capacityBytes: UInt64) throws -> [UInt8] {
-        let execution = OCIExecution(
+        let execution = SandboxExecution(
             executionPlatform: .linuxX86_64Native,
             artifactTarget: .linuxX86_64,
-            imageID: FilePath("/fixture/image-id"),
+            environmentRecord: FilePath("/fixture/image-id"),
             hostname: "fixture",
             workingDirectory: "/src",
             hostWorkingDirectory: FilePath("/fixture"),
             mounts: [],
             persistentWorkspaceMounts: [
-                OCIPersistentWorkspaceMount(
+                SandboxPersistentWorkspaceMount(
                     workspace: fixtureWorkspace(
                         capacityBytes: capacityBytes),
                     target: "/build",
@@ -165,12 +165,12 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
             resourceLimits: .build,
-            containerEnvironment: [:],
+            sandboxEnvironment: [:],
             command: ["true"],
             environment: [:],
             output: .logged)
         var encoder = IdentityEncoder()
-        OCIExecutionActionIdentity(execution).encode(into: &encoder)
+        SandboxExecutionActionIdentity(execution).encode(into: &encoder)
         return encoder.bytes
     }
 
@@ -178,18 +178,18 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
         try identity(capacityBytes: 100) == identity(capacityBytes: 200))
 }
 
-@Test func OCIRequirementsDeclareEveryPersistentWorkspaceMount() {
+@Test func SandboxRequirementsDeclareEveryPersistentWorkspaceMount() {
     let workspace = fixtureWorkspace()
-    let execution = OCIExecution(
+    let execution = SandboxExecution(
         executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64,
-        imageID: FilePath("/fixture/image-id"),
+        environmentRecord: FilePath("/fixture/image-id"),
         hostname: "fixture",
         workingDirectory: "/src",
         hostWorkingDirectory: FilePath("/fixture"),
         mounts: [],
         persistentWorkspaceMounts: [
-            OCIPersistentWorkspaceMount(
+            SandboxPersistentWorkspaceMount(
                 workspace: workspace,
                 target: "/build",
                 access: .readWrite)
@@ -199,41 +199,41 @@ func persistentWorkspaceRejectsInvalidLogicalKeys(_ key: String) {
         privilegePolicy: .prohibitAcquisition,
         processFilesystemPolicy: .standard,
         resourceLimits: .build,
-        containerEnvironment: [:],
+        sandboxEnvironment: [:],
         command: ["true"],
         environment: [:],
         output: .logged)
 
     #expect(
-        ociActionRequirements(execution: execution).persistentWorkspaceEffects
+        sandboxActionRequirements(execution: execution).persistentWorkspaceEffects
             == [fixtureWorkspaceEffect(workspace: workspace)])
 }
 
-@Test func OCIRequirementsDistinguishInputsFromBoundedExports() {
+@Test func SandboxRequirementsDistinguishInputsFromBoundedExports() {
     let input = FilePath("/fixture/source")
     let output = FilePath("/fixture/artifact")
-    let execution = OCIExecution(
+    let execution = SandboxExecution(
         executionPlatform: .linuxX86_64Native,
         artifactTarget: .linuxX86_64,
-        imageID: FilePath("/fixture/image-id"),
+        environmentRecord: FilePath("/fixture/image-id"),
         hostname: "fixture",
         workingDirectory: "/src",
         hostWorkingDirectory: FilePath("/fixture"),
         mounts: [
-            OCIMount(source: input, target: "/src", access: .readOnly),
-            OCIMount(boundedExport: output, target: "/export"),
+            SandboxMount(source: input, target: "/src", access: .readOnly),
+            SandboxMount(boundedExport: output, target: "/export"),
         ],
         userPolicy: .builder,
         capabilityPolicy: .dropAll,
         privilegePolicy: .prohibitAcquisition,
         processFilesystemPolicy: .standard,
         resourceLimits: .build,
-        containerEnvironment: [:],
+        sandboxEnvironment: [:],
         command: ["true"],
         environment: [:],
         output: .logged)
 
-    let effects = ociActionRequirements(execution: execution).effects
+    let effects = sandboxActionRequirements(execution: execution).effects
     #expect(effects.contains(ActionEffect(.read, scope: .input(input))))
     #expect(effects.contains(ActionEffect(.readWrite, scope: .output(output))))
     #expect(!effects.contains(ActionEffect(.readWrite, scope: .scratch(output))))

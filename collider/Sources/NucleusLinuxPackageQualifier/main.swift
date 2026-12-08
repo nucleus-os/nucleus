@@ -35,7 +35,7 @@ struct NucleusLinuxPackageQualifier {
                     productStoreReceipt: FilePath(arguments[3]),
                     qualificationRoot: FilePath(arguments[4]),
                     assemblerExecutable: FilePath(arguments[5]),
-                    builderImageID: FilePath(arguments[6]),
+                    hostEnvironmentID: FilePath(arguments[6]),
                     environment: ProcessInfo.processInfo.environment))
             await runtime.shutdown()
         } catch {

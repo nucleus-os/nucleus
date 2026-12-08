@@ -71,7 +71,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
             ?? tests.first?.requirement.invocation
         let materialization: LoweredTask?
         if let invocation,
-            case .oci = invocation.context.execution,
+            case .sandbox = invocation.context.execution,
             invocation.dependencyLock != nil
         {
             materialization = try dependencyMaterializationTask(
@@ -170,7 +170,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
         invocation: SwiftPMInvocation,
         environment: [String: String]
     ) throws -> LoweredTask {
-        guard case .oci(let execution) = invocation.context.execution,
+        guard case .sandbox(let execution) = invocation.context.execution,
             let lock = invocation.dependencyLock
         else {
             throw SwiftPMLoweringFailure.invalidDependencyMaterialization
@@ -473,7 +473,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     requestPath: nil,
                     eventsPath: nil)
             }
-        case .oci where invocation.usesSwiftPMOverlayDriver:
+        case .sandbox where invocation.usesSwiftPMOverlayDriver:
             processes = try operations.enumerated().map { index, operation in
                 let results =
                     recordsTestResults
@@ -494,8 +494,8 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     "/swiftpm-products/.collider-driver/events-\(index).jsonl")
                 return SwiftPMProcess(
                     stageName: operation.stageName,
-                    execution: .oci(
-                        try invocation.ociExecution(
+                    execution: .sandbox(
+                        try invocation.sandboxExecution(
                             arguments: [
                                 "nucleus-driver",
                                 "--request-path", executionRequestPath.string,
@@ -513,7 +513,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     requestPath: requestPath,
                     eventsPath: eventsPath)
             }
-        case .oci:
+        case .sandbox:
             processes = try operations.enumerated().map { index, operation in
                 let results =
                     recordsTestResults
@@ -526,8 +526,8 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     : nil
                 return SwiftPMProcess(
                     stageName: operation.stageName,
-                    execution: .oci(
-                        try invocation.ociExecution(
+                    execution: .sandbox(
+                        try invocation.sandboxExecution(
                             arguments: operation.commandArguments
                                 + (executionResults.map {
                                     ["--xunit-output", $0.string]
@@ -558,7 +558,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 driverRequest: nil,
                 requestPath: nil,
                 eventsPath: nil)
-        case .oci where invocation.usesSwiftPMOverlayDriver:
+        case .sandbox where invocation.usesSwiftPMOverlayDriver:
             let index = operations.count
             let requestPath = invocation.productsDirectory.appending(
                 ".collider-driver/request-\(index).json")
@@ -566,8 +566,8 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 ".collider-driver/events-\(index).jsonl")
             binPathQuery = SwiftPMProcess(
                 stageName: "swift-package.products-publication",
-                execution: .oci(
-                    try invocation.ociExecution(
+                execution: .sandbox(
+                    try invocation.sandboxExecution(
                         arguments: [
                             "nucleus-driver",
                             "--request-path",
@@ -586,11 +586,11 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     xUnitOutputPath: nil),
                 requestPath: requestPath,
                 eventsPath: eventsPath)
-        case .oci:
+        case .sandbox:
             binPathQuery = SwiftPMProcess(
                 stageName: "swift-package.products-publication",
-                execution: .oci(
-                    try invocation.ociExecution(
+                execution: .sandbox(
+                    try invocation.sandboxExecution(
                         arguments: ["build", "--show-bin-path"],
                         workingDirectory: FilePath(invocation.executionPackageRoot),
                         environment: environment,
@@ -604,7 +604,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
             SwiftPMAction(
                 processes: processes + [binPathQuery],
                 preparationMounts: {
-                    if case .oci(let configuration) = invocation.context.execution {
+                    if case .sandbox(let configuration) = invocation.context.execution {
                         return configuration.preparationMounts
                     }
                     return []
@@ -684,7 +684,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
 
 private enum SwiftPMProcessExecution: Hashable, Sendable {
     case host(CommandSpec)
-    case oci(OCIExecution)
+    case sandbox(SandboxExecution)
 }
 
 private struct SwiftPMProcess: Hashable, Sendable {
@@ -807,10 +807,10 @@ private struct SwiftPMDriverRequest: Codable, Hashable, Sendable {
         packagePath = invocation.executionPackageRoot
         scratchPath = invocation.executionScratchPath.string
         cachePath = nil
-        if case .oci = invocation.context.execution,
+        if case .sandbox = invocation.context.execution,
             case .swiftSDK = invocation.context.target
         {
-            swiftSDKsPath = SwiftPMInvocation.ociSwiftSDKDirectory.string
+            swiftSDKsPath = SwiftPMInvocation.sandboxSwiftSDKDirectory.string
         } else {
             swiftSDKsPath = nil
         }
@@ -867,7 +867,7 @@ func swiftPackageFailureReason(_ events: [SwiftPMDriverEvent]) -> String {
 private struct SwiftPMAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let processes: [SwiftPMProcess]
-        let preparationMounts: [OCIMount]
+        let preparationMounts: [SandboxMount]
         let productsDirectory: FilePath
 
         func encode(into encoder: inout IdentityEncoder) {
@@ -882,9 +882,9 @@ private struct SwiftPMAction: ColliderAction {
                 switch process.execution {
                 case .host(let command):
                     encoder.append(nested: HostSwiftPMCommandIdentity(command: command))
-                case .oci(let execution):
+                case .sandbox(let execution):
                     encoder.append(
-                        nested: OCIExecutionActionIdentity(
+                        nested: SandboxExecutionActionIdentity(
                             execution,
                             preparationMounts: preparationMounts))
                 }
@@ -904,7 +904,7 @@ private struct SwiftPMAction: ColliderAction {
 
     init(
         processes: [SwiftPMProcess],
-        preparationMounts: [OCIMount],
+        preparationMounts: [SandboxMount],
         packageRoot: FilePath,
         scratchPath: FilePath,
         productsDirectory: FilePath,
@@ -924,7 +924,7 @@ private struct SwiftPMAction: ColliderAction {
             processes.first.map {
                 switch $0.execution {
                 case .host(let command): command.environment
-                case .oci(let execution): execution.environment
+                case .sandbox(let execution): execution.environment
                 }
             } ?? [:]
         switch processes.first {
@@ -946,9 +946,9 @@ private struct SwiftPMAction: ColliderAction {
                 lane: .hostExclusive,
                 executionPlatform: .macOSARM64Native)
         case .some:
-            let pipelineRequirements = try OCIExecutionPipeline(
+            let pipelineRequirements = try SandboxExecutionPipeline(
                 processes.compactMap {
-                    guard case .oci(let execution) = $0.execution else { return nil }
+                    guard case .sandbox(let execution) = $0.execution else { return nil }
                     return execution
                 }
             ).requirements
@@ -976,7 +976,7 @@ private struct SwiftPMAction: ColliderAction {
         })
         if usesDriver
             || identity.processes.contains(where: {
-                guard case .oci = $0.execution else { return false }
+                guard case .sandbox = $0.execution else { return false }
                 return true
             })
         {
@@ -1005,8 +1005,8 @@ private struct SwiftPMAction: ColliderAction {
             switch process.execution {
             case .host(let command):
                 result = try await context.commands.execute(command)
-            case .oci(let execution):
-                result = try await context.containers.execute(execution)
+            case .sandbox(let execution):
+                result = try await context.sandbox.execute(execution)
             }
             context.observations.record(
                 ActionStageObservation(
@@ -1256,7 +1256,7 @@ public enum SwiftPMLoweringFailure: Error, CustomStringConvertible, Sendable {
         case .emptyInvocation:
             "SwiftPM lowering produced an empty physical invocation"
         case .invalidDependencyMaterialization:
-            "SwiftPM dependency materialization requires an OCI invocation with a lockfile"
+            "SwiftPM dependency materialization requires a sandbox invocation with a lockfile"
         case .invalidBinPath(let value):
             "SwiftPM returned an invalid binary output path: \(value)"
         case .invalidDriverEvents(let value):

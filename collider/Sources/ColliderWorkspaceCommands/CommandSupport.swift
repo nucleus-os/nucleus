@@ -4,7 +4,7 @@ import ColliderPersistence
 import ColliderRuntime
 import ColliderSwiftPM
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 extension WorkspaceContext {
@@ -69,7 +69,7 @@ extension WorkspaceContext {
         let prefixMaps =
             switch execution {
             case .host: filePrefixMapFlags
-            case .oci: (swift: [String](), clang: [String]())
+            case .sandbox: (swift: [String](), clang: [String]())
             }
         // Source info records each source file's modification time, so a
         // product built from one revision carries when its sources happened to
@@ -80,7 +80,7 @@ extension WorkspaceContext {
         let productFlags =
             switch execution {
             case .host: [String]()
-            case .oci: ["-avoid-emit-module-source-info"]
+            case .sandbox: ["-avoid-emit-module-source-info"]
             }
         let context = SwiftBuildContext(
             packageRoot: packageRoot,

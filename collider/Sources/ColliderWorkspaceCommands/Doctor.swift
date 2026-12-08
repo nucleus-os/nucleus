@@ -2,7 +2,7 @@ import ArgumentParser
 import ColliderCore
 import ColliderRuntime
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 enum DoctorScope: String, CaseIterable, ExpressibleByArgument {
@@ -242,7 +242,7 @@ struct WorkspaceDoctor {
     /// shares.
     private func hostSwiftPMDriver(scope: String) -> HostPrerequisite {
         let overlayInputs = context.root.appending(
-            "collider/images/native-builder/swiftpm-overlay-inputs.json")
+            "collider/sandbox/swiftpm-overlay-inputs.json")
         return HostPrerequisite(
             id: "host-swiftpm-driver",
             scope: scope,

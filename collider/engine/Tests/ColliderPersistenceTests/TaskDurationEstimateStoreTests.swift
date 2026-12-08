@@ -29,8 +29,8 @@ import Testing
     try store.record([workload.task: 10_000], plan: sourceChangedPlan)
     #expect(store.snapshot().estimate(for: workload) == 6_500)
 
-    let unknownOCI = durationWorkload(task: "fixture.oci", lane: .oci)
-    #expect(store.snapshot().estimate(for: unknownOCI) == 60_000_000_000)
+    let unknownSandbox = durationWorkload(task: "fixture.sandbox", lane: .sandbox)
+    #expect(store.snapshot().estimate(for: unknownSandbox) == 60_000_000_000)
 
     try FileManager.default.removeItem(at: directory)
     #expect(store.snapshot().estimate(for: workload) == nil)

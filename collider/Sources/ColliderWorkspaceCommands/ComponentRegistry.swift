@@ -6,7 +6,7 @@ import CompositorColliderRecipe
 import CoreColliderRecipe
 import Foundation
 import LinuxColliderRecipe
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import ReactNativeColliderRecipe
 import ReleaseGateColliderRecipe
 import ShellColliderRecipe
@@ -66,7 +66,7 @@ package struct ComponentRegistry {
         let productEnvironment = recipeEnvironment.merging(
             productProvenanceEnvironment,
             uniquingKeysWith: { _, provenance in provenance })
-        let nativeBuilderCache = context.cacheRoot
+        let sandboxCache = context.cacheRoot
         // What each Swift build reads from the checkout, decided once here so
         // the view a lane mounts and the subtrees mounted inside it are the
         // same derivation rather than two that must agree.
@@ -122,12 +122,12 @@ package struct ComponentRegistry {
             packageRoots: assemblerPackageRoots,
             widened: nucleusGraph.targetRoots + assemblerGraph.targetRoots,
             exact: nucleusExactRoots + assemblerGraph.headerSearchRoots)
-        let packageRootViewRoot = nativeBuilderCache.appending("package-root-views")
-        let nativeBuilder = try NativeBuilderColliderRecipe.prepare(
+        let packageRootViewRoot = sandboxCache.appending("package-root-views")
+        let sandboxBase = try SandboxColliderRecipe.prepare(
             repositoryRoot: context.root,
-            context: context.root.appending("collider/images/native-builder"),
-            cacheRoot: nativeBuilderCache.appending("build-containers/native"),
-            ccache: nativeBuilderCache.appending("ccache/native"),
+            context: context.root.appending("collider/sandbox"),
+            cacheRoot: sandboxCache.appending("build-sandbox/native"),
+            ccache: sandboxCache.appending("ccache/native"),
             environment: recipeEnvironment,
             identityPathMap: context.identityPathMap,
             packageRootViews: [
@@ -180,10 +180,10 @@ package struct ComponentRegistry {
             inputsFile: context.layout.swiftSDK.appending("toolchain-inputs.json"),
             cacheRoot: context.cacheRoot.appending("swift-android-sdk"),
             ndkRoot: NativeLinuxTarget.androidNDKRoot)
-        let nativeConfiguration = NativeOCIConfiguration(
-            base: nativeBuilder.configuration,
-            nativeSysroot: nativeBuilder.configuration.image,
-            packageRootViews: nativeBuilder.packageRootViews)
+        let nativeConfiguration = NativeSandboxConfiguration(
+            base: sandboxBase.configuration,
+            nativeSysroot: sandboxBase.configuration.environmentRecord,
+            packageRootViews: sandboxBase.packageRootViews)
         var buildContexts: [RecipeBuildContextID: SwiftPMInvocation] = [
             .hostDebug: try await context.swiftPMInvocation(),
             .macOSARM64: try await macOSSwiftPMInvocation(),
@@ -223,8 +223,8 @@ package struct ComponentRegistry {
             toolchain: androidToolchain,
             sdk: androidSDK)
         var configurations: [ComponentID: any RecipeConfiguration] = [
-            NativeBuilderColliderRecipe.descriptor.id:
-                NativeBuilderGraphConfiguration(
+            SandboxColliderRecipe.descriptor.id:
+                SandboxGraphConfiguration(
                     builder: nativeConfiguration,
                     nativeSDKRoot: context.nativeSDKRoot.removingLastComponent())
         ]
@@ -264,8 +264,8 @@ package struct ComponentRegistry {
             targetArtifacts[target, default: ArtifactReferenceSet()]
                 .append(nativeConfiguration.nativeSysroot)
         }
-        configurations[NativeBuilderColliderRecipe.descriptor.id] =
-            NativeBuilderGraphConfiguration(
+        configurations[SandboxColliderRecipe.descriptor.id] =
+            SandboxGraphConfiguration(
                 builder: nativeConfiguration,
                 nativeSDKRoot: context.nativeSDKRoot.removingLastComponent(),
                 targetArtifacts: targetArtifacts)
@@ -349,7 +349,7 @@ package struct ComponentRegistry {
             await [
                 try ColliderStorageComponent.makeComponent(in: context),
                 try ColliderSelfComponent.makeComponent(in: context),
-                nativeBuilder.component,
+                sandboxBase.component,
                 try CEFColliderRecipe.makeComponent(in: baseRecipeContext),
                 coreArtifacts.component,
                 reactNativeArtifacts.component,
@@ -366,7 +366,7 @@ package struct ComponentRegistry {
         let shell = ShellColliderRecipe.descriptor.id
         let collider = ColliderSelfComponent.descriptor.id
         let runtime = Set([
-            NativeBuilderColliderRecipe.descriptor.id,
+            SandboxColliderRecipe.descriptor.id,
             core,
             reactNative,
             wayland,
@@ -632,7 +632,7 @@ package struct ComponentRegistry {
                 ])
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [
-            "all", "runtime", "linux", "native-builder", "core",
+            "all", "runtime", "linux", "sandbox", "core",
             "react-native", "rn", "wayland", "compositor", "shell",
             "cef",
         ]
@@ -973,7 +973,7 @@ package struct ComponentRegistry {
         configuration: SwiftBuildConfiguration = .debug,
         sanitizer: String? = nil,
         linkerFlags additionalLinkerFlags: [String] = [],
-        builder: NativeOCIConfiguration,
+        builder: NativeSandboxConfiguration,
         checkoutRoots: [FilePath]
     ) async throws -> SwiftPMInvocation {
         let packageRootView = try builder.packageRootView(
@@ -1005,11 +1005,11 @@ package struct ComponentRegistry {
             nativeSDK: nativeSDK,
             placement: placement,
             flavor: configuration == .release ? .release : .development)
-        let execution = SwiftPMExecution.oci(
-            SwiftPMOCIExecution(
+        let execution = SwiftPMExecution.sandbox(
+            SwiftPMSandboxExecution(
                 executionPlatform: .linuxBuild,
                 artifactTarget: resolvedArtifactTarget,
-                image: builder.image,
+                environmentRecord: builder.environmentRecord,
                 inputArtifacts: [builder.swiftPMOverlay],
                 preparationArtifacts: [packageRootView],
                 preparationMounts: packageRootMounts(
@@ -1018,7 +1018,7 @@ package struct ComponentRegistry {
                 hostname: "nucleus-linux-\(architecture.rawValue)",
                 hostWorkingDirectory: root,
                 mounts: [
-                    OCIMount(
+                    SandboxMount(
                         source: nativeSDK,
                         target: placement.executionPath(nativeSDK),
                         access: .readOnly),
@@ -1026,14 +1026,14 @@ package struct ComponentRegistry {
                     // JavaScript workspace and the generated sources beside it,
                     // and those links record the path the container sees, so
                     // both trees are mounted where the declared roots put them.
-                    OCIMount(
+                    SandboxMount(
                         source: ReactNativeColliderRecipe.javaScriptWorkspace(
                             cacheRoot: context.cacheRoot),
                         target: placement.executionPath(
                             ReactNativeColliderRecipe.javaScriptWorkspace(
                                 cacheRoot: context.cacheRoot)),
                         access: .readOnly),
-                    OCIMount(
+                    SandboxMount(
                         source: ReactNativeColliderRecipe.codegenRoot(
                             cacheRoot: context.cacheRoot),
                         target: placement.executionPath(
@@ -1043,14 +1043,14 @@ package struct ComponentRegistry {
                     // The React Native applications tests bundle and serve,
                     // with the dependencies they resolve; React Native's
                     // native SDK carries it, so it exists wherever that does.
-                    OCIMount(
+                    SandboxMount(
                         source: ReactNativeColliderRecipe.javaScriptTestTree(
                             cacheRoot: context.cacheRoot),
                         target: placement.executionPath(
                             ReactNativeColliderRecipe.javaScriptTestTree(
                                 cacheRoot: context.cacheRoot)),
                         access: .readOnly),
-                    OCIMount(
+                    SandboxMount(
                         source: builder.swiftPMOverlay.path,
                         target: "/swiftpm-overlay",
                         access: .readOnly),
@@ -1066,7 +1066,7 @@ package struct ComponentRegistry {
                     // render SDK, which is published from the Skia libraries,
                     // which are compiled from these same checkouts.
                     + nativeCompiler.materializedIncludeRoots.map {
-                        OCIMount(
+                        SandboxMount(
                             source: $0,
                             target: placement.executionPath($0),
                             access: .readOnly)
@@ -1098,7 +1098,7 @@ package struct ComponentRegistry {
                         maximumBytes: 50 * 1_024 * 1_024 * 1_024)),
                 hostDependencyCache: swiftPMDependencyCache,
                 resourceLimits: .build,
-                containerEnvironment: [
+                sandboxEnvironment: [
                     "CCACHE_DIR": "/ccache",
                     "HOME": "/home/nucleus-build",
                     "NUCLEUS_NATIVE_SDK_ROOT": placement.executionPath(nativeSDK),
@@ -1157,7 +1157,7 @@ package struct ComponentRegistry {
     }
 
     private func linuxAssemblerSwiftPMInvocation(
-        builder: NativeOCIConfiguration,
+        builder: NativeSandboxConfiguration,
         checkoutRoots: [FilePath]
     ) async throws -> SwiftPMInvocation {
         let assemblerView = try builder.packageRootView(
@@ -1168,11 +1168,11 @@ package struct ComponentRegistry {
             "swiftpm-tools/runtime-assembler")
         let swiftPMDependencyCache = context.cacheRoot.appending(
             "swiftpm-user/cache")
-        let execution = SwiftPMExecution.oci(
-            SwiftPMOCIExecution(
+        let execution = SwiftPMExecution.sandbox(
+            SwiftPMSandboxExecution(
                 executionPlatform: .linuxBuild,
                 artifactTarget: .linuxBuild,
-                image: builder.image,
+                environmentRecord: builder.environmentRecord,
                 inputArtifacts: [builder.swiftPMOverlay],
                 preparationArtifacts: [assemblerView],
                 preparationMounts: packageRootMounts(
@@ -1181,7 +1181,7 @@ package struct ComponentRegistry {
                 hostname: "nucleus-linux-assembler",
                 hostWorkingDirectory: packageRoot,
                 mounts: [
-                    OCIMount(
+                    SandboxMount(
                         source: builder.swiftPMOverlay.path,
                         target: "/swiftpm-overlay",
                         access: .readOnly)
@@ -1194,7 +1194,7 @@ package struct ComponentRegistry {
                     capacityBytes: 100 * 1_024 * 1_024 * 1_024),
                 hostDependencyCache: swiftPMDependencyCache,
                 resourceLimits: .build,
-                containerEnvironment: [
+                sandboxEnvironment: [
                     "HOME": "/home/nucleus-build",
                     "LD_LIBRARY_PATH":
                         "/opt/swift/usr/lib/swift/linux",
@@ -1556,15 +1556,15 @@ func packageRootMounts(
     view: FilePath,
     nested: [FilePath],
     placement: IdentityPathMap
-) -> [OCIMount] {
+) -> [SandboxMount] {
     [
-        OCIMount(
+        SandboxMount(
             source: view,
             target: placement.executionPath(root),
             access: .readOnly)
     ]
         + nested.map {
-            OCIMount(
+            SandboxMount(
                 source: $0,
                 target: placement.executionPath($0),
                 access: .readOnly)

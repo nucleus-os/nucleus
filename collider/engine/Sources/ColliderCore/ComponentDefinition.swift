@@ -168,7 +168,7 @@ public struct ComponentDefinition: Sendable {
         for invocation in task.swiftProducts.map(\.invocation)
             + task.swiftTests.map(\.invocation)
         {
-            guard case .oci(let configuration) = invocation.context.execution else {
+            guard case .sandbox(let configuration) = invocation.context.execution else {
                 continue
             }
             if let buildWorkspace = configuration.buildWorkspace {

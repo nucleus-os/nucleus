@@ -3,15 +3,15 @@ import Synchronization
 import SystemPackage
 
 public struct RecordedActionExecution: Sendable {
-    public let ociExecutions: [OCIExecution]
+    public let sandboxExecutions: [SandboxExecution]
 
-    public init(ociExecutions: [OCIExecution]) {
-        self.ociExecutions = ociExecutions
+    public init(sandboxExecutions: [SandboxExecution]) {
+        self.sandboxExecutions = sandboxExecutions
     }
 }
 
 private struct ActionExecutionRecording: Sendable {
-    var ociExecutions: [OCIExecution] = []
+    var sandboxExecutions: [SandboxExecution] = []
 }
 
 public func recordActionExecution(
@@ -20,13 +20,13 @@ public func recordActionExecution(
     commandResult: @escaping @Sendable (CommandSpec) async throws -> CommandResult = {
         _ in CommandResult(status: 0)
     },
-    containerResult: @escaping @Sendable (OCIExecution) async throws -> CommandResult = {
+    sandboxResult: @escaping @Sendable (SandboxExecution) async throws -> CommandResult = {
         _ in CommandResult(status: 0)
     }
 ) async throws -> RecordedActionExecution {
     let recording = Mutex(ActionExecutionRecording())
     guard let action else {
-        return RecordedActionExecution(ociExecutions: [])
+        return RecordedActionExecution(sandboxExecutions: [])
     }
     try await action.execute(
         in: ActionContext(
@@ -35,36 +35,36 @@ public func recordActionExecution(
             logger: ActionLogger { _ in },
             commands: ActionCommandExecutor(execute: commandResult),
             downloads: ActionDownloader { _, _ in },
-            containers: ActionContainerExecutor(
+            sandbox: ActionSandboxExecutor(
                 run: { execution in
                     recording.withLock {
-                        $0.ociExecutions.append(execution)
+                        $0.sandboxExecutions.append(execution)
                     }
-                    return try await containerResult(execution)
+                    return try await sandboxResult(execution)
                 })))
     return recording.withLock {
-        RecordedActionExecution(ociExecutions: $0.ociExecutions)
+        RecordedActionExecution(sandboxExecutions: $0.sandboxExecutions)
     }
 }
 
-public func recordOCIActionExecution(
+public func recordSandboxActionExecution(
     _ action: AnyColliderAction?,
     files: ActionFileSystem = inertActionFileSystem(),
     commandResult: @escaping @Sendable (CommandSpec) async throws -> CommandResult = {
         _ in CommandResult(status: 0)
     },
-    containerResult: @escaping @Sendable (OCIExecution) async throws -> CommandResult = {
+    sandboxResult: @escaping @Sendable (SandboxExecution) async throws -> CommandResult = {
         _ in CommandResult(status: 0)
     }
 ) async throws -> RecordedActionExecution {
     guard let action else {
-        return RecordedActionExecution(ociExecutions: [])
+        return RecordedActionExecution(sandboxExecutions: [])
     }
     return try await recordActionExecution(
         action,
         files: files,
         commandResult: commandResult,
-        containerResult: containerResult)
+        sandboxResult: sandboxResult)
 }
 
 public func inertActionFileSystem() -> ActionFileSystem {

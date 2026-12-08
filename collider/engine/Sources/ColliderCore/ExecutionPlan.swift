@@ -122,7 +122,7 @@ public struct TaskPlanEntry: Codable, Sendable {
 
 public enum TaskExecutionLane: String, Codable, Hashable, Sendable {
     case lightweight
-    case oci
+    case sandbox
     case hostExclusive
 }
 

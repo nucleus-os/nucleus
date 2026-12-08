@@ -51,19 +51,19 @@ package struct NativeLinuxTarget: Hashable, Sendable {
     package var artifactTarget: ArtifactTarget { .linuxX86_64 }
 
     /// The sysroot a C or C++ build compiles against: the host's own.
-    package var containerSwiftSDKRoot: String { "/" }
+    package var sandboxSwiftSDKRoot: String { "/" }
 
     /// The build host's multiarch library directory, which native links name
     /// explicitly.
-    package var containerSysrootLibraryRoot: String { "/usr/lib/" + gnuArchitecture }
+    package var sandboxSysrootLibraryRoot: String { "/usr/lib/" + gnuArchitecture }
 
 }
 
 /// The rootless native builder image and its host-owned mutable caches. This
 /// bootstrap configuration deliberately does not name a target Swift SDK: the
 /// image is required to produce that SDK.
-package struct NativeOCIBaseConfiguration: Sendable {
-    package let image: ArtifactReference
+package struct NativeSandboxBaseConfiguration: Sendable {
+    package let environmentRecord: ArtifactReference
     package let swiftPMOverlay: ArtifactReference
     package let ccache: FilePath
     package let environment: [String: String]
@@ -74,14 +74,14 @@ package struct NativeOCIBaseConfiguration: Sendable {
     package let androidNDKRoot: String
 
     package init(
-        image: ArtifactReference,
+        environmentRecord: ArtifactReference,
         swiftPMOverlay: ArtifactReference,
         ccache: FilePath,
         environment: [String: String],
         swiftPMOverlayRevision: String,
         androidNDKRoot: String
     ) {
-        self.image = image
+        self.environmentRecord = environmentRecord
         self.swiftPMOverlay = swiftPMOverlay
         self.ccache = ccache
         self.environment = environment
@@ -89,13 +89,13 @@ package struct NativeOCIBaseConfiguration: Sendable {
         self.androidNDKRoot = androidNDKRoot
     }
 
-    package var imageID: FilePath { image.path }
+    package var environmentRecordPath: FilePath { environmentRecord.path }
 }
 
 /// A native builder equipped with the generated target Swift SDK. Every native
 /// consumer receives the typed activation artifact rather than rediscovering
 /// its publication through a raw cache path.
-package enum NativeOCIConfigurationFailure: Error, CustomStringConvertible {
+package enum NativeSandboxConfigurationFailure: Error, CustomStringConvertible {
     case missingPackageRootView(String)
 
     package var description: String {
@@ -106,8 +106,8 @@ package enum NativeOCIConfigurationFailure: Error, CustomStringConvertible {
     }
 }
 
-package struct NativeOCIConfiguration: Sendable {
-    package let base: NativeOCIBaseConfiguration
+package struct NativeSandboxConfiguration: Sendable {
+    package let base: NativeSandboxBaseConfiguration
     /// The Linux build role's own system, which is the sysroot every native
     /// build compiles and links against: its identity is the recorded host
     /// environment.
@@ -116,7 +116,7 @@ package struct NativeOCIConfiguration: Sendable {
     package let packageRootViews: [String: ArtifactReference]
 
     package init(
-        base: NativeOCIBaseConfiguration,
+        base: NativeSandboxBaseConfiguration,
         nativeSysroot: ArtifactReference,
         packageRootViews: [String: ArtifactReference] = [:]
     ) {
@@ -129,13 +129,13 @@ package struct NativeOCIConfiguration: Sendable {
     /// view was never declared would otherwise silently mount the checkout.
     package func packageRootView(_ identifier: String) throws -> ArtifactReference {
         guard let view = packageRootViews[identifier] else {
-            throw NativeOCIConfigurationFailure.missingPackageRootView(identifier)
+            throw NativeSandboxConfigurationFailure.missingPackageRootView(identifier)
         }
         return view
     }
 
-    package var image: ArtifactReference { base.image }
-    package var imageID: FilePath { base.imageID }
+    package var environmentRecord: ArtifactReference { base.environmentRecord }
+    package var environmentRecordPath: FilePath { base.environmentRecordPath }
     package var swiftPMOverlay: ArtifactReference { base.swiftPMOverlay }
     package var ccache: FilePath { base.ccache }
     package func ccache(for target: NativeLinuxTarget) -> FilePath {
@@ -145,13 +145,13 @@ package struct NativeOCIConfiguration: Sendable {
     package var swiftPMOverlayRevision: String { base.swiftPMOverlayRevision }
 }
 
-package struct NativeBuilderGraphConfiguration: RecipeConfiguration {
-    package let builder: NativeOCIConfiguration
+package struct SandboxGraphConfiguration: RecipeConfiguration {
+    package let builder: NativeSandboxConfiguration
     package let nativeSDKRoot: FilePath
     package let targetArtifacts: [NativeLinuxTarget: ArtifactReferenceSet]
 
     package init(
-        builder: NativeOCIConfiguration,
+        builder: NativeSandboxConfiguration,
         nativeSDKRoot: FilePath,
         targetArtifacts: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
     ) {
@@ -168,13 +168,13 @@ package struct NativeBuilderGraphConfiguration: RecipeConfiguration {
         -> ArtifactReferenceSet
     {
         guard let artifacts = targetArtifacts[target] else {
-            throw NativeBuilderGraphConfigurationFailure.missingTargetArtifacts(target)
+            throw SandboxGraphConfigurationFailure.missingTargetArtifacts(target)
         }
         return artifacts
     }
 }
 
-package enum NativeBuilderGraphConfigurationFailure: Error,
+package enum SandboxGraphConfigurationFailure: Error,
     CustomStringConvertible, Sendable
 {
     case missingTargetArtifacts(NativeLinuxTarget)

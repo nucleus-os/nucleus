@@ -2,7 +2,7 @@ import ColliderCore
 import Foundation
 import SystemPackage
 
-/// The linux-x86_64 role's stand-in for the builder image: a record of the
+/// The linux-x86_64 role's stand-in for the builder environmentRecord: a record of the
 /// host environment its Linux work builds from.
 ///
 /// The record names the Ubuntu release, the Swift compiler by the digest of its
@@ -14,15 +14,15 @@ import SystemPackage
 struct RecordLinuxHostEnvironmentAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let record: FilePath
-        let imageID: FilePath
+        let environmentRecord: FilePath
 
         func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: record)
-            encoder.append(path: imageID)
+            encoder.append(path: environmentRecord)
         }
     }
 
-    static let kind: ActionKind = "native.record-host-environment"
+    static let kind: ActionKind = "sandbox.record-host-environment"
 
     static let osRelease: FilePath = "/usr/lib/os-release"
     static let dpkgStatus: FilePath = "/var/lib/dpkg/status"
@@ -31,10 +31,10 @@ struct RecordLinuxHostEnvironmentAction: ColliderAction {
     let swiftToolchain: FilePath
     let androidNDK: FilePath?
     let record: FilePath
-    let imageID: FilePath
+    let environmentRecord: FilePath
     let ccache: FilePath
 
-    var identity: Identity { Identity(record: record, imageID: imageID) }
+    var identity: Identity { Identity(record: record, environmentRecord: environmentRecord) }
 
     var requirements: ActionRequirements {
         var effects = [
@@ -43,7 +43,7 @@ struct RecordLinuxHostEnvironmentAction: ColliderAction {
             ActionEffect(.read, scope: .input(Self.dpkgStatus)),
             ActionEffect(.read, scope: .input(swiftToolchain)),
             ActionEffect(.readWrite, scope: .output(record)),
-            ActionEffect(.readWrite, scope: .output(imageID)),
+            ActionEffect(.readWrite, scope: .output(environmentRecord)),
             ActionEffect(.readWrite, scope: .scratch(ccache)),
         ]
         if let androidNDK {
@@ -90,7 +90,7 @@ struct RecordLinuxHostEnvironmentAction: ColliderAction {
         try files.createDirectory(record.removingLastComponent())
         try files.write(contents, to: record)
         let digest = ArtifactDigest.sha256(contents)
-        try files.write(Array("sha256:\(digest.hexadecimal)\n".utf8), to: imageID)
+        try files.write(Array("sha256:\(digest.hexadecimal)\n".utf8), to: environmentRecord)
         try files.createDirectory(ccache)
     }
 

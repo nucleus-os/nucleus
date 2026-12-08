@@ -196,7 +196,7 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
     public let artifactTarget: ArtifactTarget
     public let toolchainIdentity: ArtifactDigest
     public let nativeSDKIdentities: [ProductArtifactNamedIdentity]
-    public let builderImageIdentity: ArtifactDigest?
+    public let hostEnvironmentIdentity: ArtifactDigest?
     public let buildConfiguration: SwiftBuildConfiguration
     public let semanticBuildArguments: [String]
     public let targetFilesystemRoots: [String]
@@ -216,7 +216,7 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
         artifactTarget: ArtifactTarget,
         toolchainIdentity: ArtifactDigest,
         nativeSDKIdentities: [ProductArtifactNamedIdentity] = [],
-        builderImageIdentity: ArtifactDigest? = nil,
+        hostEnvironmentIdentity: ArtifactDigest? = nil,
         buildConfiguration: SwiftBuildConfiguration,
         semanticBuildArguments: [String],
         targetFilesystemRoots: [String] = [],
@@ -237,7 +237,7 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
         self.artifactTarget = artifactTarget
         self.toolchainIdentity = toolchainIdentity
         self.nativeSDKIdentities = nativeSDKIdentities.sorted { $0.name < $1.name }
-        self.builderImageIdentity = builderImageIdentity
+        self.hostEnvironmentIdentity = hostEnvironmentIdentity
         self.buildConfiguration = buildConfiguration
         self.semanticBuildArguments = semanticBuildArguments
         self.targetFilesystemRoots = targetFilesystemRoots.sorted()
@@ -259,8 +259,8 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
     public func validate() throws {
         try requireDigest(sourceClosure, name: "source closure")
         try requireDigest(toolchainIdentity, name: "toolchain")
-        if let builderImageIdentity {
-            try requireDigest(builderImageIdentity, name: "builder image")
+        if let hostEnvironmentIdentity {
+            try requireDigest(hostEnvironmentIdentity, name: "builder image")
         }
         try requireDigest(archiveDigest, name: "archive")
         try requireDigest(treeDigest, name: "tree")
@@ -389,7 +389,7 @@ public struct ProductArtifactManifest: Codable, Hashable, Sendable {
             entry.append(identity.name)
             entry.append(digest: identity.digest)
         }
-        encoder.appendOptional(builderImageIdentity) { $0.append(digest: $1) }
+        encoder.appendOptional(hostEnvironmentIdentity) { $0.append(digest: $1) }
         encoder.appendEnum(buildConfiguration)
         encoder.appendSequence(semanticBuildArguments) { $0.append($1) }
         encoder.appendSequence(targetFilesystemRoots) { $0.append($1) }

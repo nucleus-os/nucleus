@@ -29,16 +29,16 @@ public struct BubblewrapSandbox: Sendable {
     /// Where directory-backed persistent workspaces live in the store.
     public let workspaceRoot: FilePath
     /// The builder image's layout, for container executions.
-    public let imageLayout: LinuxImageLayout?
+    public let sandboxLayout: LinuxSandboxLayout?
 
     public init(
         executable: FilePath,
         workspaceRoot: FilePath,
-        imageLayout: LinuxImageLayout? = nil
+        sandboxLayout: LinuxSandboxLayout? = nil
     ) {
         self.executable = executable
         self.workspaceRoot = workspaceRoot
-        self.imageLayout = imageLayout
+        self.sandboxLayout = sandboxLayout
     }
 
     /// The host directories every sandbox reads. Ubuntu merges `/bin`, `/sbin`,
@@ -189,7 +189,7 @@ public enum NativeLinuxIsolation: Sendable {
 /// environment. On the linux-x86_64 role no image exists; the sandbox binds
 /// the host's toolchains at those paths over its fresh root, so one execution
 /// description runs in either place.
-public struct LinuxImageLayout: Hashable, Sendable {
+public struct LinuxSandboxLayout: Hashable, Sendable {
     public struct Bind: Hashable, Sendable {
         public let source: FilePath
         public let target: FilePath
@@ -226,8 +226,8 @@ extension BubblewrapSandbox {
     /// The host's `/opt` is not visible: only the layout's toolchains are. The
     /// network is unshared, as no container execution has any.
     public func arguments(
-        for execution: OCIExecution,
-        layout: LinuxImageLayout,
+        for execution: SandboxExecution,
+        layout: LinuxSandboxLayout,
         exists: (FilePath) -> Bool
     ) -> [String] {
         var arguments: [String] = []
@@ -238,7 +238,7 @@ extension BubblewrapSandbox {
             arguments += ["--symlink", link.target, link.link.string]
         }
         arguments += ["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
-        let environment = layout.environment.merging(execution.containerEnvironment) { $1 }
+        let environment = layout.environment.merging(execution.sandboxEnvironment) { $1 }
         if let home = environment["HOME"] {
             arguments += ["--tmpfs", home]
         }
@@ -246,7 +246,7 @@ extension BubblewrapSandbox {
             arguments += ["--ro-bind", bind.source.string, bind.target.string]
         }
         arguments += [
-            "--ro-bind", layout.entrypoint.string, LinuxImageLayout.entrypointTarget.string,
+            "--ro-bind", layout.entrypoint.string, LinuxSandboxLayout.entrypointTarget.string,
         ]
         for mount in execution.mounts {
             arguments += [
@@ -270,14 +270,14 @@ extension BubblewrapSandbox {
             "--die-with-parent",
             "--chdir", execution.workingDirectory,
             "--",
-            execution.imageEntrypointOverride ?? LinuxImageLayout.entrypointTarget.string,
+            execution.imageEntrypointOverride ?? LinuxSandboxLayout.entrypointTarget.string,
         ]
         return arguments + execution.command
     }
 
     /// The directories a container execution's sandbox binds that the runtime
     /// creates first: its persistent workspaces.
-    public func preparedDirectories(for execution: OCIExecution) -> [FilePath] {
+    public func preparedDirectories(for execution: SandboxExecution) -> [FilePath] {
         execution.persistentWorkspaceMounts.map { directory(for: $0.workspace) }
     }
 }

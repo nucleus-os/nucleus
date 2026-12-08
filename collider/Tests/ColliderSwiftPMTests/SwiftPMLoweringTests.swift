@@ -211,14 +211,14 @@ private func executeWithSwiftPM(
     #expect(lowered.allSatisfy { $0.prerequisites.isEmpty })
 }
 
-@Test func ociLoweringMaterializesLockedDependenciesOnTheHost() throws {
+@Test func sandboxLoweringMaterializesLockedDependenciesOnTheHost() throws {
     let packageRoot = FilePath("/fixture/package")
     let scratch = FilePath("/fixture/scratch")
     let lock = packageRoot.appending("Package.resolved")
     var imageBuilder = TaskBuilder(
         id: TaskID(rawValue: "fixture.image"),
         component: ComponentID(rawValue: "fixture"))
-    let image: ArtifactReference = try imageBuilder.output(
+    let environmentRecord: ArtifactReference = try imageBuilder.output(
         "image-id",
         path: FilePath("/fixture/image-id"),
         validation: .regularFile)
@@ -239,18 +239,18 @@ private func executeWithSwiftPM(
             configuration: .release,
             target: .host(identity: "aarch64-unknown-linux-gnu"),
             toolchainIdentity: "fixture-toolchain",
-            execution: .oci(
-                SwiftPMOCIExecution(
+            execution: .sandbox(
+                SwiftPMSandboxExecution(
                     executionPlatform: .linuxX86_64Native,
                     artifactTarget: .linuxX86_64,
-                    image: image,
+                    environmentRecord: environmentRecord,
                     inputArtifacts: [overlay],
                     preparationArtifacts: [preparation],
                     hostname: "fixture",
                     hostWorkingDirectory: packageRoot,
                     mounts: [],
                     hostDependencyCache: FilePath("/fixture/cache"),
-                    containerEnvironment: [:]))),
+                    sandboxEnvironment: [:]))),
         scratchPath: scratch,
         dependencyLock: lock)
     let owner = TaskBuilder(
@@ -264,7 +264,7 @@ private func executeWithSwiftPM(
                 packageRoot: packageRoot,
                 environment: [:])
         ],
-        locks: [.checkout("fixture-oci-capacity")])
+        locks: [.checkout("fixture-sandbox-capacity")])
 
     let lowered = try SwiftPMLowering().lower([
         AssessedTaskDeclaration(task: imageTask, isClean: false),
@@ -293,9 +293,9 @@ private func executeWithSwiftPM(
     #expect(container.task.artifactReferences.contains(overlay))
     #expect(!container.task.artifactReferences.contains(preparation))
     #expect(host.task.inputs.contains(.file(lock)))
-    #expect(host.task.locks.contains(.checkout("fixture-oci-capacity")))
-    #expect(container.task.locks.contains(.checkout("fixture-oci-capacity")))
-    let execution = try invocation.ociExecution(
+    #expect(host.task.locks.contains(.checkout("fixture-sandbox-capacity")))
+    #expect(container.task.locks.contains(.checkout("fixture-sandbox-capacity")))
+    let execution = try invocation.sandboxExecution(
         arguments: ["build"],
         workingDirectory: packageRoot,
         environment: [:])
@@ -1206,7 +1206,7 @@ private func executeWithSwiftPM(
         var imageBuilder = TaskBuilder(
             id: TaskID(rawValue: "fixture.image"),
             component: ComponentID(rawValue: "fixture"))
-        let image: ArtifactReference = try imageBuilder.output(
+        let environmentRecord: ArtifactReference = try imageBuilder.output(
             "image-id",
             path: cache.appending("image-id"),
             validation: .regularFile)
@@ -1216,16 +1216,16 @@ private func executeWithSwiftPM(
                 configuration: .release,
                 target: .host(identity: "aarch64-unknown-linux-gnu"),
                 toolchainIdentity: "fixture-toolchain",
-                execution: .oci(
-                    SwiftPMOCIExecution(
+                execution: .sandbox(
+                    SwiftPMSandboxExecution(
                         executionPlatform: .linuxX86_64Native,
                         artifactTarget: .linuxX86_64,
-                        image: image,
+                        environmentRecord: environmentRecord,
                         hostname: "fixture",
                         hostWorkingDirectory: packageRoot,
                         mounts: [],
                         hostDependencyCache: cache.appending("swiftpm"),
-                        containerEnvironment: [:])),
+                        sandboxEnvironment: [:])),
                 identityPathMap: placement),
             scratchPath: cache.appending("scratch"),
             dependencyLock: packageRoot.appending("Package.resolved"))
@@ -1298,7 +1298,7 @@ private func commitFixtureCheckout(_ package: URL) throws {
         var imageBuilder = TaskBuilder(
             id: TaskID(rawValue: "fixture.image"),
             component: ComponentID(rawValue: "fixture"))
-        let image: ArtifactReference = try imageBuilder.output(
+        let environmentRecord: ArtifactReference = try imageBuilder.output(
             "image-id",
             path: FilePath("/fixture/image-id"),
             validation: .regularFile)
@@ -1308,18 +1308,18 @@ private func commitFixtureCheckout(_ package: URL) throws {
                 configuration: .release,
                 target: .host(identity: "aarch64-unknown-linux-gnu"),
                 toolchainIdentity: "fixture-toolchain",
-                execution: .oci(
-                    SwiftPMOCIExecution(
+                execution: .sandbox(
+                    SwiftPMSandboxExecution(
                         executionPlatform: .linuxX86_64Native,
                         artifactTarget: .linuxX86_64,
-                        image: image,
+                        environmentRecord: environmentRecord,
                         inputArtifacts: [],
                         preparationArtifacts: [],
                         hostname: "fixture",
                         hostWorkingDirectory: packageRoot,
                         mounts: [],
                         hostDependencyCache: FilePath("/fixture/cache"),
-                        containerEnvironment: [:]))),
+                        sandboxEnvironment: [:]))),
             scratchPath: FilePath("/fixture/scratch"),
             dependencyLock: packageRoot.appending("Package.resolved"))
         let owner = TaskBuilder(

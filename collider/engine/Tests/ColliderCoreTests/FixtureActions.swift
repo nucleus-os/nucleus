@@ -58,26 +58,26 @@ func fixtureCommandAction(_ command: CommandSpec) throws -> AnyColliderAction {
     try AnyColliderAction(FixtureCommandAction(command: command))
 }
 
-struct FixtureOCIExecutionAction: ColliderAction {
-    static let kind = ActionKind(rawValue: "fixture.oci-execution")
+struct FixtureSandboxExecutionAction: ColliderAction {
+    static let kind = ActionKind(rawValue: "fixture.sandbox-execution")
 
-    let identity: OCIExecutionActionIdentity
+    let identity: SandboxExecutionActionIdentity
     var requirements: ActionRequirements {
-        ociActionRequirements(execution: identity.execution)
+        sandboxActionRequirements(execution: identity.execution)
     }
     var environment: [String: String] { identity.execution.environment }
 
     func execute(in context: ActionContext) async throws {
-        let result = try await context.containers.execute(identity.execution)
+        let result = try await context.sandbox.execute(identity.execution)
         guard result.status == 0 else {
             throw FixtureActionFailure.commandFailed(result.status)
         }
     }
 }
 
-func fixtureOCIExecutionAction(_ execution: OCIExecution) throws -> AnyColliderAction {
+func fixtureSandboxExecutionAction(_ execution: SandboxExecution) throws -> AnyColliderAction {
     try AnyColliderAction(
-        FixtureOCIExecutionAction(identity: OCIExecutionActionIdentity(execution)))
+        FixtureSandboxExecutionAction(identity: SandboxExecutionActionIdentity(execution)))
 }
 
 struct FixtureWriteAction: ColliderAction {

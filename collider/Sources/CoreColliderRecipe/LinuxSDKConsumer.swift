@@ -1,6 +1,6 @@
 import ColliderCore
 import Foundation
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 /// Builds the SDK consumer fixture on Linux the way an application developer
@@ -16,7 +16,7 @@ struct LinuxSDKConsumer {
         fixture: FilePath,
         snapshot: ArtifactReference,
         workspace: FilePath,
-        builder: NativeOCIConfiguration,
+        builder: NativeSandboxConfiguration,
         lock: TaskLock
     ) throws {
         let hostSwift = ArtifactInput.tool(.path("/usr/bin/swift"))
@@ -37,34 +37,34 @@ struct LinuxSDKConsumer {
         var build = TaskBuilder(
             id: TaskID(rawValue: "sdk.consumer.linux-arm64"), component: component)
         build.consume(input)
-        build.consume(builder.image)
+        build.consume(builder.environmentRecord)
         let _: ArtifactReference = try build.output(
             "build", path: export, validation: .nonEmptyDirectory)
         let swift = "/opt/swift/usr/bin/swift"
         let paths = ["--package-path", "/consumer", "--scratch-path", "/export/scratch"]
-        func execution(_ arguments: [String]) -> OCIExecution {
-            OCIExecution(
+        func execution(_ arguments: [String]) -> SandboxExecution {
+            SandboxExecution(
                 executionPlatform: .linuxBuild,
                 artifactTarget: .linuxBuild,
-                imageID: builder.imageID,
+                environmentRecord: builder.environmentRecordPath,
                 hostname: "sdk-consumer",
                 workingDirectory: "/consumer",
                 hostWorkingDirectory: prepared,
                 mounts: [
-                    OCIMount(
+                    SandboxMount(
                         source: prepared.appending(ResolveSDKConsumerAction.package),
                         target: "/consumer", access: .readOnly),
-                    OCIMount(
+                    SandboxMount(
                         source: prepared.appending(ResolveSDKConsumerAction.resolved),
                         target: "/resolved", access: .readOnly),
-                    OCIMount(boundedExport: export, target: "/export"),
+                    SandboxMount(boundedExport: export, target: "/export"),
                 ],
                 userPolicy: .builder,
                 capabilityPolicy: .dropAll,
                 privilegePolicy: .prohibitAcquisition,
                 processFilesystemPolicy: .standard,
                 resourceLimits: .build,
-                containerEnvironment: [
+                sandboxEnvironment: [
                     "NUCLEUS_SWIFTPM_INPUT": "/resolved",
                     "NUCLEUS_SWIFTPM_SCRATCH": "/export/scratch",
                     "NUCLEUS_SWIFTPM_PRODUCTS": "/export/products",

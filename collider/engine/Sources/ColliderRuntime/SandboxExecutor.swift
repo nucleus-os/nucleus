@@ -1,31 +1,27 @@
 import ColliderCore
 import Foundation
 
-package func ociImageReference(_ identifier: String) -> String {
-    String(identifier.split(separator: "\n", maxSplits: 1)[0])
-}
-
-package func validateOCIPlatform(
+package func validateSandboxPlatform(
     _ platform: ExecutionPlatform
 ) throws {
-    // A container execution runs in an OCI guest, or on the linux-x86_64 role
+    // A container execution runs in a sandbox guest, or on the linux-x86_64 role
     // natively in the build sandbox against the host's image layout.
     guard platform.operatingSystem == .linux,
-        platform.environment == .oci || platform == .linuxX86_64Native
+        platform.environment == .sandbox || platform == .linuxX86_64Native
     else {
-        throw OCIExecutorFailure.unsupportedExecutionPlatform(platform)
+        throw SandboxExecutorFailure.unsupportedExecutionPlatform(platform)
     }
 }
 
 func validateExecutionPolicies(
-    _ execution: OCIExecution
+    _ execution: SandboxExecution
 ) throws {
-    try validateOCIPlatform(execution.executionPlatform)
+    try validateSandboxPlatform(execution.executionPlatform)
     guard execution.capabilityPolicy == .dropAll,
         execution.privilegePolicy == .prohibitAcquisition,
         execution.resourceLimits.processCount > 0
     else {
-        throw OCIExecutorFailure.unsupportedPolicy
+        throw SandboxExecutorFailure.unsupportedPolicy
     }
     let foreignArchitectures = Set(
         execution.executableRequirements.lazy
@@ -33,20 +29,11 @@ func validateExecutionPolicies(
             .filter { $0 != execution.executionPlatform.architecture })
     // Every role builds for its own architecture, so nothing runs translated.
     guard foreignArchitectures.isEmpty else {
-        throw OCIExecutorFailure.invalidExecutableArchitectureContract
+        throw SandboxExecutorFailure.invalidExecutableArchitectureContract
     }
 }
 
-package func ociPlatformName(_ platform: ExecutionPlatform) -> String {
-    let architecture =
-        switch platform.architecture {
-        case .arm64: "arm64"
-        case .x86_64: "amd64"
-        }
-    return "\(platform.operatingSystem.rawValue)/\(architecture)"
-}
-
-package enum OCIExecutorFailure: Error, CustomStringConvertible {
+package enum SandboxExecutorFailure: Error, CustomStringConvertible {
     case invalidExecutableArchitectureContract
     case unsupportedExecutionPlatform(ExecutionPlatform)
     case unsupportedPolicy
@@ -60,19 +47,19 @@ package enum OCIExecutorFailure: Error, CustomStringConvertible {
     package var description: String {
         switch self {
         case .invalidExecutableArchitectureContract:
-            "OCI executable requirements cannot be satisfied by this execution platform"
+            "Sandbox executable requirements cannot be satisfied by this execution platform"
         case .unsupportedExecutionPlatform(let platform):
-            "unsupported OCI execution platform: "
+            "unsupported Sandbox execution platform: "
                 + "\(platform.environment.rawValue)/"
                 + "\(platform.operatingSystem.rawValue)/"
                 + platform.architecture.rawValue
         case .unsupportedPolicy:
-            "OCI executor requires all capabilities dropped, privilege acquisition "
+            "Sandbox executor requires all capabilities dropped, privilege acquisition "
                 + "prohibited, and a process limit"
         case .noRuntimeBackend:
             "no container runtime backend is configured"
         case .unsupportedRunner(let runner):
-            "unsupported OCI runner: \(runner.operatingSystem.rawValue)/"
+            "unsupported Sandbox runner: \(runner.operatingSystem.rawValue)/"
                 + runner.architecture.rawValue
         }
     }

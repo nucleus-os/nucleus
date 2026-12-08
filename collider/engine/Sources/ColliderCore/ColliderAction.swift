@@ -169,23 +169,23 @@ public struct ActionDownloader: Sendable {
     }
 }
 
-public struct ActionContainerExecutor: Sendable {
-    private let runBody: @Sendable (OCIExecution) async throws -> CommandResult
+public struct ActionSandboxExecutor: Sendable {
+    private let runBody: @Sendable (SandboxExecution) async throws -> CommandResult
 
     public init(
-        run: @escaping @Sendable (OCIExecution) async throws -> CommandResult = {
-            _ in throw ActionContainerExecutorFailure.unavailable
+        run: @escaping @Sendable (SandboxExecution) async throws -> CommandResult = {
+            _ in throw ActionSandboxExecutorFailure.unavailable
         }
     ) {
         runBody = run
     }
 
-    public func run(_ execution: OCIExecution) async throws {
+    public func run(_ execution: SandboxExecution) async throws {
         let result = try await execute(execution)
         try result.requireSuccess(reason: "container command failed")
     }
 
-    public func execute(_ execution: OCIExecution) async throws -> CommandResult {
+    public func execute(_ execution: SandboxExecution) async throws -> CommandResult {
         try await runBody(execution)
     }
 
@@ -204,7 +204,7 @@ public struct ActionContainerExecutor: Sendable {
         Self(
             run: { execution in
                 try requireDeclared(
-                    ociActionRequirements(execution: execution),
+                    sandboxActionRequirements(execution: execution),
                     within: declared,
                     reaching: "container execution")
                 return try await runBody(execution)
@@ -224,7 +224,7 @@ private func requireDeclared(
                 permit: effect.access,
                 at: effect.scope.root)
         else {
-            throw ActionContainerScopeFailure.undeclaredEffect(
+            throw ActionSandboxScopeFailure.undeclaredEffect(
                 subject: subject,
                 access: effect.access,
                 path: effect.scope.root)
@@ -242,7 +242,7 @@ private func requireDeclared(
                     && ($0.access == effect.access || $0.access == .readWrite)
             })
         else {
-            throw ActionContainerScopeFailure.undeclaredPersistentWorkspace(
+            throw ActionSandboxScopeFailure.undeclaredPersistentWorkspace(
                 subject: subject,
                 workspace: effect.workspace.identity,
                 target: effect.target)
@@ -250,7 +250,7 @@ private func requireDeclared(
     }
 }
 
-public enum ActionContainerScopeFailure: Error, CustomStringConvertible, Sendable {
+public enum ActionSandboxScopeFailure: Error, CustomStringConvertible, Sendable {
     case undeclaredEffect(
         subject: String, access: ActionEffectAccess, path: FilePath)
     case undeclaredPersistentWorkspace(
@@ -304,7 +304,7 @@ public struct ActionObservationRecorder: Sendable {
     }
 }
 
-public enum ActionContainerExecutorFailure: Error, CustomStringConvertible, Sendable {
+public enum ActionSandboxExecutorFailure: Error, CustomStringConvertible, Sendable {
     case unavailable
 
     public var description: String {
@@ -315,28 +315,28 @@ public enum ActionContainerExecutorFailure: Error, CustomStringConvertible, Send
     }
 }
 
-public struct OCIMountedEntrypointActionIdentity: ColliderActionIdentity {
-    public let entrypoint: OCIMountedEntrypoint
+public struct SandboxMountedEntrypointActionIdentity: ColliderActionIdentity {
+    public let entrypoint: SandboxMountedEntrypoint
 
-    public init(_ entrypoint: OCIMountedEntrypoint) {
+    public init(_ entrypoint: SandboxMountedEntrypoint) {
         self.entrypoint = entrypoint
     }
 
     public func encode(into encoder: inout IdentityEncoder) {
-        encoder.append(path: entrypoint.image.path)
+        encoder.append(path: entrypoint.environmentRecord.path)
         encoder.append(path: entrypoint.executable)
-        encoder.append(entrypoint.containerPath)
+        encoder.append(entrypoint.sandboxPath)
     }
 }
 
-public struct OCIExecutionActionIdentity: ColliderActionIdentity {
-    public let execution: OCIExecution
-    public let preparationMounts: [OCIMount]
+public struct SandboxExecutionActionIdentity: ColliderActionIdentity {
+    public let execution: SandboxExecution
+    public let preparationMounts: [SandboxMount]
 
     /// Preparation mounts are execution views whose selected semantic inputs
     /// are declared separately by the owning action (for example SwiftPM's
     /// resolved target closure). They grant access, not additional inputs.
-    public init(_ execution: OCIExecution, preparationMounts: [OCIMount] = []) {
+    public init(_ execution: SandboxExecution, preparationMounts: [SandboxMount] = []) {
         self.execution = execution
         self.preparationMounts = preparationMounts
     }
@@ -349,7 +349,7 @@ public struct OCIExecutionActionIdentity: ColliderActionIdentity {
         encoder.append(execution.artifactTarget.architecture.rawValue)
         encoder.append(execution.artifactTarget.abi ?? "")
         encoder.append(UInt64(execution.artifactTarget.androidAPILevel ?? 0))
-        encoder.append(path: execution.imageID)
+        encoder.append(path: execution.environmentRecord)
         encoder.append(execution.hostname)
         encoder.append(execution.workingDirectory)
         encoder.append(path: execution.hostWorkingDirectory)
@@ -395,7 +395,7 @@ public struct OCIExecutionActionIdentity: ColliderActionIdentity {
         // Resource limits schedule an execution but cannot change its declared
         // result. Tuning them must not invalidate otherwise clean artifacts.
 
-        encoder.appendSequence(execution.containerEnvironment.sorted { $0.key < $1.key }) {
+        encoder.appendSequence(execution.sandboxEnvironment.sorted { $0.key < $1.key }) {
             entry, value in
             entry.append(value.key)
             entry.append(argument: value.value)
@@ -411,25 +411,25 @@ public struct OCIExecutionActionIdentity: ColliderActionIdentity {
         // themselves, so the ones that are already placement-free are
         // unaffected.
         encoder.appendSequence(execution.command) { $0.append(argument: $1) }
-        encoder.append(ociActionOutputIdentity(execution.output))
+        encoder.append(sandboxActionOutputIdentity(execution.output))
     }
 }
 
-public struct OCIExecutionPipelineIdentity: ColliderActionIdentity {
-    public let executions: [OCIExecution]
+public struct SandboxExecutionPipelineIdentity: ColliderActionIdentity {
+    public let executions: [SandboxExecution]
 
-    public init(_ executions: [OCIExecution]) {
+    public init(_ executions: [SandboxExecution]) {
         self.executions = executions
     }
 
     public func encode(into encoder: inout IdentityEncoder) {
         encoder.appendSequence(executions) { executionEncoder, execution in
-            OCIExecutionActionIdentity(execution).encode(into: &executionEncoder)
+            SandboxExecutionActionIdentity(execution).encode(into: &executionEncoder)
         }
     }
 }
 
-public enum OCIExecutionPipelineFailure: Error, CustomStringConvertible, Sendable {
+public enum SandboxExecutionPipelineFailure: Error, CustomStringConvertible, Sendable {
     case empty
     case mixedExecutionPlatforms
     case mixedArtifactTargets
@@ -438,49 +438,49 @@ public enum OCIExecutionPipelineFailure: Error, CustomStringConvertible, Sendabl
     public var description: String {
         switch self {
         case .empty:
-            "an OCI execution pipeline must contain at least one execution"
+            "a sandbox execution pipeline must contain at least one execution"
         case .mixedExecutionPlatforms:
-            "all OCI executions in one action must use the same execution platform"
+            "all Sandbox executions in one action must use the same execution platform"
         case .mixedArtifactTargets:
-            "all OCI executions in one action must produce the same artifact target"
+            "all Sandbox executions in one action must produce the same artifact target"
         case .mixedEnvironments:
-            "all OCI executions in one action must use the same host environment"
+            "all Sandbox executions in one action must use the same host environment"
         }
     }
 }
 
-public struct OCIExecutionPipeline: Sendable {
-    public let executions: [OCIExecution]
-    public let identity: OCIExecutionPipelineIdentity
+public struct SandboxExecutionPipeline: Sendable {
+    public let executions: [SandboxExecution]
+    public let identity: SandboxExecutionPipelineIdentity
     public let requirements: ActionRequirements
     public let environment: [String: String]
 
-    public init(_ executions: [OCIExecution]) throws {
+    public init(_ executions: [SandboxExecution]) throws {
         guard let first = executions.first else {
-            throw OCIExecutionPipelineFailure.empty
+            throw SandboxExecutionPipelineFailure.empty
         }
         guard
             executions.allSatisfy({
                 $0.executionPlatform == first.executionPlatform
             })
         else {
-            throw OCIExecutionPipelineFailure.mixedExecutionPlatforms
+            throw SandboxExecutionPipelineFailure.mixedExecutionPlatforms
         }
         guard
             executions.allSatisfy({
                 $0.artifactTarget == first.artifactTarget
             })
         else {
-            throw OCIExecutionPipelineFailure.mixedArtifactTargets
+            throw SandboxExecutionPipelineFailure.mixedArtifactTargets
         }
         guard executions.allSatisfy({ $0.environment == first.environment }) else {
-            throw OCIExecutionPipelineFailure.mixedEnvironments
+            throw SandboxExecutionPipelineFailure.mixedEnvironments
         }
 
         var effects: [ActionEffect] = []
         var persistentWorkspaceEffects: [ActionPersistentWorkspaceEffect] = []
         for execution in executions {
-            let executionRequirements = ociActionRequirements(execution: execution)
+            let executionRequirements = sandboxActionRequirements(execution: execution)
             for effect in executionRequirements.effects
             where !effects.contains(effect) {
                 effects.append(effect)
@@ -492,11 +492,11 @@ public struct OCIExecutionPipeline: Sendable {
         }
 
         self.executions = executions
-        identity = OCIExecutionPipelineIdentity(executions)
+        identity = SandboxExecutionPipelineIdentity(executions)
         requirements = ActionRequirements(
             effects: effects,
             persistentWorkspaceEffects: persistentWorkspaceEffects,
-            lane: .oci,
+            lane: .sandbox,
             networkAccess: .none,
             executionPlatform: first.executionPlatform,
             artifactTarget: first.artifactTarget)
@@ -506,18 +506,18 @@ public struct OCIExecutionPipeline: Sendable {
     public func execute(in context: ActionContext) async throws {
         for (index, execution) in executions.enumerated() {
             try context.cancellation.check()
-            let result = try await context.containers.execute(execution)
+            let result = try await context.sandbox.execute(execution)
             try result.requireSuccess(
-                reason: "OCI pipeline command \(index) failed")
+                reason: "Sandbox pipeline command \(index) failed")
         }
     }
 }
 
-public func ociActionRequirements(
-    execution: OCIExecution
+public func sandboxActionRequirements(
+    execution: SandboxExecution
 ) -> ActionRequirements {
     var effects = [
-        ActionEffect(.read, scope: .input(execution.imageID))
+        ActionEffect(.read, scope: .input(execution.environmentRecord))
     ]
     for mount in execution.mounts {
         let effect = ActionEffect(
@@ -535,13 +535,13 @@ public func ociActionRequirements(
     return ActionRequirements(
         effects: effects,
         persistentWorkspaceEffects: persistentWorkspaceEffects,
-        lane: .oci,
+        lane: .sandbox,
         networkAccess: .none,
         executionPlatform: execution.executionPlatform,
         artifactTarget: execution.artifactTarget)
 }
 
-private func ociActionOutputIdentity(_ output: CommandSpec.Output) -> String {
+private func sandboxActionOutputIdentity(_ output: CommandSpec.Output) -> String {
     switch output {
     case .inherited:
         "inherited"
@@ -571,12 +571,12 @@ public struct ActionEffect: Hashable, Sendable {
 public struct ActionPersistentWorkspaceEffect: Hashable, Sendable {
     public let workspace: PersistentWorkspaceDeclaration
     public let target: String
-    public let access: OCIPersistentWorkspaceMount.Access
+    public let access: SandboxPersistentWorkspaceMount.Access
 
     public init(
         workspace: PersistentWorkspaceDeclaration,
         target: String,
-        access: OCIPersistentWorkspaceMount.Access
+        access: SandboxPersistentWorkspaceMount.Access
     ) {
         self.workspace = workspace
         self.target = target
@@ -620,7 +620,7 @@ public struct ActionRequirements: Hashable, Sendable {
         self.persistentWorkspaceEffects = persistentWorkspaceEffects
         self.lane =
             lane
-            ?? (executionPlatform.environment == .oci ? .oci : .lightweight)
+            ?? (executionPlatform.environment == .sandbox ? .sandbox : .lightweight)
         self.networkAccess = networkAccess
         self.executionPlatform = executionPlatform
         self.artifactTarget = artifactTarget
@@ -898,7 +898,7 @@ public struct ActionContext: Sendable {
     public let logger: ActionLogger
     public let commands: ActionCommandExecutor
     public let downloads: ActionDownloader
-    public let containers: ActionContainerExecutor
+    public let sandbox: ActionSandboxExecutor
     public let observations: ActionObservationRecorder
 
     public init(
@@ -907,7 +907,7 @@ public struct ActionContext: Sendable {
         logger: ActionLogger,
         commands: ActionCommandExecutor,
         downloads: ActionDownloader,
-        containers: ActionContainerExecutor = ActionContainerExecutor(),
+        sandbox: ActionSandboxExecutor = ActionSandboxExecutor(),
         observations: ActionObservationRecorder = ActionObservationRecorder()
     ) {
         self.files = files
@@ -915,7 +915,7 @@ public struct ActionContext: Sendable {
         self.logger = logger
         self.commands = commands
         self.downloads = downloads
-        self.containers = containers
+        self.sandbox = sandbox
         self.observations = observations
     }
 }

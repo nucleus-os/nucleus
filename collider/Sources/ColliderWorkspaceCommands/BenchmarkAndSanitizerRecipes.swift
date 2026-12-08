@@ -1,5 +1,5 @@
 import ColliderCore
-import NativeBuilderColliderRecipe
+import SandboxColliderRecipe
 import SystemPackage
 
 enum BenchmarkEntrypoints {
@@ -51,8 +51,8 @@ enum BenchmarkColliderRecipe: ColliderComponent {
         in context: RecipeContext
     ) throws -> ComponentDefinition {
         let native = try context.configuration(
-            NativeBuilderGraphConfiguration.self,
-            for: NativeBuilderColliderRecipe.descriptor.id)
+            SandboxGraphConfiguration.self,
+            for: SandboxColliderRecipe.descriptor.id)
         let targetArtifacts = try native.artifacts(
             for: NativeLinuxTarget.builder)
         let swiftPM = try context.swiftPM(
@@ -75,7 +75,7 @@ enum BenchmarkColliderRecipe: ColliderComponent {
             // mount for, so the results were written into its own filesystem
             // and went away with it, while the task still declared the host
             // directory as an output nobody had filled.
-            let containerOutput = context.identityPathMap.executionPath(output)
+            let sandboxOutput = context.identityPathMap.executionPath(output)
             var builder = TaskBuilder(
                 id: TaskID(rawValue: "benchmark.\(outputDirectory)"),
                 component: descriptor.id)
@@ -108,18 +108,18 @@ enum BenchmarkColliderRecipe: ColliderComponent {
                     try AnyColliderAction(
                         RunBenchmarkAction(
                             output: output,
-                            execution: swiftPM.ociExecutableExecution(
+                            execution: swiftPM.sandboxExecutableExecution(
                                 executable: executable,
                                 arguments: [
-                                    "--output", containerOutput, "--iterations", "3",
+                                    "--output", sandboxOutput, "--iterations", "3",
                                 ],
                                 workingDirectory: context.repositoryRoot,
                                 placement: context.identityPathMap,
                                 environment: environment
                             ).mounting([
-                                OCIMount(
+                                SandboxMount(
                                     boundedExport: output,
-                                    target: containerOutput)
+                                    target: sandboxOutput)
                             ]))))
         }
         return try ComponentDefinition(
@@ -146,23 +146,23 @@ enum BenchmarkColliderRecipe: ColliderComponent {
 private struct RunBenchmarkAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let output: FilePath
-        let execution: OCIExecution
+        let execution: SandboxExecution
 
         func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: output)
-            encoder.append(nested: OCIExecutionActionIdentity(execution))
+            encoder.append(nested: SandboxExecutionActionIdentity(execution))
         }
     }
 
     static let kind: ActionKind = "benchmark.run"
 
     let output: FilePath
-    let execution: OCIExecution
+    let execution: SandboxExecution
 
     var identity: Identity { Identity(output: output, execution: execution) }
 
     var requirements: ActionRequirements {
-        let executionRequirements = ociActionRequirements(execution: execution)
+        let executionRequirements = sandboxActionRequirements(execution: execution)
         var effects = executionRequirements.effects
         let outputEffect = ActionEffect(.write, scope: .output(output))
         if !effects.contains(outputEffect) { effects.append(outputEffect) }
@@ -179,7 +179,7 @@ private struct RunBenchmarkAction: ColliderAction {
 
     func execute(in context: ActionContext) async throws {
         try context.files.remove(output)
-        try await context.containers.run(execution)
+        try await context.sandbox.run(execution)
     }
 }
 
@@ -193,8 +193,8 @@ enum SanitizerColliderRecipe: ColliderComponent {
         in context: RecipeContext
     ) throws -> ComponentDefinition {
         let native = try context.configuration(
-            NativeBuilderGraphConfiguration.self,
-            for: NativeBuilderColliderRecipe.descriptor.id)
+            SandboxGraphConfiguration.self,
+            for: SandboxColliderRecipe.descriptor.id)
         let targetArtifacts = try native.artifacts(
             for: NativeLinuxTarget.builder)
         var tasks: [TaskDeclaration] = []
@@ -322,7 +322,7 @@ enum SanitizerColliderRecipe: ColliderComponent {
                 action:
                     try AnyColliderAction(
                         RunSanitizerExecutableAction(
-                            execution: swiftPM.ociExecutableExecution(
+                            execution: swiftPM.sandboxExecutableExecution(
                                 executable: executable,
                                 arguments: [],
                                 workingDirectory: context.repositoryRoot,
@@ -413,19 +413,19 @@ enum SanitizerColliderRecipe: ColliderComponent {
 private struct RunSanitizerExecutableAction: ColliderAction {
     static let kind: ActionKind = "sanitize.run-executable"
 
-    let execution: OCIExecution
+    let execution: SandboxExecution
 
-    var identity: OCIExecutionActionIdentity {
-        OCIExecutionActionIdentity(execution)
+    var identity: SandboxExecutionActionIdentity {
+        SandboxExecutionActionIdentity(execution)
     }
 
     var requirements: ActionRequirements {
-        ociActionRequirements(execution: execution)
+        sandboxActionRequirements(execution: execution)
     }
 
     var environment: [String: String] { execution.environment }
 
     func execute(in context: ActionContext) async throws {
-        try await context.containers.run(execution)
+        try await context.sandbox.run(execution)
     }
 }

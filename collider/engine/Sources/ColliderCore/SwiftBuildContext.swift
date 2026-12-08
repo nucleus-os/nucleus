@@ -27,42 +27,42 @@ public enum SwiftBuildTarget: Hashable, Sendable {
 
 public enum SwiftPMExecution: Hashable, Sendable {
     case host
-    case oci(SwiftPMOCIExecution)
+    case sandbox(SwiftPMSandboxExecution)
 }
 
 public enum SwiftPMInvocationExecutionFailure: Error, CustomStringConvertible, Sendable {
-    case requiresOCIContext
+    case requiresSandboxContext
 
     public var description: String {
         switch self {
-        case .requiresOCIContext:
-            "the requested SwiftPM executable action requires an OCI build context"
+        case .requiresSandboxContext:
+            "the requested SwiftPM executable action requires a sandbox build context"
         }
     }
 }
 
-public struct SwiftPMOCIExecution: Hashable, Sendable {
+public struct SwiftPMSandboxExecution: Hashable, Sendable {
     public let executionPlatform: ExecutionPlatform
     public let artifactTarget: ArtifactTarget
-    public let image: ArtifactReference
+    public let environmentRecord: ArtifactReference
     public let inputArtifacts: [ArtifactReference]
     /// Materialized package structure needed to invoke SwiftPM. Its evaluated
     /// target semantics are carried by the source graph, not by these bytes.
     public let preparationArtifacts: [ArtifactReference]
-    public let preparationMounts: [OCIMount]
+    public let preparationMounts: [SandboxMount]
     public let hostname: String
     public let hostWorkingDirectory: FilePath
-    public let mounts: [OCIMount]
+    public let mounts: [SandboxMount]
     public let buildWorkspace: PersistentWorkspaceDeclaration?
     public let compilerCacheWorkspace: PersistentWorkspaceDeclaration?
     public let hostDependencyCache: FilePath
-    public let processFilesystemPolicy: OCIProcessFilesystemPolicy
-    public let executableRequirements: Set<OCIExecutableRequirement>
-    public let resourceLimits: OCIResourceLimits
-    public let containerEnvironment: [String: String]
+    public let processFilesystemPolicy: SandboxProcessFilesystemPolicy
+    public let executableRequirements: Set<SandboxExecutableRequirement>
+    public let resourceLimits: SandboxResourceLimits
+    public let sandboxEnvironment: [String: String]
     public let environmentProjection: EnvironmentProjection
     public let commandPrefix: [String]
-    /// An installed unified SwiftPM executable used directly inside the OCI
+    /// An installed unified SwiftPM executable used directly inside the Sandbox
     /// environment. Its command mode is selected with `SWIFTPM_EXEC_NAME`, so
     /// it does not need to be installed beside the Swift compiler driver.
     public let swiftPMExecutable: FilePath?
@@ -70,20 +70,20 @@ public struct SwiftPMOCIExecution: Hashable, Sendable {
     public init(
         executionPlatform: ExecutionPlatform,
         artifactTarget: ArtifactTarget,
-        image: ArtifactReference,
+        environmentRecord: ArtifactReference,
         inputArtifacts: [ArtifactReference] = [],
         preparationArtifacts: [ArtifactReference] = [],
-        preparationMounts: [OCIMount] = [],
+        preparationMounts: [SandboxMount] = [],
         hostname: String,
         hostWorkingDirectory: FilePath,
-        mounts: [OCIMount],
+        mounts: [SandboxMount],
         buildWorkspace: PersistentWorkspaceDeclaration? = nil,
         compilerCacheWorkspace: PersistentWorkspaceDeclaration? = nil,
         hostDependencyCache: FilePath,
-        processFilesystemPolicy: OCIProcessFilesystemPolicy = .standard,
-        executableRequirements: Set<OCIExecutableRequirement> = [],
-        resourceLimits: OCIResourceLimits = .build,
-        containerEnvironment: [String: String] = [:],
+        processFilesystemPolicy: SandboxProcessFilesystemPolicy = .standard,
+        executableRequirements: Set<SandboxExecutableRequirement> = [],
+        resourceLimits: SandboxResourceLimits = .build,
+        sandboxEnvironment: [String: String] = [:],
         environmentProjection: EnvironmentProjection = .none,
         commandPrefix: [String] = ["swiftpm"],
         swiftPMExecutable: FilePath? = nil
@@ -91,7 +91,7 @@ public struct SwiftPMOCIExecution: Hashable, Sendable {
         precondition(executionPlatform == .linuxBuild)
         self.executionPlatform = executionPlatform
         self.artifactTarget = artifactTarget
-        self.image = image
+        self.environmentRecord = environmentRecord
         self.inputArtifacts = inputArtifacts
         self.preparationArtifacts = preparationArtifacts
         self.preparationMounts = preparationMounts
@@ -104,13 +104,13 @@ public struct SwiftPMOCIExecution: Hashable, Sendable {
         self.processFilesystemPolicy = processFilesystemPolicy
         self.executableRequirements = executableRequirements
         self.resourceLimits = resourceLimits
-        self.containerEnvironment = containerEnvironment
+        self.sandboxEnvironment = sandboxEnvironment
         self.environmentProjection = environmentProjection
         self.commandPrefix = commandPrefix
         self.swiftPMExecutable = swiftPMExecutable
     }
 
-    public var imageID: FilePath { image.path }
+    public var environmentRecordPath: FilePath { environmentRecord.path }
 }
 
 public struct EnvironmentProjection: Hashable, Sendable {
@@ -165,7 +165,7 @@ public struct SwiftBuildContext: Hashable, Sendable {
     /// Making it follow the allocation means first taking the job count out of
     /// what a Swift build *is*, as the Chromium product build does. Until then
     /// a host with a different processor count runs at the count below and its
-    /// containers are sized separately.
+    /// sandbox are sized separately.
     ///
     /// One count, because there is one machine and one build on it. A separate
     /// container count of twelve existed to match a resource class sized for
@@ -310,13 +310,13 @@ public struct SwiftBuildContext: Hashable, Sendable {
         switch execution {
         case .host:
             encoder.append("host")
-        case .oci(let configuration):
-            encoder.append("oci")
+        case .sandbox(let configuration):
+            encoder.append("sandbox")
             encoder.append(configuration.executionPlatform.operatingSystem.rawValue)
             encoder.append(configuration.executionPlatform.architecture.rawValue)
             encoder.append(configuration.artifactTarget.operatingSystem.rawValue)
             encoder.append(configuration.artifactTarget.architecture.rawValue)
-            encoder.append(path: configuration.imageID)
+            encoder.append(path: configuration.environmentRecordPath)
             encoder.appendSequence(configuration.inputArtifacts) {
                 $0.append(path: $1.path)
             }
@@ -361,7 +361,7 @@ public struct SwiftBuildContext: Hashable, Sendable {
 
 /// The shared construction contract for SwiftPM-backed task declarations.
 public struct SwiftPMInvocation: Hashable, Sendable {
-    public static let ociSwiftSDKDirectory = FilePath("/swift-sdks")
+    public static let sandboxSwiftSDKDirectory = FilePath("/swift-sdks")
 
     public let context: SwiftBuildContext
     public let scratchPath: FilePath
@@ -411,8 +411,8 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         if case .artifact(let compiler) = swiftExecutable {
             references.append(compiler)
         }
-        if case .oci(let configuration) = context.execution {
-            references.append(configuration.image)
+        if case .sandbox(let configuration) = context.execution {
+            references.append(configuration.environmentRecord)
             references.append(contentsOf: configuration.inputArtifacts)
         }
         return references
@@ -437,7 +437,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     }
 
     public var orderingDependencies: [TaskOrderingReference] {
-        if case .oci(let configuration) = context.execution {
+        if case .sandbox(let configuration) = context.execution {
             configuration.preparationArtifacts.map(\.ordering)
         } else {
             []
@@ -464,19 +464,19 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     public var testResultsDirectory: FilePath {
         switch context.execution {
         case .host: scratchPath.appending(".collider/test-results")
-        case .oci: productsDirectory.appending("test-results")
+        case .sandbox: productsDirectory.appending("test-results")
         }
     }
 
     public var executionTestResultsDirectory: FilePath {
         switch context.execution {
         case .host: testResultsDirectory
-        case .oci: FilePath("/swiftpm-products/test-results")
+        case .sandbox: FilePath("/swiftpm-products/test-results")
         }
     }
 
     public var executionScratchPath: FilePath {
-        guard case .oci(let configuration) = context.execution,
+        guard case .sandbox(let configuration) = context.execution,
             configuration.buildWorkspace != nil
         else { return scratchPath }
         let identity = ArtifactDigest.sha256(context.identityBytes).hexadecimal
@@ -565,51 +565,51 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             output: output)
     }
 
-    public func ociExecution(
+    public func sandboxExecution(
         arguments: [String],
         workingDirectory: FilePath,
         environment: [String: String],
         processEnvironment: [String: String] = [:],
         output: CommandSpec.Output = .logged
-    ) throws -> OCIExecution {
-        guard case .oci(let configuration) = context.execution else {
-            throw SwiftPMInvocationExecutionFailure.requiresOCIContext
+    ) throws -> SandboxExecution {
+        guard case .sandbox(let configuration) = context.execution else {
+            throw SwiftPMInvocationExecutionFailure.requiresSandboxContext
         }
-        var containerEnvironment = configuration.environmentProjection.project(
+        var sandboxEnvironment = configuration.environmentProjection.project(
             environment)
-        containerEnvironment.merge(
-            configuration.containerEnvironment,
+        sandboxEnvironment.merge(
+            configuration.sandboxEnvironment,
             uniquingKeysWith: { _, configured in configured })
         // Set for this process alone, past the projection of the host's
         // environment.
-        containerEnvironment.merge(
+        sandboxEnvironment.merge(
             processEnvironment,
             uniquingKeysWith: { _, process in process })
         configurePersistentWorkspaceEnvironment(
-            &containerEnvironment,
+            &sandboxEnvironment,
             configuration: configuration)
-        let swiftPMCommand = ociSwiftPMCommand(
+        let swiftPMCommand = sandboxSwiftPMCommand(
             arguments: arguments,
             configuration: configuration)
         if let executableName = swiftPMCommand.executableName {
-            containerEnvironment["SWIFTPM_EXEC_NAME"] = executableName
+            sandboxEnvironment["SWIFTPM_EXEC_NAME"] = executableName
         }
-        return OCIExecution(
+        return SandboxExecution(
             executionPlatform: configuration.executionPlatform,
             artifactTarget: configuration.artifactTarget,
-            imageID: configuration.imageID,
+            environmentRecord: configuration.environmentRecordPath,
             hostname: configuration.hostname,
             workingDirectory: workingDirectory.string,
             hostWorkingDirectory: configuration.hostWorkingDirectory,
-            mounts: ociMounts(configuration),
-            persistentWorkspaceMounts: ociPersistentWorkspaceMounts(configuration),
+            mounts: sandboxMounts(configuration),
+            persistentWorkspaceMounts: sandboxPersistentWorkspaceMounts(configuration),
             userPolicy: .builder,
             capabilityPolicy: .dropAll,
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: configuration.processFilesystemPolicy,
             executableRequirements: configuration.executableRequirements,
             resourceLimits: configuration.resourceLimits,
-            containerEnvironment: containerEnvironment,
+            sandboxEnvironment: sandboxEnvironment,
             command: configuration.commandPrefix
                 + [swiftPMCommand.executable]
                 + swiftPMCommand.arguments,
@@ -617,7 +617,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             output: output)
     }
 
-    private var ociSwiftExecutable: String {
+    private var sandboxSwiftExecutable: String {
         switch swiftExecutable {
         case .named(let name), .operationalNamed(let name):
             name
@@ -628,14 +628,14 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         }
     }
 
-    private func ociSwiftPMCommand(
+    private func sandboxSwiftPMCommand(
         arguments: [String],
-        configuration: SwiftPMOCIExecution
+        configuration: SwiftPMSandboxExecution
     ) -> (executable: String, executableName: String?, arguments: [String]) {
         guard let executable = configuration.swiftPMExecutable,
             let subcommand = arguments.first
         else {
-            return (ociSwiftExecutable, nil, commandArguments(arguments))
+            return (sandboxSwiftExecutable, nil, commandArguments(arguments))
         }
         if subcommand == "nucleus-driver" {
             return (
@@ -659,17 +659,17 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     /// it. Naming either by its host location would both misname a real path
     /// and make the execution's identity depend on this machine's layout. The
     /// caller maps its own arguments for the same reason.
-    public func ociExecutableExecution(
+    public func sandboxExecutableExecution(
         executable: FilePath,
         arguments: [String],
         workingDirectory: FilePath,
         placement: IdentityPathMap,
         environment: [String: String]
-    ) throws -> OCIExecution {
-        guard case .oci(let configuration) = context.execution else {
-            throw SwiftPMInvocationExecutionFailure.requiresOCIContext
+    ) throws -> SandboxExecution {
+        guard case .sandbox(let configuration) = context.execution else {
+            throw SwiftPMInvocationExecutionFailure.requiresSandboxContext
         }
-        return ociExecutableExecution(
+        return sandboxExecutableExecution(
             executable: executable,
             arguments: arguments,
             workingDirectory: workingDirectory,
@@ -686,7 +686,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     private func executionExecutablePath(
         _ executable: FilePath,
         placement: IdentityPathMap,
-        configuration: SwiftPMOCIExecution
+        configuration: SwiftPMSandboxExecution
     ) -> String {
         let products = productsDirectory.string
         guard configuration.buildWorkspace != nil,
@@ -697,38 +697,38 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         return "/swiftpm-products" + executable.string.dropFirst(products.count)
     }
 
-    private func ociExecutableExecution(
+    private func sandboxExecutableExecution(
         executable: FilePath,
         arguments: [String],
         workingDirectory: FilePath,
         placement: IdentityPathMap,
         environment: [String: String],
-        configuration: SwiftPMOCIExecution
-    ) -> OCIExecution {
-        var containerEnvironment = configuration.environmentProjection.project(
+        configuration: SwiftPMSandboxExecution
+    ) -> SandboxExecution {
+        var sandboxEnvironment = configuration.environmentProjection.project(
             environment)
-        containerEnvironment.merge(
-            configuration.containerEnvironment,
+        sandboxEnvironment.merge(
+            configuration.sandboxEnvironment,
             uniquingKeysWith: { _, configured in configured })
         configurePersistentWorkspaceEnvironment(
-            &containerEnvironment,
+            &sandboxEnvironment,
             configuration: configuration)
-        return OCIExecution(
+        return SandboxExecution(
             executionPlatform: configuration.executionPlatform,
             artifactTarget: configuration.artifactTarget,
-            imageID: configuration.imageID,
+            environmentRecord: configuration.environmentRecordPath,
             hostname: configuration.hostname,
             workingDirectory: placement.executionPath(workingDirectory),
             hostWorkingDirectory: configuration.hostWorkingDirectory,
-            mounts: ociMounts(configuration),
-            persistentWorkspaceMounts: ociPersistentWorkspaceMounts(configuration),
+            mounts: sandboxMounts(configuration),
+            persistentWorkspaceMounts: sandboxPersistentWorkspaceMounts(configuration),
             userPolicy: .builder,
             capabilityPolicy: .dropAll,
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: configuration.processFilesystemPolicy,
             executableRequirements: configuration.executableRequirements,
             resourceLimits: configuration.resourceLimits,
-            containerEnvironment: containerEnvironment,
+            sandboxEnvironment: sandboxEnvironment,
             command: configuration.commandPrefix
                 + [
                     executionExecutablePath(
@@ -759,7 +759,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
     }
 
     public var usesSwiftPMOverlayDriver: Bool {
-        guard case .oci(let configuration) = context.execution else { return false }
+        guard case .sandbox(let configuration) = context.execution else { return false }
         return configuration.swiftPMExecutable != nil
     }
 
@@ -768,7 +768,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         switch context.execution {
         case .host:
             path.string
-        case .oci:
+        case .sandbox:
             context.identityPathMap.executionPath(path)
         }
     }
@@ -788,9 +788,9 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             arguments += ["--triple", triple]
         }
         if case .swiftSDK(let name, let targetTriple) = context.target {
-            if case .oci = context.execution {
+            if case .sandbox = context.execution {
                 arguments += [
-                    "--swift-sdks-path", Self.ociSwiftSDKDirectory.string,
+                    "--swift-sdks-path", Self.sandboxSwiftSDKDirectory.string,
                 ]
             }
             arguments += ["--swift-sdk", name, "--triple", targetTriple]
@@ -826,34 +826,34 @@ public struct SwiftPMInvocation: Hashable, Sendable {
         return arguments
     }
 
-    private func ociMounts(_ configuration: SwiftPMOCIExecution) -> [OCIMount] {
+    private func sandboxMounts(_ configuration: SwiftPMSandboxExecution) -> [SandboxMount] {
         let mounts = configuration.preparationMounts + configuration.mounts
         guard configuration.buildWorkspace != nil else { return mounts }
         return mounts + [
-            OCIMount(
+            SandboxMount(
                 source: scratchPath,
                 target: "/swiftpm-input",
                 access: .readOnly),
-            OCIMount(
+            SandboxMount(
                 boundedExport: productsDirectory,
                 target: "/swiftpm-products"),
         ]
     }
 
-    private func ociPersistentWorkspaceMounts(
-        _ configuration: SwiftPMOCIExecution
-    ) -> [OCIPersistentWorkspaceMount] {
-        var mounts: [OCIPersistentWorkspaceMount] = []
+    private func sandboxPersistentWorkspaceMounts(
+        _ configuration: SwiftPMSandboxExecution
+    ) -> [SandboxPersistentWorkspaceMount] {
+        var mounts: [SandboxPersistentWorkspaceMount] = []
         if let workspace = configuration.buildWorkspace {
             mounts.append(
-                OCIPersistentWorkspaceMount(
+                SandboxPersistentWorkspaceMount(
                     workspace: workspace,
                     target: "/swiftpm-workspace",
                     access: .readWrite))
         }
         if let workspace = configuration.compilerCacheWorkspace {
             mounts.append(
-                OCIPersistentWorkspaceMount(
+                SandboxPersistentWorkspaceMount(
                     workspace: workspace,
                     target: "/ccache",
                     access: .readWrite))
@@ -863,7 +863,7 @@ public struct SwiftPMInvocation: Hashable, Sendable {
 
     private func configurePersistentWorkspaceEnvironment(
         _ environment: inout [String: String],
-        configuration: SwiftPMOCIExecution
+        configuration: SwiftPMSandboxExecution
     ) {
         guard configuration.buildWorkspace != nil else { return }
         environment["NUCLEUS_SWIFTPM_INPUT"] = "/swiftpm-input"

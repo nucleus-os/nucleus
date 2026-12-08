@@ -2,31 +2,31 @@ import ColliderCore
 import Foundation
 import SystemPackage
 
-package enum NativeBuilderTaskIDs {
+package enum SandboxTaskIDs {
     package static let swiftPMOverlayBuild = TaskID(
-        rawValue: "native.swiftpm-overlay-build")
+        rawValue: "sandbox.swiftpm-overlay-build")
     package static func packageRootView(_ identifier: String) -> TaskID {
-        TaskID(rawValue: "native.package-root-view.\(identifier)")
+        TaskID(rawValue: "sandbox.package-root-view.\(identifier)")
     }
     package static let swiftPMOverlayArtifact = TaskID(
-        rawValue: "native.swiftpm-overlay-artifact")
-    package static let dependencies = TaskID(rawValue: "native.builder-dependencies")
+        rawValue: "sandbox.swiftpm-overlay-artifact")
+    package static let dependencies = TaskID(rawValue: "sandbox.host-environment")
 }
 
-package struct NativeBuilderArtifacts: Sendable {
+package struct SandboxArtifacts: Sendable {
     package let component: ComponentDefinition
-    package let configuration: NativeOCIBaseConfiguration
+    package let configuration: NativeSandboxBaseConfiguration
     /// The package-root view each Swift build lane mounts, by request
     /// identifier. A build's package root is a projection of what its manifest
     /// declares rather than the checkout it sits in.
     package let packageRootViews: [String: ArtifactReference]
 }
 
-public enum NativeBuilderColliderRecipe {
+public enum SandboxColliderRecipe {
     public static let descriptor = ComponentDescriptor(
-        id: ComponentID(rawValue: "native"),
-        canonicalName: "native-builder",
-        directoryName: "collider/images/native-builder")
+        id: ComponentID(rawValue: "sandbox"),
+        canonicalName: "sandbox",
+        directoryName: "collider/sandbox")
 
     package static func prepare(
         repositoryRoot: FilePath,
@@ -36,8 +36,8 @@ public enum NativeBuilderColliderRecipe {
         environment: [String: String],
         identityPathMap: IdentityPathMap,
         packageRootViews packageRootViewRequests: [PackageRootViewRequest] = []
-    ) throws -> NativeBuilderArtifacts {
-        let dependencyImageID = cacheRoot.appending("dependency-image-id")
+    ) throws -> SandboxArtifacts {
+        let hostEnvironmentRecordPath = cacheRoot.appending("dependency-image-id")
         let overlayRoot = cacheRoot.appending("swiftpm-overlay/artifact")
         let swiftPMSource = repositoryRoot.appending(
             "swift-sdk/source/swift-package-manager")
@@ -47,7 +47,7 @@ public enum NativeBuilderColliderRecipe {
         // file pointing into the superproject, so the assembly step's revision
         // and cleanliness checks resolve inside the subtree.
         let overlaySourceMounts = [swiftPMSource].map {
-            OCIMount(
+            SandboxMount(
                 source: $0,
                 target: identityPathMap.executionPath($0),
                 access: .readOnly)
@@ -61,12 +61,12 @@ public enum NativeBuilderColliderRecipe {
             from: sourceContext.appending("swiftpm-overlay-inputs.json"))
 
         var dependencyBuilder = TaskBuilder(
-            id: NativeBuilderTaskIDs.dependencies,
+            id: SandboxTaskIDs.dependencies,
             component: descriptor.id)
-        let dependencyImage: ArtifactReference =
+        let hostEnvironmentRecord: ArtifactReference =
             try dependencyBuilder.output(
                 "image-id",
-                path: dependencyImageID,
+                path: hostEnvironmentRecordPath,
                 validation: .regularFile)
         // The linux-x86_64 role builds from the host: the record of its
         // environment stands in for a builder image, and is re-read on every
@@ -80,7 +80,7 @@ public enum NativeBuilderColliderRecipe {
             postconditions: [
                 PathPostcondition(path: ccache, validation: .exists)
             ],
-            locks: [.checkout("native-builder-image")],
+            locks: [.checkout("sandbox-host-environment")],
             assessmentPolicy: .always,
             action: try AnyColliderAction(
                 RecordLinuxHostEnvironmentAction(
@@ -88,7 +88,7 @@ public enum NativeBuilderColliderRecipe {
                     swiftToolchain: NativeLinuxTarget.swiftToolchainRoot,
                     androidNDK: NativeLinuxTarget.androidNDKRoot,
                     record: cacheRoot.appending("host-environment"),
-                    imageID: dependencyImageID,
+                    environmentRecord: hostEnvironmentRecordPath,
                     ccache: ccache)))
 
         let swiftPMInvocation = SwiftPMInvocation(
@@ -100,11 +100,11 @@ public enum NativeBuilderColliderRecipe {
                 toolchainIdentity: "swift-6.4-"
                     + overlayManifest.swiftPackageManagerRevision,
                 maximumParallelism: SwiftBuildContext.defaultMaximumParallelism,
-                execution: .oci(
-                    SwiftPMOCIExecution(
+                execution: .sandbox(
+                    SwiftPMSandboxExecution(
                         executionPlatform: .linuxBuild,
                         artifactTarget: .linuxBuild,
-                        image: dependencyImage,
+                        environmentRecord: hostEnvironmentRecord,
                         hostname: "nucleus-swiftpm-overlay",
                         hostWorkingDirectory: swiftPMSource,
                         mounts: overlaySourceMounts,
@@ -117,7 +117,7 @@ public enum NativeBuilderColliderRecipe {
                         hostDependencyCache: cacheRoot.appending(
                             "swiftpm-overlay/dependency-cache"),
                         resourceLimits: .build,
-                        containerEnvironment: [
+                        sandboxEnvironment: [
                             "HOME": "/home/nucleus-build",
                             "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
                             "NUCLEUS_SWIFTPM_RETAIN_CONTEXTS": "1",
@@ -132,7 +132,7 @@ public enum NativeBuilderColliderRecipe {
             packageRoot: swiftPMSource,
             environment: environment)
         var overlayBuildBuilder = TaskBuilder(
-            id: NativeBuilderTaskIDs.swiftPMOverlayBuild,
+            id: SandboxTaskIDs.swiftPMOverlayBuild,
             component: descriptor.id)
         let swiftPMExecutable = try overlayBuildBuilder.executableOutput(
             "swift-package-manager",
@@ -146,10 +146,10 @@ public enum NativeBuilderColliderRecipe {
             locks: [.checkout("native-swiftpm-overlay-build")])
 
         var overlayArtifactBuilder = TaskBuilder(
-            id: NativeBuilderTaskIDs.swiftPMOverlayArtifact,
+            id: SandboxTaskIDs.swiftPMOverlayArtifact,
             component: descriptor.id)
         overlayArtifactBuilder.consume(swiftPMExecutable)
-        overlayArtifactBuilder.consume(dependencyImage)
+        overlayArtifactBuilder.consume(hostEnvironmentRecord)
         let overlayArtifact: ArtifactReference = try overlayArtifactBuilder.output(
             "root",
             path: overlayRoot,
@@ -163,7 +163,7 @@ public enum NativeBuilderColliderRecipe {
             locks: [.checkout("native-swiftpm-overlay-artifact")],
             action: try AnyColliderAction(
                 AssembleSwiftPMOverlayAction(
-                    image: dependencyImage,
+                    environmentRecord: hostEnvironmentRecord,
                     sourceMounts: overlaySourceMounts,
                     products: swiftPMInvocation.productsDirectory,
                     outputRoot: overlayRoot,
@@ -184,7 +184,7 @@ public enum NativeBuilderColliderRecipe {
             $0.identifier < $1.identifier
         }) {
             var builder = TaskBuilder(
-                id: NativeBuilderTaskIDs.packageRootView(request.identifier),
+                id: SandboxTaskIDs.packageRootView(request.identifier),
                 component: descriptor.id)
             let view: ArtifactReference = try builder.output(
                 "view",
@@ -199,15 +199,15 @@ public enum NativeBuilderColliderRecipe {
                         MaterializePackageRootViewAction(request: request))))
         }
 
-        let configuration = NativeOCIBaseConfiguration(
-            image: dependencyImage,
+        let configuration = NativeSandboxBaseConfiguration(
+            environmentRecord: hostEnvironmentRecord,
             swiftPMOverlay: overlayArtifact,
             ccache: ccache,
             environment: environment,
             swiftPMOverlayRevision:
                 overlayManifest.swiftPackageManagerRevision,
             androidNDKRoot: NativeLinuxTarget.androidNDKRoot.string)
-        return NativeBuilderArtifacts(
+        return SandboxArtifacts(
             component: try ComponentDefinition(
                 descriptor: descriptor,
                 tasks: [
@@ -222,7 +222,7 @@ public enum NativeBuilderColliderRecipe {
                 ],
                 storage: [
                     StorageDeclaration(
-                        id: "native-builder-metadata",
+                        id: "sandbox-metadata",
                         owner: descriptor.id,
                         producers: [
                             .task(dependencyTask.id),
@@ -234,7 +234,7 @@ public enum NativeBuilderColliderRecipe {
                         safetyRoot: cacheRoot.removingLastComponent(),
                         retentionPolicy: .singleWorkingSet),
                     StorageDeclaration(
-                        id: "native-builder-package-root-views",
+                        id: "sandbox-package-root-views",
                         owner: descriptor.id,
                         producers: Set(packageRootViewTasks.map { StorageProducer.task($0.id) }),
                         storageClass: .cache,
@@ -242,7 +242,7 @@ public enum NativeBuilderColliderRecipe {
                         safetyRoot: packageRootViewRoot.removingLastComponent(),
                         retentionPolicy: .singleWorkingSet),
                     StorageDeclaration(
-                        id: "native-builder-ccache",
+                        id: "sandbox-ccache",
                         owner: descriptor.id,
                         producers: [.task(dependencyTask.id)],
                         storageClass: .cache,
@@ -258,17 +258,17 @@ public enum NativeBuilderColliderRecipe {
 
 private struct AssembleSwiftPMOverlayAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
-        let execution: OCIExecution
+        let execution: SandboxExecution
 
         func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(nested: OCIExecutionActionIdentity(execution))
+            encoder.append(nested: SandboxExecutionActionIdentity(execution))
         }
     }
 
-    static let kind: ActionKind = "native.assemble-swiftpm-overlay"
+    static let kind: ActionKind = "sandbox.assemble-swiftpm-overlay"
 
-    private let execution: OCIExecution
-    private let pipeline: OCIExecutionPipeline
+    private let execution: SandboxExecution
+    private let pipeline: SandboxExecutionPipeline
     private let outputRoot: FilePath
     private let pinnedSources: [(source: FilePath, revision: String)]
 
@@ -276,8 +276,8 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
     var requirements: ActionRequirements { pipeline.requirements }
 
     init(
-        image: ArtifactReference,
-        sourceMounts: [OCIMount],
+        environmentRecord: ArtifactReference,
+        sourceMounts: [SandboxMount],
         products: FilePath,
         outputRoot: FilePath,
         assemblyScript: FilePath,
@@ -289,23 +289,23 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
     ) throws {
         self.outputRoot = outputRoot
         pinnedSources = [(swiftPMSource, inputs.swiftPackageManagerRevision)]
-        let entrypoint = OCIMountedEntrypoint(
-            image: image,
+        let entrypoint = SandboxMountedEntrypoint(
+            environmentRecord: environmentRecord,
             executable: assemblyScript,
-            containerDirectory: "/collider-entrypoints/swiftpm-overlay")
-        execution = OCIExecution(
+            sandboxDirectory: "/collider-entrypoints/swiftpm-overlay")
+        execution = SandboxExecution(
             executionPlatform: .linuxBuild,
             artifactTarget: .linuxBuild,
-            imageID: image.path,
+            environmentRecord: environmentRecord.path,
             hostname: "nucleus-swiftpm-overlay-artifact",
             workingDirectory: identityPathMap.executionPath(swiftPMSource),
             hostWorkingDirectory: swiftPMSource,
             mounts: sourceMounts + [
-                OCIMount(
+                SandboxMount(
                     source: products,
                     target: identityPathMap.executionPath(products),
                     access: .readOnly),
-                OCIMount(
+                SandboxMount(
                     boundedExport: outputRoot,
                     target: identityPathMap.executionPath(outputRoot)),
                 entrypoint.mount,
@@ -315,7 +315,7 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
             privilegePolicy: .prohibitAcquisition,
             processFilesystemPolicy: .standard,
             resourceLimits: .build,
-            containerEnvironment: [
+            sandboxEnvironment: [
                 "HOME": "/home/nucleus-build",
                 "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
                 "NUCLEUS_SWIFTPM_OVERLAY_OUTPUT": identityPathMap.executionPath(outputRoot),
@@ -324,11 +324,11 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
                 "NUCLEUS_SWIFT_COMPILER_IDENTITY": swiftCompilerIdentity,
                 "SOURCE_DATE_EPOCH": String(inputs.sourceDateEpoch),
             ],
-            imageEntrypointOverride: entrypoint.containerPath,
+            imageEntrypointOverride: entrypoint.sandboxPath,
             command: ["assemble"],
             environment: environment,
             output: .logged)
-        pipeline = try OCIExecutionPipeline([execution])
+        pipeline = try SandboxExecutionPipeline([execution])
     }
 
     func execute(in context: ActionContext) async throws {
@@ -336,7 +336,7 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
             try await verify(pinned.source, isAt: pinned.revision, in: context)
         }
         try context.files.createDirectory(outputRoot)
-        try await context.containers.run(execution)
+        try await context.sandbox.run(execution)
     }
 
     /// Asserts a pinned source is the revision the overlay claims and carries
