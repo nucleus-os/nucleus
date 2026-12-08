@@ -19,11 +19,12 @@ development. In the engine editor, terminals are items of the workspace
 windows of the [Nucleus code editor](nucleus-code-editor-plan.md). If the deferred [Collider UI](collider-ui-plan.md) resumes, its
 terminal pane is a second consumer.
 
-The terminal grid is the sole authority on where text is drawn. Every grapheme
-is drawn at the origin of the cell libghostty-vt places it in, and a wide
-grapheme occupies the cells libghostty-vt assigns it, so the Nucleus shaper's
-advances never move the cursor or the text out of the grid. There are no
-programming ligatures.
+The terminal grid is the sole authority on where text is drawn. libghostty-vt
+places every grapheme in a cell, and a wide grapheme in the cells it assigns,
+and the Nucleus shaper's advances never move the cursor or the text out of the
+grid. Programming ligatures draw within the grid: a ligature covering several
+cells draws from the origin of its first cell across exactly those cells, and
+every other glyph draws at the origin of its own cell.
 
 ## Phase 1 — Acquire and build libghostty-vt
 
@@ -96,10 +97,22 @@ an OSC 52 write reaches the owner and never the clipboard unaided.
 `TerminalView` is a NucleusUI view over a `TerminalSession`. It draws each
 snapshot's changed rows with the Nucleus text stack: one monospaced font with
 fallback, graphemes at their cell origins, wide and combining characters,
-colours and attributes, the cursor, and selection. It draws through a
-positioned glyph-run command that `GraphicsContext` gains in this phase,
+ligatures, colours and attributes, the cursor, and selection. It draws through
+a positioned glyph-run command that `GraphicsContext` gains in this phase,
 recording glyphs the text backend shaped at explicit origins, which the
 [code editor](nucleus-code-editor-plan.md) also draws through. Only changed rows redraw.
+
+The terminal font is a monospaced font of its own setting, apart from the
+code editor's, with the OpenType features the user names: programming
+ligatures (`calt` and `liga`), stylistic sets, and character variants.
+`FontDescriptor` gains OpenType feature settings with this phase, and its
+`tabularDigits` flag becomes the `tnum` feature. A row shapes in runs of
+adjacent cells that share a font and its features. A run splits at the cursor,
+so the cell under the cursor draws its own character rather than part of a
+ligature, and never where only colour changes, so a ligature takes the colour
+of its first cell. Shaped rows are cached by their cells and features, and a
+row of printable ASCII with ligatures off takes a fast path that maps
+characters to glyphs without shaping.
 Keyboard and mouse input encode through `NucleusTerminalCore`, text input
 composes through NucleusUI's input method support, paste is bracketed when the
 program asks for it, and the view resizes its session with its bounds. The
@@ -108,6 +121,9 @@ GPU content.
 
 Gate: full-screen terminal programs such as `vim` and `less` render and respond
 correctly on the macOS host and the Linux Wayland host, input method
-composition commits text, and while a command streams output the view's 99th
-percentile frame time stays within the window's display refresh interval in
-the foundations plan's frame-time report.
+composition commits text, and while a command streams output, with ligatures
+on and off, the view's 99th percentile frame time stays within the window's
+display refresh interval in the foundations plan's frame-time report. In a
+ligature font, `=>`, `!=`, and `->` draw as ligatures spanning exactly their
+cells, every other glyph sits at its cell's origin, and moving the cursor onto
+a ligature's cell shows that cell's own character.

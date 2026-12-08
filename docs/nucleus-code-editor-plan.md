@@ -216,11 +216,11 @@ rows it has not reached display unwrapped until it does.
 The code font is a setting of its own, apart from the terminal's: any
 installed font, monospaced or proportional, with fallback, and the OpenType
 features the user names, which turn programming ligatures (`calt` and `liga`)
-and stylistic sets and character variants (`ss01`, `cv01`) on and off.
-`FontDescriptor` gains OpenType feature settings with this phase, and its
-`tabularDigits` flag becomes the `tnum` feature. Lines are shaped through the
-text backend's HarfBuzz shaper, the shaping the terminal view's glyph runs
-introduce, and cached by their text, style runs, font, and features. Shaping
+and stylistic sets and character variants (`ss01`, `cv01`) on and off,
+through the OpenType feature settings `FontDescriptor` gains in Phase 3 of
+the terminal plan. Lines are shaped through the text backend's HarfBuzz
+shaper, the shaping the terminal view's glyph runs introduce, and cached by
+their text, style runs, font, and features. Shaping
 runs split only where the font or its features change, never where the
 highlight colour does, so highlighting never breaks a ligature, and a ligature
 takes the colour of its first character. A monospaced font with ligatures off

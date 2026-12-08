@@ -136,8 +136,8 @@ Linux SDK above.
    while running with single-instance launch, and split, tab, and outline
    views.
 6. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
-   libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
-   for the game engine's debug console.
+   libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`
+   with programming ligatures, for the game engine's debug console.
 7. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
    buffer, a display map drawn in retained bands with ligatures, proportional
    fonts, and a minimap, tree-sitter syntax, project search, workspace
