@@ -356,10 +356,17 @@ final class RegistryClient: Sendable {
         self.registry = registry
         self.repository = repository
         self.credential = token
+        self.session = Self.sharedSession
+    }
+
+    /// One session for the process, never released. On Linux, Foundation
+    /// aborts when a released session's curl multi handle outlives it, and a
+    /// process plans and executes more than once.
+    private static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 120
-        self.session = URLSession(configuration: configuration)
-    }
+        return URLSession(configuration: configuration)
+    }()
 
     private var base: String { "https://\(registry)/v2/\(repository)" }
 
