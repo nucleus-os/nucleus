@@ -21,17 +21,34 @@ and for React Native UI alike.
 - **C++ binds directly.** A C++ library is implemented against the C++
   interface Nitrogen generates for its spec, without a Swift wrapper.
 - **Gameplay runs in its own Hermes runtime** on the world's simulation
-  executor, driven by the fixed tick and never by React. React Native UI runs in
-  its own runtime on its own JavaScript thread. UI reads world state through
-  subscriptions and changes it only by sending commands the world applies at the
-  start of a tick.
+  executor, driven by the fixed tick. React Native UI runs in its own runtime on
+  its own JavaScript thread, as the
+  [runtime architecture](nucleus-runtime-architecture.md) describes. UI reads
+  world state through subscriptions delivered on its JavaScript thread and
+  changes it only by sending commands the world applies at the start of a tick.
+  Both runtimes are built from the same pieces: a runtime owned by one thread,
+  calls from Swift queued to that thread in order, and work for the main actor
+  posted to its queue.
+- **Gameplay is written as plain TypeScript systems or as React components.**
+  Systems are the foundation: a query and an update over typed-array columns.
+  React is an optional authoring layer over the same world, rendered by the
+  engine's own reconciler inside the gameplay runtime. Its components declare
+  entities and their components, a commit becomes world commands applied
+  between systems, and hooks register ordinary systems. A project uses either
+  or both in one bundle. React decides what exists and how it is wired;
+  per-entity, per-tick work stays in systems. The UI and the game remain two
+  React trees in two runtimes that share hooks and command types.
 - **Gameplay is deterministic.** The same gameplay bundle on the same inputs
   produces the same world on every supported architecture, so an authoritative
   server and a predicting client run the same code. Gameplay scripts read time
   and randomness only from the engine, use the engine's deterministic math
   instead of `Math`'s transcendental functions and `Math.random`, and keep
   their state in components rather than in closures, which also makes hot
-  reload lossless.
+  reload lossless. React gameplay follows the same rule: it renders and commits
+  synchronously at a fixed point in the tick with no scheduler and no
+  time-slicing, its effects run inside that commit, and it keeps no gameplay
+  state in `useState` or refs, so its tree is a function of world state and
+  props that rollback and prediction re-derive.
 
 Applications and React Native libraries extend the same layer through Phase 7
 of the [React Native SDK plan](react-native-sdk-plan.md).
@@ -72,11 +89,36 @@ Gate: editing a system's update in a running world changes its behaviour on the
 next tick with every entity's components intact, and a schema change migrates
 fields by name.
 
-## Phase 3 — Connect React Native UI to the world
+## Phase 3 — Author gameplay with React
+
+`@nucleus-os/engine-react` is a React reconciler driven by the gameplay
+runtime's tick. Rendering and committing are synchronous: a state change
+schedules nothing, and the reconciler renders at one point in the tick, after
+input and before the first system. A host component per entity and per
+TypeScript component turns creation, update, and removal into spawn, write, and
+despawn commands applied before systems run; `useSystem` registers a system
+with a query and an update, `useQuery` reads values as of the last committed
+tick for rendering decisions, and `useTick` runs once per tick inside the
+commit. Effects run inside the commit. The engine's ESLint configuration
+rejects `useState`, `useReducer`, and `useRef` holding gameplay values,
+`setTimeout`, and `requestAnimationFrame` in gameplay sources; React state for
+editor-only tools stays outside gameplay bundles. Reload replaces the bundle as
+in Phase 2 and re-renders the tree from world state.
+
+Gate: a scene authored in React replays a recorded input stream to identical
+per-tick world-state hashes on macOS arm64 and Linux x86_64, and to the same
+hashes as the equivalent plain-system scene; reloading an edited component
+keeps every entity's components; 10,000 entities declared through React add no
+reconciler work on ticks where their declaring props are unchanged, measured
+through Tracy; the lint configuration rejects each forbidden API.
+
+## Phase 4 — Connect React Native UI to the world
 
 A React Native application hosting a world reads it through `useWorldQuery`,
 which subscribes to a query's values as of the last completed tick, and sends
-commands through `useWorldCommands`. Subscriptions are updated once per tick
+commands through `useWorldCommands`. Updates arrive on the UI runtime's
+JavaScript thread; the simulation executor never waits for it. These hooks and
+command types are the ones game React uses. Subscriptions are updated once per tick
 from the render-extraction snapshot, and UI never reads live columns. Engine
 projects' native modules, Nitro specs declared for both contexts, are visible
 to both runtimes.

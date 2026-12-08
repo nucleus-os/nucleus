@@ -112,8 +112,9 @@ Linux SDK above.
 2. Complete the [Nitro plan](nitro-plan.md): first-party modules on Nitro,
    then engine contexts, commands, and the editor proxy.
 3. Complete [engine scripting](nucleus-engine-scripting-plan.md): the
-   deterministic TypeScript gameplay runtime, state-preserving reload, and
-   React Native UI over the world.
+   deterministic TypeScript gameplay runtime, state-preserving reload,
+   gameplay authored as plain systems or with React through a tick-driven
+   reconciler, and React Native UI over the world.
 4. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
    layouts derived from component schemas, TypeScript shader functions
    translated to Slang, and declarative compute passes, materials, and post
