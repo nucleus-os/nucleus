@@ -100,6 +100,9 @@ enum BenchmarkColliderRecipe: ColliderComponent {
                 ],
                 inputs: [swiftPM.identityInput],
                 locks: [.checkout("benchmark-\(outputDirectory)")],
+                // A measurement is of the machine at the moment it runs, which
+                // no identity names, so a benchmark runs every time it is asked
+                // for.
                 assessmentPolicy: .always,
                 action:
                     try AnyColliderAction(
@@ -293,8 +296,7 @@ enum SanitizerColliderRecipe: ColliderComponent {
             return builder.build(
                 swiftTests: [requirement],
                 inputs: [swiftPM.identityInput, prerequisiteIdentity],
-                locks: [.checkout("sanitize-\(sanitizer.rawValue)")],
-                assessmentPolicy: .always)
+                locks: [.checkout("sanitize-\(sanitizer.rawValue)")])
         case .executable(let product):
             let executable = swiftPM.executable(product)
             let requirement = swiftPM.product(
@@ -317,7 +319,6 @@ enum SanitizerColliderRecipe: ColliderComponent {
                 swiftProducts: [requirement],
                 inputs: [swiftPM.identityInput, prerequisiteIdentity],
                 locks: [.checkout("sanitize-\(sanitizer.rawValue)")],
-                assessmentPolicy: .always,
                 action:
                     try AnyColliderAction(
                         RunSanitizerExecutableAction(

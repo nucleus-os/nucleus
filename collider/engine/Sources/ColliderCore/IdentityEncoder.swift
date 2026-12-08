@@ -158,18 +158,32 @@ private func bigEndianBytes<T: FixedWidthInteger>(_ value: T) -> [UInt8] {
 /// not, so `swift.package.dependencies` planned one identity for the builder
 /// and another for the interactive account on the same machine, and the
 /// difference was three strings naming who asked.
+///
+/// A variable that locates an installation is not an input either. Where Xcode,
+/// a JDK, or a Swift toolchain is installed, and which desktop session's data
+/// directories the invoking shell inherited, differ between machines that
+/// build identical outputs; what the tool is enters identity through the
+/// digest of the tool a task names. So the toolchain and JDK locators, the
+/// Swift runtime's own crash-reporting switch, and every XDG base directory
+/// stay out of identity, and two machines with one Xcode and one revision
+/// plan one identity.
 public enum IdentityEnvironment {
     public static let volatileNames: Set<String> = [
-        "HOME", "LOGNAME", "NUCLEUS_RUN_DIR", "NUCLEUS_RUN_LOG", "PATH",
-        "TERM", "USER",
+        "HOME", "JAVA_HOME", "LOGNAME", "NUCLEUS_RUN_DIR", "NUCLEUS_RUN_LOG",
+        "PATH", "SDKROOT", "SWIFT", "SWIFTC", "SWIFT_BACKTRACE", "SWIFT_TOOLCHAIN",
+        "TERM", "USER", "WAYLAND_DISPLAY",
     ]
+
+    public static func isVolatile(_ name: String) -> Bool {
+        volatileNames.contains(name) || name.hasPrefix("XDG_")
+    }
 
     /// The entries to encode, in a stable order.
     public static func recorded(
         _ environment: [String: String]
     ) -> [(key: String, value: String)] {
         environment
-            .filter { !volatileNames.contains($0.key) }
+            .filter { !isVolatile($0.key) }
             .sorted { $0.key < $1.key }
     }
 }

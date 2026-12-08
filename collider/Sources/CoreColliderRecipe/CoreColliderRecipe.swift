@@ -777,11 +777,13 @@ public enum CoreColliderRecipe: ColliderComponent {
             path: materializationRoot.appending("third_party/externals"),
             validation: .nonEmptyDirectory)
         let sources = sourceBuilder.build(
+            // DEPS pins every dependency's revision, so it and the action's
+            // dependency list name the materialized tree; the output's
+            // validation catches a tree removed underneath the record.
             inputs: [
                 .file(skia.appending("DEPS"))
             ],
             locks: [.checkout("core-sources")],
-            assessmentPolicy: .always,
             action:
                 try AnyColliderAction(
                     MaterializeSkiaDependenciesAction(
@@ -1020,7 +1022,6 @@ public enum CoreColliderRecipe: ColliderComponent {
         let ordering = builder.ordering
         let task = builder.build(
             inputs: [.file(kotlinContract)],
-            assessmentPolicy: .always,
             action:
                 try AnyColliderAction(
                     ValidateAndroidHostAction(
@@ -1059,7 +1060,6 @@ public enum CoreColliderRecipe: ColliderComponent {
                 .tool(.path(android.appending("gradlew"))),
             ],
             locks: [.checkout("core-android-gradle")],
-            assessmentPolicy: .always,
             action:
                 try AnyColliderAction(
                     VerifyAndroidProjectAction(

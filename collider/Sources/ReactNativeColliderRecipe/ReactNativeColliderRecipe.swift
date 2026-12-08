@@ -453,11 +453,13 @@ public enum ReactNativeColliderRecipe {
             path: active,
             validation: .symlinkTarget)
         let boostTask = boostBuilder.build(
+            // The archive's digest fixes the extracted tree, so the tool that
+            // unpacks it is not an input: a different tar on the host reaches
+            // the same headers.
             inputs: [
                 .string(
                     name: "boost-version",
-                    value: boostVersion),
-                .tool(.named("tar")),
+                    value: boostVersion)
             ],
             locks: [.checkout("rn-boost")],
             action:

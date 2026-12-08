@@ -115,12 +115,6 @@ package enum LinuxTaskIDs {
             rawValue:
                 "linux.\(architecture.rawValue).package-lifecycle-qualification")
     }
-
-    package static let packageStorageRetention = TaskID(
-        rawValue: "linux.package-storage-retention")
-
-    package static let packageStorageAssertion = TaskID(
-        rawValue: "linux.package-storage-assertion")
 }
 
 private let linuxSwiftPMExecutionLock = TaskLock.checkout(
@@ -221,8 +215,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         var headlessRoots: Set<TaskID> = []
         var runtimeArtifactTasks: Set<TaskID> = []
         var packageTasks: Set<TaskID> = []
-        var packagePublications: [PreparedNativePackages] = []
-        var packageQualifications: [PreparedPackageQualification] = []
         let packageSourceSnapshot = try packageSourceSnapshotTask(
             configuration: runtimeArtifact)
         tasks.append(packageSourceSnapshot.task)
@@ -299,12 +291,9 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 sourceSnapshot: packageSourceSnapshot.snapshot,
                 configuration: runtimeArtifact)
             tasks.append(nativePackages.task)
-            packagePublications.append(nativePackages)
             // Named by this entrypoint, and not merely reached through it.
             // Rebuilding forces the tasks a selection names rather than
-            // everything beneath them, so an entrypoint that named only the
-            // storage tasks answered a request to rebuild the packages by
-            // rebuilding none of them.
+            // everything beneath them.
             //
             // Naming the cohort and the publication that stores it also gives
             // the delivery phase the check it was missing. The cohort
@@ -326,23 +315,8 @@ public enum LinuxColliderRecipe: ColliderComponent {
                 productPublication: productPublication,
                 configuration: runtimeArtifact)
             tasks.append(qualification.task)
-            packageQualifications.append(qualification)
+            packageTasks.insert(qualification.task.id)
         }
-        let packageStorageRetention = try packageStorageRetentionTask(
-            publications: packagePublications,
-            qualifications: packageQualifications,
-            configuration: runtimeArtifact)
-        tasks.append(packageStorageRetention)
-        packageTasks.insert(packageStorageRetention.id)
-        // Declared without consuming any publication, because what it asks
-        // about is the cohort a previous run left. Retention answers the same
-        // question, and has to answer it last because it also collects; this
-        // one answers it first, which is the only thing that decides whether a
-        // corrupt host is reported in seconds or in a quarter of an hour.
-        let packageStorageAssertion = try packageStorageAssertionTask(
-            configuration: runtimeArtifact)
-        tasks.append(packageStorageAssertion)
-        packageTasks.insert(packageStorageAssertion.id)
         var storage: [StorageDeclaration] = []
         storage.append(
             StorageDeclaration(
@@ -362,7 +336,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     NativeLinuxTarget.builtArchitectures.map {
                         StorageProducer.task(
                             LinuxTaskIDs.packageProductPublication($0))
-                    } + [.task(LinuxTaskIDs.packageStorageRetention)]),
+                    }),
                 storageClass: .published,
                 root: runtimeArtifact.productStoreRoot,
                 safetyRoot: runtimeArtifact.productStoreRoot.removingLastComponent(),
@@ -436,8 +410,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     id: "linux-\(architecture.rawValue)-native-package-root",
                     owner: descriptor.id,
                     producers: [
-                        .task(packageTask),
-                        .task(LinuxTaskIDs.packageStorageRetention),
+                        .task(packageTask)
                     ],
                     storageClass: .published,
                     root: lane.packageRoot,
@@ -447,8 +420,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
                     id: "linux-\(architecture.rawValue)-native-package-generations",
                     owner: descriptor.id,
                     producers: [
-                        .task(packageTask),
-                        .task(LinuxTaskIDs.packageStorageRetention),
+                        .task(packageTask)
                     ],
                     storageClass: .generation,
                     root: lane.packageRoot.appending("generations"),
@@ -1133,69 +1105,6 @@ public enum LinuxColliderRecipe: ColliderComponent {
         return PreparedPackageQualification(task: task, report: report)
     }
 
-    private static func packageStorageRetentionTask(
-        publications: [PreparedNativePackages],
-        qualifications: [PreparedPackageQualification],
-        configuration: LinuxRuntimeArtifactConfiguration
-    ) throws -> TaskDeclaration {
-        var builder = TaskBuilder(
-            id: LinuxTaskIDs.packageStorageRetention,
-            component: descriptor.id)
-        for publication in publications {
-            builder.consume(publication.publication)
-        }
-        for qualification in qualifications {
-            builder.consume(qualification.report)
-        }
-        let lanes = try NativeLinuxTarget.builtArchitectures.map { architecture in
-            guard let lane = configuration.lanes[architecture] else {
-                throw LinuxRuntimeArtifactFailure.missingArchitecture(architecture)
-            }
-            return LinuxPackageStorageRetentionLane(
-                architecture: architecture,
-                packageRoot: lane.packageRoot)
-        }
-        return builder.build(
-            locks: lanes.map {
-                .shared($0.packageRoot.appending(".publish.lock"))
-            } + [
-                .shared(configuration.productStoreRoot.appending(".publish.lock"))
-            ],
-            assessmentPolicy: .always,
-            action: try AnyColliderAction(
-                LinuxPackageStorageRetentionAction(
-                    lanes: lanes,
-                    productStoreRoot: configuration.productStoreRoot,
-                    rollbackGenerationCount: rollbackGenerationCount)))
-    }
-
-    private static func packageStorageAssertionTask(
-        configuration: LinuxRuntimeArtifactConfiguration
-    ) throws -> TaskDeclaration {
-        let lanes = try NativeLinuxTarget.builtArchitectures.map { architecture in
-            guard let lane = configuration.lanes[architecture] else {
-                throw LinuxRuntimeArtifactFailure.missingArchitecture(architecture)
-            }
-            return LinuxPackageStorageRetentionLane(
-                architecture: architecture,
-                packageRoot: lane.packageRoot)
-        }
-        return TaskBuilder(
-            id: LinuxTaskIDs.packageStorageAssertion,
-            component: descriptor.id
-        ).build(
-            locks: lanes.map {
-                .shared($0.packageRoot.appending(".publish.lock"))
-            } + [
-                .shared(configuration.productStoreRoot.appending(".publish.lock"))
-            ],
-            assessmentPolicy: .always,
-            action: try AnyColliderAction(
-                LinuxPackageStorageAssertionAction(
-                    lanes: lanes,
-                    productStoreRoot: configuration.productStoreRoot)))
-    }
-
     package static func architectureLane(
         architecture: PlatformArchitecture,
         root: FilePath,
@@ -1257,8 +1166,7 @@ public enum LinuxColliderRecipe: ColliderComponent {
             swiftTests: [testRequirement],
             inputs: sharedInputs,
             postconditions: [swiftPM.testing.postcondition],
-            locks: [linuxSwiftPMExecutionLock],
-            assessmentPolicy: .always)
+            locks: [linuxSwiftPMExecutionLock])
         return [
             build,
             test,
@@ -1308,6 +1216,5 @@ private func laneTestTask(
         swiftTests: [requirement],
         inputs: sharedInputs,
         postconditions: [requirement.invocation.postcondition],
-        locks: [lock],
-        assessmentPolicy: .always)
+        locks: [lock])
 }

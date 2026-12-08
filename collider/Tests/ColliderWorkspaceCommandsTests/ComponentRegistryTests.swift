@@ -446,12 +446,6 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
                 .readWrite,
                 scope: .output(sourceSnapshotOutput.removingLastComponent())))
             == true)
-    // Retention consumes every publication and qualification, so the rest of
-    // the lane is reachable through it; the storage assertion consumes nothing
-    // on purpose, because what it inspects is the cohort a previous run left,
-    // and a dependency on this run's publication would move it to the end
-    // where it answers too late to be worth asking.
-    //
     // Reachability is not the only thing roots decide. Rebuilding forces what
     // a selection names rather than everything beneath it, so the cohort and
     // the publication that stores it are named too -- otherwise a request to
@@ -460,21 +454,13 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(
         selected
             == Set(
-                [
-                    LinuxTaskIDs.packageStorageAssertion,
-                    LinuxTaskIDs.packageStorageRetention,
-                ]
-                    + [PlatformArchitecture.arm64, .x86_64].flatMap {
-                        [
-                            LinuxTaskIDs.packageCohort($0),
-                            LinuxTaskIDs.packageProductPublication($0),
-                        ]
-                    }))
-    let retention = try #require(
-        catalog.tasks.first { $0.id == LinuxTaskIDs.packageStorageRetention })
-    #expect(retention.action?.kind == "linux.retain-package-storage")
-    #expect(retention.assessmentPolicy == .always)
-    let retentionDependencies = Set(retention.dependencies)
+                [PlatformArchitecture.arm64, .x86_64].flatMap {
+                    [
+                        LinuxTaskIDs.packageCohort($0),
+                        LinuxTaskIDs.packageProductPublication($0),
+                        LinuxTaskIDs.packageLifecycleQualification($0),
+                    ]
+                }))
     let packageExecutionTasks = catalog.tasks.filter {
         guard let kind = $0.action?.kind else { return false }
         return kind == "linux.package-runtime-payload"
@@ -539,7 +525,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
             architecture)
         let qualificationID = LinuxTaskIDs.packageLifecycleQualification(
             architecture)
-        #expect(retentionDependencies.contains(qualificationID))
+        #expect(catalog.tasks.contains { $0.id == qualificationID })
         let task = try #require(catalog.tasks.first { $0.id == id })
         #expect(
             Set(task.swiftProducts.map(\.qualifiedProduct)) == [
