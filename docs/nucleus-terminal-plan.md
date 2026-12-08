@@ -11,9 +11,10 @@ Nucleus owns the pseudo-terminal, threading, rendering, input, and the view.
 The Ghostty application, its renderer, its font stack, and its platform
 frontends are not used, and Nucleus carries no fork of them. The component is
 three root-package targets consumed by any Nucleus application:
-`NucleusTerminalCore`, `NucleusPTY`, and `TerminalView`. Its first consumers
-are the [Collider UI](collider-ui-plan.md) terminal pane and the game engine's
-debug console.
+`NucleusTerminalCore`, `NucleusPTY`, and `TerminalView`. Its first consumer
+is the game engine's debug console, and it lands with game engine
+development. If the deferred [Collider UI](collider-ui-plan.md) resumes, its
+terminal pane is a second consumer.
 
 The terminal grid is the sole authority on where text is drawn. Every grapheme
 is drawn at the origin of the cell libghostty-vt places it in, and a wide

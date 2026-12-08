@@ -1,6 +1,10 @@
 # Collider UI plan
 
-Status: active.
+Status: deferred. Every CI job now runs on GitHub-hosted runners, where GitHub
+Actions presents each remote run: a log group per task, failure annotations,
+and the run summary. Collider's own progress and inspection commands serve
+local runs. This plan remains valid future work but takes no place in the
+execution sequence.
 
 ## Invariant
 

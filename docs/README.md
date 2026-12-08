@@ -126,20 +126,23 @@ Linux SDK above.
    layouts derived from component schemas, TypeScript shader functions
    translated to Slang, and declarative compute passes, materials, and post
    effects with shader reload.
-5. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
+5. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+   libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
+   for the game engine's debug console.
+6. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
    the `nucleus` project tool on Collider's engine libraries, one generated
    command surface for the editor, the CLI, MCP, and agent skills, the
    scenario, time-travel, and capture verification loop, the runtime-hosting
    editor with agent change review, addons, export, and published tools, with
    Cutaway and Homo Infinitus as projects.
-6. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+7. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
    skeletal animation and its control with first-person view models, piloted
    walking machines, driven vehicles, and buoyant aircraft; navigation and
    crowds; combat queries and abilities; visual effects; a simulated wind
    field and environment, streamed terrain, cloud, translucent growth, and
    thermal view rendering; spatial audio with dialogue; and seeded stage
    generation with sweeps over seeds, proven in a playable generated run.
-7. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+8. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
    procedural modeling in TypeScript, look-development captures and metrics,
    spatial queries and rule placement, scene checks, variant contact sheets,
    and art direction.
@@ -183,14 +186,6 @@ Linux SDK above.
    developer's Linux machine.
 8. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
-9. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
-   Collider's observation output, the Swift Collider client, run navigation,
-   live logs, and the task graph view on the native NucleusUI API.
-10. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
-   libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
-   shared by the Collider UI and the game engine's debug console.
-11. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
-   pane.
 
 ### Platform completion
 
@@ -258,6 +253,8 @@ deferred Linux product delivery:
   engine adopts CEF.
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
+- The [Collider UI](collider-ui-plan.md): GitHub Actions presents remote runs
+  on the hosted runners, and Collider's CLI serves local ones.
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) waits until the
   engine core and hosted CI plans are complete; a native Windows build role
   then builds and tests Windows on GitHub-hosted Windows runners, and the user
