@@ -57,16 +57,15 @@ package enum NativeDependencyComponent {
 
         package init() {}
 
-        /// Adds `dependency`, built by the tasks that produce `consuming`,
-        /// and returns the tree consumers read.
+        /// Adds `dependency`, built by the tasks that produce `consuming`.
         package mutating func add(
             _ dependency: NativeDependency,
             fingerprint: ArtifactDigest,
             layout: NativeDependencyLayout,
             consuming artifacts: [ArtifactReference],
             entries: [PackageNativeDependencyAction.Entry]
-        ) throws -> ArtifactReference {
-            let package = try NativeDependencyTasks.producer(
+        ) throws -> NativeDependencyArtifacts {
+            let (package, build) = try NativeDependencyTasks.producer(
                 dependency, fingerprint: fingerprint, layout: layout,
                 consuming: artifacts, entries: entries)
             let consumer = try NativeDependencyTasks.consumer(
@@ -83,7 +82,7 @@ package enum NativeDependencyComponent {
                     root: layout.storage(dependency),
                     safetyRoot: layout.root,
                     retentionPolicy: .singleWorkingSet))
-            return consumer.tree
+            return NativeDependencyArtifacts(tree: consumer.tree, build: build)
         }
     }
 
@@ -103,6 +102,17 @@ package enum NativeDependencyComponent {
             ],
             storage: contributions.flatMap(\.storage))
     }
+}
+
+/// What one prebuilt gives the rest of the graph.
+package struct NativeDependencyArtifacts: Sendable {
+    /// The installed tree every build, test, and SDK task reads.
+    package let tree: ArtifactReference
+    /// The packaged local build, in the tree's layout. Only another
+    /// dependency's producer reads it: a producer reading a consumer's tree
+    /// would need that prebuilt installed before `collider build native-deps`
+    /// could build it.
+    package let build: ArtifactReference
 }
 
 package enum NativeDependencyTasks {
@@ -149,19 +159,20 @@ package enum NativeDependencyTasks {
         layout: NativeDependencyLayout,
         consuming artifacts: [ArtifactReference],
         entries: [PackageNativeDependencyAction.Entry]
-    ) throws -> TaskDeclaration {
+    ) throws -> (task: TaskDeclaration, build: ArtifactReference) {
         var builder = TaskBuilder(
             id: producerID(dependency), component: NativeDependencyComponent.descriptor.id)
         for artifact in artifacts { builder.consume(artifact) }
         let build = layout.build(dependency, fingerprint: fingerprint)
-        let _: ArtifactReference = try builder.output(
+        let output: ArtifactReference = try builder.output(
             "build", path: build, validation: .nonEmptyDirectory)
-        return builder.build(
+        let task = builder.build(
             inputs: [.string(name: "fingerprint", value: fingerprint.hexadecimal)],
             locks: [.checkout("native-deps-\(dependency.key)")],
             action: try AnyColliderAction(
                 PackageNativeDependencyAction(
                     entries: entries, destination: build, execution: dependency.builtOn)))
+        return (task, output)
     }
 }
 

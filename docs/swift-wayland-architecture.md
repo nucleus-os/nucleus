@@ -31,6 +31,12 @@ registry never binds above it, so a compositor never sends an event the loaded
 libwayland cannot decode. Each generated C module links the libwayland its
 header is written against.
 
+The build uses Ubuntu's libwayland: its headers and library from
+`libwayland-dev` and its `wayland-scanner` from `libwayland-bin`, the same
+libwayland the shipped packages run against. `wayland.xml` is vendored under
+`Protocols/wayland` as data for the Swift generator; the scanner generates only
+the extension protocols, because libwayland provides the core interfaces.
+
 Generated output is committed and reproduced with:
 
 ```sh

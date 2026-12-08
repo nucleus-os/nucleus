@@ -55,7 +55,7 @@ public enum CoreColliderRecipe {
         /// Each Linux target's prebuilt Skia, as the consumer task installs it:
         /// `lib/` with its archives, ICU's included, and `include/skia/` with
         /// its headers in Skia's source layout.
-        package let linuxSkia: [NativeLinuxTarget: ArtifactReference]
+        package let linuxSkia: [NativeLinuxTarget: NativeDependencyArtifacts]
         /// Skia's prebuilts, for the `native-deps` component.
         package let nativeDependencies: NativeDependencyComponent.Contribution
         package let nativeSDKs: [NativeLinuxTarget: ArtifactReferenceSet]
@@ -124,11 +124,11 @@ public enum CoreColliderRecipe {
         var skiaBuilds: [(NativeDependency, TaskID)] = []
         var roots: Set<TaskID> = []
         var nativeSDKs: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
-        var linuxSkia: [NativeLinuxTarget: ArtifactReference] = [:]
+        var linuxSkia: [NativeLinuxTarget: NativeDependencyArtifacts] = [:]
         func prebuilt(
             _ dependency: NativeDependency,
             build: SkiaBuildArtifacts
-        ) throws -> ArtifactReference {
+        ) throws -> NativeDependencyArtifacts {
             tasks.append(build.task)
             skiaBuilds.append((dependency, build.task.id))
             let checkout = root.appending("third-party/skia")
@@ -157,7 +157,7 @@ public enum CoreColliderRecipe {
             let dependency = skiaDependency(
                 platform: target.identifier, gnArguments: linuxGNArguments(target),
                 archives: requiredArchives, builtOn: .linuxX86_64Native)
-            let tree = try prebuilt(
+            let skia = try prebuilt(
                 dependency,
                 build: try buildSkiaLinux(
                     root: root,
@@ -170,10 +170,10 @@ public enum CoreColliderRecipe {
                 root: root,
                 sdkRoot: sdkRoot,
                 target: target,
-                skia: tree)
+                skia: skia.tree)
             tasks.append(sdk.task)
             roots.insert(sdk.task.id)
-            linuxSkia[target] = tree
+            linuxSkia[target] = skia
             nativeSDKs[target] = sdk.outputs
         }
         let androidToolchain = try AndroidToolchainVersions.load(
@@ -199,7 +199,7 @@ public enum CoreColliderRecipe {
         let androidNativeSDK = try publishAndroidRenderSDK(
             root: root,
             sdkRoot: androidSDKRoot,
-            skia: androidSkia)
+            skia: androidSkia.tree)
         let androidSwiftPM = try context.swiftPM(
             .androidARM64(apiLevel: androidToolchain.minimumSDK))
         let androidHost = try buildAndroidHost(
@@ -241,7 +241,7 @@ public enum CoreColliderRecipe {
         let macOSNativeSDK = try publishMacOSRenderSDK(
             root: root,
             sdkRoot: macOSSDKRoot,
-            skia: macOSSkia)
+            skia: macOSSkia.tree)
         let macOSSwiftPM = try context.swiftPM(.macOSARM64)
         let macOSTest = testMacOS(
             swiftPM: macOSSwiftPM,
@@ -249,7 +249,7 @@ public enum CoreColliderRecipe {
             nativeSDK: macOSNativeSDK.outputs)
         var sdkArchive = TaskBuilder(
             id: TaskID(rawValue: "sdk.archive.macos-arm64"), component: descriptor.id)
-        sdkArchive.consume(macOSSkia)
+        sdkArchive.consume(macOSSkia.tree)
         let archivePath = context.buildRoot.appending("sdk/macos-arm64/libNucleusSkia.a")
         let _: ArtifactReference = try sdkArchive.output(
             "archive", path: archivePath, validation: .regularFile)
@@ -264,7 +264,7 @@ public enum CoreColliderRecipe {
         let checksum: ArtifactReference = try sdkArchive.output(
             "checksum", path: checksumPath, validation: .regularFile)
         let packageRoot = macOSSwiftPM.context.packageRoot
-        let skiaHeaderRoots = [macOSSkia.path.appending("include/skia")]
+        let skiaHeaderRoots = [macOSSkia.tree.path.appending("include/skia")]
         let graphiteBridge = packageRoot.appending("core/swift/Sources/NucleusSkiaGraphite/cxx")
         let textBridge = packageRoot.appending("core/render-cxx/skia")
         let sdkArchiveTask = sdkArchive.build(
@@ -272,7 +272,7 @@ public enum CoreColliderRecipe {
             locks: [.checkout("core-sdk")],
             action: try AnyColliderAction(
                 AssembleMacOSSkiaArchiveAction(
-                    source: macOSSkia.path.appending("lib"),
+                    source: macOSSkia.tree.path.appending("lib"),
                     destination: archivePath,
                     framework: frameworkPath, zip: zipPath, checksum: checksumPath,
                     headerRoots: skiaHeaderRoots,
@@ -286,8 +286,8 @@ public enum CoreColliderRecipe {
         let linuxSkiaBundle = try LinuxSkiaSDKBundle(
             component: descriptor.id,
             root: context.buildRoot.appending("sdk/linux"),
-            skia: linuxSkia,
-            headers: linuxSkia[NativeLinuxTarget(architecture: .x86_64)]!,
+            skia: linuxSkia.mapValues(\.tree),
+            headers: linuxSkia[NativeLinuxTarget(architecture: .x86_64)]!.tree,
             bridgeSources: [
                 graphiteBridge.appending("Graphite.cpp"),
                 textBridge.appending("TextRegistry.cpp"),

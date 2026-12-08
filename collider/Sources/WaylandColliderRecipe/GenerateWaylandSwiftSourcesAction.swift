@@ -6,7 +6,6 @@ import SystemPackage
 struct GenerateWaylandSwiftSourcesAction: ColliderAction {
     struct Identity: ColliderActionIdentity {
         let generator: FilePath
-        let scanner: FilePath
         let protocolsRoot: FilePath
         let waylandXML: FilePath
         let generatedDirectories: [FilePath]
@@ -17,7 +16,6 @@ struct GenerateWaylandSwiftSourcesAction: ColliderAction {
 
         func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: generator)
-            encoder.append(path: scanner)
             encoder.append(path: protocolsRoot)
             encoder.append(path: waylandXML)
             encoder.appendSequence(generatedDirectories) { $0.append(path: $1) }
@@ -31,7 +29,6 @@ struct GenerateWaylandSwiftSourcesAction: ColliderAction {
     static let kind: ActionKind = "wayland.generate-swift-sources"
 
     let generator: ExecutableReference
-    let scanner: ExecutableReference
     let protocolsRoot: FilePath
     let waylandXML: FilePath
     let generatedDirectories: [FilePath]
@@ -42,7 +39,6 @@ struct GenerateWaylandSwiftSourcesAction: ColliderAction {
 
     init(
         generator: ExecutableReference,
-        scanner: ExecutableReference,
         protocolsRoot: FilePath,
         waylandXML: FilePath,
         generatedDirectories: [FilePath],
@@ -52,7 +48,6 @@ struct GenerateWaylandSwiftSourcesAction: ColliderAction {
         manifests: [FilePath]
     ) throws {
         self.generator = generator
-        self.scanner = scanner
         self.protocolsRoot = protocolsRoot
         self.waylandXML = waylandXML
         self.generatedDirectories = generatedDirectories
@@ -65,7 +60,6 @@ struct GenerateWaylandSwiftSourcesAction: ColliderAction {
     var identity: Identity {
         Identity(
             generator: generator.path,
-            scanner: scanner.path,
             protocolsRoot: protocolsRoot,
             waylandXML: waylandXML,
             generatedDirectories: generatedDirectories,
@@ -95,9 +89,12 @@ struct GenerateWaylandSwiftSourcesAction: ColliderAction {
                     "swift-wayland-generator",
                     executable: generator.executable,
                     role: .semantic),
+                // Ubuntu's, from libwayland-bin, beside the libwayland the
+                // build links: a semantic tool, so a changed scanner changes
+                // this task's identity.
                 ActionToolRequirement(
                     "wayland-scanner",
-                    executable: scanner.executable,
+                    executable: .named("wayland-scanner"),
                     role: .semantic),
             ],
             effects: effects,

@@ -176,7 +176,6 @@ package struct ComponentRegistry {
         var targetArtifacts: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
         for artifacts in [
             recipes.core.nativeSDKs, recipes.reactNative.artifacts.nativeSDKs,
-            recipes.wayland.nativeSDKs,
         ] {
             for (target, references) in artifacts {
                 targetArtifacts[target, default: ArtifactReferenceSet()]
@@ -211,9 +210,6 @@ package struct ComponentRegistry {
                     }
                     let linuxTarget = NativeLinuxTarget(
                         architecture: architecture)
-                    let waylandLibraries = context.nativeSDKRoot(
-                        for: linuxTarget
-                    ).appending("wayland/lib")
                     return (
                         architecture,
                         LinuxRuntimeArtifactLane(
@@ -233,15 +229,7 @@ package struct ComponentRegistry {
                             targetLibraryRoots:
                                 NucleusLinuxABI.targetLibraryRoots(
                                     gnuArchitecture: linuxTarget
-                                        .gnuArchitecture)
-                                + [
-                                    // Wayland is host-owned, so the payload
-                                    // does not ship it, but staging still
-                                    // resolves every dependency to check
-                                    // its architecture, and the native SDK
-                                    // is where this build's libwayland is.
-                                    waylandLibraries
-                                ])
+                                        .gnuArchitecture))
                     )
                 }),
             assemblerSwiftPM: roles.assembler,
@@ -273,7 +261,10 @@ package struct ComponentRegistry {
             recipes.cef,
             recipes.core.component,
             try NativeDependencyComponent.makeComponent(
-                contributions: [recipes.core.nativeDependencies]),
+                contributions: [
+                    recipes.core.nativeDependencies,
+                    recipes.reactNative.artifacts.nativeDependencies,
+                ]),
             recipes.reactNative.component,
             recipes.wayland.component,
             inputs.androidSDK.component,
@@ -288,7 +279,6 @@ package struct ComponentRegistry {
             try VulkanColliderRecipe.makeComponent(in: recipeContext),
         ]
         let core = CoreColliderRecipe.descriptor.id
-        let wayland = WaylandColliderRecipe.descriptor.id
         let reactNative = ReactNativeColliderRecipe.descriptor.id
         let linux = LinuxColliderRecipe.descriptor.id
         let shell = ShellColliderRecipe.descriptor.id
@@ -297,7 +287,7 @@ package struct ComponentRegistry {
             LinuxHostColliderRecipe.descriptor.id,
             core,
             reactNative,
-            wayland,
+            WaylandColliderRecipe.descriptor.id,
             linux,
             CompositorColliderRecipe.descriptor.id,
             ShellColliderRecipe.descriptor.id,
@@ -328,9 +318,6 @@ package struct ComponentRegistry {
         var shellBootstrapDestinations = [
             ComponentEntrypointReference(
                 component: core,
-                entrypoint: .bootstrap),
-            ComponentEntrypointReference(
-                component: wayland,
                 entrypoint: .bootstrap),
             ComponentEntrypointReference(
                 component: reactNative,
@@ -405,10 +392,7 @@ package struct ComponentRegistry {
                 destinations: [
                     ComponentEntrypointReference(
                         component: core,
-                        entrypoint: .bootstrap),
-                    ComponentEntrypointReference(
-                        component: wayland,
-                        entrypoint: .bootstrap),
+                        entrypoint: .bootstrap)
                 ]),
             ComponentEntrypointRoute(
                 spelling: "compositor",
@@ -416,9 +400,6 @@ package struct ComponentRegistry {
                 destinations: [
                     ComponentEntrypointReference(
                         component: core,
-                        entrypoint: .bootstrap),
-                    ComponentEntrypointReference(
-                        component: wayland,
                         entrypoint: .bootstrap),
                     ComponentEntrypointReference(
                         component: reactNative,
@@ -581,7 +562,7 @@ package struct ComponentRegistry {
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [
             "all", "runtime", "linux", "linux-host", "core",
-            "react-native", "rn", "wayland", "compositor", "shell",
+            "react-native", "rn", "compositor", "shell",
             "cef", "native-deps",
         ]
         if includeLinuxOperations { bootstrapSpellings.append("tracy") }
@@ -935,7 +916,6 @@ package struct ComponentRegistry {
         // which ships in the toolchain rather than the system include path.
         let swiftIncludeRoot = NativeLinuxTarget.swiftToolchainRoot.appending("usr/include")
         let nativeSDK = context.nativeSDKRoot(for: target)
-        let waylandSDK = nativeSDK.appending("wayland")
         let swiftPMRoot = context.cacheRoot.appending(
             "swiftpm/\(target.identifier)")
         let targetRuntimeLibraryDirectory = "/usr/lib/\(target.gnuArchitecture)"
@@ -957,14 +937,10 @@ package struct ComponentRegistry {
                     ).string,
                     "NUCLEUS_TARGET_LIBRARY_PATH": [
                         hostSwiftRuntimeLibraryDirectory,
-                        waylandSDK.appending("lib").string,
                         "/lib/\(target.gnuArchitecture)",
                         "/usr/lib/\(target.gnuArchitecture)",
                     ].joined(separator: ":"),
-                    "LD_LIBRARY_PATH": [
-                        hostSwiftRuntimeLibraryDirectory,
-                        waylandSDK.appending("lib").string,
-                    ].joined(separator: ":"),
+                    "LD_LIBRARY_PATH": hostSwiftRuntimeLibraryDirectory,
                     "PKG_CONFIG_PATH":
                         "/usr/lib/\(target.gnuArchitecture)/pkgconfig:/usr/share/pkgconfig",
                     "VK_DRIVER_FILES": "/usr/share/vulkan/icd.d/lvp_icd.json",
@@ -977,17 +953,10 @@ package struct ComponentRegistry {
             buildSystem: .swiftbuild,
             configuration: configuration,
             sanitizer: sanitizer,
-            cFlags: nativeCompiler.cFlags + [
-                "-I\(waylandSDK.appending("include").string)",
-                "-I\(swiftIncludeRoot.string)",
-            ],
-            cxxFlags: nativeCompiler.cxxFlags + [
-                "-I\(waylandSDK.appending("include").string)",
-                "-I\(swiftIncludeRoot.string)",
-            ],
+            cFlags: nativeCompiler.cFlags + ["-I\(swiftIncludeRoot.string)"],
+            cxxFlags: nativeCompiler.cxxFlags + ["-I\(swiftIncludeRoot.string)"],
             linkerFlags: nativeCompiler.linkerFlags + [
-                "-L\(waylandSDK.appending("lib").string)",
-                "-L\(targetRuntimeLibraryDirectory)",
+                "-L\(targetRuntimeLibraryDirectory)"
             ] + additionalLinkerFlags,
             linkedLibraryDirectories: nativeCompiler.libraryDirectories,
             toolsets: [root.appending("swift-sdk/linux-builder-toolset.json")],

@@ -625,6 +625,30 @@ private func fixtureSkiaPrebuilt(_ target: NativeLinuxTarget) throws -> Artifact
         validation: .nonEmptyDirectory)
 }
 
+/// Skia's packaged local build, which another dependency's producer reads.
+private func fixtureSkiaBuild(_ target: NativeLinuxTarget) throws -> ArtifactReference {
+    var producer = TaskBuilder(
+        id: TaskID(rawValue: "native-deps.package.skia.\(target.identifier)"),
+        component: ComponentID(rawValue: "native-deps"))
+    return try producer.output(
+        "build",
+        path: FilePath("/cache/native-deps/skia-\(target.identifier)/builds/fingerprint"),
+        validation: .nonEmptyDirectory)
+}
+
+private func fixtureReactNativePrebuilt(_ target: NativeLinuxTarget) throws -> ArtifactReference {
+    var consumer = TaskBuilder(
+        id: TaskID(rawValue: "native-deps.react-native.\(target.identifier)"),
+        component: ComponentID(rawValue: "native-deps"))
+    return try consumer.output(
+        "tree",
+        path: FilePath("/cache/native-deps/react-native-\(target.identifier)/tree"),
+        validation: .nonEmptyDirectory)
+}
+
+private let fixtureReactNativeExports = FilePath(
+    "/cache/native-builds/react-native-linux-x86_64")
+
 private func fixtureReactNativeNodeModules(
     root: FilePath
 ) throws -> ArtifactReference {
@@ -663,9 +687,8 @@ private func fixtureReactNativeNodeModules(
     let targetLibraryRoots = try #require(
         execution.environment["NUCLEUS_TARGET_LIBRARY_PATH"]
     ).split(separator: ":").map(String.init)
-    let nativeSDK = registry.context.nativeSDKRoot(
-        for: NativeLinuxTarget(architecture: .x86_64))
-    #expect(targetLibraryRoots.contains(nativeSDK.appending("wayland/lib").string))
+    // libwayland is Ubuntu's, found in the system library directories.
+    #expect(!targetLibraryRoots.contains { $0.hasSuffix("/wayland/lib") })
     #expect(
         Array(targetLibraryRoots.suffix(2))
             == ["/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu"])
@@ -991,9 +1014,8 @@ private func fixtureReactNativeNodeModules(
                 "/usr/lib/x86_64-linux-gnu",
                 "/usr/lib",
             ])
-        // Wayland is host-owned and never shipped, but staging resolves every
-        // dependency to check its architecture.
-        #expect(assemblyRoots.contains { $0.hasSuffix("/wayland/lib") })
+        // libwayland is Ubuntu's, resolved from the system directories.
+        #expect(!assemblyRoots.contains { $0.hasSuffix("/wayland/lib") })
         #expect(
             command.environment["LD_LIBRARY_PATH"]?.hasPrefix("/opt/swift/usr/lib/swift/linux")
                 == true)
@@ -1470,13 +1492,6 @@ private func artifactInput(
         environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
         environment: ["PATH": "/usr/bin"])
-    let nativeSDK = try WaylandColliderRecipe.buildNativeSDK(
-        root: root,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
-        environment: ["PATH": "/usr/bin"],
-        target: NativeLinuxTarget(architecture: .x86_64),
-        builder: builder)
-    let scanner = nativeSDK.scanner
     let generation = try WaylandColliderRecipe.generate(
         root: root,
         generationRoot: FilePath("/cache/generation/wayland"),
@@ -1496,8 +1511,7 @@ private func artifactInput(
                 workspace.appendingPathComponent(
                     ".nucleus/swiftpm/fixture"
                 ).path)),
-        builder: builder,
-        scanner: scanner)
+        builder: builder)
     let task = generation.task
     guard let action = task.action else {
         Issue.record("Wayland generation must be one recipe-owned action")
@@ -1522,10 +1536,11 @@ private func artifactInput(
             .allSatisfy { !$0.scope.root.overlaps(root) })
     #expect(
         action.requirements.tools.map(\.role) == [.semantic, .semantic])
-    #expect(
-        action.requirements.tools.allSatisfy {
-            if case .artifact = $0.executable { true } else { false }
-        })
+    // The generator is built here; wayland-scanner is Ubuntu's.
+    let tools = action.requirements.tools.map(\.executable)
+    #expect(tools.count == 2)
+    if case .artifact = tools.first {} else { Issue.record("the generator is a built artifact") }
+    #expect(tools.last == .named("wayland-scanner"))
 }
 
 @Test func waylandGenerationWritesStorageAndNotTheCheckout() async throws {
@@ -1562,12 +1577,6 @@ private func artifactInput(
         environmentRecordPath: FilePath("/cache/native/image-id"),
         ccache: FilePath("/cache/native/ccache"),
         environment: ["PATH": "/usr/bin"])
-    let nativeSDK = try WaylandColliderRecipe.buildNativeSDK(
-        root: root,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
-        environment: ["PATH": "/usr/bin"],
-        target: NativeLinuxTarget(architecture: .x86_64),
-        builder: builder)
     let generation = try WaylandColliderRecipe.generate(
         root: root,
         generationRoot: generationRoot,
@@ -1584,8 +1593,7 @@ private func artifactInput(
                     inputArtifacts: [builder.environmentRecord],
                     dependencyCache: FilePath("/cache/swiftpm"))),
             scratchPath: FilePath("/cache/swiftpm/fixture")),
-        builder: builder,
-        scanner: nativeSDK.scanner)
+        builder: builder)
     let action = try #require(generation.task.action)
     let context = ActionContext(
         files: ColliderRuntime().actionFileSystem(),
@@ -1838,17 +1846,17 @@ private func artifactInput(
     let hermes = try ReactNativeColliderRecipe.buildHermes(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
+        exportRoot: fixtureReactNativeExports,
         environment: environment,
         target: target,
         flavor: .release,
         dependencies: dependencies,
-        skia: fixtureSkiaPrebuilt(target),
+        skia: fixtureSkiaBuild(target),
         builder: builder)
     let support = try ReactNativeColliderRecipe.buildSupportLibraries(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
+        exportRoot: fixtureReactNativeExports,
         environment: environment,
         target: target,
         dependencies: dependencies,
@@ -1856,7 +1864,7 @@ private func artifactInput(
     let runtime = try ReactNativeColliderRecipe.buildCxxRuntime(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
+        exportRoot: fixtureReactNativeExports,
         environment: environment,
         target: target,
         flavor: .release,
@@ -1916,12 +1924,12 @@ private func artifactInput(
     let task = try ReactNativeColliderRecipe.buildHermes(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
+        exportRoot: fixtureReactNativeExports,
         environment: environment,
         target: NativeLinuxTarget(architecture: .x86_64),
         flavor: .release,
         dependencies: fixtureReactNativeNodeModules(root: root),
-        skia: fixtureSkiaPrebuilt(NativeLinuxTarget(architecture: .x86_64)),
+        skia: fixtureSkiaBuild(NativeLinuxTarget(architecture: .x86_64)),
         builder: builder
     ).task
     guard let action = task.action else {
@@ -1960,40 +1968,12 @@ private func artifactInput(
             == ["rn-hermes-release-intermediates", "rn-hermes-release-ccache"])
     #expect(action.requirements.executionPlatform == .linuxX86_64Native)
     #expect(action.requirements.artifactTarget == .linuxX86_64)
+    // Skia's packaged build, never its installed tree: `collider build
+    // native-deps` builds both prebuilts before installing either.
     #expect(
         task.dependencies.contains(
-            TaskID(rawValue: "native-deps.skia.linux-x86_64")))
-}
-
-@Test func waylandBuildsNativelyAndProducesItsOwnScanner() async throws {
-    let root = FilePath("/workspace/swift-wayland")
-    let sdkRoot = FilePath("/cache/native-sdk/linux-x86_64")
-    let environment = ["PATH": "/usr/bin"]
-    let builder = try fixtureSandbox(
-        environmentRecordPath: FilePath("/cache/native/image-id"),
-        ccache: FilePath("/cache/ccache/native"),
-        environment: environment)
-    let artifacts = try WaylandColliderRecipe.buildNativeSDK(
-        root: root,
-        sdkRoot: sdkRoot,
-        environment: environment,
-        target: NativeLinuxTarget(architecture: .x86_64),
-        builder: builder)
-    let task = artifacts.task
-
-    #expect(Set(task.dependencies) == [SandboxTaskIDs.dependencies])
-    #expect(
-        artifacts.scanner.path
-            == FilePath("/cache/native-sdk/linux-x86_64/wayland/bin/wayland-scanner"))
-    #expect(task.action?.kind == "wayland.build-native-sdk")
-    let commands = try await actionCommands(in: task.action)
-    let setup = try #require(
-        commands.map { ([$0.executable.spelledPath] + $0.arguments).joined(separator: " ") }
-            .first { $0.contains("-Dscanner=true") })
-    #expect(task.action?.requirements.executionPlatform == .linuxX86_64Native)
-    #expect(task.action?.requirements.artifactTarget == .linuxX86_64)
-    #expect(setup.contains(sdkRoot.appending("wayland").string))
-    #expect(!setup.contains("--cross-file"))
+            TaskID(rawValue: "native-deps.package.skia.linux-x86_64")))
+    #expect(!task.dependencies.contains(TaskID(rawValue: "native-deps.skia.linux-x86_64")))
 }
 
 @Test func mesonBuildDirectoryConfiguresNativelyWithTheHostToolchain() {
@@ -2059,17 +2039,17 @@ private func artifactInput(
     let hermes = try ReactNativeColliderRecipe.buildHermes(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: sdkRoot,
+        exportRoot: fixtureReactNativeExports,
         environment: environment,
         target: target,
         flavor: .release,
         dependencies: dependencies,
-        skia: fixtureSkiaPrebuilt(target),
+        skia: fixtureSkiaBuild(target),
         builder: builder)
     let support = try ReactNativeColliderRecipe.buildSupportLibraries(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: sdkRoot,
+        exportRoot: fixtureReactNativeExports,
         environment: environment,
         target: target,
         dependencies: dependencies,
@@ -2077,7 +2057,7 @@ private func artifactInput(
     let runtime = try ReactNativeColliderRecipe.buildCxxRuntime(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        sdkRoot: sdkRoot,
+        exportRoot: fixtureReactNativeExports,
         environment: environment,
         target: target,
         flavor: .release,
@@ -2095,23 +2075,23 @@ private func artifactInput(
         target: target,
         dependencies: dependencies,
         boost: boost,
-        hermes: [.release: hermes, .development: hermes],
-        support: support,
-        runtime: [.release: runtime, .development: runtime])
+        prebuilt: fixtureReactNativePrebuilt(target))
     let native = nativeArtifacts.task
 
+    // The SDK links the installed prebuilt and never reaches a build of it.
     #expect(
         Set(native.dependencies) == [
             TaskID(rawValue: "rn.boost"),
-            TaskID(rawValue: "rn.cxx.release.linux-x86_64"),
-            TaskID(rawValue: "rn.hermes.release.linux-x86_64"),
             TaskID(rawValue: "rn.javascript-dependencies"),
-            TaskID(rawValue: "rn.support.linux-x86_64"),
+            TaskID(rawValue: "native-deps.react-native.linux-x86_64"),
         ])
     #expect(
         native.outputs.allSatisfy {
             $0.path.string.hasPrefix("/cache/native-sdk/linux-x86_64/rn/")
         })
+    for producer in [hermes.task, support.task, runtime.task] {
+        #expect(!native.dependencies.contains(producer.id))
+    }
 }
 
 @Test func prefixMappingResolvesTheMostSpecificRootForEachCompiler() {
@@ -2530,10 +2510,12 @@ func askingToRebuildThePackagesSelectsThePackages() async throws {
         return reached
     }
     let producers: Set<TaskID> = Set(
-        catalog.tasks.map(\.id).filter {
-            $0.rawValue.hasPrefix("native-deps.package.") || $0.rawValue.hasPrefix("core.skia.")
+        catalog.tasks.map(\.id).filter { id in
+            ["native-deps.package.", "core.skia.", "rn.hermes.", "rn.support.", "rn.cxx."]
+                .contains { id.rawValue.hasPrefix($0) }
         })
-    #expect(producers.count == 6)
+    #expect(producers.contains(TaskID(rawValue: "native-deps.package.react-native.linux-x86_64")))
+    #expect(producers.contains(TaskID(rawValue: "rn.hermes.release.linux-x86_64")))
     // Skia's sources and build tools serve only its build.
     let sourceTasks: Set<TaskID> = [
         CoreTaskIDs.sources, CoreTaskIDs.skiaSourceView, CoreTaskIDs.gnDownload,
@@ -2542,6 +2524,7 @@ func askingToRebuildThePackagesSelectsThePackages() async throws {
 
     let sweep = try closure(ComponentRegistry.verificationRequests(selection: "all"))
     #expect(sweep.contains(TaskID(rawValue: "native-deps.skia.linux-x86_64")))
+    #expect(sweep.contains(TaskID(rawValue: "native-deps.react-native.linux-x86_64")))
     #expect(
         sweep.isDisjoint(with: producers.union(sourceTasks)),
         "\(sweep.intersection(producers.union(sourceTasks)).map(\.rawValue).sorted())")

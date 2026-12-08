@@ -1,6 +1,6 @@
 # Prebuilt Native Dependencies Plan
 
-Status: active; Phase 1 landed and awaits its gate.
+Status: active; Phase 1 complete; Phase 2 landed and awaits its gate.
 
 ## Invariant
 
@@ -88,9 +88,9 @@ packaging and install, and that `verify all` reaches no Skia build, DEPS
 materialization, or gn and ninja download while `build native-deps` reaches
 every one.
 
-Gate: protected main's first run publishes the three Skia prebuilts from the
-`native-deps` jobs; the next run's `native-deps` jobs fetch all three and build
-nothing, and no verify job builds Skia.
+Gate met: protected main's `native-deps` jobs published and attested the three
+Skia prebuilts, and run 48177252631's `native-deps` jobs fetched all three and
+built nothing, with no verify job building Skia.
 
 ## Phase 2: React Native
 
@@ -100,10 +100,22 @@ dependency to the `native-deps` component, its builds export under
 `native-builds`, and `rn.native-sdk` links the installed tree. Hermes reads ICU
 from the Skia prebuilt.
 
+Landed: the `react-native` dependency, fingerprinted by its submodule pins,
+`package.json`, `bun.lock`, `patches`, the CMake project, and the build
+arguments; Hermes, the support libraries, and the C++ build exporting under
+`native-builds`; `rn.native-sdk` linking the installed headers and libraries;
+and Hermes reading the Skia packaging task's build rather than the installed
+tree, so `build native-deps` needs nothing installed. Collider's tests cover
+the Hermes and native SDK dependencies and that `verify all` reaches no React
+Native producer.
+
 Gate: protected main's sweep builds no React Native C++ or Hermes, and the
 planner test covers the React Native producer tasks.
 
 ## Phase 3: Checkouts
+
+libwayland is Ubuntu's (`libwayland-dev`, `libwayland-bin`) rather than a
+prebuilt, and its submodule is gone.
 
 Stop checking out the third-party native submodules (`core/third-party/skia`,
 Hermes, and React Native's native dependencies) in the verify jobs; only the

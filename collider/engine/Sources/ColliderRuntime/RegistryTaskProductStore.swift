@@ -81,6 +81,7 @@ public struct RegistryTaskProductStore: TaskProductStore {
 
     private let configuration: Configuration
     private let client: RegistryClient
+    private static let verification = NSLock()
 
     public init(configuration: Configuration) {
         self.configuration = configuration
@@ -273,16 +274,21 @@ public struct RegistryTaskProductStore: TaskProductStore {
         }
         let subject = staging.appending("manifest.json")
         try manifest.write(to: URL(fileURLWithPath: subject.string))
-        let (status, errors) = try runTool(
-            "gh",
-            [
-                "attestation", "verify", subject.string,
-                "--repo", configuration.sourceRepository,
-                "--signer-workflow", configuration.signerWorkflow,
-                "--source-ref", configuration.sourceRef,
-            ],
-            environment: configuration.token.map { ["GH_TOKEN": $0] } ?? [:],
-            allowFailure: true)
+        // One verification at a time: concurrent first runs of `gh` race to
+        // initialize its shared Sigstore trust root, and the losers fail with
+        // "public good verifier is not available".
+        let (status, errors) = try Self.verification.withLock {
+            try runTool(
+                "gh",
+                [
+                    "attestation", "verify", subject.string,
+                    "--repo", configuration.sourceRepository,
+                    "--signer-workflow", configuration.signerWorkflow,
+                    "--source-ref", configuration.sourceRef,
+                ],
+                environment: configuration.token.map { ["GH_TOKEN": $0] } ?? [:],
+                allowFailure: true)
+        }
         return status == 0 ? nil : errors.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

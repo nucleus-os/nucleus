@@ -1,6 +1,7 @@
 import ColliderCore
 import Foundation
 import LinuxHostColliderRecipe
+import NativeDependencyColliderRecipe
 import SystemPackage
 
 package enum ReactNativeTaskIDs {
@@ -69,7 +70,61 @@ package struct CxxRuntimeArtifacts: Sendable {
 public enum ReactNativeColliderRecipe {
     package struct Artifacts: Sendable {
         package let nativeSDKs: [NativeLinuxTarget: ArtifactReferenceSet]
+        package let nativeDependencies: NativeDependencyComponent.Contribution
     }
+
+    /// The third-party submodules the prebuilt is compiled from, under
+    /// `react-native/third-party`.
+    static let thirdPartyCheckouts = [
+        "hermes", "folly", "glog", "fmt", "fast_float", "react-native", "double-conversion",
+    ]
+
+    /// Hermes, glog, the React Native C++ runtime, and their support
+    /// libraries, in both flavors, with `hermesc` and the third-party headers
+    /// the SDK compiles against. Everything that decides those bytes: the
+    /// submodule pins (Skia's for the ICU Hermes links), the JavaScript
+    /// dependency lock and its patches -- which decide the React Native,
+    /// worklets, and reanimated sources and library codegen the runtime
+    /// compiles -- the CMake project and archive merger, and the toolchain
+    /// pins. Raise `revision` with any change to the build commands here.
+    package static func dependency(for target: NativeLinuxTarget) -> NativeDependency {
+        NativeDependency(
+            name: "react-native",
+            platform: target.identifier,
+            revision: 1,
+            inputs: thirdPartyCheckouts.map { .gitlink("react-native/third-party/\($0)") } + [
+                .gitlink("core/third-party/skia"),
+                .file("react-native/package.json"),
+                .file("react-native/bun.lock"),
+                .directory("react-native/patches"),
+                .directory("core/swiftpm/cmake/reactnative"),
+                .file("tools/merge-static-archives.sh"),
+                .file("swift-sdk/toolchain-inputs.json"),
+                .value(
+                    name: "flavors",
+                    value: ReactNativeNativeFlavor.allCases.map(\.rawValue).joined(separator: ",")),
+                .value(name: "boost", value: boostVersion),
+            ],
+            builtOn: .linuxX86_64Native)
+    }
+
+    /// Where the prebuilt's third-party headers sit in its tree, and the
+    /// checkout directory each is copied from. The destinations are the
+    /// SDK's include links, so its search paths are unchanged.
+    static let headerTrees: [(destination: String, checkout: String)] = [
+        ("include/hermes/API", "third-party/hermes/API"),
+        ("include/hermes/public", "third-party/hermes/public"),
+        ("include/hermes/include", "third-party/hermes/include"),
+        ("include/folly/folly", "third-party/folly/folly"),
+        ("include/glog/src", "third-party/glog/src"),
+        ("include/fmt/include", "third-party/fmt/include"),
+        ("include/fast_float/include", "third-party/fast_float/include"),
+        ("include/double-conversion", "third-party/double-conversion/src"),
+        (
+            "include/react-cxx-platform",
+            "third-party/react-native/packages/react-native/ReactCxxPlatform"
+        ),
+    ]
 
     package struct PreparedComponent: Sendable {
         package let component: ComponentDefinition
@@ -90,9 +145,12 @@ public enum ReactNativeColliderRecipe {
     package static func prepare(
         in context: RecipeContext,
         native: LinuxHostGraph,
-        skia: [NativeLinuxTarget: ArtifactReference]
+        skia: [NativeLinuxTarget: NativeDependencyArtifacts]
     ) throws -> PreparedComponent {
         let root = context.componentRoot(descriptor)
+        let layout = NativeDependencyLayout(cacheRoot: context.cacheRoot)
+        var nativeDependencies = NativeDependencyComponent.Contribution()
+        var exportRoots: [NativeLinuxTarget: FilePath] = [:]
         let javascript = try installJavaScriptDependencies(
             root: root,
             cacheRoot: context.cacheRoot,
@@ -120,24 +178,27 @@ public enum ReactNativeColliderRecipe {
             guard let skia = skia[target] else {
                 throw ReactNativeRecipeFailure.missingSkia(target)
             }
+            let dependency = dependency(for: target)
+            let exportRoot = layout.exports(dependency)
+            exportRoots[target] = exportRoot
             var hermes: [ReactNativeNativeFlavor: HermesArtifacts] = [:]
             for flavor in ReactNativeNativeFlavor.allCases {
                 let build = try buildHermes(
                     root: root,
                     nodeModules: nodeModules,
-                    sdkRoot: native.nativeSDK(for: target),
+                    exportRoot: exportRoot,
                     environment: context.environment,
                     target: target,
                     flavor: flavor,
                     dependencies: javascript.nodeModules,
-                    skia: skia,
+                    skia: skia.build,
                     builder: native.builder)
                 hermes[flavor] = build
             }
             let support = try buildSupportLibraries(
                 root: root,
                 nodeModules: nodeModules,
-                sdkRoot: native.nativeSDK(for: target),
+                exportRoot: exportRoot,
                 environment: context.environment,
                 target: target,
                 dependencies: javascript.nodeModules,
@@ -147,7 +208,7 @@ public enum ReactNativeColliderRecipe {
                 cxx[flavor] = try buildCxxRuntime(
                     root: root,
                     nodeModules: nodeModules,
-                    sdkRoot: native.nativeSDK(for: target),
+                    exportRoot: exportRoot,
                     environment: context.environment,
                     target: target,
                     flavor: flavor,
@@ -158,6 +219,24 @@ public enum ReactNativeColliderRecipe {
                     support: support,
                     builder: native.builder)
             }
+            let builds =
+                ReactNativeNativeFlavor.allCases.flatMap {
+                    hermes[$0]!.libraries + [hermes[$0]!.compiler.artifact] + cxx[$0]!.outputs
+                } + support.libraries
+            let prebuilt = try nativeDependencies.add(
+                dependency,
+                fingerprint: try dependency.fingerprint(repositoryRoot: context.repositoryRoot),
+                layout: layout,
+                consuming: builds,
+                entries: [
+                    .init(
+                        source: exportRoot.appending("lib"), destination: "lib", selection: .all)
+                ]
+                    + headerTrees.map {
+                        .init(
+                            source: root.appending($0.checkout), destination: $0.destination,
+                            selection: .headers)
+                    })
             let sdk = try publishNativeSDK(
                 root: root,
                 nodeModules: javaScriptWorkspace(cacheRoot: context.cacheRoot)
@@ -167,9 +246,7 @@ public enum ReactNativeColliderRecipe {
                 target: target,
                 dependencies: javascript.nodeModules,
                 boost: boost.active,
-                hermes: hermes,
-                support: support,
-                runtime: cxx)
+                prebuilt: prebuilt.tree)
             tasks += ReactNativeNativeFlavor.allCases.flatMap { [hermes[$0]!.task, cxx[$0]!.task] }
             tasks += [support.task, sdk.task]
             bootstrapRoots.insert(sdk.task.id)
@@ -241,17 +318,28 @@ public enum ReactNativeColliderRecipe {
                 StorageDeclaration(
                     id: "rn-sdk-\(target.identifier)",
                     owner: descriptor.id,
+                    producers: producers { $0 == "rn.native-sdk.\(target.identifier)" },
+                    storageClass: .published,
+                    root: sdkRoot.appending("rn"),
+                    safetyRoot: sdkRoot,
+                    retentionPolicy: .singleWorkingSet))
+            // The builds the prebuilt packages, reached only by
+            // `collider build native-deps`.
+            let exportRoot = exportRoots[target]!
+            storage.append(
+                StorageDeclaration(
+                    id: "native-builds-\(dependency(for: target).key)",
+                    owner: descriptor.id,
                     producers: producers { id in
-                        id == "rn.native-sdk.\(target.identifier)"
-                            || id == "rn.support.\(target.identifier)"
+                        id == "rn.support.\(target.identifier)"
                             || ReactNativeNativeFlavor.allCases.contains {
                                 id == "rn.hermes.\($0.rawValue).\(target.identifier)"
                                     || id == "rn.cxx.\($0.rawValue).\(target.identifier)"
                             }
                     },
-                    storageClass: .published,
-                    root: sdkRoot.appending("rn"),
-                    safetyRoot: sdkRoot,
+                    storageClass: .incremental,
+                    root: exportRoot,
+                    safetyRoot: exportRoot.removingLastComponent(),
                     retentionPolicy: .singleWorkingSet))
         }
         let component = try ComponentDefinition(
@@ -263,7 +351,8 @@ public enum ReactNativeColliderRecipe {
             storage: storage)
         return PreparedComponent(
             component: component,
-            artifacts: Artifacts(nativeSDKs: nativeSDKs))
+            artifacts: Artifacts(
+                nativeSDKs: nativeSDKs, nativeDependencies: nativeDependencies))
     }
 
     /// The materialized JavaScript workspace. It is derived from the checkout
@@ -433,10 +522,13 @@ public enum ReactNativeColliderRecipe {
             id: TaskID(rawValue: "rn.boost"),
             component: ComponentID(rawValue: "rn"))
         boostBuilder.consume(downloadedArchive)
+        // The whole extracted tree, not a file in it: what a task declares is
+        // what the product store restores, and a fetched generation holding
+        // only `version.hpp` left every other Boost header missing.
         let _: ArtifactReference = try boostBuilder.output(
-            "version-header",
-            path: generation.appending("version.hpp"),
-            validation: .regularFile)
+            "generation",
+            path: generation,
+            validation: .nonEmptyDirectory)
         let activeArtifact: ArtifactReference = try boostBuilder.output(
             "active-generation",
             path: active,
@@ -468,7 +560,7 @@ public enum ReactNativeColliderRecipe {
     package static func buildHermes(
         root: FilePath,
         nodeModules: FilePath,
-        sdkRoot: FilePath,
+        exportRoot: FilePath,
         environment: [String: String],
         target: NativeLinuxTarget,
         flavor: ReactNativeNativeFlavor,
@@ -477,7 +569,7 @@ public enum ReactNativeColliderRecipe {
         builder: LinuxHostConfiguration
     ) throws -> HermesArtifacts {
         let source = root.appending("third-party/hermes")
-        let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/hermes")
+        let artifacts = exportRoot.appending("\(flavor.libraryRoot)/hermes")
         let combined = artifacts.appending("libhermes_lean_combined.a")
         let hermesc = artifacts.appending("bin/hermesc")
         let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
@@ -485,8 +577,8 @@ public enum ReactNativeColliderRecipe {
             component: "hermes-\(flavor.rawValue)",
             target: target,
             builder: builder)
-        // Hermes links the ICU Skia builds, from Skia's prebuilt: its archive
-        // beside Skia's and its headers in Skia's DEPS layout.
+        // Hermes links the ICU Skia builds, from Skia's packaged build: its
+        // archive beside Skia's and its headers in Skia's DEPS layout.
         let icuSource = skia.path.appending("include/skia/third_party/externals/icu/source")
         let icuLibraryDirectory = skia.path.appending("lib")
         var taskBuilder = TaskBuilder(
@@ -600,13 +692,13 @@ public enum ReactNativeColliderRecipe {
     package static func buildSupportLibraries(
         root: FilePath,
         nodeModules: FilePath,
-        sdkRoot: FilePath,
+        exportRoot: FilePath,
         environment: [String: String],
         target: NativeLinuxTarget,
         dependencies: ArtifactReference,
         builder: LinuxHostConfiguration
     ) throws -> SupportLibraryArtifacts {
-        let artifacts = sdkRoot.appending("rn/lib/rn/support")
+        let artifacts = exportRoot.appending("lib/rn/support")
         let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
         let workspaces = ReactNativeBuildWorkspaces(
             component: "support",
@@ -708,7 +800,7 @@ public enum ReactNativeColliderRecipe {
     package static func buildCxxRuntime(
         root: FilePath,
         nodeModules: FilePath,
-        sdkRoot: FilePath,
+        exportRoot: FilePath,
         environment: [String: String],
         target: NativeLinuxTarget,
         flavor: ReactNativeNativeFlavor,
@@ -719,7 +811,7 @@ public enum ReactNativeColliderRecipe {
         support: SupportLibraryArtifacts,
         builder: LinuxHostConfiguration
     ) throws -> CxxRuntimeArtifacts {
-        let artifacts = sdkRoot.appending("rn/\(flavor.libraryRoot)/runtime")
+        let artifacts = exportRoot.appending("\(flavor.libraryRoot)/runtime")
         let sources = ReactNativeNativeSources(root: root, nodeModules: nodeModules)
         let workspaces = ReactNativeBuildWorkspaces(
             component: "runtime-\(flavor.rawValue)",
@@ -867,51 +959,10 @@ public enum ReactNativeColliderRecipe {
         return CxxRuntimeArtifacts(task: task, outputs: outputArtifacts)
     }
 
-    /// The React Native SDK include links for a checkout and staged SDK pair.
-    ///
-    /// One definition, used both to create the links and to work out which
-    /// checkout directories a build following them reads.
-    /// Each states what a root-relative include reaches rather than its whole
-    /// linked root: Hermes vendors 7,704 files of `external` and 3,499 more of
-    /// tests, tools, and benchmarks that no include names, against 536 in the
-    /// three subtrees flags do name.
-    package static func nativeSDKCheckoutLinks(
-        root: FilePath,
-        sdkRoot: FilePath
-    ) -> [StagedSDKCheckoutLink] {
-        let sdk = sdkRoot.appending("rn")
-        let links: [(name: String, checkout: String, reached: [String])] = [
-            ("include/hermes", "third-party/hermes", ["API", "public", "include"]),
-            ("include/folly", "third-party/folly", ["folly"]),
-            ("include/glog", "third-party/glog", ["src"]),
-            ("include/fmt", "third-party/fmt", ["include"]),
-            ("include/fast_float", "third-party/fast_float", ["include"]),
-            ("include/double-conversion", "third-party/double-conversion/src", []),
-            (
-                "include/react-cxx-platform",
-                "third-party/react-native/packages/react-native/ReactCxxPlatform",
-                []
-            ),
-            (
-                "include/react-bridge",
-                "swiftpm/cmodules/NucleusReactRuntimeCxxBridge",
-                []
-            ),
-            ("include/react-runtime", "swift/Sources/NucleusReactRuntime/cxx", []),
-        ]
-        return links.map { link in
-            let checkout = root.appending(link.checkout)
-            return StagedSDKCheckoutLink(
-                link: sdk.appending(link.name),
-                checkout: checkout,
-                // An empty list is a root small enough to name whole, which is
-                // cheaper than establishing which part of it is read.
-                rootRelativeSubtrees: link.reached.isEmpty
-                    ? [checkout]
-                    : link.reached.map { checkout.appending($0) })
-        }
-    }
-
+    /// The SDK's include and library links: the third-party headers,
+    /// libraries, and `hermesc` from the installed prebuilt, Nucleus's own
+    /// bridge headers from the checkout, and the JavaScript packages' native
+    /// sources and codegen from the materialized workspace.
     package static func publishNativeSDK(
         root: FilePath,
         nodeModules: FilePath,
@@ -920,65 +971,68 @@ public enum ReactNativeColliderRecipe {
         target: NativeLinuxTarget,
         dependencies: ArtifactReference,
         boost: ArtifactReference,
-        hermes: [ReactNativeNativeFlavor: HermesArtifacts],
-        support: SupportLibraryArtifacts,
-        runtime: [ReactNativeNativeFlavor: CxxRuntimeArtifacts]
+        prebuilt: ArtifactReference
     ) throws -> NativeSDKArtifacts {
-        let flavors = ReactNativeNativeFlavor.allCases
-        guard let releaseHermes = hermes[.release],
-            flavors.allSatisfy({ hermes[$0] != nil && runtime[$0] != nil })
-        else {
-            throw ReactNativeRecipeFailure.missingNativeFlavor
-        }
         let sdk = sdkRoot.appending("rn")
+        let tree = prebuilt.path
         let boostHeaders = sdk.appending("include/boost")
-        let hostLinks: [(String, FilePath)] =
-            nativeSDKCheckoutLinks(root: root, sdkRoot: sdkRoot).map {
-                (String($0.link.string.dropFirst(sdk.string.count + 1)), $0.checkout)
-            } + [
+        // One link per top-level header directory: `include/hermes` holds
+        // `API`, `public`, and `include`, each a search path.
+        var prebuiltHeaders: [String] = []
+        for (destination, _) in headerTrees {
+            let link = destination.split(separator: "/").prefix(2).joined(separator: "/")
+            if !prebuiltHeaders.contains(link) { prebuiltHeaders.append(link) }
+        }
+        let links: [(String, String)] =
+            prebuiltHeaders.map { ($0, tree.appending($0).string) }
+            + [
+                ("lib", tree.appending("lib").string),
+                // glog's generated headers are the same in every flavor.
                 (
-                    // glog's generated headers are the same in every flavor.
                     "include/glog-gen",
-                    sdk.appending("\(ReactNativeNativeFlavor.release.libraryRoot)/runtime/glog")
+                    tree.appending(
+                        "\(ReactNativeNativeFlavor.release.libraryRoot)/runtime/glog"
+                    ).string
+                ),
+                (
+                    "include/react-bridge",
+                    root.appending("swiftpm/cmodules/NucleusReactRuntimeCxxBridge").string
+                ),
+                (
+                    "include/react-runtime",
+                    root.appending("swift/Sources/NucleusReactRuntime/cxx").string
                 ),
                 (
                     "include/rn-codegen",
-                    nodeModules.appending("react-native/React/FBReactNativeSpec")
+                    nodeModules.appending("react-native/React/FBReactNativeSpec").string
                 ),
-                (
-                    "include/react-native",
-                    nodeModules.appending("react-native")
-                ),
+                ("include/react-native", nodeModules.appending("react-native").string),
                 (
                     "include/react-native-worklets",
-                    nodeModules.appending("react-native-worklets/Common/cpp")
+                    nodeModules.appending("react-native-worklets/Common/cpp").string
                 ),
                 (
                     "include/react-native-reanimated",
-                    nodeModules.appending("react-native-reanimated/Common/cpp")
+                    nodeModules.appending("react-native-reanimated/Common/cpp").string
                 ),
                 (
                     "include/react-native-reanimated-native-view",
-                    nodeModules.appending("react-native-reanimated/Common/NativeView")
+                    nodeModules.appending("react-native-reanimated/Common/NativeView").string
                 ),
                 (
                     "include/rn-library-codegen",
-                    codegen.appending("android/app/build/generated/source/codegen/jni")
+                    codegen.appending("android/app/build/generated/source/codegen/jni").string
                 ),
             ]
-        let links = hostLinks.map { ($0.0, $0.1.string) }
         var builder = TaskBuilder(
             id: TaskID(rawValue: "rn.native-sdk.\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
-        let nativeLibraries =
-            flavors.flatMap { hermes[$0]!.libraries + runtime[$0]!.outputs } + support.libraries
-        for output in nativeLibraries {
-            builder.consume(output)
-        }
-        builder.consume(releaseHermes.compiler)
+        builder.consume(prebuilt)
         builder.consume(dependencies)
         builder.consume(boost)
-        var outputs = ArtifactReferenceSet()
+        // The tree itself, so a build through these links changes identity
+        // with the prebuilt rather than only with the links' text.
+        var outputs = ArtifactReferenceSet(prebuilt)
         let boostOutput: ArtifactReference = try builder.output(
             OutputSlotID(rawValue: "include/boost"),
             path: boostHeaders,
@@ -991,14 +1045,8 @@ public enum ReactNativeColliderRecipe {
                 validation: .symlink)
             outputs.append(output)
         }
-        for output in nativeLibraries {
-            outputs.append(output)
-        }
-        outputs.append(releaseHermes.compiler)
         let task = builder.build(
-            inputs: links.map {
-                .string(name: $0.0, value: $0.1)
-            },
+            inputs: links.map { .string(name: $0.0, value: $0.1) },
             locks: [
                 .shared(sdkRoot.appending(".rn.lock"))
             ],
@@ -1029,12 +1077,9 @@ package enum ReactNativeRecipeFailure: Error, CustomStringConvertible {
     case invalidBoostSpecification
     case missingSkia(NativeLinuxTarget)
     case missingWorkspaces
-    case missingNativeFlavor
 
     package var description: String {
         switch self {
-        case .missingNativeFlavor:
-            "the native SDK needs the release and development builds of Hermes and ReactCommon"
         case .invalidBoostSpecification:
             "the pinned Boost download specification is invalid"
         case .missingSkia(let target):

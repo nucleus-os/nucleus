@@ -464,9 +464,12 @@ public struct SwiftPMInvocation: Hashable, Sendable {
             arguments.append("--only-use-versions-from-resolved-file")
         }
         // A build that cannot reach the network uses the checkouts its
-        // dependency materialization resolved and never resolves itself.
-        if context.execution.dependencyCache != nil {
-            arguments.append("--disable-automatic-resolution")
+        // dependency materialization resolved and never resolves itself. It
+        // names the cache that materialization filled: without it SwiftPM
+        // checks each checkout against its default cache, refetches every
+        // repository missing there, and concurrent builds race in it.
+        if let dependencyCache = context.execution.dependencyCache {
+            arguments += ["--cache-path", dependencyCache.string, "--disable-automatic-resolution"]
         }
         if let sanitizer = context.sanitizer {
             arguments += ["--sanitize", sanitizer]

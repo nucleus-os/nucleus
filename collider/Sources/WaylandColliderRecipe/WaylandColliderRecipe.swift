@@ -3,22 +3,9 @@ import Foundation
 import LinuxHostColliderRecipe
 import SystemPackage
 
-package enum WaylandTaskIDs {
-    package static func nativeSDK(_ target: NativeLinuxTarget) -> TaskID {
-        TaskID(rawValue: "wayland.native-sdk.\(target.identifier)")
-    }
-}
-
 public enum WaylandColliderRecipe {
-    package struct NativeSDKArtifacts: Sendable {
-        package let task: TaskDeclaration
-        package let scanner: ExecutableReference
-        package let outputs: ArtifactReferenceSet
-    }
-
     package struct ComponentArtifacts: Sendable {
         package let component: ComponentDefinition
-        package let nativeSDKs: [NativeLinuxTarget: ArtifactReferenceSet]
     }
 
     package struct Generation: Sendable {
@@ -38,27 +25,18 @@ public enum WaylandColliderRecipe {
         native: LinuxHostGraph
     ) throws -> ComponentArtifacts {
         let root = context.componentRoot(descriptor)
-        // The Linux build role compiles Wayland natively, and the same build
-        // produces the wayland-scanner protocol generation runs.
+        // libwayland, its headers, and wayland-scanner are Ubuntu's
+        // (libwayland-dev and libwayland-bin), the libwayland the shipped
+        // packages run against; generation needs only the scanner.
         let nativeTarget = NativeLinuxTarget.builder
-        let nativeSDK = try buildNativeSDK(
-            root: root,
-            sdkRoot: native.nativeSDK(for: nativeTarget),
-            environment: context.environment,
-            target: nativeTarget,
-            builder: native.builder)
-        let scanner = nativeSDK.scanner
-        var tasks = [nativeSDK.task]
-        let bootstrapRoots = Set(tasks.map(\.id))
         let generation = try generate(
             root: root,
             generationRoot: context.cacheRoot.appending("generation/wayland"),
             environment: context.environment,
             swiftPM: context.swiftPM(.linux(nativeTarget.architecture, configuration: .release)),
-            builder: native.builder,
-            scanner: scanner)
-        tasks.append(contentsOf: generation.tasks)
-        var storage = [
+            builder: native.builder)
+        let tasks = generation.tasks
+        let storage = [
             // What generation produces. It was staging for a publication into
             // the checkout; now it is the output itself, and the committed copy
             // is authored state no task declares itself the producer of.
@@ -71,28 +49,10 @@ public enum WaylandColliderRecipe {
                 safetyRoot: context.cacheRoot.appending("generation"),
                 retentionPolicy: .singleWorkingSet)
         ]
-        storage += NativeLinuxTarget.builtArchitectures.flatMap { architecture in
-            let target = NativeLinuxTarget(architecture: architecture)
-            let sdkRoot = native.nativeSDK(for: target)
-            let producers: Set<StorageProducer> = [
-                .task(TaskID(rawValue: "wayland.native-sdk.\(target.identifier)"))
-            ]
-            return [
-                StorageDeclaration(
-                    id: "wayland-sdk-\(target.identifier)",
-                    owner: descriptor.id,
-                    producers: producers,
-                    storageClass: .published,
-                    root: sdkRoot.appending("wayland"),
-                    safetyRoot: sdkRoot,
-                    retentionPolicy: .singleWorkingSet)
-            ]
-        }
         let component = try ComponentDefinition(
             descriptor: descriptor,
             tasks: tasks,
             entrypoints: [
-                ComponentEntrypoint(id: .bootstrap, roots: bootstrapRoots),
                 ComponentEntrypoint(id: .generate, roots: [generation.task.id]),
                 ComponentEntrypoint(
                     id: .verifyGeneratedSources,
@@ -100,109 +60,7 @@ public enum WaylandColliderRecipe {
             ],
             storage: storage,
             generatedSources: generation.mappings)
-        return ComponentArtifacts(
-            component: component,
-            nativeSDKs: [nativeTarget: nativeSDK.outputs])
-    }
-
-    package static func buildNativeSDK(
-        root: FilePath,
-        sdkRoot: FilePath,
-        environment: [String: String],
-        target: NativeLinuxTarget,
-        builder: LinuxHostConfiguration
-    ) throws -> NativeSDKArtifacts {
-        let source = root.appending("third-party/wayland")
-        let sdk = sdkRoot.appending("wayland")
-        let workspaces = WaylandNativeWorkspaces(target: target, builder: builder)
-        let inputs: [ArtifactInput] = [
-            .sourceCheckout(source)
-        ]
-        let buildDirectory = MesonBuildDirectory(
-            path: workspaces.intermediates.directory.appending("wayland").string,
-            source: source.string,
-            target: target,
-            options: [
-                "--prefix=\(sdk.string)", "--libdir=lib",
-                "--buildtype=release",
-                "-Dtests=false", "-Ddocumentation=false",
-                "-Ddtd_validation=false",
-                "-Dscanner=true",
-            ])
-        let configureArguments = ["bash", "-lc", buildDirectory.setupScript]
-
-        var task = TaskBuilder(
-            id: WaylandTaskIDs.nativeSDK(target),
-            component: ComponentID(rawValue: "wayland"))
-        task.consume(builder.environmentRecord)
-        task.consume(builder.nativeSysroot)
-        var outputs = ArtifactReferenceSet()
-        let serverHeader: ArtifactReference = try task.output(
-            "server-header",
-            path: sdk.appending("include/wayland-server.h"),
-            validation: .regularFile)
-        outputs.append(serverHeader)
-        let serverProtocolHeader: ArtifactReference = try task.output(
-            "server-protocol-header",
-            path: sdk.appending("include/wayland-server-protocol.h"),
-            validation: .regularFile)
-        outputs.append(serverProtocolHeader)
-        let serverLibrary: ArtifactReference = try task.output(
-            "server-library",
-            path: sdk.appending("lib/libwayland-server.so"),
-            validation: .symlinkTarget)
-        outputs.append(serverLibrary)
-        let clientLibrary: ArtifactReference = try task.output(
-            "client-library",
-            path: sdk.appending("lib/libwayland-client.so"),
-            validation: .symlinkTarget)
-        let scanner = try task.executableOutput(
-            "scanner",
-            path: sdk.appending("bin/wayland-scanner"))
-        outputs.append(clientLibrary)
-        outputs.append(scanner.artifact)
-        let declaration = task.build(
-            inputs: inputs,
-            locks: [.checkout("wayland-native-\(target.identifier)")],
-            assessmentPolicy: .incremental,
-            action:
-                try AnyColliderAction(
-                    RunWaylandNativeBuildAction(
-                        sdk: sdk,
-                        commands: [
-                            nativeCommand(
-                                source: source,
-                                sdk: sdk,
-                                builder: builder,
-                                target: target,
-                                workspaces: workspaces,
-                                environment: environment,
-                                command: configureArguments),
-                            nativeCommand(
-                                source: source,
-                                sdk: sdk,
-                                builder: builder,
-                                target: target,
-                                workspaces: workspaces,
-                                environment: environment,
-                                command: ["meson", "compile", "-C", buildDirectory.path]),
-                            nativeCommand(
-                                source: source,
-                                sdk: sdk,
-                                builder: builder,
-                                target: target,
-                                workspaces: workspaces,
-                                environment: environment,
-                                command: [
-                                    "meson", "install", "-C", buildDirectory.path,
-                                    "--no-rebuild",
-                                ]),
-                        ]))
-        )
-        return NativeSDKArtifacts(
-            task: declaration,
-            scanner: scanner,
-            outputs: outputs)
+        return ComponentArtifacts(component: component)
     }
 
     package static func generate(
@@ -210,8 +68,7 @@ public enum WaylandColliderRecipe {
         generationRoot: FilePath,
         environment: [String: String],
         swiftPM: SwiftPMInvocation,
-        builder: LinuxHostConfiguration,
-        scanner: ExecutableReference
+        builder: LinuxHostConfiguration
     ) throws -> Generation {
         let protocolsRoot = root.appending("Protocols")
         let records = try protocolRecords(under: protocolsRoot)
@@ -251,7 +108,9 @@ public enum WaylandColliderRecipe {
             generatedServerDispatch,
             generatedClientDispatch,
         ]
-        let waylandXML = root.appending("third-party/wayland/protocol/wayland.xml")
+        // The core protocol, vendored beside wayland-protocols: generation
+        // reads protocol definitions as data, never the library's sources.
+        let waylandXML = protocolsRoot.appending("wayland/wayland.xml")
         var generatorBuilder = TaskBuilder(
             id: TaskID(rawValue: "wayland.generator"),
             component: descriptor.id)
@@ -298,7 +157,6 @@ public enum WaylandColliderRecipe {
             id: TaskID(rawValue: "wayland.generate"),
             component: ComponentID(rawValue: "wayland"))
         task.consume(generator)
-        task.consume(scanner)
         task.consume(builder.environmentRecord)
         var generatedOutputs: [ArtifactReference] = []
         for (index, directory) in generatedOutputDirectories.enumerated() {
@@ -311,14 +169,13 @@ public enum WaylandColliderRecipe {
         let generationTask = task.build(
             inputs: [
                 .sourceCheckout(root.appending("Protocols")),
-                .file(waylandXML),
+                .tool(.named("wayland-scanner")),
             ],
             locks: [.checkout("wayland")],
             action:
                 try AnyColliderAction(
                     GenerateWaylandSwiftSourcesAction(
                         generator: generator,
-                        scanner: scanner,
                         protocolsRoot: protocolsRoot,
                         waylandXML: waylandXML,
                         generatedDirectories: generatedDirectories,
@@ -329,8 +186,6 @@ public enum WaylandColliderRecipe {
                                 root: root,
                                 generatedDirectories: generatedOutputDirectories,
                                 generatorScratch: swiftPM.productsDirectory,
-                                scannerSDK: scanner.path.removingLastComponent()
-                                    .removingLastComponent(),
                                 builder: builder,
                                 command: [generator.path.string]
                                     + serverArguments(
@@ -345,14 +200,11 @@ public enum WaylandColliderRecipe {
                                 root: root,
                                 generatedDirectories: generatedOutputDirectories,
                                 generatorScratch: swiftPM.productsDirectory,
-                                scannerSDK: scanner.path.removingLastComponent()
-                                    .removingLastComponent(),
                                 builder: builder,
                                 command: [
                                     "sh", "-eu", "-c",
-                                    "scanner=\(scanner.path.string); "
-                                        + "while [ \"$#\" -ne 0 ]; do "
-                                        + "\"$scanner\" \"$1\" \"$2\" \"$3\"; shift 3; done",
+                                    "while [ \"$#\" -ne 0 ]; do "
+                                        + "wayland-scanner \"$1\" \"$2\" \"$3\"; shift 3; done",
                                     "wayland-scanner",
                                 ] + scannerArguments,
                                 environment: environment),
@@ -360,8 +212,6 @@ public enum WaylandColliderRecipe {
                                 root: root,
                                 generatedDirectories: generatedOutputDirectories,
                                 generatorScratch: swiftPM.productsDirectory,
-                                scannerSDK: scanner.path.removingLastComponent()
-                                    .removingLastComponent(),
                                 builder: builder,
                                 command: [generator.path.string]
                                     + clientArguments(
@@ -410,12 +260,11 @@ func waylandGeneratedDirectory(
 }
 
 /// One source generation command, run at the checkout with the generator's
-/// products and the produced scanner as inputs.
+/// products as inputs.
 func sourceGenerationCommand(
     root: FilePath,
     generatedDirectories: [FilePath],
     generatorScratch: FilePath,
-    scannerSDK: FilePath,
     builder: LinuxHostConfiguration,
     command: [String],
     environment: [String: String]
@@ -427,7 +276,7 @@ func sourceGenerationCommand(
         arguments: Array(command.dropFirst()),
         workingDirectory: root,
         environment: builder.commandEnvironment(environment),
-        inputs: [root, generatorScratch, scannerSDK],
+        inputs: [root, generatorScratch],
         outputs: generatedDirectories)
 }
 
@@ -471,67 +320,15 @@ func clientArguments(
     ] + xmlPaths.map(path)
 }
 
-struct WaylandNativeWorkspaces {
-    let intermediates: LinuxCommandWorkspace
-    let compilerCache: LinuxCommandWorkspace
-
-    init(target: NativeLinuxTarget, builder: LinuxHostConfiguration) {
-        intermediates = builder.workspace(
-            PersistentWorkspaceDeclaration(
-                identity: PersistentWorkspaceIdentity(
-                    key: "wayland-native-intermediates",
-                    artifactTarget: target.artifactTarget,
-                    role: "build"),
-                capacityBytes: 100 * 1_024 * 1_024 * 1_024))
-        compilerCache = builder.workspace(
-            PersistentWorkspaceDeclaration(
-                identity: PersistentWorkspaceIdentity(
-                    key: "wayland-native-ccache",
-                    artifactTarget: target.artifactTarget,
-                    role: "compiler-cache"),
-                capacityBytes: 50 * 1_024 * 1_024 * 1_024,
-                retentionPolicy: .toolManagedLimit(maximumBytes: 50 * 1_024 * 1_024 * 1_024)))
-    }
-}
-
-func nativeCommand(
-    source: FilePath,
-    sdk: FilePath,
-    builder: LinuxHostConfiguration,
-    target: NativeLinuxTarget,
-    workspaces: WaylandNativeWorkspaces,
-    environment: [String: String],
-    command: [String]
-) -> LinuxCommand {
-    let compilerCache = workspaces.compilerCache.directory
-    return LinuxCommand(
-        artifactTarget: target.artifactTarget,
-        environmentRecord: builder.environmentRecordPath,
-        executable: .named(command[0]),
-        arguments: Array(command.dropFirst()),
-        workingDirectory: source,
-        environment: builder.commandEnvironment(
-            environment,
-            adding: [
-                "CC": "/usr/bin/clang",
-                "CCACHE_BASEDIR": source.string,
-                "CCACHE_DIR": compilerCache.string,
-                "CCACHE_LOGFILE": compilerCache.appending("ccache.log").string,
-                "NUCLEUS_WAYLAND_SDK": sdk.string,
-                "PKG_CONFIG_LIBDIR":
-                    "/usr/lib/\(target.gnuArchitecture)/pkgconfig:/usr/share/pkgconfig",
-            ]),
-        inputs: [source],
-        outputs: [sdk],
-        workspaces: [workspaces.intermediates, workspaces.compilerCache])
-}
-
 struct WaylandProtocolRecord {
     let name: String
     let path: FilePath
 }
 
 let excludedProtocolSuffixes = [
+    // The core protocol: libwayland itself provides its interfaces and
+    // headers, so only the Swift generator reads it.
+    "wayland/wayland.xml",
     "wayland-protocols/unstable/tablet/tablet-unstable-v2.xml",
     "wayland-protocols/unstable/xdg-shell/xdg-shell-unstable-v5.xml",
     "wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml",
