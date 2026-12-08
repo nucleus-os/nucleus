@@ -1,6 +1,6 @@
 # macOS Metal app host plan
 
-Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone; Phase 7 is next, and Phases 8 and 9 follow it. The [Swift SDK distribution plan](swift-sdk-distribution-plan.md) owns external consumption.
+Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone; Phase 7 is next, after Phase 1 of the [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md), and Phases 8 and 9 follow it. The [Swift SDK distribution plan](swift-sdk-distribution-plan.md) owns external consumption.
 
 ## Invariant
 
@@ -394,7 +394,8 @@ Status: next.
   adapter:
   - marked text is preedit and `insertText` is commit;
   - `firstRect(forCharacterRange:)` positions the candidate window;
-  - `doCommand(by:)` routes editing commands.
+  - `doCommand(by:)` issues the text command each standard selector names,
+    so a key the keymap leaves unbound keeps the system's text key bindings.
 
   Focused secure fields enable secure event input.
 - **Pasteboard.** `NSPasteboard` backs the `Pasteboard` service. Dragging
@@ -403,9 +404,11 @@ Status: next.
   `AccessibilityTreeSnapshot` and `AccessibilityTreeUpdate` and posts
   notifications for changes. Actions return through the owning `UIContext` on
   the main actor. Secure content is redacted before projection.
-- **Menus.** `NucleusApp` gains a command vocabulary for scenes (command menus
-  and command groups). The host builds the main `NSMenu` from it, including the
-  standard application and Edit menus.
+- **Menus.** The host builds the main `NSMenu` from NucleusApp's command menus
+  of Phase 1 of the
+  [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
+  including the standard application and Edit menus. Each item validates its
+  command at the key window's responder chain and shows the keymap's binding.
 
 Gate: the text-input, pasteboard, accessibility, and menu translators pass
 behavior tests on the `macos-arm64` lane. The user runs the `ui-basics` sample

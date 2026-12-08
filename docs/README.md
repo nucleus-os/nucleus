@@ -85,24 +85,28 @@ Linux SDK above.
 3. Complete the [React Native development mode plan](react-native-development-mode-plan.md):
    every development module method, the developer menu, the element
    inspector, and React Native DevTools against the running Hermes runtime.
-4. Complete Phases 7 and 8 of the
+4. Complete Phase 1 of the
+   [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md):
+   commands dispatched through the responder chain and bound to keys by one
+   keymap, which the macOS menus present.
+5. Complete Phases 7 and 8 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
    pasteboard, accessibility, and menus, then React Native on macOS.
-5. Phases 3 through 6 of the [React Native SDK plan](react-native-sdk-plan.md):
+6. Phases 3 through 6 of the [React Native SDK plan](react-native-sdk-plan.md):
    the exported native stack and `hermesc`, the bundling plugin, lockstep npm
    publication, and the `react-native-basics` sample.
-6. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
+7. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
    fork with its core on macOS and Linux, installed in the React Native
    runtime, and the `@Nucleus` platform with NucleusUI hybrid views.
-7. Phase 7 of the React Native SDK plan: application and library
+8. Phase 7 of the React Native SDK plan: application and library
    modules and views through Nitro, published with the SDK and shown in the
    sample.
-8. Phase 8 of the React Native SDK plan: WebGPU and React Native Skia on one
+9. Phase 8 of the React Native SDK plan: WebGPU and React Native Skia on one
    Dawn device per application, so TypeGPU and React Native Skia applications
    run on Nucleus.
-9. Complete the React Native SDK plan with Phase 9: three.js and React Three
-   Fiber applications with native texture and compressed-asset decoding, React
-   Native pointer events, and no Expo modules.
+10. Complete the React Native SDK plan with Phase 9: three.js and React Three
+    Fiber applications with native texture and compressed-asset decoding, React
+    Native pointer events, and no Expo modules.
 
 ### Upstream convergence
 
@@ -126,33 +130,39 @@ Linux SDK above.
    layouts derived from component schemas, TypeScript shader functions
    translated to Slang, and declarative compute passes, materials, and post
    effects with shader reload.
-5. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+5. Complete the
+   [NucleusUI desktop foundations](nucleus-ui-desktop-foundations-plan.md):
+   the frame-time report every frame budget reads, windows opened and closed
+   while running with single-instance launch, and split, tab, and outline
+   views.
+6. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    for the game engine's debug console.
-6. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
+7. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
    buffer, a display map drawn in retained bands, tree-sitter syntax, project
    search, workspace windows of code editors and terminals, version control,
    each language's own server for Swift, C++, TypeScript, Slang, and JSON,
    build and test diagnostics, and lldb-dap and `js-debug` debugging.
-   Phases 1 through 6 depend on no engine phase; Phase 7 follows projects
-   and editor Phase 2, and Phases 8 and 9 follow its Phase 6.
-7. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
+   Its buffer and syntax phases need no UI. Phases 1 through 6 depend on no
+   engine phase; Phase 7 follows projects and editor Phase 2, and Phases 8
+   and 9 follow its Phase 6.
+8. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
    the `nucleus` project tool on Collider's engine libraries, one generated
    command surface for the editor, the CLI, MCP, and agent skills, the
    scenario, time-travel, and capture verification loop, the runtime-hosting
    editor with agent change review, addons, export, and published tools, with
    Cutaway and Homo Infinitus as projects.
-8. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+9. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
    skeletal animation and its control with first-person view models, piloted
    walking machines, driven vehicles, and buoyant aircraft; navigation and
    crowds; combat queries and abilities; visual effects; a simulated wind
    field and environment, streamed terrain, cloud, translucent growth, and
    thermal view rendering; spatial audio with dialogue; and seeded stage
    generation with sweeps over seeds, proven in a playable generated run.
-9. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
-   procedural modeling in TypeScript, look-development captures and metrics,
-   spatial queries and rule placement, scene checks, variant contact sheets,
-   and art direction.
+10. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+    procedural modeling in TypeScript, look-development captures and metrics,
+    spatial queries and rule placement, scene checks, variant contact sheets,
+    and art direction.
 
 ### Asset forge
 

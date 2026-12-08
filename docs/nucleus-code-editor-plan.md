@@ -1,9 +1,14 @@
 # Nucleus code editor plan
 
-Status: active. It follows the [Nucleus terminal plan](nucleus-terminal-plan.md):
-Phase 2 draws through the glyph-run command the terminal view introduces, and
-Phase 5 hosts terminals. Phases 1 through 6 depend on no engine phase. Phase 7
-follows Phase 2 of the
+Status: active. Phases 1 and 2, the buffer and syntax, need no UI. Phase 3
+follows Phase 7 of the [macOS Metal app host plan](macos-metal-app-host-plan.md)
+and Phase 2 of the [Linux application host plan](linux-app-host-plan.md), which
+bring text input to both hosts; the
+[NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
+whose commands, windows, views, and frame-time report it uses; and Phase 3 of
+the [Nucleus terminal plan](nucleus-terminal-plan.md), whose glyph-run command
+it draws through. Phase 5 hosts terminals once the terminal plan is complete.
+Phases 1 through 6 depend on no engine phase. Phase 7 follows Phase 2 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md),
 Phase 8 its Phases 4 and 6, and Phase 9 its Phase 6, Phase 1 of the
 [engine scripting plan](nucleus-engine-scripting-plan.md), and Phase 4 of the
@@ -57,11 +62,11 @@ and what is visible. Work proportional to a file's or a project's size
 (loading, saving, parsing, wrapping, searching, diffing, and server traffic)
 runs on a background executor over an immutable buffer snapshot, and its
 result is mapped forward through the edits made since. The edit a key event
-makes appears in the first frame presented after it. Every frame-budget gate
-below measures the 99th percentile frame time that NucleusUI's frame timing
-reports, and requires it to stay within the display refresh interval of the
-window's screen. Structural gates count through NucleusUI's publication
-metrics and the counters each module exposes.
+makes appears in the first frame presented after it. The frame budget in
+every gate below is the one Phase 2 of the NucleusUI desktop foundations plan
+defines: the 99th percentile frame time of the window's frame-time report stays
+within the display refresh interval of its screen. Structural gates count
+through NucleusUI's publication metrics and the counters each module exposes.
 
 **Process boundary.** Language servers, debug adapters, and formatters are
 child processes the workspace owns, started from the toolchain `nucleus`
@@ -160,7 +165,43 @@ counter. A 100 MiB, two-million-line file loads into a rope of at most 150
 MiB. Reloading a file an external process changed moves no anchor outside the
 changed lines.
 
-## Phase 2 — Build the editor view
+## Phase 2 — Parse syntax
+
+The `tree-sitter` prebuilt carries tree-sitter and the grammars for Swift, C,
+C++, TypeScript and TSX, JavaScript, JSON, Markdown and its inline grammar, and
+Slang, each a submodule pinned at a revision that includes its generated
+parser, so no build runs the grammar generator. `CodeSyntax` wraps the library
+in a Swift API over parsers, trees, queries, and cursors. A parser reads the
+rope through tree-sitter's chunked input callback, never a contiguous copy.
+
+A language is a definition: its grammar; the file names and extensions it
+claims (`.h` claims C++, because a project's headers are interop headers); its
+highlight, injection, indent, bracket, fold, and outline queries; its comment
+tokens; its bracket and quote pairs; and its word characters. The queries are
+Nucleus's own files beside the definitions, begun from each grammar
+repository's MIT-licensed queries.
+
+Each buffer has a syntax map: the root tree and one layer per injection, such
+as a Markdown code fence. An edit applies `ts_tree_edit` to every layer at
+once, so highlights shift with the text, then reparses incrementally. The
+reparse runs on the main actor within a one-millisecond budget, which covers
+typical edits to typical files, and otherwise on a background executor from a
+snapshot, mapped forward on arrival.
+
+From the syntax map, `CodeSyntax` answers what the view and its editing
+commands ask: highlight runs by capture name over a range, so a view asks only
+for what it shows; the indentation a new or pasted line takes; matching
+brackets; the syntax node enclosing a range, for expanding and shrinking a
+selection; fold ranges; and the outline.
+
+Gate: highlight captures for a fixture in each language match recorded
+goldens, including a Markdown fence highlighted in its fenced language;
+indentation fixtures in each language produce their expected text; edits to a
+two-million-line Swift file never hold the main actor past the reparse budget;
+after random edits, every highlight query on the incrementally reparsed map
+matches a parse of the same text from scratch.
+
+## Phase 3 — Build the editor view
 
 `CodeEditorView` is a NucleusUI view over a multibuffer and its own
 selections.
@@ -188,8 +229,11 @@ layers, so moving a selection or blinking the caret records no text. The
 gutter draws line numbers and fold, diagnostic, breakpoint, and change markers
 on the same bands.
 
-Keystrokes resolve to typed actions through a default keymap, which Phase 5
-makes the user's. Editing covers:
+Syntax highlights draw by capture name through the theme, a light and a dark
+one following the scene's appearance, and a breadcrumb bar shows the outline
+path at the caret. Every editing operation is a command in the `CodeEditor`
+context of the foundations plan's Phase 1, with default bindings that follow
+each platform's conventions. Editing covers:
 
 - multiple cursors, added above and below, at the next or every occurrence,
   and by modified click, and column selection;
@@ -200,63 +244,31 @@ makes the user's. Editing covers:
 - pointer selection by click, double-click for a word, triple-click for a
   line, drag, and shift-extend;
 - input-method composition through NucleusUI's `TextInputClient`, with the
-  marked range in the buffer.
+  marked range in the buffer;
+- auto-indent on newline and paste, auto-closing and surrounding with bracket
+  and quote pairs, bracket matching, expanding and shrinking the selection by
+  syntax node, folding, and comment toggling, from Phase 2's syntax map.
 
 The view exposes a text element to NucleusUI's `AccessibilityTree` with the
 visible lines, the caret, and the selection, and answers range queries for the
 rest of the buffer from its snapshot.
 
-Gate: on the macOS host and the Linux Wayland host, a two-million-line file
-scrolls end to end and takes typing at its end within the frame budget, and a
-10 MiB single-line file scrolls horizontally within it. A keystroke shapes
-only its edited display lines and records only the bands that hold them;
-scrolling by one band records one band; caret blinking records only the caret
-layer. The edit a key event makes is in the next presented frame. A
-multi-cursor edit undoes as one step, and input-method composition commits
-text and leaves no history for its provisional states.
-
-## Phase 3 — Add syntax
-
-The `tree-sitter` prebuilt carries tree-sitter and the grammars for Swift, C,
-C++, TypeScript and TSX, JavaScript, JSON, Markdown and its inline grammar, and
-Slang, each a submodule pinned at a revision that includes its generated
-parser, so no build runs the grammar generator. `CodeSyntax` wraps the library
-in a Swift API over parsers, trees, queries, and cursors. A parser reads the
-rope through tree-sitter's chunked input callback, never a contiguous copy.
-
-A language is a definition: its grammar; the file names and extensions it
-claims (`.h` claims C++, because a project's headers are interop headers); its
-highlight, injection, indent, bracket, fold, and outline queries; its comment
-tokens; its bracket and quote pairs; and its word characters. The queries are
-Nucleus's own files beside the definitions, begun from each grammar
-repository's MIT-licensed queries.
-
-Each buffer has a syntax map: the root tree and one layer per injection, such
-as a Markdown code fence. An edit applies `ts_tree_edit` to every layer at
-once, so highlights shift with the text, then reparses incrementally. The
-reparse runs on the main actor within a one-millisecond budget, which covers
-typical edits to typical files, and otherwise on a background executor from a
-snapshot, mapped forward on arrival. Highlighting queries only visible ranges.
-
-Syntax drives highlighting by capture name through the theme, a light and a
-dark one following the scene's appearance. It also drives auto-indent on
-newline and paste, auto-closing and surrounding with bracket and quote pairs,
-bracket matching, expanding and shrinking the selection by syntax node,
-syntactic folding, the outline and breadcrumbs, and comment toggling.
-
-Gate: highlight captures for a fixture in each language match recorded
-goldens, including a Markdown fence highlighted in its fenced language;
-indentation fixtures in each language produce their expected text; typing in
-a two-million-line Swift file holds the frame budget while its reparses run
-off the main actor, and the main actor's parse time per edit stays within its
-budget.
+Gate: on the macOS host and the Linux Wayland host, a two-million-line Swift
+file scrolls end to end and takes typing at its end within the frame budget
+while it reparses, and a 10 MiB single-line file scrolls horizontally within
+it. A keystroke shapes only its edited display lines and records only the
+bands that hold them; scrolling by one band records one band; caret blinking
+records only the caret layer. The frame-time report shows every key event's
+edit in the next presented frame. A multi-cursor edit undoes as one step, and
+input-method composition commits text and leaves no history for its
+provisional states.
 
 ## Phase 4 — Build the workspace
 
 `EditorWorkspace` opens a project or addon directory. Its worktree indexes the
 files under the root, honours `.gitignore`, skips the directories `nucleus`
 writes, and stays current through FSEvents on macOS and inotify on Linux. A
-file tree shows it in a virtualized list, and a fuzzy finder matches paths by
+file tree shows it in an `OutlineView`, and a fuzzy finder matches paths by
 segment.
 
 The buffer store holds one buffer per canonical path. A file changed on disk
@@ -286,45 +298,49 @@ buffer shows the disk version for resolution.
 
 ## Phase 5 — Build workspace windows
 
-The editor application, the executable target `engine/tools/editor`, opens
-windows over workspaces. One process per login session holds every window.
-Launching the application again hands its arguments to that process and exits:
-through LaunchServices on macOS and a socket in the user's runtime directory on
-Linux.
+The editor application, the executable target `engine/tools/editor`, is a
+single-instance application under Phase 3 of the foundations plan: one process
+per login session holds every window, and launching it with a project opens or
+raises that project's window in the running process. Its workspace windows
+form a `WindowGroup` whose value names a window and its workspace, so a
+command opens another window over the same workspace.
 
-A workspace window holds a tree of splits whose leaves are panes of tabs. A
-tab holds an item: a code editor; a terminal, which is a `TerminalView` over a
-`TerminalSession` of its own started in the workspace root; or, from Phase 5
-of the projects and editor plan, an engine panel such as the viewport or the
-inspector. A window holds any number of each, and a tab moves between panes
-and between windows, keeping its state. Splitting an editor opens a second
-view of the same buffer with its own selections. Closing a window leaves the
-workspace's buffers, servers, and terminals to its other windows. Closing a
-workspace's last window stops its servers and hangs up its terminals. Each
-workspace's layout is saved in the project's state directory and restored when
-the workspace reopens.
+A workspace window's content is a tree of `SplitView`s whose leaves are
+`TabView` panes. A tab holds an item: a code editor; a terminal, which is a
+`TerminalView` over a `TerminalSession` of its own started in the workspace
+root; or, from Phase 5 of the projects and editor plan, an engine panel such
+as the viewport or the inspector. An item is the tab's model: a code editor
+item holds its multibuffer and its selections, scroll position, and folds as
+anchors, and a terminal item holds its session, so a tab moved to another
+window builds its view there and keeps its state. A window holds any number of
+each. Splitting an editor opens a second view of the same buffer with its own
+selections. Closing a window leaves the workspace's buffers, servers, and
+terminals to its other windows. Closing a workspace's last window stops its
+servers and hangs up its terminals. Each workspace's layout, its windows'
+sizes, and their split positions are saved in the project's state directory
+and restored when the workspace reopens.
 
 Every navigation goes into a per-pane history that back and forward walk: go
 to file, go to line, recent files, and following a definition. A path with a
 line and column in terminal output, or an OSC 8 link to a file, opens in an
 editor at that position.
 
-Every editor, terminal, and workspace operation is a typed action bound by the
-keymap in a focus context: code editor, terminal, file tree, or pane. The
-default keymap follows each platform's conventions, and a user keymap file
-overrides it. The palette lists actions with their bindings beside the
-project's command table from Phase 3 of the projects and editor plan. User
-settings (font, theme, soft wrap, format on save) are one JSON file, applied
-live.
+Every editor, terminal, and workspace operation is a command in the
+`CodeEditor`, `Terminal`, `FileTree`, or `Pane` context, with default bindings
+that follow each platform's conventions, and the user keymap file overrides
+them. The palette is a fuzzy-filtered list of the commands the current focus
+can perform, with their bindings, beside the project's command table from
+Phase 3 of the projects and editor plan. User settings (font, theme, soft
+wrap, format on save) are one JSON file, applied live.
 
 Gate: in two windows over one project, each holding code editors and
 terminals, an edit in one window appears in the other window's view of that
-file in the same frame; a tab dragged between windows keeps its state, and a
-dragged terminal keeps its process; closing one window leaves the other's
-servers and terminals running; a reopened project restores its layout; a
-compiler error path printed in a terminal opens its file at its line; a second
-launch opens a window in the running process; views in hidden tabs record
-nothing.
+file in the same frame; a code editor tab dragged between windows keeps its
+selections, scroll position, and folds, and a dragged terminal keeps its
+process; closing one window leaves the other's servers and terminals running;
+a reopened project restores its layout; a compiler error path printed in a
+terminal opens its file at its line; launching the editor with an open project
+raises that project's window in the running process.
 
 ## Phase 6 — Show version control
 
@@ -405,7 +421,7 @@ Through the servers, the editor provides:
 Markdown in hovers and completion documentation is parsed with the tree-sitter
 Markdown grammar and drawn as styled text, with code blocks highlighted in
 their language. Each server's indexing progress shows in the window's status
-bar, its log opens as a read-only buffer, and an action restarts it.
+bar, its log opens as a read-only buffer, and a command restarts it.
 
 Gate: in the template project, each pinned server provides completion, hover,
 definition, references, rename, a code action, diagnostics, and formatting in
@@ -422,8 +438,9 @@ records with a file, range, severity, message, related locations, and fixes.
 The records come from the Swift and C++ compilers, Metro, the shader
 compiler, and the asset cook, and land in `nucleus` with this phase. The
 editor shows them with the language servers' diagnostics, labelled by source,
-and replaces them on the next build. A fix applies like a code action. A
-command's output opens as a read-only buffer whose paths link to their files.
+and replaces them on the next build. A fix applies like a code action. Each
+`nucleus` run's output opens as a read-only buffer whose paths link to their
+files.
 
 Saving a script or a shader triggers the reload Phase 6 of the projects and
 editor plan provides.

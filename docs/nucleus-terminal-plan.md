@@ -1,6 +1,8 @@
 # Nucleus terminal plan
 
-Status: active.
+Status: active. Phase 3 follows Phase 2 of the
+[NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
+whose frame-time report its gate reads.
 
 ## Invariant
 
@@ -107,5 +109,5 @@ GPU content.
 Gate: full-screen terminal programs such as `vim` and `less` render and respond
 correctly on the macOS host and the Linux Wayland host, input method
 composition commits text, and while a command streams output the view's 99th
-percentile frame time stays within the window's display refresh interval as
-NucleusUI's frame timing reports it.
+percentile frame time stays within the window's display refresh interval in
+the foundations plan's frame-time report.
