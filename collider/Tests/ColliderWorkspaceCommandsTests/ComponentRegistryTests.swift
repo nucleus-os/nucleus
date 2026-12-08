@@ -1117,7 +1117,7 @@ private func artifactInput(
             == layout.swiftScratch(for: debug, under: scratchRoot))
 }
 
-@Test func hostScratchIdentityFollowsCompilerInsteadOfTargetSDKSource() async throws {
+@Test func hostScratchIdentityFollowsTheCompiler() async throws {
     let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-host-swift-identity-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: workspace) }
@@ -1143,12 +1143,11 @@ private func artifactInput(
     // builds its own workspace has to name its own build root, or it asks the
     // shared one to hold an entry for a fixture and fails on any host where
     // that entry is not already there.
-    func invocation(sourceID: String, compiler: URL) async throws -> SwiftPMInvocation {
+    func invocation(compiler: URL) async throws -> SwiftPMInvocation {
         try await WorkspaceContext(
             root: FilePath(workspace.path),
             environment: [
                 "HOME": workspace.path,
-                "NUCLEUS_SWIFT_SOURCE_ID": sourceID,
                 "SWIFTC": compiler.path,
             ],
             runtime: ColliderRuntime(),
@@ -1157,15 +1156,12 @@ private func artifactInput(
         ).swiftPMInvocation()
     }
 
-    let first = try await invocation(
-        sourceID: "target-source-a", compiler: firstCompiler)
-    let changedSource = try await invocation(
-        sourceID: "target-source-b", compiler: firstCompiler)
-    let changedCompiler = try await invocation(
-        sourceID: "target-source-a", compiler: secondCompiler)
+    let first = try await invocation(compiler: firstCompiler)
+    let again = try await invocation(compiler: firstCompiler)
+    let changedCompiler = try await invocation(compiler: secondCompiler)
 
-    #expect(first.scratchPath == changedSource.scratchPath)
-    #expect(first.context.identityBytes == changedSource.context.identityBytes)
+    #expect(first.scratchPath == again.scratchPath)
+    #expect(first.context.identityBytes == again.context.identityBytes)
     #expect(first.scratchPath != changedCompiler.scratchPath)
     #expect(first.context.identityBytes != changedCompiler.context.identityBytes)
 }
@@ -2362,41 +2358,6 @@ private func artifactInput(
     #expect(authoritative == elsewhere)
 }
 
-@Test func swiftPackageResolutionIsFiledUnderOnePlacementIndependentName() {
-    func key(workspace: FilePath, cache: FilePath) -> String? {
-        SwiftPackageGraphs(
-            roots: [workspace.appending("collider/engine")],
-            graphRoot: cache.appending("swift-package-graphs"),
-            identityPathMap: IdentityPathMap(roots: [
-                IdentityPathRoot(name: "workspace", path: workspace),
-                IdentityPathRoot(name: "cache", path: cache),
-            ]),
-            environment: [:],
-            runtime: ColliderRuntime(),
-            phases: HostPhaseRecorder(registry: nil, run: nil)
-        ).scratch(for: workspace.appending("collider/engine")).lastComponent?.string
-    }
-
-    // SwiftPM materializes dependency checkouts inside the scratch this names,
-    // and those checkouts are build inputs. Two names give one package two
-    // scratches, so identical source plans differently from a second checkout.
-    let authoritative = key(
-        workspace: FilePath("/Library/Nucleus/checkout"),
-        cache: FilePath("/Library/Nucleus/Collider/cache"))
-    let runner = key(
-        workspace: FilePath("/Users/builder/actions/_work/nucleus/nucleus"),
-        cache: FilePath("/Library/Nucleus/Collider/cache"))
-    #expect(authoritative != nil)
-    #expect(authoritative == runner)
-}
-
-/// Both the build lane and the packaging lane compile the Linux runtime
-/// products. Product provenance names what triggered a run, not anything a
-/// compilation reads, so a product carrying it in one lane and not the other
-/// gets two identities: the lanes stop reusing each other's compiled output,
-/// and planning both at once fails outright because a lowering group admits one
-/// environment per product. Only a run that supplies provenance can observe
-/// this, which is why a locally initiated plan never sees it.
 @Test func packagingCompilesRuntimeProductsWithoutProductProvenance() async throws {
     let root = try #require(
         discoverWorkspaceRoot(from: FileManager.default.currentDirectoryPath))

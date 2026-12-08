@@ -16,7 +16,6 @@ private let nucleusProductProvenanceEnvironmentNames: Set<String> = [
 /// builds, so allowing them into recipe environments would make equivalent CI
 /// and locally initiated builds claim different identities.
 private let nucleusInvocationEnvironmentNames: Set<String> = [
-    "NUCLEUS_HOST_SWIFTPM_DRIVER_DESCRIPTOR",
     "NUCLEUS_REVALIDATE_SOURCE",
     "NUCLEUS_RUN_DIR",
     "NUCLEUS_RUN_LOG",

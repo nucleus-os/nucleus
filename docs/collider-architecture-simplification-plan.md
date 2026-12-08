@@ -1,6 +1,6 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phases 1 through 3 are complete; Phases 4 through 8 are
+Status: active. Phases 1 through 3 are complete; Phases 4 through 9 are
 implemented and await their protected-main gate.
 
 ## Invariant
@@ -17,9 +17,9 @@ and forks.
 Code that is kept is verified. A component whose plan is deferred either stays
 in `collider verify all` or is deleted; nothing is kept and skipped.
 
-Nucleus builds against upstream toolchain sources. A fork carries only patches
+Nucleus builds with the toolchain as released. A fork carries only patches
 that upstream lacks and that this plan names, each with the upstream change
-that retires it.
+that retires it; the build tool carries none.
 
 ## Decisions
 
@@ -42,10 +42,11 @@ that retires it.
 - **swift-build is upstream.** Its fork's patches let host tools and target
   products build against different SDKs in one graph, which native roles never
   do.
-- **The SwiftPM fork ends.** It shrinks to `swift-nucleus-driver` and is built
-  once per toolchain as a fetched product. Its remaining needs, building on
-  past a failing module and passing build settings through to swift-build, are
-  proposed upstream, and the fork ends when they land.
+- **SwiftPM is the toolchain's.** The package graph comes from stock
+  `swift package dump-package` over local manifests; remote dependencies are
+  identified by `Package.resolved`. The fork, its driver, and the launcher's
+  build of it are deleted. Building on past a failing module and passing build
+  settings to swift-build are upstream proposals, not reasons to fork.
 - **Forks with no remaining patch are deleted:** `third-party/container`
   serves no code. Tracy's one patch is proposed upstream.
 
@@ -226,17 +227,33 @@ policy. `CommandExecutionPolicyTests` enumerates every command's ordinary,
 dry-run, and resumed policy and holds that inspection is neither admitted nor
 recorded. Both Collider host packages pass.
 
-## Phase 9: Reduce SwiftPM to the driver and build it once
+## Phase 9: Use the toolchain's SwiftPM
 
-The SwiftPM fork carries only the driver's commits. SwiftPM is built by one
-task per toolchain on each role, published as a product, and fetched by the
-launcher and every SwiftPM action, so no invocation builds it. The driver's
-remaining needs are written up as upstream proposals in this plan: building on
-past a failing module, and passing build settings to swift-build, which
-[hosted CI Phase 10](hosted-ci-plan.md) also needs.
+Collider reads package graphs with stock `swift package dump-package`: each
+root and every package it reaches by path, with no resolution, network, or
+checkouts. A target that depends on a remote package reads the root's
+`Package.resolved` instead of the checkout. The `nucleus-os/swift-package-manager`
+fork, `swift-nucleus-driver`, `HostSwiftPMDriver`, the launcher's release build
+of SwiftPM and its descriptor, `NUCLEUS_SWIFT_SOURCE_ID`, and the
+`swift-sdk/source` closure are deleted.
 
-Gate: a warm protected-main job fetches SwiftPM and Collider and builds
-neither; the proposals are recorded.
+Two upstream SwiftPM proposals carry what the driver offered: exposing
+swift-build's `continueBuildingAfterErrors` (the [failure reporting
+plan](collider-complete-failure-reporting-plan.md)'s Phase 3), and passing
+build settings to swift-build where compiler flags do not reach, which
+[hosted CI Phase 10](hosted-ci-plan.md) needs only if `-Xswiftc` caching flags
+prove insufficient.
+
+Gate: for every root, the source graphs from `dump-package` match the driver's
+graph in every target path, dependency, header search path, and manifest
+declaration, and remote products are exactly the targets marked as reading
+pins; both Collider host packages pass; protected main is green and no job
+builds SwiftPM.
+
+Status: implemented; protected main's run is the gate. The parity check passed
+on this host for the Nucleus, assembler, and engine roots against the driver's
+last document: declarations byte-identical, paths and dependencies equal, pins
+marked exactly where the driver found remote products.
 
 ## Phase 10: Close the simplification
 

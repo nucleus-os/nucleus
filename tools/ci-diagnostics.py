@@ -14,8 +14,8 @@ FILE_LIMIT = 8 * 1024 * 1024
 BUNDLE_LIMIT = 128 * 1024 * 1024
 FILE_COUNT_LIMIT = 512
 CRASH_PROCESSES = {
-    "collider", "swift-frontend", "swift-package-manager", "swift-package",
-    "swift-build", "swift-nucleus-driver", "clang", "ld",
+    "collider", "swift-frontend", "swift-package",
+    "swift-build", "clang", "ld",
 }
 CRASH_FIELDS = {
     "procName", "procPath", "pid", "captureTime", "exception", "termination",

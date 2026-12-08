@@ -4,85 +4,18 @@ import ColliderRuntime
 import Foundation
 import SystemPackage
 
-/// The host build of the pinned SwiftPM fork the launcher produced for this
-/// account, from the revision the Linux overlay carries.
+/// The source graphs of the package roots the catalog builds from, read from
+/// their manifests with the toolchain's own `swift package dump-package`.
 ///
-/// The launcher is the only producer. It builds the executable before Collider
-/// starts and describes it -- path, the fingerprint of the sources it was built
-/// from, the fork revision, and the toolchain it compiles manifests with -- in a
-/// file keyed by this account and this clone, the same key its own build state
-/// uses, and names that file in `NUCLEUS_HOST_SWIFTPM_DRIVER_DESCRIPTOR`.
-/// Collider never looks for a SwiftPM of its own, so the host and the
-/// sandbox answer package-graph questions with one implementation.
+/// Only local packages are described: each root and every package it reaches
+/// through a path dependency. Dumping a manifest evaluates it and resolves
+/// nothing, so the query needs no network, no checkouts, and no package
+/// manager beyond the toolchain's. Remote dependencies are fixed by each
+/// root's `Package.resolved`, which a target reaching one reads instead.
 ///
-/// The driver is a tool of the Collider process, like its compiler, rather
-/// than a property of the workspace a context describes: a fixture workspace
-/// is described with the driver of the clone running Collider.
-package struct HostSwiftPMDriver: Hashable, Sendable {
-    private struct Descriptor: Decodable {
-        let executable: String
-        let fingerprint: String
-        let revision: String
-        let toolchainBinary: String
-    }
-
-    package let executable: FilePath
-    package let fingerprint: String
-    package let revision: String
-    package let toolchainBinary: FilePath
-
-    package init(processEnvironment: [String: String]) throws {
-        let descriptor: FilePath
-        if let named = processEnvironment["NUCLEUS_HOST_SWIFTPM_DRIVER_DESCRIPTOR"],
-            !named.isEmpty
-        {
-            descriptor = FilePath(named)
-        } else {
-            descriptor = Self.descriptor(
-                workspaceRoot: try resolveWorkspaceRoot(environment: processEnvironment))
-        }
-        let data: Data
-        do {
-            data = try Data(contentsOf: URL(fileURLWithPath: descriptor.string))
-        } catch {
-            throw WorkspaceFailure.message(
-                "no host SwiftPM driver is described at \(descriptor): the workspace "
-                    + "launcher builds it, so run Collider through the installed "
-                    + "`collider` command once")
-        }
-        let decoded = try JSONDecoder().decode(Descriptor.self, from: data)
-        executable = FilePath(decoded.executable)
-        fingerprint = decoded.fingerprint
-        revision = decoded.revision
-        toolchainBinary = FilePath(decoded.toolchainBinary)
-    }
-
-    /// Where the launcher describes the driver it built for this account and
-    /// clone. The clone is keyed exactly as the launcher keys it: the first
-    /// sixteen hexadecimal digits of the SHA-256 of the workspace root path.
-    static func descriptor(workspaceRoot: FilePath) -> FilePath {
-        let home = FilePath(FileManager.default.homeDirectoryForCurrentUser.path)
-        #if os(macOS)
-        let applicationSupport = home.appending(
-            "Library/Application Support/Nucleus/Collider")
-        #else
-        let configuration =
-            ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
-            .flatMap { $0.isEmpty ? nil : FilePath($0) }
-            ?? home.appending(".config")
-        let applicationSupport = configuration.appending("nucleus/collider")
-        #endif
-        let clone = ArtifactDigest.sha256(Array(workspaceRoot.string.utf8))
-            .hexadecimal.prefix(16)
-        return applicationSupport.appending("launcher/swiftpm-driver-\(clone).json")
-    }
-}
-
-/// Loads every package root the catalog builds from in one driver process.
-///
-/// The roots are fixed for a workspace, so one document serves every graph a
+/// The roots are fixed for a workspace, so one query serves every graph a
 /// command asks for, and the catalog stage that produces it is reused across
-/// commands until a file the load read changes.
+/// commands until a manifest changes.
 package actor SwiftPackageGraphs {
     private let roots: [FilePath]
     private let graphRoot: FilePath
@@ -92,8 +25,8 @@ package actor SwiftPackageGraphs {
     private let phases: HostPhaseRecorder
     private var document: Task<[FilePath: SwiftPackageSourceGraph], any Error>?
 
-    /// Only the roots with a manifest are loaded, so a fixture workspace that
-    /// is one package is described as that package alone.
+    /// Only the roots with a manifest are described, so a fixture workspace
+    /// that is one package is described as that package alone.
     package init(
         roots: [FilePath],
         graphRoot: FilePath,
@@ -104,7 +37,7 @@ package actor SwiftPackageGraphs {
     ) {
         self.roots = roots.filter {
             FileManager.default.fileExists(atPath: $0.appending("Package.swift").string)
-        }
+        }.map(canonicalPackagePath)
         self.graphRoot = graphRoot
         self.identityPathMap = identityPathMap
         self.environment = environment
@@ -113,47 +46,28 @@ package actor SwiftPackageGraphs {
     }
 
     package func graph(packageRoot: FilePath) async throws -> SwiftPackageSourceGraph {
-        let task =
-            document
-            ?? Task { try await materialize() }
+        let task = document ?? Task { try await materialize() }
         document = task
         let graphs = try await task.value
-        guard let graph = graphs[canonical(packageRoot)] else {
+        guard let graph = graphs[canonicalPackagePath(packageRoot)] else {
             throw SwiftPackageGraphFailure.unknownRoot(packageRoot, roots)
         }
         return graph
     }
 
-    /// The scratch a root's workspace resolves into, named by the root's
-    /// canonical placement so two checkouts of one revision share it.
-    package nonisolated func scratch(for packageRoot: FilePath) -> FilePath {
-        graphRoot.appending("package-graph/scratch").appending(
-            ArtifactDigest.sha256(
-                Array(identityPathMap.canonicalize(canonical(packageRoot).string).utf8)
-            ).hexadecimal)
-    }
-
-    /// One query per set of absolute roots. The document names absolute
-    /// paths, so two checkouts -- or a fixture workspace beside the real one --
-    /// each own their query and its task state instead of invalidating one
-    /// another's on every command.
+    /// One query per set of absolute roots. Graphs name absolute paths, so two
+    /// checkouts -- or a fixture workspace beside the real one -- each own
+    /// their query and its task state instead of invalidating one another's.
     private var selection: String {
         String(
-            ArtifactDigest.sha256(
-                Array(roots.map { canonical($0).string }.joined(separator: "\n").utf8)
-            ).hexadecimal.prefix(16))
+            ArtifactDigest.sha256(Array(roots.map(\.string).joined(separator: "\n").utf8))
+                .hexadecimal.prefix(16))
     }
 
     private func materialize() async throws -> [FilePath: SwiftPackageSourceGraph] {
         let selection = selection
-        let action = try SwiftPackageGraphQueryAction(
-            driver: HostSwiftPMDriver(
-                processEnvironment: ProcessInfo.processInfo.environment),
-            roots: roots.map {
-                SwiftPackageGraphQueryAction.Root(
-                    packagePath: canonical($0), scratchPath: scratch(for: $0))
-            },
-            cachePath: graphRoot.appending("package-graph/cache"),
+        let action = SwiftPackageManifestQueryAction(
+            roots: roots,
             workRoot: graphRoot.appending("query").appending(selection),
             environment: environment)
         try await runtime.materializeCatalogStage(
@@ -163,25 +77,31 @@ package actor SwiftPackageGraphs {
             identityPathMap: identityPathMap,
             run: phases.run,
             registry: phases.registry)
-        let document: SwiftPackageGraphDocument
+        let manifests: SwiftPackageManifests
         do {
-            document = try JSONDecoder().decode(
-                SwiftPackageGraphDocument.self,
-                from: Data(contentsOf: URL(fileURLWithPath: action.output.string)))
+            manifests = try SwiftPackageManifests(
+                document: Data(contentsOf: URL(fileURLWithPath: action.output.string)))
         } catch {
             throw SwiftPackageGraphFailure.invalidDocument(action.output, error)
         }
-        return try document.sourceGraphs(keyedBy: canonical)
-    }
-
-    private nonisolated func canonical(_ path: FilePath) -> FilePath {
-        canonicalPackagePath(path)
+        var graphs: [FilePath: SwiftPackageSourceGraph] = [:]
+        for root in roots {
+            graphs[root] = try manifests.sourceGraph(
+                root: root,
+                directoryExists: { path in
+                    (try? FileManager.default.attributesOfItem(atPath: path.string))?[.type]
+                        as? FileAttributeType == .typeDirectory
+                },
+                fileExists: { FileManager.default.fileExists(atPath: $0.string) })
+        }
+        return graphs
     }
 }
 
 /// A package root as the file system resolves it. Foundation's symlink
-/// resolution keeps `/var` where the system resolves `/private/var`, and SwiftPM
-/// reports the latter, so the system's answer is the one both sides compare.
+/// resolution keeps `/var` where the system resolves `/private/var`, and the
+/// manifests name the latter, so the system's answer is the one both sides
+/// compare.
 func canonicalPackagePath(_ path: FilePath) -> FilePath {
     guard let resolved = unsafe realpath(path.string, nil) else {
         return path.lexicallyNormalized()
@@ -190,258 +110,378 @@ func canonicalPackagePath(_ path: FilePath) -> FilePath {
     return FilePath(unsafe String(cString: resolved))
 }
 
-/// Asks the host SwiftPM driver for the package graph of a set of roots.
+/// Dumps the manifest of every local package the roots reach.
 ///
-/// Its declared identity is the driver build, the request, and each root's
-/// resolution file. Everything else the answer depends on -- every manifest
-/// the load evaluated, local or checked out -- is reported as a discovered
-/// input, so the catalog stage reruns exactly when one of them changes.
-package struct SwiftPackageGraphQueryAction: ColliderAction {
-    package struct Root: Hashable, Sendable {
-        package let packagePath: FilePath
-        package let scratchPath: FilePath
-    }
-
+/// Its identity is the roots and the toolchain, a semantic tool. Every
+/// manifest file it evaluated is a discovered input, so the catalog stage
+/// reruns exactly when one of them changes.
+package struct SwiftPackageManifestQueryAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
-        let driverFingerprint: String
-        let roots: [Root]
-        let cachePath: FilePath
+        let roots: [FilePath]
         let output: FilePath
-        let resolutions: [ArtifactDigest?]
 
         package func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(driverFingerprint)
-            encoder.appendSequence(zip(roots, resolutions).map { $0 }) { entry, root in
-                entry.append(path: root.0.packagePath)
-                entry.append(path: root.0.scratchPath)
-                entry.appendOptional(root.1) { $0.append(bytes: $1.bytes) }
-            }
-            encoder.append(path: cachePath)
+            encoder.appendSequence(roots) { $0.append(path: $1) }
             encoder.append(path: output)
         }
     }
 
-    package static let kind: ActionKind = "swiftpm.graph-query"
+    package static let kind: ActionKind = "swiftpm.manifest-query"
 
-    let driver: HostSwiftPMDriver
-    let roots: [Root]
-    let cachePath: FilePath
+    let roots: [FilePath]
     let workRoot: FilePath
     let commandEnvironment: [String: String]
-    private let resolutions: [ArtifactDigest?]
 
-    package var output: FilePath { workRoot.appending("graph.json") }
+    package var output: FilePath { workRoot.appending("manifests.json") }
 
-    package init(
-        driver: HostSwiftPMDriver,
-        roots: [Root],
-        cachePath: FilePath,
-        workRoot: FilePath,
-        environment: [String: String]
-    ) throws {
-        self.driver = driver
+    package init(roots: [FilePath], workRoot: FilePath, environment: [String: String]) {
         self.roots = roots
-        self.cachePath = cachePath
         self.workRoot = workRoot
         commandEnvironment = environment
-        resolutions = try roots.map { root in
-            let lock = root.packagePath.appending("Package.resolved")
-            return FileManager.default.fileExists(atPath: lock.string)
-                ? try ArtifactHasher.digest(file: lock) : nil
-        }
     }
 
-    package var identity: Identity {
-        Identity(
-            driverFingerprint: driver.fingerprint,
-            roots: roots,
-            cachePath: cachePath,
-            output: output,
-            resolutions: resolutions)
-    }
+    package var identity: Identity { Identity(roots: roots, output: output) }
 
     package var requirements: ActionRequirements {
         ActionRequirements(
-            effects: [
-                ActionEffect(.readWrite, scope: .output(workRoot)),
-                ActionEffect(.readWrite, scope: .scratch(cachePath)),
-            ]
-                + roots.flatMap {
-                    [
-                        ActionEffect(.read, scope: .input($0.packagePath)),
-                        ActionEffect(.readWrite, scope: .scratch($0.scratchPath)),
-                    ]
-                },
-            executionPlatform: .macOSARM64Native)
+            tools: [
+                ActionToolRequirement("swift", executable: .named("swift"), role: .semantic)
+            ],
+            effects: [ActionEffect(.readWrite, scope: .output(workRoot))]
+                + roots.map { ActionEffect(.read, scope: .input($0)) },
+            executionPlatform: ExecutionPlatform(
+                operatingSystem: RunnerPlatform.current.operatingSystem,
+                architecture: RunnerPlatform.current.architecture))
     }
 
     package func execute(in context: ActionContext) async throws {
-        let request = workRoot.appending("request.json")
-        let events = workRoot.appending("events.jsonl")
         try context.files.createDirectory(workRoot)
+        var manifests: [String: String] = [:]
+        var pending = roots
+        var loadedFiles: [FilePath] = []
+        while let package = pending.popLast() {
+            guard manifests[package.string] == nil else { continue }
+            let scratch = workRoot.appending("scratch").appending(
+                ArtifactDigest.sha256(Array(package.string.utf8)).hexadecimal)
+            let result = try await context.commands.execute(
+                CommandSpec(
+                    executable: .named("swift"),
+                    arguments: [
+                        "package", "--package-path", package.string,
+                        "--scratch-path", scratch.string, "dump-package",
+                    ],
+                    workingDirectory: workRoot,
+                    environment: commandEnvironment,
+                    output: .captured(limit: 64 << 20)))
+            guard result.status == 0 else {
+                throw WorkspaceFailure.message(
+                    "swift package dump-package failed for \(package) "
+                        + "(status \(result.status)); its output is in this task's log")
+            }
+            let manifest = result.standardOutput
+            manifests[package.string] = manifest
+            pending += try SwiftPackageManifests.localDependencies(
+                of: Data(manifest.utf8), at: package)
+            loadedFiles += Self.manifestFiles(in: package)
+        }
         try context.files.write(
             Array(
-                JSONEncoder.sortedWithoutEscapingSlashes.encode(
-                    GraphRequest(
-                        graph: .init(
-                            roots: roots.map {
-                                .init(
-                                    packagePath: $0.packagePath.string,
-                                    scratchPath: $0.scratchPath.string)
-                            },
-                            outputPath: output.string),
-                        packagePath: roots[0].packagePath.string,
-                        scratchPath: roots[0].scratchPath.string,
-                        cachePath: cachePath.string))),
-            to: request)
-        var driverEnvironment = commandEnvironment
-        driverEnvironment["SWIFTPM_EXEC_NAME"] = "swift-nucleus-driver"
-        driverEnvironment["SWIFTPM_CUSTOM_BIN_DIR"] = driver.toolchainBinary.string
-        driverEnvironment["GIT_TERMINAL_PROMPT"] = "0"
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: .path(driver.executable),
-                arguments: [
-                    "--request-path", request.string, "--events-path", events.string,
-                ],
-                workingDirectory: workRoot,
-                environment: driverEnvironment,
-                output: .logged))
-        guard result.status == 0 else {
-            throw WorkspaceFailure.message(
-                "the host SwiftPM driver could not load the package graph "
-                    + "(status \(result.status)); its output is in this task's log")
-        }
-        let document = try JSONDecoder().decode(
-            SwiftPackageGraphDocument.self,
-            from: Data(context.files.read(output)))
-        context.observations.record(
-            discoveredInputs: document.loadedFiles.map { FilePath($0) })
+                JSONSerialization.data(
+                    withJSONObject: manifests,
+                    options: [.sortedKeys, .withoutEscapingSlashes])),
+            to: output)
+        context.observations.record(discoveredInputs: loadedFiles)
+    }
+
+    /// The package's manifest and every tools-version-specific variant of it:
+    /// SwiftPM chooses among them, so each is a file the answer depends on.
+    private static func manifestFiles(in package: FilePath) -> [FilePath] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: package.string)) ?? []
+        return names.filter {
+            $0 == "Package.swift" || ($0.hasPrefix("Package@swift-") && $0.hasSuffix(".swift"))
+        }.sorted().map { package.appending($0) }
     }
 
     package func validateOutputs(using files: ActionFileSystem) throws {
         guard try files.metadata(for: output)?.type == .regular else {
-            throw WorkspaceFailure.message(
-                "the package graph document is missing: \(output)")
+            throw WorkspaceFailure.message("the package manifest document is missing: \(output)")
         }
     }
 }
 
-/// The driver request for a `graph` operation. The build fields are the
-/// request's required shape; a graph load reads none of them.
-private struct GraphRequest: Encodable {
-    struct Graph: Encodable {
-        struct Root: Encodable {
-            let packagePath: String
-            let scratchPath: String
+/// Dumped manifests of local packages, keyed by package path, and the source
+/// graphs they describe.
+///
+/// Each target, product, and the package itself is identified by its own
+/// declaration in the encoding `dump-package` prints, serialized canonically,
+/// so a consumer that keys work on one changes exactly when that declaration
+/// does.
+package struct SwiftPackageManifests {
+    private let manifests: [FilePath: [String: Any]]
+
+    package init(document: Data) throws {
+        guard
+            let object = try JSONSerialization.jsonObject(with: document) as? [String: String]
+        else {
+            throw SwiftPackageGraphFailure.malformed("the document is not a map of manifests")
         }
-
-        let roots: [Root]
-        let outputPath: String
+        var manifests: [FilePath: [String: Any]] = [:]
+        for (path, text) in object {
+            manifests[FilePath(path)] = try Self.object(Data(text.utf8), at: FilePath(path))
+        }
+        self.manifests = manifests
     }
 
-    let operation = "graph"
-    let graph: Graph
-    let packagePath: String
-    let scratchPath: String
-    let cachePath: String
-    let buildSystem = "swiftbuild"
-    let configuration = "debug"
-    let jobs: UInt32 = 1
-    let toolsetPaths: [String] = []
-    let staticSwiftStandardLibrary = false
-    let forceResolvedVersions = true
-    let traits: [String] = []
-    let swiftCompilerFlags: [String] = []
-    let cCompilerFlags: [String] = []
-    let cxxCompilerFlags: [String] = []
-    let linkerFlags: [String] = []
-}
-
-/// The driver's `graph` document, decoded exactly as written.
-struct SwiftPackageGraphDocument: Decodable {
-    struct Root: Decodable {
-        let path: String
-        let packages: [String]
-        let dependencies: [String: [String]]
+    /// The packages a manifest depends on by path.
+    package static func localDependencies(of manifest: Data, at package: FilePath) throws
+        -> [FilePath]
+    {
+        try Self.dependencies(of: object(manifest, at: package)).compactMap(\.path)
     }
 
-    struct Package: Decodable {
+    package func sourceGraph(
+        root: FilePath,
+        directoryExists: (FilePath) -> Bool,
+        fileExists: (FilePath) -> Bool
+    ) throws -> SwiftPackageSourceGraph {
+        var packages: [SwiftPackageSourceGraph.Package] = []
+        var visited: Set<FilePath> = []
+        var pending = [root]
+        var readsPins = false
+        while let path = pending.popLast() {
+            guard visited.insert(path).inserted else { continue }
+            guard let manifest = manifests[path] else {
+                throw SwiftPackageGraphFailure.missingPackage(path)
+            }
+            let dependencies = try Self.dependencies(of: manifest)
+            let local = dependencies.compactMap(\.path)
+            pending += local
+            let package = try Self.package(
+                manifest,
+                at: path,
+                isRoot: path == root,
+                dependencies: dependencies,
+                localProducts: { dependencyPath in
+                    guard let declared = manifests[dependencyPath] else { return nil }
+                    return Set(
+                        ((declared["products"] as? [[String: Any]]) ?? [])
+                            .compactMap { $0["name"] as? String })
+                },
+                directoryExists: directoryExists)
+            readsPins = readsPins || package.targets.contains(where: \.readsPinnedDependencies)
+            packages.append(package)
+        }
+        let pins = root.appending("Package.resolved")
+        if readsPins && !fileExists(pins) {
+            throw SwiftPackageGraphFailure.malformed(
+                "\(root) depends on remote packages but has no Package.resolved")
+        }
+        return SwiftPackageSourceGraph(
+            root: root, packages: packages, pins: fileExists(pins) ? pins : nil)
+    }
+
+    private struct Dependency {
         let identity: String
-        let name: String
-        let path: String
-        let isLocal: Bool
-        let configuration: String
-        let products: [Product]
-        let targets: [Target]
-    }
+        /// The name a target's `.product(package:)` may use instead of the
+        /// identity: for a path dependency, its manifest's name.
+        let name: String?
+        let path: FilePath?
 
-    struct Product: Decodable {
-        let name: String
-        let targets: [String]
-        let configuration: String
-    }
-
-    struct Target: Decodable {
-        let name: String
-        let type: String
-        let path: String
-        let targetDependencies: [String]
-        let productDependencies: [String]
-        let headerSearchPaths: [String]
-        let configuration: String
-    }
-
-    let roots: [Root]
-    let packages: [Package]
-    let loadedFiles: [String]
-
-    /// One source graph per root, each holding exactly that root's closure.
-    func sourceGraphs(
-        keyedBy key: (FilePath) -> FilePath
-    ) throws -> [FilePath: SwiftPackageSourceGraph] {
-        let packageByPath = Dictionary(
-            uniqueKeysWithValues: packages.map { ($0.path, $0) })
-        var graphs: [FilePath: SwiftPackageSourceGraph] = [:]
-        for root in roots {
-            graphs[key(FilePath(root.path))] = SwiftPackageSourceGraph(
-                root: FilePath(root.path),
-                packages: try root.packages.map { path in
-                    guard let package = packageByPath[path] else {
-                        throw SwiftPackageGraphFailure.missingPackage(path)
-                    }
-                    return SwiftPackageSourceGraph.Package(
-                        identity: package.name,
-                        root: FilePath(package.path),
-                        isLocal: package.isLocal,
-                        dependencyRoots: (root.dependencies[path] ?? []).map { FilePath($0) },
-                        products: package.products.map {
-                            SwiftPackageSourceGraph.Product(
-                                name: $0.name,
-                                targets: $0.targets,
-                                manifestConfiguration: $0.configuration)
-                        },
-                        targets: package.targets.map {
-                            SwiftPackageSourceGraph.Target(
-                                name: $0.name,
-                                path: FilePath($0.path),
-                                targetDependencies: $0.targetDependencies,
-                                productDependencies: $0.productDependencies,
-                                isTest: $0.type == "test",
-                                headerSearchPaths: $0.headerSearchPaths.map { FilePath($0) },
-                                manifestConfiguration: $0.configuration)
-                        },
-                        manifestConfiguration: package.configuration)
-                })
+        func isNamed(_ package: String) -> Bool {
+            identity == package.lowercased() || name?.lowercased() == package.lowercased()
         }
-        return graphs
+    }
+
+    private static func object(_ data: Data, at package: FilePath) throws -> [String: Any] {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SwiftPackageGraphFailure.malformed("the manifest of \(package) is not an object")
+        }
+        return object
+    }
+
+    private static func dependencies(of manifest: [String: Any]) throws -> [Dependency] {
+        try ((manifest["dependencies"] as? [[String: Any]]) ?? []).map { entry in
+            guard let (kind, value) = entry.first,
+                let fields = (value as? [Any])?.first as? [String: Any],
+                let identity = fields["identity"] as? String
+            else {
+                throw SwiftPackageGraphFailure.malformed("unreadable dependency \(entry)")
+            }
+            let name = fields["nameForTargetDependencyResolutionOnly"] as? String
+            guard kind == "fileSystem" else {
+                return Dependency(identity: identity, name: name, path: nil)
+            }
+            guard let path = fields["path"] as? String else {
+                throw SwiftPackageGraphFailure.malformed("path dependency \(identity) has no path")
+            }
+            return Dependency(
+                identity: identity, name: name, path: canonicalPackagePath(FilePath(path)))
+        }
+    }
+
+    /// The default source directories SwiftPM searches, in its order.
+    private static func defaultParents(forType type: String) -> [String] {
+        switch type {
+        case "test": ["Tests", "Sources", "Source", "src", "srcs"]
+        case "plugin": ["Plugins"]
+        default: ["Sources", "Source", "src", "srcs"]
+        }
+    }
+
+    private static func package(
+        _ manifest: [String: Any],
+        at root: FilePath,
+        isRoot: Bool,
+        dependencies: [Dependency],
+        localProducts: (FilePath) -> Set<String>?,
+        directoryExists: (FilePath) -> Bool
+    ) throws -> SwiftPackageSourceGraph.Package {
+        let name = manifest["name"] as? String ?? root.lastComponent?.string ?? ""
+        var packageDeclaration = manifest
+        let targets = packageDeclaration.removeValue(forKey: "targets") as? [[String: Any]] ?? []
+        let products = packageDeclaration.removeValue(forKey: "products") as? [[String: Any]] ?? []
+        packageDeclaration.removeValue(forKey: "dependencies")
+        packageDeclaration.removeValue(forKey: "packageKind")
+        let targetNames = Set(targets.compactMap { $0["name"] as? String })
+        let localDependencyProducts = dependencies.compactMap { dependency in
+            dependency.path.flatMap(localProducts)
+        }.reduce(into: Set<String>()) { $0.formUnion($1) }
+
+        var describedTargets: [SwiftPackageSourceGraph.Target] = []
+        for target in targets {
+            guard let targetName = target["name"] as? String,
+                let type = target["type"] as? String
+            else {
+                throw SwiftPackageGraphFailure.malformed("a target of \(root) has no name or type")
+            }
+            if type == "binary" { continue }
+            let path: FilePath
+            if let declared = target["path"] as? String {
+                path = root.appending(declared)
+            } else if let found = defaultParents(forType: type).map({
+                root.appending($0).appending(targetName)
+            }).first(where: directoryExists) {
+                path = found
+            } else {
+                throw SwiftPackageGraphFailure.malformed(
+                    "\(root) declares target \(targetName) with no source directory")
+            }
+            var targetDependencies: [String] = []
+            var productDependencies: [String] = []
+            var readsPins = false
+            // A plugin a target uses is a product dependency like any other.
+            let pluginUsages = ((target["pluginUsages"] as? [[String: Any]]) ?? []).map {
+                usage -> [String: Any] in
+                guard let (_, value) = usage.first else { return usage }
+                return ["product": value]
+            }
+            for entry in ((target["dependencies"] as? [[String: Any]]) ?? []) + pluginUsages {
+                guard let (kind, value) = entry.first, let fields = value as? [Any],
+                    let dependencyName = fields.first as? String
+                else {
+                    throw SwiftPackageGraphFailure.malformed(
+                        "unreadable dependency of \(targetName) in \(root)")
+                }
+                switch kind {
+                case "target":
+                    targetDependencies.append(dependencyName)
+                case "byName" where targetNames.contains(dependencyName):
+                    targetDependencies.append(dependencyName)
+                case "byName":
+                    if localDependencyProducts.contains(dependencyName) {
+                        productDependencies.append(dependencyName)
+                    } else {
+                        readsPins = true
+                    }
+                case "product":
+                    let package = fields.count > 1 ? fields[1] as? String : nil
+                    let local = dependencies.first {
+                        $0.path != nil && package.map($0.isNamed) ?? false
+                    }
+                    if let path = local?.path,
+                        localProducts(path)?.contains(dependencyName) == true
+                    {
+                        productDependencies.append(dependencyName)
+                    } else if package == nil, localDependencyProducts.contains(dependencyName) {
+                        productDependencies.append(dependencyName)
+                    } else {
+                        readsPins = true
+                    }
+                default:
+                    throw SwiftPackageGraphFailure.malformed(
+                        "unknown dependency kind \(kind) of \(targetName) in \(root)")
+                }
+            }
+            let headerSearchPaths = ((target["settings"] as? [[String: Any]]) ?? []).compactMap {
+                setting -> FilePath? in
+                guard let kind = setting["kind"] as? [String: Any],
+                    let header = kind["headerSearchPath"] as? [String: Any],
+                    let relative = header["_0"] as? String
+                else { return nil }
+                return path.appending(relative).lexicallyNormalized()
+            }
+            describedTargets.append(
+                SwiftPackageSourceGraph.Target(
+                    name: targetName,
+                    path: path,
+                    targetDependencies: targetDependencies,
+                    productDependencies: productDependencies,
+                    isTest: type == "test",
+                    readsPinnedDependencies: readsPins,
+                    headerSearchPaths: headerSearchPaths,
+                    manifestConfiguration: try canonical(target)))
+        }
+
+        var describedProducts = try products.map { product in
+            guard let productName = product["name"] as? String else {
+                throw SwiftPackageGraphFailure.malformed("a product of \(root) has no name")
+            }
+            return SwiftPackageSourceGraph.Product(
+                name: productName,
+                targets: product["targets"] as? [String] ?? [],
+                manifestConfiguration: try canonical(product))
+        }
+        // SwiftPM gives a root's executable target a product of its own when no
+        // declared product already contains it.
+        if isRoot {
+            let contained = Set(describedProducts.flatMap(\.targets))
+            for target in targets
+            where target["type"] as? String == "executable"
+                && !contained.contains(target["name"] as? String ?? "")
+            {
+                let targetName = target["name"] as? String ?? ""
+                describedProducts.append(
+                    SwiftPackageSourceGraph.Product(
+                        name: targetName,
+                        targets: [targetName],
+                        manifestConfiguration: try canonical([
+                            "name": targetName, "targets": [targetName],
+                            "type": ["executable": NSNull()],
+                        ])))
+            }
+        }
+        return SwiftPackageSourceGraph.Package(
+            identity: name,
+            root: root,
+            dependencyRoots: dependencies.compactMap(\.path),
+            products: describedProducts,
+            targets: describedTargets,
+            manifestConfiguration: try canonical(packageDeclaration))
+    }
+
+    private static func canonical(_ value: Any) throws -> String {
+        String(
+            decoding: try JSONSerialization.data(
+                withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes]),
+            as: UTF8.self)
     }
 }
 
 package enum SwiftPackageGraphFailure: Error, CustomStringConvertible {
     case unknownRoot(FilePath, [FilePath])
     case invalidDocument(FilePath, any Error)
-    case missingPackage(String)
+    case missingPackage(FilePath)
+    case malformed(String)
 
     package var description: String {
         switch self {
@@ -449,17 +489,11 @@ package enum SwiftPackageGraphFailure: Error, CustomStringConvertible {
             "\(root) is not one of the package roots the catalog loads: "
                 + roots.map(\.string).joined(separator: ", ")
         case .invalidDocument(let path, let error):
-            "the host SwiftPM driver wrote an unreadable package graph at \(path): \(error)"
+            "the package manifest document at \(path) is unreadable: \(error)"
         case .missingPackage(let path):
-            "the package graph names \(path) in a root's closure but does not describe it"
+            "a package graph reaches \(path) but its manifest was not dumped"
+        case .malformed(let message):
+            "unexpected package manifest: \(message)"
         }
-    }
-}
-
-extension JSONEncoder {
-    fileprivate static var sortedWithoutEscapingSlashes: JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return encoder
     }
 }

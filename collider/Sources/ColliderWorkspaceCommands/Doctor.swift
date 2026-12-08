@@ -139,7 +139,7 @@ struct WorkspaceDoctor {
     /// What the linux-x86_64 role builds from: Swift 6.4, the declared Ubuntu
     /// packages, and a working build sandbox.
     private var linuxRolePrerequisites: [HostPrerequisite] {
-        [swiftVersion(scope: "runtime"), hostSwiftPMDriver(scope: "runtime")]
+        [swiftVersion(scope: "runtime")]
             + executables(["git", "tar", "python3", "unzip", "bwrap"], scope: "runtime")
             + [linuxPackages(scope: "runtime"), networkNamespace(scope: "runtime")]
     }
@@ -202,7 +202,7 @@ struct WorkspaceDoctor {
     /// What the macos-arm64 role builds from. Linux and Android products
     /// arrive from the product store, so nothing Linux is required here.
     private var runtimePrerequisites: [HostPrerequisite] {
-        [swiftVersion(scope: "runtime"), hostSwiftPMDriver(scope: "runtime")]
+        [swiftVersion(scope: "runtime")]
             + executables(["git", "tar", "python3", "unzip"], scope: "runtime")
             + paths(
                 [
@@ -230,25 +230,6 @@ struct WorkspaceDoctor {
                 ["cef/distribution.json", "cef/entrypoint.sh"],
                 under: context.root,
                 scope: "cef")
-    }
-
-    /// The host answers package-graph questions with the driver the launcher
-    /// builds from the pinned SwiftPM checkout.
-    private func hostSwiftPMDriver(scope: String) -> HostPrerequisite {
-        HostPrerequisite(
-            id: "host-swiftpm-driver",
-            scope: scope,
-            description: "host SwiftPM driver built from the pinned SwiftPM checkout",
-            remediation:
-                "run Collider through the installed `collider` command, which rebuilds "
-                + "the driver from swift-sdk/source/swift-package-manager"
-        ) {
-            guard
-                let driver = try? HostSwiftPMDriver(
-                    processEnvironment: ProcessInfo.processInfo.environment)
-            else { return nil }
-            return "\(driver.revision) at \(driver.executable)"
-        }
     }
 
     private func swiftVersion(scope: String) -> HostPrerequisite {

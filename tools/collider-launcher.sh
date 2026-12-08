@@ -66,25 +66,10 @@ fi
 scratch_root="$developer_root/build/collider-cli/$clone_identity"
 bin="$scratch_root/debug/collider"
 fingerprint_file="$application_support_root/launcher/collider-source-$clone_identity.sha256"
-# The pinned SwiftPM fork, built for this host from the revision the Linux
-# overlay carries. Collider asks it for the package graph its catalog
-# consumes, so the host and the Linux sandbox answer package-graph questions
-# with one implementation. Built per account, like Collider itself: an account
-# never executes a binary another account produced.
-driver_source="$root/swift-sdk/source/swift-package-manager"
-driver_scratch_root="$developer_root/build/swiftpm-driver/$clone_identity"
-driver_bin="$driver_scratch_root/release/swift-package-manager"
-driver_fingerprint_file="$application_support_root/launcher/swiftpm-driver-release-source-$clone_identity.sha256"
-# What Collider reads to find the driver: the executable, the fingerprint of the
-# sources it was built from, the fork revision, and the toolchain it compiles
-# manifests with. Written only after a successful build, so it never names an
-# executable that does not match it.
-driver_descriptor_file="$application_support_root/launcher/swiftpm-driver-$clone_identity.json"
 mkdir -p \
   "$swiftpm_security_root" \
   "$swiftpm_cache_root" \
   "$scratch_root" \
-  "$driver_scratch_root" \
   "$(dirname "$fingerprint_file")"
 hash_standard_input() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -173,14 +158,6 @@ collider_source_fingerprint() {
   } | hash_standard_input
 }
 
-swiftpm_driver_fingerprint() {
-  {
-    swiftc --version 2>&1
-    append_repository_state "$root" . tools/collider-launcher.sh
-    append_repository_state "$driver_source" swift-package-manager .
-  } | hash_standard_input
-}
-
 # Git supplies the committed, modified, staged, and untracked identity of
 # Collider's compilation closure. SwiftPM remains the sole builder; the launcher
 # only avoids asking it to re-plan a source/toolchain state it has already built.
@@ -240,69 +217,6 @@ if [[ ! -x "$bin" || "$fingerprint" != "$recorded_fingerprint" ]]; then
   printf '%s\n' "$fingerprint" >"$temporary_fingerprint"
   mv -f "$temporary_fingerprint" "$fingerprint_file"
 fi
-
-driver_fingerprint="$(swiftpm_driver_fingerprint)"
-recorded_driver_fingerprint=""
-if [[ -r "$driver_fingerprint_file" ]]; then
-  recorded_driver_fingerprint="$(<"$driver_fingerprint_file")"
-fi
-if [[ ! -x "$driver_bin" || "$driver_fingerprint" != "$recorded_driver_fingerprint" ]]; then
-  if [[ ! -x "$driver_bin" ]]; then
-    refresh_reason="no release executable at $driver_bin"
-  else
-    refresh_reason="source fingerprint changed"
-  fi
-  refresh_notice="collider: refreshing the host SwiftPM driver ($refresh_reason)"
-  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-    echo "::group::$refresh_notice" >&2
-  else
-    echo "$refresh_notice" >&2
-  fi
-  refresh_status=0
-  swift build \
-    --package-path "$driver_source" \
-    --cache-path "$swiftpm_cache_root" \
-    --security-path "$swiftpm_security_root" \
-    --scratch-path "$driver_scratch_root" \
-    --only-use-versions-from-resolved-file \
-    -c release \
-    --product swift-package-manager >&2 || refresh_status=$?
-  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-    echo "::endgroup::" >&2
-  fi
-  if [[ "$refresh_status" -ne 0 ]]; then
-    exit "$refresh_status"
-  fi
-  driver_fingerprint="$(swiftpm_driver_fingerprint)"
-  temporary_fingerprint="$driver_fingerprint_file.$$"
-  printf '%s\n' "$driver_fingerprint" >"$temporary_fingerprint"
-  mv -f "$temporary_fingerprint" "$driver_fingerprint_file"
-fi
-# The descriptor names the revision as well as the build, and a revision can
-# change without the sources changing -- an amended or rebased commit -- so it
-# is refreshed on every run rather than only after a build.
-driver_revision="$(git -C "$driver_source" rev-parse HEAD)"
-if [[ -n "$(git -C "$driver_source" status --porcelain --untracked-files=normal)" ]]; then
-  driver_revision="$driver_revision-modified"
-fi
-# Both paths are written into JSON strings verbatim, so neither may hold a
-# character JSON would have to escape.
-for descriptor_path in "$driver_bin" "$SWIFT_TOOLCHAIN/bin"; do
-  if [[ "$descriptor_path" == *[\"\\]* ]]; then
-    echo "collider: cannot describe the SwiftPM driver at $descriptor_path" >&2
-    exit 1
-  fi
-done
-temporary_descriptor="$driver_descriptor_file.$$"
-printf '{"executable":"%s","fingerprint":"%s","revision":"%s","toolchainBinary":"%s"}\n' \
-  "$driver_bin" "$driver_fingerprint" "$driver_revision" "$SWIFT_TOOLCHAIN/bin" \
-  >"$temporary_descriptor"
-if ! cmp -s "$temporary_descriptor" "$driver_descriptor_file"; then
-  mv -f "$temporary_descriptor" "$driver_descriptor_file"
-else
-  rm -f "$temporary_descriptor"
-fi
-export NUCLEUS_HOST_SWIFTPM_DRIVER_DESCRIPTOR="$driver_descriptor_file"
 
 if [[ "${COLLIDER_REFRESH_ONLY:-0}" == 1 ]]; then
   exit 0

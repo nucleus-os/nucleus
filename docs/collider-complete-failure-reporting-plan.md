@@ -1,7 +1,7 @@
 # Collider complete failure reporting plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 is implemented and
-awaits its CI gate.
+Status: active. Phases 1 and 2 are complete; Phase 3 waits on an upstream
+SwiftPM change.
 
 ## Invariant
 
@@ -94,25 +94,17 @@ Evidence: `terminalSummaryNamesEveryFailureAndWhatItBlocked` and
 
 ## Phase 3 — A Swift package build reports every failing module
 
-The Nucleus SwiftPM driver sets `continueBuildingAfterErrors` on the
-swift-build request it makes, in the `nucleus-os/swift-package-manager` fork.
-swift-build then compiles every module whose dependencies built, and each
-failing module's diagnostics reach the driver's event stream. Collider's Swift
-build failure names each failing module with its first error diagnostics,
-instead of one reason for the whole package.
+A Swift package build keeps compiling every module whose dependencies built
+after one fails, and Collider names each failing module with its first error
+diagnostics instead of one reason for the whole package.
 
-A package's tests run only when its test product links, so a test module that
-fails to compile still keeps that package's tests from running; the failure
-names the module rather than the build.
+Stock SwiftPM stops a build at its first failing module; swift-build supports
+building on (`continueBuildingAfterErrors`), and SwiftPM does not expose it.
+Collider runs stock SwiftPM, so this phase waits on the upstream proposal the
+[simplification plan](collider-architecture-simplification-plan.md) records.
+Until it lands, independent products and test lanes are separate tasks, and
+each failing one is reported.
 
-Gate: a driver test in the fork over a package with two independent modules
-that each fail to compile reports both modules and both errors. A Collider test
-over that driver output names both modules in the task's failure. A filtered
-`collider test` run over a Linux lane passes with the new driver.
-
-Implemented: the fork's Nucleus options set `continueBuildingAfterErrors`, its
-message handler reports each failed command, and the driver emits a
-`commandFailed` event naming the module. Collider's Swift build failure names
-every failed module. The fork test `nucleusBuildsContinueAfterErrors` and
-Collider's `aSwiftPackageFailureNamesEveryFailedModuleOnce` pass; the build of
-two failing modules through the driver lands with the next CI sweep.
+Gate: once SwiftPM exposes it, a package with two independent modules that
+each fail to compile reports both modules and both errors in the task's
+failure.

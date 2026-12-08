@@ -30,49 +30,35 @@ func productInputsFollowTheTransitiveManifestTargetGraph() {
 }
 
 @Test
-func productSourcePathsExcludeSourceControlDependencyCheckouts() {
+func aProductReachingARemotePackageReadsItsPinsInsteadOfACheckout() {
     let root = FilePath("/workspace")
-    let external = root.appending(".build/checkouts/external")
+    let pins = root.appending("Package.resolved")
     let graph = SwiftPackageSourceGraph(
         root: root,
         packages: [
             SwiftPackageSourceGraph.Package(
                 identity: "workspace",
                 root: root,
-                dependencyRoots: [external],
                 products: [
-                    SwiftPackageSourceGraph.Product(name: "App", targets: ["App"])
+                    SwiftPackageSourceGraph.Product(name: "App", targets: ["App"]),
+                    SwiftPackageSourceGraph.Product(name: "Tool", targets: ["Tool"]),
                 ],
                 targets: [
                     SwiftPackageSourceGraph.Target(
                         name: "App",
                         path: root.appending("Sources/App"),
-                        productDependencies: ["External"])
-                ]),
-            SwiftPackageSourceGraph.Package(
-                identity: "external",
-                root: external,
-                isLocal: false,
-                products: [
-                    SwiftPackageSourceGraph.Product(
-                        name: "External",
-                        targets: ["External"])
-                ],
-                targets: [
+                        readsPinnedDependencies: true),
                     SwiftPackageSourceGraph.Target(
-                        name: "External",
-                        path: external.appending("Sources/External"))
-                ]),
-        ])
+                        name: "Tool",
+                        path: root.appending("Sources/Tool")),
+                ])
+        ],
+        pins: pins)
 
-    let buildInputs = sourcePaths(in: Set(graph.inputs(forProduct: "App")))
-    let provenancePaths = Set(graph.sourcePaths(forProduct: "App"))
-
-    #expect(buildInputs.contains(external.appending("Sources/External")))
-    #expect(!provenancePaths.contains(external.appending("Package.swift")))
-    #expect(!provenancePaths.contains(external.appending("Sources/External")))
-    #expect(provenancePaths.contains(root.appending("Package.swift")))
-    #expect(provenancePaths.contains(root.appending("Sources/App")))
+    #expect(graph.inputs(forProduct: "App").contains(.file(pins)))
+    #expect(graph.sourcePaths(forProduct: "App").contains(pins))
+    #expect(!graph.inputs(forProduct: "Tool").contains(.file(pins)))
+    #expect(!graph.sourcePaths(forProduct: "Tool").contains(pins))
 }
 
 @Test
@@ -188,15 +174,15 @@ private func fixtureGraph(
 
 @Test
 func packageWideSourceIsIdentifiedByGitRatherThanByDirectoryContent() {
-    let root = FilePath("/workspace/swift-sdk/source/swift-package-manager")
+    let root = FilePath("/workspace/tools/fixture-package")
     let graph = SwiftPackageSourceGraph.packageWide(root)
 
-    let inputs = Set(graph.inputs(forProduct: "swift-package-manager"))
+    let inputs = Set(graph.inputs(forProduct: "fixture-package"))
 
     // A directory tree counts the repository database and ignored build
     // residue, so the same commit would hash differently depending on how its
     // checkout was materialized.
     #expect(inputs.contains(.sourceCheckout(root)))
     #expect(!inputs.contains(.tree(root)))
-    #expect(graph.sourcePaths(forProduct: "swift-package-manager").contains(root))
+    #expect(graph.sourcePaths(forProduct: "fixture-package").contains(root))
 }

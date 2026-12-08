@@ -3,6 +3,10 @@ import SystemPackage
 /// The manifest-resolved source ownership graph for one Swift package and its
 /// local package dependencies.
 ///
+/// Remote dependencies are not described: their sources are fixed by the
+/// root's `Package.resolved`, so a target that reaches one reads that file
+/// instead of the checkout.
+///
 /// Recipes name products and tests. This graph translates those selections
 /// into the target directories SwiftPM actually owns, without assuming the
 /// conventional `Sources` and `Tests` layout or duplicating manifest paths in
@@ -26,6 +30,9 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
         public let targetDependencies: [String]
         public let productDependencies: [String]
         public let isTest: Bool
+        /// Whether the target depends on a product of a remote package, whose
+        /// sources the root's `Package.resolved` pins.
+        public let readsPinnedDependencies: Bool
         /// Directories the manifest tells the compiler to search for this
         /// target's headers, resolved against the target that declares them.
         public let headerSearchPaths: [FilePath]
@@ -37,6 +44,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
             targetDependencies: [String] = [],
             productDependencies: [String] = [],
             isTest: Bool = false,
+            readsPinnedDependencies: Bool = false,
             headerSearchPaths: [FilePath] = [],
             manifestConfiguration: String = "{}"
         ) {
@@ -45,6 +53,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
             self.targetDependencies = targetDependencies.sorted()
             self.productDependencies = productDependencies.sorted()
             self.isTest = isTest
+            self.readsPinnedDependencies = readsPinnedDependencies
             self.manifestConfiguration = manifestConfiguration
             self.headerSearchPaths = headerSearchPaths.sorted {
                 $0.string < $1.string
@@ -55,7 +64,6 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
     public struct Package: Hashable, Sendable {
         public let identity: String
         public let root: FilePath
-        public let isLocal: Bool
         public let dependencyRoots: [FilePath]
         public let products: [Product]
         public let targets: [Target]
@@ -64,7 +72,6 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
         public init(
             identity: String,
             root: FilePath,
-            isLocal: Bool = true,
             dependencyRoots: [FilePath] = [],
             products: [Product],
             targets: [Target],
@@ -72,7 +79,6 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
         ) {
             self.identity = identity
             self.root = root
-            self.isLocal = isLocal
             self.manifestConfiguration = manifestConfiguration
             self.dependencyRoots = dependencyRoots.sorted {
                 $0.string < $1.string
@@ -83,24 +89,29 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
     }
 
     private enum Storage: Hashable, Sendable {
-        case resolved(root: FilePath, packages: [Package])
+        case resolved(root: FilePath, packages: [Package], pins: FilePath?)
         case packageWide([ArtifactInput])
     }
 
     private let storage: Storage
 
-    public init(root: FilePath, packages: [Package]) {
+    /// - Parameter pins: the root's `Package.resolved`, required when any
+    ///   target reads pinned dependencies.
+    public init(root: FilePath, packages: [Package], pins: FilePath? = nil) {
         precondition(
             packages.contains { $0.root == root },
             "Swift package source graph is missing its root package")
+        precondition(
+            pins != nil
+                || !packages.contains { $0.targets.contains(where: \.readsPinnedDependencies) },
+            "Swift package source graph reads pinned dependencies without a Package.resolved")
         storage = .resolved(
             root: root,
-            packages: packages.sorted { $0.root.string < $1.root.string })
+            packages: packages.sorted { $0.root.string < $1.root.string },
+            pins: pins)
     }
 
-    /// The whole package, for an invocation with no resolved manifest graph.
-    /// The pinned SwiftPM overlay builds this way, because resolving a graph
-    /// needs the SwiftPM that build produces.
+    /// The whole package, for an invocation with no manifest graph.
     ///
     /// The package is named as a source checkout rather than as a directory
     /// tree. A tree digest is every byte under the root, which for a package
@@ -124,7 +135,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
     /// Manifest declarations for tooling that emits a platform-specific
     /// derivative of the workspace package.
     public var rootPackage: Package? {
-        guard case .resolved(let root, let packages) = storage else { return nil }
+        guard case .resolved(let root, let packages, _) = storage else { return nil }
         return packages.first { $0.root == root }
     }
 
@@ -132,7 +143,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
         switch storage {
         case .packageWide(let inputs):
             return inputs
-        case .resolved(let root, let packages):
+        case .resolved(let root, let packages, let pins):
             let packageByRoot = Dictionary(
                 uniqueKeysWithValues: packages.map { ($0.root, $0) })
             guard let rootPackage = packageByRoot[root],
@@ -145,7 +156,8 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
             }
             return inputs(
                 roots: product.targets.map { (root, $0) },
-                packageByRoot: packageByRoot) + [
+                packageByRoot: packageByRoot,
+                pins: pins) + [
                     .string(
                         name: "swift-product:\(rootPackage.identity):\(product.name)",
                         value: product.manifestConfiguration)
@@ -169,7 +181,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
                     []
                 }
             }
-        case .resolved(let root, let packages):
+        case .resolved(let root, let packages, let pins):
             let packageByRoot = Dictionary(
                 uniqueKeysWithValues: packages.map { ($0.root, $0) })
             guard let rootPackage = packageByRoot[root],
@@ -211,10 +223,9 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
                     preconditionFailure(
                         "Swift package graph has no target \(name) in \(package.identity)")
                 }
-                if package.isLocal {
-                    paths.insert(package.root.appending("Package.swift"))
-                    paths.insert(target.path)
-                }
+                paths.insert(package.root.appending("Package.swift"))
+                paths.insert(target.path)
+                if target.readsPinnedDependencies, let pins { paths.insert(pins) }
                 for dependency in target.targetDependencies {
                     visitTarget(dependency, in: package)
                 }
@@ -250,7 +261,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
                     nil
                 }
             }
-        case .resolved(let root, let packages):
+        case .resolved(let root, let packages, _):
             var roots: Set<FilePath> = []
             for package in packages {
                 for target in package.targets {
@@ -278,7 +289,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
         switch storage {
         case .packageWide:
             return []
-        case .resolved(_, let packages):
+        case .resolved(_, let packages, _):
             var roots: Set<FilePath> = []
             for package in packages {
                 for target in package.targets {
@@ -301,7 +312,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
             return inputs.compactMap { input in
                 if case .file(let path) = input { path } else { nil }
             }
-        case .resolved(_, let packages):
+        case .resolved(_, let packages, _):
             return packages.map { $0.root.appending("Package.swift") }
                 .sorted { $0.string < $1.string }
         }
@@ -311,7 +322,7 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
         switch storage {
         case .packageWide(let inputs):
             return inputs
-        case .resolved(let root, let packages):
+        case .resolved(let root, let packages, let pins):
             let packageByRoot = Dictionary(
                 uniqueKeysWithValues: packages.map { ($0.root, $0) })
             guard let rootPackage = packageByRoot[root] else {
@@ -321,13 +332,15 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
                 roots: rootPackage.targets.filter(\.isTest).map {
                     (root, $0.name)
                 },
-                packageByRoot: packageByRoot)
+                packageByRoot: packageByRoot,
+                pins: pins)
         }
     }
 
     private func inputs(
         roots: [(FilePath, String)],
-        packageByRoot: [FilePath: Package]
+        packageByRoot: [FilePath: Package],
+        pins: FilePath?
     ) -> [ArtifactInput] {
         struct TargetID: Hashable {
             let packageRoot: FilePath
@@ -375,6 +388,9 @@ public struct SwiftPackageSourceGraph: Hashable, Sendable {
                     name: "swift-target:\(package.identity):\(target.name)",
                     value: target.manifestConfiguration))
             sourcePathsByPackage[package.root, default: []].insert(target.path)
+            if target.readsPinnedDependencies, let pins {
+                manifestInputs.insert(.file(pins))
+            }
             for dependency in target.targetDependencies {
                 visitTarget(dependency, in: package)
             }

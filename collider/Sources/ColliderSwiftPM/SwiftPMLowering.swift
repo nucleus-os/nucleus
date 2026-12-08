@@ -183,8 +183,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
             products: [],
             prebuildTargets: [],
             arguments: [lock.string])
-        var hostEnvironment = environment
-        hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
+        let hostEnvironment = environment
         let command = CommandSpec(
             executable: invocation.swiftExecutable,
             arguments: [
@@ -438,10 +437,9 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     + "swift-backtrace=/opt/swift/usr/libexec/swift/linux/swift-backtrace"
             ]
             : [:]
-        var hostEnvironment = environment.merging(invocation.context.execution.environment) {
+        let hostEnvironment = environment.merging(invocation.context.execution.environment) {
             $1
         }
-        hostEnvironment.removeValue(forKey: "NUCLEUS_SWIFT_SOURCE_ID")
         let processes = operations.enumerated().map { index, operation in
             let results =
                 recordsTestResults

@@ -121,28 +121,27 @@ validate. A discovered input that changed or disappeared re-executes the action.
 Discovered inputs are available to every action, planned or catalog-stage, and
 the planner treats a changed one as an unclean task.
 
-The Swift package graph the catalog consumes is one such stage. One query to the
-host build of the pinned SwiftPM driver loads every package root the workspace
-builds from -- the Nucleus root, the assembler root, and the engine root, as
-far as they exist -- and its discovered inputs are every manifest and resolution
-file the load read. An unchanged checkout therefore reuses the graph on a digest
-check, and one changed manifest or pin re-executes the query once. The query and
-its task state belong to one set of absolute roots, because the graph names
-absolute paths; each root's dependency checkouts resolve into a scratch named by
-the root's placement-independent path, so two checkouts of one revision share
-them. Collider maps the driver's document directly onto
-`SwiftPackageSourceGraph` and never reconstructs package structure or settings
-from `describe` or `dump-package` output.
+The Swift package graph the catalog consumes is one such stage. It runs the
+toolchain's own `swift package dump-package` on every package root the
+workspace builds from -- the Nucleus root, the assembler root, and the engine
+root, as far as they exist -- and on every package they reach by path, and its
+discovered inputs are every manifest it evaluated. Dumping a manifest resolves
+nothing, so the query needs no network and no checkouts. Remote dependencies
+are not described: the root's `Package.resolved` fixes their sources, and a
+target that reaches one reads that file. An unchanged checkout reuses the graph
+on a digest check, and one changed manifest re-executes the query once. The
+query and its task state belong to one set of absolute roots, because the graph
+names absolute paths. Each target, product, and package is identified by its
+own declaration in the encoding `dump-package` prints, serialized canonically,
+in `SwiftPackageSourceGraph`.
 
 Linux SwiftPM actions run the host's stock `swift` at `/opt/swift`, as macOS
 actions run Xcode's. A build whose package has a `Package.resolved` runs after
 a networked task resolves that exact closure into its scratch and the store's
 dependency cache, and builds with `--disable-automatic-resolution`, so it never
 resolves itself. SwiftBuild is upstream `swiftlang/swift-build` at the pinned
-release, pinned by SwiftPM's own `Package.resolved`. The package graph query
-still runs through `swift-nucleus-driver` in Collider's SwiftPM build, which
-Phase 9 of the [simplification plan](collider-architecture-simplification-plan.md)
-builds once per toolchain.
+release, as the toolchain ships it. Nucleus carries no SwiftPM or SwiftBuild
+fork.
 
 Collider cache identities use one `IdentityEncoder`. Values are appended in
 semantic source order with explicit primitive discriminators and unambiguous

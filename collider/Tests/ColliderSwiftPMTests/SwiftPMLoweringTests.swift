@@ -467,69 +467,6 @@ private func executeWithSwiftPM(
     #expect(Set(results).count == 2)
 }
 
-@Test func hostSwiftPMDoesNotReceiveTargetSDKSourceIdentities() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "collider-host-swift-environment-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let package = directory.appendingPathComponent("package")
-    let tools = directory.appendingPathComponent("tools")
-    let scratch = directory.appendingPathComponent("scratch")
-    try FileManager.default.createDirectory(
-        at: package, withIntermediateDirectories: true)
-    try FileManager.default.createDirectory(
-        at: tools, withIntermediateDirectories: true)
-    try Data("// swift-tools-version: 6.4\n".utf8).write(
-        to: package.appendingPathComponent("Package.swift"))
-
-    let observedRuntime = directory.appendingPathComponent("runtime-source-identity")
-    let swift = tools.appendingPathComponent("swift")
-    let script = """
-        #!/bin/sh
-        set -eu
-        \(fakeSwiftBinPathResponse)
-        printf '%s' "${NUCLEUS_SWIFT_SOURCE_ID-unset}" > "\(observedRuntime.path)"
-        mkdir -p "\(scratch.path)"
-        """
-    try Data(script.utf8).write(to: swift)
-    try FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: swift.path)
-
-    let packageRoot = FilePath(package.path)
-    let invocation = SwiftPMInvocation(
-        context: SwiftBuildContext(
-            packageRoot: packageRoot,
-            configuration: .debug,
-            target: .host(identity: "arm64-macos"),
-            toolchainIdentity: "fixture-toolchain"),
-        scratchPath: FilePath(scratch.path))
-    let task = TaskDeclaration(
-        id: TaskID(rawValue: "fixture.host-environment"),
-        component: ComponentID(rawValue: "fixture"),
-        swiftProducts: [
-            SwiftProductRequirement(
-                package: "fixture",
-                product: "FixtureProduct",
-                packageRoot: packageRoot,
-                invocation: invocation,
-                inputs: [],
-                environment: [
-                    "PATH": "\(tools.path):/usr/bin:/bin",
-                    "NUCLEUS_SWIFT_SOURCE_ID": "target-sdk-source",
-                ])
-        ])
-
-    _ = try await executeWithSwiftPM(
-        graph: TaskGraph([task]),
-        selected: [task.id],
-        stateRoot: FilePath(directory.appendingPathComponent("state").path))
-
-    #expect(
-        try String(contentsOf: observedRuntime, encoding: .utf8)
-            == "unset")
-}
-
-/// A host build is identified like a container build: an unchanged one is
-/// reused, and a different toolchain hands it back to SwiftPM.
 @Test func unchangedHostBuildIsReusedUntilItsToolchainChanges() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-warm-host-swift-\(UUID().uuidString)")

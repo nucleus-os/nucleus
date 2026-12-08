@@ -14,7 +14,7 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 - `compositor/`, `shell/`, `session/`, `config/`, `platform-linux/`: the Linux desktop.
 - `engine/`: the real-time 3D engine (`NucleusEngine`).
 - `collider/`, `collider/engine/`: the build tool, two Swift packages.
-- `swift-sdk/`: the Swift toolchain source closure and target SDK inputs.
+- `swift-sdk/`: the pinned Swift toolchain and the Linux host's build inputs.
 - `integration-tests/`: fixtures that consume Nucleus as a third party would.
 - `sdk-package/`: what the published `nucleus-sdk` package carries at its
   root, including its agent skill.

@@ -178,8 +178,6 @@ The React Native JavaScript workspace under `react-native/` uses Bun and `bun.lo
 
 The native C++ stack is staged into per-target SDK roots such as `nucleus-native-sdk/linux-x86_64`, split into `render` (owned by `core/`), `rn` (owned by `react-native/`), and `wayland` (owned by `swift-wayland/`). Skia, Wayland, Hermes, React Native C++, and their compiler caches build in component- and target-specific Collider workspaces; only finished libraries, generated public headers, pkg-config metadata, and required host tools enter the staged SDK.
 
-The Swift source closure under `swift-sdk/source/` points modified repositories at genuine `nucleus-os` forks and unmodified ones at canonical upstreams. Collider validates that source but never selects, fetches, resets, cleans, patches, or materializes it.
-
 Collider owns declared task graphs, planning, execution, artifact identity, locks, and records. Underlying build systems retain their own incremental state. Source submodules are validated pinned inputs and are never mutated by Collider.
 
 Collider installs one executable on each host. `ColliderCLI` owns the single

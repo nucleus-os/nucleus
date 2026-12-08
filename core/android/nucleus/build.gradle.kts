@@ -19,8 +19,6 @@ dependencies {
 }
 
 val coreRoot = layout.projectDirectory.dir("../..")
-val nucleusSourceId = providers.gradleProperty("nucleus.swiftSourceId")
-    .orElse(providers.environmentVariable("NUCLEUS_SWIFT_SOURCE_ID"))
 val nucleusNativeLibrary = providers.gradleProperty("nucleus.nativeLibrary")
 val swiftJavaNativeLibrary = providers.gradleProperty("nucleus.swiftJavaLibrary")
 val nucleusGeneratedJava = providers.gradleProperty("nucleus.generatedJava")
@@ -80,9 +78,6 @@ abstract class WriteNucleusAndroidMetadata : DefaultTask() {
     @get:Input
     abstract val targetSdkVersion: Property<String>
 
-    @get:Input
-    abstract val sourceId: Property<String>
-
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -99,7 +94,6 @@ abstract class WriteNucleusAndroidMetadata : DefaultTask() {
             abi=arm64-v8a
             minSdk=${minSdkVersion.get()}
             targetSdk=${targetSdkVersion.get()}
-            swiftSourceId=${sourceId.get()}
             nativeLibrary=libnucleus-android.so
             cxxRuntime=libc++_shared.so
             viewClass=dev.nucleus.android.NucleusView
@@ -175,7 +169,6 @@ extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExten
             variantName.set(variant.name)
             minSdkVersion.set(nucleusMinSdkVersion)
             targetSdkVersion.set(nucleusTargetSdkVersion)
-            sourceId.set(nucleusSourceId)
             outputDirectory.set(layout.buildDirectory.dir("generated/assets/${variant.name}"))
         }
         variant.sources.jniLibs?.addGeneratedSourceDirectory(

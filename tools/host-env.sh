@@ -21,25 +21,6 @@ esac
 source "$nucleus_workspace_root/tools/host-platform-env.sh"
 
 nucleus_toolchain=""
-nucleus_source_index="$(
-  git -C "$nucleus_workspace_root" ls-files --stage -- swift-sdk/source \
-    | awk '$1 == "160000" {
-        sub(/^swift-sdk\/source\//, "", $4)
-        print $1, $2, $4
-      }'
-)"
-if [[ -z "$nucleus_source_index" ]]; then
-  echo "error: the Swift source gitlink graph is missing" >&2
-  return 127 2>/dev/null || exit 127
-fi
-if command -v sha256sum >/dev/null 2>&1; then
-  nucleus_source_digest="$(printf '%s\n' "$nucleus_source_index" | sha256sum)"
-else
-  nucleus_source_digest="$(printf '%s\n' "$nucleus_source_index" | shasum -a 256)"
-fi
-nucleus_source_id="${nucleus_source_digest%% *}"
-nucleus_source_id="${nucleus_source_id:0:24}"
-export NUCLEUS_SWIFT_SOURCE_ID="$nucleus_source_id"
 if [[ "$(uname -s)" == Darwin ]]; then
   nucleus_swiftc="$(xcrun --find swiftc 2>/dev/null)" || {
     echo "error: full Xcode 27 with Swift 6.4 must be selected" >&2
@@ -87,5 +68,5 @@ export NUCLEUS_NATIVE_SDK_ROOT
 
 unset nucleus_tool_prefix
 unset nucleus_host_env_source nucleus_workspace_root
-unset nucleus_fnm_environment nucleus_source_index nucleus_source_digest
-unset nucleus_generator_source_id nucleus_toolchain nucleus_swiftc nucleus_source_id
+unset nucleus_fnm_environment
+unset nucleus_generator_source_id nucleus_toolchain nucleus_swiftc

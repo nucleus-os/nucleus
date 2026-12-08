@@ -269,8 +269,8 @@ every Linux identity.
 Setup on Linux requires Ubuntu x86_64, initializes absent submodules, installs
 the declared packages and swift.org's pinned Swift 6.4 where the host has none,
 builds Collider, and installs the launcher; the store lives in the account's
-XDG base directories. `collider doctor` checks Swift 6.4, the SwiftPM driver,
-the declared packages, and the sandbox's namespaces. A hosted runner runs the
+XDG base directories. `collider doctor` checks Swift 6.4, the declared
+packages, and the network namespace. A hosted runner runs the
 same setup.
 
 On that role, with the host's x86_64 tools, Collider builds and runs the

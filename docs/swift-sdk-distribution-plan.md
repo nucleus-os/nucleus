@@ -348,8 +348,7 @@ transitive dependency. When both runner images carry it:
   Linux targets on macOS;
 - `SDKSourceClosure` carries each dependency's condition as the root manifest
   writes it, and its per-edge condition pass, the invariant it enforces, and
-  the Phase 7 paragraph describing them are deleted;
-- the SwiftPM fork rebases onto the 6.4.4 release.
+  the Phase 7 paragraph describing them are deleted.
 
 Gate: protected-main verification passes; the macOS sample check builds no
 Linux target against the regenerated SDK; the Linux consumer and Linux sample
