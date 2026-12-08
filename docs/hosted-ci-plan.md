@@ -592,10 +592,17 @@ This phase:
   explicit C++-interop module builds break, or records which targets stay
   uncached and why.
 
-The phase opens by confirming, on each role's runner, that the toolchain
-reports `compilation-caching` and that `-cache-compile-job` builds a C++-interop
-target. If swift.org 6.4's Linux toolchain lacks either, the Linux role waits
-for the release that has it and this plan records that.
+The opening probe passed on both roles' toolchains. Xcode 27's toolchain and
+swift.org 6.4.3's Ubuntu 26.04 toolchain both declare `compilation-caching` in
+`share/swift/features.json`. A Swift file importing a C++ module (`std::vector`)
+under `-cxx-interoperability-mode=default`, built by the driver with
+`-explicit-module-build -cache-compile-job` and the built-in CAS, missed on the
+first build and hit on the second from an empty build directory at the same
+path, on macOS arm64 and on swift.org 6.4.3 x86_64 Linux. The cache key
+includes the module cache and output paths, so builds keep stable paths, as
+Collider's placement already does. The toolchain therefore caches C++-interop
+compiles; what excludes them is only swift-build's default, which the override
+above lifts.
 
 Gate: on each role, rebuilding the runtime after a one-line change in a Swift
 file of `NucleusRender`, with an empty build tree and a warm CAS, compiles only
