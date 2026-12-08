@@ -472,7 +472,7 @@ Delete from the repository:
   process run across the user switch is privileged, where the Swift runtime
   refuses to backtrace. With the switch gone, Collider runs every process it
   starts with `SWIFT_BACKTRACE=enable=yes,interactive=no`, so a crash in any
-  build tool or test prints every thread's backtrace and never waits for
+  build tool or test prints the crashed thread's backtrace and never waits for
   input, and Linux test processes stop setting it on their own.
 
 Collider runs in-process in the invoking account against that account's own

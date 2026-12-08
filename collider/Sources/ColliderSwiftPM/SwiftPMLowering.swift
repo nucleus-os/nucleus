@@ -439,7 +439,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 // Named outright: the test binaries' runtime does not sit
                 // beside the toolchain's libexec, where the runtime looks.
                 "SWIFT_BACKTRACE":
-                    "enable=yes,interactive=no,color=no,threads=all,"
+                    "enable=yes,interactive=no,color=no,threads=crashed,"
                     + "swift-backtrace=/opt/swift/usr/libexec/swift/linux/swift-backtrace"
             ]
             : [:]
