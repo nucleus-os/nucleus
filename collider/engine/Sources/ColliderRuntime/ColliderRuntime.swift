@@ -171,7 +171,12 @@ public actor ColliderRuntime {
             try FileManager.default.createDirectory(
                 atPath: effect.directory.string, withIntermediateDirectories: true)
         }
-        return linuxNetworkNamespace?.wrapping(command, requirements: requirements) ?? command
+        // Only an action that declares no network loses it; a download or a
+        // pinned fetch keeps the host's.
+        guard requirements.networkAccess == .none, let linuxNetworkNamespace else {
+            return command
+        }
+        return linuxNetworkNamespace.wrapping(command, requirements: requirements)
     }
 
     public func shutdown() async {

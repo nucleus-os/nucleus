@@ -69,6 +69,8 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
                     scope: .input(skia.appending("sync-deps.disable"))),
                 ActionEffect(.readWrite, scope: .publication(destination)),
             ],
+            // Each dependency is fetched at the exact commit DEPS pins.
+            networkAccess: .contentAddressed,
             executionPlatform: .host)
     }
 
