@@ -163,6 +163,9 @@ package with the executable, the Swift runtime and native DLLs, Hermes
 bytecode, fonts, assets, and notices, and publishes it to the product store.
 A signing job in a protected environment signs it with Authenticode and
 publishes it. Locally dirty or non-`main` packages never qualify for delivery.
+The MSIX package identity and its executable names come from the single product
+identity definition in the
+[runtime architecture](nucleus-runtime-architecture.md#product-identity).
 
 Gate: protected-main verification builds Windows and runs its GPU-free tests
 on hosted Windows runners; the signed MSIX packages of the Swift and React

@@ -311,6 +311,9 @@ tree mounted.
   chose for the SDK through npm trusted publishing from the `nucleus-sdk`
   environment. The packages publish before the version tag is pushed, so no
   tag names a version npm does not serve.
+- The npm package names, the Release asset names, and the product names the
+  runtime publishes come from the single product identity definition in the
+  [runtime architecture](nucleus-runtime-architecture.md#product-identity).
 - The `nucleus-sdk` skill in `sdk-package/skills` teaches the `ReactView`
   application shape, the plugin, and the version coupling.
 

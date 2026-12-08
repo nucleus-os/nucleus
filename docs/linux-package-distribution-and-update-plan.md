@@ -374,6 +374,12 @@ from the public half of the explicit signing identity. They carry repository
 configuration, the active public key, and the key-transition contract and are
 themselves members of the signed snapshot.
 
+Before the first signed snapshot, every installed name -- executable and
+library basenames, systemd units, `share/nucleus`, the reverse-DNS identifier,
+and the environment-variable prefix -- comes from the single definition the
+[runtime architecture](nucleus-runtime-architecture.md#product-identity)
+requires; today each is spelled out in four to six Swift files.
+
 Gate: concurrent reservations produce unique monotonically ordered versions;
 same-reservation retries reproduce the same version and never consume a new
 sequence; abandoned reservations are never reused; every package manager orders

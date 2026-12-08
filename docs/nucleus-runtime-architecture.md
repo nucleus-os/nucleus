@@ -136,6 +136,33 @@ The launcher owns XDG roots, the private runtime directory, private session bus,
 
 The configuration service is the only reader/writer of the user desktop JSON document. It validates `NucleusConfiguration` and publishes typed render-server and shell projections with epoch/generation identity. Invalid reloads preserve the last valid generation.
 
+## Product identity
+
+Each deployable name has one definition, and every producer and consumer reads
+it there: product and display names, executable and library basenames,
+systemd units, the reverse-DNS identifier, the environment-variable prefix,
+package names, and owned filesystem leaves. Call sites ask for a semantic
+location -- the configuration file, runtime installation metadata, the session
+capability directory, a cache root -- and never append `nucleus`, `.nucleus`,
+`share/nucleus`, or a basename themselves. Swift consumers share one
+`package`-visible definition; the Android Gradle and JNI build reads one
+constants file generated from it. Centralization does not mean
+configurability: the definition is not a rebranding switch.
+
+| Class | Treatment |
+|---|---|
+| Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusReactRuntime`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
+| Other source or binary contracts (`NucleusConfig`, `NucleusControlProtocol`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
+| User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, `nucleus-session`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
+| Developer tools (`collider` and its packages) | Their own product contract. |
+| Internal implementation | Domain names (`RuntimeInstallation`, `SessionCapability`), never a product prefix to show ownership. |
+| Specification and upstream names (XDG, D-Bus, Wayland, Vulkan) | Preserved exactly. |
+
+Protocol-local names stay neutral where their boundary already disambiguates
+them: `control.sock`, `wayland-0`, `environment.sh`. A rename migrates
+persisted user state once or resets it; caches and checkout-local state reset,
+runtime state never migrates, and no aliases or dual reads are added.
+
 ## Toolchains and artifacts
 
 macOS uses Xcode, and the Mac runs no containers. Linux x86_64 builds
