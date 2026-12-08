@@ -411,7 +411,12 @@ private struct TaskIdentityResolutions {
     ) async throws -> ArtifactDigest {
         let paths = paths.sorted { $0.string < $1.string }
         if let digest = sourceCheckoutClosureDigests[paths] { return digest }
-        let digest = try await services.digestSourceCheckoutClosure(paths)
+        let digest = try await hashing(
+            "source checkout closure",
+            FilePath(paths.map(\.string).joined(separator: ", "))
+        ) {
+            try await services.digestSourceCheckoutClosure(paths)
+        }
         sourceCheckoutClosureDigests[paths] = digest
         return digest
     }
@@ -456,7 +461,9 @@ private struct TaskIdentityResolutions {
                 $0.name < $1.name
             })
         if let identity = semanticTools[key] { return identity }
-        let identity = try services.semanticToolIdentity(executable, environment)
+        let identity = try hashing("semantic tool", FilePath(String(describing: executable))) {
+            try services.semanticToolIdentity(executable, environment)
+        }
         semanticTools[key] = identity
         return identity
     }
