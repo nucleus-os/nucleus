@@ -431,9 +431,10 @@ public struct SwiftPMLowering: TaskPlanLowering {
         operations: [SwiftPMOperation],
         recordsTestResults: Bool = false
     ) throws -> AnyColliderAction {
-        // A Linux test process that crashes prints the backtrace of every
-        // thread to the stage log, so a trap names where it happened.
-        let testEnvironment =
+        // A test process that crashes prints the backtrace of every thread to
+        // the stage log, so a trap names where it happened. Every process of
+        // the action shares the environment.
+        let environment =
             recordsTestResults
             ? environment.merging(
                 ["SWIFT_BACKTRACE": "enable=yes,interactive=no,color=no,threads=all"],
@@ -499,7 +500,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                             ],
                             workingDirectory: FilePath(
                                 invocation.executionPackageRoot),
-                            environment: testEnvironment)),
+                            environment: environment)),
                     testResults: results,
                     driverRequest: SwiftPMDriverRequest(
                         invocation: invocation,
@@ -528,7 +529,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                                     ["--xunit-output", $0.string]
                                 } ?? []),
                             workingDirectory: FilePath(invocation.executionPackageRoot),
-                            environment: testEnvironment)),
+                            environment: environment)),
                     testResults: results,
                     driverRequest: nil,
                     requestPath: nil,
