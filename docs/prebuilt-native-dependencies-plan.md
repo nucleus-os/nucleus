@@ -1,15 +1,15 @@
 # Prebuilt Native Dependencies Plan
 
-Status: active.
+Status: active; Phase 1 landed and awaits its gate.
 
 ## Invariant
 
-Protected main never compiles third-party native code. Skia, Hermes, and the
-React Native C++ core (folly, glog, fmt, double-conversion, fast_float,
-ReactCommon, yoga, worklets, reanimated) arrive as prebuilt, attested
-artifacts, one per dependency and platform, keyed by a **fingerprint** of the
-inputs that decide their bytes. Nucleus's own native code -- the Graphite and
-text bridges, the React runtime and its C++ bridge -- stays in the build that
+Protected main's verification never compiles third-party native code. Skia,
+Hermes, and the React Native C++ core (folly, glog, fmt, double-conversion,
+fast_float, ReactCommon, yoga, worklets, reanimated) arrive as prebuilts, one
+per dependency and platform, keyed by a **fingerprint** of the inputs that
+decide their bytes. Nucleus's own native code -- the Graphite and text
+bridges, the React runtime and its C++ bridge -- stays in the build that
 changes with it.
 
 A prebuilt carries its static libraries, its executables (`hermesc`), and every
@@ -17,10 +17,16 @@ header a consumer compiles against, laid out as the consumer's search paths
 name them. Consumers read the prebuilt in place of the checkouts and build
 directories they read before; no consumer reads a third-party native checkout.
 
-Collider owns both sides. The **producer** graph builds a prebuilt from source
-and packages it; only `.github/workflows/native-deps.yml` publishes it. The
-**consumer** graph -- every build, test, and SDK task -- fetches a prebuilt by
-its fingerprint and never schedules the producer.
+Collider owns both sides, in the `native-deps` component. Each recipe
+contributes its dependencies' definitions and builds. The **consumer** task
+`native-deps.<name>.<platform>` installs a prebuilt into
+`<cache>/native-deps/<name>-<platform>/tree`; every build, test, and SDK task
+reads that tree. The **producer** side -- the recipe's build, exporting into
+`<cache>/native-builds/<name>-<platform>`, and the packaging task
+`native-deps.package.<name>.<platform>`, writing
+`<cache>/native-deps/<name>-<platform>/builds/<fingerprint>` -- is reached only
+by `collider build native-deps`. `collider bootstrap native-deps` reaches only
+the consumers. A consumer runs on the role that builds its prebuilt.
 
 ## Fingerprint
 
@@ -28,14 +34,13 @@ A fingerprint is the digest of a declared, ordered list of named values, and
 nothing else:
 
 - the commit each third-party submodule's gitlink pins in the index;
-- the content of each file that decides the build: the React Native
-  `package.json`, `bun.lock`, and `patches/*`, the repository's
-  `core/swiftpm/cmake/reactnative/CMakeLists.txt`,
-  `tools/merge-static-archives.sh`, and `swift-sdk/toolchain-inputs.json`;
-- the recipe's build arguments (gn and CMake arguments, ninja targets,
-  definitions) as strings;
-- the target platform, and for macOS the Xcode major version and deployment
-  target;
+- the content of each file that decides the build, such as
+  `swift-sdk/toolchain-inputs.json`, and for React Native its `package.json`,
+  `bun.lock`, `patches/*`, `core/swiftpm/cmake/reactnative/CMakeLists.txt`, and
+  `tools/merge-static-archives.sh`;
+- the recipe's build arguments (gn and CMake arguments, ninja targets, archive
+  lists) and pinned toolchain versions, such as the Android NDK's, as strings;
+- the dependency's name and platform;
 - a recipe revision integer, raised in the change that alters build logic the
   values above do not capture.
 
@@ -46,63 +51,61 @@ these builds, because identity follows the runner image and rebuilt them on
 every image update. Producer and consumer compute the fingerprint with the same
 function, from a checkout that need not contain the submodules.
 
+The consumer task's identity is the fingerprint alone, so the task product
+store is the registry: a consumer is fetched by identity like any task, and
+protected main's attested product serves every machine whose declared inputs
+match. Executed instead, it installs the local producer build for its
+fingerprint, and with none fails naming `collider build native-deps`.
+
 ## Artifacts
 
 | Name | Platforms | Contents |
 |---|---|---|
-| `skia` | `macos-arm64`, `linux-x86_64`, `android-arm64` | `lib/` with the archives `skiaArchives(for:)` names, including `libicu.a`; `include/skia/` holding the header files of Skia's `include`, `src`, and `modules` and of every DEPS checkout, in Skia's source layout |
-| `react-native` | `linux-x86_64` | `lib/rn/{release,development}/` with Hermes, glog, and the React Native runtime archives; `lib/rn/support/`; `bin/hermesc`; `include/` with the header trees `rn.native-sdk` links today, except the two Nucleus-owned ones |
+| `skia` | `macos-arm64`, `linux-x86_64`, `android-arm64` | `lib/` with the archives `skiaArchives(for:)` names, including `libicu.a`; `include/skia/` holding the header files of Skia's `include`, `src`, `modules`, and `third_party`, and of every DEPS checkout, in Skia's source layout |
+| `react-native` | `linux-x86_64` | `lib/rn/{release,development}/` with Hermes, glog, and the React Native runtime archives; `lib/rn/support/`; `bin/hermesc`; `include/` with the header trees `rn.native-sdk` links, except the two Nucleus-owned ones |
 
-Each prebuilt is one OCI artifact in `ghcr.io/nucleus-os/native-deps`, tagged
-`<name>-<platform>-<fingerprint>`, with one tar layer, attested by
-`native-deps.yml` on `refs/heads/main`. The tag is the only version a prebuilt
-has: producer and consumer are deployed independently, which is the stated
-reason it exists.
+## CI
 
-A consumer installs a prebuilt once into
-`<cache>/native-deps/<name>/<platform>/<fingerprint>` and links the SDK paths
-consumers read (`render/`, `rn/`) to it. An installed fingerprint is never
-fetched again. A developer changing a dependency builds the producer locally
-with `collider build native-deps`, which installs into the same place under the
-new fingerprint, so the consumer graph uses it without a registry.
+`ci.yml`'s `native-deps-linux` and `native-deps-macos` jobs run before each
+role's verify jobs. Each runs `collider bootstrap native-deps`, a product fetch
+per fingerprint; only when one misses does it run `collider build native-deps`,
+which builds, packages, installs, and publishes the missing prebuilts. They are
+jobs of `ci.yml` rather than a workflow of their own because the product store
+accepts only products attested by `ci.yml` on `refs/heads/main`.
 
-## Phase 1: Fingerprints and the Consumer Fetch
+## Phase 1: Skia
 
-Add `NativeDependency` (name, platform, fingerprint inputs) and the fingerprint
-function to Collider, with the definitions of `skia` and `react-native` in their
-recipes. Add the consumer task `native-deps.<name>.<platform>`: its identity is
-the fingerprint, its action installs the prebuilt from the local install or the
-registry (verifying the attestation as the product store does), and its outputs
-are the SDK paths the render and React Native SDK tasks publish today.
+Landed: `NativeDependency` and its fingerprint; the `native-deps` component
+with its consumer and packaging tasks; Skia's three prebuilts; the render SDK
+links, SwiftPM search and link paths, macOS XCFramework assembly, Linux Skia
+SDK bundle, and Hermes's ICU reading the installed tree; the CI jobs above.
+Collider's tests cover the fingerprint (stable for equal inputs; changed by a
+gitlink, file, argument, or revision; computable without submodules),
+packaging and install, and that `verify all` reaches no Skia build, DEPS
+materialization, or gn and ninja download while `build native-deps` reaches
+every one.
 
-Gate: Collider's tests cover the fingerprint (stable for equal inputs, changed
-by a gitlink, patch, argument, or revision change, and computable without
-submodules) and the install (an installed fingerprint makes no request; a
-missing one is fetched, verified, and unpacked atomically).
+Gate: protected main's first run publishes the three Skia prebuilts from the
+`native-deps` jobs; the next run's `native-deps` jobs fetch all three and build
+nothing, and no verify job builds Skia.
 
-## Phase 2: The Producer Graph and Its Workflow
+## Phase 2: React Native
 
-Move the Skia and React Native native build tasks, Skia's DEPS
-materialization, the gn and ninja downloads, and Hermes's ICU edge into a
-`native-deps` component whose packaging task assembles each artifact's tree and
-publishes it. `native-deps.yml` runs as a reusable workflow: per platform it
-lists the fingerprints the registry lacks, builds only those, publishes, and
-attests. `ci.yml` calls it after admission, and every verify job waits on it;
-with nothing missing it finishes in about a minute.
+Move Hermes, glog, the React Native C++ runtime, and its support libraries
+behind a `react-native` prebuilt for `linux-x86_64`: the recipe contributes the
+dependency to the `native-deps` component, its builds export under
+`native-builds`, and `rn.native-sdk` links the installed tree. Hermes reads ICU
+from the Skia prebuilt.
 
-Gate: a `native-deps.yml` run publishes all four artifacts, and a second run
-over the same revision builds nothing.
+Gate: protected main's sweep builds no React Native C++ or Hermes, and the
+planner test covers the React Native producer tasks.
 
-## Phase 3: Consumers Read Prebuilts
+## Phase 3: Checkouts
 
-Point every consumer at the installed prebuilts: the SwiftPM search and link
-paths, the render and React Native SDK publication, the macOS XCFramework
-assembly, and the Linux Skia SDK bundle, whose header discovery reads the
-prebuilt tree. Delete the consumer graph's edges to the producer, the
-`core-skia-source-materialization` storage, and the third-party native
-submodules from `ci.yml`'s checkout. Collider's planner tests assert that no
-consumer entrypoint reaches a producer task.
+Stop checking out the third-party native submodules (`core/third-party/skia`,
+Hermes, and React Native's native dependencies) in the verify jobs; only the
+`native-deps` jobs check them out, and only when they build.
 
-Gate: protected main's sweep fetches every prebuilt, builds no third-party
-native code, and passes; `ci-architecture.md` and `collider-architecture.md`
-state the producer/consumer split, and this plan is complete.
+Gate: protected main's sweep passes without those submodules;
+`ci-architecture.md` and `collider-architecture.md` state the producer and
+consumer split, and this plan is complete.

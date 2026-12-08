@@ -90,8 +90,7 @@ public enum ReactNativeColliderRecipe {
     package static func prepare(
         in context: RecipeContext,
         native: LinuxHostGraph,
-        skiaExternalSources: ArtifactReference,
-        icuLibraries: [NativeLinuxTarget: ArtifactReference]
+        skia: [NativeLinuxTarget: ArtifactReference]
     ) throws -> PreparedComponent {
         let root = context.componentRoot(descriptor)
         let javascript = try installJavaScriptDependencies(
@@ -118,8 +117,8 @@ public enum ReactNativeColliderRecipe {
             .appending("node_modules")
         for architecture in NativeLinuxTarget.builtArchitectures {
             let target = NativeLinuxTarget(architecture: architecture)
-            guard let icuLibrary = icuLibraries[target] else {
-                throw ReactNativeRecipeFailure.missingICULibrary(target)
+            guard let skia = skia[target] else {
+                throw ReactNativeRecipeFailure.missingSkia(target)
             }
             var hermes: [ReactNativeNativeFlavor: HermesArtifacts] = [:]
             for flavor in ReactNativeNativeFlavor.allCases {
@@ -131,8 +130,7 @@ public enum ReactNativeColliderRecipe {
                     target: target,
                     flavor: flavor,
                     dependencies: javascript.nodeModules,
-                    skiaExternalSources: skiaExternalSources,
-                    icuLibrary: icuLibrary,
+                    skia: skia,
                     builder: native.builder)
                 hermes[flavor] = build
             }
@@ -475,8 +473,7 @@ public enum ReactNativeColliderRecipe {
         target: NativeLinuxTarget,
         flavor: ReactNativeNativeFlavor,
         dependencies: ArtifactReference,
-        skiaExternalSources: ArtifactReference,
-        icuLibrary: ArtifactReference,
+        skia: ArtifactReference,
         builder: LinuxHostConfiguration
     ) throws -> HermesArtifacts {
         let source = root.appending("third-party/hermes")
@@ -488,20 +485,17 @@ public enum ReactNativeColliderRecipe {
             component: "hermes-\(flavor.rawValue)",
             target: target,
             builder: builder)
-        // Derived from the artifact this already consumes rather than from
-        // where the checkout happens to keep it. The externals are no longer
-        // materialized into the Skia submodule, so a path spelled relative to
-        // the checkout would name a directory nothing writes.
-        let icuSource = skiaExternalSources.path.appending("icu/source")
-        let icuLibraryDirectory = icuLibrary.path.removingLastComponent()
+        // Hermes links the ICU Skia builds, from Skia's prebuilt: its archive
+        // beside Skia's and its headers in Skia's DEPS layout.
+        let icuSource = skia.path.appending("include/skia/third_party/externals/icu/source")
+        let icuLibraryDirectory = skia.path.appending("lib")
         var taskBuilder = TaskBuilder(
             id: TaskID(rawValue: "rn.hermes.\(flavor.rawValue).\(target.identifier)"),
             component: ComponentID(rawValue: "rn"))
         taskBuilder.consume(builder.environmentRecord)
         taskBuilder.consume(builder.nativeSysroot)
         taskBuilder.consume(dependencies)
-        taskBuilder.consume(skiaExternalSources)
-        taskBuilder.consume(icuLibrary)
+        taskBuilder.consume(skia)
         let combinedArtifact: ArtifactReference = try taskBuilder.output(
             "combined-library",
             path: combined,
@@ -1033,7 +1027,7 @@ let boostArchiveSHA256 =
 
 package enum ReactNativeRecipeFailure: Error, CustomStringConvertible {
     case invalidBoostSpecification
-    case missingICULibrary(NativeLinuxTarget)
+    case missingSkia(NativeLinuxTarget)
     case missingWorkspaces
     case missingNativeFlavor
 
@@ -1043,8 +1037,8 @@ package enum ReactNativeRecipeFailure: Error, CustomStringConvertible {
             "the native SDK needs the release and development builds of Hermes and ReactCommon"
         case .invalidBoostSpecification:
             "the pinned Boost download specification is invalid"
-        case .missingICULibrary(let target):
-            "React Native is missing Core's ICU artifact for \(target.identifier)"
+        case .missingSkia(let target):
+            "React Native is missing Core's Skia prebuilt for \(target.identifier)"
         case .missingWorkspaces:
             "the React Native workspace manifest declares no workspaces"
         }

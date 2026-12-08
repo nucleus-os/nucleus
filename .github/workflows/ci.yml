@@ -101,7 +101,7 @@ jobs:
   # is what lets every other machine import them, and writes its part of the
   # role's index for the cross-role stage.
   verify-linux-dependencies:
-    needs: admission
+    needs: [admission, native-deps-linux]
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     permissions: &publishing
@@ -238,7 +238,7 @@ jobs:
       - *upload-diagnostics
 
   verify-macos-dependencies:
-    needs: admission
+    needs: [admission, native-deps-macos]
     runs-on: xcode-27
     timeout-minutes: 360
     permissions: *publishing
@@ -289,6 +289,65 @@ jobs:
       - *diagnostics
       - *verify
       - *role-index
+      - *attest
+      - *collect
+      - *upload-diagnostics
+
+  # Third-party native code -- Skia today -- arrives as prebuilts keyed by a
+  # fingerprint of the inputs that decide their bytes, never by the runner
+  # image. Each role first installs its prebuilts from the product store, a
+  # fetch per fingerprint; only when one is missing does it build it from
+  # source and publish it, which happens when a pin, patch, or recipe changes.
+  # The verify jobs install the same products and never build them. These are
+  # jobs of this workflow rather than a workflow of their own because the
+  # store accepts products attested by ci.yml alone.
+  native-deps-linux:
+    needs: admission
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    permissions: *publishing
+    env: *publishing-env
+    strategy: &native-deps-part
+      matrix:
+        include: [{name: native-deps}]
+    steps:
+      - *checkout
+      - *submodules
+      - *compiler-cache
+      - *setup
+      - *diagnostics
+      - &prebuilts
+        name: Install the prebuilt native dependencies
+        id: prebuilts
+        continue-on-error: true
+        run: collider bootstrap native-deps
+      - &build-prebuilts
+        name: Build and publish the missing prebuilts
+        if: ${{ steps.prebuilts.outcome == 'failure' }}
+        env:
+          NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
+        run: collider build native-deps
+      - *attest
+      - *collect
+      - *upload-diagnostics
+
+  native-deps-macos:
+    needs: admission
+    runs-on: xcode-27
+    timeout-minutes: 360
+    permissions: *publishing
+    env: *publishing-env
+    strategy: *native-deps-part
+    steps:
+      - *xcode
+      - *checkout
+      - *submodules
+      - *metal
+      - *compiler-cache
+      - *setup
+      - *diagnostics
+      - *prebuilts
+      - *build-prebuilts
       - *attest
       - *collect
       - *upload-diagnostics

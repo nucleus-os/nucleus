@@ -615,29 +615,13 @@ private func fixtureSandbox(
         nativeSysroot: environmentRecord)
 }
 
-private func fixtureICULibrary(
-    _ target: NativeLinuxTarget,
-    root _: FilePath = FilePath("/workspace/core")
-) throws -> ArtifactReference {
-    var producer = TaskBuilder(
-        id: TaskID(rawValue: "core.skia.\(target.identifier)"),
+private func fixtureSkiaPrebuilt(_ target: NativeLinuxTarget) throws -> ArtifactReference {
+    var consumer = TaskBuilder(
+        id: TaskID(rawValue: "native-deps.skia.\(target.identifier)"),
         component: ComponentID(rawValue: "core"))
-    return try producer.output(
-        "libicu.a",
-        path: FilePath("/cache/native-sdk")
-            .appending("\(target.identifier)/render/lib/skia-graphite/libicu.a"),
-        validation: .regularFile)
-}
-
-private func fixtureSkiaExternalSources(
-    root: FilePath = FilePath("/workspace/core")
-) throws -> ArtifactReference {
-    var producer = TaskBuilder(
-        id: TaskID(rawValue: "core.sources"),
-        component: ComponentID(rawValue: "core"))
-    return try producer.output(
-        "external-sources",
-        path: root.appending("third-party/skia/third_party/externals"),
+    return try consumer.output(
+        "tree",
+        path: FilePath("/cache/native-deps/skia-\(target.identifier)/tree"),
         validation: .nonEmptyDirectory)
 }
 
@@ -690,10 +674,10 @@ private func fixtureReactNativeNodeModules(
 }
 
 /// Nucleus C++ compiled against Skia spells a vendored header the way Skia's
-/// own tree does, from the source root: `third_party/externals/icu/...`. Those
-/// checkouts are materialized outside the submodule the render SDK's include
-/// link points at, so the flags name the root they were materialized under.
-@Test func skiaExternalHeadersAreNamedWhereTheyAreMaterialized() async throws {
+/// own tree does, from the source root: `third_party/externals/icu/...`. The
+/// flags search Skia's prebuilt header tree, which holds those headers at the
+/// same paths, and never a Skia checkout or its DEPS materialization.
+@Test func skiaHeadersAreSearchedInThePrebuilt() async throws {
     let environment = ["HOME": "/tmp/nucleus-fixture"]
     let registry = ComponentRegistry(
         context: WorkspaceContext(
@@ -707,28 +691,20 @@ private func fixtureReactNativeNodeModules(
     let invocation = try await registry.linuxSwiftPMInvocation(
         architecture: .x86_64,
         builder: builder)
-    let materialized = CoreColliderRecipe.skiaMaterializationRoot(
-        cacheRoot: registry.context.cacheRoot)
     let flags = invocation.context.cFlags + invocation.context.cxxFlags
-
-    #expect(flags.contains("-I\(materialized.string)"))
-
-    // Nothing names the copy that used to be written into the submodule.
-    let inTheCheckout = fixtureRepositoryRoot.appending(
-        "core/third-party/skia/third_party/externals"
-    ).string
-    let stale = flags.contains { $0.contains(inTheCheckout) }
-    #expect(!stale, "a compiler flag still names the externals in the checkout")
-
-    // Searched before the staged Skia link, which resolves to the checkout a
-    // previous materialization may have left its own externals in, so the
-    // order decides which tree a root-relative include reaches.
-    let stagedSkia = registry.context.nativeSDKRoot(
+    let skia = registry.context.nativeSDKRoot(
         for: NativeLinuxTarget(architecture: .x86_64)
     ).appending("render/include/skia")
-    let materializedRoot = try #require(flags.firstIndex(of: "-I\(materialized.string)"))
-    let stagedLink = try #require(flags.firstIndex(of: "-I\(stagedSkia.string)"))
-    #expect(materializedRoot < stagedLink)
+
+    #expect(flags.contains("-I\(skia.string)"))
+    #expect(
+        flags.contains(skia.appending("third_party/externals/icu/source/common").string))
+
+    let checkout = fixtureRepositoryRoot.appending("core/third-party/skia").string
+    let materialized = CoreColliderRecipe.skiaMaterializationRoot(
+        cacheRoot: registry.context.cacheRoot
+    ).string
+    #expect(!flags.contains { $0.contains(checkout) || $0.contains(materialized) })
 }
 
 @Test func reactNativeDependencyInstallRunsOnEveryRole() async throws {
@@ -1720,7 +1696,7 @@ private func artifactInput(
     #expect(gnInstall.action?.requirements.artifactTarget == .linuxX86_64)
     let linuxTask = try CoreColliderRecipe.buildSkiaLinux(
         root: root,
-        sdkRoot: FilePath("/cache/native-sdk/linux-x86_64"),
+        exportDirectory: FilePath("/cache/native-deps/skia-linux-x86_64/exports"),
         environment: environment,
         target: linuxX86_64,
         sources: sources,
@@ -1740,7 +1716,7 @@ private func artifactInput(
     #expect(linuxCommands[0].arguments.contains { $0.contains(#"cxx="/usr/bin/clang++""#) })
     let androidTask = try CoreColliderRecipe.buildSkiaAndroid(
         root: root,
-        sdkRoot: FilePath("/cache/native-sdk/android-arm64"),
+        exportDirectory: FilePath("/cache/native-deps/skia-android-arm64/exports"),
         minimumAndroidAPI: 24,
         environment: environment,
         sources: sources,
@@ -1818,7 +1794,7 @@ private func artifactInput(
         builder: builder.base)
     let task = try CoreColliderRecipe.buildSkiaLinux(
         root: root,
-        sdkRoot: sdkRoot,
+        exportDirectory: exportDirectory,
         environment: environment,
         target: NativeLinuxTarget(architecture: .x86_64),
         sources: sources,
@@ -1867,8 +1843,7 @@ private func artifactInput(
         target: target,
         flavor: .release,
         dependencies: dependencies,
-        skiaExternalSources: fixtureSkiaExternalSources(),
-        icuLibrary: fixtureICULibrary(target),
+        skia: fixtureSkiaPrebuilt(target),
         builder: builder)
     let support = try ReactNativeColliderRecipe.buildSupportLibraries(
         root: root,
@@ -1946,9 +1921,7 @@ private func artifactInput(
         target: NativeLinuxTarget(architecture: .x86_64),
         flavor: .release,
         dependencies: fixtureReactNativeNodeModules(root: root),
-        skiaExternalSources: fixtureSkiaExternalSources(),
-        icuLibrary: fixtureICULibrary(
-            NativeLinuxTarget(architecture: .x86_64)),
+        skia: fixtureSkiaPrebuilt(NativeLinuxTarget(architecture: .x86_64)),
         builder: builder
     ).task
     guard let action = task.action else {
@@ -1989,7 +1962,7 @@ private func artifactInput(
     #expect(action.requirements.artifactTarget == .linuxX86_64)
     #expect(
         task.dependencies.contains(
-            TaskID(rawValue: "core.skia.linux-x86_64")))
+            TaskID(rawValue: "native-deps.skia.linux-x86_64")))
 }
 
 @Test func waylandBuildsNativelyAndProducesItsOwnScanner() async throws {
@@ -2091,8 +2064,7 @@ private func artifactInput(
         target: target,
         flavor: .release,
         dependencies: dependencies,
-        skiaExternalSources: fixtureSkiaExternalSources(),
-        icuLibrary: fixtureICULibrary(target),
+        skia: fixtureSkiaPrebuilt(target),
         builder: builder)
     let support = try ReactNativeColliderRecipe.buildSupportLibraries(
         root: root,
@@ -2539,6 +2511,45 @@ func askingToRebuildThePackagesSelectsThePackages() async throws {
                 TaskID(
                     rawValue: "linux.\(architecture.rawValue).package-product-publication")))
     }
+}
+
+/// Protected main's sweep reads every prebuilt native dependency and builds
+/// none: no consumer entrypoint reaches a third-party native build or the
+/// packaging that publishes it. Only `native-deps` does.
+@Test func theVerificationSweepNeverBuildsThirdPartyNativeCode() async throws {
+    let catalog = try await sharedFixtureCatalog()
+    let planner = ColliderPlanner()
+    let tasks = Dictionary(uniqueKeysWithValues: catalog.tasks.map { ($0.id, $0) })
+    func closure(_ requests: [ComponentEntrypointRequest]) throws -> Set<TaskID> {
+        var reached: Set<TaskID> = []
+        var pending = try planner.selectedTasks(in: catalog, requests: requests)
+        while let next = pending.popLast() {
+            guard reached.insert(next).inserted else { continue }
+            pending += tasks[next]?.dependencies ?? []
+        }
+        return reached
+    }
+    let producers: Set<TaskID> = Set(
+        catalog.tasks.map(\.id).filter {
+            $0.rawValue.hasPrefix("native-deps.package.") || $0.rawValue.hasPrefix("core.skia.")
+        })
+    #expect(producers.count == 6)
+    // Skia's sources and build tools serve only its build.
+    let sourceTasks: Set<TaskID> = [
+        CoreTaskIDs.sources, CoreTaskIDs.skiaSourceView, CoreTaskIDs.gnDownload,
+        CoreTaskIDs.macOSGNDownload, CoreTaskIDs.macOSNinjaDownload,
+    ]
+
+    let sweep = try closure(ComponentRegistry.verificationRequests(selection: "all"))
+    #expect(sweep.contains(TaskID(rawValue: "native-deps.skia.linux-x86_64")))
+    #expect(
+        sweep.isDisjoint(with: producers.union(sourceTasks)),
+        "\(sweep.intersection(producers.union(sourceTasks)).map(\.rawValue).sorted())")
+
+    let nativeDependencies = try closure([
+        ComponentEntrypointRequest(entrypoint: .build, selection: "native-deps")
+    ])
+    #expect(producers.isSubset(of: nativeDependencies))
 }
 
 @Test func theVerificationSweepBuildsEverythingSDKPackagingCopiesOut() async throws {

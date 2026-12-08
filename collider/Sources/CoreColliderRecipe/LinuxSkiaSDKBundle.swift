@@ -13,48 +13,26 @@ struct LinuxSkiaSDKBundle {
     static let directoryName = "\(name).artifactbundle"
     static let zipName = "\(directoryName).zip"
 
-    /// A directory the SDK's bridges compile against: `path` beneath the Skia
-    /// checkout or its materialized dependencies, which the bundle merges
-    /// into one header tree.
-    struct HeaderSearchRoot: Equatable, Sendable {
-        enum Tree: Sendable {
-            case checkout
-            case dependencies
-        }
-
-        let tree: Tree
-        let path: String
-
-        /// The directory on the host, beneath the given trees.
-        func directory(checkout: FilePath, dependencies: FilePath) -> String {
-            let root = tree == .checkout ? checkout : dependencies
-            return path.isEmpty ? root.string : root.appending(path).string
-        }
-    }
-
-    /// Where the bridges' Skia includes resolve, in the monorepo's Linux search
-    /// order: the two trees' roots, then the subtrees Skia's own sources search,
-    /// its `src`, its vendored Vulkan headers, and Vulkan Memory Allocator's
-    /// wrapper and header. One list drives both the discovery pass's search
-    /// path and the bundle's `headerPaths`, so a consumer compiles the bridges
-    /// against the directories their headers were found through.
-    static let headerSearchRoots: [HeaderSearchRoot] = [
-        HeaderSearchRoot(tree: .dependencies, path: ""),
-        HeaderSearchRoot(tree: .checkout, path: ""),
-        HeaderSearchRoot(tree: .checkout, path: "src"),
-        HeaderSearchRoot(tree: .checkout, path: "include/third_party/vulkan"),
-        HeaderSearchRoot(tree: .checkout, path: "src/gpu/vk/vulkanmemoryallocator"),
-        HeaderSearchRoot(
-            tree: .dependencies, path: "third_party/externals/vulkanmemoryallocator/include"),
-        HeaderSearchRoot(
-            tree: .dependencies, path: "third_party/externals/vulkan-headers/include"),
+    /// Where the bridges' Skia includes resolve, relative to the prebuilt's
+    /// Skia header tree, in the monorepo's Linux search order: the root, then
+    /// the subtrees Skia's own sources search, its `src`, its vendored Vulkan
+    /// headers, and Vulkan Memory Allocator's wrapper and header. One list
+    /// drives both the discovery pass's search path and the bundle's
+    /// `headerPaths`, so a consumer compiles the bridges against the
+    /// directories their headers were found through.
+    static let headerSearchRoots: [String] = [
+        "",
+        "src",
+        "include/third_party/vulkan",
+        "src/gpu/vk/vulkanmemoryallocator",
+        "third_party/externals/vulkanmemoryallocator/include",
+        "third_party/externals/vulkan-headers/include",
     ]
 
-    /// The bundle's `headerPaths`: each search root within its merged header
-    /// tree, once, in search order.
+    /// The bundle's `headerPaths`: each search root within the bundle's header
+    /// tree, in search order.
     static var headerPaths: [String] {
-        headerSearchRoots.map { $0.path.isEmpty ? "include" : "include/\($0.path)" }
-            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        headerSearchRoots.map { $0.isEmpty ? "include" : "include/\($0)" }
     }
 
     let tasks: [TaskDeclaration]
@@ -63,28 +41,29 @@ struct LinuxSkiaSDKBundle {
     let checksum: ArtifactReference
 
     /// - Parameters:
-    ///   - skia: each Linux target's exported Skia archives.
-    ///   - headerRoots: the Skia checkout and its materialized dependencies,
-    ///     the roots the bundle's header paths are relative to.
+    ///   - skia: each Linux target's prebuilt Skia tree, whose `lib` holds its
+    ///     archives.
+    ///   - headers: the prebuilt whose `include/skia` the bundle's header
+    ///     paths are relative to.
     ///   - bridgeSources: the SDK's C++ sources that include Skia, each beside
     ///     its own `include/` tree.
     init(
         component: ComponentID,
         root: FilePath,
         skia: [NativeLinuxTarget: ArtifactReference],
-        externalSources: ArtifactReference,
-        headerRoots: (checkout: FilePath, dependencies: FilePath),
+        headers skiaTree: ArtifactReference,
         bridgeSources: [FilePath],
         builder: LinuxHostConfiguration,
         lock: TaskLock
     ) throws {
         var tasks: [TaskDeclaration] = []
         var libraries: [(target: NativeLinuxTarget, library: ArtifactReference)] = []
-        for (target, archives) in skia.sorted(by: { $0.key.identifier < $1.key.identifier }) {
+        for (target, tree) in skia.sorted(by: { $0.key.identifier < $1.key.identifier }) {
+            let archives = tree.path.appending("lib")
             let export = root.appending("skia-\(target.identifier)")
             var task = TaskBuilder(
                 id: TaskID(rawValue: "sdk.skia-library.\(target.identifier)"), component: component)
-            task.consume(archives)
+            task.consume(tree)
             task.consume(builder.environmentRecord)
             let library: ArtifactReference = try task.output(
                 "library", path: export.appending("libNucleusSkia.a"), validation: .regularFile)
@@ -96,9 +75,9 @@ struct LinuxSkiaSDKBundle {
                     + #"for archive; do echo "addlib $build/$archive"; done; "#
                     + #"echo save; echo end; } | llvm-ar -M"#,
                 name: "skia-sdk-library",
-                arguments: [archives.path.string, export.string] + requiredArchives,
+                arguments: [archives.string, export.string] + requiredArchives,
                 workingDirectory: export,
-                inputs: [archives.path],
+                inputs: [archives],
                 output: export,
                 builder: builder)
             tasks.append(
@@ -112,21 +91,22 @@ struct LinuxSkiaSDKBundle {
         let headersExport = root.appending("skia-headers")
         var headersTask = TaskBuilder(
             id: TaskID(rawValue: "sdk.skia-headers.linux"), component: component)
-        headersTask.consume(externalSources)
+        headersTask.consume(skiaTree)
+        let headerRoot = skiaTree.path.appending("include/skia")
         headersTask.consume(builder.environmentRecord)
         let headers: ArtifactReference = try headersTask.output(
             "headers", path: headersExport, validation: .nonEmptyDirectory)
         let bridgeDirectories = bridgeSources.map { $0.removingLastComponent() }
             .reduce(into: [FilePath]()) { if !$0.contains($1) { $0.append($1) } }
         // The headers the bridges include, found by the compiler rather than
-        // listed, copied under their path relative to the Skia checkout, its
-        // dependencies, or the toolchain's include directory: the bridges'
-        // Swift import annotations come from the toolchain's <swift/bridging>,
-        // which a stock Linux toolchain's clang does not search.
+        // listed, copied under their path relative to the prebuilt's Skia
+        // header tree or the toolchain's include directory: the bridges' Swift
+        // import annotations come from the toolchain's <swift/bridging>, which
+        // a stock Linux toolchain's clang does not search.
         let swiftToolchain = NativeLinuxTarget.swiftToolchainRoot.string
         let headersCommand = Self.command(
             script: ##"""
-                skia="$1"; deps="$2"; export="$3"; swift="$4"; shift 4
+                skia="$1"; export="$2"; swift="$3"; shift 3
                 search=()
                 while [ "$1" != "--" ]; do search+=(-I "$1"); shift; done
                 shift
@@ -143,7 +123,6 @@ struct LinuxSkiaSDKBundle {
                     while read -r header; do
                       case "$header" in
                         "$skia"/*) relative="${header#"$skia"/}" ;;
-                        "$deps"/*) relative="${header#"$deps"/}" ;;
                         "$swift"/usr/include/*) relative="${header#"$swift"/usr/include/}" ;;
                         *) continue ;;
                       esac
@@ -152,22 +131,17 @@ struct LinuxSkiaSDKBundle {
                 done
                 """##,
             name: "skia-sdk-headers",
-            arguments: [
-                headerRoots.checkout.string, headerRoots.dependencies.string,
-                headersExport.string, swiftToolchain,
-            ]
+            arguments: [headerRoot.string, headersExport.string, swiftToolchain]
                 + Self.headerSearchRoots.map {
-                    $0.directory(
-                        checkout: headerRoots.checkout,
-                        dependencies: headerRoots.dependencies)
+                    $0.isEmpty ? headerRoot.string : headerRoot.appending($0).string
                 } + ["--"] + bridgeSources.map(\.string),
             workingDirectory: headersExport,
-            inputs: [headerRoots.checkout, headerRoots.dependencies] + bridgeDirectories,
+            inputs: [headerRoot] + bridgeDirectories,
             output: headersExport,
             builder: builder)
         tasks.append(
             headersTask.build(
-                inputs: ([headerRoots.checkout] + bridgeDirectories).map { .sourceCheckout($0) },
+                inputs: bridgeDirectories.map { .sourceCheckout($0) },
                 locks: [lock],
                 action: try AnyColliderAction(
                     RunSkiaBuildAction(

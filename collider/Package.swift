@@ -88,6 +88,7 @@ let package = Package(
                 "SwiftAndroidSDKColliderRecipe",
                 "VulkanColliderRecipe",
                 "WaylandColliderRecipe",
+                "NativeDependencyColliderRecipe",
             ]),
         .target(
             name: "ColliderLinuxOperations",
@@ -118,6 +119,7 @@ let package = Package(
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
                 "LinuxHostColliderRecipe",
+                "NativeDependencyColliderRecipe",
             ]),
         .target(
             name: "LinuxColliderRecipe",
@@ -146,10 +148,14 @@ let package = Package(
             name: "LinuxHostColliderRecipe",
             dependencies: [.product(name: "ColliderCore", package: "engine")]),
         .target(
+            name: "NativeDependencyColliderRecipe",
+            dependencies: [.product(name: "ColliderCore", package: "engine")]),
+        .target(
             name: "ReactNativeColliderRecipe",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),
                 "LinuxHostColliderRecipe",
+                "NativeDependencyColliderRecipe",
             ]),
         .target(
             name: "ReleaseGateColliderRecipe",
@@ -235,6 +241,13 @@ let package = Package(
                 .product(name: "ColliderRuntime", package: "engine"),
                 .product(name: "ColliderTesting", package: "engine"),
                 "CoreColliderRecipe",
+            ]),
+        .testTarget(
+            name: "NativeDependencyColliderRecipeTests",
+            dependencies: [
+                .product(name: "ColliderCore", package: "engine"),
+                .product(name: "ColliderRuntime", package: "engine"),
+                "NativeDependencyColliderRecipe",
             ]),
         .testTarget(
             name: "ColliderSwiftPMTests",

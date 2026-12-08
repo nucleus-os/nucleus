@@ -7,6 +7,7 @@ import CoreColliderRecipe
 import Foundation
 import LinuxColliderRecipe
 import LinuxHostColliderRecipe
+import NativeDependencyColliderRecipe
 import ReactNativeColliderRecipe
 import ReleaseGateColliderRecipe
 import ShellColliderRecipe
@@ -158,8 +159,7 @@ package struct ComponentRegistry {
             wayland: try WaylandColliderRecipe.prepare(in: recipeContext, native: linuxHost),
             reactNative: try ReactNativeColliderRecipe.prepare(
                 in: recipeContext, native: linuxHost,
-                skiaExternalSources: core.skiaExternalSources,
-                icuLibraries: core.linuxICULibraries),
+                skia: core.linuxSkia),
             cef: try CEFColliderRecipe.makeComponent(in: recipeContext, native: linuxHost))
     }
 
@@ -272,6 +272,8 @@ package struct ComponentRegistry {
             inputs.linuxHost.component,
             recipes.cef,
             recipes.core.component,
+            try NativeDependencyComponent.makeComponent(
+                contributions: [recipes.core.nativeDependencies]),
             recipes.reactNative.component,
             recipes.wayland.component,
             inputs.androidSDK.component,
@@ -361,6 +363,26 @@ package struct ComponentRegistry {
             ]
         }
         routes += [
+            // Every prebuilt native dependency: installed from the product
+            // store, or built from source. Nothing else reaches the producer
+            // side; `verify all` consumes prebuilts and never builds
+            // third-party native code.
+            ComponentEntrypointRoute(
+                spelling: "native-deps",
+                requestedEntrypoint: .bootstrap,
+                destinations: [
+                    ComponentEntrypointReference(
+                        component: NativeDependencyComponent.descriptor.id,
+                        entrypoint: .bootstrap)
+                ]),
+            ComponentEntrypointRoute(
+                spelling: "native-deps",
+                requestedEntrypoint: .build,
+                destinations: [
+                    ComponentEntrypointReference(
+                        component: NativeDependencyComponent.descriptor.id,
+                        entrypoint: .build)
+                ]),
             ComponentEntrypointRoute(
                 spelling: "linux-runtime",
                 requestedEntrypoint: LinuxEntrypoints.packageRuntime,
@@ -547,7 +569,7 @@ package struct ComponentRegistry {
             to: runtimeSpellings
                 + [
                     "android", "android-native", "cef",
-                    "linux-runtime", "sdk", "sdk-docs",
+                    "linux-runtime", "native-deps", "sdk", "sdk-docs",
                 ])
         expose(
             .testDefault,
@@ -560,7 +582,7 @@ package struct ComponentRegistry {
         var bootstrapSpellings = [
             "all", "runtime", "linux", "linux-host", "core",
             "react-native", "rn", "wayland", "compositor", "shell",
-            "cef",
+            "cef", "native-deps",
         ]
         if includeLinuxOperations { bootstrapSpellings.append("tracy") }
         expose(.bootstrap, to: bootstrapSpellings)
@@ -1054,36 +1076,23 @@ package struct ComponentRegistry {
         let rn = nativeSDK.appending("rn")
         let reactNative = rn.appending("include/react-native")
         let reactCommon = reactNative.appending("ReactCommon")
-        // Skia's source root, for the part of it that is materialized rather
-        // than checked out. Skia's own tree spells a vendored header from this
-        // root -- `third_party/externals/icu/source/common/unicode/uchar.h` --
-        // and so does the Nucleus text backend built against it, which is what
-        // makes the root itself a search path rather than only the directories
-        // under it. Named by the recipe that materializes them, because a
-        // second spelling of the same layout is a second thing to keep true.
-        let skiaSources = CoreColliderRecipe.skiaMaterializationRoot(
-            cacheRoot: context.cacheRoot)
-        let externals = skiaSources.appending("third_party/externals")
+        // Skia's prebuilt header tree, in Skia's source layout with every DEPS
+        // checkout under `third_party/externals`. Skia's own headers spell a
+        // vendored header from this root --
+        // `third_party/externals/icu/source/common/unicode/uchar.h` -- and so
+        // does the Nucleus text backend, which is what makes the root itself a
+        // search path rather than only the directories under it.
+        let skia = render.appending("include/skia")
+        let externals = skia.appending("third_party/externals")
         let icu = externals.appending("icu/source")
         let includeDirectories = [
             root.appending("react-native/swiftpm/cmodules/NucleusReactRuntimeCxxBridge"),
             root.appending("react-native/swift/Sources/NucleusReactRuntime/cxx/include"),
             root.appending("core/render-cxx/skia/include"),
-            // Ahead of the staged Skia link, and that order is load-bearing.
-            // The link resolves to the checkout, where externals from before
-            // they were materialized elsewhere may still sit; a host
-            // compilation reads real directories rather than a container's
-            // mounts, so it would find that copy first. Searching the root
-            // that is written ahead of the link that is not settles which tree
-            // a root-relative include reaches, and this root can shadow
-            // nothing else: what is materialized under it is what DEPS names,
-            // and no include here is spelled from any of those but
-            // `third_party/externals`.
-            skiaSources,
-            render.appending("include/skia"),
-            render.appending("include/skia/src"),
-            render.appending("include/skia/include/third_party/vulkan"),
-            render.appending("include/skia/src/gpu/vk/vulkanmemoryallocator"),
+            skia,
+            skia.appending("src"),
+            skia.appending("include/third_party/vulkan"),
+            skia.appending("src/gpu/vk/vulkanmemoryallocator"),
             // Left where the paths these replace sat, after Skia's own
             // vendored Vulkan headers. Skia checks a copy of the Khronos
             // headers into `include/third_party/vulkan/vulkan` under the same
@@ -1180,10 +1189,7 @@ package struct ComponentRegistry {
         let render = context.nativeSDKRoot(
             named: CoreColliderRecipe.macOSNativeSDKName
         ).appending("render")
-        let skiaSources = CoreColliderRecipe.skiaMaterializationRoot(
-            cacheRoot: context.cacheRoot)
         let includeFlags = [
-            skiaSources,
             render.appending("include/skia"),
             render.appending("include/skia/src"),
         ].flatMap { ["-isystem", $0.string] }
