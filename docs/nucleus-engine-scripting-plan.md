@@ -1,7 +1,9 @@
 # Nucleus engine scripting plan
 
 Status: active. Phase 1 follows Phases 3 and 4 of the [Nitro plan](nitro-plan.md),
-which builds the binding layer both runtimes use.
+which builds the binding layer both runtimes use. Phase 5 also follows Phase 9 of the
+[React Native SDK plan](react-native-sdk-plan.md) and the renderer of the
+[engine core plan](nucleus-engine-core-plan.md).
 
 ## Invariant
 
@@ -126,3 +128,46 @@ to both runtimes.
 Gate: a HUD bound to a component updates once per tick without blocking the
 simulation, a command sent from UI applies at the start of the next tick, and
 a project module is callable from both runtimes.
+
+## Phase 5 — Embed application surfaces in the world
+
+A React Native runtime renders into the world as a surface: a three.js or React
+Three Fiber minigame on an in-world computer screen, a React Native panel on a
+terminal or tablet, and later a CEF page. The surface's runtime is a
+presentation runtime like the UI's, separate from the gameplay runtime, and
+changes the world only through the commands of Phase 4.
+
+- **Shared textures, never waited on.** The surface renders offscreen on its
+  own GPU device -- the Dawn device of Phase 8 of the
+  [React Native SDK plan](react-native-sdk-plan.md) for WebGPU content -- into
+  a small ring of textures whose memory the engine shares: IOSurface on macOS,
+  DMA-BUF or Vulkan external memory on Linux. GPU fences, shared events on
+  Metal and semaphores on Vulkan, order each texture's writes before the
+  engine's reads. Each engine frame samples the newest finished texture and
+  never waits for one, so a slow or failing surface cannot stall or corrupt the
+  world's frame.
+- **Materials sample external textures.** The renderer imports a shared texture
+  as a material input, so a surface is lit, reflected, tone-mapped, and
+  post-processed like any other material in the world. This is the renderer's
+  inbound counterpart of the external-image path engine frames leave through.
+- **Input reaches the surface through the world.** A ray from the player's
+  crosshair, cursor, or hand that hits a surface's mesh becomes a UV coordinate
+  and then a pointer event in the surface's coordinates, so React Three Fiber's
+  raycasting and `onClick` work unchanged. A surface the player is using takes
+  keyboard and controller focus until released.
+- **Lifecycle follows visibility.** A surface starts when it may be seen,
+  lowers its rate and resolution with distance, suspends when unseen, and is
+  torn down when unloaded.
+- **Outcomes are commands.** A surface reports a result -- a score, a puzzle
+  solved -- through `useWorldCommands`; an authoritative server treats such
+  commands as untrusted input and validates them.
+
+Spatial audio from a surface waits for a Web Audio plan.
+
+Gate: on macOS and Linux x86_64, a React Three Fiber minigame on an in-world
+computer screen is playable from the world with the crosshair and from the
+keyboard, renders lit and post-processed with the world, keeps the world at its
+full frame rate while the minigame renders at its own, suspends when the screen
+is unseen, and sends its score to the world as a command applied on the next
+tick.
+
