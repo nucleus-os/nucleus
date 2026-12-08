@@ -179,9 +179,19 @@ jobs:
           path: ${{ runner.temp }}/role-index.json
           if-no-files-found: error
           retention-days: 1
+      # hashFiles() sees only the workspace, and the subjects file is in
+      # runner.temp, so the attest step asks the shell whether it exists.
+      - &subjects
+        name: Find the published products
+        id: subjects
+        if: ${{ always() }}
+        run: |
+          if [ -s "${RUNNER_TEMP}/product-subjects.txt" ]; then
+            echo "present=true" >> "${GITHUB_OUTPUT}"
+          fi
       - &attest
         name: Attest the published products
-        if: ${{ always() && hashFiles(format('{0}/product-subjects.txt', runner.temp)) != '' }}
+        if: ${{ always() && steps.subjects.outputs.present == 'true' }}
         uses: actions/attest@ce27ba3b4a9a139d9a20a4a07d69fabb52f1e5bc  # v3.0.0
         with:
           subject-checksums: ${{ runner.temp }}/product-subjects.txt
@@ -233,6 +243,7 @@ jobs:
       - *diagnostics
       - *verify
       - *role-index
+      - *subjects
       - *attest
       - *collect
       - *upload-diagnostics
@@ -263,6 +274,7 @@ jobs:
         run: collider check protected-main-source
       - *verify
       - *role-index
+      - *subjects
       - *attest
       - *collect
       - *upload-diagnostics
@@ -289,6 +301,7 @@ jobs:
       - *diagnostics
       - *verify
       - *role-index
+      - *subjects
       - *attest
       - *collect
       - *upload-diagnostics
@@ -327,6 +340,7 @@ jobs:
         env:
           NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
         run: collider build native-deps && collider bootstrap native-deps
+      - *subjects
       - *attest
       - *collect
       - *upload-diagnostics
@@ -348,6 +362,7 @@ jobs:
       - *diagnostics
       - *prebuilts
       - *build-prebuilts
+      - *subjects
       - *attest
       - *collect
       - *upload-diagnostics
@@ -386,6 +401,7 @@ jobs:
             indexes+=(--other-role-index "${index}")
           done
           collider verify all "${indexes[@]}"
+      - *subjects
       - *attest
 
   cross-role-macos:
@@ -408,6 +424,7 @@ jobs:
           pattern: role-index-Linux-*-${{ github.run_id }}
           path: ${{ runner.temp }}/other-role
       - *cross-role
+      - *subjects
       - *attest
 
   # The SDK release builds nothing: every task it needs is a product the
