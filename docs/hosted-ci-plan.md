@@ -2,7 +2,7 @@
 
 Status: active. Phases 2 through 7 are implemented without a hosted run; the
 first protected-main run on hosted runners is the gate for all of them and
-records Phase 1's probes. Phases 8 and 9 follow.
+records Phase 1's probes. Phases 8 through 10 follow.
 
 ## Invariant
 
@@ -557,6 +557,51 @@ composites imported GBM frames between sibling layers, against main's fetched
 products, which completes the Linux gate of
 [external GPU content](macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content). On the M2, core's Metal tests pass against main's macOS products.
 Both records name the products' digests.
+
+## Phase 10: Cache Swift Compilation by Content
+
+A task whose identity changed rebuilds from scratch, and ccache recovers that
+cost only for C and C++. Swift compilation caching recovers it for Swift: each
+compile job is stored in a content-addressed store (CAS) keyed by its exact
+inputs, so a changed package recompiles only the jobs whose inputs changed. Like
+ccache, it makes a rebuild faster and never decides whether a task is current;
+task identity still does.
+
+swift-build implements it without platform gating
+(`SwiftCompiler.swift` `swiftCachingEnabled`, `CCompiler.swift` for clang): it
+needs `COMPILATION_CACHE_ENABLE_CACHING`, explicit modules
+(`SWIFT_ENABLE_EXPLICIT_MODULES`, `CLANG_ENABLE_EXPLICIT_MODULES`), a
+`COMPILATION_CACHE_CAS_PATH`, and a toolchain that reports the
+`compilation-caching` feature. With no CAS plugin it uses the compiler's
+built-in on-disk CAS, which is the only form swift-build loads for a swift.org
+toolchain. SwiftPM exposes none of these settings, and its override table is
+fixed.
+
+This phase:
+
+- adds the settings to the pinned SwiftPM overlay's synthesized overrides,
+  with the CAS path supplied by Collider, and runs the macOS role's SwiftPM
+  through the same overlay so both roles share one mechanism;
+- places the CAS in each role's store as declared cache storage, outside every
+  task identity, and persists it through the Actions cache beside ccache, keyed
+  by role and toolchain;
+- removes the reason a target falls out of caching. swift-build disables
+  explicit modules, and with them Swift caching, for targets using C++
+  interoperability unless `_SWIFT_EXPLICIT_MODULES_ALLOW_CXX_INTEROP` is set,
+  and most of the runtime uses it. The phase sets that override and fixes what
+  explicit C++-interop module builds break, or records which targets stay
+  uncached and why.
+
+The phase opens by confirming, on each role's runner, that the toolchain
+reports `compilation-caching` and that `-cache-compile-job` builds a C++-interop
+target. If swift.org 6.4's Linux toolchain lacks either, the Linux role waits
+for the release that has it and this plan records that.
+
+Gate: on each role, rebuilding the runtime after a one-line change in a Swift
+file of `NucleusRender`, with an empty build tree and a warm CAS, compiles only
+that file's jobs and the modules whose interfaces it changed, as counted from
+the build log; a clean store produces identical products with and without the
+CAS.
 
 ## Explicit Non-Goals
 
