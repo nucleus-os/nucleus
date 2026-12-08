@@ -45,9 +45,9 @@ keeps every one of them on a runner that GitHub discards after the job:
   read-only token and no secret, so they cannot push to the product store or
   attest anything. No contributor workflow uses `pull_request_target`.
 - **Caches.** A pull request writes GitHub Actions cache entries only in its
-  own scope and reads the base branch's. The contributor workflow also runs on
-  pushes to `main`, which writes the base entries. A pull request therefore
-  cannot poison another pull request's cache or main's.
+  own scope and reads the base branch's, which only protected main's sweep
+  writes. A pull request therefore cannot poison another pull request's cache
+  or main's.
 - **Products.** Pull request jobs fetch only products protected main attested,
   and verify each attestation before use.
 - **Abuse.** GitHub requires approval before a first-time contributor's
@@ -63,9 +63,10 @@ Residual risks are accepted and stated:
 
 `.github/workflows/ci.yml` subscribes only to pushes to `main` and dispatches of
 a protected-main revision. `.github/workflows/contributor-verification.yml`
-runs Phase 1's checks on every pull request and push to `main`: the
-`hygiene-linux` job, Collider's two test suites in `collider-macos` and
-`collider-engine-macos` on `xcode-27`, and a `collider-linux` job on
+runs Phase 1's checks on every pull request, and never on `main`, where the
+sweep covers them and needs every macOS runner the account's concurrency
+allows: the `hygiene-linux` job, Collider's two test suites in one
+`collider-macos` job on `xcode-27`, and a `collider-linux` job on
 `ubuntu-26.04` that runs Linux contributor setup and `collider doctor`, both
 Collider test suites, and `collider verify all --dry-run`. Its gate has not
 yet been exercised by a fork. The hosted `xcode-27` and `ubuntu-26.04`
@@ -74,8 +75,8 @@ runners already build the samples against the published SDK, and the hosted
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
-A `contributor-verification` workflow runs on `pull_request` and on pushes to
-`main`. On a pull request it runs:
+A `contributor-verification` workflow runs on `pull_request` only, and takes
+one macOS runner. It runs:
 
 - `tools/check-hygiene.sh` over the whole tree;
 - `swift test --package-path collider` and

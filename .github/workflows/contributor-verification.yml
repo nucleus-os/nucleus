@@ -4,9 +4,12 @@ name: contributor-verification
 # runners alone, as docs/contributor-ci-plan.md requires. The result is
 # advisory: review at merge and the protected-main sweep are the gate.
 #
+# Pull requests only: on main, ci.yml's sweep covers all of this, and a second
+# workflow there would hold macOS runners the sweep is waiting for. For the
+# same reason this workflow takes one macOS runner, not one per package.
+#
 # A fork pull request runs its own copy of this file, so nothing here is a
-# security boundary. The boundaries live outside it: the self-hosted `nucleus`
-# runner group admits only ci.yml on refs/heads/main, a fork's `pull_request`
+# security boundary. The boundaries live outside it: a fork's `pull_request`
 # run gets a read-only token and no secret, and the repository requires
 # approval before a first-time contributor's workflows run. This workflow never
 # uses `pull_request_target`.
@@ -16,21 +19,14 @@ on:
     paths-ignore:
       - '**/*.md'
       - 'docs/**/*.txt'
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**/*.txt'
 
 permissions:
   contents: read
 
-# A newer push supersedes the run in flight: one group per pull request, and
-# one per branch for pushes. The result is advisory, so only the newest
-# revision's matters.
+# A newer push to a pull request supersedes its run in flight. The result is
+# advisory, so only the newest revision's matters.
 concurrency:
-  group: contributor-verification-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  group: contributor-verification-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -56,10 +52,11 @@ jobs:
       - name: Check React Native and shell hygiene
         run: tools/check-hygiene.sh react-native shell
 
-  # Swift formatting, the generated Collider skill, and Collider's tests, from
-  # one build of Collider: the launcher builds it once, and `swift test` reuses
-  # that build by naming the launcher's scratch directory and flags, so only
-  # the test targets compile.
+  # Swift formatting, the generated Collider skill, and both Collider packages'
+  # tests, on one macOS runner. The launcher builds Collider once, and
+  # `swift test` reuses that build by naming the launcher's scratch directory
+  # and flags, so only the test targets compile. The engine is its own package
+  # with its own resolution and runs after.
   collider-macos:
     runs-on: xcode-27
     timeout-minutes: 120
@@ -68,17 +65,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      # The submodules Collider's packages and tests read: the root package's
-      # swift-java closure, and Skia, whose DEPS the core recipe reads. The
-      # repository records SSH URLs; every one is public.
+      # Skia, whose DEPS the core recipe and its tests read. The repository
+      # records SSH URLs; every one is public.
       - name: Check out Collider's submodules
         run: |
           set -euo pipefail
           git -c url.https://github.com/.insteadOf=git@github.com: \
-            submodule update --init --depth 1 -- \
-            third-party/swift-java \
-            third-party/swift-java-jni-core \
-            core/third-party/skia
+            submodule update --init --depth 1 -- core/third-party/skia
       - name: Show the toolchain
         run: |
           set -euo pipefail
@@ -115,6 +108,9 @@ jobs:
             --only-use-versions-from-resolved-file \
             -c debug \
             -Xswiftc -O
+      - name: Test Collider's engine
+        if: ${{ !cancelled() }}
+        run: swift test --package-path collider/engine
       # A catalog test that cannot load a package graph names only the task
       # log; show it and the driver's events.
       - name: Show the package-graph driver's output
@@ -127,19 +123,6 @@ jobs:
                 tail -n 80 "${log}"
                 echo "::endgroup::"
               done
-
-  # The engine is its own package with its own resolution, so it shares no
-  # build with Collider and runs beside it.
-  collider-engine-macos:
-    runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      - name: Check out the revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Test Collider's engine
-        run: swift test --package-path collider/engine
 
   # The linux-x86_64 build role on its runner: setup as a developer runs it,
   # the doctor's checks, Collider's own tests, and the Linux graph's plan.
