@@ -435,7 +435,13 @@ public struct SwiftPMLowering: TaskPlanLowering {
         // thread to the stage log, so a trap names where it happened.
         let testProcessEnvironment =
             recordsTestResults
-            ? ["SWIFT_BACKTRACE": "enable=yes,interactive=no,color=no,threads=all"]
+            ? [
+                // Named outright: the test binaries' runtime does not sit
+                // beside the toolchain's libexec, where the runtime looks.
+                "SWIFT_BACKTRACE":
+                    "enable=yes,interactive=no,color=no,threads=all,"
+                    + "swift-backtrace=/opt/swift/usr/libexec/swift/linux/swift-backtrace"
+            ]
             : [:]
         let processes: [SwiftPMProcess]
         switch invocation.context.execution {
