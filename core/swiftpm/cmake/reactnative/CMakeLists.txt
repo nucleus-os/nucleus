@@ -167,7 +167,8 @@ add_library(folly_runtime STATIC
     ${FOLLY_DIR}/folly/synchronization/SanitizeThread.cpp
     ${FOLLY_DIR}/folly/synchronization/ParkingLot.cpp
     ${FOLLY_DIR}/folly/system/AtFork.cpp
-    ${FOLLY_DIR}/folly/system/ThreadId.cpp)
+    ${FOLLY_DIR}/folly/system/ThreadId.cpp
+    ${FOLLY_DIR}/folly/system/ThreadName.cpp)
 # Demangle.cpp omitted: its libiberty path is unavailable on host (partial system
 # demangle.h, no libiberty); folly::demangle is off the runtime path.
 target_compile_options(folly_runtime PRIVATE -fexceptions -frtti -fno-omit-frame-pointer ${RN_DEFS} ${RN_WARN})
