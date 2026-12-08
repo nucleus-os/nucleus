@@ -243,6 +243,15 @@ public struct ActionRequirements: Hashable, Sendable {
     public let tools: [ActionToolRequirement]
     public let effects: [ActionEffect]
     public let persistentWorkspaceEffects: [ActionPersistentWorkspaceEffect]
+
+    /// Everything the action may touch on the filesystem: its effects, and
+    /// each persistent workspace directory it reads and writes.
+    public var fileSystemEffects: [ActionEffect] {
+        effects
+            + persistentWorkspaceEffects.map {
+                ActionEffect(.readWrite, scope: .scratch($0.directory))
+            }
+    }
     public let lane: TaskExecutionLane
     public let networkAccess: ActionNetworkAccess
     public let executionPlatform: ExecutionPlatform

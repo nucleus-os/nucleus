@@ -14,7 +14,7 @@ public struct TaskOutputValidator: Sendable {
         try validate(task.postconditions.map { ($0.path, $0.validation) })
         if let action = task.action {
             try action.validateOutputs(
-                using: fileSystem.scoped(to: action.requirements.effects))
+                using: fileSystem.scoped(to: action.requirements.fileSystemEffects))
         }
     }
 

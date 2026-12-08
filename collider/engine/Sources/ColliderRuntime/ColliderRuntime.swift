@@ -87,7 +87,7 @@ public actor ColliderRuntime {
         let recordedObservations = Mutex(TaskExecutionObservations())
         let downloadProgress = downloadProgressRecorder(stage: stage)
         let context = ActionContext(
-            files: actionFileSystem().scoped(to: action.requirements.effects),
+            files: actionFileSystem().scoped(to: action.requirements.fileSystemEffects),
             cancellation: ActionCancellation {
                 try Task.checkCancellation()
             },
