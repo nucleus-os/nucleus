@@ -37,6 +37,28 @@ package func runtimeHostErrorMessage(
 // that isolation, and Swift traps when a thread other than the main actor's
 // enters it, so each is built here, outside any actor.
 
+/// Fabric commits on the JavaScript thread, so the observer's closures must
+/// not inherit the main actor; the consumer serializes them itself.
+private nonisolated func makeMountingObserver(
+    _ consumer: MountConsumer
+) -> nucleus.react.SharedMountingObserver {
+    unsafe nucleus.react.makeMountingObserver(
+        .init { mutation in
+            consumer.didMount(mutation)
+        },
+        .init { surfaceID in
+            consumer.didFinishTransaction(surfaceID: surfaceID)
+        },
+        .init { surfaceID, tag, name, argumentsJSON in
+            consumer.didDispatchCommand(
+                surfaceID: surfaceID,
+                tag: tag,
+                name: String(name),
+                argumentsJSON: String(argumentsJSON))
+        }
+    )
+}
+
 private nonisolated func makeTextMeasureFunction(
     _ measurer: ReactTextMeasurer
 ) -> nucleus.react.TextMeasureFunction {
@@ -200,23 +222,7 @@ private nonisolated func makeAnimationFrameCancel(
         facade = nucleus.react.ReactRuntimeHostFacade(
             networkTransport.makeFacade())
         try requireSuccess(facade.initializationResult())
-        unsafe facade.setMountingObserver(
-            nucleus.react.makeMountingObserver(
-                .init { mutation in
-                    consumer.didMount(mutation)
-                },
-                .init { surfaceID in
-                    consumer.didFinishTransaction(surfaceID: surfaceID)
-                },
-                .init { surfaceID, tag, name, argumentsJSON in
-                    consumer.didDispatchCommand(
-                        surfaceID: surfaceID,
-                        tag: tag,
-                        name: String(name),
-                        argumentsJSON: String(argumentsJSON))
-                }
-            )
-        )
+        unsafe facade.setMountingObserver(makeMountingObserver(consumer))
         // Fabric lays text out on the JavaScript thread, through the text
         // system's measurer.
         guard let textMeasurer = textSystem.measurer else {

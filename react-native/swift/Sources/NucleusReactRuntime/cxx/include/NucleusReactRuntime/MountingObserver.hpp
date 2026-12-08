@@ -342,7 +342,10 @@ using MountDidDispatchCommand = std::function<void(
     const std::string &name,
     const std::string &argumentsJson)>;
 
-std::shared_ptr<MountingObserver> makeMountingObserver(
+/// The observer as the runtime host holds it; named so Swift can return one.
+using SharedMountingObserver = std::shared_ptr<MountingObserver>;
+
+SharedMountingObserver makeMountingObserver(
     MountDidMount didMount,
     MountDidFinish didFinish,
     MountDidDispatchCommand didDispatchCommand) noexcept;
