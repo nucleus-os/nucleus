@@ -151,6 +151,13 @@ jobs:
       - &setup
         name: Set up Collider
         run: ./collider-setup.sh
+      # Swift formatting and the Collider skill, on the job that already has
+      # the toolchain and Collider. They fail the job at the end, so a hygiene
+      # slip never hides a build result.
+      - name: Check Swift formatting and the Collider skill
+        id: swift-format
+        continue-on-error: true
+        run: tools/check-hygiene.sh swift skills
       - &diagnostics
         name: Begin diagnostic capture
         id: diagnostics
@@ -179,6 +186,11 @@ jobs:
         with:
           subject-checksums: ${{ runner.temp }}/product-subjects.txt
           push-to-registry: false
+      - name: Fail on Swift formatting or the Collider skill
+        if: ${{ steps.swift-format.outcome == 'failure' }}
+        run: |
+          echo "::error::Swift hygiene failed; run tools/check-hygiene.sh --fix swift skills"
+          exit 1
       - &collect
         name: Collect this attempt's diagnostics
         if: ${{ always() && steps.diagnostics.outcome == 'success' }}
@@ -246,24 +258,12 @@ jobs:
         run: xcrun --find metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       - *compiler-cache
       - *setup
-      # Formatting needs Xcode's own swift-format and the skill check needs
-      # Collider, so both run here. They fail the job at the end, so a
-      # hygiene slip never hides a build result.
-      - name: Check Swift formatting and the Collider skill
-        id: swift-format
-        continue-on-error: true
-        run: tools/check-hygiene.sh swift skills
       - *diagnostics
       - name: Verify protected main provenance
         run: collider check protected-main-source
       - *verify
       - *role-index
       - *attest
-      - name: Fail on Swift formatting or the Collider skill
-        if: ${{ steps.swift-format.outcome == 'failure' }}
-        run: |
-          echo "::error::Swift hygiene failed; run tools/check-hygiene.sh --fix swift skills"
-          exit 1
       - *collect
       - *upload-diagnostics
 

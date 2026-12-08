@@ -116,9 +116,10 @@ it shows whether the store spared the work.
   executes its round-robin share of the role's leaves, where the package tests
   are, and fetches the dependencies part's products from the store. Linux jobs
   run on the standard `ubuntu-26.04` runner with `vkms` loaded for `gpu-drm`;
-  macOS jobs run on the standard `xcode-27` runner, and the macOS dependencies
-  job also runs the Swift hygiene check and the protected-main source
-  assertion. Every part attests what it publishes and uploads its part of the
+  macOS jobs run on the standard `xcode-27` runner. The Linux dependencies job
+  also runs the Swift formatting and Collider skill checks, with the pinned
+  toolchain's swift-format, which formats as Xcode's of the same Swift release
+  does; the macOS dependencies job runs the protected-main source assertion. Every part attests what it publishes and uploads its part of the
   role's index.
 - `cross-role-linux` and `cross-role-macos` wait for both roles and run
   `collider verify all` with one `--other-role-index` for each of the other

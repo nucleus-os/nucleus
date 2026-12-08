@@ -67,8 +67,9 @@ runs Phase 1's checks on every pull request, and never on `main`, where the
 sweep covers them and needs every macOS runner the account's concurrency
 allows: the `hygiene-linux` job, Collider's two test suites in one
 `collider-macos` job on `xcode-27`, and a `collider-linux` job on
-`ubuntu-26.04` that runs Linux contributor setup and `collider doctor`, both
-Collider test suites, and `collider verify all --dry-run`. Its gate has not
+`ubuntu-26.04` that runs Linux contributor setup and `collider doctor`, the
+Swift formatting and Collider skill checks, both Collider test suites, and
+`collider verify all --dry-run`. Its gate has not
 yet been exercised by a fork. The hosted `xcode-27` and `ubuntu-26.04`
 runners already build the samples against the published SDK, and the hosted
 `hygiene` job checks the React Native workspace and shell scripts.
