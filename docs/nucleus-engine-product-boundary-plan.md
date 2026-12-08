@@ -17,7 +17,7 @@ licensees, and anything that only runs as a tool is closed.
 | Tier | License | Developed in | Delivered as |
 |---|---|---|---|
 | Open | Apache-2.0 | `nucleus-os/nucleus`, public | `nucleus-sdk`, `collider-engine`, the `@nucleus-os` npm packages, Linux packages, and this repository |
-| Source-available | Nucleus Engine License | `nucleus-os/nucleus-engine`, private | the `nucleus.engine` Swift package and the `@nucleus-engine` npm packages, from registries readable with a licensee's token |
+| Source-available | Nucleus Engine License | `nucleus-os/nucleus-engine`, private | the `nucleus.engine` Swift package and the `@nucleus-engine` npm packages, from the engine registry, readable with a licensee's token |
 | Closed | Nucleus Engine License | `nucleus-os/nucleus-engine`, private | signed binaries |
 
 The open tier is the platform:
@@ -129,13 +129,15 @@ as designed, it lets a licensee:
   - The SDK is published only by its URL, never to a registry, so it has one
     package identity in every graph. SwiftPM reports a conflict when one
     package arrives under both a registry identity and a URL.
-- **Cloudsmith registries, not repository access.**
-  - Cloudsmith serves the engine's Swift registry and npm registry. Each
-    licensee holds an entitlement token, which grants read access and is
-    revocable, with no per-user seats. The
-    [Swift SDK distribution plan](swift-sdk-distribution-plan.md) already
-    names a managed Cloudsmith registry as the one Nucleus moves to when it
-    needs a registry.
+- **A registry of our own on Cloudflare R2, not a hosted registry service.**
+  - Hosted registries cap their access tokens per plan: Cloudsmith allows 100
+    on Pro and 1,000 on Ultra. With one token per licensee, that caps
+    licensees, and those services bill every gigabyte downloaded.
+  - R2 bills storage and requests but nothing for data served, so delivery
+    cost stays flat however many licensees download each release.
+  - SwiftPM's registry protocol and npm's package protocol are a handful of
+    read endpoints, and the account service that issues tokens is needed
+    either way.
   - `nucleus` writes each project's registry configuration, so licensees
     configure nothing.
 
@@ -269,15 +271,37 @@ from a verified revision of its `main`:
 The release holds no closed-tier target, and it carries the third-party
 notices of everything it contains.
 
-**The registries.** Cloudsmith hosts the release in private Swift and npm
-registries, readable with a licensee's entitlement token. The account service
-issues a token when a licensee accepts the license and revokes it when the
-license ends.
+**The registry.** The engine registry is an R2 bucket behind a Cloudflare
+Worker on Nucleus's own domain, both defined in the engine repository.
+
+- **Publication.** The release job writes each release into the bucket:
+  - the Swift source archive with its checksum, the manifest, and the release
+    metadata;
+  - the npm tarballs;
+  - from Phase 11 of the projects and editor plan on, the signed `nucleus`
+    tool and editor;
+  - last, the listings that name them, so no listing names an object that is
+    not yet readable.
+
+  Only that job holds the bucket's write credential, through an environment
+  restricted to `main`.
+- **Serving.** The Worker is read-only and serves:
+  - SwiftPM's registry protocol: release listings, release metadata,
+    manifests, source archives, identifier lookup, and login;
+  - npm's package metadata and tarballs;
+  - the tool and editor downloads.
+
+  It serves an object only to a request that carries a live token. R2
+  serves the bytes, so downloads cost nothing per gigabyte.
+- **Tokens.** The account service issues a token when a licensee accepts the
+  license and writes only its hash to Workers KV, where the Worker looks it
+  up. The token names its licensee. Ending the license deletes the entry.
 
 **Projects.**
 
-- `nucleus login` signs the machine in to both registries with the token,
-  through SwiftPM's registry login and the user's npm configuration.
+- `nucleus login` signs the machine in with the token, through
+  `swift package-registry login` for SwiftPM and the user's npm configuration
+  for the `@nucleus-engine` scope, which Bun reads.
 - `nucleus` writes each project's registry configuration.
 - A project's `native/` package declares
   `.package(id: "nucleus.engine", exact:)`, which resolves alike in
@@ -288,5 +312,8 @@ Gate:
 - On a clean Mac with no Nucleus checkout, `nucleus login` with a licensee's
   token, then `nucleus new` and `nucleus run`, resolves the engine from the
   registry and runs the template project.
+- Bun installs the `@nucleus-engine` packages from the registry.
 - The release contains no closed-tier target.
-- With the token revoked, resolution fails and names `nucleus login`.
+- A request with no token or a revoked token receives no object, and
+  resolution then fails naming `nucleus login`.
+- A release whose objects are only partly written appears in no listing.

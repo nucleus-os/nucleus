@@ -269,8 +269,9 @@ Gate: an exported game runs on a clean macOS install and on a clean Ubuntu
 Each engine release publishes the `nucleus` tool and the editor as signed
 artifacts for macOS and Linux, built by the engine repository's CI from the
 release's revision, packaged by the export of Phase 10 with the third-party
-notices of everything they contain, and served beside the release to
-licensees.
+notices of everything they contain, and served to licensees from the
+engine registry of the
+[engine product boundary plan](nucleus-engine-product-boundary-plan.md).
 
 Gate: installing the published artifacts on a clean machine creates, runs, and
 exports the template project.
