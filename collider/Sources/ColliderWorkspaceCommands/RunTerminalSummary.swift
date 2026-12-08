@@ -50,6 +50,7 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
     package let runID: String
     package let status: RunStatus
     package let cleanTasks: Int
+    package let fetchedTasks: Int
     package let executedTasks: Int
     package let failedTasks: Int
     package let blockedTasks: Int
@@ -86,6 +87,11 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
         cleanTasks =
             manifest.tasks?.values.count(where: { record in
                 if case .localClean? = record.outcome { return true }
+                return false
+            }) ?? 0
+        fetchedTasks =
+            manifest.tasks?.values.count(where: { record in
+                if case .fetched? = record.outcome { return true }
                 return false
             }) ?? 0
         executedTasks =
@@ -196,6 +202,7 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
     package var text: String {
         var outcome = [
             "\(cleanTasks) clean",
+            "\(fetchedTasks) fetched",
             "\(executedTasks) executed",
             "\(failedTasks) failed",
             "\(blockedTasks) blocked",
@@ -276,13 +283,14 @@ package struct RunTerminalSummary: Codable, Equatable, Sendable {
         switch observed {
         case .running?: "running"
         case .skipped?: "clean"
-        case .succeeded?: "executed"
+        case .succeeded?: recorded == .fetched ? "fetched" : "executed"
         case .cancelled?: "cancelled"
         case .failed?: "failed"
         case .blocked?: "blocked"
         case nil:
             switch recorded {
             case .localClean?: "clean"
+            case .fetched?: "fetched"
             case .executed?: "executed"
             case nil: "pending"
             }

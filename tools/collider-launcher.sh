@@ -145,7 +145,6 @@ collider_source_fingerprint() {
     collider/engine/Sources
     tools/collider-launcher.sh
     tools/host-env.sh
-    tools/host-platform-env.sh
   )
   {
     swiftc --version 2>&1

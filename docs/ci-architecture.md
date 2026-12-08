@@ -98,20 +98,28 @@ Only protected-main verification jobs publish, when `NUCLEUS_PRODUCT_PUBLISH`
 is set. Everyone else reads anonymously: other jobs of the same run, later
 runs, developers, and pull requests. No persistent workspace, incremental
 build tree, or machine store exists in CI. Compiler caches persist through the
-Actions cache, keyed by lane and toolchain, and never decide currency.
+Actions cache, keyed by role part and toolchain, and never decide currency.
+A run's summary counts the tasks it fetched apart from those it executed, so
+it shows whether the store spared the work.
 
 ## Jobs
 
 - `admission` admits the revision.
-- `verify-linux` runs `collider verify all` for the Linux role on the standard
-  `ubuntu-26.04` runner, with `vkms` loaded for `gpu-drm`, and attests what it
-  publishes.
-- `verify-macos` runs the Swift hygiene check, the protected-main source
-  assertion, and `collider verify all` for the macOS role on the standard
-  `xcode-27` runner, in parallel with `verify-linux`, and attests what it
-  publishes.
-- `cross-role-linux` and `cross-role-macos` wait for both role jobs and run
-  `collider verify all --other-role-index`: the tasks that consume the other
+- Each role verifies in parallel parts. `verify-linux-dependencies` and
+  `verify-macos-dependencies` run `collider verify all --partition dependencies`:
+  every task the role's leaves consume, such as the native SDKs, sources, and
+  downloads. The `verify-linux` matrix (four shards) and the `verify-macos`
+  matrix (two shards) then run `--partition <index>/<count>`. Each shard
+  executes its round-robin share of the role's leaves, where the package tests
+  are, and fetches the dependencies part's products from the store. Linux jobs
+  run on the standard `ubuntu-26.04` runner with `vkms` loaded for `gpu-drm`;
+  macOS jobs run on the standard `xcode-27` runner, and the macOS dependencies
+  job also runs the Swift hygiene check and the protected-main source
+  assertion. Every part attests what it publishes and uploads its part of the
+  role's index.
+- `cross-role-linux` and `cross-role-macos` wait for both roles and run
+  `collider verify all` with one `--other-role-index` for each of the other
+  role's parts: the tasks that consume the other
   role's products, such as the Linux SDK consumer and the macOS SDK release.
 - `sdk-release` waits for both cross-role jobs and assembles the SDK release
   from published products without building anything.

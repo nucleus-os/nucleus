@@ -32,7 +32,6 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export NUCLEUS_WORKSPACE_ROOT="$root"
 
 host_env="$root/tools/host-env.sh"
-source "$root/tools/host-platform-env.sh"
 
 # Collider builds a complete monorepo checkout. Initialize only absent
 # submodules before compiling Collider itself. Existing checkouts are user

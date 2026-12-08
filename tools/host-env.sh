@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # Shared host environment for Nucleus build entry points. Source this file.
 
-if [[ -n "${ZSH_VERSION:-}" ]]; then
-  # zsh's own expansion for the sourced file's path; only zsh reaches it.
-  # shellcheck disable=SC2296
-  nucleus_host_env_source="${(%):-%x}"
-else
-  nucleus_host_env_source="${BASH_SOURCE[0]}"
-fi
-nucleus_workspace_root="$(cd "$(dirname "$nucleus_host_env_source")/.." && pwd)"
 
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64 | Linux/x86_64) ;;
@@ -17,8 +9,6 @@ case "$(uname -s)/$(uname -m)" in
     return 69 2>/dev/null || exit 69
     ;;
 esac
-
-source "$nucleus_workspace_root/tools/host-platform-env.sh"
 
 nucleus_toolchain=""
 if [[ "$(uname -s)" == Darwin ]]; then
@@ -63,10 +53,7 @@ done
 export PATH="$nucleus_toolchain/bin:$PATH"
 : "${SWIFT_BACKTRACE:=enable=yes,interactive=no}"
 export SWIFT_BACKTRACE
-: "${NUCLEUS_NATIVE_SDK_ROOT:=${XDG_CACHE_HOME:-$HOME/.cache}/nucleus/nucleus-native-sdk/linux-x86_64}"
-export NUCLEUS_NATIVE_SDK_ROOT
 
 unset nucleus_tool_prefix
-unset nucleus_host_env_source nucleus_workspace_root
 unset nucleus_fnm_environment
 unset nucleus_generator_source_id nucleus_toolchain nucleus_swiftc

@@ -2388,6 +2388,56 @@ private func artifactInput(
     }
 }
 
+/// CI spreads a role across parallel jobs: one runs the dependencies part,
+/// and each shard runs its share of the role's leaves. Together they must run
+/// exactly what the whole role runs, every leaf in exactly one shard, and no
+/// shard may execute a dependency the dependencies part already produced.
+@Test func aRolesPartitionsTogetherRunTheWholeRole() async throws {
+    let workspace = try await SharedFixtureCatalog.shared.workspace()
+    let catalog = workspace.catalog
+    let digest = ArtifactDigest(bytes: Array(repeating: 7, count: 32))
+    for role in BuildRole.allCases {
+        func declared(_ partition: RolePartition?) async throws -> Set<TaskID> {
+            var session = try ColliderPlanningSession(
+                catalog: catalog,
+                services: TaskPlanningServices(
+                    executorContext: BuildExecutorContext(role: role),
+                    identityPathMap: workspace.context.identityPathMap,
+                    digestBytes: { ArtifactDigest.sha256(Data($0)) },
+                    digestFile: { _ in digest },
+                    digestTree: { _ in digest },
+                    digestSourceCheckout: { _ in digest },
+                    semanticToolIdentity: { _, _ in
+                        ToolIdentitySnapshot(path: FilePath("/fixture/tool"), digest: digest)
+                    },
+                    taskState: { _ in .missing },
+                    partition: partition,
+                    validateOutputs: { _ in }))
+            let plan = try await session.plan(
+                requests: catalog.publicEntrypoints,
+                rebuildSelected: false,
+                lowerings: [SwiftPMLowering()])
+            return Set(plan.declaredEntries.filter { $0.foreignRole == nil }.map(\.task))
+        }
+        let whole = try await declared(nil)
+        let dependencies = try await declared(.dependencies)
+        let count = 3
+        var shards: [Set<TaskID>] = []
+        for index in 1...count {
+            shards.append(try await declared(.shard(index: index, count: count)))
+        }
+        let leaves = shards.map { $0.subtracting(dependencies) }
+        #expect(
+            dependencies.union(shards.reduce(into: Set()) { $0.formUnion($1) }) == whole,
+            "the \(role.rawValue) role's parts do not add up to the role")
+        #expect(
+            leaves.map(\.count).reduce(0, +)
+                == whole.subtracting(dependencies).count,
+            "a \(role.rawValue) leaf runs in more than one shard")
+        #expect(leaves.allSatisfy { !$0.isEmpty }, "a \(role.rawValue) shard runs nothing")
+    }
+}
+
 @Test func oneBuildContextHasOneIdentityFromTwoPlacements() {
     func identity(workspace: String, cache: String) -> [UInt8] {
         let context = WorkspaceContext(

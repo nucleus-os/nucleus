@@ -214,6 +214,36 @@ extension ArtifactTarget {
     public static let linuxBuild = ArtifactTarget.linuxX86_64
 }
 
+/// The part of a role's verification one job executes, so CI can spread a
+/// role across parallel runners. The dependencies part executes every task a
+/// leaf of the role consumes; each shard executes its share of the leaves,
+/// and fetches the dependencies part's products from the task product store.
+public enum RolePartition: Hashable, Sendable, CustomStringConvertible {
+    case dependencies
+    /// Shard `index` of `count`, counting from 1.
+    case shard(index: Int, count: Int)
+
+    /// Parses `dependencies` or `<index>/<count>`.
+    public init?(_ text: String) {
+        if text == "dependencies" {
+            self = .dependencies
+            return
+        }
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, let index = Int(parts[0]), let count = Int(parts[1]),
+            count >= 1, (1...count).contains(index)
+        else { return nil }
+        self = .shard(index: index, count: count)
+    }
+
+    public var description: String {
+        switch self {
+        case .dependencies: "dependencies"
+        case .shard(let index, let count): "\(index)/\(count)"
+        }
+    }
+}
+
 public enum BuildRoleFailure: Error, CustomStringConvertible, Sendable {
     case noRole(RunnerPlatform)
 

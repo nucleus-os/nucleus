@@ -35,6 +35,7 @@ private final class TerminalConsoleCapture: Sendable {
     let run = try await registry.begin(command: ["collider", "build", "fixture"])
     let clean = TaskID(rawValue: "fixture.clean")
     let executed = TaskID(rawValue: "fixture.executed")
+    let fetched = TaskID(rawValue: "fixture.fetched")
     let failed = TaskID(rawValue: "fixture.failed")
     let cancelled = TaskID(rawValue: "fixture.cancelled")
     let digest = ArtifactDigest(bytes: [1])
@@ -42,6 +43,7 @@ private final class TerminalConsoleCapture: Sendable {
         [
             plan(clean, digest: digest, isClean: true),
             plan(executed, digest: digest, isClean: false),
+            plan(fetched, digest: digest, isClean: false),
             plan(failed, digest: digest, isClean: false),
             plan(cancelled, digest: digest, isClean: false),
         ],
@@ -53,6 +55,10 @@ private final class TerminalConsoleCapture: Sendable {
     try await registry.recordTaskOutcome(.executed, task: executed, in: run)
     try await registry.recordTaskDuration(40, task: executed, in: run)
     try await registry.record(.task(.succeeded(executed)), in: run)
+    try await registry.record(.task(.started(fetched)), in: run)
+    try await registry.recordTaskOutcome(.fetched, task: fetched, in: run)
+    try await registry.recordTaskDuration(10, task: fetched, in: run)
+    try await registry.record(.task(.succeeded(fetched)), in: run)
     try await registry.record(.task(.started(failed)), in: run)
     try await registry.recordTaskDuration(30, task: failed, in: run)
     try await registry.record(
@@ -74,10 +80,12 @@ private final class TerminalConsoleCapture: Sendable {
 
     #expect(summary.status == .failed)
     #expect(summary.cleanTasks == 1)
+    #expect(summary.fetchedTasks == 1)
     #expect(summary.executedTasks == 1)
     #expect(summary.failedTasks == 1)
     #expect(summary.cancelledTasks == 1)
-    #expect(summary.slowestTasks.map(\.outcome) == ["executed", "failed", "cancelled"])
+    #expect(
+        summary.slowestTasks.map(\.outcome) == ["executed", "failed", "cancelled", "fetched"])
 }
 
 /// A run that kept going past its failures names each one, with how many

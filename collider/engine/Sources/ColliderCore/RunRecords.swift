@@ -19,6 +19,8 @@ public enum RunStatus: String, Codable, Hashable, Sendable {
 
 public enum TaskRunOutcome: String, Codable, Sendable {
     case localClean
+    /// Imported from the task product store instead of executed.
+    case fetched
     case executed
 }
 

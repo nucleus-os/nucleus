@@ -96,22 +96,25 @@ jobs:
 
           printf 'revision=%s\n' "${revision}" >> "${GITHUB_OUTPUT}"
 
-  # Each build role verifies on its own hosted runner. A role executes its own
-  # tasks and fetches the other role's products from the task product store
-  # by identity, so the macOS role starts once the Linux role has published
-  # what it consumes. Each role job publishes every product it builds to
-  # ghcr.io/nucleus-os/products and attests the manifests, which is what lets
-  # every other machine import them.
-  verify-linux:
+  # Each build role verifies on hosted runners of its own platform, split so
+  # its work runs in parallel: one job executes the dependencies part (the
+  # native SDKs, sources, and downloads every leaf consumes) and publishes it,
+  # then a matrix of shards each executes its share of the role's leaves and
+  # fetches those products from the task product store by identity. A role
+  # fetches the other role's products the same way. Every job publishes what
+  # it builds to ghcr.io/nucleus-os/products and attests the manifests, which
+  # is what lets every other machine import them, and writes its part of the
+  # role's index for the cross-role stage.
+  verify-linux-dependencies:
     needs: admission
     runs-on: ubuntu-26.04
     timeout-minutes: 360
-    permissions:
+    permissions: &publishing
       contents: read
       packages: write
       id-token: write
       attestations: write
-    env:
+    env: &publishing-env
       NUCLEUS_PRODUCT_SOURCE_AUTHORITY: protected-main
       NUCLEUS_PRODUCT_SOURCE_COMMIT: ${{ needs.admission.outputs.revision }}
       NUCLEUS_PRODUCT_SOURCE_REF: refs/heads/main
@@ -119,6 +122,9 @@ jobs:
       NUCLEUS_PRODUCT_PUBLISH: "1"
       NUCLEUS_PRODUCT_STORE_TOKEN: ${{ github.token }}
       GH_TOKEN: ${{ github.token }}
+    strategy: &dependencies-part
+      matrix:
+        include: [{partition: dependencies, name: dependencies}]
     steps:
       - &checkout
         name: Check out the admitted revision
@@ -131,15 +137,16 @@ jobs:
       - &submodules
         name: Check out the pinned submodules
         run: tools/checkout-pinned-submodules.sh
-      - name: Load vkms for the gpu-drm lane
+      - &vkms
+        name: Load vkms for the gpu-drm lane
         run: sudo modprobe vkms
       - &compiler-cache
         name: Restore the compiler caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
           path: ~/.cache/nucleus-collider/ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-
+          key: ccache-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-
       - &setup
         name: Set up Collider
         run: ./collider-setup.sh
@@ -148,17 +155,19 @@ jobs:
         id: diagnostics
         run: python3 tools/ci-diagnostics.py begin
       - &verify
-        name: Verify this role
+        name: Verify this part of the role
         env:
           NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
-        run: collider verify all --role-index "${RUNNER_TEMP}/role-index.json"
+        run: >-
+          collider verify all --partition "${{ matrix.partition }}"
+          --role-index "${RUNNER_TEMP}/role-index.json"
       # The other role fetches this role's products through these identities
       # in the cross-role stage; it never hashes this role's tasks itself.
       - &role-index
-        name: Hand this role's index to the cross-role stage
+        name: Hand this part's index to the cross-role stage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: role-index-${{ runner.os }}-${{ github.run_id }}
+          name: role-index-${{ runner.os }}-${{ matrix.name }}-${{ github.run_id }}
           path: ${{ runner.temp }}/role-index.json
           if-no-files-found: error
           retention-days: 1
@@ -177,37 +186,56 @@ jobs:
         env:
           DIAGNOSTIC_JOB_STATUS: ${{ job.status }}
         run: python3 tools/ci-diagnostics.py collect
-      - name: Upload this attempt's diagnostics
+      - &upload-diagnostics
+        name: Upload this attempt's diagnostics
         if: ${{ always() && steps.diagnostics.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: collider-diagnostics-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          name: collider-diagnostics-${{ runner.os }}-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.diagnostics.outputs.path }}
           if-no-files-found: error
           retention-days: 14
           compression-level: 6
 
-  verify-macos:
-    needs: admission
-    runs-on: xcode-27
+  verify-linux:
+    needs: [admission, verify-linux-dependencies]
+    runs-on: ubuntu-26.04
     timeout-minutes: 360
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    env:
-      NUCLEUS_PRODUCT_SOURCE_AUTHORITY: protected-main
-      NUCLEUS_PRODUCT_SOURCE_COMMIT: ${{ needs.admission.outputs.revision }}
-      NUCLEUS_PRODUCT_SOURCE_REF: refs/heads/main
-      NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN: protected-main-ci
-      NUCLEUS_PRODUCT_PUBLISH: "1"
-      NUCLEUS_PRODUCT_STORE_TOKEN: ${{ github.token }}
-      GH_TOKEN: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {partition: 1/4, name: shard-1}
+          - {partition: 2/4, name: shard-2}
+          - {partition: 3/4, name: shard-3}
+          - {partition: 4/4, name: shard-4}
+    permissions: *publishing
+    env: *publishing-env
     steps:
       - *checkout
       - *submodules
-      - name: Install the Metal compiler
+      - *vkms
+      - *compiler-cache
+      - *setup
+      - *diagnostics
+      - *verify
+      - *role-index
+      - *attest
+      - *collect
+      - *upload-diagnostics
+
+  verify-macos-dependencies:
+    needs: admission
+    runs-on: xcode-27
+    timeout-minutes: 360
+    permissions: *publishing
+    env: *publishing-env
+    strategy: *dependencies-part
+    steps:
+      - *checkout
+      - *submodules
+      - &metal
+        name: Install the Metal compiler
         run: xcrun --find metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       - *compiler-cache
       - *setup
@@ -230,15 +258,32 @@ jobs:
           echo "::error::Swift hygiene failed; run tools/check-hygiene.sh --fix swift skills"
           exit 1
       - *collect
-      - name: Upload this attempt's diagnostics
-        if: ${{ always() && steps.diagnostics.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: collider-diagnostics-macos-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ steps.diagnostics.outputs.path }}
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 6
+      - *upload-diagnostics
+
+  verify-macos:
+    needs: [admission, verify-macos-dependencies]
+    runs-on: xcode-27
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {partition: 1/2, name: shard-1}
+          - {partition: 2/2, name: shard-2}
+    permissions: *publishing
+    env: *publishing-env
+    steps:
+      - *checkout
+      - *submodules
+      - *metal
+      - *compiler-cache
+      - *setup
+      - *diagnostics
+      - *verify
+      - *role-index
+      - *attest
+      - *collect
+      - *upload-diagnostics
 
   # A task that consumes the other role's products runs only here, after both
   # role jobs: each stage reads the other role's index for this revision and
@@ -248,19 +293,11 @@ jobs:
     needs: [admission, verify-linux, verify-macos]
     runs-on: ubuntu-26.04
     timeout-minutes: 120
-    permissions: &publishing
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    env: &publishing-env
-      NUCLEUS_PRODUCT_SOURCE_AUTHORITY: protected-main
-      NUCLEUS_PRODUCT_SOURCE_COMMIT: ${{ needs.admission.outputs.revision }}
-      NUCLEUS_PRODUCT_SOURCE_REF: refs/heads/main
-      NUCLEUS_PRODUCT_PRODUCER_TRUST_DOMAIN: protected-main-ci
-      NUCLEUS_PRODUCT_PUBLISH: "1"
-      NUCLEUS_PRODUCT_STORE_TOKEN: ${{ github.token }}
-      GH_TOKEN: ${{ github.token }}
+    permissions: *publishing
+    env: *publishing-env
+    strategy: &cross-role-part
+      matrix:
+        include: [{name: cross-role}]
     steps:
       - *checkout
       - *submodules
@@ -269,13 +306,19 @@ jobs:
       - name: Receive the macOS role's index
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: role-index-macOS-${{ github.run_id }}
+          pattern: role-index-macOS-*-${{ github.run_id }}
           path: ${{ runner.temp }}/other-role
       - &cross-role
         name: Verify the tasks that consume the other role
         env:
           NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
-        run: collider verify all --other-role-index "${RUNNER_TEMP}/other-role/role-index.json"
+        run: |
+          set -euo pipefail
+          indexes=()
+          for index in "${RUNNER_TEMP}"/other-role/*/role-index.json; do
+            indexes+=(--other-role-index "${index}")
+          done
+          collider verify all "${indexes[@]}"
       - *attest
 
   cross-role-macos:
@@ -284,18 +327,17 @@ jobs:
     timeout-minutes: 120
     permissions: *publishing
     env: *publishing-env
+    strategy: *cross-role-part
     steps:
       - *checkout
       - *submodules
-      - name: Install the Metal compiler
-        run: xcrun --find metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - *metal
       - *compiler-cache
       - *setup
-      - &other-index-macos
-        name: Receive the Linux role's index
+      - name: Receive the Linux role's index
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: role-index-Linux-${{ github.run_id }}
+          pattern: role-index-Linux-*-${{ github.run_id }}
           path: ${{ runner.temp }}/other-role
       - *cross-role
       - *attest
@@ -319,11 +361,19 @@ jobs:
       - *checkout
       - *submodules
       - *setup
-      - *other-index-macos
+      - name: Receive the Linux role's index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: role-index-Linux-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/other-role
       - name: Assemble the SDK release
-        run: >-
-          collider package sdk --output "${RUNNER_TEMP}/nucleus-sdk-release"
-          --other-role-index "${RUNNER_TEMP}/other-role/role-index.json"
+        run: |
+          set -euo pipefail
+          indexes=()
+          for index in "${RUNNER_TEMP}"/other-role/*/role-index.json; do
+            indexes+=(--other-role-index "${index}")
+          done
+          collider package sdk --output "${RUNNER_TEMP}/nucleus-sdk-release" "${indexes[@]}"
       - name: Hand the SDK release to publication
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

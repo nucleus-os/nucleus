@@ -32,6 +32,8 @@ public struct TaskExecutionOptions: Sendable {
     /// The other role's index for this revision. Present, this run is the
     /// cross-role stage; see `TaskPlanningServices.otherRoleIdentities`.
     public var otherRoleIdentities: [TaskID: ArtifactDigest]?
+    /// The part of this role's verification the run executes.
+    public var partition: RolePartition?
     /// Where a successful run writes the index of what this role produced,
     /// for the other role's cross-role stage to fetch by.
     public var roleIndexOutput: FilePath?
@@ -956,12 +958,12 @@ extension ColliderRuntime {
         _ task: TaskDeclaration,
         plan: TaskPlanEntry,
         options: TaskExecutionOptions
-    ) async throws -> TaskExecutionObservations {
+    ) async throws -> (TaskExecutionObservations, fetched: Bool) {
         if let store = options.productStore, !plan.isForced,
             try await store.fetch(
                 task, identity: plan.identity, placement: options.productPlacement)
         {
-            return TaskExecutionObservations()
+            return (TaskExecutionObservations(), true)
         }
         if let role = plan.foreignRole {
             throw ExecutionFailure(
@@ -981,7 +983,7 @@ extension ColliderRuntime {
             try await store.publish(
                 task, identity: plan.identity, placement: options.productPlacement)
         }
-        return observations
+        return (observations, false)
     }
 
     private func executePlannedTask(
@@ -1011,7 +1013,8 @@ extension ColliderRuntime {
                 in: eventRun)
         }
         do {
-            let observations = try await executeOrFetch(task, plan: plan, options: options)
+            let (observations, fetched) = try await executeOrFetch(
+                task, plan: plan, options: options)
             try TaskOutputValidator(fileSystem: actionFileSystem()).validate(task)
             try stateStore.persist(
                 TaskStateRecord(
@@ -1027,7 +1030,7 @@ extension ColliderRuntime {
                     task: task.id,
                     in: eventRun)
                 try await eventRegistry.recordTaskOutcome(
-                    .executed,
+                    fetched ? .fetched : .executed,
                     task: task.id,
                     in: eventRun)
                 try await eventRegistry.recordTaskObservations(

@@ -54,7 +54,7 @@ Arguments and options:
 
 ## `collider bootstrap`
 
-Usage: `collider bootstrap [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] [<component>] [--version] [--help]`
+Usage: `collider bootstrap [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] [<component>] [--version] [--help]`
 
 Arguments and options:
 
@@ -71,13 +71,14 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `<component>` — all, runtime, cef, or a component name.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
 ## `collider build`
 
-Usage: `collider build [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] [<component>] [--version] [--help]`
+Usage: `collider build [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] [<component>] [--version] [--help]`
 
 Arguments and options:
 
@@ -94,13 +95,14 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `<component>` — all, runtime, swift-sdk, android, cef, or a component name.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
 ## `collider test`
 
-Usage: `collider test [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] [<component>] [--filter <filter>] [--version] [--help]`
+Usage: `collider test [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] [<component>] [--filter <filter>] [--version] [--help]`
 
 Arguments and options:
 
@@ -117,6 +119,7 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `<component>` — all, runtime, collider, android, macos, cef, loader, gpu-headless, gpu-drm, or a component name.
 - `--filter` `<filter>` — Run only the tests whose names match this pattern. A filtered run is a distinct task from the unfiltered one, so it never records the component's full test task as satisfied.
 - `--version` — Show the version.
@@ -124,7 +127,7 @@ Arguments and options:
 
 ## `collider verify`
 
-Usage: `collider verify [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] [<component>] [--version] [--help]`
+Usage: `collider verify [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] [<component>] [--version] [--help]`
 
 Arguments and options:
 
@@ -141,13 +144,14 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `<component>` — all, runtime, or a runtime component name.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
 ## `collider check`
 
-Usage: `collider check [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] <target> [--version] [--help]`
+Usage: `collider check [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] <target> [--version] [--help]`
 
 Arguments and options:
 
@@ -164,6 +168,7 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `<target>` — values: `sanitizers`, `address-sanitizer`, `undefined-behavior-sanitizer`, `thread-sanitizer`, `protected-main-source`
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
@@ -172,7 +177,7 @@ Arguments and options:
 
 Regenerate a component's generated sources into the build store.
 
-Usage: `collider generate [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] <target> [--version] [--help]`
+Usage: `collider generate [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] <target> [--version] [--help]`
 
 Arguments and options:
 
@@ -189,6 +194,7 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `<target>` — Generator target: vulkan or wayland.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
@@ -229,7 +235,7 @@ Subcommands:
 
 Assemble the complete Linux runtime package cohort.
 
-Usage: `collider package linux-runtime [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] [--version] [--help]`
+Usage: `collider package linux-runtime [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] [--version] [--help]`
 
 Arguments and options:
 
@@ -246,6 +252,7 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 
@@ -253,7 +260,7 @@ Arguments and options:
 
 Assemble the SDK release bundle and copy it out of the build store.
 
-Usage: `collider package sdk [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] --output <output> [--version] [--help]`
+Usage: `collider package sdk [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] --output <output> [--version] [--help]`
 
 Arguments and options:
 
@@ -270,6 +277,7 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `--output` `<output>` — The directory to create with the release bundle.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
@@ -329,7 +337,7 @@ Arguments and options:
 
 ## `collider benchmark`
 
-Usage: `collider benchmark [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>] [--version] [--help]`
+Usage: `collider benchmark [--format <format>] [--color <color>] [--progress <progress>] [--progress-format <progress-format>] [--dry-run] [--rebuild] [--verbose] [--quiet] [--run-id <run-id>] [--explain-identity <explain-identity>] [--verify-reproduction] [--role-index <role-index>] [--other-role-index <other-role-index>...] [--partition <partition>] [--version] [--help]`
 
 Arguments and options:
 
@@ -346,6 +354,7 @@ Arguments and options:
 - `--verify-reproduction` — Produce beside the retained result and report whether it reproduces.
 - `--role-index` `<role-index>` — Write this role's task identities here when the run succeeds.
 - `--other-role-index` `<other-role-index>` — Run the tasks that consume the other role's products, fetched by its index.
+- `--partition` `<partition>` — Run one part of this role: 'dependencies', or shard '<index>/<count>'.
 - `--version` — Show the version.
 - `-h`, `--help` — Show help information.
 

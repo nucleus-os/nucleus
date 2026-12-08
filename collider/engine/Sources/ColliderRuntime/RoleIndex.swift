@@ -14,6 +14,22 @@ public struct RoleIndex: Equatable, Sendable {
         self.identities = identities
     }
 
+    /// The indexes the parts of one partitioned role wrote. A task several
+    /// parts planned, such as a dependency each shard fetched, must carry the
+    /// same identity in each.
+    public init(merging parts: [RoleIndex]) throws {
+        var identities: [TaskID: ArtifactDigest] = [:]
+        for part in parts {
+            for (task, identity) in part.identities {
+                if let existing = identities[task], existing != identity {
+                    throw RoleIndexFailure.conflictingIdentity(task: task)
+                }
+                identities[task] = identity
+            }
+        }
+        self.identities = identities
+    }
+
     public init(contentsOf path: FilePath) throws {
         let data = try Data(contentsOf: URL(fileURLWithPath: path.string))
         let entries = try JSONDecoder().decode([String: String].self, from: data)
@@ -40,11 +56,14 @@ public struct RoleIndex: Equatable, Sendable {
 
 public enum RoleIndexFailure: Error, CustomStringConvertible {
     case malformedDigest(path: FilePath, task: String)
+    case conflictingIdentity(task: TaskID)
 
     public var description: String {
         switch self {
         case .malformedDigest(let path, let task):
             "role index \(path) names a malformed identity for '\(task)'"
+        case .conflictingIdentity(let task):
+            "the role's partitions planned '\(task.rawValue)' with different identities"
         }
     }
 }
