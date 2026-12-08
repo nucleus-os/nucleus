@@ -168,9 +168,8 @@ overlay replaces no compiler, driver, LLVM, Clang, or standard library
 component. Its fork changes are limited to the typed Nucleus driver and to
 selecting Swift Testing tests from SwiftPM's parsed options rather than from
 the process command line, so a caller that is not the command line can select
-and skip tests. The fork's host-SDK preservation for cross-built host tools,
-and the `nucleus-os/swift-build` fork behind it, exist only for the macOS
-role's Linux cross-build and are deleted with it.
+and skip tests. SwiftBuild is upstream `swiftlang/swift-build` at the pinned
+release, pinned by SwiftPM's own `Package.resolved`.
 
 Specialized build and packaging steps bind hashed, read-only entrypoints
 rather than deriving entrypoint-only images; the execution identity covers the

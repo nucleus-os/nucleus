@@ -4,7 +4,6 @@ set -euo pipefail
 products=${NUCLEUS_SWIFTPM_OVERLAY_PRODUCTS:?}
 output=${NUCLEUS_SWIFTPM_OVERLAY_OUTPUT:?}
 swiftpm_revision=${NUCLEUS_SWIFTPM_REVISION:?}
-swiftbuild_revision=${NUCLEUS_SWIFTBUILD_REVISION:?}
 compiler_identity=${NUCLEUS_SWIFT_COMPILER_IDENTITY:?}
 source_date_epoch=${SOURCE_DATE_EPOCH:?}
 
@@ -28,23 +27,14 @@ find "$products" -mindepth 1 -maxdepth 1 -type d \
   \( -name '*.bundle' -o -name '*.resources' \) \
   -exec cp -R {} "$output/usr/share/pm/" \;
 
-universal_platform_resources=$(find "$output/usr/share/pm" \
-  -mindepth 1 -maxdepth 1 -type d \
-  \( -name 'SwiftBuild_SWBUniversalPlatform.bundle' \
-     -o -name 'SwiftBuild_SWBUniversalPlatform.resources' \) \
-  -print -quit)
-test -n "$universal_platform_resources"
-grep --fixed-strings 'SDKROOT = "$(HOST_PLATFORM)";' \
-  "$universal_platform_resources/ProductTypes.xcspec"
 printf '%s\n' \
   "swift-package-manager=$swiftpm_revision" \
-  "swift-build=$swiftbuild_revision" \
   "swift-compiler-identity=$compiler_identity" \
   "overlay-mtime-epoch=$source_date_epoch" \
   > "$output/usr/share/nucleus/swiftpm-overlay-provenance.txt"
 
 readelf --file-header "$output/usr/bin/swift-package-manager" \
-  | grep --fixed-strings AArch64
+  | grep --fixed-strings X86-64
 test "$(readlink "$output/usr/bin/swift-package")" = swift-package-manager
 test "$(readlink "$output/usr/bin/swift-build")" = swift-package-manager
 test "$(readlink "$output/usr/bin/swift-nucleus-driver")" = swift-package-manager

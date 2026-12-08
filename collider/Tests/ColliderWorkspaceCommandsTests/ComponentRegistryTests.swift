@@ -322,35 +322,6 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
     #expect(storageOwners["linux-package-source-snapshot"] == "linux")
     #expect(storageOwners["cef-downloads"] == "cef")
     #expect(storageOwners["cef-distributions"] == "cef")
-    let swiftBuildRegression = try #require(
-        withoutLinuxOperations.tasks.first {
-            $0.id == NativeBuilderTaskIDs.swiftBuildRegressionTest
-        })
-    #expect(swiftBuildRegression.swiftTests.count == 1)
-    #expect(
-        swiftBuildRegression.swiftTests.first?.options.filters == [
-            "HostBuildToolTaskConstructionTests."
-                + "hostToolUsesHostSDKWhenDestinationIsAlsoLinux"
-        ])
-    let swiftPMRegression = try #require(
-        withoutLinuxOperations.tasks.first {
-            $0.id == NativeBuilderTaskIDs.swiftPMRegressionTest
-        })
-    #expect(swiftPMRegression.swiftTests.count == 1)
-    #expect(
-        swiftPMRegression.swiftTests.first?.options.filters == [
-            "SwiftBuildSystemTests.commandLineFlagsAreDestinationOnly"
-        ])
-    #expect(
-        swiftPMRegression.dependencies.contains(
-            NativeBuilderTaskIDs.swiftBuildRegressionTest))
-    let swiftPMOverlayBuild = try #require(
-        withoutLinuxOperations.tasks.first {
-            $0.id == NativeBuilderTaskIDs.swiftPMOverlayBuild
-        })
-    #expect(
-        swiftPMOverlayBuild.dependencies.contains(
-            NativeBuilderTaskIDs.swiftPMRegressionTest))
     let swiftPMOverlayArtifact = try #require(
         withoutLinuxOperations.tasks.first {
             $0.id == NativeBuilderTaskIDs.swiftPMOverlayArtifact
@@ -388,7 +359,7 @@ func explicitHostCatalogAugmentationAloneControlsLinuxOperationExposure() async 
         \.persistentWorkspaces)
     #expect(
         persistentWorkspaces.contains {
-            $0.identity.key == "nucleus-swiftbuild-tests"
+            $0.identity.key == "nucleus-swiftpm-overlay"
                 && $0.identity.artifactTarget == .linuxX86_64
                 && $0.identity.role == "build"
         })

@@ -4,14 +4,12 @@ import SystemPackage
 
 struct SwiftPMOverlayInputManifest: Decodable, Hashable, Sendable {
     let swiftPackageManagerRevision: String
-    let swiftBuildRevision: String
     let sourceDateEpoch: UInt64
 
     static func load(from path: FilePath) throws -> Self {
         let data = try Data(contentsOf: URL(filePath: path.string))
         let manifest = try JSONDecoder().decode(Self.self, from: data)
         guard isGitRevision(manifest.swiftPackageManagerRevision),
-            isGitRevision(manifest.swiftBuildRevision),
             manifest.sourceDateEpoch > 0
         else {
             throw NativeBuilderInputFailure.invalidManifest

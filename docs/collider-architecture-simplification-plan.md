@@ -71,10 +71,14 @@ this phase.
 
 ## Phase 2: Build against upstream toolchain sources
 
-Point `swift-sdk/source/swift-build` at upstream `swift-6.4.3-RELEASE`. Drop
-the SwiftPM fork's cross-build patch (`Keep cross-build flags off host tools`)
-and repin it to upstream swift-build. Propose Tracy's `snprintf` patch upstream
-and record the proposal here.
+Drop the SwiftPM fork's cross-build patch (`Keep cross-build flags off host
+tools`) and repin it to upstream swift-build at `swift-6.4.3-RELEASE`. SwiftPM's
+`Package.resolved` pins SwiftBuild like every other dependency, so the
+`swift-sdk/source/swift-build` checkout, its overlay inputs, and the two
+regression tests of the dropped patches are deleted with the
+`nucleus-os/swift-build` fork. Tracy's one patch, bounded `snprintf` for thread
+IDs in `TracySystem.cpp` (`83ff8c75`), goes upstream to `wolfpld/tracy`, whose
+`master` still uses `sprintf`; the `nucleus-os` fork ends when it lands.
 
 Gate: protected main is green on both roles with upstream swift-build.
 

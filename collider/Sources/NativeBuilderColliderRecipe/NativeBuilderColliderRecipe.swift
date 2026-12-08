@@ -3,10 +3,6 @@ import Foundation
 import SystemPackage
 
 package enum NativeBuilderTaskIDs {
-    package static let swiftBuildRegressionTest = TaskID(
-        rawValue: "native.swiftbuild-regression-test")
-    package static let swiftPMRegressionTest = TaskID(
-        rawValue: "native.swiftpm-regression-test")
     package static let swiftPMOverlayBuild = TaskID(
         rawValue: "native.swiftpm-overlay-build")
     package static func packageRootView(_ identifier: String) -> TaskID {
@@ -45,15 +41,12 @@ public enum NativeBuilderColliderRecipe {
         let overlayRoot = cacheRoot.appending("swiftpm-overlay/artifact")
         let swiftPMSource = repositoryRoot.appending(
             "swift-sdk/source/swift-package-manager")
-        let swiftBuildSource = repositoryRoot.appending(
-            "swift-sdk/source/swift-build")
-        // The overlay lane compiles pinned SwiftPM against pinned SwiftBuild,
-        // and every task in it declares exactly these two checkouts. Each is a
-        // gitlink whose `.git` is a directory in place rather than a file
-        // pointing into the superproject, so the assembly step's revision and
-        // cleanliness checks resolve inside the subtree and no part of this
-        // lane reaches the checkout root.
-        let overlaySourceMounts = [swiftPMSource, swiftBuildSource].map {
+        // The overlay lane compiles pinned SwiftPM, whose lock pins SwiftBuild
+        // and every other dependency, so its one checkout is the whole source.
+        // It is a gitlink whose `.git` is a directory in place rather than a
+        // file pointing into the superproject, so the assembly step's revision
+        // and cleanliness checks resolve inside the subtree.
+        let overlaySourceMounts = [swiftPMSource].map {
             OCIMount(
                 source: $0,
                 target: identityPathMap.executionPath($0),
@@ -98,66 +91,6 @@ public enum NativeBuilderColliderRecipe {
                     imageID: dependencyImageID,
                     ccache: ccache)))
 
-        let swiftBuildInvocation = SwiftPMInvocation(
-            context: SwiftBuildContext(
-                packageRoot: swiftBuildSource,
-                buildSystem: .native,
-                configuration: .debug,
-                target: .host(identity: NativeLinuxTarget.builder.targetTriple),
-                toolchainIdentity: "swift-6.4-swiftbuild-"
-                    + overlayManifest.swiftBuildRevision,
-                maximumParallelism: SwiftBuildContext.defaultMaximumParallelism,
-                execution: .oci(
-                    SwiftPMOCIExecution(
-                        executionPlatform: .linuxBuild,
-                        artifactTarget: .linuxBuild,
-                        image: dependencyImage,
-                        hostname: "nucleus-swiftbuild-regression",
-                        hostWorkingDirectory: swiftBuildSource,
-                        mounts: [
-                            OCIMount(
-                                source: swiftBuildSource,
-                                target: identityPathMap.executionPath(swiftBuildSource),
-                                access: .readOnly)
-                        ],
-                        buildWorkspace: PersistentWorkspaceDeclaration(
-                            identity: PersistentWorkspaceIdentity(
-                                key: "nucleus-swiftbuild-tests",
-                                artifactTarget: .linuxBuild,
-                                role: "build"),
-                            capacityBytes: 50 * 1_024 * 1_024 * 1_024),
-                        hostDependencyCache: cacheRoot.appending(
-                            "swiftbuild-regression/dependency-cache"),
-                        resourceLimits: .build,
-                        containerEnvironment: [
-                            "HOME": "/home/nucleus-build",
-                            "LD_LIBRARY_PATH": "/opt/swift/usr/lib/swift/linux",
-                            "NUCLEUS_SWIFTPM_RETAIN_CONTEXTS": "1",
-                        ],
-                        commandPrefix: ["swiftpm"])),
-                identityPathMap: identityPathMap),
-            scratchPath: cacheRoot.appending("swiftbuild-regression/scratch"),
-            dependencyLock: swiftBuildSource.appending("Package.resolved"))
-        let swiftBuildRegression = swiftBuildInvocation.testProduct(
-            package: "SwiftBuild",
-            testProduct: "SwiftBuildPackageTests",
-            packageRoot: swiftBuildSource,
-            environment: environment,
-            options: SwiftTestOptions(filters: [
-                "HostBuildToolTaskConstructionTests."
-                    + "hostToolUsesHostSDKWhenDestinationIsAlsoLinux"
-            ]))
-        let swiftBuildRegressionTask = TaskBuilder(
-            id: NativeBuilderTaskIDs.swiftBuildRegressionTest,
-            component: descriptor.id
-        ).build(
-            swiftTests: [swiftBuildRegression],
-            inputs: [
-                .sourceCheckout(swiftBuildSource),
-                swiftBuildInvocation.identityInput,
-            ],
-            locks: [.checkout("native-swiftbuild-regression-test")])
-
         let swiftPMInvocation = SwiftPMInvocation(
             context: SwiftBuildContext(
                 packageRoot: swiftPMSource,
@@ -193,27 +126,6 @@ public enum NativeBuilderColliderRecipe {
                 identityPathMap: identityPathMap),
             scratchPath: cacheRoot.appending("swiftpm-overlay/scratch"),
             dependencyLock: swiftPMSource.appending("Package.resolved"))
-        let swiftPMRegression = swiftPMInvocation.testProduct(
-            package: "SwiftPM",
-            testProduct: "SwiftPMPackageTests",
-            packageRoot: swiftPMSource,
-            environment: environment,
-            options: SwiftTestOptions(filters: [
-                "SwiftBuildSystemTests.commandLineFlagsAreDestinationOnly"
-            ]))
-        let swiftPMRegressionTask = TaskBuilder(
-            id: NativeBuilderTaskIDs.swiftPMRegressionTest,
-            component: descriptor.id
-        ).build(
-            swiftTests: [swiftPMRegression],
-            inputs: [
-                .sourceCheckout(swiftPMSource),
-                .sourceCheckout(swiftBuildSource),
-                swiftPMInvocation.identityInput,
-            ],
-            locks: [.checkout("native-swiftpm-regression-test")]
-        ).addingDependencies([swiftBuildRegressionTask.id])
-
         let swiftPMProduct = swiftPMInvocation.product(
             package: "SwiftPM",
             product: "swift-package-manager",
@@ -229,11 +141,9 @@ public enum NativeBuilderColliderRecipe {
             swiftProducts: [swiftPMProduct],
             inputs: [
                 .sourceCheckout(swiftPMSource),
-                .sourceCheckout(swiftBuildSource),
                 swiftPMInvocation.identityInput,
             ],
-            locks: [.checkout("native-swiftpm-overlay-build")]
-        ).addingDependencies([swiftPMRegressionTask.id])
+            locks: [.checkout("native-swiftpm-overlay-build")])
 
         var overlayArtifactBuilder = TaskBuilder(
             id: NativeBuilderTaskIDs.swiftPMOverlayArtifact,
@@ -249,7 +159,6 @@ public enum NativeBuilderColliderRecipe {
                 .file(sourceContext.appending("swiftpm-overlay-inputs.json")),
                 .file(sourceContext.appending("assemble-swiftpm-overlay.sh")),
                 .sourceCheckout(swiftPMSource),
-                .sourceCheckout(swiftBuildSource),
             ],
             locks: [.checkout("native-swiftpm-overlay-artifact")],
             action: try AnyColliderAction(
@@ -261,7 +170,6 @@ public enum NativeBuilderColliderRecipe {
                     assemblyScript: sourceContext.appending(
                         "assemble-swiftpm-overlay.sh"),
                     swiftPMSource: swiftPMSource,
-                    swiftBuildSource: swiftBuildSource,
                     inputs: overlayManifest,
                     swiftCompilerIdentity: swiftCompilerIdentity,
                     identityPathMap: identityPathMap,
@@ -304,8 +212,6 @@ public enum NativeBuilderColliderRecipe {
                 descriptor: descriptor,
                 tasks: [
                     dependencyTask,
-                    swiftBuildRegressionTask,
-                    swiftPMRegressionTask,
                     overlayBuildTask,
                     overlayArtifactTask,
                 ] + packageRootViewTasks,
@@ -320,8 +226,6 @@ public enum NativeBuilderColliderRecipe {
                         owner: descriptor.id,
                         producers: [
                             .task(dependencyTask.id),
-                            .task(swiftBuildRegressionTask.id),
-                            .task(swiftPMRegressionTask.id),
                             .task(overlayBuildTask.id),
                             .task(overlayArtifactTask.id),
                         ],
@@ -378,17 +282,13 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
         outputRoot: FilePath,
         assemblyScript: FilePath,
         swiftPMSource: FilePath,
-        swiftBuildSource: FilePath,
         inputs: SwiftPMOverlayInputManifest,
         swiftCompilerIdentity: String,
         identityPathMap: IdentityPathMap,
         environment: [String: String]
     ) throws {
         self.outputRoot = outputRoot
-        pinnedSources = [
-            (swiftPMSource, inputs.swiftPackageManagerRevision),
-            (swiftBuildSource, inputs.swiftBuildRevision),
-        ]
+        pinnedSources = [(swiftPMSource, inputs.swiftPackageManagerRevision)]
         let entrypoint = OCIMountedEntrypoint(
             image: image,
             executable: assemblyScript,
@@ -421,7 +321,6 @@ private struct AssembleSwiftPMOverlayAction: ColliderAction {
                 "NUCLEUS_SWIFTPM_OVERLAY_OUTPUT": identityPathMap.executionPath(outputRoot),
                 "NUCLEUS_SWIFTPM_OVERLAY_PRODUCTS": identityPathMap.executionPath(products),
                 "NUCLEUS_SWIFTPM_REVISION": inputs.swiftPackageManagerRevision,
-                "NUCLEUS_SWIFTBUILD_REVISION": inputs.swiftBuildRevision,
                 "NUCLEUS_SWIFT_COMPILER_IDENTITY": swiftCompilerIdentity,
                 "SOURCE_DATE_EPOCH": String(inputs.sourceDateEpoch),
             ],

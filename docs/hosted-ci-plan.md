@@ -447,12 +447,11 @@ require:
   configuration, so a misspelled include fails every platform.
 - The SDK publishes Linux artifact bundles for x86_64 alone, and
   `check-samples-linux` runs on x86_64 alone.
-- With no host tool built for a foreign architecture, `swift-sdk/source/swift-build`
-  returns to upstream `swiftlang/swift-build` at the pinned release, the
-  SwiftPM fork repins to it and drops its "Keep cross-build flags off host
-  tools" commit, `nucleus-os/swift-build` is deleted, and the
-  [build input currency plan](build-input-currency-plan.md)'s release rebases
-  name only the forks that remain.
+- With no host tool built for a foreign architecture, SwiftBuild is upstream
+  `swiftlang/swift-build` at the pinned release: the SwiftPM fork repins to it
+  and drops its "Keep cross-build flags off host tools" commit, which Phase 2
+  of the [Collider simplification plan](collider-architecture-simplification-plan.md)
+  carries out.
 
 Gate:
 
