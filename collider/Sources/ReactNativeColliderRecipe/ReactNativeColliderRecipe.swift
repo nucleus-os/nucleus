@@ -1021,218 +1021,14 @@ public enum ReactNativeColliderRecipe {
 
 }
 
-private struct DownloadBoostAction: ColliderAction {
-    static let kind: ActionKind = "rn.download-boost"
-
-    let identity: DownloadActionIdentity
-
-    init(specification: DownloadSpec, destination: FilePath) {
-        identity = DownloadActionIdentity(
-            specification: specification,
-            destination: destination)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            effects: [
-                ActionEffect(.readWrite, scope: .output(identity.destination))
-            ],
-            networkAccess: .contentAddressed,
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        try await context.downloads.download(
-            identity.specification,
-            to: identity.destination)
-    }
-
-    func validateOutputs(using files: ActionFileSystem) throws {
-        try identity.validateOutput(using: files)
-    }
-}
-
-private struct PublishReactNativeSDKAction: ColliderAction {
-    struct SDKLink: Hashable, Sendable {
-        let name: String
-        /// Names what the consumer sees, not where this host keeps it.
-        let target: String
-
-        init(_ link: (name: String, target: String)) {
-            name = link.name
-            target = link.target
-        }
-    }
-
-    struct Identity: ColliderActionIdentity {
-        let sdk: FilePath
-        let boostSource: FilePath
-        let boostHeaders: FilePath
-        let links: [SDKLink]
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: sdk)
-            encoder.append(path: boostSource)
-            encoder.append(path: boostHeaders)
-            encoder.appendSequence(links) { linkEncoder, link in
-                linkEncoder.append(link.name)
-                linkEncoder.append(canonicalizingPathsIn: link.target)
-            }
-            // Bumped when what this action does with identical inputs changes,
-            // so a published tree that predates the change is republished
-            // everywhere rather than only where someone thinks to delete it.
-            // 2: the declared links became the complete set, and publishing
-            // removes the ones it no longer names.
-            encoder.appendBehaviorRevision(2)
-        }
-    }
-
-    static let kind: ActionKind = "rn.publish-native-sdk"
-
-    let sdk: FilePath
-    let boostSource: FilePath
-    let boostHeaders: FilePath
-    let links: [(name: String, target: String)]
-
-    var identity: Identity {
-        Identity(
-            sdk: sdk,
-            boostSource: boostSource,
-            boostHeaders: boostHeaders,
-            links: links.map(SDKLink.init))
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            effects: [
-                ActionEffect(.read, scope: .input(boostSource)),
-                // Read as well as written: publishing now reads what the
-                // include directory holds so it can remove links it no longer
-                // declares.
-                ActionEffect(.readWrite, scope: .publication(sdk)),
-            ], executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        try context.files.remove(boostHeaders)
-        try context.files.copyTree(from: boostSource, to: boostHeaders)
-        for link in links {
-            try context.files.replaceSymlink(
-                at: sdk.appending(link.name),
-                target: link.target)
-        }
-        try pruneUndeclaredLinks(in: context)
-    }
-
-    /// Removes links this action no longer declares.
-    ///
-    /// The declared set is the whole set: a link that stops being declared
-    /// keeps naming wherever it pointed when it was, which outlives the layout
-    /// that produced it. Publishing writes each declared link and would
-    /// otherwise leave the rest untouched, so a renamed or retired one stays on
-    /// the include path forever, pointing at a tree that has since moved or
-    /// disappeared. Only symbolic links are considered: the boost headers next
-    /// to them are a real directory this action copies.
-    private func pruneUndeclaredLinks(in context: ActionContext) throws {
-        let includeRoot = sdk.appending("include")
-        let prefix = "include/"
-        let declared = Set(
-            links.map(\.name)
-                .filter { $0.hasPrefix(prefix) }
-                .map { String($0.dropFirst(prefix.count)) })
-        for entry in try context.files.listDirectory(includeRoot)
-        where entry.metadata.type == .symbolicLink
-            && !declared.contains(entry.relativePath)
-        {
-            try context.files.remove(entry.path)
-        }
-    }
-}
-
-private struct ProvisionBoostAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let archive: FilePath
-        let candidate: FilePath
-        let generation: FilePath
-        let active: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: archive)
-            encoder.append(path: candidate)
-            encoder.append(path: generation)
-            encoder.append(path: active)
-            encoder.append(boostArchiveMember)
-            encoder.append(UInt64(boostStrippedComponents))
-        }
-    }
-
-    static let kind: ActionKind = "rn.provision-boost"
-
-    let archive: FilePath
-    let candidate: FilePath
-    let generation: FilePath
-    let active: FilePath
-    let workingDirectory: FilePath
-    let environment: [String: String]
-
-    var identity: Identity {
-        Identity(
-            archive: archive,
-            candidate: candidate,
-            generation: generation,
-            active: active)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "tar", executable: .named("tar"), role: .operational)
-            ],
-            effects: [
-                ActionEffect(.read, scope: .input(archive)),
-                ActionEffect(.readWrite, scope: .scratch(candidate)),
-                ActionEffect(.readWrite, scope: .output(generation)),
-                ActionEffect(.readWrite, scope: .publication(active)),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        try context.files.remove(candidate)
-        try context.files.createDirectory(candidate)
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: .named("tar"),
-                arguments: [
-                    "xzf", archive.string,
-                    "--strip-components=\(boostStrippedComponents)",
-                    "-C", candidate.string,
-                    boostArchiveMember,
-                ],
-                workingDirectory: workingDirectory,
-                environment: environment))
-        guard result.succeeded else {
-            throw result.executionFailure(reason: "Boost provisioning failed")
-        }
-        try context.files.replaceSymlink(
-            at: candidate.appending("boost"),
-            target: ".")
-        try context.files.publishGeneration(
-            candidate: candidate,
-            generation: generation,
-            active: active)
-    }
-}
-
-private let boostVersion = "1.84.0"
+let boostVersion = "1.84.0"
 // What is extracted and how deeply it is unwrapped, named once so the identity
 // and the command cannot describe different extractions. The identity's bare
 // `2` read as a revision marker until the command was consulted.
-private let boostArchiveMember = "boost_1_84_0/boost"
-private let boostStrippedComponents = 2
-private let boostArchiveName = "boost_1_84_0.tar.gz"
-private let boostArchiveSHA256 =
+let boostArchiveMember = "boost_1_84_0/boost"
+let boostStrippedComponents = 2
+let boostArchiveName = "boost_1_84_0.tar.gz"
+let boostArchiveSHA256 =
     "a5800f405508f5df8114558ca9855d2640a2de8f0445f051fa1c7c3383045724"
 
 package enum ReactNativeRecipeFailure: Error, CustomStringConvertible {
@@ -1255,7 +1051,7 @@ package enum ReactNativeRecipeFailure: Error, CustomStringConvertible {
     }
 }
 
-private func commonCMakeArguments(
+func commonCMakeArguments(
     _ target: NativeLinuxTarget,
     compileDefinitions: [String] = [],
     additionalCXXFlags: [String] = []
@@ -1296,7 +1092,7 @@ private func commonCMakeArguments(
 
 /// The persistent build tree and compiler cache of one native React Native
 /// build, at their directories in the store.
-private struct ReactNativeBuildWorkspaces {
+struct ReactNativeBuildWorkspaces {
     let intermediates: LinuxCommandWorkspace
     let compilerCache: LinuxCommandWorkspace
 
@@ -1323,7 +1119,7 @@ private struct ReactNativeBuildWorkspaces {
 }
 
 /// The checkouts and packages every native React Native build reads.
-private struct ReactNativeNativeSources {
+struct ReactNativeNativeSources {
     let thirdParty: FilePath
     let reactNative: FilePath
     let worklets: FilePath
@@ -1343,7 +1139,7 @@ private struct ReactNativeNativeSources {
     var all: [FilePath] { [thirdParty, reactNative, worklets, reanimated, coreCMake, tools] }
 }
 
-private func nativeCMake(
+func nativeCMake(
     source: String,
     build: String,
     arguments: [String],
@@ -1372,7 +1168,7 @@ private func nativeCMake(
         inputs: inputs)
 }
 
-private func nativeNinja(
+func nativeNinja(
     build: String,
     targets: [String],
     root: FilePath,
@@ -1396,7 +1192,7 @@ private func nativeNinja(
 
 /// One command of a native React Native build, run in the third-party
 /// checkout with the build tree and compiler cache of `workspaces`.
-private func nativeOperation(
+func nativeOperation(
     root: FilePath,
     nodeModules: FilePath,
     builder: LinuxHostConfiguration,
@@ -1426,124 +1222,11 @@ private func nativeOperation(
         workspaces: [workspaces.intermediates, workspaces.compilerCache])
 }
 
-private struct InstallReactNativeJavaScriptDependenciesAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let root: FilePath
-        let cache: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: root)
-            encoder.append(path: cache)
-            encoder.append("linux")
-            encoder.append("multiarch")
-            encoder.append("copyfile")
-        }
-    }
-
-    static let kind: ActionKind = "rn.install-javascript-dependencies"
-
-    let root: FilePath
-    let workspace: FilePath
-    let cache: FilePath
-    let environment: [String: String]
-
-    var identity: Identity { Identity(root: root, cache: cache) }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "bun", executable: .named("bun"), role: .semantic)
-            ],
-            effects: [
-                ActionEffect(.read, scope: .checkout(root)),
-                ActionEffect(.readWrite, scope: .scratch(workspace)),
-                ActionEffect(.readWrite, scope: .scratch(cache)),
-            ],
-            lane: .hostExclusive,
-            networkAccess: .unrestricted,
-            executionPlatform: .macOSARM64Native)
-    }
-
-    /// The manifests bun reads to resolve `bun.lock`. Staging exactly these
-    /// materializes the workspace without copying the sources it describes.
-    private func stagedManifests(
-        in context: ActionContext
-    ) throws -> [(source: FilePath, relative: String)] {
-        var staged: [(FilePath, String)] = [
-            (root.appending("package.json"), "package.json"),
-            (root.appending("bun.lock"), "bun.lock"),
-        ]
-        for member in try workspaceMembers(in: context) {
-            staged.append(
-                (root.appending(member).appending("package.json"), "\(member)/package.json"))
-        }
-        let patches = root.appending("patches")
-        if (try? context.files.listRecursively(patches)) != nil {
-            for entry in try context.files.listRecursively(patches)
-            where entry.metadata.type == .regular {
-                staged.append((entry.path, "patches/\(entry.relativePath)"))
-            }
-        }
-        return staged.map { (source: $0.0, relative: $0.1) }
-    }
-
-    private func workspaceMembers(in context: ActionContext) throws -> [String] {
-        try reactNativeWorkspaceMembers(root: root, in: context)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        // bun installs into its working directory, and the working directory
-        // may not be the checkout: a build that writes `node_modules` into a
-        // checkout leaves that checkout permanently dirty, so source identity
-        // would carry an exception for a directory the build itself created.
-        // The workspace it needs is exactly a set of manifests, materialized
-        // here the way every other build input is. The workspace persists
-        // between runs, so a member or patch the checkout no longer has is
-        // removed first: bun would otherwise resolve it as part of the
-        // workspace and find the lockfile out of date.
-        let staged = (try? context.files.listDirectory(workspace)) ?? []
-        if staged.contains(where: { $0.path.lastComponent?.string == "package.json" }) {
-            let current = Set(try workspaceMembers(in: context))
-            for stale in try reactNativeWorkspaceMembers(root: workspace, in: context)
-            where !current.contains(stale) {
-                try context.files.remove(workspace.appending(stale))
-            }
-        }
-        if (try? context.files.listDirectory(workspace.appending("patches"))) != nil {
-            try context.files.remove(workspace.appending("patches"))
-        }
-        for staged in try stagedManifests(in: context) {
-            try context.files.copy(
-                from: staged.source,
-                to: workspace.appending(staged.relative))
-        }
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: .named("bun"),
-                arguments: [
-                    "install",
-                    "--frozen-lockfile",
-                    "--no-save",
-                    "--os", "linux",
-                    "--cpu", "*",
-                    "--backend", "copyfile",
-                    "--cache-dir", cache.string,
-                ],
-                workingDirectory: workspace,
-                environment: environment))
-        guard result.succeeded else {
-            throw result.executionFailure(
-                reason: "JavaScript dependency installation failed")
-        }
-    }
-}
-
 /// The workspace's members, as the root manifest's `workspaces` patterns
 /// name them: each `*` matches one directory, and a member is a matched
 /// directory holding a `package.json`. The manifest is the only list, so a
 /// new member directory is found without any action changing.
-private func reactNativeWorkspaceMembers(
+func reactNativeWorkspaceMembers(
     root: FilePath,
     in context: ActionContext
 ) throws -> [String] {
@@ -1578,177 +1261,4 @@ private func reactNativeWorkspaceMembers(
         }
     }
     return members.sorted()
-}
-
-/// Assembles the JavaScript test tree: the installed workspace, whose
-/// members hold only their manifests, with each member's sources copied in.
-/// Node and Metro resolve a symbolic link to its real path, so the tree is a
-/// copy rather than links into the installed workspace: a link would resolve
-/// back to members that hold nothing but manifests.
-private struct AssembleJavaScriptTestTreeAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let root: FilePath
-        let workspace: FilePath
-        let output: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: root)
-            encoder.append(path: workspace)
-            encoder.append(path: output)
-        }
-    }
-
-    static let kind: ActionKind = "rn.assemble-javascript-test-tree"
-
-    let root: FilePath
-    let workspace: FilePath
-    let output: FilePath
-
-    var identity: Identity { Identity(root: root, workspace: workspace, output: output) }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            effects: [
-                ActionEffect(.read, scope: .checkout(root)),
-                ActionEffect(.read, scope: .scratch(workspace)),
-                ActionEffect(.readWrite, scope: .scratch(output)),
-            ],
-            lane: .hostExclusive,
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        try? context.files.remove(output)
-        try context.files.copyTree(from: workspace, to: output)
-        for member in try reactNativeWorkspaceMembers(root: root, in: context) {
-            let source = root.appending(member)
-            for entry in try context.files.listRecursively(source)
-            where entry.metadata.type == .regular
-                && !entry.relativePath.split(separator: "/").contains("node_modules")
-            {
-                try context.files.copy(
-                    from: entry.path,
-                    to: output.appending(member).appending(entry.relativePath))
-            }
-        }
-    }
-}
-
-private struct GenerateReactNativeCodeAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let root: FilePath
-        let nodeModules: FilePath
-        let output: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: root)
-            encoder.append(path: nodeModules)
-            encoder.append(path: output)
-            encoder.append("android")
-            encoder.append("app")
-            encoder.append(true)
-            // Bumped when what this action does with identical inputs changes,
-            // so the stale output invalidates everywhere rather than only where
-            // someone thinks to delete it. 2: discovery scans the materialized
-            // workspace instead of the checkout.
-            encoder.appendBehaviorRevision(2)
-        }
-    }
-
-    static let kind: ActionKind = "rn.generate-codegen"
-
-    let root: FilePath
-    let nodeModules: FilePath
-    let output: FilePath
-    let environment: [String: String]
-
-    var identity: Identity {
-        Identity(root: root, nodeModules: nodeModules, output: output)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "node", executable: .named("node"), role: .semantic)
-            ],
-            effects: [
-                ActionEffect(.read, scope: .checkout(root)),
-                ActionEffect(.read, scope: .input(nodeModules)),
-                ActionEffect(.write, scope: .output(output)),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        try context.files.remove(output)
-        try context.files.createDirectory(output)
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: .named("node"),
-                arguments: [
-                    // Named absolutely in the materialized workspace: the
-                    // checkout carries no `node_modules`, because a build that
-                    // installed one there would be writing the tree it reads.
-                    nodeModules.appending(
-                        "react-native/scripts/generate-codegen-artifacts.js"
-                    ).string,
-                    // The workspace, not the checkout: the script discovers
-                    // which libraries declare a codegen configuration by
-                    // scanning `node_modules` under this path, and pointing it
-                    // at a tree without one silently generates the application
-                    // spec alone, leaving every library's component headers
-                    // missing at C++ compile time rather than failing here.
-                    "--path", nodeModules.removingLastComponent().string,
-                    "--targetPlatform", "android",
-                    "--outputPath", output.string,
-                    "--source", "app",
-                    "--forceOutputPath",
-                ],
-                workingDirectory: nodeModules.removingLastComponent(),
-                environment: environment))
-        guard result.succeeded else {
-            throw result.executionFailure(reason: "React Native code generation failed")
-        }
-    }
-}
-
-private struct RunReactNativeNativeBuildAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let artifactRoots: [FilePath]
-        let pipeline: LinuxCommandPipeline.Identity
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.appendSequence(artifactRoots) { $0.append(path: $1) }
-            encoder.append(nested: pipeline)
-        }
-    }
-
-    static let kind: ActionKind = "rn.run-native-build"
-
-    let artifactRoots: [FilePath]
-    let pipeline: LinuxCommandPipeline
-
-    init(artifactRoots: [FilePath], executions: [LinuxCommand]) throws {
-        self.artifactRoots = artifactRoots
-        pipeline = try LinuxCommandPipeline(executions)
-    }
-
-    var identity: Identity {
-        Identity(
-            artifactRoots: artifactRoots,
-            pipeline: pipeline.identity)
-    }
-
-    var requirements: ActionRequirements {
-        pipeline.requirements
-    }
-
-    func execute(in context: ActionContext) async throws {
-        for artifactRoot in artifactRoots {
-            try context.files.remove(artifactRoot)
-            try context.files.createDirectory(artifactRoot)
-        }
-        try await pipeline.execute(in: context)
-    }
 }

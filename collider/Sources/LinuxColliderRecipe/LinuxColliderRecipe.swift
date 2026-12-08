@@ -117,7 +117,7 @@ package enum LinuxTaskIDs {
     }
 }
 
-private let linuxSwiftPMExecutionLock = TaskLock.checkout(
+let linuxSwiftPMExecutionLock = TaskLock.checkout(
     "linux-swiftpm-execution")
 
 package struct LinuxRuntimeArtifactLane: Sendable {
@@ -1162,7 +1162,7 @@ public enum LinuxColliderRecipe {
 
 }
 
-private enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
+enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
     case missingArchitecture(PlatformArchitecture)
 
     var description: String {
@@ -1173,7 +1173,7 @@ private enum LinuxRuntimeArtifactFailure: Error, CustomStringConvertible {
     }
 }
 
-private func laneTestTask(
+func laneTestTask(
     id: TaskID,
     requirement: SwiftTestRequirement,
     sharedInputs: [ArtifactInput],

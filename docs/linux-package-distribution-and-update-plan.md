@@ -306,44 +306,16 @@ Under the [hosted CI plan](hosted-ci-plan.md) no owned machine holds an
 authority, so when this phase resumes the reservation ledger becomes a
 dedicated reservation repository. A protected environment's GitHub App creates
 a ref for the reserved `YYYY.MM.DD.N` version there, and GitHub's atomic ref
-creation replaces the kernel lock and the local ledger file. The release signer
+creation serializes reservations. The release signer
 is a protected environment holding only the constrained signing subkey behind a
-required reviewer. The increment recorded below keeps its contract tests; its
-local ledger and lock are deleted when the repository ledger lands.
+required reviewer.
 
-The first increment implements the offline reservation contract and authority
-store in `NightlyReleaseContracts` and `NightlyReleaseReservations`, with the
-standalone `nucleus-nightly-reservation` executable. The allocator binds a
+Reservation is built with that repository ledger: the allocator binds a
 request UUID to an exact source commit, verification run, immutable input
-manifest digest, and UTC `YYYY.MM.DD.N` version. A kernel lock serializes
-processes; a synchronized atomic ledger replacement commits the binding before
-the command returns it. Same-request retries retain the binding across midnight
-and re-establish durability after an uncertain commit. Abandoned reservations
-remain allocated. Missing, malformed, or inconsistent state fails closed;
-normal allocation cannot initialize an absent ledger or reset its sequence.
-
-This executable is not exposed by Collider's build grammar or a remote workflow.
-Its selection validates data shape, not GitHub authority. The next increment
-authenticates the successful protected-main run and its immutable qualified
-input manifest at the separate reservation identity, then passes the exported
-reservation into version-bearing finalization. Authority provisioning and
-state backup, final package lifecycle qualification, package-manager ordering
-checks, deterministic repository assembly, and signing remain pending. The
-reservation concurrency, retry, calendar, corruption, and process-boundary tests
-passed [protected-main verification](https://github.com/nucleus-os/nucleus/actions/runs/33987869473)
-at `3eea96c724ccfefa4009f7c68cb549984e300a17`. Build consumption identity was
-named as the prerequisite to the next increment and is now complete, audited
-against these contracts: a consumer is keyed by the content of what it
-consumes, assessment is deferred until its producers complete, and packaging
-inputs never become compiler inputs, so repackaging exactly the qualified
-payload trees rests on enforced behavior rather than on convention. Placement-independent
-execution now records two-checkout reuse and byte agreement plus deliberate reassembly of
-the retained cohorts with matching archive digests. Reproduction
-is no longer an unexecuted prerequisite to finalization. Require digest-bound
-reproduction evidence at signing admission as part of this phase, and carry
-that binding into Phase 6 publication. Requalify the final version-bearing
-bytes and prove deterministic repository assembly with the explicit signing
-inputs; development-cohort reproduction does not satisfy those final-byte gates.
+manifest digest, and UTC `YYYY.MM.DD.N` version; same-request retries keep
+their binding across midnight; abandoned reservations remain allocated; and
+missing, malformed, or inconsistent state fails closed. The earlier
+local-ledger increment was deleted unused.
 
 Add protected nightly finalization after content-derived native package
 production and qualification. Select one exact successfully verified `main`

@@ -1165,299 +1165,8 @@ public enum CoreColliderRecipe {
     }
 }
 
-private struct ValidateAndroidHostAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let library: FilePath
-        let kotlinContract: FilePath
-        let readelf: FilePath
-        let minimumSwiftJavaThunkCount: UInt32
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: library)
-            encoder.append(path: kotlinContract)
-            encoder.append(path: readelf)
-            encoder.append(UInt64(minimumSwiftJavaThunkCount))
-        }
-    }
-
-    static let kind: ActionKind = "core.validate-android-host"
-
-    let library: FilePath
-    let kotlinContract: FilePath
-    let readelf: FilePath
-    let minimumSwiftJavaThunkCount: UInt32
-    let environment: [String: String]
-
-    var identity: Identity {
-        Identity(
-            library: library,
-            kotlinContract: kotlinContract,
-            readelf: readelf,
-            minimumSwiftJavaThunkCount: minimumSwiftJavaThunkCount)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "llvm-readelf",
-                    executable: .path(readelf),
-                    role: .semantic)
-            ],
-            effects: [
-                ActionEffect(.read, scope: .input(library)),
-                ActionEffect(.read, scope: .input(kotlinContract)),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        guard try context.files.metadata(for: library)?.type == .regular else {
-            throw AndroidHostValidationFailure.invalidOutput(
-                "Android host library is missing: \(library)")
-        }
-        guard try context.files.metadata(for: kotlinContract)?.type == .regular else {
-            throw AndroidHostValidationFailure.invalidOutput(
-                "Android Kotlin JNI contract is missing: \(kotlinContract)")
-        }
-
-        func inspect(_ arguments: [String]) async throws -> String {
-            let result = try await context.commands.execute(
-                CommandSpec(
-                    executable: .path(readelf),
-                    arguments: arguments + [library.string],
-                    workingDirectory: library.removingLastComponent(),
-                    environment: environment,
-                    output: .captured(limit: 64 * 1_024 * 1_024)))
-            guard result.succeeded else {
-                throw result.executionFailure(reason: "Android host validation failed")
-            }
-            return result.standardOutput
-        }
-
-        let header = try await inspect(["-h"])
-        let dynamic = try await inspect(["-d"])
-        let symbols = try await inspect(["-Ws"])
-        var failures: [String] = []
-        func require(_ condition: Bool, _ description: String) {
-            if !condition { failures.append(description) }
-        }
-        require(
-            header.contains("Machine:") && header.contains("AArch64"),
-            "ELF machine is not AArch64")
-        for dependency in ["libandroid.so", "libvulkan.so", "libSwiftJava.so"] {
-            require(
-                dynamic.contains("[\(dependency)]"),
-                "missing dynamic dependency \(dependency)")
-        }
-        require(!dynamic.contains("[libswiftCore.so]"), "must not link libswiftCore.so")
-        require(symbols.contains("JNI_OnLoad"), "missing JNI_OnLoad export")
-        require(
-            symbols.range(
-                of: #"\sFUNC\s+LOCAL\s+PROTECTED\s+\d+\s+swift_retain(?:\s|$)"#,
-                options: .regularExpression) != nil,
-            "missing static Swift runtime")
-
-        let sourceBytes = try context.files.read(kotlinContract)
-        guard let source = String(bytes: sourceBytes, encoding: .utf8) else {
-            throw AndroidHostValidationFailure.invalidOutput(
-                "Android Kotlin JNI contract is not UTF-8")
-        }
-        let functions = source.matches(of: /external\s+fun\s+([A-Za-z0-9_]+)/)
-            .map { String($0.1) }
-        require(!functions.isEmpty, "Kotlin contract declares no external functions")
-        for function in functions {
-            require(
-                symbols.contains("Java_dev_nucleus_android_NucleusNative_\(function)"),
-                "missing JNI export for NucleusNative.\(function)")
-        }
-        let thunkCount =
-            symbols.components(separatedBy: "Java_dev_nucleus_android_AndroidHost__")
-            .count - 1
-        require(
-            thunkCount >= Int(minimumSwiftJavaThunkCount),
-            "found \(thunkCount) swift-java AndroidHost thunks; expected at least "
-                + "\(minimumSwiftJavaThunkCount)")
-        guard failures.isEmpty else {
-            throw AndroidHostValidationFailure.invalidOutput(
-                "Android host validation failed:\n  "
-                    + failures.joined(separator: "\n  "))
-        }
-    }
-}
-
-private enum AndroidHostValidationFailure: Error {
+enum AndroidHostValidationFailure: Error {
     case invalidOutput(String)
-}
-
-private struct DownloadSkiaGNAction: ColliderAction {
-    static let kind: ActionKind = "core.download-skia-gn"
-
-    let identity: DownloadActionIdentity
-
-    init(specification: DownloadSpec, destination: FilePath) {
-        identity = DownloadActionIdentity(
-            specification: specification,
-            destination: destination)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            effects: [
-                ActionEffect(.readWrite, scope: .output(identity.destination))
-            ],
-            networkAccess: .contentAddressed,
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        try await context.downloads.download(
-            identity.specification,
-            to: identity.destination)
-    }
-
-    func validateOutputs(using files: ActionFileSystem) throws {
-        try identity.validateOutput(using: files)
-    }
-}
-
-private struct PublishRenderSDKAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let sdk: FilePath
-        let links: [(name: String, target: String)]
-
-        static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.sdk == rhs.sdk
-                && lhs.links.elementsEqual(rhs.links) {
-                    $0.name == $1.name && $0.target == $1.target
-                }
-        }
-
-        func hash(into hasher: inout Hasher) {
-            hasher.combine(sdk)
-            for link in links {
-                hasher.combine(link.name)
-                hasher.combine(link.target)
-            }
-        }
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: sdk)
-            encoder.appendSequence(links) { linkEncoder, link in
-                linkEncoder.append(link.name)
-                linkEncoder.append(canonicalizingPathsIn: link.target)
-            }
-        }
-    }
-
-    static let kind: ActionKind = "core.publish-render-sdk"
-
-    let sdk: FilePath
-    /// Targets name what the consumer sees. This SDK's include directories are
-    /// read only inside sandbox, where the checkout is mounted at its
-    /// canonical location, so a link naming this host's path resolves where it
-    /// is written and dangles where it is used.
-    let links: [(name: String, target: String)]
-
-    var identity: Identity { Identity(sdk: sdk, links: links) }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            effects: [
-                ActionEffect(.write, scope: .publication(sdk))
-            ], executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        for link in links {
-            try context.files.replaceSymlink(
-                at: sdk.appending(link.name),
-                target: link.target)
-        }
-    }
-}
-
-private struct VerifyAndroidProjectAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let project: FilePath
-        let buildRoot: FilePath
-        let ndk: FilePath
-        let nucleusLibrary: FilePath
-        let swiftJavaLibrary: FilePath
-        let generatedJava: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: project)
-            encoder.append("verifyDebug")
-            encoder.append(path: buildRoot)
-            encoder.append(path: ndk)
-            encoder.append(path: nucleusLibrary)
-            encoder.append(path: swiftJavaLibrary)
-            encoder.append(path: generatedJava)
-        }
-    }
-
-    static let kind: ActionKind = "core.verify-android-project"
-
-    let project: FilePath
-    let buildRoot: FilePath
-    let ndk: FilePath
-    let nucleusLibrary: FilePath
-    let swiftJavaLibrary: FilePath
-    let generatedJava: FilePath
-    let environment: [String: String]
-
-    var identity: Identity {
-        Identity(
-            project: project,
-            buildRoot: buildRoot,
-            ndk: ndk,
-            nucleusLibrary: nucleusLibrary,
-            swiftJavaLibrary: swiftJavaLibrary,
-            generatedJava: generatedJava)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "gradle-wrapper",
-                    executable: .path(project.appending("gradlew")),
-                    role: .semantic)
-            ],
-            effects: [
-                // Gradle reads the project and writes only where it is told.
-                ActionEffect(.read, scope: .checkout(project)),
-                ActionEffect(.readWrite, scope: .output(buildRoot)),
-                ActionEffect(.read, scope: .input(nucleusLibrary)),
-                ActionEffect(.read, scope: .input(swiftJavaLibrary)),
-                ActionEffect(.read, scope: .input(generatedJava)),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: .path(project.appending("gradlew")),
-                arguments: [
-                    "verifyDebug",
-                    // Gradle keeps its project cache beside its outputs rather
-                    // than in the checkout's `.gradle`.
-                    "--project-cache-dir", buildRoot.appending("project-cache").string,
-                    "-Pnucleus.buildRoot=\(buildRoot.appending("projects").string)",
-                    "-Pnucleus.androidNdk=\(ndk.string)",
-                    "-Pnucleus.nativeLibrary=\(nucleusLibrary.string)",
-                    "-Pnucleus.swiftJavaLibrary=\(swiftJavaLibrary.string)",
-                    "-Pnucleus.generatedJava=\(generatedJava.string)",
-                    "-Pnucleus.cxxRuntime=\(androidNDKCxxRuntimePath(ndk).string)",
-                ],
-                workingDirectory: project,
-                environment: environment))
-        guard result.succeeded else {
-            throw result.executionFailure(reason: "Android project verification failed")
-        }
-    }
 }
 
 package struct SkiaGitDependency: Hashable, Sendable {
@@ -1472,290 +1181,7 @@ package struct SkiaGitDependency: Hashable, Sendable {
     }
 }
 
-package struct MaterializeSkiaDependenciesAction: ColliderAction {
-    package struct Identity: ColliderActionIdentity {
-        let skia: FilePath
-        let destination: FilePath
-        let dependencies: [SkiaGitDependency]
-
-        package func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: skia)
-            encoder.append(path: destination)
-            encoder.appendSequence(dependencies) { dependencyEncoder, dependency in
-                dependencyEncoder.append(dependency.relativePath)
-                dependencyEncoder.append(dependency.remote)
-                dependencyEncoder.append(dependency.commit)
-            }
-        }
-    }
-
-    package static let kind: ActionKind = "core.materialize-skia-dependencies"
-
-    package let skia: FilePath
-    /// Where the checkouts are written.
-    ///
-    /// Skia's DEPS name paths relative to its source root, and the build finds
-    /// them there, but that root is a submodule of a checkout this identity
-    /// may read and never own. Materializing into it made every graph run a
-    /// write to someone else's working tree, which fails outright once the
-    /// executing identity is not the checkout's owner. The paths are mirrored
-    /// under a root Collider does own, and the build is given them where it
-    /// expects them by a mount rather than by a copy.
-    package let destination: FilePath
-    package let dependencies: [SkiaGitDependency]
-    package let environment: [String: String]
-
-    package init(
-        skia: FilePath,
-        destination: FilePath,
-        dependencies: [SkiaGitDependency],
-        environment: [String: String]
-    ) {
-        self.skia = skia
-        self.destination = destination
-        self.dependencies = dependencies
-        self.environment = environment
-    }
-
-    package var identity: Identity {
-        Identity(
-            skia: skia, destination: destination, dependencies: dependencies)
-    }
-
-    package var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "git", executable: .named("git"), role: .operational)
-            ],
-            // What it reads from the checkout, and one place it writes. The
-            // per-checkout `.checkout` effects this replaces were the
-            // declaration that a verification writes the tree it verifies.
-            effects: [
-                ActionEffect(.read, scope: .input(skia.appending("DEPS"))),
-                ActionEffect(
-                    .read,
-                    scope: .input(skia.appending("sync-deps.disable"))),
-                ActionEffect(.readWrite, scope: .publication(destination)),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    package func execute(in context: ActionContext) async throws {
-        let disabled = skia.appending("sync-deps.disable")
-        guard try context.files.metadata(for: disabled) == nil else {
-            throw SkiaDependencyFailure.disabled(disabled)
-        }
-        try context.files.createDirectory(destination)
-        let concurrencyLimit = 8
-        for start in stride(from: 0, to: dependencies.count, by: concurrencyLimit) {
-            let end = min(start + concurrencyLimit, dependencies.count)
-            let batch = dependencies[start..<end]
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                for dependency in batch {
-                    group.addTask {
-                        try await materialize(dependency, context: context)
-                    }
-                }
-                try await group.waitForAll()
-            }
-        }
-    }
-
-    private func materialize(
-        _ dependency: SkiaGitDependency,
-        context: ActionContext
-    ) async throws {
-        try context.cancellation.check()
-        let checkout = destination.appending(dependency.relativePath)
-        if try await checkoutIsExact(dependency, at: checkout, context: context) {
-            return
-        }
-
-        try context.files.createDirectory(checkout.removingLastComponent())
-        let gitDirectory = checkout.appending(".git")
-        if try context.files.metadata(for: gitDirectory) == nil {
-            try await requireSuccess(
-                ["init", checkout.string],
-                workingDirectory: destination,
-                context: context)
-            try await requireSuccess(
-                ["-C", checkout.string, "remote", "add", "origin", dependency.remote],
-                workingDirectory: destination,
-                context: context)
-        } else {
-            let origin = try await git(
-                ["-C", checkout.string, "remote", "get-url", "origin"],
-                workingDirectory: destination,
-                context: context)
-            let operation = origin.succeeded ? "set-url" : "add"
-            try await requireSuccess(
-                [
-                    "-C", checkout.string, "remote", operation, "origin",
-                    dependency.remote,
-                ],
-                workingDirectory: destination,
-                context: context)
-        }
-
-        let object = try await git(
-            ["-C", checkout.string, "cat-file", "-e", "\(dependency.commit)^{commit}"],
-            workingDirectory: destination,
-            context: context)
-        if object.status != 0 {
-            try await requireSuccess(
-                [
-                    "-C", checkout.string, "fetch", "--no-tags", "--depth=1",
-                    "origin", dependency.commit,
-                ],
-                workingDirectory: destination,
-                context: context)
-        }
-        try await requireSuccess(
-            ["-C", checkout.string, "checkout", "--detach", "--force", dependency.commit],
-            workingDirectory: destination,
-            context: context)
-        guard try await checkoutIsExact(dependency, at: checkout, context: context)
-        else {
-            let resolved = try await git(
-                ["-C", checkout.string, "rev-parse", "HEAD"],
-                workingDirectory: destination,
-                context: context)
-            throw SkiaDependencyFailure.wrongCommit(
-                dependency.relativePath,
-                expected: dependency.commit,
-                actual: resolved.standardOutput)
-        }
-    }
-
-    private func checkoutIsExact(
-        _ dependency: SkiaGitDependency,
-        at checkout: FilePath,
-        context: ActionContext
-    ) async throws -> Bool {
-        guard try context.files.metadata(for: checkout.appending(".git")) != nil else {
-            return false
-        }
-        async let origin = git(
-            ["-C", checkout.string, "remote", "get-url", "origin"],
-            workingDirectory: destination,
-            context: context)
-        async let head = git(
-            ["-C", checkout.string, "rev-parse", "HEAD"],
-            workingDirectory: destination,
-            context: context)
-        async let expected = git(
-            ["-C", checkout.string, "rev-parse", "\(dependency.commit)^{commit}"],
-            workingDirectory: destination,
-            context: context)
-        async let status = git(
-            [
-                "-C", checkout.string, "status", "--porcelain",
-                "--untracked-files=no",
-            ],
-            workingDirectory: destination,
-            context: context)
-        let (resolvedOrigin, resolvedHead, resolvedExpected, resolvedStatus) = try await (
-            origin, head, expected, status
-        )
-        guard resolvedStatus.succeeded else {
-            throw SkiaDependencyFailure.invalidCheckout(dependency.relativePath)
-        }
-        guard resolvedStatus.standardOutput.isEmpty else {
-            throw SkiaDependencyFailure.trackedModifications(
-                dependency.relativePath, status: resolvedStatus.standardOutput)
-        }
-        return resolvedOrigin.succeeded && resolvedHead.succeeded
-            && resolvedExpected.succeeded
-            && resolvedOrigin.standardOutput.trimmingCharacters(
-                in: .whitespacesAndNewlines) == dependency.remote
-            && resolvedHead.standardOutput.trimmingCharacters(
-                in: .whitespacesAndNewlines)
-                == resolvedExpected.standardOutput.trimmingCharacters(
-                    in: .whitespacesAndNewlines)
-    }
-
-    private func requireSuccess(
-        _ arguments: [String],
-        workingDirectory: FilePath,
-        context: ActionContext
-    ) async throws {
-        let result = try await git(
-            arguments,
-            workingDirectory: workingDirectory,
-            context: context)
-        guard result.succeeded else {
-            throw result.executionFailure(reason: "Skia dependency git command failed")
-        }
-    }
-
-    private func git(
-        _ arguments: [String],
-        workingDirectory: FilePath,
-        context: ActionContext
-    ) async throws -> CommandResult {
-        try await context.commands.execute(
-            CommandSpec(
-                executable: .named("git"),
-                arguments: arguments,
-                workingDirectory: workingDirectory,
-                environment: environment,
-                // Only standard output is parsed. Diagnostics a host prints on
-                // standard error are not repository state.
-                output: .captured(limit: 1_048_576)))
-    }
-}
-
-private struct InstallSkiaGNAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let command: LinuxCommand
-        let executable: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(nested: LinuxCommandIdentity(command))
-            encoder.append(path: executable)
-        }
-    }
-
-    static let kind: ActionKind = "core.install-skia-gn"
-
-    let command: LinuxCommand
-    let executable: FilePath
-
-    init(
-        archive: FilePath,
-        executable: FilePath,
-        builder: LinuxHostBaseConfiguration
-    ) {
-        self.executable = executable
-        let output = executable.removingLastComponent()
-        command = LinuxCommand(
-            artifactTarget: .linuxBuild,
-            environmentRecord: builder.environmentRecordPath,
-            executable: .named("bash"),
-            arguments: [
-                "-euc",
-                #"unzip -o "$1" gn -d "$2" && chmod 0755 "$2/gn""#,
-                "extract-gn", archive.string, output.string,
-            ],
-            workingDirectory: output,
-            environment: builder.environment,
-            inputs: [archive],
-            outputs: [output])
-    }
-
-    var identity: Identity {
-        Identity(command: command, executable: executable)
-    }
-
-    var requirements: ActionRequirements { command.requirements }
-
-    func execute(in context: ActionContext) async throws {
-        try await context.run(command, reason: "Skia GN extraction failed")
-    }
-}
-
-private enum SkiaDependencyFailure: Error {
+enum SkiaDependencyFailure: Error {
     case noGitDependencies(FilePath)
     case invalidCheckout(String)
     case disabled(FilePath)
@@ -1764,7 +1190,7 @@ private enum SkiaDependencyFailure: Error {
     case wrongCommit(String, expected: String, actual: String)
 }
 
-private let ninjaTargets = ["skia", "skshaper", "skparagraph", "skunicode", "svg"]
+let ninjaTargets = ["skia", "skshaper", "skparagraph", "skunicode", "svg"]
 
 /// Which Skia a target receives. The container targets render through Vulkan
 /// and rasterize glyphs with FreeType; the macOS host renders through Metal and
@@ -1793,7 +1219,7 @@ let requiredArchives = skiaArchives(for: .container)
 
 /// The arguments every target shares, in the order the container builds have
 /// always spelled them: the joined string is part of their task identity.
-private func skiaGNArguments(for platform: SkiaPlatform) -> [String] {
+func skiaGNArguments(for platform: SkiaPlatform) -> [String] {
     let container = platform == .container
     return (container ? [#"cc_wrapper="ccache""#] : []) + [
         "is_official_build=true", "skia_enable_tools=false",
@@ -1802,9 +1228,9 @@ private func skiaGNArguments(for platform: SkiaPlatform) -> [String] {
     ] + sharedGNArguments
 }
 
-private let commonGNArguments = skiaGNArguments(for: .container)
+let commonGNArguments = skiaGNArguments(for: .container)
 
-private let macOSGNArguments =
+let macOSGNArguments =
     [
         #"target_os="mac""#, #"target_cpu="arm64""#,
         "skia_use_partition_alloc=false", "skia_use_fontconfig=false",
@@ -1815,7 +1241,7 @@ private let macOSGNArguments =
         #"cc="clang""#, #"cxx="clang++""#,
     ] + skiaGNArguments(for: .macOS)
 
-private let sharedGNArguments = [
+let sharedGNArguments = [
     "skia_use_harfbuzz=true", "skia_use_icu=true",
     "skia_use_expat=true", "skia_use_zlib=true", "skia_use_wuffs=true",
     "skia_use_libpng_decode=true", "skia_use_libpng_encode=true",
@@ -1830,7 +1256,7 @@ private let sharedGNArguments = [
     "skia_use_system_libjpeg_turbo=false", "skia_use_system_libpng=false",
     "skia_use_system_libwebp=false", "skia_use_system_zlib=false",
 ]
-private func linuxGNArguments(_ target: NativeLinuxTarget) -> [String] {
+func linuxGNArguments(_ target: NativeLinuxTarget) -> [String] {
     let sysroot = target.sandboxSwiftSDKRoot
     // Skia's baseline x86-64 raster pipeline passes 8-wide vectors between
     // static inline helpers compiled for SSE alone. `-Wpsabi` reports the ABI
@@ -1851,7 +1277,7 @@ private func linuxGNArguments(_ target: NativeLinuxTarget) -> [String] {
     ] + commonGNArguments
 }
 
-private func targetEnvironment(
+func targetEnvironment(
     _ target: NativeLinuxTarget
 ) -> [String: String] {
     [
@@ -1860,7 +1286,7 @@ private func targetEnvironment(
     ]
 }
 
-private func androidNDKReadELFPath(_ ndk: FilePath) -> FilePath {
+func androidNDKReadELFPath(_ ndk: FilePath) -> FilePath {
     #if os(macOS)
     let host = "darwin-x86_64"
     #else
@@ -1870,7 +1296,7 @@ private func androidNDKReadELFPath(_ ndk: FilePath) -> FilePath {
         "toolchains/llvm/prebuilt/\(host)/bin/llvm-readelf")
 }
 
-private func androidNDKCxxRuntimePath(_ ndk: FilePath) -> FilePath {
+func androidNDKCxxRuntimePath(_ ndk: FilePath) -> FilePath {
     #if os(macOS)
     let host = "darwin-x86_64"
     #else
@@ -1888,7 +1314,7 @@ private func androidNDKCxxRuntimePath(_ ndk: FilePath) -> FilePath {
 /// parent holds source the build also needs. Deriving the set this way means a
 /// DEPS entry added outside `third_party/externals` arrives in the view rather
 /// than silently missing.
-private func skiaDependencyRoots(_ dependencies: [SkiaGitDependency]) -> [String] {
+func skiaDependencyRoots(_ dependencies: [SkiaGitDependency]) -> [String] {
     let externals = "third_party/externals/"
     let outside = dependencies.map(\.relativePath).filter {
         !$0.hasPrefix(externals)
@@ -1896,7 +1322,7 @@ private func skiaDependencyRoots(_ dependencies: [SkiaGitDependency]) -> [String
     return [String(externals.dropLast())] + outside.sorted()
 }
 
-private func skiaTask(
+func skiaTask(
     id: TaskID,
     root: FilePath,
     environment: [String: String],
@@ -2010,350 +1436,7 @@ private func skiaTask(
         icuLibrary: icuLibrary)
 }
 
-/// Unpacks a pinned tool archive for host execution.
-private struct ExtractHostToolAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let archive: FilePath
-        let executable: FilePath
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: archive)
-            encoder.append(path: executable)
-        }
-    }
-
-    static let kind: ActionKind = "core.extract-host-tool"
-
-    let archive: FilePath
-    let executable: FilePath
-
-    var identity: Identity { Identity(archive: archive, executable: executable) }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement(
-                    "unzip", executable: .operationalNamed("unzip"), role: .operational)
-            ],
-            effects: [
-                ActionEffect(.read, scope: .input(archive)),
-                ActionEffect(.readWrite, scope: .output(executable.removingLastComponent())),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        let directory = executable.removingLastComponent()
-        if try context.files.metadataWithoutFollowingSymlinks(for: directory) != nil {
-            try context.files.remove(directory)
-        }
-        try context.files.createDirectory(directory)
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: .operationalNamed("unzip"),
-                arguments: [
-                    "-q", "-j", archive.string, executable.lastComponent!.string,
-                    "-d", directory.string,
-                ],
-                workingDirectory: directory,
-                environment: [:],
-                output: .combined(limit: 65_536)))
-        guard result.succeeded else {
-            throw result.executionFailure(
-                reason: "\(executable.lastComponent!.string) extraction failed")
-        }
-        try context.files.setPermissions(0o755, for: executable)
-    }
-}
-
-/// Builds Skia with GN and ninja on the macOS host.
-///
-/// GN reads Skia's source root, and that root is a submodule this identity may
-/// read and never write, while its DEPS checkouts are materialized under a root
-/// Collider owns. The sandbox reconcile the two with mounts; on the host the
-/// build reads an overlay instead: the checkout's top-level entries linked in
-/// place, the materialized `buildtools`, and `third_party` rebuilt as real
-/// directories of per-file links. The directories have to be real, because
-/// Skia's third-party build files reach their sources as `../externals/...`
-/// and a linked directory would resolve that against the checkout, where
-/// nothing is materialized.
-private struct RunHostSkiaBuildAction: ColliderAction {
-    struct Identity: ColliderActionIdentity {
-        let skia: FilePath
-        let materializationRoot: FilePath
-        let buildDirectory: FilePath
-        let exportDirectory: FilePath
-        let gnArguments: [String]
-        let archives: [String]
-
-        func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: skia)
-            encoder.append(path: materializationRoot)
-            encoder.append(path: buildDirectory)
-            encoder.append(path: exportDirectory)
-            encoder.appendSequence(gnArguments) { $0.append($1) }
-            encoder.appendSequence(archives) { $0.append($1) }
-        }
-    }
-
-    static let kind: ActionKind = "core.build-skia-host"
-
-    let skia: FilePath
-    let materializationRoot: FilePath
-    let buildDirectory: FilePath
-    let exportDirectory: FilePath
-    let gn: ExecutableReference
-    let ninja: ExecutableReference
-    let gnArguments: [String]
-    let archives: [String]
-    let environment: [String: String]
-
-    var identity: Identity {
-        Identity(
-            skia: skia,
-            materializationRoot: materializationRoot,
-            buildDirectory: buildDirectory,
-            exportDirectory: exportDirectory,
-            gnArguments: gnArguments,
-            archives: archives)
-    }
-
-    var requirements: ActionRequirements {
-        ActionRequirements(
-            tools: [
-                ActionToolRequirement("gn", executable: gn.executable, role: .semantic),
-                ActionToolRequirement("clang", executable: .named("clang"), role: .semantic),
-                ActionToolRequirement(
-                    "clang++", executable: .named("clang++"), role: .semantic),
-                ActionToolRequirement("ninja", executable: ninja.executable, role: .operational),
-                ActionToolRequirement(
-                    "python3", executable: .operationalNamed("python3"),
-                    role: .operational),
-            ],
-            effects: [
-                ActionEffect(.read, scope: .input(skia)),
-                ActionEffect(.read, scope: .input(materializationRoot)),
-                ActionEffect(.readWrite, scope: .scratch(buildDirectory)),
-                ActionEffect(.readWrite, scope: .output(exportDirectory)),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    func execute(in context: ActionContext) async throws {
-        // Ninja decides staleness by timestamp, and the overlay gives every
-        // tree the same paths, so objects compiled from one tree look current
-        // to another whose files are older: a different checkout of the same
-        // revision, or a dependency materialization made before the last
-        // build. Each checkout therefore builds in its own slot, and a slot is
-        // rebuilt from empty when the dependency tree behind it changes.
-        let roots = "skia=\(skia.string)\nexternals=\(materializationRoot.string)\n"
-        let key = ArtifactDigest.sha256(Array(skia.string.utf8)).description
-            .replacingOccurrences(of: "sha256:", with: "").prefix(16)
-        let checkouts = buildDirectory.appending("checkouts")
-        let slot = checkouts.appending(String(key))
-        try context.files.createDirectory(buildDirectory)
-        for entry in try context.files.listDirectory(buildDirectory)
-        where entry.relativePath != "checkouts" {
-            try context.files.remove(entry.path)
-        }
-        let stamp = slot.appending("roots")
-        if try context.files.metadata(for: stamp) == nil
-            || (try context.files.read(stamp)) != Array(roots.utf8)
-        {
-            try context.files.remove(slot)
-        }
-        try context.files.createDirectory(slot)
-        try context.files.write(Array(roots.utf8), to: stamp)
-        let source = slot.appending("source")
-        let output = slot.appending("out")
-        try buildOverlay(at: source, files: context.files)
-        try context.files.createDirectory(output)
-        try await run(
-            gn.executable,
-            [
-                "gen", output.string, "--root=" + source.string,
-                "--args=" + gnArguments.joined(separator: " "),
-            ],
-            context: context)
-        try await run(
-            ninja.executable, ["-C", output.string] + ninjaTargets,
-            context: context)
-        if try context.files.metadataWithoutFollowingSymlinks(for: exportDirectory) != nil {
-            try context.files.remove(exportDirectory)
-        }
-        try context.files.createDirectory(exportDirectory)
-        for archive in archives {
-            try context.files.copy(
-                from: output.appending(archive),
-                to: exportDirectory.appending(archive))
-        }
-    }
-
-    private func buildOverlay(at source: FilePath, files: ActionFileSystem) throws {
-        if try files.metadataWithoutFollowingSymlinks(for: source) != nil {
-            try files.remove(source)
-        }
-        try files.createDirectory(source)
-        let replaced: Set<String> = [".git", "buildtools", "third_party"]
-        for entry in try files.listDirectory(skia)
-        where !replaced.contains(entry.relativePath) {
-            try files.replaceSymlink(
-                at: source.appending(entry.relativePath), target: entry.path.string)
-        }
-        try files.replaceSymlink(
-            at: source.appending("buildtools"),
-            target: materializationRoot.appending("buildtools").string)
-        let thirdParty = skia.appending("third_party")
-        let overlay = source.appending("third_party")
-        try files.createDirectory(overlay)
-        for entry in try files.listRecursively(thirdParty) {
-            let relative = entry.relativePath
-            guard relative != "externals", !relative.hasPrefix("externals/") else {
-                continue
-            }
-            let destination = overlay.appending(relative)
-            switch entry.metadata.type {
-            case .directory:
-                try files.createDirectory(destination)
-            default:
-                try files.replaceSymlink(at: destination, target: entry.path.string)
-            }
-        }
-        try files.replaceSymlink(
-            at: overlay.appending("externals"),
-            target: materializationRoot.appending("third_party/externals").string)
-    }
-
-    private func run(
-        _ executable: CommandSpec.Executable,
-        _ arguments: [String],
-        context: ActionContext
-    ) async throws {
-        try context.cancellation.check()
-        let result = try await context.commands.execute(
-            CommandSpec(
-                executable: executable,
-                arguments: arguments,
-                workingDirectory: buildDirectory,
-                environment: environment,
-                output: .logged))
-        guard result.succeeded else {
-            throw result.executionFailure(reason: "Skia host build failed")
-        }
-    }
-}
-
-/// Skia's source root as its Linux and Android builds read it.
-///
-/// GN needs one root holding the checkout with the DEPS checkouts beneath it,
-/// at the paths DEPS names. Skia ignores those paths, so a clean checkout does
-/// not have them, and a build must not write the checkout it reads. The view is
-/// built in the store instead: links to the checkout's top-level entries and to
-/// the dependency roots, and every top-level directory that holds a nested
-/// dependency root (`third_party`, `agents`) rebuilt as real directories of
-/// per-file links, so Skia's `../externals/...` references resolve beneath the
-/// view rather than the checkout. Every link names a path in the checkout or
-/// the materialization root.
-package struct AssembleSkiaSourceViewAction: ColliderAction {
-    package struct Identity: ColliderActionIdentity {
-        let skia: FilePath
-        let dependencies: FilePath
-        let view: FilePath
-        let dependencyRoots: [String]
-
-        package func encode(into encoder: inout IdentityEncoder) {
-            encoder.append(path: skia)
-            encoder.append(path: dependencies)
-            encoder.append(path: view)
-            encoder.appendSequence(dependencyRoots) { $0.append($1) }
-        }
-    }
-
-    package static let kind: ActionKind = "core.assemble-skia-source-view"
-
-    package let skia: FilePath
-    /// The DEPS materialization root.
-    package let dependencies: FilePath
-    package let view: FilePath
-    package let dependencyRoots: [String]
-
-    package init(
-        skia: FilePath, dependencies: FilePath, view: FilePath, dependencyRoots: [String]
-    ) {
-        self.skia = skia
-        self.dependencies = dependencies
-        self.view = view
-        self.dependencyRoots = dependencyRoots
-    }
-
-    package var identity: Identity {
-        Identity(
-            skia: skia, dependencies: dependencies, view: view,
-            dependencyRoots: dependencyRoots)
-    }
-
-    package var requirements: ActionRequirements {
-        ActionRequirements(
-            effects: [
-                ActionEffect(.read, scope: .input(skia)),
-                ActionEffect(.readWrite, scope: .output(view)),
-            ],
-            executionPlatform: .macOSARM64Native)
-    }
-
-    package func execute(in context: ActionContext) async throws {
-        let files = context.files
-        let topLevel = Set(dependencyRoots.filter { !$0.contains("/") })
-        let nested = dependencyRoots.filter { $0.contains("/") }
-        for root in nested
-        where topLevel.contains(where: { root.hasPrefix($0 + "/") }) {
-            throw SkiaSourceViewFailure.unsupportedDependencyRoot(root)
-        }
-        let expanded = Set(nested.map { String($0.prefix { $0 != "/" }) })
-        if try files.metadataWithoutFollowingSymlinks(for: view) != nil {
-            try files.remove(view)
-        }
-        try files.createDirectory(view)
-        let replaced = topLevel.union(expanded).union([".git"])
-        for entry in try files.listDirectory(skia)
-        where !replaced.contains(entry.relativePath) {
-            try files.replaceSymlink(
-                at: view.appending(entry.relativePath),
-                target: skia.appending(entry.relativePath).string)
-        }
-        for directory in expanded.sorted() {
-            try files.createDirectory(view.appending(directory))
-            guard try files.metadataWithoutFollowingSymlinks(for: skia.appending(directory)) != nil
-            else { continue }
-            for entry in try files.listRecursively(skia.appending(directory)) {
-                let relative = directory + "/" + entry.relativePath
-                guard
-                    !nested.contains(where: {
-                        relative == $0 || relative.hasPrefix($0 + "/")
-                    })
-                else { continue }
-                let destination = view.appending(relative)
-                switch entry.metadata.type {
-                case .directory:
-                    try files.createDirectory(destination)
-                default:
-                    try files.replaceSymlink(
-                        at: destination,
-                        target: skia.appending(relative).string)
-                }
-            }
-        }
-        for root in topLevel.sorted() + nested {
-            let destination = view.appending(root)
-            try files.createDirectory(destination.removingLastComponent())
-            try files.replaceSymlink(
-                at: destination,
-                target: dependencies.appending(root).string)
-        }
-    }
-}
-
-private enum SkiaSourceViewFailure: Error, CustomStringConvertible {
+enum SkiaSourceViewFailure: Error, CustomStringConvertible {
     case unsupportedDependencyRoot(String)
 
     var description: String {
@@ -2361,32 +1444,5 @@ private enum SkiaSourceViewFailure: Error, CustomStringConvertible {
         case .unsupportedDependencyRoot(let root):
             "Skia DEPS names \(root), which lies beneath another dependency root"
         }
-    }
-}
-
-struct RunSkiaBuildAction: ColliderAction {
-    static let kind: ActionKind = "core.build-skia"
-
-    let pipeline: LinuxCommandPipeline
-    let exportDirectory: FilePath
-
-    init(commands: [LinuxCommand], exportDirectory: FilePath) throws {
-        pipeline = try LinuxCommandPipeline(commands)
-        self.exportDirectory = exportDirectory
-    }
-
-    var identity: LinuxCommandPipeline.Identity { pipeline.identity }
-
-    var requirements: ActionRequirements { pipeline.requirements }
-
-    func execute(in context: ActionContext) async throws {
-        if let metadata = try context.files.metadataWithoutFollowingSymlinks(
-            for: exportDirectory),
-            metadata.type != .directory
-        {
-            try context.files.remove(exportDirectory)
-        }
-        try context.files.createDirectory(exportDirectory)
-        try await pipeline.execute(in: context)
     }
 }

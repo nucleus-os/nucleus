@@ -1,6 +1,6 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phases 1 through 3 are complete; Phases 4 through 6 are
+Status: active. Phases 1 through 3 are complete; Phases 4 through 7 are
 implemented and await their protected-main gate.
 
 ## Invariant
@@ -201,6 +201,15 @@ anticipated.
 
 Gate: task identities are unchanged; package metadata and archive inventories
 match for every family; host tests pass.
+
+Status: implemented; protected main's run is the gate. Every Core, React
+Native, and Wayland action lives in its own file beside its recipe; native
+package assembly is split into the cohort action, payload materialization,
+adapters, Debian, RPM, and Arch assembly, and shared archive validation. The
+nightly reservation targets, their C storage shim, executable, and tests are
+deleted, and the packaging plan records that reservation is built with its
+repository ledger. Code moved without change, so identities and package bytes
+are unchanged; both Collider host packages pass.
 
 ## Phase 8: Declare each command's execution policy
 
