@@ -165,23 +165,27 @@ Linux SDK above.
    identity from GHCR, run protected main as hosted role jobs with Linux and
    Android leaving macOS, retire every self-hosted runner, builder account,
    and machine store, shrink a run's fixed cost, and qualify hardware by hand.
-3. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
+3. Complete [prebuilt native dependencies](prebuilt-native-dependencies-plan.md):
+   Skia, Hermes, and the React Native C++ core arrive as attested prebuilts
+   keyed by declared inputs, and protected main compiles no third-party native
+   code.
+4. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products.
-4. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md),
+5. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md),
    including build trees keyed by role and collection after every successful
    graph command in a development store.
-5. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
-6. Complete [Collider planning latency](collider-planning-latency-plan.md):
+7. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
-7. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
+8. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
    Collider's observation output, the Swift Collider client, run navigation,
    live logs, and the task graph view on the native NucleusUI API.
-8. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+9. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    shared by the Collider UI and the game engine's debug console.
-9. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
+10. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
    pane.
 
 ### Platform completion
