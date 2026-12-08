@@ -174,18 +174,22 @@ Linux SDK above.
 5. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md),
    including build trees keyed by role and collection after every successful
    graph command in a development store.
-6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+6. Complete [Collider derived declarations](collider-derived-declarations-plan.md):
+   swift-syntax macros derive each action's identity and effects, and each
+   task's edges, from one declaration per property, and recipes build through
+   component scopes.
+7. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
-7. Complete [Collider planning latency](collider-planning-latency-plan.md):
+8. Complete [Collider planning latency](collider-planning-latency-plan.md):
    the persistent input index that makes warm planning fast with no daemon.
-8. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
+9. Complete Phases 1 through 5 of the [Collider UI](collider-ui-plan.md):
    Collider's observation output, the Swift Collider client, run navigation,
    live logs, and the task graph view on the native NucleusUI API.
-9. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+10. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`,
    shared by the Collider UI and the game engine's debug console.
-10. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
+11. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
    pane.
 
 ### Platform completion
