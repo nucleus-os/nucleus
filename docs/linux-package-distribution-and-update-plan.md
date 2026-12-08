@@ -1,6 +1,8 @@
 # Linux Package Distribution and Update Plan
 
-Status: active
+Status: deferred until Nucleus is distributed to Linux users. Phase 9 is the
+exception: it follows Phase 2 of the
+[hosted CI plan](hosted-ci-plan.md).
 
 ## Invariant
 
@@ -8,7 +10,11 @@ Collider builds, tests, stages private development generations, and produces
 Linux package and repository artifacts. Collider never installs, upgrades,
 rolls back, or removes the Nucleus product on a user system.
 
-Nucleus supports x86_64 Linux, and APT, DNF, and pacman are the only
+Nucleus supports x86_64 Linux on systemd distributions with glibc 2.43 or
+newer, under the Linux ABI contract in the
+[runtime architecture](nucleus-runtime-architecture.md). Ubuntu 26.04 LTS is the
+baseline and the release checked on real hardware; Fedora and Arch are checked
+in hosted CI containers. APT, DNF, and pacman are the only
 authorities that install, activate, upgrade,
 roll back, or remove system-owned Nucleus files and optional capabilities.
 Nucleus does not ship a parallel installer, generation store, updater,
@@ -35,8 +41,7 @@ verification.
 
 ## Product and Tool Boundaries
 
-The Linux x86_64 build role of the
-[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md) builds the
+The Linux x86_64 [build role](collider-architecture.md#build-roles) builds the
 Linux runtime and its package cohort on hosted runners and publishes them to
 the product store. Signing and publication run on hosted runners in protected
 environments under the [hosted CI plan](hosted-ci-plan.md); no owned machine
@@ -47,7 +52,7 @@ The boundaries are:
 
 - `collider build` produces immutable architecture artifacts;
 - `collider run` builds or reuses a checkout-private development generation on
-  the Linux build host, from its own checkout;
+  the developer's Linux machine, from its own checkout;
 - `collider package` produces native packages and repository snapshots;
 - protected release automation signs a validated cohort, publishes its package
   objects to the active immutable backend, then publishes its repository
@@ -68,18 +73,17 @@ active generation lives below `.nucleus/runtime/development-runtime`. The shell
 recipe and runtime assembler describe runtime publication rather than
 installation.
 
-The Linux distribution portability work provides the common relocatable runtime
+The Linux ABI contract provides the common relocatable runtime
 payload, explicit host dependency contract, content-addressed generations, and
 host-integration templates. The root `collider package linux-runtime` operation,
 typed Debian, RPM, and Arch adapters, native archive assemblers, and
-product-artifact envelopes are implemented and qualified for both
-architectures. The root SwiftPM closure resolves Swift System through one
+product-artifact envelopes are implemented and qualified for x86_64. The root SwiftPM closure resolves Swift System through one
 pinned `nucleus-os` source identity. Every package and family cohort publishes
 through the local product store, isolated APT/RPM/pacman roots exercise the full
 install/upgrade/downgrade/remove lifecycle, and unchanged invocations reuse the
 published cohorts. Package storage retains the active and one rollback cohort
-per architecture and prunes product-store objects by exact retained-manifest
-reachability. Both architectures' Debian, RPM, and Arch qualifiers now consume
+and prunes product-store objects by exact retained-manifest
+reachability. The Debian, RPM, and Arch qualifiers now consume
 only exact stored artifact/provenance coordinates, validate the real archive
 bytes, and execute synthetic lifecycle fixtures without source or producer
 publication mounts. Local run `2026-09-11T16-12-48.453Z-40899` accepted this
@@ -263,12 +267,12 @@ content-addressed reuse, runtime validation, profiling, sanitizer selection, and
 Gate: every developer launch uses a validated private generation and no
 developer workflow invokes `collider install session`.
 
-## Phase 3: Emit Native Distribution Packages
+## Phase 2: Emit Native Distribution Packages
 
 Status: complete.
 
 `collider package linux-runtime` emits real `.deb`, `.rpm`, and `.pkg.tar.zst`
-cohorts for arm64 and x86_64 from exact runtime publications. Each
+cohorts for x86_64 from exact runtime publications. Each
 package and family cohort is an immutable `ProductArtifactEnvelope` published
 through `LocalProductArtifactStore`. Arch metadata, archive entry ownership and
 mode, path containment, dependency closure, maintainer scripts, and clean
@@ -277,21 +281,20 @@ removal are validated from the package bytes.
 The SwiftPM closure resolves the canonical Swift System identity through the
 pinned `nucleus-os` mirror without a duplicate identity. RPM disables every
 `__os_install_post` transformation, so the native package adapter never strips
-or mutates an already-built cross-architecture payload. Package publication is
-incremental. A final retention task runs on every package invocation after both
-architecture qualifications, keeps the active and one rollback generation for
-each lane, and prunes only known product and archive objects not referenced by
+or mutates an already-built payload. Package publication is
+incremental. A final retention task runs on every package invocation after qualification,
+keeps the active and one rollback generation, and prunes only known product and archive objects not referenced by
 those retained cohort manifests; unknown store entries survive.
 
-Gate evidence: the corrected dual-architecture native package, lifecycle, and
-retention graph succeeded in run `2026-08-16T17-27-41.466Z-39675` without an RPM
+Gate evidence, recorded while arm64 was still a target: the corrected native
+package, lifecycle, and retention graph succeeded in run `2026-08-16T17-27-41.466Z-39675` without an RPM
 strip attempt; unchanged run `2026-08-16T17-45-01.664Z-43818` reused every
 package cohort and qualification while still running reachability retention;
 empty-cache dependency resolution selected the pinned forks without an identity
 warning; and retention reduced package/product storage to two generations per
 architecture with zero interrupted candidates.
 
-## Phase 5: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
+## Phase 3: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
 Status: deferred until Nucleus is distributed to Linux users. The native packages are built and pass their
 lifecycle qualification on every protected-main sweep, so this phase resumes
@@ -333,13 +336,12 @@ named as the prerequisite to the next increment and is now complete, audited
 against these contracts: a consumer is keyed by the content of what it
 consumes, assessment is deferred until its producers complete, and packaging
 inputs never become compiler inputs, so repackaging exactly the qualified
-payload trees rests on enforced behavior rather than on convention. The
-[placement-independent build plan](placement-independent-build-plan.md) now
-records two-checkout reuse and byte agreement plus deliberate reassembly of
-both architectures' retained cohorts with matching archive digests. Reproduction
+payload trees rests on enforced behavior rather than on convention. Placement-independent
+execution now records two-checkout reuse and byte agreement plus deliberate reassembly of
+the retained cohorts with matching archive digests. Reproduction
 is no longer an unexecuted prerequisite to finalization. Require digest-bound
 reproduction evidence at signing admission as part of this phase, and carry
-that binding into Phase 7 publication. Requalify the final version-bearing
+that binding into Phase 6 publication. Requalify the final version-bearing
 bytes and prove deterministic repository assembly with the explicit signing
 inputs; development-cohort reproduction does not satisfy those final-byte gates.
 
@@ -381,7 +383,20 @@ independently repeated assembly over the same reservation, package set, and
 signing inputs produces the same release index and repository contents; and
 finalization performs no compilation, network access, or publication.
 
-## Phase 6: Remove Collider Product Installation
+Reproduction at signing admission, carried from the retired
+placement-independent build plan: qualification and delivery verify a cohort
+by rebuilding it rather than by trusting the run that produced it. The package
+entrypoint names the cohort and its publication as rebuild roots; a deliberate
+rebuild reassembles at the existing artifact identity from qualified payload
+inputs, at the declared output slots, without compiling source, and
+product-store publication compares the complete manifest, archive digest, and
+every file digest with the retained product. Deliberate reassembly already
+reproduced the forty-eight retained cohorts with unchanged archive digests.
+Signing admission requires reproduction evidence naming the exact admitted
+cohort, and a cohort whose rebuild diverges or carries no evidence cannot
+reach signing or publication.
+
+## Phase 4: Remove Collider Product Installation
 
 Status: complete. `collider install`, `collider install session`, the
 component `install` entrypoint, the `install` graph operation, and their tests
@@ -408,7 +423,33 @@ Gate: no public Collider grammar, component entrypoint, workspace path, or test
 models product installation, and the macOS and Linux Collider command trees
 share that invariant.
 
-## Phase 7: Publish Qualified Repository Cohorts
+## Phase 5: Qualify One Artifact Across Distributions
+
+Status: deferred until Nucleus is distributed to Linux users, after Phase 3.
+
+Exercise one exact staged artifact digest, built once, from the signed
+snapshots Phase 3 produces, in a sequential matrix of workflow `container:`
+jobs on hosted `ubuntu-26.04` runners, each image pinned by digest:
+
+1. Ubuntu 26.04 LTS, the minimum supported glibc ABI;
+2. the current Fedora release; and
+3. Arch Linux, the rolling distribution.
+
+Each environment validates ELF loading and relocation; Swift and C++ runtime
+availability from the staged artifact; systemd user-unit validity; private
+D-Bus session construction; PAM service discovery without interactive
+authentication; Wayland and Xwayland process discovery; libseat backend
+discovery; Vulkan loader and ICD discovery on lavapipe; and compositor, shell,
+and supervisor startup through noninteractive lifecycle tests. The matrix
+consumes the published output by digest and never invokes SwiftPM, a native
+build action, or an external network. It does not rebuild Nucleus or keep
+distribution-specific expected binaries: a failure is a violated platform
+contract or an incorrect packaging adapter. Package installation, upgrade,
+rollback, and removal qualification remain Phase 7.
+
+Gate: the same artifact digest passes the complete matrix.
+
+## Phase 6: Publish Qualified Repository Cohorts
 
 Status: deferred until Nucleus is distributed to Linux users, after Phase 5.
 
@@ -447,9 +488,9 @@ active; a completed nightly write cannot reference a missing or unverified
 package object; and the Worker origin serves the exact qualified cohort named by
 the trusted release index.
 
-## Phase 8: Publish and Qualify the Nightly Update Lifecycle
+## Phase 7: Publish and Qualify the Nightly Update Lifecycle
 
-Status: deferred until Nucleus is distributed to Linux users, after Phase 7.
+Status: deferred until Nucleus is distributed to Linux users, after Phase 6.
 
 Publish only nightly repository snapshots. Enroll clean Ubuntu, Fedora, and
 Arch systems through the nightly repository package or documented trust
@@ -478,13 +519,29 @@ Gate: a nightly-enrolled system remains current through ordinary `apt upgrade`,
 `dnf upgrade`, or `pacman -Syu`; no Nucleus updater or Collider command
 participates, and the publication surface contains no beta or stable channel.
 
+## Phase 8: Qualify the Artifact on Physical Hardware
+
+Status: deferred until Nucleus is distributed to Linux users, after Phase 7.
+
+Run the already-qualified artifact, installed from its signed cohort, on the
+developer's Linux machine. The hand-run session checks, on the RTX 4070 Ti that
+drives the desktop and never the RTX 4090, are those of Phase 3 of the
+[Wayland compositor residual qualification plan](wayland-compositor-residual-qualification-plan.md),
+which owns physical DRM and session qualification; this phase binds that
+record to the exact package cohort. The record names the graphics driver,
+kernel, seat provider, and distribution, none of which becomes an artifact
+selector: a driver-specific failure is fixed at the Vulkan or kernel boundary
+and requalified under the same runtime contract.
+
+Gate: the installed artifact passes physical session qualification without
+distribution-specific Nucleus code or build outputs.
+
 ## Phase 9: Run Development Generations Beside the Installed Session
 
-Status: deferred until Phase 5 of the
-[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md) builds the
-Linux graph on the Linux host.
+Status: deferred until Phase 2 of the [hosted CI plan](hosted-ci-plan.md)
+builds the Linux graph on the Linux role.
 
-`collider run` on the Linux build host builds or reuses a development
+`collider run` on the developer's Linux machine builds or reuses a development
 generation from the developer's checkout, in the developer's own store, after
 the production artifact, qualification, package, and update contracts are
 complete. It selects one
@@ -497,10 +554,11 @@ repository release.
 Development generation assembly belongs to the platform-neutral Linux artifact
 graph, not `ColliderLinuxOperations`. It reuses the portable product-artifact
 identity, file-tree digest, executable metadata, and local validation primitives
-from the self-hosted CI plan while remaining a distinct unsigned artifact type
+of the product artifacts the [hosted CI plan](hosted-ci-plan.md) publishes,
+while remaining a distinct unsigned artifact type
 with no qualification or publication authority. The task graph rebuilds only
-invalidated inputs: a compositor edit does not rebuild a target SDK or an
-unchanged native dependency. This path invokes no CI job, release signer,
+invalidated inputs: a compositor edit does not rebuild an unchanged native
+dependency. This path invokes no CI job, release signer,
 native package assembly, repository publication, or package-manager refresh.
 
 Publish the generation from the developer's Collider store into a temporary
@@ -547,7 +605,7 @@ Retain the current generation, a bounded number of prior generations, and every
 generation held by a live session lease. Pruning takes the generation's lease
 lock non-blockingly and cannot remove files from a running session.
 
-Gate: the Linux build host can run signed nightly packages on its primary VT,
+Gate, checked by hand on the developer's Linux machine: it can run signed nightly packages on its primary VT,
 build a dirty debug or release generation from its checkout, run that
 generation on another VT, switch between them through normal seat handling, and
 remove every development generation without changing package-manager state or

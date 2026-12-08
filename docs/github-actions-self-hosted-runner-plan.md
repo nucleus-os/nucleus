@@ -28,7 +28,7 @@ in one dedicated non-admin macOS account, `nucleus-builder`, which owns the CI
 tenant's Collider store: its Apple-container service, OCI images, persistent
 workspaces, compiler caches, downloaded inputs, staged SDKs, and incremental
 build state. Locally initiated builds never run there. Under the
-[CI and development separation plan](ci-and-development-separation-plan.md), a
+[hosted CI plan](hosted-ci-plan.md), a
 developer builds in their own account against their own store, exactly as a
 contributor does. A pipeline does not start from a clean build unless declared
 cache invalidation or incident recovery requires it.
@@ -128,8 +128,8 @@ measurement then exposed one placement value still encoded opaquely:
 `CCACHE_BASEDIR` carried the physical checkout root through task and container
 environments. Environment values and host SwiftPM arguments now resolve through
 the same placement map as files and compiler arguments. The subsequent
-two-ordering gate is accepted in the
-[placement-independent build plan](placement-independent-build-plan.md): both
+two-ordering gate was accepted for
+[placement independence](collider-architecture.md#artifact-identity-and-incrementality): both
 orderings reuse 130 of 160 tasks without repeating compilation, and shared
 product manifests establish byte agreement across checkout authorities.
 
@@ -207,10 +207,9 @@ The M2 Ultra roles are:
   Apple-container service, and the CI tenant's store holding its cache,
   persistent workspaces, staged build artifacts, and run records, and cannot
   read the development checkout or the developer's store;
-- the [Linux x86_64 build host](linux-x86-64-build-host-plan.md) has its own
-  `nucleus-builder` account, build store, and protected-main runner under the
-  same contract, owns the Linux graph, and hands the M2 only verified
-  product bundles;
+- the Linux x86_64 [build role](collider-architecture.md#build-roles) runs on
+  hosted runners, owns the Linux graph, and shares only verified product
+  bundles;
 - native Linux and physical GPU/DRM qualifiers receive only immutable artifact
   bundles and emit digest-bound qualification records; and
 - signing, GitHub Release publication, R2 publication, and Worker deployment
@@ -526,8 +525,8 @@ the contracts they state.
 
 Status: active for the builder's store alone. The shared development store,
 the identity-crossing launcher, the `nucleus-build-state` read group, and the
-cross-account lease are superseded by Phase 2 of the
-[CI and development separation plan](ci-and-development-separation-plan.md),
+cross-account lease are superseded by Phase 7 of the
+[hosted CI plan](hosted-ci-plan.md),
 which gives every account its own store and deletes them. The gate below states
 what remains for the CI tenant.
 
@@ -725,8 +724,8 @@ Two builds of one source are therefore functionally interchangeable but not
 byte-identical, and the difference is a provenance record naming a checkout that
 exists on the same host. Both mechanisms are interim: rewriting a path out of an
 identity and mapping one out of debug information correct a leak that execution
-creates upstream, which is why they cannot reach that last record. The
-[placement-independent build plan](placement-independent-build-plan.md) removes
+creates upstream, which is why they cannot reach that last record.
+[Placement independence](collider-architecture.md#artifact-identity-and-incrementality) removes
 the leak instead, by giving every build tool one canonical path and no host
 path, and deletes both corrections rather than maintaining them. Container mount
 targets keep repeating the host path until it does, because canonicalizing that
@@ -1389,8 +1388,7 @@ reconstruction.
 - Do not make CI the owner of a generic remote artifact or cache backend.
   Immutable GitHub Releases store only final qualified native package objects
   and their release index at the publication boundary. The
-  [Linux x86_64 build host](linux-x86-64-build-host-plan.md) hands the M2 its
-  verified product bundle as a workflow artifact, never build state or a
-  cache.
+  Linux x86_64 [build role](collider-architecture.md#build-roles) shares only
+  verified products, never build state or a cache.
 - Do not treat Intel translation, QEMU, or software rendering as native
   qualification.

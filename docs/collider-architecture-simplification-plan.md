@@ -1,6 +1,6 @@
 # Collider architecture simplification
 
-Status: active
+Status: active. Phase 1 is next.
 
 ## Invariant
 
@@ -45,7 +45,7 @@ Keep `ComponentRegistry` as the sole explicit composition root. Extract concrete
 package-scoped builders for these sequential products:
 
 1. resolved checkout and SwiftPM source inputs;
-2. native builder, target SDK, and typed build contexts;
+2. build role and toolchain contexts;
 3. prepared recipe products;
 4. cross-recipe artifact and product-lane wiring; and
 5. the final component catalog, aliases, and entrypoint routes.
@@ -72,7 +72,7 @@ workspace command layer.
 Replace the combined repository-cache implementation with four concrete layers:
 
 - `StorageInventory` resolves declared roots, active links, persistent
-  workspaces, run records, images, and measured allocation into immutable
+  workspaces, build trees, run records, and measured allocation into immutable
   observations;
 - `StorageRetentionPlanner` consumes declarations, inventory, current graph
   reachability, and retention limits and returns an ordered plan containing
@@ -82,22 +82,43 @@ Replace the combined repository-cache implementation with four concrete layers:
 - storage commands render status and prune results without participating in
   either policy or mutation.
 
-Make retention planning deterministic and free of filesystem, container,
-process, clock, and console access. Represent live or unavailable observations
+Make retention planning deterministic and free of filesystem, process, clock,
+and console access. Represent live or unavailable observations
 as input data rather than control-flow callbacks. Preserve the rule that current
 reachability outranks retention count, automatic bounding failures do not fail a
 build, explicit prune reports refusals, and no declared root can authorize a
 target outside itself.
 
 Move filesystem traversal, symlink handling, allocated-size measurement, and
-container image/workspace observation behind the inventory boundary. Keep
-deletion narrow and never weaken explicit target validation.
+workspace observation behind the inventory boundary. Keep deletion narrow and
+never weaken explicit target validation.
+
+The store holds a steady state determined by the current build graph, which
+CI does not have: under the [hosted CI plan](hosted-ci-plan.md) CI keeps no
+store, so this governs development stores. Two rules land with the split:
+
+- **Build trees are keyed by role.** A workspace holds one build tree per
+  stable role (component, architecture, build system), which incremental
+  builds update in place. The Linux and Android SwiftPM invocations use one
+  scratch directory per architecture and build system, so a change to flags or
+  inputs changes task identities, not the directory a build writes. The
+  retention planner reclaims build trees that no current role names.
+- **Collection follows every successful graph command.** A graph command that
+  succeeds ends with the same collection `collider cache prune` performs,
+  under the same admission, after its result is recorded. A failed or
+  cancelled command collects nothing, so the state a failure needs for
+  diagnosis remains. `collider cache prune` remains for explicit use.
 
 Gate: table-driven planner tests require no temporary filesystem and cover every
 storage class and retention policy; mutation tests prove traversal, symlink,
 undeclared-root, changed-after-planning, live-workspace, and active-generation
 targets are rejected; existing status and prune command behavior remains
-equivalent; and a collecting prune retains every graph-reachable object.
+equivalent; a collecting prune retains every graph-reachable object; changing a
+Swift flag and changing it back leaves one scratch directory in the SwiftPM
+workspace, and the second build reuses the first build's object files; and
+across three consecutive successful runs with unchanged inputs the store's
+total size stays flat, returning to that steady state at the next successful
+run after an input change.
 
 ## Phase 3: Split native package assembly by durable contract
 
@@ -135,8 +156,10 @@ for every cohort member.
 
 Apply the same physical decomposition to the remaining recipe files whose
 preparation logic, models, action execution, and validation are colocated.
-Process recipes in dependency order: native builder, target SDK, core, Wayland,
-React Native, Chromium, Android runtime, Linux runtime, then release gates.
+Process recipes in dependency order: core, Wayland, React Native,
+CEF, Android runtime, Linux runtime, then release gates. The
+native builder and Swift target SDK recipes are not split: Phase 6 of the
+[hosted CI plan](hosted-ci-plan.md) deletes them.
 
 For each recipe:
 
@@ -166,7 +189,7 @@ Introduce one immutable `CommandExecutionPolicy` containing presentation kind,
 execution-admission requirement, run-recording behavior, and resumption
 behavior. Every concrete workspace command declares one policy at its
 definition. Task options may derive a policy from `dry-run`, but the derivation
-remains one total function with explicit cases. Phase 5 of the
+remains one total function with explicit cases. Phase 7 of the
 [hosted CI plan](hosted-ci-plan.md) deletes identity crossing first, so no
 policy carries a builder identity.
 

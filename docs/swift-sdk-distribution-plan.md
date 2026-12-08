@@ -1,6 +1,7 @@
 # Swift SDK distribution plan
 
-Status: active.
+Status: active. Phase 6 completes with the next published version, Phase 7
+is in progress, and Phase 8 is deferred.
 
 ## Invariant
 
@@ -42,8 +43,7 @@ on the command line.
   `NucleusReactRuntime` and `NitroModules` join on both platforms through
   the [React Native SDK plan](react-native-sdk-plan.md).
 - **No binary target in the development manifest.** SwiftPM refuses to load a
-  manifest whose local binary target is missing, and the builder identity
-  cannot write the checkout. The development manifest keeps linking through the
+  manifest whose local binary target is missing. The development manifest keeps linking through the
   native SDK Collider supplies; only the generated manifest declares binary
   targets.
 - **Co-development.** A consumer's manifest names only the published URL. A
@@ -192,8 +192,7 @@ differs from the latest published version.
   verified it, so re-verifying a tip whose push run never finished publishes
   it and nothing behind the tip ever does. The publish job reads the tip after
   taking the serialized publication slot. Publication runs in a job separate
-  from verification, on a GitHub-hosted runner, so the builder never holds the
-  credential. The credential is a GitHub App installed only on
+  from verification, so the verifying job never holds the credential. The credential is a GitHub App installed only on
   `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
   from a private key available only through the main-only `nucleus-sdk`
   environment. The job receives the verified bundle as a run artifact rather
@@ -202,7 +201,7 @@ differs from the latest published version.
   Linux product delivery.
 - Every new version is built into every sample in `nucleus-os/samples`, after
   publication, on a stock GitHub-hosted Mac (`xcode-27`) that holds nothing of
-  the builder's: `tools/check-samples.sh <version>` clones the samples,
+  the verifying job's: `tools/check-samples.sh <version>` clones the samples,
   resolves each one's `nucleus-sdk` at that version with fresh SwiftPM state,
   builds it, and runs its tests. A change that breaks a sample fails the
   revision that made it. The samples pin the SDK through their committed
@@ -213,6 +212,9 @@ Gate: on a machine with no Nucleus checkout and no mirror, the Phase 3 consumer
 and Homo Infinitus resolve and build against the published tag.
 
 ## Phase 6 — Publish the SDK documentation
+
+Status: active. `0.1.0`'s site is published; the remaining criterion, an older
+version staying reachable, completes with the next published version.
 
 Every published version carries a DocC site of the SDK's supported surface,
 served from the SDK repository's GitHub Pages at
@@ -269,17 +271,15 @@ Gate: the newest published version's site loads from GitHub Pages, a
 declaration in one module links to a type in another, and the previous
 version's site remains reachable at its own path.
 
-Achieved for `0.1.0`: protected-main run 47709639777 published the site, and
+Gate evidence for `0.1.0`: protected-main run 47709639777 published the site,
 GitHub Pages serves it at `https://nucleus-os.github.io/nucleus-sdk/`, whose
-root redirects to `0.1.0/documentation/`. `NucleusUI.Rect`'s declaration
-links to `/documentation/nucleustypes/rect`, which loads. The remaining
-criterion, an older version staying reachable, completes with the next
-published version.
+root redirects to `0.1.0/documentation/`, and `NucleusUI.Rect`'s declaration
+links to `/documentation/nucleustypes/rect`, which loads.
 
 ## Phase 7 — Linux SDK
 
-Status: active; follows the [Linux stock toolchain plan](linux-stock-toolchain-plan.md)
-and Phase 1 of the [Linux application host plan](linux-app-host-plan.md).
+Status: active. Phase 1 of the [Linux application host plan](linux-app-host-plan.md),
+which it follows, is complete.
 
 The published package builds on Linux with the official swift.org Swift 6.4
 toolchain and plain `swift build`, from the same manifest and repository as
@@ -294,9 +294,9 @@ macOS.
   that first reaches each one (swiftlang/swift-package-manager `d06a0ccca`), so
   a single condition above the Linux host would let macOS build every Linux
   target beneath it. The closure fails if an edge's own condition disagrees
-  with its dependency's platforms where its owner builds. Phase 19 of the
-  [build input currency plan](build-input-currency-plan.md) makes Swift 6.4.4
-  the floor and returns the closure to carrying each condition as written. The
+  with its dependency's platforms where its owner builds. Phase 8 makes Swift
+  6.4.4 the floor and returns the closure to carrying each condition as
+  written. The
   root manifest states its Linux system libraries as module-map `link`
   declarations and typed `.linkedLibrary` settings rather than private
   pkg-config files, and its experimental features as
@@ -305,8 +305,8 @@ macOS.
   (`swift-collections`, `swift-system`) are required `from:` the versions the
   monorepo resolves.
 - **Native libraries.** `NucleusSkiaLinux.artifactbundle` is a SwiftPM
-  static-library artifact bundle: one `libNucleusSkia.a` per architecture,
-  merged by `llvm-ar` from the archives the monorepo's Linux builds link, and
+  static-library artifact bundle: one x86_64 `libNucleusSkia.a`, merged by
+  `llvm-ar` from the archives the monorepo's Linux builds link, and
   one header tree the compiler discovers from the SDK's bridges. The bridges
   search Skia's checkout and dependencies, `src`, the vendored Vulkan headers,
   and Vulkan Memory Allocator, in the monorepo's Linux order; one list drives
@@ -323,8 +323,7 @@ macOS.
   Phase 6 of the [engine core plan](nucleus-engine-core-plan.md).
 - **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
   on the host against the exported snapshot, then builds it offline in the
-  arm64 builder with the image's official toolchain and runs the engine
-  client.
+  Linux role's sandbox with the host's toolchain and runs the engine client.
 - **Samples.** After each publication, `check-samples-linux` builds every
   sample that declares Linux support directly on GitHub-hosted Ubuntu 26.04
   x86_64 runners, with the pinned official toolchain
@@ -334,3 +333,24 @@ macOS.
 
 Gate: the consumer builds on Linux against the export, and after the next
 publication the Linux samples check passes against the published tag.
+
+## Phase 8 — Make Swift 6.4.4 the floor
+
+Status: deferred until the `ubuntu-26.04` and `xcode-27` runner images carry
+Swift 6.4.4.
+
+Swift 6.4.4 carries swiftlang/swift-package-manager `d06a0ccca`, so the
+swift-build backend applies every condition on the path to a product's
+transitive dependency. When both runner images carry it:
+
+- the generated SDK manifest declares `swift-tools-version: 6.4.4`, so an older
+  toolchain fails with SwiftPM's minimum-version error instead of building
+  Linux targets on macOS;
+- `SDKSourceClosure` carries each dependency's condition as the root manifest
+  writes it, and its per-edge condition pass, the invariant it enforces, and
+  the Phase 7 paragraph describing them are deleted;
+- the SwiftPM fork rebases onto the 6.4.4 release.
+
+Gate: protected-main verification passes; the macOS sample check builds no
+Linux target against the regenerated SDK; the Linux consumer and Linux sample
+checks pass.

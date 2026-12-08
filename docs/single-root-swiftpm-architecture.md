@@ -138,17 +138,15 @@ approximated:
 - standard SourceKit-LSP integration.
 
 SwiftPM patches `0002` through `0005` and the SourceKit-LSP workspace-plan patch
-are removed. The Linux builder applies one unrelated Nucleus-owned
-SwiftPM/SwiftBuild host-tool overlay: it preserves the native host SDK for build
-tools and their dependencies while an arm64 SwiftPM process cross-compiles an
-x86_64 destination. Collider builds that overlay locally from exact pinned
-SwiftPM and SwiftBuild root submodules using the official arm64 compiler,
-persistent build state, host-materialized dependencies, and offline container
-execution. Collider publishes it as a bounded directory, retains its producer
-edge in every production SwiftPM invocation, and mounts it read-only rather than
-copying it into the stable builder image. The overlay does not change the
-package graph or public command contract and is not a separately published
-release input.
+are removed. The Linux role applies one unrelated Nucleus-owned
+SwiftPM/SwiftBuild host-tool overlay carrying the typed Nucleus driver.
+Collider builds that overlay locally from exact pinned SwiftPM and SwiftBuild
+root submodules with the host's Swift compiler, host-materialized dependencies,
+and offline sandboxed execution. Collider publishes it as a bounded directory,
+retains its producer edge in every production SwiftPM invocation, and binds it
+read-only. The overlay does not change the package graph or public command
+contract and is not a separately published release input. Linux builds for
+x86_64 only, on x86_64, so no host tool is cross-compiled.
 
 ## Verified State
 

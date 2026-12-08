@@ -1,6 +1,6 @@
 # Visibility and native-link qualification plan
 
-Status: active.
+Status: active. Phase 1 is next.
 
 ## Invariant
 
@@ -25,14 +25,18 @@ client relies on first-party package visibility or testability.
 
 ## Phase 2 — Qualify native link boundaries
 
-Run the complete root build and test graph, sanitizer harnesses, dynamic-library
-resolution checks, Android packaging, and both Linux runtime link validations.
+Run the complete root build and test graph in the `verify-macos` and
+`verify-linux` role jobs of the [hosted CI plan](hosted-ci-plan.md), with the
+sanitizer harnesses, dynamic-library resolution checks, Android packaging, and
+the Linux x86_64 runtime link validation.
 Verify C/C++ linkage names, `noexcept` containment, opaque-handle ownership, and
 each platform's C++ standard library closure at the actual executable and
 dynamic-library boundaries.
 
 Gate: every shipped product links and loads with only its declared native SDK
 artifacts and no external consumer requires an undeclared Swift symbol.
+Lanes that need physical hardware qualify by hand under Phase 9 of the hosted
+CI plan and are not part of this gate.
 
 ## Phase 3 — Close the migration
 

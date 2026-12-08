@@ -1,6 +1,6 @@
 # macOS Metal app host plan
 
-Status: active. Phases 1 through 5 supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone. The [Swift SDK distribution plan](swift-sdk-distribution-plan.md) owns external consumption.
+Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone; Phase 7 is next, and Phases 8 and 9 follow it. The [Swift SDK distribution plan](swift-sdk-distribution-plan.md) owns external consumption.
 
 ## Invariant
 
@@ -16,8 +16,8 @@ Metal backends implement one GPU backend contract. Linux and Android behavior
 does not change when the Metal backend is added.
 
 macOS products build natively on the host with the Xcode toolchain through
-Collider. No Linux container participates in a macOS product, and macOS needs
-no Nucleus-built Swift SDK.
+Collider. The Mac runs no containers, and macOS needs no Nucleus-built Swift
+SDK.
 
 ## Decisions
 
@@ -118,8 +118,7 @@ Status: complete. Linux and Android pass in protected-main verification of
 
 - `core.skia.macos-arm64` builds Skia on the host with the launcher's Xcode
   `clang` and a pinned mac-arm64 GN and ninja (`core.gn-install.macos-arm64`,
-  `core.ninja-install.macos-arm64`), because the builder identity's
-  environment has no package-manager tools. GN reads an overlay of the Skia checkout whose
+  `core.ninja-install.macos-arm64`). GN reads an overlay of the Skia checkout whose
   `third_party` is rebuilt as real directories of per-file links, because
   Skia's third-party build files reach `../externals` and a linked directory
   resolves that against the checkout. `core.native-sdk.macos-arm64` publishes
@@ -287,9 +286,9 @@ Status: complete on macOS: it passes its gate on the `macos-arm64` lane, and
 the SDK consumer presents a Metal frame through the exported SDK. The Linux
 DMA-BUF frame is implemented and `DmaBufImageFrameTests` passes in
 protected-main verification. Its `gpu-drm` gate needs Linux GPU hardware, so it
-moves to Phase 5 of the
-[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md),
-which runs the GPU lanes on that hardware.
+moves to Phase 9 of the
+[hosted CI plan](hosted-ci-plan.md#phase-9-qualify-hardware-by-hand),
+which qualifies the GPU lanes on that hardware by hand.
 
 Achieved on macOS:
 
@@ -384,10 +383,11 @@ Gate:
 Status: superseded by [Swift SDK distribution](swift-sdk-distribution-plan.md).
 External packages consume a generated, published SDK package rather than this
 checkout. A local binary target cannot carry the native libraries here:
-SwiftPM refuses to resolve a manifest whose binary artifact is missing, and the
-builder identity cannot write the checkout.
+SwiftPM refuses to resolve a manifest whose binary artifact is missing.
 
 ## Phase 7 — Text input, pasteboard, accessibility, and menus
+
+Status: next.
 
 - **Text input.** The content view implements `NSTextInputClient` over the
   platform-neutral editor, with the same semantic mapping as the text-input-v3
@@ -413,6 +413,8 @@ in `nucleus-os/samples` to qualify VoiceOver and IME candidate placement.
 
 ## Phase 8 — Run React Native on macOS
 
+Status: follows Phase 7.
+
 Host actions build the following for macOS arm64 into
 `~/.cache/nucleus/nucleus-native-sdk/macos-arm64/rn`:
 
@@ -421,7 +423,12 @@ Host actions build the following for macOS arm64 into
 - folly, glog, fmt, and double-conversion;
 - yoga, worklets, and Reanimated.
 
-The host Bun workspace produces the JavaScript bundle and Hermes bytecode.
+Each builds in both native flavors: the release flavor and the development
+flavor with Hermes's debugger and React Native's inspector. Debug-configuration
+builds link the development flavor and release builds the release flavor.
+
+`nucleus-react bundle`, the SDK's single bundling contract, produces the
+JavaScript bundle and Hermes bytecode.
 
 The React Native Swift and C++ settings select `SK_METAL` on macOS.
 `NucleusReactRuntime` mounts into `NucleusMacHost` through the same
@@ -431,6 +438,8 @@ Gate: the React Native runtime tests pass on the `macos-arm64` lane. The user
 runs the React Native reference application on macOS.
 
 ## Phase 9 — Assemble application bundles
+
+Status: follows Phase 8.
 
 A Collider macOS assembly action produces an `.app` bundle. It writes:
 

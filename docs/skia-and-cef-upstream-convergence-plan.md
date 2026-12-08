@@ -1,6 +1,6 @@
 # Skia and CEF upstream convergence plan
 
-Status: active.
+Status: active; Phase 1 is complete and Phase 2 is in progress.
 
 ## Invariant
 
@@ -42,7 +42,7 @@ changing Skia, Chromium, or CEF.
   - Chromium runs its upstream GPU defaults; Nucleus imposes no renderer policy
     inside Chromium.
 
-## Starting state
+## Forks being dropped
 
 | Repository | Nucleus commits | Disposition |
 |---|---|---|
@@ -54,9 +54,9 @@ changing Skia, Chromium, or CEF.
 | `nucleus-os/v8` | CEF's `v8_build.patch` | dropped in Phase 2 |
 | `nucleus-os/chromium` | CEF's patch set (`9783ac585e`); `aaabe4d155`, `82afae87a5`, `7082eae20d`, `c57249ba0a`, `b3e5216f90`, `9d05cfd2d4` | dropped in Phase 2 |
 
-Core Skia is at `chrome/m152`; the newest milestone branch is `chrome/m160`.
-CEF is at branch 7977 on Chromium 152.0.7977.54; the newest release branch is
-8127 on Chromium 158.0.8127.108.
+Before this plan, core Skia was at `chrome/m152` and CEF at branch 7977 on
+Chromium 152.0.7977.54; the target is CEF's branch 8127 on Chromium
+158.0.8127.108.
 
 ## Why each change goes
 
@@ -142,8 +142,11 @@ paths:
 
 ## Phase 1 — Core Skia on M160, unmodified
 
-Status: active. Begins once Phase 1 of the Linux stock toolchain plan is
-complete, because both change how Skia builds on Linux.
+Status: complete. `core/third-party/skia` is Skia's `chrome/m160` from
+`skia.googlesource.com` (`cbdc43d8`), and `Graphite.cpp` calls the new
+`VulkanAMDMemoryAllocator::Make`. Gate evidence: protected-main verification
+[run 47871590278](https://github.com/nucleus-os/nucleus/actions/runs/47871590278)
+passed at `ea13037a`.
 
 `core/third-party/skia` points at `https://skia.googlesource.com/skia.git` at
 the head of `chrome/m160`, and its `.gitmodules` entry loses the fork URL and
@@ -151,13 +154,15 @@ branch. `core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp` drops the
 `apiVersion` argument `VulkanAMDMemoryAllocator::Make` no longer takes; that
 is the only declaration change among the 68 Skia headers the bridges include.
 Every GN argument the core recipe passes exists at M160, and the recipe reads
-Skia's own `DEPS`, so the new third-party pins follow. The
-[Swift target SDK and Skia qualification plan](swift-sdk-and-skia-qualification-plan.md)
-and the Skia row of the [build input currency plan](build-input-currency-plan.md)
-describe the upstream commit in the same change.
+Skia's own `DEPS`, so the new third-party pins follow. The Skia row of the
+[build input currency plan](build-input-currency-plan.md) describes the
+upstream commit in the same change. The macOS render SDK's consumers link only
+against its declared native SDK generation, with its exported symbols, C++
+standard library linkage, and relocation validated, as the Linux and Android
+render SDKs already are.
 
-Gate: the render SDK builds and its tests pass for macOS/arm64, Linux/arm64,
-Linux/x86_64, and Android/arm64; one Linux Graphite run with the Khronos
+Gate: the render SDK builds and its tests pass for macOS/arm64, Linux/x86_64,
+and Android/arm64; one Linux Graphite run with the Khronos
 validation layer's synchronization validation enabled reports no hazard across
 text rendering that interleaves atlas uploads with drawing; and protected-main
 verification passes.
@@ -169,13 +174,15 @@ successful `collider build cef` remain.
 
 Nucleus builds no Chromium. `cef/distribution.json` pins CEF
 `158.0.7+g8900448+chromium-158.0.8127.108`: the CEF and Chromium commits its
-README states, and for Linux arm64, Linux x86_64, and macOS arm64 the minimal
+README states, and for Linux x86_64 and macOS arm64 the minimal
 distribution's SHA-1 from CEF's index, its SHA-256, and its size. The `cef`
 component acquires each archive on the host by SHA-256 and checks that its
-README names both commits. It packages Linux in the native builder through
-`cef/entrypoint.sh`: SwiftShader removed, `libcef.so` stripped of debug
+README names both commits. It packages Linux in the Linux role's host bubblewrap
+sandbox: SwiftShader removed, `libcef.so` stripped of debug
 information and checked against the declared host libraries, and an external
-consumer linked for the target. On macOS the host removes SwiftShader from the
+consumer linked for the target. `cef/distribution.json` still lists Linux
+arm64; this phase removes that entry, and the `cef/entrypoint.sh` container
+entrypoint goes with the native builder. On macOS the host removes SwiftShader from the
 framework, then links and runs the consumer. Windows joins with the
 [Windows Vulkan app host](windows-vulkan-app-host-plan.md).
 
@@ -189,5 +196,5 @@ qualification, deferred until the engine adopts CEF, and states that web content
 is limited to open codecs.
 
 Gate: every target's distribution acquires, packages, and validates from the
-pinned digests; the external CEF consumer links on all three targets; and
+pinned digests; the external CEF consumer links on both targets; and
 protected-main verification passes.

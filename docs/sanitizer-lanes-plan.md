@@ -5,25 +5,26 @@ Status: active.
 ## Invariant
 
 The address, undefined-behavior, and thread sanitizer lanes build and run on
-both Linux architectures from the same Swift target SDK as every other Linux
-lane, and protected main runs them. The Linux Swift SDK carries the sanitizer
-runtimes of the exact compiler release it pairs with, so the driver accepts
-`-sanitize=` for every Linux target and a sanitized binary links against
-runtimes built with the instrumentation it was compiled with.
+the Linux x86_64 role with the same toolchain as every other Linux lane, and
+protected main runs them. A sanitized binary links against the sanitizer
+runtimes of the exact compiler that instrumented it: the runtimes the Linux
+role's runner toolchain installs, never runtimes copied from another
+toolchain.
 
-## Phase 1 — Carry sanitizer runtimes in the Linux Swift SDK
+## Phase 1 — Use the runner toolchain's sanitizer runtimes
 
-The SDK build acquires the official Swift.org toolchain archives of the pinned
-release for aarch64 and x86_64 on the host, verified by digest beside the
-bootstrap compiler the arm64 builder already pins, and copies their Linux
-compiler-rt sanitizer runtimes (`libclang_rt.asan`, `ubsan_standalone`,
-`tsan`, with their `.syms` and preinit objects) into the SDK's Clang resource
-directory for each target. The runtimes' Clang version is checked against the
-SDK's compiler release when the SDK is assembled.
+Status: deferred until Phase 6 of the [hosted CI plan](hosted-ci-plan.md)
+deletes the target Swift SDK.
 
-Gate: `collider build swift-sdk` produces an SDK in which a sanitized test
-product for each sanitizer compiles, links, and reports a deliberate fault on
-Linux.
+The sanitizer selections compile with the Linux role's host Swift toolchain,
+whose Clang resource directory carries the compiler-rt sanitizer runtimes
+(`libclang_rt.asan`, `ubsan_standalone`, `tsan`, with their `.syms` and
+preinit objects) of that exact compiler. The host-environment record already
+names that toolchain's version, so a toolchain update re-executes every
+sanitizer lane.
+
+Gate: on the Linux role, a sanitized test product for each sanitizer compiles,
+links, and reports a deliberate fault.
 
 ## Phase 2 — Run every sanitizer selection clean
 
@@ -35,13 +36,15 @@ Fabric text measurement, because a release build compiled per file crashed that
 test product with a segmentation fault while those suites were running.
 Every report the lanes produce is fixed at its cause.
 
-Gate: all three selections pass on Linux.
+Gate: all three selections pass on the Linux role.
 
 ## Phase 3 — Run sanitizers on protected main
 
-`collider verify all` includes the three sanitizer selections. Their builds use
-their own persistent workspaces, so they leave the release lanes' incremental
-state untouched.
+The three sanitizer selections are ordinary identity-keyed tasks of the
+`verify-linux` job: a sanitizer lane re-executes when an input it reads
+changes and is otherwise fetched as a pass record from the product store. Each
+selection builds in its own SwiftPM context, so it leaves the release lanes'
+build state untouched.
 
 Gate: two consecutive protected-main sweeps pass with the sanitizer lanes
 included, and the run manifests record the time the lanes add to a sweep.

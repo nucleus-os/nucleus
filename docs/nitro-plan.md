@@ -1,9 +1,7 @@
 # Nitro plan
 
-Status: active. Phase 1 is next. It follows Phase 18 of the
-[build input currency plan](build-input-currency-plan.md) and follows Phase 6
-of the [React Native SDK plan](react-native-sdk-plan.md) and precedes its
-Phase 7, which publishes what Phases 1 and 2 build. Phases 3 and 4 precede the
+Status: active. Phase 1 is next. It follows Phase 6 of the
+[React Native SDK plan](react-native-sdk-plan.md) and precedes its Phase 7, which publishes what Phases 1 and 2 build. Phases 3 and 4 precede the
 [engine scripting plan](nucleus-engine-scripting-plan.md).
 
 ## Invariant
@@ -73,8 +71,8 @@ fork it owns.
   commit, and the repository adds it as a submodule.
 - **Portability.** The Swift and C++ core build on Linux: `Darwin` imports
   become platform conditionals, the main-queue dispatcher is replaced by a
-  dispatcher the host supplies for each runtime, and SimdUTF builds for both
-  Linux architectures. The flags that reach `unsafeFlags` today
+  dispatcher the host supplies for each runtime, and SimdUTF builds for Linux
+  x86_64. The flags that reach `unsafeFlags` today
   (`-clang-header-expose-decls` and the generated module map directory) are
   replaced by declarations SwiftPM accepts.
 - **Build.** The root package builds `nitro-core`'s C++ and Swift as the
@@ -85,7 +83,7 @@ fork it owns.
   dispatcher on its JavaScript thread, so `NitroModulesProxy` exists before
   the application's bundle runs.
 
-Gate: on macOS and Linux, Nitro's standalone
+Gate: on macOS and Linux x86_64, Nitro's standalone
 TypeScript suite passes in a host test over Hermes against its C++ test
 objects, and a React Native test application resolves a C++ hybrid object
 through `NitroModulesProxy`.
@@ -117,6 +115,23 @@ TurboModule. The handwritten TurboModule classes, their codegen
 specifications, and the handwritten JSI bindings in `NucleusReactRuntime` are
 deleted. React Native's own core modules, which React Native's JavaScript
 resolves through `TurboModuleRegistry`, stay TurboModules.
+
+Modules that already exist move to Nitro specs: `NucleusHostCommand` and the
+development support modules. Modules the `@nucleus-os` JavaScript packages
+already call, which no native code registers yet, land directly as Nitro
+specs over the NucleusUI services that own them:
+
+- `WindowManager` and `Zoom` (`@nucleus-os/window`), over the NucleusUI
+  window service.
+- `ContextMenuManager` and `AppMenuManager`, over the NucleusUI menu service.
+- The `OverlayHostView` component behind `Modal`, a hybrid view over the
+  NucleusUI popover service.
+- Appearance, clipboard, linking, keyboard, and accessibility, each over an
+  owning platform service; accessibility projects component props into the
+  NucleusUI accessibility tree.
+
+Until a module lands here, its JavaScript caller fails clearly: no native
+code registers a fake success implementation.
 
 Gate: the React Native runtime and Fabric test suites pass unchanged in
 behaviour, and no Nucleus module outside React Native's core set retains a

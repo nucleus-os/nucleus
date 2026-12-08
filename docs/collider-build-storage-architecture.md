@@ -2,6 +2,15 @@
 
 ## Invariant
 
+CI keeps no store. Every hosted CI job starts from an empty runner and carries
+warm state only as products fetched by task identity, under the
+[hosted CI plan](hosted-ci-plan.md); every store this document describes is a
+development store owned by one account on one machine. Apple-container volumes,
+persistent workspaces, and the machine store are the current implementation of
+build intermediates and retire with hosted CI: the Linux role keeps its build
+trees as directories in the account's store, and no container exists to own a
+volume.
+
 The macOS host owns authoritative source, acquired inputs, credentials,
 provenance, and finished artifacts. Materialized Linux source trees that require
 case-sensitive semantics, build intermediates, and compiler caches live only in
@@ -28,22 +37,35 @@ acquisition boundary. Collider resolves them by immutable manifest and blob
 digest into its host download cache, then mounts them read-only. They are never
 persistent-workspace outputs, end-user packages, or product publication.
 
-## macOS host layout
+## Host layout
 
-The authoritative checkout lives at `/Library/Nucleus/checkout`. On a
-provisioned builder, `MacOSHostStorageLayout` resolves service configuration,
-build state, acquired inputs and caches, and logs to `configuration`, `state`,
-`cache`, and `logs` under `/Library/Nucleus/Collider`. The
-`nucleus-builder` account writes retained build state for both CI and locally
-requested builds.
-
-On a Mac without a provisioned machine store, the corresponding roots are
+Each account owns its store. On macOS the roots are
 `~/Library/Application Support/Nucleus/Collider`,
 `~/Library/Developer/Nucleus/Collider`, `~/Library/Caches/Nucleus/Collider`,
 and `~/Library/Logs/Nucleus/Collider`. Launch agents belong to the invoking
 user's login session. Editor SwiftPM scratch also stays in that user's
-Developer directory. Collider uses the default macOS Data filesystem.
-Case-sensitive Linux work runs inside sparse container volumes.
+Developer directory. Collider uses the default macOS Data filesystem. On Linux
+the roots are the account's XDG base directories.
+
+The provisioned machine store under `/Library/Nucleus/Collider`, written by the
+`nucleus-builder` account, and the sparse container volumes that hold
+case-sensitive Linux work on macOS are deleted by Phases 6 and 7 of the hosted
+CI plan.
+
+## Sandbox Boundary
+
+An action sees what it declares and nothing else. On the Linux role every
+command runs in a bubblewrap sandbox whose binds are derived from the action's
+declared effects: read effects bind read-only, every other declared effect
+binds writable, and no execution binds the checkout root to reach a subtree of
+it. An execution whose binds exceed its declared scopes fails to construct, so
+what an action may read is a statement about that action rather than a property
+of where it runs. Access is a ceiling: a tree bound read-only under a
+read-write declaration is within it, while the same tree at another path is not.
+A bind source must be a directory, so an action that runs a mounted executable
+declares the directory holding it. An action's host filesystem access and its
+sandbox binds answer the same predicate. Container executions on macOS hold
+the same rule until Phase 6 of the hosted CI plan deletes them.
 
 ## Storage Classes
 

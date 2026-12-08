@@ -11,7 +11,7 @@ This document is a current architecture reference, not an implementation diary.
   and deferred by the
   [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md), built
   natively on Windows. Intel Macs and Linux and Windows on arm64 are not supported
-  targets; the [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md)
+  targets; the [Linux x86_64 build host plan](collider-architecture.md)
   retires the Linux arm64 build.
 - The root `Package.swift` owns every first-party runtime target.
 - Collider is a separate build-tool package with a reusable engine at `collider/engine/`.
@@ -71,8 +71,53 @@ The shell uses the same render core through Wayland WSI. Android application hos
 Each React runtime coalesces JavaScript `requestAnimationFrame`, native
 animation, and Reanimated and Worklets frame demand into one outstanding
 one-shot request through `NucleusAnimationFrameClock`. Ordinary JavaScript
-timers use `NucleusPlatformTimerRegistry`. The Worklets UI scheduler dispatches
-through the runtime-owned JS executor. Presentation callbacks deliver timestamps.
+timers use `NucleusPlatformTimerRegistry`. Presentation callbacks deliver
+timestamps.
+
+### React Native threads
+
+Each React Native runtime runs JavaScript on a thread of its own, as React
+Native's iOS and Android hosts do; the main actor never runs JavaScript and
+never waits for it. The JavaScript thread owns the Hermes runtime: bundle
+evaluation, TurboModules, timers, `requestAnimationFrame` callbacks, Fabric's
+commits and layout, and the inspector's runtime work. The main actor owns
+mounted views, presentation frames, and Reanimated's UI worklet runtime, so
+the Worklets UI scheduler dispatches to the main actor. Fabric's transactions
+are captured on the JavaScript thread as they commit and applied on the main
+actor by the thread-safe mount consumer. The main actor reaches JavaScript
+only by queuing work on the JavaScript thread; the JavaScript thread reaches
+the main actor through the runtime's main queue. A runtime paused in the
+debugger stops only its JavaScript thread. The
+[JavaScript thread plan](react-native-javascript-thread-plan.md) owns the
+remaining gates.
+
+### React Native modules
+
+Native code becomes callable from JavaScript through
+[Nitro](nitro-plan.md). Until Phase 3 of that plan moves them, first-party
+modules are C++ TurboModules registered in `ReactRuntimeHost`. A module is
+behaviorally implemented, deliberately absent so its first consumer fails
+clearly, or platform-inapplicable behind React Native's platform guard; no
+module registers a fake success implementation to satisfy `getEnforcing`.
+Each registration carries a headless Hermes lookup and behavior test.
+
+### React Native networking
+
+Networking and WebSocket use React Native's portable C++ `NetworkingModule`
+and `WebSocketModule`; Nucleus supplies only the platform transports, the Blob
+contract, and loader integration, never parallel request or socket semantics.
+
+- **Delivery.** Callbacks enter Hermes only through the runtime's
+  `CallInvoker`. Network threads never touch JavaScript, UI, Fabric, or
+  renderer state.
+- **Transport ownership.** One runtime-owned AsyncHTTPClient and NIOWebSocket
+  transport shares SwiftNIO's singleton event-loop group behind a typed C++
+  façade. Requests cross by value, `std::function` captures own transport and
+  callback lifetimes, and request and socket tokens own cancellation. The
+  runtime owns its cookie jar. Every request, stream, socket, callback, and
+  retained buffer is cancelled and released at runtime shutdown.
+- **Bounds.** Blob data is capped at 64 MiB per runtime, multipart assembly at
+  64 MiB, and a WebSocket message at 16 MiB.
 
 On Wayland, the window arms and commits a `wl_surface.frame` callback and
 releases it before delivery so the consumer can rearm. Cancellation and window
@@ -93,28 +138,28 @@ The configuration service is the only reader/writer of the user desktop JSON doc
 
 ## Toolchains and artifacts
 
-macOS uses Xcode. A native Linux/arm64 Apple container uses the matching
-official Swift.org compiler as a bootstrap compiler. Nucleus never builds a
-Swift compiler, Swift driver, LLVM, Clang, or Linux host tools. Collider builds
-the Linux target standard library and overlays natively for arm64 and by
-cross-compilation for amd64, assembles them into one Linux Swift SDK, installs
-the Android Swift SDK artifact, and provisions the render/RN native SDKs under
-the user cache.
+macOS uses Xcode, and the Mac runs no containers. Linux x86_64 builds
+natively with the official Swift.org toolchain inside Collider's bubblewrap
+sandbox on Ubuntu 26.04, and Android builds in the same Linux x86_64 role with
+the official Android Swift SDK; CI runs both on GitHub-hosted runners as the
+[hosted CI plan](hosted-ci-plan.md) describes. Nucleus never builds a Swift
+compiler, Swift driver, LLVM, Clang, a Swift runtime, or Linux host tools, and
+there is no builder image or target Swift SDK. Collider provisions the
+render/RN native SDKs under the user cache.
 
 The React Native JavaScript workspace under `react-native/` uses Bun and `bun.lock`; no other package manager reads or rewrites it. Its exact published `react-native` package supplies the JavaScript runtime, generated TypeScript declarations, codegen scripts, ReactCommon, and the generated FBReactNativeSpec sources. The matching unmodified React Native gitlink supplies only `ReactCxxPlatform`, which the npm package omits, and the separate Hermes checkout supplies the engine Nucleus compiles. Dependency fixes are Bun patches (`patchedDependencies`, created with `bun patch`), never edits to the vendored tree.
 
-The native C++ stack is staged into per-target SDK roots such as `nucleus-native-sdk/linux-arm64`, split into `render` (owned by `core/`), `rn` (owned by `react-native/`), and `wayland` (owned by `swift-wayland/`). Skia, Wayland, Hermes, React Native C++, and their compiler caches build in component- and target-specific Collider workspaces; only finished libraries, generated public headers, pkg-config metadata, and required host tools enter the staged SDK.
+The native C++ stack is staged into per-target SDK roots such as `nucleus-native-sdk/linux-x86_64`, split into `render` (owned by `core/`), `rn` (owned by `react-native/`), and `wayland` (owned by `swift-wayland/`). Skia, Wayland, Hermes, React Native C++, and their compiler caches build in component- and target-specific Collider workspaces; only finished libraries, generated public headers, pkg-config metadata, and required host tools enter the staged SDK.
 
 The Swift source closure under `swift-sdk/source/` points modified repositories at genuine `nucleus-os` forks and unmodified ones at canonical upstreams. Collider validates that source but never selects, fetches, resets, cleans, patches, or materializes it.
 
 Collider owns declared task graphs, planning, execution, artifact identity, locks, and records. Underlying build systems retain their own incremental state. Source submodules are validated pinned inputs and are never mutated by Collider.
 
-Collider currently installs one executable on macOS. `ColliderCLI` owns the
-single root grammar and process lifecycle, and `ColliderWorkspaceCommands` owns
-checkout-oriented commands and catalog construction. The source graph retains
-`ColliderLinuxOperations` for installed-session and Linux development operations,
-but no supported setup, launcher, or OCI backend currently exposes a Linux-host
-Collider build. Recipe modules continue to own Linux-target artifact actions.
+Collider installs one executable on each host. `ColliderCLI` owns the single
+root grammar and process lifecycle, and `ColliderWorkspaceCommands` owns
+checkout-oriented commands and catalog construction. On Linux,
+`ColliderLinuxOperations` adds installed-session and Linux development
+operations. Recipe modules own Linux-target artifact actions.
 
 ```text
 Collider executable
@@ -125,35 +170,26 @@ Collider executable
 ```
 
 There is no reverse dependency, runtime command registration, or second
-platform-specific executable. The supported macOS command exposes only
-checkout operations. Linux-host command composition remains inactive until the
-rootless Linux backend and setup contract land together.
+platform-specific executable. The macOS command exposes only checkout
+operations.
 
-On macOS, Collider talks to Apple container services in process through the
-upstream Swift APIs for health, networks, image build/inspection/pruning, disk
-usage, container creation, process execution, and cleanup. Only the current-user
-login-session bootstrap script invokes the installed `container` executable,
-because it must establish and verify the service before Collider can use its
-API. The bootstrap installs its launcher under the user's Library and requires
-no elevated privileges. The single root runtime package contains Linux
+The single root runtime package contains Linux
 system-library targets, but pkg-config discovery for those targets is enabled
 only when SwiftPM evaluates the manifest on Linux. Planning the Collider package
 on macOS neither searches for those Linux packages nor compiles their targets.
-Linux target builds resolve their system libraries from the selected Swift SDK's
-architecture-specific pkg-config paths.
+Linux builds resolve their system libraries natively from the Ubuntu 26.04
+host inside the sandbox.
 
 Collider recipes declare typed actions, inputs, outputs, execution placement,
 filesystem effects, and locks. Planning lowers those declarations into one
 deterministic DAG. The runtime schedules ready tasks through bounded lightweight
-host and OCI lanes plus one host-exclusive barrier that runs without other work.
-Shared reads and exclusive
-writes prevent overlapping filesystem effects across every lane. Concrete OCI
-CPU and memory limits remain properties of the container execution rather than
-inputs to a fictional aggregate host-capacity model. The runtime emits
+host and sandbox lanes plus one host-exclusive barrier that runs without other
+work. Shared reads and exclusive writes prevent overlapping filesystem effects
+across every lane. The runtime emits
 structured run records and validates declared outputs before recording
 successful task state. Actions
 cannot construct nested execution graphs or bypass the runtime's process,
-container, lock, record, or artifact ownership. The download manager keeps only
+sandbox, lock, record, or artifact ownership. The download manager keeps only
 resumable transfer state in `ColliderDownloads`; after verification, recipes move
 the bytes into their component-owned destinations. Collider does not snapshot
 generated or extracted outputs into a second cache.
@@ -187,12 +223,9 @@ cancellation or process death releases ownership without a stale lease or manual
 repair. Status is observational and tolerates entries disappearing during a
 concurrent prune.
 
-On macOS, Collider resolves caches, Apple-container state, artifacts, and logs
-through the conventional per-user storage layout on the default Data
-filesystem. Linux trees that require case-sensitive semantics live inside
-Apple-container persistent volumes rather than loose host directories. This
-placement does not create a second ownership model: `collider cache status`
-reports the same catalog declarations and sparse-volume allocation metadata.
+Collider resolves caches, artifacts, and logs through the conventional
+per-user storage layout of the host it runs on; `collider cache status`
+reports the catalog declarations.
 
 Run terminalization retains the newest 20 terminal records and the newest failed
 record in addition, while never treating an active run as reclaimable. Explicit
@@ -202,46 +235,119 @@ Host Swift actions always invoke SwiftPM with the `swiftbuild` build system;
 SwiftPM and llbuild exclusively own source-level incrementality. Collider asks
 SwiftPM for its public bin path and exposes it to downstream tasks through a
 stable Collider-owned products link rather than reconstructing SwiftPM's private
-scratch layout. Target Swift actions retain a declared-input gate outside the
-container so unchanged work avoids container startup.
+scratch layout.
 
-The Linux arm64 builder starts from the exact official Swift 6.4 compiler
-archive. Collider then resolves the exact pinned SwiftPM closure on the host,
-compiles the pinned Nucleus SwiftPM and SwiftBuild sources offline and natively
-for arm64 in a persistent workspace, and assembles a deterministic overlay. The
-overlay contains only the arm64 `swift-package-manager` executable, its
-`swift-package` and `swift-build` links, matching resource bundles, and
-source/compiler provenance. Collider
-publishes it as a bounded host artifact and mounts it read-only at
-`/swiftpm-overlay` for production SwiftPM actions. The single stable builder
-image retains the official adjacent SwiftPM tools for bootstrap work but never
-contains or depends on the overlay. Production actions address the mounted
-executable explicitly, so overlay changes do not rebuild or unpack the
-heavyweight image. No remote release or GitHub-hosted build participates. Its SwiftBuild patch
-preserves the host SDK through host-build-tool dependency specialization when
-the destination is another Linux architecture. Collider invokes the mounted
-unified executable directly with an explicit command mode and selects the
-official arm64 compiler through `SWIFTPM_CUSTOM_BIN_DIR`. Both Linux target lanes
-therefore run the arm64 host compiler and SwiftPM process natively; x86_64
-remains only a target triple and target SDK, not a translated host compiler.
+Linux builds run the official Swift 6.4 toolchain and its SwiftPM natively
+on x86_64 inside the bubblewrap sandbox, with no persistent workspace, overlay,
+or translated host compiler. Android builds in the same Linux x86_64 role from
+the official Android Swift SDK artifact.
 
-The Swift target-SDK workspace is one immutable generation graph. Nucleus
-compiles no Swift runtime: Collider unpacks the official swift.org runtime for
-each Linux architecture, lays it over that architecture's pinned Ubuntu 26.04
-sysroot, and assembles one relocatable Linux Swift SDK with both target
-variants. It also installs the official Android Swift SDK artifact and
-cross-links Linux and Android consumers for both architectures before
-activating a generation. Unchanged tasks reuse their declared outputs.
+### C++ standard library
 
-Every platform builds with its stock Swift toolchain and that toolchain's own
-C++ standard library: libc++ on Apple platforms and Android, libstdc++ on
-Linux, and the MSVC STL on Windows. Swift's C++ interoperability is built
-against each platform's library, so a native dependency links the same one.
-On Linux, libstdc++ and libgcc are host-owned libraries like glibc, with the
-same Ubuntu 26.04 LTS floor; a payload carries the Swift runtime and Nucleus-owned
-libraries, never a C++ standard library. Chromium and CEF are the exception
-inside their own boundary: CEF links its private libc++ and exposes only a C
-ABI.
+Every platform builds Nucleus with its stock Swift toolchain and that
+toolchain's own C++ standard library: libc++ on Apple platforms and Android,
+the MSVC STL on Windows, and libstdc++ on Linux. Nucleus compiles no Swift
+runtime of its own; Linux uses the official swift.org runtime. Swift's C++
+interoperability is built against each platform's own standard library, and a
+prebuilt C++ library links only into a build that uses the same one, so a
+third-party application builds against the published Nucleus SDK with
+`swift build` and any stock Swift 6.4 toolchain, exactly as on macOS.
+
+Nothing validates which C++ standard library a binary links: each platform's
+toolchain selects its own, and the runtime ELF ownership check fails on any
+library no contract owns. On Linux, `libstdc++.so.6` and `libgcc_s.so.1` are
+host-owned. The libstdc++ floor is Ubuntu 26.04's link-time library, that of
+its default compiler GCC 15, not its newest runtime: Ubuntu ships each GCC's
+own `libstdc++.so` in `gcc/<triple>/<version>`, so a stock `swift build` links
+only the symbols GCC 15 defines even though the installed `libstdc++.so.6` is
+GCC 16's. Every prebuilt C++ library the SDK ships compiles against GCC 15's
+headers.
+
+Chromium and CEF are the exception inside their own boundary: CEF links its
+private libc++ and exposes only a C ABI.
+
+#### Known issue: ThreadSanitizer and `Mutex` on Linux
+
+The stock Linux runtime implements `Synchronization.Mutex` with futexes and
+does not annotate them for ThreadSanitizer, so TSan reports races on state a
+`Mutex` protects. Nucleus carries no runtime patch for this. A TSan report
+whose racing accesses are both inside `Mutex.withLock` is this issue, not a
+defect; the annotation is upstream work.
+
+### Linux ABI contract
+
+Nucleus produces one Linux runtime artifact, for x86_64, and that same
+artifact runs unchanged on every supported distribution. Distribution packages
+install that artifact and satisfy its host integration requirements; they never
+select a different build, patch Nucleus, or add a distribution-specific runtime
+path. Linux arm64 is not a supported target.
+
+The supported Linux platform requires x86_64; glibc 2.43 or newer, the ABI of
+Ubuntu 26.04 LTS; DRM/KMS, GBM, udev, and libinput; a Vulkan loader and a
+driver satisfying Nucleus's required Vulkan features; Wayland and Xwayland;
+libseat with seatd or logind; D-Bus; PAM; and systemd user services. Systemd is
+part of the platform contract; a non-systemd distribution needs a concrete
+product requirement and a direct replacement of the systemd-dependent session
+and D-Bus transport boundary, not an alternate code path. Ubuntu 26.04 LTS is
+the baseline and the release checked on real hardware; Fedora and Arch are
+checked in hosted CI `container:` jobs. Ubuntu 24.04 and earlier, Debian 13, and RHEL 10 are below the baseline and
+unsupported.
+
+Collider classifies every runtime ELF dependency by SONAME into exactly two
+groups, never by filesystem location:
+
+1. **Artifact-owned** libraries ship in the runtime: the official Swift runtime
+   and native libraries Nucleus builds.
+2. **Host-owned** libraries stay external because they are the operating
+   system, hardware stack, or security policy: glibc and its loader, libstdc++
+   and libgcc, Vulkan drivers, DRM and GBM, udev, libinput, libseat providers,
+   PAM modules, OpenSSL 3 (`libssl.so.3`, `libcrypto.so.3`), and the other
+   explicitly named platform libraries.
+
+An unclassified dependency, a basename collision, an absolute dependency path,
+an unresolved relocation, or a glibc import newer than `GLIBC_2.43` fails
+staging and validation. Staging copies the whole artifact-owned transitive
+closure, leaves host-owned libraries external, and gives every executable and
+library origin-relative runpaths; the staged tree embeds no build, sandbox, or
+distribution path. The runtime ELF report records the minimum glibc ABI and the
+owner of every direct dependency, and the installed host requirements derive
+from the same source as staging.
+
+The runtime layout is the relocatable generation-based tree. Host integration
+is a separate payload beside it: the session launcher and validator, immutable
+systemd user-unit, Wayland-session, and PAM templates, and machine-readable
+host requirements. PAM authentication requires the dedicated `nucleus`
+service with no fallback to `login`. Distribution adapters (Debian/Ubuntu,
+RPM-family, Arch-family) render those templates and declare only runtime
+capability packages; they contain no source-build logic. Native package
+production and repositories are owned by the
+[Linux package distribution and update plan](linux-package-distribution-and-update-plan.md).
+
+#### glibc baseline and dependency closure
+
+Linux builds natively on the hosted `ubuntu-26.04` runner (and on the
+developer's Linux machine) inside Collider's bubblewrap sandbox, with the
+runner image's toolchain plus declared Ubuntu packages, and link against
+Ubuntu 26.04's packages. There is no builder image, target Swift SDK, or
+separate sysroot: what a product may link against is Ubuntu 26.04's package
+set, and what it may import is the declared ABI baseline, a separate statement
+that `validateGlibcImports` enforces. The baseline follows the link release's
+glibc, 2.43, because the official Swift runtime itself binds symbols glibc 2.43
+re-versioned (thirteen libm functions among them); holding a lower ceiling
+would require forcing old symbol versions at link time, which Nucleus does not
+do.
+
+The link environment is closed under dependency in two graphs. The pkg-config
+graph: every `.pc` file a declared package's `Requires`/`Requires.private`
+names is present, because SwiftPM treats a missing one as a warning and
+silently drops its flags (PAM's `pam.pc` requires `audit`, which requires
+`libcap-ng`). The ELF graph: assembly walks the whole dynamic closure,
+including host-owned libraries whose exports satisfy the artifacts, and every
+undefined symbol must be defined within it, so the declared package set is
+that transitive closure. A library loaded by name at runtime (for example the
+GBM backend `dri_gbm.so`) is not part of the graph. Every toolchain path (Meson
+cross/native files included) derives from one constant; no checked-in file
+restates it.
 
 ## Verification boundary
 

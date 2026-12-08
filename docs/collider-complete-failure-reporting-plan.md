@@ -17,20 +17,22 @@ Interruption is not failure. The first interruption still stops the whole run
 through the existing cancellation path, and a stopped task is recorded as
 cancelled, never as failed or blocked.
 
-## Established behavior
+## Prior behavior
 
-- `TaskEngine` schedules through `withThrowingTaskGroup`. The first task that
-  throws ends `group.next()`, the group cancels every running task, and those
-  tasks are recorded as `cancelled`. Pending tasks are never recorded at all.
-- `TerminalRunEvent` names one `failedTask`, and the terminal summary, the
-  GitHub Actions reporter, and the CI diagnostic index all report that one.
-- SwiftPM's `makeBuildRequest` never sets swift-build's
+Before Phase 1:
+
+- `TaskEngine` scheduled through `withThrowingTaskGroup`. The first task that
+  threw ended `group.next()`, the group cancelled every running task, and those
+  tasks were recorded as `cancelled`. Pending tasks were never recorded.
+- `TerminalRunEvent` named one `failedTask`, and the terminal summary, the
+  GitHub Actions reporter, and the CI diagnostic index all reported that one.
+- SwiftPM's `makeBuildRequest` never set swift-build's
   `SWBBuildRequest.continueBuildingAfterErrors`, which defaults to false, so a
-  package build stops scheduling modules at its first error.
-- A task's success is recorded in task state when it completes, independent of
-  how the run ends, so work that finished in a failed run is not re-executed.
+  package build stopped scheduling modules at its first error.
+- A task's success was, and still is, recorded in task state when it
+  completes, so work that finished in a failed run is not re-executed.
 
-The cost of the current behavior is measured: the Linux lane went red at one
+The cost of that behavior was measured: the Linux lane went red at one
 revision with about ten independent breakages (a toolset flag, the SDK
 identity, missing imports, a stale integration test, Skia linking), and each
 was visible only after the one before it was fixed.
@@ -51,9 +53,8 @@ failure and keeps going:
 
 This replaces the first-failure path; there is no option to restore it. Local
 runs keep going too: a run reports the state of its whole selection, and a
-developer who wants to stop early interrupts it. Run records written by an
-earlier Collider are pruned rather than migrated, since they are diagnostics,
-not state.
+developer who wants to stop early interrupts it. Run manifests written by an
+earlier Collider migrate once to `failedTasks` when they are read.
 
 Gate: engine tests over a graph with two independent failing tasks, a dependent
 of one of them, and an independent task that succeeds. Both failures are

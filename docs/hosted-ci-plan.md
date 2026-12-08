@@ -1,6 +1,6 @@
 # Hosted CI Plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 1 is in progress.
 
 ## Invariant
 
@@ -73,8 +73,9 @@ name, and its declaration says which.
 
 **The runner image is the toolchain.** Both roles build with what GitHub's
 images install and follow their weekly updates. The macOS role uses the newest
-Xcode the `xcode-27` image installs, as
-[pinned Xcode on hosted macOS runners](hosted-macos-pinned-xcode.md) records.
+Xcode the `xcode-27` image installs; the
+[research on supplying Xcode to hosted macOS runners](hosted-macos-pinned-xcode.md)
+records why no plan adopts a project-supplied one.
 The Linux role uses the `ubuntu-26.04` image's toolchain and NDK, plus the
 declared Ubuntu packages that setup installs from the archive. A task's
 identity names the environment it reads: the Xcode build version on macOS, and
@@ -122,8 +123,7 @@ nothing to recover.
   Products link against whatever the image's Ubuntu 26.04 packages are that
   week. Linux developers on another release build their own products, and the
   maintainer's machine on the newest Ubuntu release is the graph's second
-  release, as the
-  [Linux build host plan](linux-x86-64-build-host-plan.md#invariant) states.
+  release, as the [build roles](collider-architecture.md#build-roles) state.
 - **The Mac runs no containers.** Android moves to the Linux role, and the
   Apple-container backend and the case-sensitive volume it required are
   deleted. A Mac developer builds Linux or Android on
@@ -135,10 +135,23 @@ nothing to recover.
 
 ## Current State
 
-- **Placement.** Planning places tasks through the host's build role, but
-  only the macOS arm64 role has backends: native macOS and the Apple-container
-  Linux arm64 guest. Linux x86_64 cross-compiles in that guest, and no backend
-  executes the Linux x86_64 role.
+- **Build roles.** `BuildRole` names macOS arm64 and Linux x86_64, and
+  `BuildExecutorContext` carries each role's executors with their execution
+  platform, backend, and executable architectures. Setup rejected Linux hosts
+  until the Linux sandbox existed, and actions declare their exact foreign
+  executables, so Rosetta runs only what cannot run natively. Both Collider
+  suites pass a placement test of each role, and a builder dry run of `verify
+  all` re-executed only the Linux arm64 SwiftPM build and its tests when roles
+  landed.
+- **Linux sandbox.** The bubblewrap executor, the builder image layout rebuilt
+  from host parts, the host-environment record that stands in for the image
+  ID, Linux setup, and the doctor's sandbox checks are implemented and
+  ungated; Phase 2 gates them.
+- **Placement.** Planning places tasks through the host's build role. The
+  macOS arm64 role runs native macOS and the Apple-container Linux arm64 guest,
+  where Linux x86_64 cross-compiles; Swift build tools in that graph build for
+  arm64 through the `nucleus-os/swift-build` fork and the SwiftPM fork's "Keep
+  cross-build flags off host tools" commit.
 - **Admission.** Collider takes a machine-wide lease and reclaims orphaned
   containers on admission (`ColliderCommand.swift:188-203,390-424`), which
   assumes one graph per host. Graph commands re-run as `nucleus-builder`
@@ -171,7 +184,8 @@ nothing to recover.
   - Tasks declared to run every time: `core.sources`, `cef.depot-tools`, the
     SDK consumer build, the CEF tests, the release gates, the Swift SDK
     activation, discovery, and sysroot publication tasks, and the storage
-    retention and assertion tasks.
+    retention and assertion tasks. Phase 6 deletes the Swift SDK tasks and
+    Phase 4 the storage tasks.
   - `linux.package-source-snapshot` is stamped with the source revision, so
     every revision re-runs the Linux package cohort beneath it.
   Planning and input hashing are the
@@ -237,12 +251,53 @@ Assignments from these facts:
 
 ## Phase 2: Build the Linux Role Natively
 
-Lands as Phases 3 through 5 of the
-[Linux x86_64 build host plan](linux-x86-64-build-host-plan.md). Collider
-places tasks by build role instead of by compile-time platform. The Linux
-sandbox builds the graph natively with the host's toolchain and packages, and
-contributor setup works on Linux. The same role runs on a hosted
-`ubuntu-26.04` runner and on the developer's own Linux machine.
+Status: active. The sandbox, its image layout, the host-environment record,
+setup, and the doctor's checks are implemented; the gate runs next on the
+hosted runner.
+
+The Linux role's executor is bubblewrap over the host, as the
+[Collider architecture](collider-architecture.md#sandbox-boundary) defines.
+Persistent workspaces are directories in the store, one per workspace
+identity, and the Linux role has no OCI backend. Recipes still describe Linux
+work as container executions against the builder image's layout; on this role
+they run unchanged in the sandbox, with that layout rebuilt from host parts:
+the host's Swift at `/opt/swift`, the pinned Node and Bun under `/opt`, the
+Android NDK at `/opt/android-ndk-r30`, and the checkout's `entrypoint.sh` at
+`/opt/nucleus-build/bin/nucleus-build`. In place of the builder image the role
+records its host environment -- the Ubuntu release, the Swift frontend's
+digest, the NDK's `source.properties` digest, and the installed version of
+every package `tools/linux-packages.txt` declares -- and that record's digest
+is the image ID every dependent identity reads.
+
+Setup on Linux requires Ubuntu x86_64, initializes absent submodules, installs
+the declared packages and swift.org's pinned Swift 6.4 where the host has none,
+builds Collider, and installs the launcher; the store lives in the account's
+XDG base directories. `collider doctor` checks Swift 6.4, the SwiftPM driver,
+the declared packages, and the sandbox's namespaces. A hosted runner runs the
+same setup.
+
+On that role, with the host's x86_64 tools, Collider builds and runs the
+overlay driver and the Swift build; the `render`, `rn`, and `wayland` native
+SDKs and CEF; every Linux test lane and the release gates; the Linux runtime
+and its Debian package cohort; and `collider run` development generations.
+Builds compile natively against the host's root with no target Swift SDK and
+no assembled sysroot. The planner rejects macOS requests on this role, naming
+the macOS role that owns them. Until Phase 6, the macOS role's Linux lanes keep
+running too.
+
+Gate:
+
+- A fresh Ubuntu 26.10 installation and a hosted `ubuntu-26.04` runner
+  complete setup and `collider doctor` from an ordinary account, and both
+  Collider packages' tests pass on the hosted runner.
+- A sandboxed command writes only what it declares and reaches no network.
+- `collider verify all --role linux-x86_64` completes from a fresh clone on
+  the developer's machine and on a hosted `ubuntu-26.04` runner, including
+  `gpu-headless` on lavapipe, and compiles no Linux task against a target
+  Swift SDK.
+- Changing the version of one declared package invalidates exactly the tasks
+  that declare it.
+- The cold build is measured and recorded here.
 
 ## Phase 3: Identify Host Swift Work and Tests by What They Read
 
@@ -260,9 +315,18 @@ Every test task whose rationale for running every time was only that it is a
 test loses the declaration: core's macOS tests, the SDK consumer build, the CEF
 tests, and the release gates.
 
+Host identity names no host path. macOS host execution sees the checkout's
+real location, so the checkout root, the store, and the toolchain's location
+resolve through the placement map into the identity, and a compilation that
+records an absolute source path does not reach a fetched product's identity.
+Two checkouts of one revision on two Macs with one Xcode compute the same host
+identities, which Phase 5's fetch requires.
+
 Gate: a sweep after an unchanged revision executes none of Collider's tests,
 core's macOS tests, the SDK consumer, the CEF tests, or the release gates, and
-a change to any declared input re-executes exactly the tests that read it.
+a change to any declared input re-executes exactly the tests that read it, and
+two checkouts of one revision in different directories compute identical host
+task identities.
 
 ## Phase 4: Retire the Remaining Forced Tasks
 
@@ -274,12 +338,15 @@ identity can name:
   validated by their outputs.
 - The Linux package source snapshot carries the revision as provenance outside
   the payload identity, so packages that did not change are not republished.
-- The Swift SDK activation, discovery, and publication tasks, and the storage
-  retention and assertion tasks, keep running every time only where they assert
-  state that can change between runs.
+- The storage retention and assertion tasks are deleted: CI keeps no store,
+  and a development store collects after each successful command under Phase
+  2 of the [Collider architecture simplification plan](collider-architecture-simplification-plan.md).
+- The Swift SDK activation, discovery, and publication tasks keep running every
+  time until Phase 6 deletes them with the target SDK; nothing gives them an
+  identity first.
 
-Gate: a sweep after an unchanged revision executes only tasks whose
-declarations state the state they check, in under one minute.
+Gate: a sweep after an unchanged revision executes only the Swift SDK tasks and
+tasks whose declarations state the state they check, in under one minute.
 
 ## Phase 5: Fetch Products by Task Identity
 
@@ -306,7 +373,6 @@ stores fetch exactly as jobs do.
 
 The producer trust domain becomes the protected-main workflow identity in
 place of `nucleus-builder`, and release qualification checks that identity.
-Persistent workspaces become directories in the store.
 
 Gate:
 
@@ -342,10 +408,32 @@ fetches them from the store.
 - **Evidence.** The uploaded diagnostic bundle is the run's whole evidence,
   because the runner keeps nothing.
 
-Phase 7 of the Linux x86_64 build host plan lands as part of this phase.
-Android moves to the Linux role, every container task leaves the macOS role,
-which hosted macOS runners require, and the Apple-container backend, the
-builder image, and the target Swift SDK are deleted.
+Every Linux and Android task leaves the macOS role, which hosted macOS runners
+require:
+
+- The Linux arm64 build, the x86_64 cross-build, the Linux arm64 sysroot and
+  native SDKs, and the arm64 Linux Swift target SDK triple are deleted.
+- Android moves to the Linux role: Skia for Android and the Android Swift build
+  run in the sandbox with the host's `linux-x86_64` NDK and swift.org's Android
+  artifact bundle for the host's Swift version, which only Android tasks fetch.
+- The assembled Swift target SDK is deleted: its recipe, sysroot assembly,
+  pinned per-architecture toolchain and Ubuntu package inputs, the macOS host
+  toolchain package, its activation, discovery, and publication tasks, and its
+  retained generations.
+- The Apple-container backend and the `ColliderAppleContainer` module, the
+  native-builder image with its Containerfiles, apt resolver, and pinned
+  package and archive inputs, and Rosetta foreign-executable support are
+  deleted. The recipes' container executions become sandbox executions.
+- `-Wno-nonportable-include-path` leaves the native SDK compiler
+  configuration, so a misspelled include fails every platform.
+- The SDK publishes Linux artifact bundles for x86_64 alone, and
+  `check-samples-linux` runs on x86_64 alone.
+- With no host tool built for a foreign architecture, `swift-sdk/source/swift-build`
+  returns to upstream `swiftlang/swift-build` at the pinned release, the
+  SwiftPM fork repins to it and drops its "Keep cross-build flags off host
+  tools" commit, `nucleus-os/swift-build` is deleted, and the
+  [build input currency plan](build-input-currency-plan.md)'s release rebases
+  name only the forks that remain.
 
 Gate:
 
@@ -354,7 +442,12 @@ Gate:
 - The sweep's wall time and billed cost are recorded here for a warm revision,
   a one-file NucleusUI change, and the first revision after a runner image
   update.
-- The macOS role plans no container task.
+- The macOS role plans no container task, and no store holds a Swift target
+  SDK generation.
+- The Android build passes on the Linux role.
+- Protected main passes with upstream SwiftBuild and without
+  `-Wno-nonportable-include-path`, and the published SDK carries no Linux
+  arm64 artifact.
 
 ## Phase 7: Retire Self-Hosted CI
 
@@ -389,10 +482,10 @@ This phase lands with:
 - revisions of the [Collider architecture](collider-architecture.md), the
   [build storage architecture](collider-build-storage-architecture.md), and
   the [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md);
-- updates to `AGENTS.md`, `CLAUDE.md`, and the Collider skill;
-- deletion of the superseded self-hosted and
-  [CI and development separation](ci-and-development-separation-plan.md)
-  plans.
+- updates to `AGENTS.md`, `CLAUDE.md`, and the regenerated Collider skill;
+- deletion of the unsupported-Linux-host diagnostics and every platform
+  constant and integration switch the two build roles replaced;
+- deletion of the superseded self-hosted plan.
 
 Gate:
 
@@ -401,6 +494,10 @@ Gate:
 - `collider` runs in the developer's account on the M2 and on the Linux
   machine with no identity crossing.
 - Protected main stays green.
+- CLI grammar, Doctor, setup, task planning, storage ownership, the generated
+  skill, the workflows, and the architecture documents describe the same two
+  build roles, and no cross-build, Apple-container, or identity-crossing path
+  remains.
 
 ## Phase 8: Shrink the Fixed Cost of a CI Run
 
@@ -422,10 +519,16 @@ runs such a lane from a development store against a protected-main revision's
 fetched products and records a qualification bound to their digests. Linux
 product delivery and Windows delivery consume these records when they resume.
 
+Physical DRM and session qualification has a single owner: Phase 3 of the
+[Wayland compositor residual qualification plan](wayland-compositor-residual-qualification-plan.md#phase-3--qualify-physical-drm-behavior)
+holds the procedure and the scenarios other plans register. This phase
+supplies the mechanism its hand record uses.
+
 Gate: on the Linux machine, the physical `gpu-drm` lane passes, including
 `gpuDRM_externalFramesImportAndReleaseInOrder` and the DRM fixture that
 composites imported GBM frames between sibling layers, against main's fetched
-products. On the M2, core's Metal tests pass against main's macOS products.
+products, which completes the Linux gate of
+[external GPU content](macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content). On the M2, core's Metal tests pass against main's macOS products.
 Both records name the products' digests.
 
 ## Explicit Non-Goals

@@ -218,7 +218,8 @@ public struct RecipeBuildContextID: RawRepresentable, Hashable, Codable, Sendabl
     /// targets and 6,872 targets of a heavily overlapping graph, for 60% of a
     /// verification sweep. Which configuration a lane builds is a decision, and
     /// naming it is how the graph stops accumulating contexts nobody chose.
-    /// Converging them is `docs/linux-lane-configuration-plan.md`.
+    /// The rule that lanes name their configuration and share one context per
+    /// closure is in `docs/collider-architecture.md`, Execution and Scheduling.
     public static func linux(
         _ architecture: PlatformArchitecture,
         configuration: SwiftBuildConfiguration,

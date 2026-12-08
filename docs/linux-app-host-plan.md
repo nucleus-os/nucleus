@@ -63,7 +63,7 @@ and lands with Phase 3's DMA-BUF import.
 
 ## Phase 2 — Input, text input, clipboard, and cursor
 
-Status: planned.
+Status: active.
 
 Seat input from `NucleusWindowClientInput` reaches NucleusUI as the same
 `Event` values the macOS host produces: pointer, scroll, pinch, and keys with
@@ -75,7 +75,7 @@ compositor's virtual seat and observe the view tree's responses.
 
 ## Phase 3 — External images over DMA-BUF
 
-Status: planned.
+Status: deferred until Phase 2 is complete.
 
 `ExternalImageView` presents frames a producer renders outside NucleusUI as
 DMA-BUF imports with explicit synchronization, the Linux counterpart of the

@@ -32,7 +32,7 @@ checks each against a pinned SHA-256 and its minisign signature under the key
 Ghostty publishes in `PACKAGING-LIBGHOSTTY.md`, and unpacks them into a pinned
 local input. Zig is a pinned Collider host tool at 0.17.0, the release's
 `minimum_zig_version`, acquired by a host action for macOS arm64 and Linux
-arm64 and mounted read-only where it runs.
+x86_64 and mounted read-only where it runs.
 
 A Collider task per target builds the static library and headers with
 `-Doptimize=ReleaseFast -Dsimd=true -Dcpu=baseline` into the native SDK. The
@@ -40,8 +40,8 @@ SIMD fast path is required: its simdutf and Highway code parses terminal output
 much faster than the scalar path, and Highway and simdutf choose the widest
 instruction set the running CPU supports, so the baseline CPU target costs the
 fast path nothing. The macOS arm64
-build runs on the host. The Linux build runs in the native builder container
-with `-Dtarget=x86_64-linux-gnu.2.43`, matching the
+build runs on the host. The Linux build runs in the Linux role's bubblewrap
+sandbox with `-Dtarget=x86_64-linux-gnu.2.43`, matching the
 Nucleus glibc floor. Every build uses a new, empty `ZIG_GLOBAL_CACHE_DIR`,
 because a Zig 0.17 cache holding a package archive can crash the build. The
 fast path uses the bundled simdutf and Highway, never `-fsys=simdutf` or
@@ -49,8 +49,7 @@ fast path uses the bundled simdutf and Highway, never `-fsys=simdutf` or
 archive links into each platform's C++ closure unchanged. Nucleus
 links the static library, so no SONAME is installed or packaged.
 
-Gate: all three targets build from a cold store with container networking
-disabled, and a rebuild with unchanged inputs reuses every task. Each archive
+Gate: both targets build from a cold store with sandbox networking disabled, and a rebuild with unchanged inputs reuses every task. Each archive
 contains the simdutf and Highway code paths, and a parse benchmark over a
 recorded output stream runs at the SIMD build's throughput on every target. Each archive
 references no C++ standard library symbol, the Linux archives bind no glibc

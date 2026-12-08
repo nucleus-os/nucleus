@@ -42,7 +42,7 @@ render-extraction paths hold no class references in per-entity data.
 
 The engine requires macOS 27, because its storage types (`UniqueArray`,
 `UniqueBox`, `Ref`, `MutableRef`, `OutputSpan`) carry that availability, and
-Linux on the Nucleus glibc floor.
+Linux x86_64 on the Linux x86_64 role's Ubuntu 26.04 baseline.
 
 ## Phase 1 — Move the finished engine layers into the monorepo
 
@@ -169,7 +169,7 @@ forward pipeline, its frames matching its built-in path's.
 - a fixed-timestep simulation on its own executor, with commands from other
   threads applied at the start of a tick;
 - render extraction into an immutable snapshot the render thread consumes;
-- a transform hierarchy, cameras, skeletal animation, and an input-action
+- a transform hierarchy, cameras, and an input-action
   layer, with gamepads from GameController on macOS and evdev on Linux;
 - large-world positions: world positions are double precision in the
   simulation, and extraction makes them camera-relative single precision, so

@@ -18,6 +18,8 @@ complete and are not repeated.
 
 ## Phase 1 — Reproduce only residual failures
 
+Status: active.
+
 Run the existing protocol, topology, surface, XDG, seat, DMA-BUF, presentation,
 and pause/resume suites. Exercise malformed requests, disconnect during callback,
 output removal during presentation, final-output removal, device loss, and
@@ -28,6 +30,8 @@ a captured physical-hardware trace.
 
 ## Phase 2 — Correct reproduced lifecycle defects
 
+Status: deferred until Phase 1 is complete.
+
 Fix only failures established in Phase 1. Preserve one owner per resource,
 generation-check late callbacks, cancel pending work during teardown, and keep
 protocol errors scoped to the offending client.
@@ -36,14 +40,33 @@ Gate: the new regression tests and the complete compositor test graph pass.
 
 ## Phase 3 — Qualify physical DRM behavior
 
-On the Linux GPU/DRM qualifier, exercise startup, output hotplug, final-output
-removal, VT pause/resume, suspend/resume, direct-scanout transitions, mixed
-modifiers, cursor planes, client disconnect storms, and clean session shutdown.
+Status: deferred until Phase 2 is complete.
+
+This phase is the single owner of physical DRM and session qualification.
+Other plans that need a hardware session check (the daily-driver shell, screen
+recording, and Linux package qualification) add their scenarios here rather
+than restating the procedure.
+
+Hosted CI runs every portion that needs no physical GPU: the gpu-drm lane
+exercises KMS against vkms and the gpu-headless lane renders on lavapipe, so
+hotplug, final-output removal, pause/resume, client disconnect storms, and
+teardown are per-revision gates there. The physical portion runs by hand on the
+developer's Linux machine, on the RTX 4070 Ti that drives its desktop; the RTX
+4090 is reserved for AI work and no build, test, or qualification opens it.
+By hand, exercise startup, output hotplug, final-output removal, VT
+pause/resume, suspend/resume, direct-scanout transitions, mixed modifiers,
+cursor planes, client disconnect storms, and clean session shutdown, plus the
+scenarios other plans register here. The record names the revision, driver,
+kernel, and seat provider.
 
 Gate: the compositor remains responsive, reports exact presentation state, and
-releases all DRM, DMA-BUF, fence, Wayland, input, and renderer resources.
+releases all DRM, DMA-BUF, fence, Wayland, input, and renderer resources, in
+hosted CI for the vkms and lavapipe portions and in the hand record for the
+physical portion.
 
 ## Phase 4 — Close the hardening record
+
+Status: deferred until Phase 3 is complete.
 
 Move residual invariants into the compositor architecture and protocol
 documents and remove this qualification plan.

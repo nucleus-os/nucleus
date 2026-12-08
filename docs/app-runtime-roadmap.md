@@ -131,11 +131,11 @@ design system.
 
 ## Toolchain and release foundation
 
-macOS builds use Xcode and Apple-container Linux/arm64 builds use the official
-Swift toolchain. Nucleus builds neither a compiler nor a Swift runtime.
-Collider assembles the Linux target SDK from the official swift.org runtimes
-and installs the official Android Swift SDK artifact, verifies their
-provenance, and consumes those immutable artifacts in cross-build lanes. Release automation extends that
+macOS builds use the Xcode the runner image installs, and Linux x86_64 builds
+run natively with the host's official Swift toolchain in Collider's bubblewrap
+sandbox. Nucleus builds neither a compiler nor a Swift runtime. Android builds
+on the Linux role with the official NDK and swift.org's Android Swift SDK
+artifact, whose provenance Collider verifies. Release automation extends that
 existing model; it does not introduce a second toolchain path.
 
 ---

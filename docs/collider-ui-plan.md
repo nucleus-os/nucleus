@@ -30,8 +30,6 @@ reported by NucleusUI's frame timing and requires it to stay within the display
 refresh interval of the screen the window is on. Its terminal pane is the shared
 Nucleus terminal component from the [Nucleus terminal plan](nucleus-terminal-plan.md).
 
-This plan supersedes the [Collider ratatui TUI plan](collider-ratatui-tui-plan.md).
-
 ## Phase 1 — Complete Collider's observation output
 
 `collider runs watch --format json` already reports task starts, outcomes,
@@ -70,9 +68,7 @@ application receives the checkout root when `collider run` launches it, and the
 client runs the installed `collider` command with that root as its working
 directory, because Collider refuses to run outside a clone. Each command runs
 in its own process group with standard input from `/dev/null` and no
-controlling terminal: commands that cross to the builder identity do so through
-the launcher's non-interactive elevation, and a command that would prompt for a
-password fails instead of waiting. Standard output decodes line by line into
+controlling terminal, in the invoking account. Standard output decodes line by line into
 the client's own `Decodable` record types for the Phase 1 outputs and for
 `collider runs list` and `runs show`, and each command is exposed as an
 `AsyncSequence` of records ending in its exit status. Cancelling a sequence
@@ -97,13 +93,12 @@ child processes with `--progress-format json`, takes each operation's run from
 its first record, and cancels operations through the client.
 
 `collider run collider-ui` builds the app through an ordinary `collider build`
-child, which crosses to the builder identity as one typed by hand would, then
-launches it in the invoking login session, because an AppKit app needs that
+child, exactly as one typed by hand would, then launches it in the invoking login session, because an AppKit app needs that
 session's window server.
 
 Gate: an operation started from the UI is followed to completion and its run
 detail matches `collider runs show`; a second operation cancelled from the UI
-records as interrupted and leaves no container or child process behind.
+records as interrupted and leaves no child process behind.
 
 ## Phase 4 — Build the live log viewer
 

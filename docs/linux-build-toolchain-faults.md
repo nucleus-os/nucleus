@@ -7,6 +7,11 @@ Swift toolchain or its runtime inside a build container. Where an entry has not
 established that, it says so, because a fault whose origin is open is exactly
 the one a second occurrence has to settle.
 
+Both entries below are historical: they were observed in the arm64 Linux build
+container, which no longer exists. Linux now builds only for x86_64, natively
+in Collider's bubblewrap sandbox, so a recurrence there is a new observation
+rather than a continuation of these.
+
 ## SIGSEGV in libdispatch during SwiftBuild task planning
 
 `swift-package-manager` dies on signal 11 while planning a Linux build. The

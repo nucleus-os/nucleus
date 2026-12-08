@@ -30,33 +30,22 @@ Architecture and contract documents describe the current system. An implementati
 
 ## Active execution plans
 
-Execute these phases in the declared order. Content-based build identity
-and two-checkout reuse are established.
-Package qualification now resolves exact artifacts and provenance from the
-read-only product store without producer workspaces; both architectures pass
-all three package-family qualifiers. Linux product delivery -- signed,
-versioned repositories and their publication -- waits until Nucleus is
-distributed to Linux users (see Deferred product plans). The engine's first
-layers are in `engine/` as `NucleusEngine`, protected main publishes the macOS
-SDK to `nucleus-os/nucleus-sdk`, and Homo Infinitus builds against the
-published SDK; Cutaway is the first sample in `nucleus-os/samples`, and the
-engine core continues with the scene, asset, and bake port.
-
-The [placement-independent build plan](placement-independent-build-plan.md)
-records reuse in both local/automated orderings, product-store byte agreement,
-and deliberate package reproduction. Delivery still needs to require that
-reproduction evidence. The [hosted CI plan](hosted-ci-plan.md) moves every CI
-job to GitHub-hosted runners, where products fetched by task identity carry
-warm state between machines. The macOS host-tool VM phase remains deferred
-until host execution produces a delivered artifact.
+Execute these phases in the declared order. Nucleus targets Apple Silicon
+Macs and x86_64 Linux. The engine's first layers are in `engine/` as
+`NucleusEngine`, protected main publishes the macOS SDK to
+`nucleus-os/nucleus-sdk`, and Homo Infinitus builds against the published SDK;
+Cutaway is the first sample in `nucleus-os/samples`. Linux product delivery --
+signed, versioned repositories and their publication -- waits until Nucleus is
+distributed to Linux users (see Deferred product plans). The
+[hosted CI plan](hosted-ci-plan.md) moves every CI job to GitHub-hosted
+runners, where products fetched by task identity carry warm state between
+machines.
 
 The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Sweep latency
-
-Every other plan lands through the sweep, so its latency comes first.
+### Build feedback
 
 1. Complete the [Collider complete failure reporting plan](collider-complete-failure-reporting-plan.md):
    a failed task blocks only its dependents, a Swift package build reports
@@ -73,13 +62,10 @@ Every other plan lands through the sweep, so its latency comes first.
 
 The published SDK builds on Linux with a stock Swift toolchain, as on macOS.
 
-1. Complete the [Linux stock toolchain plan](linux-stock-toolchain-plan.md):
-   Linux builds with libstdc++ and the official Swift runtimes, and Nucleus
-   stops compiling its own.
-2. Complete the [Linux application host plan](linux-app-host-plan.md):
+1. Complete the [Linux application host plan](linux-app-host-plan.md):
    `App.main()` launches a standard Wayland client with input, text input,
    clipboard, and DMA-BUF external images.
-3. Complete Phase 7 of the
+2. Complete Phase 7 of the
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the Linux
    manifest closure, the static-library artifact bundle, and Linux consumer
    and samples checks.
@@ -114,11 +100,9 @@ Linux SDK above.
 
 ### Upstream convergence
 
-1. Phase 1 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md):
-   core Skia on its newest milestone, unmodified, once Phase 1 of the Linux
-   stock toolchain plan is complete.
-2. Phase 2 of that plan: CEF from its official binary distributions, with the
-   Chromium build pipeline and every Chromium-stack fork deleted.
+1. Complete Phase 2 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md):
+   CEF from its official binary distributions, with the Chromium build
+   pipeline and every Chromium-stack fork deleted.
 
 ### Engine
 
@@ -164,21 +148,20 @@ Linux SDK above.
 
 ### Developer workflows
 
-1. Phases 3 through 5 of the
-   [Linux x86_64 build host plan](linux-x86-64-build-host-plan.md): build
-   roles in place of compile-time platforms, the bubblewrap build sandbox, and
-   the native Linux graph, on hosted runners and the developer's Linux machine.
+1. Stage [npm native sources](npm-native-sources-plan.md) so JavaScript-only
+   changes leave native builds and their fetched products untouched; Phase 5
+   of the hosted CI plan follows it.
 2. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
-   identify host work and tests by what they read and retire forced tasks,
-   fetch products by task identity from GHCR, run protected main as hosted
-   role jobs with Linux and Android leaving macOS, retire every self-hosted
-   runner, builder account, and machine store, shrink a run's fixed cost, and
-   qualify hardware by hand.
-   The Linux x86_64 build host plan's Phases 7 and 8 land inside it.
+   build the Linux role natively in the bubblewrap sandbox, identify host work
+   and tests by what they read and retire forced tasks, fetch products by task
+   identity from GHCR, run protected main as hosted role jobs with Linux and
+   Android leaving macOS, retire every self-hosted runner, builder account,
+   and machine store, shrink a run's fixed cost, and qualify hardware by hand.
 3. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products.
-4. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md)
-   against the qualified nightly lifecycle.
+4. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md),
+   including build trees keyed by role and collection after every successful
+   graph command in a development store.
 5. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
@@ -193,7 +176,8 @@ Linux SDK above.
 9. Complete Phase 6 of the [Collider UI](collider-ui-plan.md), its terminal
    pane.
 
-### Platform completion and build performance
+### Platform completion
+
 1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phase 9
    for application bundles.
 2. [RN networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
@@ -205,15 +189,9 @@ Linux SDK above.
 8. [Screen capture and recording](screen-recording-plan.md)
 9. [View pixel alignment](view-pixel-alignment-plan.md)
 10. [Glyph dilation](text-glyph-dilation-plan.md)
-11. Stage [npm native sources](npm-native-sources-plan.md) so JavaScript-only
-    changes leave native builds and their fetched products untouched.
-12. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
-    runtimes in the Linux Swift SDK, every sanitizer selection passing, and
-    sanitizers in the protected-main sweep.
-13. Complete the [build storage lifecycle](collider-build-storage-lifecycle-plan.md):
-    measure container overhead, key build trees by role, retain images by
-    reference, and collect after every successful graph command in a
-    development store.
+11. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
+    runtimes from the Linux role's toolchain, every sanitizer selection
+    passing, and sanitizers in the hosted Linux role job.
 
 ### Qualification sequence
 
@@ -221,87 +199,17 @@ These qualification plans execute after their corresponding implementation
 inputs are available; binding their evidence to package cohorts is part of the
 deferred Linux product delivery:
 
-1. [Swift target SDK and Skia](swift-sdk-and-skia-qualification-plan.md)
-2. [Visibility and native linking](visibility-and-native-link-qualification-plan.md)
-3. [Wayland compositor residual behavior](wayland-compositor-residual-qualification-plan.md)
+1. [Visibility and native linking](visibility-and-native-link-qualification-plan.md)
+2. [Wayland compositor residual behavior](wayland-compositor-residual-qualification-plan.md)
 
 ## Completed architecture consolidation
 
-- [Build consumption identity](build-consumption-identity-plan.md) made a task
-  identified by its own semantic configuration and the content of the artifacts
-  it consumes, rather than by the recipe that produced them. Ordering and
-  package preparation establish readiness without becoming semantic inputs, a
-  consumer waits for its producers before its final assessment, and an
-  unchanged published artifact stops invalidation at that boundary. Two
-  consecutive sweeps separate what that costs once from what it costs
-  thereafter: a change to the execution encoding re-derived every container
-  task, and a change of comparable size to one component invalidated that
-  component and its consumers alone.
-- [Task scheduling objective](task-scheduling-objective-plan.md) gave the
-  scheduler a second objective beside makespan: a run that is going to fail
-  should say so early. It records what each task waited for scheduling
-  separately from what the graph made it wait for, places a whole-machine
-  barrier when the machine is already idle rather than wherever it sorts,
-  separates the invariant a task checks from the state it changes, and keeps
-  the measurements a failing run took instead of discarding them with the
-  failure.
-- [Container mount scope](container-mount-scope-plan.md) gave every container
-  the mounts its task declares rather than the checkout root, taking a complete
-  packaging run from exhausting the host open-file table to ten percent of it;
-  made a run superseded only by a change to source it read rather than by any
-  change in the checkout; and made an execution that reaches what its action
-  did not declare fail before it starts.
-- [Swift target SDK Ubuntu rebase](swift-target-sdk-ubuntu-rebase-plan.md)
-  built the Linux target sysroot from the release the builder image runs, moved
-  the ABI baseline to the glibc that sysroot carries, and closed the sysroot
-  over both graphs that decide what a product may link: the pkg-config graph a
-  `.pc` file's `Requires.private` declares, and the transitive dynamic closure
-  payload assembly walks.
-- [Collider throughput optimization](collider-throughput-optimization-plan.md)
-  established concurrent architecture packaging, single-materialization
-  payloads, independently cached family adapters, bounded control-only batches,
-  deterministic fast compression, narrow packaging-tool relinking, measured
-  package stages, and zero-write product-store reuse.
-- [Runtime test seam consolidation](runtime-test-seam-consolidation-plan.md)
-  removed alternate runtime invariants, silent in-memory defaults, production
-  test factories and hooks, injected native allocators, and test support from
-  production source trees.
-- [Linux lane configuration](linux-lane-configuration-plan.md) gave each
-  architecture one Linux build context. Three lanes had taken `.debug` from an
-  omitted default while the release gates asked for `.release`, so one package
-  closure compiled twice per sweep -- 5,140 targets and 6,872 of a graph that
-  overlaps almost entirely. Converging them cost no checking, because
-  first-party Swift declares no `assert` and its preconditions are retained in
-  release, and it required removing the two lifetime defects that debug timing
-  had been concealing: a deinitializer reaching outward through an `unowned`
-  reference, and server-side globals discarded by `_ = globals` rather than kept
-  alive.
-- [Task identity precision](task-identity-precision-plan.md) gave one active
-  Swift SDK generation one identity whichever path established it, and faced the
-  SDK with a native sysroot so the six C and C++ components that read only the
-  sysroot no longer re-key on changes confined to the Swift half. A comment
-  appended to a validation script had dirtied all sixteen SDK consumers on both
-  architectures; it now dirties none.
-- [Collider process execution](collider-process-execution-plan.md) put every
-  child process on one concurrently drained mechanism, made the source-identity
-  path async so planning no longer blocks a cooperative thread, gave the
-  persistence and command layers an execution entry point, and left one
-  definition of what environment a child may inherit.
-- [Apple Swift package adoption](swift-package-adoption-plan.md) moved the
-  exposed complete-span byte readers onto `swift-binary-parsing` and generated
-  `SwiftProtobuf` types, replaced parallel keyed and ordering state with ordered
-  collections and a deque, moved every residual manual lock onto
-  standard-library `Mutex`, and replaced the Collider progress side task with
-  one explicitly terminating merged sequence.
-- [Wayland protocol coverage](wayland-protocol-coverage-plan.md) is complete for
-  current consumers; future protocols require a named product consumer.
-- [Trackpad gestures](compositor-trackpad-gestures.md) are complete.
-- [Collider ratatui TUI](collider-ratatui-tui-plan.md) is superseded by the
-  [Collider UI](collider-ui-plan.md).
+- The [build input currency plan](build-input-currency-plan.md) is complete;
+  its remaining Swift 6.4.4 floor is Phase 8 of the
+  [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
 - The [GitHub Actions self-hosted CI plan](github-actions-self-hosted-runner-plan.md)
-  and the [CI and development separation plan](ci-and-development-separation-plan.md)
-  are superseded by the [hosted CI plan](hosted-ci-plan.md), whose Phase 7
-  moves their durable contracts into `ci-architecture.md` and deletes them.
+  is superseded by the [hosted CI plan](hosted-ci-plan.md), whose Phase 7
+  moves its durable contracts into `ci-architecture.md` and deletes it.
 
 ## Deferred product plans
 
@@ -309,28 +217,22 @@ deferred Linux product delivery:
   Protected-main verification keeps building the native packages and
   qualifying their install, upgrade, downgrade, and removal lifecycle
   meanwhile. It then resumes in this order:
-  1. Phase 5 of the
+  1. Phase 3 of the
      [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md):
      authenticate protected-main inputs at the reservation authority, finalize
      the exact payloads under reserved `YYYY.MM.DD.N` versions, qualify those
-     final bytes, and assemble signed repository snapshots and enrollment
-     packages offline. Phase 5 of the
-     [placement-independent build plan](placement-independent-build-plan.md)
-     lands with it as signing admission's reproduction evidence.
-  2. Phase 6 of the
-     [Linux distribution portability plan](linux-distribution-portability-plan.md):
-     qualify each unchanged artifact digest across the declared distribution
-     matrix from the signed snapshots.
-  3. The qualification sequence below, with its evidence bound to the exact
-     package cohorts, including the by-hand hardware records of Phase 6 of the
+     final bytes with reproduction evidence, and assemble signed repository
+     snapshots and enrollment packages offline.
+  2. Phase 5 of that plan: qualify each unchanged artifact digest on Ubuntu
+     26.04, Fedora, and Arch from the signed snapshots.
+  3. The qualification sequence above, with its evidence bound to the exact
+     package cohorts, including the by-hand hardware records of Phase 9 of the
      [hosted CI plan](hosted-ci-plan.md).
-  4. Phase 7 of the Linux distribution portability plan on physical x86_64
-     hardware.
-  5. Phase 7 of the Linux package distribution and update plan: publish
-     qualified cohorts through the GitHub Release and R2 authorities.
-  6. Phase 8 of the Linux package distribution and update plan: qualify public
-     nightly enrollment, updates, recovery, downgrade, key transition, removal,
-     and reinstallation.
+  4. Phase 6 of that plan: publish qualified cohorts through the GitHub
+     Release and R2 authorities.
+  5. Phase 7 of that plan: qualify public nightly enrollment, updates,
+     recovery, downgrade, key transition, removal, and reinstallation.
+  6. Phase 8 of that plan: qualify the artifact on physical x86_64 hardware.
 - Phase 7 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md),
   the Linux SDK export, waits until the engine's Vulkan backend builds a Linux
   consumer.
@@ -347,7 +249,6 @@ deferred Linux product delivery:
 ## Research and qualification
 
 - [Linux kernel leverage](linux-kernel-leverage.md)
-- [RN TurboModule inventory](rn-turbomodule-inventory.md)
 - [Nvidia DRM observations](drm-scanout-nvidia.md)
 - [Linux build toolchain faults](linux-build-toolchain-faults.md)
 - [Pinned Xcode on hosted macOS runners](hosted-macos-pinned-xcode.md)

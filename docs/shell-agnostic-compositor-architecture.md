@@ -38,9 +38,68 @@ identically — there is no Nucleus-private shell protocol. Already served: `wl_
 `fractional-scale`, `xdg-activation`, `cursor-shape`. Plus the management surface the desktop
 model projects: `zwlr_foreign_toplevel_management_v1` (taskbar / window list), `ext_workspace_v1`
 (workspaces), `wlr-screencopy` (screenshots / recording / blur), `ext_session_lock_v1` (lock
-screen), and `data-control` (clipboard history). Lock-screen password entry
-(`zwp_virtual_keyboard_v1` / `zwp_text_input_v3`) is still pending — see
-`docs/wayland-protocol-coverage-plan.md` for the authoritative protocol status.
+screen), and `data-control` (clipboard history). Lock-screen password entry uses
+`zwp_text_input_v3` and `zwp_input_method_v2`; the shell's trusted synthetic input uses
+`zwp_virtual_keyboard_v1` and `zwp_virtual_pointer_v2` on its private connection.
+
+## Wayland protocol coverage
+
+The compositor advertises only Wayland globals whose behavior it implements and validates.
+Generated bindings are not an implementation: a protocol is implemented only when the
+compositor registers its global, enforces its state machine, isolates client failure, and
+passes behavioral wire tests, including hostile-client and destruction tests. A new protocol
+needs a named current consumer (a product feature or a supported application) and lands with
+that complete behavioral contract and registry coverage. Deprecated shell versions,
+test-only protocols, obsolete aliases, and protocols whose accepted requests would be inert
+are never registered. Capture protocols and portal publication belong to the
+[screen recording plan](screen-recording-plan.md); remote-desktop authorization is portal and
+security work, not an unauthenticated input global. Dispatch isolation and resource
+ownership follow [Swift Wayland Architecture](swift-wayland-architecture.md).
+
+`WaylandRouterRuntime` registers these families:
+
+| Family | Protocols |
+| --- | --- |
+| Core | compositor, subcompositor, output, seat, SHM, region, data device |
+| Shell surfaces | xdg-shell, layer-shell, xdg-output, xdg-decoration, xdg-activation, xdg-foreign, Xwayland shell (privileged, hidden from ordinary clients), ext-session-lock |
+| Surface and input | viewporter, fractional scale, alpha modifier, cursor shape, keyboard shortcut inhibition, pointer constraints, relative pointer, pointer-gestures-v1, tablet-v2, idle inhibition, idle notification |
+| Presentation and display | presentation time, Linux DMA-BUF, Linux DRM syncobj, gamma control, output management |
+| Desktop management | blur, background effect, ext-workspace, ext-data-control, foreign-toplevel management, screencopy, security context |
+| Text input | text-input-v3, input-method-v2 |
+| Trusted synthetic input | virtual-keyboard-v1, virtual-pointer-v2, discoverable and bindable only by the current shell generation's supervisor-issued private connection |
+
+FIFO, commit-timing, and tearing control are not registered. Candidates that start work only
+when a consumer names them: primary selection, output power management, pointer warp, DRM
+lease, ext-foreign-toplevel-list, and the color-management family.
+`productionRegistryMatchesSupportedProtocolContract` asserts the exact public global names
+and versions and the absence of every unregistered or privileged global; every registry
+change updates it.
+
+## Trackpad gestures
+
+The compositor normalizes libinput touchpad gestures once and feeds the same typed stream to
+compositor policy and `zwp_pointer_gestures_v1`. Any libinput-recognized touchpad uses this
+path; Apple Magic Trackpad is the reference hardware because Nucleus mirrors macOS gesture
+semantics, and nothing is device-specific.
+
+- **Normalization.** `GestureSequenceNormalizer` keeps one sequence per device and emits
+  typed swipe, pinch, and hold begin/update/end records (`NormalizedGestureEvent`) with
+  finger count, monotonic time, deltas, scale, and angle. Malformed ordering, device removal,
+  session loss, and shutdown cancel the active sequence exactly once.
+- **Arbitration.** `CompositorGesturePolicy` decides ownership at sequence start, and
+  ownership never changes mid-gesture. Three-finger horizontal swipes switch spaces on the
+  output, three-finger vertical swipes drive the windows overview, four-finger pinches drive
+  the spaces overview; two-finger pinch, hold, and every unbound gesture reach the focused
+  client unchanged. A cancelled policy gesture rolls back its interactive state, and a
+  captured tail is never forwarded to a client that did not see its begin.
+- **Projection.** `PointerGestureManager` snapshots the focused client's pointer resources at
+  sequence start and delivers through end or cancellation; a second device cancels the prior
+  seat sequence, and focus loss or resource and client destruction retire state once.
+
+`wl_touch` touchscreen semantics, per-application gesture customization, and gesture
+animation rendering are outside this path. Tablet tool and pad events follow the same
+normalize-once model into tablet-v2, with tablet focus following surface hit testing
+independently of pointer focus.
 
 ## The shell process
 
@@ -103,4 +162,4 @@ The model-and-projection architecture is shipped: `NucleusCompositorServer` is t
 foreign-toplevel and ext-workspace project it; screencopy, session-lock, and data-control are
 served; the installed session launches the native `nucleus-shell`, whose bar and lock surfaces
 use the same public protocol set as third-party shells. The global menu bar removal (above) is
-done. Remaining shell-facing work is protocol coverage and broader product parity.
+done. Remaining shell-facing work is consumer-driven protocol additions and broader product parity.

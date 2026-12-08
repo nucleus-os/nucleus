@@ -1,10 +1,10 @@
 # React Native SDK plan
 
 Status: active. Phases 1 and 2 are complete. Phase 3 onward follows the rest of
-that plan, Phase 8 of the [macOS Metal app host plan](macos-metal-app-host-
-plan.md), Phases 1 and 2 of the [Linux application host plan](linux-app-host-
-plan.md), and Phase 7 of the [Swift SDK distribution plan](swift-sdk-
-distribution-plan.md). Phases 3 through 6 publish the runtime and the sample
+that plan, Phase 8 of the
+[macOS Metal app host plan](macos-metal-app-host-plan.md), Phases 1 and 2 of
+the [Linux application host plan](linux-app-host-plan.md), and Phase 7 of the
+[Swift SDK distribution plan](swift-sdk-distribution-plan.md). Phases 3 through 6 publish the runtime and the sample
 without application native code. Phase 7, application native modules and
 views, follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose
 Nucleus platform it publishes; the plan is complete only with it.
@@ -27,7 +27,8 @@ and the JavaScript package manager's install is required.
   installs React Native libraries whose Nitro specs carry a Nucleus
   implementation, in development and in shipped builds alike. JavaScript
   types and native interfaces are generated from the same spec, so the two
-  cannot disagree.
+  cannot disagree. Phases 3 through 6 publish the SDK without application
+  native code; Phase 7 adds it.
 - The React Native native stack ships as binary targets beside Skia: an
   XCFramework on macOS, static-library artifact bundles on Linux, one GitHub
   Release per checksum.
@@ -248,12 +249,15 @@ source file and line.
 - **Archives.** Hermes, ReactCommon, the React C++ platform, yoga, folly,
   glog, fmt, double-conversion, worklets, and Reanimated merge into
   `libNucleusReactNative.a`: `NucleusReactNative.xcframework` on macOS and
-  `NucleusReactNativeLinux.artifactbundle` with one archive per Linux
-  architecture. The header tree is the transitive include closure of the
-  bridge sources, of React Native's public C++ API (every module umbrella
-  header), and of Nitro's core headers, taken from the compiler's dependency
-  output as Skia's is.
+  `NucleusReactNativeLinux.artifactbundle` with one Linux x86_64 archive.
+  The header tree is the transitive include closure of the bridge sources and
+  of React Native's public C++ API (every module umbrella header), taken from
+  the compiler's dependency output as Skia's is.
   Both ship zipped in one Release named by their checksums.
+- **Flavors.** Each platform exports both native flavors of Hermes and React
+  Native: the release flavor and the development flavor with the debugger. A
+  consumer's debug-configuration build links the development flavor and its
+  release build links the release flavor.
 - **Compiler.** `NucleusHermesCompiler.artifactbundle` holds `hermesc` for
   macOS arm64 and Linux x86_64, as an executable binary target.
 - **Manifest.** The binary target replaces `reactNativeRuntimeLinkerSettings`:
@@ -337,7 +341,8 @@ Nucleus compositor.
 An application, and a library it installs, extends React Native through Nitro.
 
 - **Products.** `NitroModules` joins the SDK's products and the supported
-  public products in `AGENTS.md`, and the Phase 3 export carries it. The SDK
+  public products in `AGENTS.md`, and the export carries it with Nitro's
+  core headers in the header tree. The SDK
   version manifest names the fork's `@nucleus-os/nitro-core`,
   `@nucleus-os/nitrogen`, and `@nucleus-os/react-native-nitro-modules`.
 - **Application packages.** The application template's local package holds

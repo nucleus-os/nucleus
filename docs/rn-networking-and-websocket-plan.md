@@ -1,19 +1,15 @@
 # React Native networking, WebSocket, and Blob plan
 
-Status: active.
+Status: active; Phases 1–3 are complete and Phase 4 remains.
 
 ## Invariant
 
 Nucleus uses React Native's portable C++ `NetworkingModule` and
-`WebSocketModule` from `ReactCxxPlatform`. It does not maintain parallel Swift
-implementations of RN's request, response, event, and socket semantics. Nucleus
-owns the platform client factories, loader integration, missing Blob contract,
-and qualification required by its Linux and Android products.
-
-Callbacks enter Hermes only through the runtime's existing `CallInvoker`.
-Network threads never mutate JS, UI, Fabric, or renderer state directly. Every
-request, stream, socket, callback, and retained buffer has cancellation and
-shutdown ownership.
+`WebSocketModule` from `ReactCxxPlatform` and owns only the platform client
+factories, loader integration, Blob contract, and qualification of its Linux
+x86_64 and Android products. The durable delivery, transport-ownership, and
+bounds rules live in
+[the runtime architecture](nucleus-runtime-architecture.md#react-native-networking).
 
 ## Phase 1 — Admit the upstream portable modules
 
@@ -111,11 +107,12 @@ HTTP response with download progress; and round-trips both Blob-mode and
 base64-mode WebSocket binary messages, including a fragmented binary response.
 The runtime-shutdown gate also passes with HTTP and WebSocket work in flight.
 
-## Phase 4 — Qualify Linux and Android
+## Phase 4 — Qualify Linux x86_64 and Android
 
 Status: active.
 
-Run one contract suite on Linux/arm64, Linux/x86_64, and Android/arm64. Measure
+Run one contract suite on Linux x86_64 and Android arm64, both built in the
+Linux x86_64 role. Measure
 large-transfer memory, callback latency, idle wakeups, cancellation latency, and
 teardown cleanliness.
 

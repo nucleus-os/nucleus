@@ -16,31 +16,6 @@ absent; no module method returns without doing what it names.
 Development mode is what a served application gets. A bytecode bundle registers
 none of it, as today.
 
-## Established state
-
-[Phase 2 of the React Native SDK plan](react-native-sdk-plan.md) provides the
-development loop this plan completes: loading from Metro with its progress
-banner, Fast Refresh through React Native's HMR client, LogBox in a layer above
-the application, reload from Metro's `/message` socket, `DevSettings.reload`,
-and Command-R or Control-R, and the host log with stacks symbolicated through
-`/symbolicate`.
-
-- `DevSettings` is registered, but `onFastRefresh`, `setHotLoadingEnabled`,
-  `setProfilingEnabled`, `toggleElementInspector`, `addMenuItem`, and
-  `openDebugger` are empty. `setIsShakeToShowDevMenuEnabled` is empty
-  correctly: no Nucleus host has a shake gesture.
-- `@nucleus-os/app` had a JavaScript-only developer menu and a `PerfOverlay`
-  module calling `DevMenu` and `PerfOverlay` native modules that were never
-  registered, so every development-mode application failed before rendering.
-  Both are removed.
-- The development app container renders React Native's `DebuggingOverlay` and
-  element `Inspector`, which need the `DebuggingOverlay` component and
-  Fabric's point lookup; neither is wired.
-- React Native's preset warns on deep `react-native/` imports in development.
-  The `@nucleus-os/app` Babel configuration turns the warning off for the
-  platform package's own files only, which are React Native's Nucleus
-  implementation; application code keeps it.
-
 ## Phase 1 — Every development module method does what it names
 
 - `setHotLoadingEnabled` enables or disables Fast Refresh through React
@@ -104,8 +79,8 @@ the inspector name `Pressable` and highlight the button's frame; a
 
 ## Phase 4 — React Native DevTools
 
-- Collider builds Hermes and ReactCommon twice per Linux target, as React
-  Native does: a release build, which applications ship, and a development
+- Collider builds Hermes and ReactCommon in two flavors for macOS arm64 and
+  Linux x86_64, as React Native does: a release build, which applications ship, and a development
   build with Hermes's debugger and React Native's inspector
   (`HERMES_ENABLE_DEBUGGER`, `REACT_NATIVE_DEBUGGER_ENABLED`). The native SDK
   carries both under `lib/rn/release` and `lib/rn/development`; debug Swift

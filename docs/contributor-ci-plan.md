@@ -1,7 +1,8 @@
 # Contributor CI Plan
 
-Status: active. Phase 1 has no prerequisite. Phases 2 through 4 follow Phase 6
-of the [hosted CI plan](hosted-ci-plan.md).
+Status: active. Phase 1 is implemented except its fork gate, which no fork
+pull request has exercised yet. Phases 2 through 4 follow Phase 6 of the
+[hosted CI plan](hosted-ci-plan.md).
 
 ## Invariant
 
@@ -62,8 +63,12 @@ Residual risks are accepted and stated:
 
 `.github/workflows/ci.yml` subscribes only to pushes to `main` and dispatches of
 a protected-main revision. `.github/workflows/contributor-verification.yml`
-runs Phase 1's checks on every pull request and push to `main`; its gate has
-not yet been exercised by a fork. The hosted `xcode-27` and `ubuntu-26.04`
+runs Phase 1's checks on every pull request and push to `main`: the
+`hygiene-linux` job, Collider's two test suites in `collider-macos` and
+`collider-engine-macos` on `xcode-27`, and a `collider-linux` job on
+`ubuntu-26.04` that runs Linux contributor setup and `collider doctor`, both
+Collider test suites, and `collider verify all --dry-run`. Its gate has not
+yet been exercised by a fork. The hosted `xcode-27` and `ubuntu-26.04`
 runners already build the samples against the published SDK, and the hosted
 `hygiene` job checks the React Native workspace and shell scripts.
 
@@ -74,11 +79,16 @@ A `contributor-verification` workflow runs on `pull_request` and on pushes to
 
 - `tools/check-hygiene.sh` over the whole tree;
 - `swift test --package-path collider` and
-  `swift test --package-path collider/engine` on `xcode-27`.
+  `swift test --package-path collider/engine` on `xcode-27`;
+- on `ubuntu-26.04`, Linux contributor setup, `collider doctor`, both Collider
+  test suites, and `collider verify all --dry-run`.
 
 GitHub's approval for first-time contributors is enabled.
 
-Gate: a pull request from a fork runs both jobs after first-time approval. A
+Status: implemented in `.github/workflows/contributor-verification.yml`; the
+fork gate remains.
+
+Gate: a pull request from a fork runs every job after first-time approval. A
 fork pull request that rewrites any workflow to target a larger-runner group
 starts no job there.
 

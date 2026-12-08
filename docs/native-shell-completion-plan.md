@@ -74,9 +74,12 @@ stale serials, secure-field redaction, and credential zeroization.
 
 ## Phase 6 — Qualify the daily-driver shell
 
-Run the complete native session acceptance suite with output hotplug,
-pause/resume, service restart, lock/unlock, application launch, notification and
-panel activity, CEF-service failure, and shutdown.
+Run the complete native session acceptance suite with service restart,
+lock/unlock, application launch, notification and panel activity, CEF-service
+failure, and shutdown. Output hotplug, pause/resume, and the physical session
+run as scenarios of Phase 3 of the
+[Wayland compositor residual qualification plan](wayland-compositor-residual-qualification-plan.md),
+which owns physical DRM and session qualification.
 
 Gate: the installed runtime contains only the native shell path and every
 required shell capability is either functional or a directed startup failure.

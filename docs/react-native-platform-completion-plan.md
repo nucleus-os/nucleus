@@ -25,21 +25,6 @@ emitters, and every command React dispatches reaches the component it names.
   pointer events, and the JavaScript responder decides whether a native
   scroll may take a gesture.
 
-## Current state
-
-Fabric registers root, view, text, image, scroll view, layout conformance, and
-Reanimated's shared-transition boundary. Phases 1 through 3 are complete: the
-mount carries every resolved view prop, the surface root dispatches touch and
-pointer events, and a scroll view mounts as NucleusUI's `ScrollView` with its
-events, state, and commands. A surface is constrained to exactly its view's
-size, and JavaScript work queued during one of the owner's calls (Fabric's
-event loop, events, module callbacks) runs when that call's own work
-finishes, never nested inside the code that queued it, as React Native's
-JavaScript thread runs it. A paragraph's mount still carries its string with
-the first fragment's attributes, an image only its local file path, and
-paragraph measurement treats `numberOfLines` 0 as unlimited while the mount
-draws one line.
-
 ## Phase 1 — Apply every view prop
 
 Status: complete. `ComponentViewTests` and NucleusUI's `ViewStyleTests` passed

@@ -31,16 +31,6 @@ and never waits for it.
   thread. The view keeps drawing, and shows React Native's paused overlay,
   whose Resume button resumes the runtime.
 
-## Established state
-
-The runtime is driven by its owner, the main actor: every facade call runs
-within a `JavaScriptExecutionContext` scope on the calling thread, and work
-queued from elsewhere waits for the owner to drain it, woken by a wake
-handler. Fabric's transactions reach Swift synchronously inside the commit
-that produced them. Text is measured with NucleusUI's main-actor
-`TextSystem`. Worklets' UI scheduler is the owner too. A breakpoint pause
-blocks the main actor, so nothing draws until DevTools resumes.
-
 ## Phase 1 — Text measurement off the main actor
 
 - NucleusUI gains a `TextMeasurer`: a `Sendable` value from a text system,

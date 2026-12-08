@@ -59,8 +59,8 @@ disabled.
 
 The libraries of `collider/engine` that a host-only build needs (task graph,
 planning, content-addressed store, discovered inputs, run records) become
-products the project tool depends on. Anything they assume about containers,
-the builder identity, or a Nucleus checkout moves into Collider's own package.
+products the project tool depends on. Anything they assume about the Nucleus
+checkout or the Linux sandbox moves into Collider's own package.
 
 Gate: Collider's host test suites pass, and a fixture tool graph built on the
 libraries alone runs, caches, and reuses tasks in a temporary store.
@@ -152,8 +152,11 @@ runtime leaves the editor running and relaunches it with the scene intact.
 
 Launch runs the same project runtime as the viewport, built through `nucleus
 run`, as a separate process in its own window, connected to the editor through
-the inspector channel. Script and asset changes reload into the launched game
-without restarting it.
+the inspector channel. Script changes reload into the launched game through
+Phase 2 of the [scripting plan](nucleus-engine-scripting-plan.md) and shader
+changes through Phase 5 of the
+[typed shaders plan](nucleus-engine-typed-shaders-plan.md); the editor
+triggers those reloads without restarting the game.
 
 Gate: a script edit reaches the launched game on its next tick with its world
 intact, and a crash of the launched game leaves the editor running.

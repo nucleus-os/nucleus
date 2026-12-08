@@ -29,8 +29,9 @@ Linux amd64, Android arm64, and Android amd64 before it is activated; target
 binaries never execute on the Mac.
 
 The official Linux runtime does not annotate `Synchronization.Mutex` for
-ThreadSanitizer; [the stock toolchain plan](../docs/linux-stock-toolchain-plan.md)
-records that known issue.
+ThreadSanitizer; the
+[runtime architecture](../docs/nucleus-runtime-architecture.md) records that
+known issue.
 
 Run from any directory in the clone:
 

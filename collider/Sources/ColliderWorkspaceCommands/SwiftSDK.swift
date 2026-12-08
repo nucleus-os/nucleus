@@ -44,9 +44,9 @@ func swiftTargetSDKArtifactID(
 /// Swift half -- the snapshot, the official toolchains, and the host Xcode --
 /// and the validation inputs, which determine
 /// neither half. A change to any of those leaves the native sysroot identical,
-/// which is the claim `docs/task-identity-precision-plan.md` requires a snapshot
-/// rebase to verify by diffing the two generations with the Swift directories
-/// excluded.
+/// which a snapshot rebase verifies by diffing the two generations with the
+/// Swift directories excluded, so consumers depend only on what they read
+/// (`docs/collider-architecture.md`, Artifact Identity and Incrementality).
 func swiftTargetSDKNativeSysrootID(
     inputs: SwiftTargetSDKInputs,
     pkgConfigDirectory: FilePath

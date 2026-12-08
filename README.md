@@ -21,26 +21,28 @@ Every Swift target enables C++ interoperability. Swift/C++ seams carry opaque ha
 
 ## Toolchains and native SDKs
 
-macOS development, Collider, and macOS-side Swift SDK assembly use the selected
-Xcode 27 compiler and developer tools. A native Linux/arm64 Apple container
-uses the matching official Swift.org Linux compiler as a bootstrap compiler.
-Nucleus does not build the Swift compiler, Swift driver, LLVM, Clang, SwiftPM,
-SourceKit-LSP, DocC, or another host toolchain.
+Nucleus builds on and for Apple Silicon Macs and x86_64 Linux. It does
+not build the Swift compiler, Swift driver, LLVM, Clang, SwiftPM,
+SourceKit-LSP, DocC, or another host toolchain, and it compiles no Swift
+runtime: every platform uses its stock Swift toolchain and that toolchain's own
+C++ standard library.
 
-`collider build swift-sdk --rebuild` builds only the Linux target-side Swift standard
-library and overlays, Dispatch, Foundation, XCTest, and Swift Testing. It builds
-those products natively for Linux/arm64 and cross-builds them for Linux/amd64 in
-the same arm64 container, then publishes both architectures in one Swift SDK.
-Collider also installs the matching official Android Swift SDK artifact. Native
-C++ artifacts are provisioned under per-target roots such as
-`~/.cache/nucleus/nucleus-native-sdk/linux-arm64`, split into `render`, `rn`,
-and `wayland` ownership. Linux/amd64 and Android/arm64 use sibling target roots.
+macOS development and Collider use the selected Xcode 27 compiler and
+developer tools. Linux builds natively on an Ubuntu 26.04 or newer x86_64 host
+with swift.org's Swift 6.4, inside Collider's bubblewrap sandbox, from the
+host toolchain and the declared Ubuntu packages in `tools/linux-packages.txt`,
+and links against Ubuntu 26.04's packages. There is no cross-building, builder
+image, or Linux container. Android uses the official Android Swift SDK
+artifact. CI runs entirely on GitHub-hosted runners under the
+[hosted CI plan](docs/hosted-ci-plan.md), which also deletes the remaining
+target Swift SDK assembly (`collider build swift-sdk`).
 
 ## Setup and verification
 
-On the supported macOS development host, clone with submodules, then install
-Collider once. Linux host setup is not implemented yet; Linux products are
-built as targets through Collider's offline Apple-container execution:
+Clone with submodules, then install Collider once. On macOS setup validates
+Xcode; on Linux it requires Ubuntu 26.04 or newer on x86_64, installs the
+packages in `tools/linux-packages.txt`, and installs swift.org's Swift 6.4
+where the host has none:
 
 ```sh
 git clone --recurse-submodules git@github.com:nucleus-os/nucleus.git

@@ -33,7 +33,7 @@ and for React Native UI alike.
   their state in components rather than in closures, which also makes hot
   reload lossless.
 
-Applications and React Native libraries extend the same layer through Phase 5
+Applications and React Native libraries extend the same layer through Phase 7
 of the [React Native SDK plan](react-native-sdk-plan.md).
 
 ## Phase 1 — Build the gameplay runtime

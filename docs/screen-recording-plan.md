@@ -49,6 +49,8 @@ dropped consumers, and produces timestamp-correct media.
 
 ## Phase 4 — Qualify hardware and security
 
-Exercise multi-output capture, direct-scanout transitions, protected-content
-policy, hotplug, suspend, consumer crashes, revocation, and long recordings on
-the supported GPU matrix.
+Exercise protected-content policy, consumer crashes, revocation, and long
+recordings in hosted CI. Multi-output capture, direct-scanout transitions,
+hotplug, and suspend on physical hardware run as scenarios of Phase 3 of the
+[Wayland compositor residual qualification plan](wayland-compositor-residual-qualification-plan.md),
+which owns physical DRM and session qualification.
