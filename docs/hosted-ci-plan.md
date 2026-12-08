@@ -572,7 +572,9 @@ Mechanism. swift-build reads its feature flags and user defaults from the
 process environment, and SwiftPM hosts swift-build in process, so Collider's
 task environment turns caching on for every SwiftPM build:
 `EnableSwiftExplicitModulesByDefault`, `EnableSwiftCachingByDefault`, and
-`EnableClangCachingByDefault` set to `YES`, `CompilationCachingCASPath` naming
+`EnableClangCachingByDefault` set to `YES` (Clang's only on macOS: its
+cached compiles go through the CAS object-file backend, which writes only
+Mach-O, so ccache keeps caching C and C++ on Linux), `CompilationCachingCASPath` naming
 the store's `swift-compilation-cache` directory, and
 `CompilationCachingDiskSizeLimit` bounding it, which swift-build enforces. The
 path and limit stay out of every task identity. The directory is declared cache

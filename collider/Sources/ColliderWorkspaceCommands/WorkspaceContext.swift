@@ -381,7 +381,11 @@ package struct WorkspaceContext: Sendable {
         // a stock SwiftPM accepts can do.
         environment["EnableSwiftExplicitModulesByDefault"] = "YES"
         environment["EnableSwiftCachingByDefault"] = "YES"
+        // swift-build caches Clang jobs through the CAS object-file backend,
+        // which writes only Mach-O; elsewhere ccache caches C and C++.
+        #if os(macOS)
         environment["EnableClangCachingByDefault"] = "YES"
+        #endif
         environment["CompilationCachingCASPath"] =
             cacheRoot.appending(Self.swiftCompilationCacheDirectory).string
         environment["CompilationCachingDiskSizeLimit"] = Self.swiftCompilationCacheLimit
