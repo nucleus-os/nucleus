@@ -119,14 +119,16 @@ as designed, it lets a licensee:
   - Its CI runs on GitHub-hosted macOS and Ubuntu runners, billed by the
     minute because the repository is private. It fetches no product by
     identity, so it needs no artifact attestation.
-- **One self-contained engine package, not a dependency on the SDK.**
-  - The engine release carries the sources of the platform products it was
-    built against beside its own, with the SDK's binary targets at their
-    published URLs. An engine project depends on one package at one version,
-    and resolution never mixes a registry package with a source-control
-    dependency.
-  - Apache-2.0 permits carrying the platform inside a proprietary package
-    with its license and notices.
+- **The engine package depends on the SDK, not a copy of it.**
+  - `nucleus.engine` declares `nucleus-sdk` by its URL at the exact version
+    the engine was built against. SwiftPM resolves a registry package's
+    source-control dependencies like any other versioned dependency, so a
+    project or addon that also uses the platform directly shares that one
+    SDK. A copy of the platform's sources inside the engine package would
+    declare the same modules twice for such a project.
+  - The SDK is published only by its URL, never to a registry, so it has one
+    package identity in every graph. SwiftPM reports a conflict when one
+    package arrives under both a registry identity and a URL.
 - **Cloudsmith registries, not repository access.**
   - Cloudsmith serves the engine's Swift registry and npm registry. Each
     licensee holds an entitlement token, which grants read access and is
@@ -259,9 +261,8 @@ Gate:
 **The release.** The engine repository's CI generates each engine release
 from a verified revision of its `main`:
 
-- `nucleus.engine`, one Swift package: the engine's runtime targets beside
-  the sources of the platform products at the SDK version the engine pins,
-  with the SDK's binary targets at their published URLs;
+- `nucleus.engine`, the Swift package of the engine's runtime targets,
+  depending on `nucleus-sdk` by URL at the exact version the engine pins;
 - the `@nucleus-engine` npm packages, depending on the `@nucleus-os` packages
   at that SDK version.
 
