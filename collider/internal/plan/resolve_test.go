@@ -17,6 +17,7 @@ import (
 	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
@@ -394,5 +395,52 @@ func TestDevelopersWaitForTheCIRunProducingTheirRevision(t *testing.T) {
 	told.ciProducing(ctx, recipe)
 	if count := strings.Count(log.String(), "CI run 7 is still producing"); count != 1 {
 		t.Fatalf("told %d times: %q", count, log.String())
+	}
+}
+
+// Tasks resolving at once that read one producer's tree all get it,
+// extracted once.
+func TestConcurrentTasksShareOneExtractedTree(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	producer := task.Task{
+		Name: "prebuilt", Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"tree"},
+		Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
+			content := filepath.Join(directory, "content")
+			if err := os.MkdirAll(content, 0755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(content, "lib.a"), []byte("archive"), 0644); err != nil {
+				return nil, err
+			}
+			tree := filepath.Join(directory, "tree.tar")
+			return map[string]string{"tree": tree}, archive.Write(content, tree)
+		},
+	}
+	catalog := []task.Task{producer}
+	selected := map[string]bool{"prebuilt": true}
+	for index := range 8 {
+		name := fmt.Sprintf("consumer-%d", index)
+		catalog = append(catalog, task.Task{
+			Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"}, Needs: []string{"prebuilt"},
+			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
+				return identity.Inputs{Arguments: []string{name}}, nil
+			},
+			Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+				tree, err := env.Tree(ctx, "prebuilt")
+				if err != nil {
+					return nil, err
+				}
+				if data, err := os.ReadFile(filepath.Join(tree, "lib.a")); err != nil || string(data) != "archive" {
+					return nil, fmt.Errorf("read %q, %v", data, err)
+				}
+				output := filepath.Join(directory, "out")
+				return map[string]string{"out": output}, os.WriteFile(output, nil, 0644)
+			},
+		})
+		selected[name] = true
+	}
+	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	if err := p.resolveAll(context.Background(), catalog, selected); err != nil {
+		t.Fatal(err)
 	}
 }

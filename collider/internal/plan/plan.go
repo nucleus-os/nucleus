@@ -145,6 +145,7 @@ type planner struct {
 	local   map[string]map[string]string
 	// fetching serializes the fetches of one task's outputs.
 	fetching map[string]*sync.Mutex
+	trees    map[string]*sync.Mutex
 	session  *execution.Session
 	// poll is how often an awaited product is looked up again.
 	poll time.Duration
@@ -354,6 +355,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 		handed:   make(map[string]product.HandedResult),
 		local:    make(map[string]map[string]string),
 		fetching: make(map[string]*sync.Mutex),
+		trees:    make(map[string]*sync.Mutex),
 		poll:     20 * time.Second,
 	}
 	if options.Run != nil {
@@ -373,13 +375,24 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 }
 
 // tree extracts a producer's "tree" output once per digest at a stable path
-// in the checkout.
+// in the checkout. Tasks resolving at once that read one tree extract it
+// once, and each extraction stages apart, so neither another command nor a
+// killed one leaves a partial tree in place.
 func (p *planner) tree(ctx context.Context, producer string) (string, error) {
 	digest, err := p.digest(producer, "tree")
 	if err != nil {
 		return "", err
 	}
 	directory := filepath.Join(p.Workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
+	p.mu.Lock()
+	lock, ok := p.trees[directory]
+	if !ok {
+		lock = new(sync.Mutex)
+		p.trees[directory] = lock
+	}
+	p.mu.Unlock()
+	lock.Lock()
+	defer lock.Unlock()
 	if _, err := os.Stat(directory); err == nil {
 		return directory, nil
 	}
@@ -390,14 +403,23 @@ func (p *planner) tree(ctx context.Context, producer string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(directory), 0755); err != nil {
 		return "", err
 	}
-	staging := directory + ".partial"
-	if err := os.RemoveAll(staging); err != nil {
+	staging, err := os.MkdirTemp(filepath.Dir(directory), filepath.Base(directory)+".partial-*")
+	if err != nil {
 		return "", err
 	}
-	if err := archive.Extract(tree, staging); err != nil {
+	defer os.RemoveAll(staging)
+	extracted := filepath.Join(staging, "tree")
+	if err := archive.Extract(tree, extracted); err != nil {
 		return "", err
 	}
-	return directory, os.Rename(staging, directory)
+	if err := os.Rename(extracted, directory); err != nil {
+		// Another command extracted the same digest first.
+		if _, statErr := os.Stat(directory); statErr == nil {
+			return directory, nil
+		}
+		return "", err
+	}
+	return directory, nil
 }
 
 // resolveAll resolves the selected tasks, each as soon as its needs have
