@@ -39,7 +39,8 @@ var cachedGroups = map[string]bool{"tests": true, "release-gate": true, "benchma
 // jobs with work: a task that is not a hit, as results, a dry-run plan of
 // those tasks, report it. A portable task, which any host executes, belongs
 // to the job of its first need that has a role, and every other job awaits
-// it.
+// it; one that reads no such task runs in the Linux role's main job, whose
+// runners cost least.
 func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 	state := make(map[string]string, len(results))
 	for _, result := range results {
@@ -58,17 +59,25 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 			}
 		}
 	}
-	var home func(t task.Task) (task.Task, bool)
-	home = func(t task.Task) (task.Task, bool) {
+	// owner is the task whose role t runs on: t itself, or for a portable
+	// task the first need that resolves to a role.
+	var owner func(t task.Task) (task.Task, bool)
+	owner = func(t task.Task) (task.Task, bool) {
 		if t.Role != "" {
 			return t, true
 		}
 		for _, need := range t.Needs {
-			if owner, ok := home(tasks[need]); ok {
-				return owner, true
+			if found, ok := owner(tasks[need]); ok {
+				return found, true
 			}
 		}
 		return task.Task{}, false
+	}
+	home := func(t task.Task) task.Task {
+		if found, ok := owner(t); ok {
+			return found
+		}
+		return task.Task{Role: role.Linux}
 	}
 	jobs := make(map[string]*Job)
 	var order []string
@@ -77,10 +86,7 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 		if t.Hardware != "" {
 			continue
 		}
-		owner, ok := home(t)
-		if !ok {
-			return nil, fmt.Errorf("%s has no role and reads no task that has one", t.Name)
-		}
+		owner := home(t)
 		runner, ok := Runners[owner.Role]
 		if !ok {
 			return nil, fmt.Errorf("%s: no hosted runner has role %s", t.Name, owner.Role)

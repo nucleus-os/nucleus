@@ -7,6 +7,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
+	"github.com/nucleus-os/nucleus/collider/internal/cxxinterop"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
@@ -28,6 +29,7 @@ import (
 var Generators = []generated.Generator{
 	{Name: "vulkan", Producer: "vulkan.generate", Role: role.MacOS, Roots: []string{vulkan.Bindings}},
 	{Name: "wayland", Producer: "wayland.generate", Role: role.Linux, Roots: wayland.Roots},
+	{Name: "swift-cxx-interop", Producer: "swift-cxx-interop.generate", Roots: []string{cxxinterop.Root}},
 }
 
 // Tasks returns the catalog in dependency order.
@@ -62,6 +64,8 @@ func Tasks() []task.Task {
 		wayland.Generate("wayland.generate"),
 		Generators[1].Check(),
 		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
+		cxxinterop.Generate("swift-cxx-interop.generate"),
+		Generators[2].Check(),
 		swifttest.Task(swifttest.Lane{
 			Name: "test.core.macos-arm64", Role: role.MacOS, Products: macOSCoreTests,
 			Manifest: sdk.MacOS.Declarations, Skia: macOSPrebuilt.Name,

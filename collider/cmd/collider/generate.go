@@ -17,10 +17,13 @@ import (
 func generateCommand() *cobra.Command {
 	var options plan.Options
 	var repositoryName, trustedRoot string
-	names := make([]string, len(catalog.Generators))
+	names := make([]string, len(catalog.Generators), len(catalog.Generators)+1)
 	for i, g := range catalog.Generators {
 		names[i] = g.Name
 	}
+	// The Collider skill renders from this binary's own command tree, so it
+	// is no task: its inputs are the program that runs it.
+	names = append(names, "collider-skill")
 	command := &cobra.Command{
 		Use:   "generate NAME...",
 		Short: "Write generated sources into the checkout",
@@ -33,7 +36,12 @@ func generateCommand() *cobra.Command {
 		ValidArgs: names,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var selected []generated.Generator
+			skill := false
 			for _, name := range args {
+				if name == "collider-skill" {
+					skill = true
+					continue
+				}
 				index := slices.IndexFunc(catalog.Generators, func(g generated.Generator) bool { return g.Name == name })
 				if index < 0 {
 					return fmt.Errorf("no generator %q; the generators are %s", name, strings.Join(names, ", "))
@@ -41,6 +49,15 @@ func generateCommand() *cobra.Command {
 				selected = append(selected, catalog.Generators[index])
 			}
 			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			if skill {
+				if err := writeSkill(options.Workspace, renderSkill(cmd.Root())); err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "collider-skill: wrote %s\n", skillRoot)
+				if len(selected) == 0 {
+					return nil
+				}
+			}
 			options.Log = cmd.ErrOrStderr()
 			var err error
 			if options.Repository, err = productRepository(repositoryName, false); err != nil {

@@ -76,7 +76,7 @@ runs:
         # whether any does, without fetching or failing on a miss.
         if [[ "$MODE" != reproduce ]]; then
           # shellcheck disable=SC2086
-          tools/collider-go-launcher.sh plan --json \
+          tools/collider plan --json \
             ${KEYS:+--expect-keys "$RUNNER_TEMP/keys.json"} $TASKS > "$RUNNER_TEMP/plan.json"
           if jq -e 'all(.[]; .state == "hit" or .state == "cached")' "$RUNNER_TEMP/plan.json" > /dev/null; then
             printf 'hit=true\n' >> "$GITHUB_OUTPUT"
@@ -103,7 +103,7 @@ runs:
         TASKS: ${{ inputs.tasks }}
       run: |
         # shellcheck disable=SC2086
-        tools/collider-go-launcher.sh build --reproduce --results "$RUNNER_TEMP/results.json" $TASKS
+        tools/collider build --reproduce --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build and publish the products
       id: build
       if: inputs.mode == 'publish' && steps.resolve.outputs.hit != 'true'
@@ -115,7 +115,7 @@ runs:
         AWAIT: ${{ inputs.await }}
       run: |
         # shellcheck disable=SC2086
-        tools/collider-go-launcher.sh build --publish --await "$AWAIT" \
+        tools/collider build --publish --await "$AWAIT" \
           ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Expose the run's artifacts
       id: run-store
@@ -130,7 +130,7 @@ runs:
         AWAIT: ${{ inputs.await }}
       run: |
         # shellcheck disable=SC2086
-        tools/collider-go-launcher.sh build --share-with-run --await "$AWAIT" \
+        tools/collider build --share-with-run --await "$AWAIT" \
           ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
     # Every action's complete log, beyond the end of a long success the
     # console shows.

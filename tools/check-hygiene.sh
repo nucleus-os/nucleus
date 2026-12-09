@@ -1,7 +1,8 @@
 #!/bin/bash
-# Repository hygiene: Swift formatting, Go Collider's formatting, module
-# tidiness, and vet, the Collider skill generated from Collider's command grammar, the React Native workspace's formatting, lint, and
-# type check, and shell script lint. Protected-main CI runs the same checks over
+# Repository hygiene: Swift formatting; Collider's Go formatting, module
+# tidiness, and vet; the Collider skill rendered from Collider's command tree;
+# the React Native workspace's formatting, lint, and type check; and shell
+# script lint. Protected-main CI runs the same checks over
 # the whole tree; the pre-push hook in tools/git-hooks runs them over what a
 # push sends.
 #
@@ -51,7 +52,7 @@ if $fix && [[ -n $changes ]]; then usage; fi
 
 shell_pathspecs=('*.sh' 'tools/git-hooks/*')
 go_inputs=(collider/go.mod collider/go.sum collider/cmd collider/internal)
-skills_inputs=(collider .agents/skills/collider)
+skills_inputs=(collider/cmd .agents/skills/collider)
 react_native_inputs=(react-native)
 
 # NUL-separated paths matching the pathspecs: with --changes, those the range
@@ -109,11 +110,10 @@ check_swift() {
   if [[ "$(uname -s)" == Darwin ]]; then
     formatter=$(xcrun --find swift-format)
   else
-    # The pinned toolchain collider-setup.sh installs; a shell's PATH need
-    # not name it, and another swift-format formats differently.
-    formatter=/opt/swift/usr/bin/swift-format
-    [[ -x "$formatter" ]] || {
-      echo "check-hygiene: $formatter is missing; run ./collider-setup.sh" >&2
+    # The pinned toolchain collider setup installs, which PATH must name
+    # first: another swift-format formats differently.
+    formatter=$(command -v swift-format) || {
+      echo "check-hygiene: swift-format is not on PATH; run collider setup" >&2
       return 1
     }
   fi
@@ -125,9 +125,9 @@ check_swift() {
   fi
 }
 
-# Go Collider's pinned toolchain, which the launcher installs.
+# Collider's pinned Go toolchain, which the launcher installs.
 go_root() {
-  tools/collider-go-launcher.sh --go-tool env GOROOT
+  tools/collider --go-tool env GOROOT
 }
 
 check_go_format() {
@@ -155,17 +155,18 @@ check_go_module() {
       return 1
     }
   fi
-  tools/collider-go-launcher.sh --go-tool vet ./...
+  tools/collider --go-tool vet ./...
 }
 
-# The Collider skill documents Collider's command grammar, so it is generated
-# from that grammar rather than written. The upstream-backed skills are checked
-# by `collider skill verify` against their sources, which needs the network.
+# The Collider skill documents Collider's command tree, so it is rendered from
+# that tree rather than written, and a Go test compares the committed skill
+# with the rendering. The swift-cxx-interop skill is a generator task, which
+# its generated-source check covers.
 check_skills() {
   if $fix; then
-    collider skill generate collider
+    tools/collider generate collider-skill
   else
-    collider skill verify collider
+    tools/collider --go-tool test ./cmd/collider -run TestColliderSkillIsCurrent
   fi
 }
 

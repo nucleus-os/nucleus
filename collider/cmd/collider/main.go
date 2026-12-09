@@ -14,13 +14,20 @@ import (
 // ends, successfully or not, idle entries are reclaimed toward the budget.
 const fillsCache = "fills-cache"
 
-func main() {
-	root := &cobra.Command{Use: "collider", SilenceUsage: true}
+// rootCommand builds Collider's command tree.
+func rootCommand() *cobra.Command {
+	root := &cobra.Command{Use: "collider", Short: "Build, test, and operate the Nucleus repository", SilenceUsage: true}
 	root.AddCommand(
 		buildCommand(), testCommand(), planCommand(), generateCommand(), runCommand(), setupCommand(),
 		runsCommand(), logsCommand(), cacheCommand(), ciCommand(),
 	)
+	root.CompletionOptions.DisableDefaultCmd = true
 	markFillers(root)
+	return root
+}
+
+func main() {
+	root := rootCommand()
 	if info, ok := debug.ReadBuildInfo(); ok {
 		root.Version = info.GoVersion
 	}

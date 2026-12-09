@@ -1,34 +1,28 @@
 ---
 name: collider
-description: Build, test, inspect, and operate the Nucleus repository with its Collider CLI. Use for Nucleus bootstrap, component builds and tests, task-graph inspection, run logs, cache maintenance, and SDK generation.
+description: Build, test, inspect, and operate the Nucleus repository with its Collider CLI. Use for Nucleus setup, builds and tests, task planning, run logs, generated sources, and cache maintenance.
 ---
 
 # Use Collider
 
 Read the repository `AGENTS.md` before changing code or running a workflow.
 
-1. On a fresh clone, run `./collider-setup.sh` once to provision dependencies and install the `collider` launcher.
-2. After setup, invoke `collider` from anywhere inside the clone. Never invoke the built executable directly and never source `tools/host-env.sh` for normal Collider usage.
-3. Each host plans and builds its own role: macOS builds the macOS role natively, and Linux x86_64 builds the Linux and Android role natively. A task that belongs to the other role is fetched by identity from the attested product store that protected-main CI publishes; when no product exists yet, the run says so instead of building it.
-4. Select the narrowest component or task surface that satisfies the request. Use `--dry-run` before an expensive build when task selection or cache state is uncertain.
-5. Let Collider own persistent workspaces, cancellation, logs, and cleanup.
-6. Keep build actions offline: Linux build commands run in a network namespace. Acquisition tasks own downloads and dependency resolution; retry an intermittent download instead of reducing package-manager concurrency or enabling networking for a build.
-7. Inspect durable execution state with `collider runs` and `collider logs`; use the run or task log named by a failure before changing behavior.
-8. Preserve the build graph's incremental contract. Use `--rebuild` only when the user requests a forced rebuild or the declared outputs cannot establish the required state.
-9. Protected `main` CI is the verification sweep: `collider verify all` plans the complete build and test closure once on each pushed revision, so a local component gate repeats it and contends for the single host execution admission. Scope local verification to the change, then push and read the CI result, and say which tests the local run covered. Iterate on Collider's own host Swift code with `swift test --package-path collider --filter <pattern>`, which needs neither the task graph nor the build store; that is the one place a package's tests run outside Collider, and it never invokes the built Collider executable. That code is two packages and this runs the tests of one, because SwiftPM does not run a dependency package's tests: reach `collider/engine/Tests` with `swift test --package-path collider/engine`. Run both before reporting that the host tests pass, and say which package a count covers. Run every other test that needs the graph -- Linux lanes, `gpu-headless`, `gpu-drm`, `loader`, `android`, `cef`, release gates, and anything consuming a Swift SDK, native SDK, or image the graph produces -- as `collider test <selection> --filter <pattern>`. A filtered run is a distinct task from the unfiltered one, so it never records the full gate as satisfied.
+1. On a fresh clone, run `tools/collider setup --install` once. It checks the host against its declared role in `collider/roles.json`, checks out the root package's local packages, installs the `collider` command in `~/.local/bin`, and on Linux installs the declared packages and the pinned Swift toolchain. Afterwards run `collider` from anywhere inside the clone; it builds Collider from the checkout through Go's build cache. Never run the built executable under `.nucleus/bin` directly.
+2. Each host builds its own role: macOS builds the macOS role, and Linux x86_64 builds the Linux and Android role. Tasks without a role run on either. A task another role owns is fetched by key from the attested product store that protected-main CI publishes; when no product exists yet, Collider waits for it with `--await` or says it is missing.
+3. A host whose toolchains differ from its declared role builds under its own toolchains' keys and keeps those results in its local cache. `collider setup` shows each difference.
+4. Use `collider plan` before an expensive build: it shows what would be fetched, reused, and executed, and why, without doing any of it.
+5. Select the narrowest tasks that answer the question. Task names match by prefix, as `collider test test.core` does.
+6. Build actions run offline: Linux actions run in a sandbox without network access. Acquisition owns downloads; never enable networking for a build.
+7. Read failures from `collider runs` and `collider logs`, starting with the log a failure names.
+8. Protected-main CI is the full sweep. Scope local verification to the change, push, and read the CI result; say which tests the local run covered.
+9. Iterate on Collider itself with `tools/collider --go-tool test ./...` from `collider/`, which runs Collider's Go tests with the pinned Go toolchain.
 
-Read [references/commands.md](references/commands.md) when exact command, argument, option, or subcommand syntax is needed. That reference is generated from Swift Argument Parser's structured representation of the current Collider command tree.
+Read [references/commands.md](references/commands.md) for exact command, argument, and flag syntax. It is rendered from Collider's command tree.
 
-Regenerate this skill after changing Collider command grammar:
-
-```sh
-collider skill generate collider
-```
-
-Verify every managed skill against its authoritative source. This uses host networking for upstream-backed skills:
+Regenerate this skill after changing a command or flag:
 
 ```sh
-collider skill verify
+collider generate collider-skill
 ```
 
-Do not edit generated files under `.agents/skills/collider` by hand. Change `ColliderSkillDocumentation` and regenerate them.
+Do not edit the files under `.agents/skills/collider` by hand. Change `collider/cmd/collider/skill.go` or the commands and regenerate them; `go test` fails while they differ.

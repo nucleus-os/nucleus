@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 )
 
 func setupCommand() *cobra.Command {
@@ -24,9 +26,11 @@ func setupCommand() *cobra.Command {
 		Long: "Setup compares this host with the role collider/roles.json declares for it.\n" +
 			"A host that matches builds under the declared keys and can publish; one that\n" +
 			"differs builds under its own toolchains' keys and keeps those results local.\n" +
-			"With --install, a Linux host installs the declared packages through apt and\n" +
-			"the pinned Swift toolchain into the account cache. On macOS, select the\n" +
-			"declared Xcode with xcode-select or DEVELOPER_DIR.",
+			"With --install, setup checks out the root package's local packages that\n" +
+			"were never checked out, installs the collider command in ~/.local/bin, and\n" +
+			"on Linux installs the declared packages through apt and the pinned Swift\n" +
+			"toolchain into the account cache. On macOS, select the declared Xcode with\n" +
+			"xcode-select or DEVELOPER_DIR.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
@@ -71,8 +75,45 @@ func setupCommand() *cobra.Command {
 					packages = append(packages, fact.Name)
 				}
 			}
+			absent, err := absentPackages(cmd.Context(), workspace)
+			if err != nil {
+				return err
+			}
+			for _, path := range swiftpkg.LocalPackages {
+				state := "ok"
+				if slices.Contains(absent, path) {
+					state = "not checked out"
+				}
+				fmt.Fprintf(table, "%s\t\t\t%s\n", path, state)
+			}
+			shimStatus, ready, err := shimState()
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(table, "collider command\t\t\t%s\n", shimStatus)
 			if err := table.Flush(); err != nil {
 				return err
+			}
+			if install {
+				if len(absent) > 0 {
+					if err := run(cmd, workspace, "git", append([]string{"submodule", "update", "--init", "--"}, absent...)...); err != nil {
+						return err
+					}
+				}
+				if !ready {
+					if err := installShim(); err != nil {
+						return err
+					}
+					if shimStatus, _, err = shimState(); err != nil {
+						return err
+					}
+					if shimStatus != "installed" {
+						path, _ := shimPath()
+						fmt.Fprintf(out, "\nInstalled %s, which is %s: put its directory first on PATH.\n", path, shimStatus)
+					}
+				}
+			} else if len(absent) > 0 || !ready {
+				fmt.Fprintln(out, "\nRun collider setup --install to check out the local packages and install the collider command.")
 			}
 			if host == role.MacOS {
 				if !facts[0].Matches {
@@ -117,7 +158,7 @@ func setupCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&install, "install", false, "Install the declared Linux packages and the pinned Swift toolchain")
+	command.Flags().BoolVar(&install, "install", false, "Check out the local packages, install the collider command, and on Linux the declared packages and Swift toolchain")
 	return command
 }
 

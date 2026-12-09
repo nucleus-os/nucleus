@@ -1,4 +1,4 @@
-name: Collider Go verification
+name: Collider verification
 
 on:
   push:
@@ -15,11 +15,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: collider-go-${{ github.event.pull_request.number || github.ref }}
+  group: collider-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  collider-go:
+  collider:
     strategy:
       fail-fast: false
       matrix:
@@ -48,13 +48,39 @@ jobs:
           key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
           restore-keys: |
             go-check-${{ runner.os }}-${{ runner.arch }}-
-      - name: Check the Go module and launcher
+      - name: Test Collider and its launcher
         run: |
-          # Formatting, module tidiness, and vet, as the pre-push hook runs them.
-          tools/check-hygiene.sh go
-          tools/collider-go-launcher.sh --go-tool test -race ./...
+          tools/collider --go-tool test -race ./...
           # Setup reports this runner against its role from a subdirectory.
-          (cd collider/cmd && ../../tools/collider-go-launcher.sh setup)
+          (cd collider/cmd && ../../tools/collider setup)
+
+  # The whole tree's hygiene, as the pre-push hook checks a push's changes.
+  # The image's Swift is the pinned release, so its swift-format formats as
+  # every developer's does.
+  hygiene:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the Go toolchain, modules, and build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/nucleus/collider/toolchains
+            ~/Library/Caches/Nucleus/Collider/toolchains
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
+          restore-keys: |
+            go-check-${{ runner.os }}-${{ runner.arch }}-
+      - name: Check the tree's hygiene
+        run: |
+          tools/install-bun.sh
+          PATH="$HOME/.local/bin:$PATH" tools/check-hygiene.sh
 
   # One job plans the run: every task hosted CI runs falls in exactly one job,
   # by role and build group, and only the jobs with work run.
@@ -91,7 +117,7 @@ jobs:
           # swift-java packages.
           git submodule update --init -- swift-tracy/third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core
-          tools/collider-go-launcher.sh ci jobs --github-output
+          tools/collider ci jobs --github-output
 
   # Every job of the run starts at once: each executes the tasks it names and
   # awaits every other task's product. Protected main publishes each product
