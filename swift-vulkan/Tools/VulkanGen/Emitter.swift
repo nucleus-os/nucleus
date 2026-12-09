@@ -87,7 +87,7 @@ final class Emitter {
                 aliased.append(field)
                 continue
             }
-            out += "        case \(member) = \(value)\n"
+            out += "        case \(member) = \(decimalLiteral(value))\n"
         }
 
         for field in aliased {
@@ -135,7 +135,7 @@ final class Emitter {
                     out += "        package static let \(member) = \(typeName)([])\n"
                 } else {
                     out +=
-                        "        package static let \(member) = \(typeName)(rawValue: 0x\(String(raw, radix: 16, uppercase: true)))\n"
+                        "        package static let \(member) = \(typeName)(rawValue: \(hexLiteral(raw)))\n"
                 }
             }
         }
@@ -396,4 +396,30 @@ private func lastIndexOf(_ haystack: [UInt8], _ needle: [UInt8]) -> Int? {
         i -= 1
     }
     return nil
+}
+
+/// Writes a decimal literal as the repository's formatting contract does:
+/// seven or more digits are grouped by three from the right.
+private func decimalLiteral(_ value: Int32) -> String {
+    let sign = value < 0 ? "-" : ""
+    return sign + grouped(String(value.magnitude), every: 3, from: 7)
+}
+
+/// Writes a hexadecimal literal as the repository's formatting contract does:
+/// eight or more digits are grouped by four from the right.
+private func hexLiteral(_ value: UInt64) -> String {
+    "0x" + grouped(String(value, radix: 16, uppercase: true), every: 4, from: 8)
+}
+
+private func grouped(_ text: String, every size: Int, from threshold: Int) -> String {
+    let digits = Array(text)
+    guard digits.count >= threshold else { return text }
+    var groups: [String] = []
+    var end = digits.count
+    while end > 0 {
+        let start = max(0, end - size)
+        groups.insert(String(digits[start..<end]), at: 0)
+        end = start
+    }
+    return groups.joined(separator: "_")
 }

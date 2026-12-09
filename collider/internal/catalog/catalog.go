@@ -4,12 +4,14 @@ package catalog
 
 import (
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
+	"github.com/nucleus-os/nucleus/collider/internal/generated"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
 )
 
 // Tasks returns the catalog in dependency order.
@@ -32,5 +34,7 @@ func Tasks() []task.Task {
 		sdk.Export("sdk.export", producers),
 		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, "sdk.export"),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, "sdk.export"),
+		vulkan.Generate("vulkan.generate"),
+		generated.Check("vulkan.generated-check", "vulkan.generate", "bindings", role.MacOS, vulkan.Committed),
 	}
 }
