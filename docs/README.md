@@ -32,9 +32,11 @@ Architecture and contract documents describe the current system. An implementati
 
 Execute these phases in the declared order. Nucleus targets Apple Silicon
 Macs and x86_64 Linux. The engine's first layers are in `engine/` as
-`NucleusEngine`, protected main publishes the macOS SDK to
-`nucleus-os/nucleus-sdk`, and Homo Infinitus builds against the published SDK;
-Cutaway is the first sample in `nucleus-os/samples`. Linux product delivery --
+`NucleusEngine`. SDK publication to `nucleus-os/nucleus-sdk` is paused
+until Phase 7 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md)
+publishes the SDK as binary frameworks; until then Homo Infinitus and Cutaway,
+the first sample in `nucleus-os/samples`, build against the last published
+version. Linux product delivery --
 signed, versioned repositories and their publication -- waits until Nucleus is
 distributed to Linux users (see Deferred product plans). The
 [hosted CI plan](hosted-ci-plan.md) moves every CI job to GitHub-hosted
@@ -214,9 +216,10 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 1. Complete the [Collider Go rebuild](collider-go-rebuild-plan.md): Collider
    becomes a Go program that every machine and CI job runs from its checkout
    through Go's build cache, and it carries the hosted role jobs, the product
-   store, and Skia's prebuilts. Gate cutover on crash evidence and measured
-   unchanged and changed-input sweeps; Linux packages return as Go tasks
-   after it.
+   store, and Skia's prebuilts. The cutover removes the Swift Collider and
+   names the Go program simply Collider; SDK publication waits for the
+   frameworks plan. Gate cutover on crash evidence and measured unchanged and
+   changed-input sweeps; Linux packages return as tasks after it.
 2. Complete the [Nucleus frameworks plan](nucleus-frameworks-plan.md): Nucleus's
    Swift becomes layered frameworks that Collider builds as products against
    each other's interfaces, so a change compiles only the frameworks it

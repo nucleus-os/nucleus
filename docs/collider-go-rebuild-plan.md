@@ -4,6 +4,8 @@ Status: active. Phases 1 and 2 are complete. Phases 3 through 7 are
 implemented and await their gates: the Reproduce workflow for Phase 3,
 passing hosted lanes for Phases 4 and 6, an Ubuntu developer machine for
 Phase 5, and two worktrees on one cache and a contributor run for Phase 7.
+Phase 8, the cutover, is in progress; SDK publication moves to the
+[Nucleus frameworks plan](nucleus-frameworks-plan.md)'s Phase 7.
 
 ## Invariant
 
@@ -577,14 +579,21 @@ product store untouched.
 
 ## Phase 8 — Replace the Swift Collider
 
-Switch the installed shim to Go. Linux package production leaves with the
-Swift Collider and returns as Go tasks in Phase 9; no release publishes
-packages in between. Restore the full hosted sweep, cross-role
-consumers, contributor verification, SDK assembly and publication, and
-hygiene with Go Collider. Restore the protected-main admission and
-publication boundaries. Every cross-role consumer resolves its verified inputs
-on a fresh host. New task keys get products through ordinary execution on the
-owning role. Budget for the first cold sweep.
+The Go program becomes Collider. The installed `collider` shim runs it, the
+two Swift Collider packages leave the repository, and "Go" leaves its name:
+the launcher is `tools/collider`, the CI check job is `collider`, and every
+document, skill, and message calls it Collider. Linux package production
+leaves with the Swift Collider and returns as tasks in Phase 9.
+
+The full hosted sweep, cross-role consumers, contributor verification, the
+protected-main admission boundary, and hygiene run on Collider. Every
+cross-role consumer resolves its verified inputs on a fresh host, and new
+task keys get products through ordinary execution on the owning role.
+Protected main keeps publishing products to the product store. SDK
+publication does not return here: the release is assembled and checked on
+every sweep, and Phase 7 of the
+[Nucleus frameworks plan](nucleus-frameworks-plan.md) publishes it, with
+the samples' builds against each version, once the SDK ships frameworks.
 
 Agent skills kept in the checkout are generated trees like the bindings, so
 they need no commands of their own. `collider generate collider-skill`
@@ -593,11 +602,9 @@ generated-source check fails a command change that leaves the skill behind.
 `collider generate swift-cxx-interop` renders that skill from a pinned
 `swiftlang/swift-org-website` commit; updating it bumps the pin. Neither
 check reads the network or follows an upstream branch. Update every caller
-and document that names the Swift grammar. Run `gofmt`, `go vet ./...`, and
-`go test ./...` from the module, covering platform-specific code on each
-role. Remove the two Swift Collider packages, obsolete host helpers, launcher
-fingerprint and executable cache, and their hygiene rules. Update the root
-agent guide and setup instructions.
+and document that names the Swift grammar. Remove the two Swift Collider
+packages, obsolete host helpers, launcher fingerprint and executable cache,
+and their hygiene rules. Update the root agent guide and setup instructions.
 
 `collider diagnostics collect` gathers the current checkout and attempt and
 runs after the Collider process that produced them has died. It scrubs and
@@ -614,15 +621,16 @@ behavior. Remove the superseded [Swift architecture simplification](collider-arc
 [prebuilt native dependencies](prebuilt-native-dependencies-plan.md) plans and
 their references.
 
-**Gate.** A full protected-main sweep passes from cold Go product state.
-A second sweep on fresh runners at the same revision completes in under five
-minutes from admission and reports each fetch, execution, and explicit
-always-run reason. A third sweep with one changed leaf executes the predicted
-tasks and demonstrates where invalidation stops. Release assembly consumes
-the verified artifacts without rebuilding. Kill Collider mid-task in a hosted
-check and inspect the uploaded bundle for the interrupted run, scrubbed logs,
-and an eligible crash report or an explicit omission. Confirm diagnostics
-also survive a failure before the task graph starts.
+**Gate.** No Swift Collider source remains, and no document, workflow, or
+message names "Go Collider". A full protected-main sweep passes from cold
+product state. A second sweep on fresh runners at the same revision completes
+in under five minutes from admission and reports each fetch, execution, and
+explicit always-run reason. A third sweep with one changed leaf executes the
+predicted tasks and demonstrates where invalidation stops. Release assembly
+consumes the verified artifacts without rebuilding. Kill Collider mid-task in
+a hosted check and inspect the uploaded bundle for the interrupted run,
+scrubbed logs, and an eligible crash report or an explicit omission. Confirm
+diagnostics also survive a failure before the task graph starts.
 
 ## Phase 9 — Qualify exact packages and preserve their evidence
 
