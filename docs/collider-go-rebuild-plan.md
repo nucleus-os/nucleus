@@ -488,6 +488,22 @@ tree, leaving untracked files alone. On macOS, `collider generate vulkan` and
 `collider generate wayland` (the Linux role's tree, fetched) rewrite their
 roots with no difference, and a deleted generated file is restored.
 
+The Linux tooling lanes are written and await their first hosted runs.
+`sanitize.<sanitizer>.<lane>.linux-x86_64` runs nine address, five undefined,
+and the thread-sanitizer harness lanes with stop-on-first-report options and
+the checkout's leak suppressions. `benchmark.core` and `benchmark.linux` build
+release executables and keep their measurements as a `results` output keyed
+by the products they measured. `test.release-gate.linux-x86_64` runs the
+stress suites against release builds. `runtime.<configuration>[.tracy][.<sanitizer>]`
+builds the session's seven products into the prefix `nucleus-session`
+expects, and `collider run` starts that session on the seat, under Valgrind,
+the validation layer, or a sanitizer on request. `collider run --profile`
+adds `tracy.receivers`, built from the Tracy gitlink with CPM's sources
+pinned, records the session, and summarizes its zones, frame-budget
+overruns, and plots. The default runtime and the receivers are catalog
+tasks CI builds; starting a session needs a seat, so it stays a developer
+check. The runtime prebuilts land as NitroUI lands them.
+
 ## Phase 7 — Share storage safely and hand off contributor products
 
 Each checkout admits one executing command with `flock`. Downloads, Git
