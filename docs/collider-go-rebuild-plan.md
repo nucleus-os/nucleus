@@ -296,11 +296,14 @@ outputs and checks.
 
 Replace the `sdk-chain` command and its catalog with `internal/plan` and the
 task-name commands. Build the Skia prebuilts for Linux and macOS from the
-pinned gitlink and DEPS, then Hermes, the React Native C++ prebuilts, and CEF.
-Build Wayland and Vulkan generation, the Swift Android SDK, the SDK source
-closure, the XCFramework, the Linux artifact bundle, DocC, and release
-assembly as ordinary tasks. The SDK consumer fixtures under
-`integration-tests/` replace `sdk.check`.
+pinned gitlink and DEPS, and package the pinned CEF distributions. Build
+Wayland and Vulkan generation, the SDK source closure, the XCFramework, the
+Linux artifact bundle, DocC, and release assembly as ordinary tasks. The SDK
+consumer fixtures under `integration-tests/` replace `sdk.check`. Hermes and
+the React Native C++ prebuilts build from the JavaScript workspace's
+`react-native` sources and its codegen, so they land with React Native in
+Phase 5; the Swift Android SDK is a pinned download the Android lane links to
+its NDK, so it lands with that lane in Phase 4.
 
 In progress. `collider build` resolves task-name patterns through
 `internal/plan` over the catalog in `internal/catalog`. Each task's recipe
@@ -322,6 +325,28 @@ resolving with network access and building and running offline. One
 composite action produces each role's products, and the Linux job installs
 the packages `collider/roles.json` declares.
 
+A generator's output is a deterministic tar of checkout-relative paths, and
+`generated.Check` requires the committed files under its roots to be exactly
+those files: `vulkan.generate` reproduces the committed bindings byte for
+byte on macOS, and `wayland.generate` builds SwiftWaylandGen and runs
+Ubuntu's `wayland-scanner` on Linux. `sdk.docs` builds the DocC site from the
+snapshot as a consumer resolves it; DocC sorts its JSON keys only when
+pretty-printing, so the build sets `DOCC_JSON_PRETTYPRINT`, and the two
+cross-archive link indexes DocC numbers in hash order are left out. Two
+local builds produce one site digest. `sdk.release` assembles the release
+tree: the package with the XCFramework as a checksummed binary-target
+download, the XCFramework as a deterministic zip whose checksum SwiftPM
+computes identically, the gzipped site, and a release record. Each role's
+`sdk.release-check` evaluates the release manifest with its own SwiftPM and
+requires every declared path; the Linux check also rejects anything neither
+role declares. `cef.<role>` packages the pinned distribution: on Linux it
+reads libcef.so's needed libraries with `debug/elf` against the declared
+host libraries and links a consumer with lld, and on macOS a consumer links
+and runs from an application bundle; two macOS packages produce one digest.
+`build --reproduce` re-executes the host's tasks and requires each output to
+match the stored product, and the dispatch-only Reproduce workflow runs it
+on both roles.
+
 **Gate.** On both roles, the fixtures build and run against the assembled SDK,
 and the release carries exactly the files its manifest declares. Generated
 sources match the committed copies. Rebuilding every product at the same
@@ -331,7 +356,9 @@ the whole release path as hits with its native sources absent.
 ## Phase 4 — Build and run the test lanes
 
 Build the Linux lanes, including headless GPU, libwayland, the loader, and
-DRM, the macOS native SDK and test lanes, and the Android library. A test
+DRM, the macOS native SDK and test lanes, and the Android library. The
+Android lane acquires the pinned Swift Android SDK and links it to the
+declared NDK. A test
 task's key includes its filters and coverage options, and its result is a
 passing test record.
 
@@ -342,8 +369,9 @@ test. A leaf change reruns the lanes that read it and no others.
 ## Phase 5 — Build React Native and the development tooling
 
 Build the React Native work that exists at this phase under the
-[NitroUI platform plan](nitro-ui-platform-plan.md): codegen, Hermes
-integration, and the C++ and JavaScript trees. Add sanitizers, benchmarks, the
+[NitroUI platform plan](nitro-ui-platform-plan.md): the JavaScript workspace,
+codegen, the Hermes and React Native C++ prebuilts on each Linux target, and
+the C++ and JavaScript trees. Add sanitizers, benchmarks, the
 release-gate stress test, and the development runtime and profiling commands.
 
 **Gate.** The React Native lanes pass on their roles and the JavaScript checks
