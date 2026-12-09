@@ -190,7 +190,7 @@ jobs:
           git submodule update --init -- swift-tracy/third-party/tracy
           status=0
           tools/collider-go-launcher.sh build --publish \
-            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.check skia.prebuilt.macos-arm64 || status=$?
+            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.check || status=$?
           if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
             cat "$RUNNER_TEMP/subjects.txt"
             printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"

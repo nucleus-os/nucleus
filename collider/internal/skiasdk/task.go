@@ -12,7 +12,9 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -33,6 +35,13 @@ const (
 	ar    = "llvm-ar-21"
 )
 
+// The bridges' Skia configuration on each role.
+var (
+	sharedDefines = []string{"-DSK_GRAPHITE", "-DNDEBUG", "-DSK_GAMMA_APPLY_TO_A8", "-DSK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1"}
+	linuxDefines  = append([]string{"-DSK_VULKAN"}, sharedDefines...)
+	macOSDefines  = append([]string{"-DSK_METAL"}, sharedDefines...)
+)
+
 // LinuxBundle builds the Linux SwiftPM artifact bundle from the Linux Skia
 // prebuilt that task prebuilt produces.
 func LinuxBundle(name, prebuilt string) task.Task {
@@ -44,29 +53,12 @@ func LinuxBundle(name, prebuilt string) task.Task {
 		Outputs: []string{"zip"},
 		Tools:   []string{"clang-21", "libfontconfig1-dev", "llvm-21", "swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			tree, err := env.Digest(prebuilt, "tree")
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			var paths []string
-			for _, bridge := range bridges {
-				paths = append(paths, bridge, filepath.Join(filepath.Dir(bridge), "include"))
-			}
-			sources, err := identity.GitSources(ctx, env.Workspace, paths)
-			return identity.Inputs{
-				Arguments: []string{linuxTriple},
-				Sources:   sources,
-				Consumed:  map[string]string{"prebuilt": tree},
-			}, err
+			return bridgeInputs(ctx, env, prebuilt, linuxTriple)
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			tree, err := env.Fetch(ctx, prebuilt, "tree")
+			skia, sources, err := stagePrebuilt(ctx, env, prebuilt, directory)
 			if err != nil {
 				return nil, err
-			}
-			skia := filepath.Join(directory, "prebuilt")
-			if err := archive.Extract(tree, skia); err != nil {
-				return nil, fmt.Errorf("unpack the Skia prebuilt: %w", err)
 			}
 			include, err := swiftInclude()
 			if err != nil {
@@ -75,15 +67,14 @@ func LinuxBundle(name, prebuilt string) task.Task {
 			headers := filepath.Join(directory, "headers")
 			library := filepath.Join(directory, "libNucleusSkia.a")
 			zip := filepath.Join(directory, "zip")
-			sources := make([]string, 0, len(bridges))
-			for _, bridge := range bridges {
-				sources = append(sources, filepath.Join(env.Workspace, bridge))
-			}
 			return map[string]string{"zip": zip}, env.Execute(ctx, []task.Action{
 				{
 					Name: name + ".headers",
 					Func: func(ctx context.Context, log io.Writer) error {
-						return DiscoverSkiaHeaders(ctx, clang, filepath.Join(skia, "include", "skia"), include, headers, sources, log)
+						compile := func(ctx context.Context, args ...string) *exec.Cmd {
+							return process.Isolated(ctx, clang, args...)
+						}
+						return DiscoverSkiaHeaders(ctx, compile, linuxDefines, filepath.Join(skia, "include", "skia"), include, headers, sources, log)
 					},
 				},
 				{
@@ -104,6 +95,104 @@ func LinuxBundle(name, prebuilt string) task.Task {
 			})
 		},
 	}
+}
+
+// MacOSFramework builds the XCFramework the SDK package declares for macOS
+// from the macOS Skia prebuilt that task prebuilt produces. Its output is a
+// deterministic tar of the framework directory.
+func MacOSFramework(name, prebuilt string) task.Task {
+	return task.Task{
+		Name:    name,
+		Role:    role.MacOS,
+		Needs:   []string{prebuilt},
+		Recipe:  recipe,
+		Outputs: []string{"framework"},
+		Tools:   []string{"xcode"},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			return bridgeInputs(ctx, env, prebuilt, "macos-arm64")
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			skia, sources, err := stagePrebuilt(ctx, env, prebuilt, directory)
+			if err != nil {
+				return nil, err
+			}
+			headers := filepath.Join(directory, "headers")
+			library := filepath.Join(directory, "libNucleusSkia.a")
+			framework := filepath.Join(directory, "stage", sdklayout.SkiaXCFramework)
+			output := filepath.Join(directory, "framework")
+			archives, err := filepath.Glob(filepath.Join(skia, "lib", "*.a"))
+			if err != nil || len(archives) == 0 {
+				return nil, fmt.Errorf("the Skia prebuilt has no static archives")
+			}
+			// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
+			variables := append(os.Environ(), "ZERO_AR_DATE=1")
+			err = env.Execute(ctx, []task.Action{
+				{
+					Name: name + ".headers",
+					Func: func(ctx context.Context, log io.Writer) error {
+						compile := func(ctx context.Context, args ...string) *exec.Cmd {
+							return exec.CommandContext(ctx, "xcrun", append([]string{"--sdk", "macosx", "clang++"}, args...)...)
+						}
+						return DiscoverSkiaHeaders(ctx, compile, macOSDefines, filepath.Join(skia, "include", "skia"), "", headers, sources, log)
+					},
+				},
+				{
+					Name:    name + ".library",
+					Command: process.Command{Path: "/usr/bin/libtool", Args: append([]string{"-static", "-no_warning_for_no_symbols", "-o", library}, archives...), Dir: directory, Env: variables},
+				},
+				{
+					Name:  name + ".xcframework",
+					After: []string{name + ".headers", name + ".library"},
+					Command: process.Command{
+						Path: "/usr/bin/xcodebuild",
+						Args: []string{"-create-xcframework", "-library", library, "-headers", headers, "-output", framework},
+						Dir:  directory,
+						Env:  variables,
+					},
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]string{"framework": output}, archive.Write(filepath.Dir(framework), output)
+		},
+	}
+}
+
+// bridgeInputs keys an SDK artifact by the bridges that select its headers
+// and the prebuilt it packages.
+func bridgeInputs(ctx context.Context, env *task.Env, prebuilt, platform string) (identity.Inputs, error) {
+	tree, err := env.Digest(prebuilt, "tree")
+	if err != nil {
+		return identity.Inputs{}, err
+	}
+	var paths []string
+	for _, bridge := range bridges {
+		paths = append(paths, bridge, filepath.Join(filepath.Dir(bridge), "include"))
+	}
+	sources, err := identity.GitSources(ctx, env.Workspace, paths)
+	return identity.Inputs{
+		Arguments: []string{platform},
+		Sources:   sources,
+		Consumed:  map[string]string{"prebuilt": tree},
+	}, err
+}
+
+// stagePrebuilt unpacks the prebuilt and returns it with the bridge paths.
+func stagePrebuilt(ctx context.Context, env *task.Env, prebuilt, directory string) (string, []string, error) {
+	tree, err := env.Fetch(ctx, prebuilt, "tree")
+	if err != nil {
+		return "", nil, err
+	}
+	skia := filepath.Join(directory, "prebuilt")
+	if err := archive.Extract(tree, skia); err != nil {
+		return "", nil, fmt.Errorf("unpack the Skia prebuilt: %w", err)
+	}
+	sources := make([]string, 0, len(bridges))
+	for _, bridge := range bridges {
+		sources = append(sources, filepath.Join(env.Workspace, bridge))
+	}
+	return skia, sources, nil
 }
 
 // swiftInclude finds the C++ interoperability headers of the Swift toolchain

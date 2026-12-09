@@ -135,7 +135,7 @@ func (baseline Baseline) Check(ctx context.Context, packages []string, xcode boo
 		if err != nil {
 			observed = "not installed"
 		}
-		if observed != declared {
+		if !matches(declared, observed) {
 			mismatches = append(mismatches, fmt.Sprintf("%s: declared %s, installed %s", name, declared, observed))
 		}
 	}
@@ -165,4 +165,17 @@ func ObservedXcode(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("unexpected xcodebuild -version output %q", output)
 	}
 	return fmt.Sprintf("%s (%s)", lines[0], strings.TrimPrefix(lines[1], "Build version ")), nil
+}
+
+// matches compares a declared Debian package version with the installed one.
+// A declaration without a Debian revision names a compatibility baseline: any
+// revision of that upstream version matches, so security updates to system
+// headers do not invalidate products. A declaration with a revision, as
+// compilers use, must match exactly.
+func matches(declared, observed string) bool {
+	if strings.Contains(declared, "-") {
+		return declared == observed
+	}
+	upstream, _, _ := strings.Cut(observed, "-")
+	return upstream == declared
 }

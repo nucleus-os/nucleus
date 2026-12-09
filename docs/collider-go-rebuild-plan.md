@@ -308,7 +308,12 @@ identity is its package's module import closure. The Linux Skia prebuilt
 builds from the gitlink and its twelve DEPS checkouts with pinned GN and
 Ninja under `bwrap`: [run 48258331805](https://github.com/nucleus-os/nucleus/actions/runs/48258331805)
 compiled it in 9 minutes on a hosted runner, and the Linux artifact bundle
-and macOS SDK export consumed it.
+and macOS SDK export consumed it. The macOS prebuilt builds the same way, and
+`sdk.skia-framework.macos` assembles the XCFramework from it as a
+deterministic tar, which retires the released XCFramework download. System
+header packages declare their upstream version as a compatibility baseline,
+so a security revision of glibc's headers does not invalidate products;
+compilers declare their exact Debian revision.
 
 **Gate.** On both roles, the fixtures build and run against the assembled SDK,
 and the release carries exactly the files its manifest declares. Generated

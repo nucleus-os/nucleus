@@ -2,13 +2,11 @@ package sdk
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
@@ -19,7 +17,7 @@ const recipe = identity.Module + "/internal/sdk"
 
 // Producers names the tasks the export reads.
 type Producers struct {
-	LinuxManifest, MacOSManifest, LinuxSkia string
+	LinuxManifest, MacOSManifest, LinuxSkia, MacOSSkia string
 }
 
 // Export assembles the SDK snapshot on macOS from both roles' declarations,
@@ -28,7 +26,7 @@ func Export(name string, producers Producers) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    role.MacOS,
-		Needs:   []string{producers.LinuxManifest, producers.MacOSManifest, producers.LinuxSkia},
+		Needs:   []string{producers.LinuxManifest, producers.MacOSManifest, producers.LinuxSkia, producers.MacOSSkia},
 		Recipe:  recipe,
 		Outputs: []string{"snapshot"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -36,15 +34,12 @@ func Export(name string, producers Producers) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			framework, err := skiaXCFramework(env.Workspace)
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			consumed := map[string]string{"macos-xcframework": "sha256:" + framework.SHA256}
+			consumed := make(map[string]string)
 			for slot, output := range map[string][2]string{
 				"linux-manifest": {producers.LinuxManifest, "manifest"},
 				"macos-manifest": {producers.MacOSManifest, "manifest"},
 				"linux-skia-zip": {producers.LinuxSkia, "zip"},
+				"macos-skia":     {producers.MacOSSkia, "framework"},
 			} {
 				if consumed[slot], err = env.Digest(output[0], output[1]); err != nil {
 					return identity.Inputs{}, err
@@ -62,17 +57,13 @@ func Export(name string, producers Producers) task.Task {
 			if err := source.Stage(sources); err != nil {
 				return nil, err
 			}
-			framework, err := skiaXCFramework(env.Workspace)
+			framework, err := env.Fetch(ctx, producers.MacOSSkia, "framework")
 			if err != nil {
 				return nil, err
 			}
-			archive := filepath.Join(directory, sdklayout.SkiaXCFramework+".zip")
-			if err := acquire.Download(ctx, framework.URL, framework.SHA256, archive); err != nil {
-				return nil, fmt.Errorf("acquire the Skia XCFramework: %w", err)
-			}
 			unpacked := filepath.Join(directory, "xcframework")
-			if output, err := exec.CommandContext(ctx, "ditto", "-x", "-k", archive, unpacked).CombinedOutput(); err != nil {
-				return nil, fmt.Errorf("unpack the Skia XCFramework: %w: %s", err, output)
+			if err := archive.Extract(framework, unpacked); err != nil {
+				return nil, fmt.Errorf("unpack the Skia XCFramework: %w", err)
 			}
 			zip, err := env.Fetch(ctx, producers.LinuxSkia, "zip")
 			if err != nil {
@@ -97,28 +88,4 @@ func (producers Producers) sourcePackage(ctx context.Context, env *task.Env) (So
 		}
 	}
 	return ResolveSourcePackage(ctx, env.Workspace, manifests[0], manifests[1])
-}
-
-type download struct {
-	URL    string `json:"url"`
-	SHA256 string `json:"sha256"`
-}
-
-// skiaXCFramework reads the released XCFramework the export consumes until
-// the macOS Skia prebuilt produces it.
-func skiaXCFramework(workspace string) (download, error) {
-	var prerequisites struct {
-		SkiaXCFramework download `json:"skiaXCFramework"`
-	}
-	data, err := os.ReadFile(filepath.Join(workspace, "collider", "prerequisites.json"))
-	if err != nil {
-		return download{}, err
-	}
-	if err := json.Unmarshal(data, &prerequisites); err != nil {
-		return download{}, fmt.Errorf("decode collider/prerequisites.json: %w", err)
-	}
-	if len(prerequisites.SkiaXCFramework.SHA256) != 64 {
-		return download{}, fmt.Errorf("collider/prerequisites.json must pin the Skia XCFramework by SHA-256")
-	}
-	return prerequisites.SkiaXCFramework, nil
 }

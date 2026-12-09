@@ -207,7 +207,8 @@ func Prebuilt(platform Platform) task.Task {
 			if err := os.MkdirAll(build, 0755); err != nil {
 				return nil, err
 			}
-			var variables []string
+			// Apple's archivers stamp member times unless ZERO_AR_DATE is set.
+			variables := []string{"ZERO_AR_DATE=1"}
 			for _, name := range []string{"PATH", "HOME", "TMPDIR", "LANG", "DEVELOPER_DIR"} {
 				if value, ok := os.LookupEnv(name); ok {
 					variables = append(variables, name+"="+value)

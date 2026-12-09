@@ -20,6 +20,7 @@ func Tasks() []task.Task {
 		LinuxManifest: "swift-manifest.linux-x86_64",
 		MacOSManifest: "swift-manifest.macos-arm64",
 		LinuxSkia:     "sdk.skia-bundle.linux",
+		MacOSSkia:     "sdk.skia-framework.macos",
 	}
 	return []task.Task{
 		swiftmanifest.Task(producers.LinuxManifest, role.Linux),
@@ -27,6 +28,7 @@ func Tasks() []task.Task {
 		linuxPrebuilt,
 		macOSPrebuilt,
 		skiasdk.LinuxBundle(producers.LinuxSkia, linuxPrebuilt.Name),
+		skiasdk.MacOSFramework(producers.MacOSSkia, macOSPrebuilt.Name),
 		sdk.Export("sdk.export", producers),
 		sdkcheck.Task("sdk.check", "sdk.export"),
 	}
