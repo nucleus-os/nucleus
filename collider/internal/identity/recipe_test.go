@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// A recipe's identity is its own package and the module packages it imports,
+// short of the delivery and contract packages, which may hold no code.
 func TestRecipeFilesFollowModuleImportsOnly(t *testing.T) {
 	root := t.TempDir()
 	write := func(path, body string) {
@@ -24,9 +26,13 @@ import (
 	"fmt"
 	"`+Module+`/internal/acquire"
 	"`+Module+`/internal/helper"
+	"`+Module+`/internal/task"
 )
 var _ = acquire.Fetch
+var _ task.Task
 var _ = fmt.Sprint(helper.Value)`)
+	// The planner's contract declares and does not run.
+	write("internal/task/task.go", "package task\nimport \"context\"\ntype Task struct{ Run func(context.Context) error }\n")
 	write("internal/recipe/recipe_test.go", `package recipe
 import "`+Module+`/internal/console"`)
 	write("internal/helper/helper.go", "package helper\nconst Value = 1\n")
@@ -42,6 +48,13 @@ import "`+Module+`/internal/console"`)
 	if !slices.Equal(files, want) || external {
 		t.Fatalf("files %v external %v, want %v without external modules", files, external, want)
 	}
+
+	// Code in the contract would change outputs unkeyed.
+	write("internal/task/helper.go", "package task\nfunc Name(t Task) string { return \"\" }\n")
+	if _, _, err := recipeFiles(root, Module+"/internal/recipe"); err == nil {
+		t.Fatal("left a contract that holds code out of the identity")
+	}
+	os.Remove(filepath.Join(root, "collider", "internal/task/helper.go"))
 
 	write("internal/helper/remote.go", "package helper\nimport _ \"example.com/module\"\n")
 	if _, external, err = recipeFiles(root, Module+"/internal/recipe"); err != nil || !external {

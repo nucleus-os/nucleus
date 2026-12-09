@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -23,6 +25,8 @@ import (
 	digest "github.com/opencontainers/go-digest"
 	"oras.land/oras-go/v2/registry/remote"
 
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/execution"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
@@ -56,6 +60,11 @@ type Options struct {
 	// role, and waits up to Await for every other task's product to appear
 	// in the repository, published by the job that names it.
 	Await time.Duration
+	// WaitForCI, when positive, makes a developer machine whose checkout is a
+	// clean revision of main wait up to WaitForCI for a product the
+	// protected CI run of that revision is still producing, instead of
+	// building it.
+	WaitForCI time.Duration
 	// Attempt names the hosted run attempt, RUN-ATTEMPT, whose jobs divide
 	// the work. A job that cannot produce a task it names records the
 	// failure for the attempt, and a job awaiting that product stops.
@@ -99,6 +108,8 @@ type Timing struct {
 	PublishSeconds float64 `json:"publishSeconds,omitempty"`
 	FetchSeconds   float64 `json:"fetchSeconds,omitempty"`
 	FetchedBytes   int64   `json:"fetchedBytes,omitempty"`
+	// AwaitSeconds is how long the task waited for another job's product.
+	AwaitSeconds float64 `json:"awaitSeconds,omitempty"`
 }
 
 const (
@@ -137,6 +148,15 @@ type planner struct {
 	session  *execution.Session
 	// poll is how often an awaited product is looked up again.
 	poll time.Duration
+	// producing finds the protected CI run still producing the checkout's
+	// revision; once caches its answer.
+	producing func(ctx context.Context) (cirun.Run, bool)
+	once      sync.Once
+	ci        cirun.Run
+	building  bool
+	// activity measures the time the run waited for other jobs with
+	// nothing of its own executing.
+	activity activity
 	// lookup finds a key's verified product, and observe reads this host's
 	// tool facts.
 	lookup  func(ctx context.Context, key string) (product.VerifiedProduct, error)
@@ -195,6 +215,11 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		return nil, err
 	}
 	p := newPlanner(options, host, baseline, work)
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		p.producing = func(ctx context.Context) (cirun.Run, bool) {
+			return producingRevision(ctx, options.Workspace)
+		}
+	}
 	session := &Session{planner: p}
 	for _, t := range catalog {
 		if _, exists := p.tasks[t.Name]; exists {
@@ -254,7 +279,7 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 // key, and time, then the end of every failure's output.
 func (p *planner) appendSummary(path string, catalog []task.Task, selected map[string]bool) error {
 	var text strings.Builder
-	text.WriteString("### Collider\n\n| Task | State | Key | Time |\n| --- | --- | --- | --- |\n")
+	text.WriteString("### Collider\n\n| Task | State | Key | Time | Waited |\n| --- | --- | --- | --- | --- |\n")
 	var failed []*Result
 	for _, t := range catalog {
 		result := p.results[t.Name]
@@ -273,12 +298,19 @@ func (p *planner) appendSummary(path string, catalog []task.Task, selected map[s
 		}
 		timing := result.Timing
 		if seconds := timing.LookupSeconds + timing.ExecuteSeconds + timing.PublishSeconds + timing.FetchSeconds; seconds >= 0.05 {
-			elapsed = (time.Duration(seconds * float64(time.Second))).Round(100 * time.Millisecond).String()
+			elapsed = duration(seconds)
 		}
-		fmt.Fprintf(&text, "| `%s` | %s | %s | %s |\n", t.Name, state, key, elapsed)
+		waited := ""
+		if timing.AwaitSeconds >= 0.05 {
+			waited = duration(timing.AwaitSeconds)
+		}
+		fmt.Fprintf(&text, "| `%s` | %s | %s | %s | %s |\n", t.Name, state, key, elapsed, waited)
 		if result.State == StateFailed {
 			failed = append(failed, result)
 		}
+	}
+	if idle := p.activity.idle(); idle >= time.Second {
+		fmt.Fprintf(&text, "\nThis job spent %s waiting for other jobs' products with none of its own tasks executing.\n", duration(idle.Seconds()))
 	}
 	for _, result := range failed {
 		action, lines := p.report.Failure(result.Task)
@@ -335,9 +367,37 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 	}
 	p.env = &task.Env{
 		Workspace: options.Workspace, Baseline: baseline, Log: options.Log,
-		Digest: p.digest, Fetch: p.fetch, Execute: p.execute, Test: options.Test,
+		Digest: p.digest, Fetch: p.fetch, Tree: p.tree, Execute: p.execute, Test: options.Test,
 	}
 	return p
+}
+
+// tree extracts a producer's "tree" output once per digest at a stable path
+// in the checkout.
+func (p *planner) tree(ctx context.Context, producer string) (string, error) {
+	digest, err := p.digest(producer, "tree")
+	if err != nil {
+		return "", err
+	}
+	directory := filepath.Join(p.Workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
+	if _, err := os.Stat(directory); err == nil {
+		return directory, nil
+	}
+	tree, err := p.fetch(ctx, producer, "tree")
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(directory), 0755); err != nil {
+		return "", err
+	}
+	staging := directory + ".partial"
+	if err := os.RemoveAll(staging); err != nil {
+		return "", err
+	}
+	if err := archive.Extract(tree, staging); err != nil {
+		return "", err
+	}
+	return directory, os.Rename(staging, directory)
 }
 
 // resolveAll resolves the selected tasks, each as soon as its needs have
@@ -433,6 +493,26 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	return err
 }
 
+// ciProducing returns how long to wait for a missing product that the
+// protected CI run of the checkout's revision is still producing, and tells
+// the developer once when the run is not set to wait.
+func (p *planner) ciProducing(ctx context.Context, t task.Task) (time.Duration, bool) {
+	if p.producing == nil || p.Publish || p.Reproduce || p.Run != nil {
+		return 0, false
+	}
+	p.once.Do(func() {
+		p.ci, p.building = p.producing(ctx)
+		if p.building && p.WaitForCI == 0 {
+			fmt.Fprintf(p.Log, "CI run %d is still producing this revision's products (%s); "+
+				"--wait-for-ci 30m fetches them when it publishes instead of building them here\n", p.ci.ID, p.ci.URL)
+		}
+	})
+	if !p.building || p.WaitForCI == 0 {
+		return 0, false
+	}
+	return p.WaitForCI, true
+}
+
 // awaited reports whether another job produces a task this run needs: one
 // it does not name, or names for another role.
 func (p *planner) awaited(t task.Task) bool {
@@ -444,8 +524,10 @@ func (p *planner) awaited(t task.Task) bool {
 func (p *planner) runsHere(role string) bool { return role == "" || role == p.host }
 
 // await looks a key up until its product appears, for at most Await.
-func (p *planner) await(ctx context.Context, t task.Task, key string) (product.VerifiedProduct, error) {
-	deadline := time.Now().Add(p.Await)
+// When watch is set, the protected CI run producing this revision must still
+// be running.
+func (p *planner) await(ctx context.Context, t task.Task, key string, limit time.Duration, watch bool) (product.VerifiedProduct, error) {
+	deadline := time.Now().Add(limit)
 	fmt.Fprintf(p.Log, "%-30s %s  awaiting its product\n", t.Name, key[:12])
 	for {
 		verified, err := p.lookup(ctx, key)
@@ -473,8 +555,20 @@ func (p *planner) await(ctx context.Context, t task.Task, key string) (product.V
 				return verified, fmt.Errorf("the job producing it failed: %s", reason)
 			}
 		}
+		if watch {
+			p.mu.Lock()
+			run := p.ci
+			p.mu.Unlock()
+			if refreshed, refreshErr := cirun.Refresh(ctx, http.DefaultClient, run); refreshErr == nil && !refreshed.Active() {
+				// It may have published on its way out.
+				if verified, err = p.lookup(ctx, key); err == nil {
+					return verified, nil
+				}
+				return verified, fmt.Errorf("CI run %d finished without publishing product %s: %s", run.ID, key, run.URL)
+			}
+		}
 		if !time.Now().Add(p.poll).Before(deadline) {
-			return verified, fmt.Errorf("no job published product %s within %s (%v)", key, p.Await, err)
+			return verified, fmt.Errorf("no job published product %s within %s (%v)", key, limit, err)
 		}
 		select {
 		case <-time.After(p.poll):
@@ -589,12 +683,23 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 
 	started := time.Now()
 	verified, err := p.lookup(ctx, key)
-	if p.awaited(t) && !p.DryRun && (errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)) {
+	missing := errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)
+	if missing {
 		if _, handed := p.handoffResult(key); !handed {
-			verified, err = p.await(ctx, t, key)
+			limit, watch := p.Await, false
+			if !p.awaited(t) {
+				limit, watch = p.ciProducing(ctx, t)
+			}
+			if limit > 0 && !p.DryRun {
+				waited := time.Now()
+				p.activity.change(0, 1)
+				verified, err = p.await(ctx, t, key, limit, watch)
+				p.activity.change(0, -1)
+				result.Timing.AwaitSeconds = time.Since(waited).Seconds()
+			}
 		}
 	}
-	result.Timing.LookupSeconds = time.Since(started).Seconds()
+	result.Timing.LookupSeconds = time.Since(started).Seconds() - result.Timing.AwaitSeconds
 	var expected map[string]string
 	switch {
 	case err == nil:
@@ -698,7 +803,9 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	}
 	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
 	started = time.Now()
+	p.activity.change(1, 0)
 	outputs, err := t.Run(ctx, p.env, directory)
+	p.activity.change(-1, 0)
 	result.Timing.ExecuteSeconds = time.Since(started).Seconds()
 	if err != nil {
 		return result, err
@@ -941,3 +1048,59 @@ func (p *planner) shared(ctx context.Context, key string) (bool, string, error) 
 }
 
 var errSharedFailure = errors.New("the job producing it failed")
+
+func duration(seconds float64) string {
+	return time.Duration(seconds * float64(time.Second)).Round(100 * time.Millisecond).String()
+}
+
+// activity counts the tasks executing and the tasks awaiting another job's
+// product, and accumulates the time in which some task awaited while none
+// executed: the job's runner sat idle on other jobs.
+type activity struct {
+	mu                  sync.Mutex
+	executing, awaiting int
+	since               time.Time
+	waited              time.Duration
+}
+
+func (a *activity) change(executing, awaiting int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	if a.executing == 0 && a.awaiting > 0 {
+		a.waited += now.Sub(a.since)
+	}
+	a.executing += executing
+	a.awaiting += awaiting
+	a.since = now
+}
+
+func (a *activity) idle() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	waited := a.waited
+	if a.executing == 0 && a.awaiting > 0 {
+		waited += time.Since(a.since)
+	}
+	return waited
+}
+
+// producingRevision finds the protected CI run still producing the
+// checkout's revision, when the checkout's tracked files are exactly that
+// revision; any failure to tell means there is none to wait for.
+func producingRevision(ctx context.Context, workspace string) (cirun.Run, bool) {
+	git := func(args ...string) (string, error) {
+		command := exec.CommandContext(ctx, "git", append([]string{"-C", workspace}, args...)...)
+		output, err := command.Output()
+		return strings.TrimSpace(string(output)), err
+	}
+	revision, err := git("rev-parse", "HEAD")
+	if err != nil {
+		return cirun.Run{}, false
+	}
+	if _, err := git("diff", "--quiet", "HEAD", "--"); err != nil {
+		return cirun.Run{}, false
+	}
+	run, found, err := cirun.Producing(ctx, http.DefaultClient, revision)
+	return run, found && err == nil
+}

@@ -1,15 +1,14 @@
-// Package task defines the unit the planner resolves, builds, and publishes.
-// Every recipe imports it, so it changes only with the task contract itself.
+// Package task declares the contract between the planner and its recipes:
+// the unit the planner resolves, builds, and publishes, and what it gives a
+// recipe. It holds declarations only, no code, so it cannot change an output
+// and is not part of a recipe's identity; the planner implements the
+// contract.
 package task
 
 import (
 	"context"
 	"io"
-	"os"
-	"path/filepath"
-	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -54,39 +53,15 @@ type Env struct {
 	Digest func(task, slot string) (string, error)
 	// Fetch returns a local copy of a resolved producer's output.
 	Fetch func(ctx context.Context, task, slot string) (string, error)
+	// Tree returns a resolved producer's "tree" output extracted at a path
+	// that stays the same for its digest, so incremental builds that read it
+	// stay valid across runs.
+	Tree func(ctx context.Context, producer string) (string, error)
 	// Execute runs actions as one recorded run.
 	Execute func(ctx context.Context, actions []Action) error
 	// Test narrows what test tasks run. Only test tasks read it, so it
 	// enters only their keys.
 	Test TestSelection
-}
-
-// Tree extracts a producer's "tree" output once per digest at a stable path
-// in the checkout, so incremental builds that read it stay valid across runs.
-func (env *Env) Tree(ctx context.Context, producer string) (string, error) {
-	digest, err := env.Digest(producer, "tree")
-	if err != nil {
-		return "", err
-	}
-	directory := filepath.Join(env.Workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
-	if _, err := os.Stat(directory); err == nil {
-		return directory, nil
-	}
-	tree, err := env.Fetch(ctx, producer, "tree")
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(directory), 0755); err != nil {
-		return "", err
-	}
-	staging := directory + ".partial"
-	if err := os.RemoveAll(staging); err != nil {
-		return "", err
-	}
-	if err := archive.Extract(tree, staging); err != nil {
-		return "", err
-	}
-	return directory, os.Rename(staging, directory)
 }
 
 // TestSelection is the filter a test run applies, in the test tool's own

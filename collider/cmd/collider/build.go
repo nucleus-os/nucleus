@@ -156,6 +156,7 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.BoolVar(&options.Reproduce, "reproduce", false, "Re-execute this host's selected tasks and require their outputs to match the stored products")
 		flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
 		flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
+		flags.DurationVar(&options.WaitForCI, "wait-for-ci", 0, "When the protected CI run of this clean revision is still producing a missing product, wait up to this long for it instead of building it")
 		flags.BoolVar(&shareWithRun, "share-with-run", false, "Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts")
 		flags.DurationVar(&options.Await, "await", 0, "Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it")
 		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish", "share-with-run")

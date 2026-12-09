@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -23,6 +24,14 @@ const Module = "github.com/nucleus-os/nucleus/collider"
 // exactly the pinned bytes; their tests hold them to it.
 var deliveries = []string{Module + "/internal/acquire", Module + "/internal/cache"}
 
+// contracts are the packages that declare what the planner gives a recipe:
+// types, fields, and constants, with no code that runs, so they cannot change
+// an output, and they are not part of a recipe's identity. The planner that
+// implements them is outside every recipe's identity already. The walk
+// refuses a contract package that holds a function body, since that code
+// would then change outputs unkeyed.
+var contracts = []string{Module + "/internal/task"}
+
 // RecipeSources returns the Git sources of a recipe: the non-test Go files of
 // its package and of every module package it imports, directly or
 // transitively, short of the delivery packages. Package boundaries are
@@ -41,7 +50,7 @@ func RecipeSources(ctx context.Context, root, pkg string) ([]Source, error) {
 }
 
 func recipeFiles(root, pkg string) ([]string, bool, error) {
-	seen := map[string]bool{}
+	seen, checked := map[string]bool{}, map[string]bool{}
 	pending := []string{pkg}
 	var files []string
 	external := false
@@ -81,6 +90,13 @@ func recipeFiles(root, pkg string) ([]string, bool, error) {
 				}
 				switch {
 				case slices.Contains(deliveries, imported):
+				case slices.Contains(contracts, imported):
+					if !checked[imported] {
+						if err := declarationsOnly(root, imported); err != nil {
+							return nil, false, err
+						}
+						checked[imported] = true
+					}
 				case strings.HasPrefix(imported, Module+"/"):
 					pending = append(pending, imported)
 				case strings.Contains(strings.SplitN(imported, "/", 2)[0], "."):
@@ -94,4 +110,44 @@ func recipeFiles(root, pkg string) ([]string, bool, error) {
 	}
 	slices.Sort(files)
 	return files, external, nil
+}
+
+// declarationsOnly fails if the contract package pkg holds code that runs: a
+// function body, or a function literal.
+func declarationsOnly(root, pkg string) error {
+	relative := strings.TrimPrefix(pkg, Module+"/")
+	directory := filepath.Join(root, "collider", filepath.FromSlash(relative))
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return fmt.Errorf("read contract package %s: %w", pkg, err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || filepath.Ext(name) != ".go" || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		files := token.NewFileSet()
+		parsed, err := parser.ParseFile(files, filepath.Join(directory, name), nil, 0)
+		if err != nil {
+			return err
+		}
+		var code token.Pos
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncDecl:
+				if node.Body != nil && code == token.NoPos {
+					code = node.Pos()
+				}
+			case *ast.FuncLit:
+				if code == token.NoPos {
+					code = node.Pos()
+				}
+			}
+			return code == token.NoPos
+		})
+		if code != token.NoPos {
+			return fmt.Errorf("%s holds code at %s, so it cannot stay outside recipe identity: move the code to a package recipes import, or to the planner", pkg, files.Position(code))
+		}
+	}
+	return nil
 }

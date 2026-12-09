@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -330,5 +333,66 @@ func TestAwaitedDependenciesComeFromTheRepository(t *testing.T) {
 	err := p.resolveAll(context.Background(), catalog, selected)
 	if err == nil || !strings.Contains(err.Error(), "no job published product") || p.results["consumer"].State != StateBlocked {
 		t.Fatalf("want the await to fail and block the consumer, got %v", err)
+	}
+}
+
+// A developer machine on a revision CI is still producing waits for the
+// product with --wait-for-ci, stops when the run finishes without it, and
+// is told once about the run when it is not waiting.
+func TestDevelopersWaitForTheCIRunProducingTheirRevision(t *testing.T) {
+	var mu sync.Mutex
+	status := "in_progress"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(writer, `{"id":7,"html_url":"https://ci/7","status":%q}`, status)
+	}))
+	defer server.Close()
+	previous := cirun.API
+	cirun.API = server.URL
+	defer func() { cirun.API = previous }()
+
+	root, baseline := planWorkspace(t)
+	recipe := task.Task{
+		Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"},
+		Run: func(context.Context, *task.Env, string) (map[string]string, error) {
+			t.Fatal("built a product CI is producing")
+			return nil, nil
+		},
+	}
+	building := func(context.Context) (cirun.Run, bool) {
+		return cirun.Run{ID: 7, URL: "https://ci/7", Status: "in_progress"}, true
+	}
+	ctx := context.Background()
+
+	waiting := testPlanner(t, root, baseline, role.Linux, Options{WaitForCI: time.Minute})
+	waiting.producing, waiting.poll = building, 10*time.Millisecond
+	lookups := 0
+	waiting.lookup = func(context.Context, string) (product.VerifiedProduct, error) {
+		if lookups++; lookups < 3 {
+			return product.VerifiedProduct{}, product.ErrMissing
+		}
+		return product.VerifiedProduct{Outputs: map[string]oci.Descriptor{"out": {Digest: digest.FromString("ci")}}}, nil
+	}
+	if result, err := waiting.resolve(ctx, recipe); err != nil || result.State != StateHit {
+		t.Fatalf("got %+v, %v; want CI's product", result, err)
+	}
+
+	mu.Lock()
+	status = "completed"
+	mu.Unlock()
+	stopped := testPlanner(t, root, baseline, role.Linux, Options{WaitForCI: time.Minute})
+	stopped.producing, stopped.poll = building, 10*time.Millisecond
+	if _, err := stopped.resolve(ctx, recipe); err == nil || !strings.Contains(err.Error(), "CI run 7 finished without publishing") {
+		t.Fatalf("want the finished run named, got %v", err)
+	}
+
+	var log strings.Builder
+	told := testPlanner(t, root, baseline, role.Linux, Options{})
+	told.producing, told.Log = building, &log
+	told.ciProducing(ctx, recipe)
+	told.ciProducing(ctx, recipe)
+	if count := strings.Count(log.String(), "CI run 7 is still producing"); count != 1 {
+		t.Fatalf("told %d times: %q", count, log.String())
 	}
 }

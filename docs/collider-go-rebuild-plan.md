@@ -125,6 +125,11 @@ compiler outputs.
   bytes of the module packages its recipe imports, directly or transitively.
   Package boundaries are responsibility boundaries: recipe packages never
   import console or reporting code, so a console edit leaves every key alone.
+  Two kinds of package stay outside every identity. Delivery packages
+  (`internal/acquire`, `internal/cache`) hand a recipe only bytes a pin in its
+  key fixes and checks. Contract packages (`internal/task`) declare what the
+  planner gives a recipe and hold no code, which the walk verifies on every
+  key, so adding a field the catalog reads changes no product.
   `collider plan --results` exposes the individual inputs and consumed
   digests.
 - **Git inputs.** Use Git tree entries for a clean checkout. Overlay
@@ -445,6 +450,10 @@ the same commands CI runs. Its toolchains may differ from the declared role:
   result is local too, and a declared key never resolves to a local result.
 - Fetching is unchanged: a declared key the product store holds is a hit on
   any host, so an unedited checkout builds nothing.
+- A clean checkout of a revision whose protected CI run is still producing
+  its products names that run on its first miss, and with `--wait-for-ci`
+  waits for each missing product instead of building it, stopping when the
+  run finishes without it.
 
 `collider setup` compares the host with its role's declarations and names
 the commands that close each difference; `collider setup --install` runs

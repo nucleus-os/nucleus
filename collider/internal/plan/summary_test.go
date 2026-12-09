@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -40,5 +41,21 @@ func TestSummaryListsTasksAndExplainsFailures(t *testing.T) {
 	}
 	if strings.Contains(summary, "unselected") {
 		t.Fatalf("summary lists an unselected task:\n%s", summary)
+	}
+}
+
+// Idle time counts only spans in which a task awaited another job while
+// none of the job's own tasks executed.
+func TestIdleTimeCountsOnlyWaitsWithNothingExecuting(t *testing.T) {
+	var a activity
+	a.change(1, 0) // a task executes
+	a.change(0, 1) // another awaits while it executes: not idle
+	time.Sleep(20 * time.Millisecond)
+	a.change(-1, 0) // the executing task finishes: idle from here
+	time.Sleep(30 * time.Millisecond)
+	a.change(0, -1)
+	time.Sleep(20 * time.Millisecond)
+	if idle := a.idle(); idle < 30*time.Millisecond || idle > 45*time.Millisecond {
+		t.Fatalf("idle %s, want the 30ms spent only awaiting", idle)
 	}
 }
