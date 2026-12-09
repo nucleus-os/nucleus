@@ -177,6 +177,7 @@ jobs:
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
+          name: ${{ matrix.name }}
           mode: ${{ env.PROTECTED == 'true' && 'publish' || 'share' }}
           tasks: ${{ matrix.tasks }}
           keys: ${{ needs.plan.outputs.keys }}

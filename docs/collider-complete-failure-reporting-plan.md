@@ -37,11 +37,10 @@ executes.
   and a step summary listing every failure and the blocked tasks per cause.
 - `collider runs` and `--results` carry each task's `failed` or `blocked`
   state and what blocked it.
-- The CI diagnostic bundle, collected by `collider diagnostics collect`,
-  indexes each failure and the blocked set.
+- Each run's uploaded record keeps every failed task's log.
 
-`--results` already carries the states. The summary, annotations, and
-diagnostic index land with the cutover.
+`--results` already carries the states. The summary and annotations land
+with the cutover.
 
 Gate: command tests over a run with several failures and blocked tasks, for
 the terminal summary, the Actions annotations and step summary, and the

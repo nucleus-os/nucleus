@@ -9,6 +9,9 @@ description: >-
   anonymously and publish nothing: share what this job builds, and what
   fails, with the run's other jobs as run artifacts, and await theirs.
 inputs:
+  name:
+    description: The job's name, which names its uploaded run records
+    required: true
   tasks:
     description: Task-name patterns to resolve
     required: true
@@ -136,10 +139,10 @@ runs:
     # console shows.
     - name: Keep the run's logs
       id: logs
-      if: ${{ !cancelled() }}
+      if: ${{ always() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
-        name: collider-logs-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}
+        name: collider-runs-${{ inputs.name }}
         path: .nucleus/runs
         if-no-files-found: ignore
-        retention-days: 7
+        retention-days: 14

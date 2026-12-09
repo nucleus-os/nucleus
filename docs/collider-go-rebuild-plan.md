@@ -6,8 +6,7 @@ passing hosted lanes for Phases 4 and 6, an Ubuntu developer machine for
 Phase 5, and two worktrees on one cache and a contributor run for Phase 7.
 Phase 8, the cutover, is in progress: the Swift Collider is removed, the Go
 program is Collider, the skills are generated, CI runs whole-tree hygiene,
-and the documents describe Collider; `collider diagnostics collect` and the
-sweep gates remain. SDK publication moves to the
+and the documents describe Collider; the sweep gates remain. SDK publication moves to the
 [Nucleus frameworks plan](nucleus-frameworks-plan.md)'s Phase 7.
 
 ## Invariant
@@ -609,11 +608,10 @@ and document that names the Swift grammar. Remove the two Swift Collider
 packages, obsolete host helpers, launcher fingerprint and executable cache,
 and their hygiene rules. Update the root agent guide and setup instructions.
 
-`collider diagnostics collect` gathers the current checkout and attempt and
-runs after the Collider process that produced them has died. It scrubs and
-bounds run records, captures eligible macOS crash reports, reports omissions,
-and uploads independently of the job outcome under the
-[diagnostic artifact contract](ci-diagnostic-artifacts-contract.md).
+Every build job uploads its run records whatever its outcome, cancellation
+included, under the
+[diagnostic artifact contract](ci-diagnostic-artifacts-contract.md). Crashes
+reach the logs those records hold, so no separate collector exists.
 
 Update the [Collider architecture](collider-architecture.md), absorb its
 storage contract, and align the CI,
@@ -630,10 +628,8 @@ product state. A second sweep on fresh runners at the same revision completes
 in under five minutes from admission and reports each fetch, execution, and
 explicit always-run reason. A third sweep with one changed leaf executes the
 predicted tasks and demonstrates where invalidation stops. Release assembly
-consumes the verified artifacts without rebuilding. Kill Collider mid-task in
-a hosted check and inspect the uploaded bundle for the interrupted run,
-scrubbed logs, and an eligible crash report or an explicit omission. Confirm
-diagnostics also survive a failure before the task graph starts.
+consumes the verified artifacts without rebuilding. Cancel a hosted job mid-task and
+find the interrupted run's record and logs among its uploaded artifacts.
 
 ## Phase 9 — Qualify exact packages and preserve their evidence
 

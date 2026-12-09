@@ -26,6 +26,7 @@ jobs:
       - name: Rebuild and compare this role's products
         uses: ./.github/actions/products
         with:
+          name: reproduce-${{ matrix.runner }}
           tasks: '*'
           mode: reproduce
       - name: Keep the reproduction results
