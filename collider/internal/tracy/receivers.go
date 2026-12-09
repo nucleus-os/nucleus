@@ -30,8 +30,11 @@ const Remote = "https://github.com/nucleus-os/tracy.git"
 type dependency struct{ name, url, sha256, directory string }
 
 // The versions Tracy's cmake/vendor.cmake pins at the gitlink's commit.
-// Capstone comes from the distribution.
+// Capstone is Tracy's pinned release too: Tracy uses Capstone 6's AArch64
+// API, which the distribution's Capstone 5 lacks.
 var dependencies = []dependency{
+	{"capstone", "https://github.com/capstone-engine/capstone/archive/refs/tags/6.0.0-Alpha11.tar.gz",
+		"635bc456097c3cfe69da28bfeb196a5e1d0b7631accb2ddaf7cd00cb587957bb", "capstone-6.0.0-Alpha11"},
 	{"zstd", "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
 		"eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3", "zstd-1.5.7"},
 	{"PPQSort", "https://github.com/GabTux/PPQSort/archive/refs/tags/v1.0.6.tar.gz",
@@ -84,7 +87,7 @@ func Task() task.Task {
 		Role:    role.Linux,
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
-		Tools:   []string{"clang-21", "cmake", "libc6-dev", "libcapstone-dev", "libstdc++-15-dev", "ninja-build", "patch", "pkgconf", "xz-utils"},
+		Tools:   []string{"clang-21", "cmake", "libc6-dev", "libstdc++-15-dev", "ninja-build", "patch", "pkgconf", "xz-utils"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{Gitlink})
 			if err != nil {
@@ -138,9 +141,10 @@ func Task() task.Task {
 					"-S", filepath.Join(source, receiver.directory), "-B", build,
 					"-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
 					// Portable receivers: no host CPU tuning, no host-found
-					// linker or compiler cache, no Capstone download.
+					// linker or compiler cache, and Tracy's own Capstone,
+					// from the vendored copy.
 					"-DNO_ISA_EXTENSIONS=ON", "-DNO_LTO=ON", "-DNO_MOLD_LINKER=ON", "-DNO_CCACHE=ON",
-					"-DDOWNLOAD_CAPSTONE=OFF",
+					"-DDOWNLOAD_CAPSTONE=ON",
 					"-DCPM_SOURCE_CACHE=" + filepath.Join(build, cpmCache),
 				}
 				var extracted []string
