@@ -110,12 +110,23 @@ ignored and the task builds locally.
 
 Only protected-main verification jobs publish, when `NUCLEUS_PRODUCT_PUBLISH`
 is set. Everyone else reads anonymously: other jobs of the same run, later
-runs, developers, and pull requests. No persistent workspace, incremental
-build tree, or machine store exists in CI. Compiler caches persist through the
-Actions cache, keyed by role part and toolchain, and never decide currency:
-the ccache directories and Swift's content-addressed compilation cache, which
-Collider's task environment turns on for every SwiftPM build through
-swift-build's environment-read feature flags.
+runs, developers, and pull requests. No persistent workspace or machine store
+exists in CI. The repository's Actions cache, 10 GB evicted least recently
+used, holds only what saves compile time and never decides currency:
+
+- each OS's Go module and build cache, one entry per `go.sum`, since Go's
+  build cache reuses what is unchanged within it;
+- the SwiftPM build trees of the Linux jobs `collider ci jobs` marks
+  `build_cache` (the debug tests, the release gate, and the benchmarks), saved
+  only by protected main under the revision and toolchain pin, and restored
+  by every later run and pull request from main's latest, so SwiftPM rebuilds
+  only what changed since. Sanitized and runtime trees build cold, which
+  keeps the kept trees within the cache.
+
+Each job builds one SwiftPM tree: a configuration that compiles differently,
+such as the release gate's testable release build beside the benchmarks'
+plain one, is a group of its own, so no two lanes invalidate each other's
+tree.
 A run's summary counts the tasks it fetched apart from those it executed, so
 it shows whether the store spared the work.
 

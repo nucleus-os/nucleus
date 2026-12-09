@@ -32,7 +32,10 @@ jobs:
         with:
           persist-credentials: false
       # The check job keeps its own cache: its race-instrumented test builds
-      # would otherwise lose the shared key to the faster chain jobs.
+      # would otherwise lose the shared key to the faster chain jobs. The key
+      # follows the module's dependencies only: Go's build cache reuses what
+      # is unchanged within it, and one entry per dependency set keeps the
+      # repository's cache for the Swift trees.
       - name: Restore the Go toolchain, modules, and build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
@@ -42,9 +45,8 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/Library/Caches/go-build
-          key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-${{ hashFiles('collider/cmd/**/*.go', 'collider/internal/**/*.go') }}
+          key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
           restore-keys: |
-            go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
             go-check-${{ runner.os }}-${{ runner.arch }}-
       - name: Check the Go module and launcher
         run: |
@@ -71,13 +73,16 @@ jobs:
       - name: Restore the Go toolchain, modules, and build cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
+          # The products action saves this entry; a restore matches only the
+          # exact path list it was saved with.
           path: |
             ~/.cache/nucleus/collider/toolchains
+            ~/Library/Caches/Nucleus/Collider/toolchains
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-${{ hashFiles('collider/cmd/**/*.go', 'collider/internal/**/*.go') }}
+            ~/Library/Caches/go-build
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
           restore-keys: |
-            go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
             go-${{ runner.os }}-${{ runner.arch }}-
       - name: Plan the run's jobs
         id: plan
@@ -129,6 +134,19 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('core/android/**/*.gradle.kts', 'core/android/gradle/**') }}
           restore-keys: |
             gradle-${{ runner.os }}-
+      # The configurations every push rebuilds keep their SwiftPM trees
+      # between runs; `collider ci jobs` marks those jobs. Only protected
+      # main saves, so pull requests and later pushes restore main's latest
+      # tree, and SwiftPM rebuilds only what changed since. No product key
+      # depends on a kept tree.
+      - name: Restore this job's SwiftPM trees
+        if: matrix.build_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .nucleus/swiftpm
+          key: swiftpm-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
+          restore-keys: |
+            swiftpm-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
@@ -136,3 +154,9 @@ jobs:
           tasks: ${{ matrix.tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
+      - name: Keep this job's SwiftPM trees
+        if: matrix.build_cache && env.PROTECTED == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .nucleus/swiftpm
+          key: swiftpm-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}

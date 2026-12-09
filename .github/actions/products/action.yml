@@ -51,9 +51,10 @@ runs:
           ~/go/pkg/mod
           ~/.cache/go-build
           ~/Library/Caches/go-build
-        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-${{ hashFiles('collider/cmd/**/*.go', 'collider/internal/**/*.go') }}
+        # One entry per dependency set: Go's build cache reuses what is
+        # unchanged within it.
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
         restore-keys: |
-          go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
           go-${{ runner.os }}-${{ runner.arch }}-
     - name: Resolve the products
       id: resolve

@@ -199,8 +199,13 @@ func Task(lane Lane) task.Task {
 			}
 			results := filepath.Join(directory, "results")
 			if lane.Measure || lane.Release {
-				// Measurements and release gates are of optimized code.
+				// Measurements and release gates are of optimized code. The
+				// release gate also compiles for testing, so it builds in a
+				// tree of its own rather than invalidating the benchmarks'.
 				scratch += "-release"
+				if lane.Release {
+					scratch += "-testing"
+				}
 				common = []string{"--package-path", env.Workspace, "--scratch-path", scratch, "--configuration", "release"}
 			}
 			if lane.Measure {
@@ -324,8 +329,10 @@ func (lane Lane) group() string {
 	switch {
 	case lane.Sanitizer != "":
 		return "sanitize-" + lane.Sanitizer
-	case lane.Release || lane.Measure:
-		return "release"
+	case lane.Release:
+		return "release-gate"
+	case lane.Measure:
+		return "benchmark"
 	default:
 		return "tests"
 	}
