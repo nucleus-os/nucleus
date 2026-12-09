@@ -1,6 +1,6 @@
 # Collider Go rebuild plan
 
-Status: active. Phase 1 is complete. Phase 2 is in progress.
+Status: active. Phases 1 and 2 are complete. Phase 3 is in progress.
 
 ## Invariant
 
@@ -214,7 +214,7 @@ fetch-only or release operation fails with the product and reason.
    invalidation. Exercise a dirty edit before and after commit and distinguish
    a filtered passing test from the full suite.
 
-Current evidence. `collider sdk-chain` resolves the five-task chain
+Achieved. `collider sdk-chain` resolves the five-task chain
 (`swift-manifest.linux-x86_64`, `swift-manifest.macos-arm64`,
 `sdk.skia-bundle.linux`, `sdk.export`, `sdk.check`) in dependency order. It
 forms each key from the role baseline in `collider/roles.json` and the
@@ -253,7 +253,14 @@ process.
   XCFramework. An all-hit Linux producer job resolved in 3 s and skipped
   toolchain installation, execution, and signing.
 
-The hosted unchanged rerun of the complete chain remains open.
+- [Run 48256587485](https://github.com/nucleus-os/nucleus/actions/runs/48256587485),
+  an unchanged rerun, found every product as a hit. It executed nothing,
+  signed nothing, and skipped the Linux toolchain installation.
+
+Phase 3 removes the temporary boundaries this phase consumed. It builds the
+Linux Skia prebuilt in Go, which retires `product.StageTree` and the
+`skiaLinuxPrebuilt` entry in `collider/prerequisites.json`. It builds the
+XCFramework as an ordinary task. A consumer fixture replaces `sdk.check`.
 
 ## Phase 3 — Build the catalog and prove local and contributor behavior
 
