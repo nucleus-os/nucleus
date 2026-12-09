@@ -406,6 +406,12 @@ keep its key and that edits inside it, or a filter, change it. Lanes:
 - In hosted CI, `test.core.macos-arm64` passes on Xcode 27.2 once every
   Linux-only target compiles to nothing off its platforms, and
   `test.gpu-loader` and `test.libwayland-current` pass on Linux.
+- Open: `NucleusUITests`'s
+  `animatedUpdateIsEagerButCompletionWaitsForAcceptance` once lost an
+  observed update on hosted Linux. The test yielded on the main actor for
+  17 seconds and the write never reached the view; the rerun and six
+  earlier runs passed. Diagnostics go into the observation path before any
+  fix.
 
 - `skia.prebuilt.android-arm64`, `android.host`, and `android.project` build
   the Android host on the Linux role. `roles.json` declares the NDK revision
