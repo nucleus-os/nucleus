@@ -113,9 +113,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          sudo apt-get install -y bubblewrap clang llvm
-          python3 -I tools/fetch-skia-rebuild-input.py             sha256:ca3720c24f256e3c296a857c48bf8621c19466a13c469c98ae488549a79a6f52             "$RUNNER_TEMP/skia"
-          tools/collider-go-launcher.sh build-linux-skia-sdk             "$RUNNER_TEMP/skia" "$RUNNER_TEMP/swift/usr/include" "$RUNNER_TEMP/skia.zip"
+          sudo apt-get install -y bubblewrap clang llvm libfontconfig1-dev
+          python3 -I tools/fetch-skia-rebuild-input.py \
+            sha256:ca3720c24f256e3c296a857c48bf8621c19466a13c469c98ae488549a79a6f52 \
+            "$RUNNER_TEMP/skia"
+          tools/collider-go-launcher.sh build-linux-skia-sdk \
+            "$RUNNER_TEMP/skia" "$RUNNER_TEMP/swift/usr/include" "$RUNNER_TEMP/skia.zip"
       - name: Publish the Linux Skia SDK bundle
         if: matrix.role == 'linux-x86_64'
         id: skia

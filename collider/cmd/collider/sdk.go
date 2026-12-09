@@ -125,3 +125,23 @@ func sdkSnapshotCommand() *cobra.Command {
 		},
 	}
 }
+
+func sdkManifestCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "render-sdk-manifest MACOS_MANIFEST LINUX_MANIFEST PACKAGE_RESOLVED",
+		Short: "Generate the local SwiftPM manifest for the Nucleus SDK",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var files []*os.File
+			for _, name := range args {
+				file, err := os.Open(name)
+				if err != nil {
+					return err
+				}
+				defer file.Close()
+				files = append(files, file)
+			}
+			return sdk.RenderManifest(files[0], files[1], files[2], cmd.OutOrStdout())
+		},
+	}
+}

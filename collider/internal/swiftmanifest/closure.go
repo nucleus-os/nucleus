@@ -67,18 +67,15 @@ func ResolveClosure(reader io.Reader, platform string, products []string) (Closu
 			return Closure{}, fmt.Errorf("Swift manifest has no target %q", name)
 		}
 		result.Targets[name] = raw[name]
-		for _, edge := range declaration.Dependencies {
-			dependency, pkg, active, err := parseDependency(edge, platform)
-			if err != nil {
-				return Closure{}, fmt.Errorf("target %s: %w", name, err)
-			}
-			if !active {
-				continue
-			}
-			if pkg == "" {
-				pending = append(pending, dependency)
+		dependencies, err := Dependencies(declaration.Dependencies, platform)
+		if err != nil {
+			return Closure{}, fmt.Errorf("target %s: %w", name, err)
+		}
+		for _, dependency := range dependencies {
+			if dependency.Package == "" {
+				pending = append(pending, dependency.Name)
 			} else {
-				packages[pkg] = true
+				packages[dependency.Package] = true
 			}
 		}
 	}
@@ -127,4 +124,24 @@ func parseDependency(edge map[string]json.RawMessage, platform string) (name, pk
 		return name, pkg, len(restrictions.Platforms) == 0 || slices.Contains(restrictions.Platforms, platform), nil
 	}
 	return "", "", false, fmt.Errorf("empty Swift target dependency")
+}
+
+type Dependency struct {
+	Name    string
+	Package string
+}
+
+// Dependencies returns the active edges of a SwiftPM target declaration.
+func Dependencies(edges []map[string]json.RawMessage, platform string) ([]Dependency, error) {
+	var dependencies []Dependency
+	for _, edge := range edges {
+		name, pkg, active, err := parseDependency(edge, platform)
+		if err != nil {
+			return nil, err
+		}
+		if active {
+			dependencies = append(dependencies, Dependency{Name: name, Package: pkg})
+		}
+	}
+	return dependencies, nil
 }
