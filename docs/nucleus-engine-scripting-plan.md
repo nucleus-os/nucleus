@@ -32,6 +32,12 @@ state lives.
   frame allocates nothing per entity. `EngineView` is a hybrid view, a
   NucleusUI view, that presents one camera of one engine; several views can
   present one engine.
+- **Objects take no paths or URLs.** No engine object takes a file path, a
+  URL, or a process-wide name. Assets resolve through the asset source a
+  runtime was given: for a React Native application, the asset references
+  `require` produces, and for a game that downloads content, an asset source
+  over the downloaded packs. What a runtime can reach is decided by the
+  objects it holds and by its Nitro registry.
 - **Each engine owns a render thread.** Every scene mutation, GPU submission,
   and per-frame callback of an engine happens on its render thread. Each
   method's spec states its thread class:
@@ -108,11 +114,11 @@ function moved to a runtime that cannot unpack it.
 `@nucleus-engine/core` publishes the engine's specs, and `NucleusEngine`
 implements them in Swift over the scene and frame loop of engine core Phase 5.
 `Engine` starts the render thread and owns everything made from it: models
-loaded asynchronously from cooked assets, entities and their transforms with
-the bulk transform calls, model instances, cameras, and lights, each method in
-its thread class. The resource graph, the shared object state, render-thread
-destruction, external memory sizes, and `shutdown()` land with them, and the
-React Native host shuts every engine down before a reload.
+loaded asynchronously from the runtime's asset source, entities and their
+transforms with the bulk transform calls, model instances, cameras, and lights,
+each method in its thread class. The resource graph, the shared object state,
+render-thread destruction, external memory sizes, and `shutdown()` land with
+them, and the React Native host shuts every engine down before a reload.
 
 Gate: on macOS and Linux x86_64, a test application loads a model, places
 instances of it, and disposes them; a render-thread method called from the

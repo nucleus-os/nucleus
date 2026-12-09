@@ -25,6 +25,16 @@ fork it owns.
   implementation with `@Nucleus`, in Swift or C++, and that implementation
   runs on macOS and on Linux from the same source. A hybrid view is a NucleusUI
   view on both.
+- **Each runtime has its own registry.** No process-wide registry exists.
+  Nitrogen's generated registration returns a table of its hybrid classes,
+  and the host builds a registry from the tables it chooses and passes it
+  when it installs Nitro into a runtime, as Nucleus's `TurboModuleRegistry`
+  is already one per runtime host. `getHybridClass`, `hasHybridClass`, and
+  `getAllHybridClassNames` read only that runtime's registry, and a runtime
+  never receives more than the runtime that created it. A hybrid object
+  passed into a runtime works there whatever its registry holds, so the
+  registry decides only what a runtime can create by name. A first-party
+  application's host includes every class it links.
 - **Nitro and the runtime ship together.** Nitro's native core is a product
   of the Nucleus SDK, built from the same revision as the React Native
   runtime, and its JavaScript packages publish at the SDK's version.
@@ -74,18 +84,25 @@ fork it owns.
   x86_64. The flags that reach `unsafeFlags` today
   (`-clang-header-expose-decls` and the generated module map directory) are
   replaced by declarations SwiftPM accepts.
+- **Registries.** `HybridClassRegistry` stops being a static map that
+  autolinking fills from `+load`: generated autolinking returns its classes
+  as a table, `install` takes the runtime's registry beside its dispatcher,
+  and `NitroModulesProxy`'s lookups read only that registry.
 - **Build.** The root package builds `nitro-core`'s C++ and Swift as the
   `NitroModules` product, against the React Native closure's JSI and Hermes,
   and `react-native-nitro-modules`' C++ into the React Native runtime.
 - **Installation.** The runtime host registers a C++ `NitroModules`
   TurboModule that installs Nitro into the React Native runtime with a
-  dispatcher on its JavaScript thread, so `NitroModulesProxy` exists before
-  the application's bundle runs.
+  dispatcher on its JavaScript thread and a registry of every class the
+  application links, so `NitroModulesProxy` exists before the application's
+  bundle runs.
 
 Gate: on macOS and Linux x86_64, Nitro's standalone
 TypeScript suite passes in a host test over Hermes against its C++ test
-objects, and a React Native test application resolves a C++ hybrid object
-through `NitroModulesProxy`.
+objects; a React Native test application resolves a C++ hybrid object
+through `NitroModulesProxy`; and a runtime whose registry omits a class fails
+to look it up exactly as for an unregistered name, while an object of that
+class created natively and handed to the runtime works there.
 
 ## Phase 2 — The Nucleus platform
 
@@ -100,7 +117,8 @@ through `NitroModulesProxy`.
   and dispatches events on both platforms.
 - **Packaging.** Nitrogen's SwiftPM targets for Nucleus depend on the SDK's
   `NitroModules` product instead of React Native xcframeworks, and it emits
-  the registration the React Native SDK's bundling plugin collects.
+  each package's registration table, which the React Native SDK's bundling
+  plugin collects for the host.
 
 Gate: the standalone suite passes against the Swift test objects declared for
 Nucleus, and the React Native test views, ported to `@Nucleus`, mount, take
@@ -146,8 +164,10 @@ handwritten JSI or TurboModule implementation.
 ## Phase 4 — Nitro in Worklets runtimes
 
 - **Installation.** Nitro installs into every Worklets runtime an application
-  creates with react-native-worklets, with that runtime's own dispatcher, so
-  promises and callbacks settle on the runtime that made the call. A runtime
+  creates with react-native-worklets, with that runtime's own dispatcher and
+  the registry of the runtime that created it, or a subset its creator
+  chooses, so promises and callbacks settle on the runtime that made the
+  call. A runtime
   created over a queue its creator drains, as an engine's render thread does,
   dispatches through that queue.
 - **Crossing runtimes.** Nitro registers a serializer for hybrid objects with
