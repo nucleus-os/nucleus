@@ -80,3 +80,32 @@ func skiaProducerCommand() *cobra.Command {
 		},
 	}
 }
+
+func skiaKeyCommand() *cobra.Command {
+	var swift, clang, ar, goToolchain string
+	var explain bool
+	command := &cobra.Command{
+		Use:   "linux-skia-sdk-key PREBUILT_DIGEST",
+		Short: "Compute the Linux Skia SDK product key",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			key, inputs, err := sdk.LinuxSkiaKey(cmd.Context(), os.Getenv("NUCLEUS_WORKSPACE_ROOT"), args[0], swift, clang, ar, goToolchain)
+			if err != nil {
+				return err
+			}
+			if explain {
+				if _, err := fmt.Fprintln(cmd.ErrOrStderr(), string(inputs)); err != nil {
+					return err
+				}
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), key)
+			return err
+		},
+	}
+	command.Flags().StringVar(&swift, "swift", "", "Declared Swift toolchain identity")
+	command.Flags().StringVar(&clang, "clang", "", "Declared Clang identity")
+	command.Flags().StringVar(&ar, "ar", "", "Declared llvm-ar identity")
+	command.Flags().StringVar(&goToolchain, "go", "", "Declared Go toolchain identity")
+	command.Flags().BoolVar(&explain, "explain-identity", false, "Print canonical task inputs to stderr")
+	return command
+}
