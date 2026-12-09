@@ -1,0 +1,37 @@
+name: Reproduce products
+
+# Rebuilds every product on both roles at one revision and requires each
+# output digest to match the stored, verified product.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  reproduce:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - name: Check out the protected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Rebuild and compare this role's products
+        uses: ./.github/actions/products
+        with:
+          tasks: '*'
+          token: ${{ secrets.GITHUB_TOKEN }}
+          reproduce: 'true'
+      - name: Keep the reproduction plan
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: reproduce-${{ matrix.runner }}
+          path: ${{ runner.temp }}/plan.json

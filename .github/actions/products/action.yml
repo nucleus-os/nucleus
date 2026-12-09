@@ -2,7 +2,9 @@ name: Produce role products
 description: >-
   Resolve the selected tasks on this runner's role. A full hit skips toolchain
   installation and execution; otherwise build and publish the misses, sign
-  every published manifest once, and attach that proof to each.
+  every published manifest once, and attach that proof to each. In reproduce
+  mode, rebuild every task this role owns and compare its outputs with the
+  stored products, publishing nothing.
 inputs:
   tasks:
     description: Task-name patterns to resolve
@@ -10,6 +12,9 @@ inputs:
   token:
     description: Registry token with packages write access
     required: true
+  reproduce:
+    description: Rebuild and compare instead of publishing
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -44,11 +49,12 @@ runs:
       shell: bash
       env:
         TASKS: ${{ inputs.tasks }}
+        REPRODUCE: ${{ inputs.reproduce }}
       run: |
         # The SDK source closure reads Tracy's public headers.
         git submodule update --init -- swift-tracy/third-party/tracy
         # shellcheck disable=SC2086
-        if tools/collider-go-launcher.sh build --fetch-only $TASKS; then
+        if [[ "$REPRODUCE" != true ]] && tools/collider-go-launcher.sh build --fetch-only $TASKS; then
           printf 'hit=true\n' >> "$GITHUB_OUTPUT"
         fi
     - name: Install the declared Linux toolchain
@@ -61,9 +67,17 @@ runs:
         sudo apt-get update
         sudo apt-get install -y bubblewrap "${packages[@]}"
         dpkg-query -W "${packages[@]}"
+    - name: Rebuild and compare the products
+      if: inputs.reproduce == 'true'
+      shell: bash
+      env:
+        TASKS: ${{ inputs.tasks }}
+      run: |
+        # shellcheck disable=SC2086
+        tools/collider-go-launcher.sh build --reproduce --plan "$RUNNER_TEMP/plan.json" $TASKS
     - name: Build and publish the products
       id: build
-      if: steps.resolve.outputs.hit != 'true'
+      if: inputs.reproduce != 'true' && steps.resolve.outputs.hit != 'true'
       shell: bash
       env:
         TASKS: ${{ inputs.tasks }}

@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	digest "github.com/opencontainers/go-digest"
@@ -38,8 +39,11 @@ type Options struct {
 	// Publish pushes every executed result. The hosted workflow attests the
 	// returned subjects.
 	Publish bool
-	Explain bool
-	Log     io.Writer
+	// Reproduce re-executes every selected task this host owns, hits
+	// included, and requires each output to match the stored product's.
+	Reproduce bool
+	Explain   bool
+	Log       io.Writer
 }
 
 // Result records how one task was satisfied.
@@ -66,8 +70,9 @@ type Timing struct {
 }
 
 const (
-	StateHit      = "hit"
-	StateExecuted = "executed"
+	StateHit        = "hit"
+	StateExecuted   = "executed"
+	StateReproduced = "reproduced"
 )
 
 type planner struct {
@@ -317,15 +322,19 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	started := time.Now()
 	verified, err := p.Verifier.Lookup(ctx, p.Repository, key)
 	result.Timing.LookupSeconds = time.Since(started).Seconds()
+	var expected map[string]string
 	switch {
 	case err == nil:
-		result.State = StateHit
-		p.remote[t.Name] = verified
 		for slot, output := range verified.Outputs {
 			result.Outputs[slot] = output.Digest.String()
 		}
-		p.log(result)
-		return result, nil
+		if !p.Reproduce || t.Role != p.host {
+			result.State = StateHit
+			p.remote[t.Name] = verified
+			p.log(result)
+			return result, nil
+		}
+		expected, result.Outputs = result.Outputs, make(map[string]string)
 	case errors.Is(err, product.ErrMissing):
 		result.Miss = "missing"
 	case errors.Is(err, product.ErrUnproven):
@@ -333,7 +342,12 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	default:
 		return result, fmt.Errorf("look up %s: %w", key, err)
 	}
-	result.State = "missing"
+	if expected == nil {
+		result.State = "missing"
+	}
+	if p.Reproduce && expected == nil {
+		return result, fmt.Errorf("product %s is %s; reproduction compares against stored products", key, result.Miss)
+	}
 	if p.FetchOnly {
 		return result, fmt.Errorf("product %s is %s; this run is fetch-only", key, result.Miss)
 	}
@@ -347,7 +361,11 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return result, err
 	}
-	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], result.Miss)
+	reason := result.Miss
+	if expected != nil {
+		reason = "reproducing"
+	}
+	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
 	started = time.Now()
 	outputs, err := t.Run(ctx, p.env, directory)
 	result.Timing.ExecuteSeconds = time.Since(started).Seconds()
@@ -374,6 +392,21 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		published[slot] = product.Output{Path: path, MediaType: "application/octet-stream"}
 	}
 	p.local[t.Name] = outputs
+	if expected != nil {
+		var differing []string
+		for slot, digest := range expected {
+			if result.Outputs[slot] != digest {
+				differing = append(differing, fmt.Sprintf("%s: stored %s, rebuilt %s", slot, digest, result.Outputs[slot]))
+			}
+		}
+		if len(differing) > 0 {
+			slices.Sort(differing)
+			return result, fmt.Errorf("rebuilt outputs differ from the stored product:\n  %s", strings.Join(differing, "\n  "))
+		}
+		result.State = StateReproduced
+		p.log(result)
+		return result, nil
+	}
 	result.State = StateExecuted
 	if p.Publish {
 		started = time.Now()

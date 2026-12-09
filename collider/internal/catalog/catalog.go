@@ -42,6 +42,8 @@ func Tasks() []task.Task {
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
 		release.Release("sdk.release", "sdk.export", "sdk.docs"),
+		release.Check("sdk.release-check.macos-arm64", role.MacOS, "sdk.release", ""),
+		release.Check("sdk.release-check.linux-x86_64", role.Linux, "sdk.release", "sdk.release-check.macos-arm64"),
 		vulkan.Generate("vulkan.generate"),
 		generated.Check("vulkan.generated-check", "vulkan.generate", role.MacOS, []string{vulkan.Bindings}),
 		wayland.Generate("wayland.generate"),
