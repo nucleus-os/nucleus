@@ -1323,7 +1323,9 @@ let targets: [Target] =
         .target(
             name: "NucleusShellAuthWire", path: "shell/auth-wire/Sources/NucleusShellAuthWire"),
         .testTarget(
-            name: "NucleusShellAuthWireTests", dependencies: ["NucleusShellAuthWire"],
+            // The tests spawn the helper from beside their own executable.
+            name: "NucleusShellAuthWireTests",
+            dependencies: ["NucleusShellAuthWire", "NucleusShellPamHelper"],
             path: "shell/auth-wire/Tests/NucleusShellInputTests"),
         .target(
             name: "NucleusShellProcessC", path: "shell/shell-kit/Sources/NucleusShellProcessC"),
