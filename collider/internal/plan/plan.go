@@ -59,6 +59,9 @@ type Options struct {
 	// the work. A job that cannot produce a task it names records the
 	// failure for the attempt, and a job awaiting that product stops.
 	Attempt string
+	// Expect holds each task's key as another host derived it, which this
+	// host must derive too: every role computes every key alike.
+	Expect map[string]string
 	// Test narrows the selected test tasks.
 	Test task.TestSelection
 	Log  io.Writer
@@ -562,6 +565,10 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	p.mu.Lock()
 	p.results[t.Name] = result
 	p.mu.Unlock()
+	if want, ok := p.Expect[t.Name]; ok && want != key {
+		return result, fmt.Errorf("this %s host derives key %s, where the run's planning job derived %s: "+
+			"the roles disagree on the task's inputs; compare collider plan --json on both", p.host, key, want)
+	}
 
 	started := time.Now()
 	verified, err := p.lookup(ctx, key)

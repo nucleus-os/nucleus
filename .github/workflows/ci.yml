@@ -54,125 +54,72 @@ jobs:
           # Setup reports this runner against its role from a subdirectory.
           (cd collider/cmd && ../../tools/collider-go-launcher.sh setup)
 
-  # Protected main produces every product on its owning role. All jobs start
-  # at once: each executes the tasks it names and awaits every other task's
-  # product, which the job naming that task publishes with its proof. A job
-  # that fails a task records it, so the jobs awaiting it stop.
-  products-linux:
-    if: &protected github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main'
-    permissions: &publish
+  # One job plans the run: every task hosted CI runs falls in exactly one job,
+  # by role, build group, and role changes, and only the jobs with work run.
+  # It also derives every key, which each job must derive alike.
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      wave-1: ${{ steps.plan.outputs.wave-1 }}
+      wave-2: ${{ steps.plan.outputs.wave-2 }}
+      wave-3: ${{ steps.plan.outputs.wave-3 }}
+      keys: ${{ steps.plan.outputs.keys }}
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the Go toolchain, modules, and build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/nucleus/collider/toolchains
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-${{ hashFiles('collider/cmd/**/*.go', 'collider/internal/**/*.go') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
+            go-${{ runner.os }}-${{ runner.arch }}-
+      - name: Plan the run's jobs
+        id: plan
+        run: |
+          # Keys read Tracy's public headers and the root package's local
+          # swift-java packages.
+          git submodule update --init -- swift-tracy/third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+          tools/collider-go-launcher.sh ci jobs --github-output
+
+  # Protected main runs every job at once: each executes the tasks it names
+  # and awaits every other task's product, which the job naming that task
+  # publishes with its proof. A job that fails a task records it, so the jobs
+  # awaiting it stop.
+  build:
+    needs: plan
+    if: github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' && needs.plan.outputs.jobs != '[]'
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    permissions:
       contents: read
       packages: write
       id-token: write
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
     steps:
-      - &checkout
-        name: Check out the protected revision
+      - name: Check out the protected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Produce this job's tasks
-        uses: ./.github/actions/products
-        with:
-          tasks: skia.prebuilt.linux-x86_64 swift-manifest.linux-x86_64 sdk.skia-bundle.linux wayland.generate wayland.generated-check cef.linux-x86_64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  products-macos:
-    if: *protected
-    permissions: *publish
-    runs-on: xcode-27
-    timeout-minutes: 120
-    steps:
-      - *checkout
-      - name: Produce this job's tasks
-        uses: ./.github/actions/products
-        with:
-          tasks: skia.prebuilt.macos-arm64 swift-manifest.macos-arm64 sdk.skia-framework.macos sdk.docs sdk.export sdk.release sdk.release-check.macos-arm64 sdk.consumer.macos-arm64 vulkan.generate vulkan.generated-check cef.macos-arm64 test.core.macos-arm64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  # The Linux consumer of the SDK release the macOS job publishes.
-  products-linux-consumer:
-    if: *protected
-    permissions: *publish
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    steps:
-      - *checkout
-      - name: Produce this job's tasks
-        uses: ./.github/actions/products
-        with:
-          tasks: sdk.consumer.linux-x86_64 sdk.release-check.linux-x86_64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  # The Linux test jobs each build the root package in one configuration:
-  # debug for the test lanes, release for the gate and benchmarks, and the
-  # runtime products for the development runtime and Tracy.
-  tests-linux:
-    if: *protected
-    permissions: *publish
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    steps:
-      - *checkout
-      - name: Produce this job's tasks
-        uses: ./.github/actions/products
-        with:
-          tasks: wayland.libwayland-current test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.libwayland-current.linux-x86_64 test.wayland-generator.linux-x86_64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  release-linux:
-    if: *protected
-    permissions: *publish
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    steps:
-      - *checkout
-      - name: Produce this job's tasks
-        uses: ./.github/actions/products
-        with:
-          tasks: test.release-gate.linux-x86_64 benchmark.core.linux-x86_64 benchmark.linux.linux-x86_64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  runtime-linux:
-    if: *protected
-    permissions: *publish
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    steps:
-      - *checkout
-      - name: Produce this job's tasks
-        uses: ./.github/actions/products
-        with:
-          tasks: runtime.debug.linux-x86_64 tracy.receivers.linux-x86_64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  # Each sanitizer builds its own debug tree.
-  sanitize-linux:
-    if: *protected
-    permissions: *publish
-    runs-on: ubuntu-26.04
-    timeout-minutes: 150
-    steps:
-      - *checkout
-      - name: Produce this job's tasks
-        uses: ./.github/actions/products
-        with:
-          tasks: sanitize.*
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  # The Android host cross-compiles on the Linux role with the runner's NDK.
-  android:
-    if: *protected
-    permissions: *publish
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    steps:
-      - *checkout
-      # Gradle resolves the Android Gradle plugin and its dependencies from
-      # Maven Central, which rate-limits a runner that fetches them cold.
-      - name: Restore Gradle's distributions and dependency cache
+      - &gradle
+        # Gradle resolves the Android Gradle plugin and its dependencies from
+        # Maven Central, which rate-limits a runner that fetches them cold.
+        name: Restore Gradle's distributions and dependency cache
+        if: contains(matrix.tasks, 'android.project')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
@@ -184,172 +131,83 @@ jobs:
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
-          tasks: skia.prebuilt.android-arm64 android.host android.project
+          tasks: ${{ matrix.tasks }}
+          keys: ${{ needs.plan.outputs.keys }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  # Fresh read-only jobs on both roles derive every key from the checkout's
-  # declarations, with no other-role toolchain, and fetch the verified chain.
-  products-verify:
-    needs: [products-linux, products-macos, products-linux-consumer, tests-linux, android]
+  # A pull request reads the store anonymously and publishes nothing, so its
+  # jobs cannot await each other: they run in waves, and a product a job
+  # changes reaches the later waves as a handoff artifact of this run.
+  contribute-1:
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.wave-1 != '[]'
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-26.04
-            role: linux-x86_64
-          - runner: xcode-27
-            role: macos-arm64
+        include: ${{ fromJSON(needs.plan.outputs.wave-1) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    steps:
-      - name: Check out the protected revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Restore the Go toolchain, modules, and build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.cache/nucleus/collider/toolchains
-            ~/Library/Caches/Nucleus/Collider/toolchains
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/Library/Caches/go-build
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-${{ hashFiles('collider/cmd/**/*.go', 'collider/internal/**/*.go') }}
-          restore-keys: |
-            go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
-            go-${{ runner.os }}-${{ runner.arch }}-
-      - name: Fetch and materialize the verified SDK chain
-        shell: bash
-        run: |
-          git submodule update --init -- swift-tracy/third-party/tracy
-          tools/collider-go-launcher.sh build --fetch-only \
-            --results "$RUNNER_TEMP/results-${{ matrix.role }}.json" \
-            --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" 'sdk.consumer.*' 'sdk.release-check.*' '*.generated-check' 'cef.*' \
-            'test.core.*' 'test.gpu-loader.*' 'test.gpu-headless.*' 'test.libwayland-current.*' 'test.wayland-generator.*' android.project
-          tools/collider-go-launcher.sh ci materialize-sdk "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
-          python3 -I - "$RUNNER_TEMP/results-${{ matrix.role }}.json" <<'PY'
-          import json
-          import sys
-
-          for result in json.load(open(sys.argv[1])):
-              print(result["task"], result["key"], result["state"], result["outputs"], result["timing"])
-              assert result["state"] == "hit", result
-          PY
-          for role in linux-x86_64 macos-arm64; do
-            key="$(python3 -I -c 'import json, sys; print(next(r["key"] for r in json.load(open(sys.argv[1])) if r["task"] == "swift-manifest." + sys.argv[2]))' \
-              "$RUNNER_TEMP/results-${{ matrix.role }}.json" "$role")"
-            tools/collider-go-launcher.sh ci fetch ghcr.io/nucleus-os/products "$key" manifest "$RUNNER_TEMP/$role.json"
-          done
-          python3 -I - "$RUNNER_TEMP" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-
-          root = Path(sys.argv[1])
-          for role, expects_resources in [("linux-x86_64", False), ("macos-arm64", True)]:
-              manifest = json.loads((root / f"{role}.json").read_text())
-              shaders = next(target for target in manifest["targets"] if target["name"] == "EngineShaders")
-              assert bool(shaders["resources"]) == expects_resources, (role, shaders["resources"])
-          PY
-          version="$(cat "$RUNNER_TEMP/sdk/version")"
-          for entry in NucleusSkiaLinux.artifactbundle/info.json NucleusSkia.xcframework/Info.plist Package.swift; do
-            git --git-dir "$RUNNER_TEMP/sdk/nucleus-sdk.git" cat-file -e "$version:$entry"
-          done
-      - name: Keep the resolved results
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: results-${{ matrix.role }}
-          path: ${{ runner.temp }}/results-${{ matrix.role }}.json
-
-  products-compare:
-    needs: products-verify
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - name: Collect both roles' results
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          pattern: results-*
-          merge-multiple: true
-          path: results
-      - name: Compare keys, inputs, and output digests
-        shell: bash
-        run: |
-          python3 -I - results/results-linux-x86_64.json results/results-macos-arm64.json <<'PY'
-          import json
-          import sys
-
-          def load(path):
-              return {r["task"]: (r["key"], r["inputs"], r["outputs"]) for r in json.load(open(path))}
-
-          linux, macos = load(sys.argv[1]), load(sys.argv[2])
-          assert linux.keys() == macos.keys(), (linux.keys(), macos.keys())
-          for task in linux:
-              assert linux[task] == macos[task], task
-              print(task, linux[task][0], linux[task][2])
-          PY
-
-  # A pull request builds the same chain with read-only permissions. A
-  # product it changes travels to the dependent jobs of this run as a
-  # handoff artifact, never through the product store.
-  contributor-linux:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-    runs-on: ubuntu-26.04
-    # A changed product compiles from source.
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - name: Check out the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Build this role's products for the run
+      - *gradle
+      - name: Build this job's tasks for the run
         uses: ./.github/actions/products
         with:
           mode: contributor
-          tasks: swift-manifest.linux-x86_64 sdk.skia-bundle.linux wayland.generated-check cef.linux-x86_64
-          handoff: handoff-linux
+          tasks: ${{ matrix.tasks }}
+          keys: ${{ needs.plan.outputs.keys }}
+          handoff: handoff-${{ matrix.name }}
 
-  contributor-macos:
-    needs: contributor-linux
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-    runs-on: xcode-27
-    # A changed product compiles from source.
-    timeout-minutes: 90
+  contribute-2:
+    needs: [plan, contribute-1]
+    if: github.event_name == 'pull_request' && needs.plan.outputs.wave-2 != '[]' && !cancelled() && !contains(needs.*.result, 'failure')
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.wave-2) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
     steps:
       - name: Check out the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Build this role's products for the run
+      - *gradle
+      - name: Build this job's tasks for the run
         uses: ./.github/actions/products
         with:
           mode: contributor
-          tasks: sdk.consumer.macos-arm64 sdk.release-check.macos-arm64 vulkan.generated-check cef.macos-arm64 test.core.macos-arm64
-          handoff: handoff-macos
+          tasks: ${{ matrix.tasks }}
+          keys: ${{ needs.plan.outputs.keys }}
+          handoff: handoff-${{ matrix.name }}
           import-handoffs: handoff-*
 
-  contributor-linux-consumer:
-    needs: contributor-macos
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-    runs-on: ubuntu-26.04
-    # A changed product compiles from source.
-    timeout-minutes: 90
+  contribute-3:
+    needs: [plan, contribute-2]
+    if: github.event_name == 'pull_request' && needs.plan.outputs.wave-3 != '[]' && !cancelled() && !contains(needs.*.result, 'failure')
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.wave-3) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
     steps:
       - name: Check out the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Build this role's products for the run
+      - *gradle
+      - name: Build this job's tasks for the run
         uses: ./.github/actions/products
         with:
           mode: contributor
-          tasks: sdk.consumer.linux-x86_64 sdk.release-check.linux-x86_64
+          tasks: ${{ matrix.tasks }}
+          keys: ${{ needs.plan.outputs.keys }}
+          handoff: handoff-${{ matrix.name }}
           import-handoffs: handoff-*

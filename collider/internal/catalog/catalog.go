@@ -72,7 +72,7 @@ func Tasks() []task.Task {
 		// The suites that need an Apple GPU family, which hosted runners lack.
 		swifttest.Task(swifttest.Lane{
 			Name: "test.apple-gpu.macos-arm64", Role: role.MacOS, Products: appleGPUTests,
-			Manifest: producers.MacOSManifest, Skia: macOSPrebuilt.Name,
+			Manifest: producers.MacOSManifest, Skia: macOSPrebuilt.Name, Hardware: "an Apple GPU family",
 		}),
 		swifttest.Task(linuxLane(swifttest.Lane{
 			Name: "test.core.linux-x86_64", Exclude: linuxExcludedTests,
@@ -94,7 +94,7 @@ func Tasks() []task.Task {
 		// hosted runners lack: it runs on hardware.
 		swifttest.Task(linuxLane(swifttest.Lane{
 			Name: "test.gpu-drm.linux-x86_64", Products: []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
-			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true,
+			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, Hardware: "a GPU's DRM render node",
 			Tools: []string{"mesa-vulkan-drivers"},
 		}, linuxPrebuilt.Name)),
 		wayland.Current("wayland.libwayland-current"),
@@ -137,7 +137,21 @@ func Tasks() []task.Task {
 		}
 		tasks = append(tasks, swifttest.Task(lane))
 	}
+	for index := range tasks {
+		if group, ok := groups[tasks[index].Name]; ok {
+			tasks[index].Group = group
+		}
+	}
 	return tasks
+}
+
+// groups place the tasks that build their own trees beside the lanes that
+// build the same: the Android host's toolchain, the debug test lanes, and
+// the development runtime's products.
+var groups = map[string]string{
+	"skia.prebuilt.android-arm64": "android", "android.host": "android", "android.project": "android",
+	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-current": "tests",
+	"runtime.debug.linux-x86_64": "runtime", "tracy.receivers.linux-x86_64": "runtime",
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a

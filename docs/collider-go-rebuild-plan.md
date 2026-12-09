@@ -664,15 +664,25 @@ in turn. The concurrent layout lands with these changes:
   provenance statement, signed with an ephemeral key Fulcio certifies for the
   job's OIDC identity and logged in Rekor, attached as the manifest's
   referrer and verified before the task completes. No workflow step signs.
-- Every protected job starts at once with `--await`: it executes the tasks it
-  names on its own role and waits for every other product, which the job
-  naming it publishes. A job that cannot produce a named task records the
+- The workflow names no task. `collider ci jobs` plans every hosted task in
+  one job and divides them among jobs by role, build group (a test
+  configuration, a sanitizer, the Android toolchain, the development
+  runtime), and the role changes on each task's longest dependency path, so
+  each job builds one tree and every task falls in exactly one job. A task
+  that needs hardware no hosted runner has names it and stays out. Only the
+  jobs with work run, so an unchanged push ends after the planning job.
+- On protected main every planned job starts at once with `--await`: it
+  executes the tasks it names and waits for every other product, which the
+  job naming it publishes. A job that cannot produce a named task records the
   failure for the run attempt in the product store, and the jobs awaiting it
-  stop with that reason.
-- The Linux test work splits by build configuration into the debug test
-  lanes, the release gate and benchmarks, and the development runtime with
-  Tracy, so each job builds the root package once. A Linux test product runs
-  with `--skip-build` after its runner target is built.
+  stop with that reason. A pull request, which cannot publish, runs the same
+  jobs in waves, passing changed products forward as handoff artifacts.
+- Every job must derive the keys the planning job derived, so a disagreement
+  between roles fails at the task it concerns. That replaces the separate
+  read-only verification and comparison jobs; the Reproduce workflow still
+  rebuilds and compares every product on dispatch.
+- A Linux test product runs with `--skip-build` after its runner target is
+  built.
 
 **Gate.** Record before-and-after timings for the same workloads, with
 equivalent runner and cache conditions. Keep the simplest job layout that

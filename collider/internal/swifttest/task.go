@@ -59,6 +59,8 @@ type Lane struct {
 	Measure bool
 	// Release builds the lane optimized, as shipped code runs.
 	Release bool
+	// Hardware names what the lane needs that no hosted runner has.
+	Hardware string
 }
 
 // sanitizerOptions are each sanitizer's runtime options.
@@ -88,12 +90,14 @@ func Task(lane Lane) task.Task {
 		tools = append([]string{"xcode"}, lane.Tools...)
 	}
 	return task.Task{
-		Name:    lane.Name,
-		Role:    lane.Role,
-		Needs:   lane.needs(),
-		Recipe:  recipe,
-		Outputs: lane.outputs(),
-		Tools:   tools,
+		Name:     lane.Name,
+		Role:     lane.Role,
+		Group:    lane.group(),
+		Hardware: lane.Hardware,
+		Needs:    lane.needs(),
+		Recipe:   recipe,
+		Outputs:  lane.outputs(),
+		Tools:    tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			products, closure, err := lane.resolve(ctx, env)
 			if err != nil {
@@ -307,6 +311,18 @@ func Task(lane Lane) task.Task {
 			}
 			return outputs, nil
 		},
+	}
+}
+
+// group is the lane's build configuration: each builds its own tree.
+func (lane Lane) group() string {
+	switch {
+	case lane.Sanitizer != "":
+		return "sanitize-" + lane.Sanitizer
+	case lane.Release || lane.Measure:
+		return "release"
+	default:
+		return "tests"
 	}
 }
 

@@ -13,8 +13,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 )
 
-// ciCommand groups the plumbing hosted CI runs between its jobs: proof
-// attachment, product inspection and transfer, and SDK snapshots.
+// ciCommand groups the plumbing hosted CI runs: the run's job plan, product
+// verification, inspection, and transfer, and SDK snapshots.
 func ciCommand() *cobra.Command {
 	var trustedRoot string
 	group := &cobra.Command{Use: "ci", Short: "Product and SDK plumbing for hosted CI"}
@@ -40,7 +40,7 @@ func ciCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, fetchProductCommand(), inspectProductCommand(), materializeSDKCommand())
+	group.AddCommand(check, jobsCommand(), fetchProductCommand(), inspectProductCommand(), materializeSDKCommand())
 	return group
 }
 

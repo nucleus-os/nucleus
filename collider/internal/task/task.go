@@ -36,6 +36,13 @@ type Task struct {
 	Inputs func(context.Context, *Env) (identity.Inputs, error)
 	// Run writes each declared output under directory and returns its path.
 	Run func(ctx context.Context, env *Env, directory string) (map[string]string, error)
+	// Group gathers the tasks of a role that hosted CI builds together,
+	// because they build the same tree: a test configuration, a sanitizer,
+	// or a platform. The role's other tasks share the empty group.
+	Group string
+	// Hardware names what the task needs that no hosted runner has; hosted
+	// CI does not run it.
+	Hardware string
 }
 
 // Env is what the planner gives a task while it resolves and runs.

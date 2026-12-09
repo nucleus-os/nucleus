@@ -19,6 +19,9 @@ inputs:
   token:
     description: Registry token with packages write access, for publish mode
     default: ''
+  keys:
+    description: The run's planned keys, which this job must derive alike
+    default: ''
   await:
     description: How long publish mode waits for products other jobs publish
     default: 100m
@@ -74,11 +77,16 @@ runs:
         TASKS: ${{ inputs.tasks }}
         MODE: ${{ inputs.mode }}
         IMPORTED: ${{ inputs.import-handoffs }}
+        KEYS: ${{ inputs.keys }}
       run: |
         # The SDK source closure reads Tracy's public headers, and resolving the
         # root package reads its local swift-java packages.
         git submodule update --init -- swift-tracy/third-party/tracy \
           third-party/swift-java third-party/swift-java-jni-core
+        if [[ -n "$KEYS" ]]; then
+          printf '%s' "$KEYS" > "$RUNNER_TEMP/keys.json"
+          printf 'COLLIDER_EXPECT_KEYS=%s\n' "$RUNNER_TEMP/keys.json" >> "$GITHUB_ENV"
+        fi
         handoff=()
         if [[ -n "$IMPORTED" ]]; then
           handoff=(--handoff "$RUNNER_TEMP/handoff-in")
@@ -88,7 +96,8 @@ runs:
         # whether any does, without fetching or failing on a miss.
         if [[ "$MODE" != reproduce ]]; then
           # shellcheck disable=SC2086
-          tools/collider-go-launcher.sh plan --json "${handoff[@]}" $TASKS > "$RUNNER_TEMP/plan.json"
+          tools/collider-go-launcher.sh plan --json "${handoff[@]}" \
+            ${KEYS:+--expect-keys "$RUNNER_TEMP/keys.json"} $TASKS > "$RUNNER_TEMP/plan.json"
           if jq -e 'all(.[]; .state == "hit" or .state == "cached" or .state == "handed off")' "$RUNNER_TEMP/plan.json" > /dev/null; then
             printf 'hit=true\n' >> "$GITHUB_OUTPUT"
           fi
@@ -127,7 +136,7 @@ runs:
       run: |
         # shellcheck disable=SC2086
         tools/collider-go-launcher.sh build --publish --await "$AWAIT" \
-          --results "$RUNNER_TEMP/results.json" $TASKS
+          ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build the contributor's products
       id: contributor
       if: inputs.mode == 'contributor'
@@ -141,6 +150,7 @@ runs:
         fi
         # shellcheck disable=SC2086
         tools/collider-go-launcher.sh build "${handoff[@]}" \
+          ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} \
           --export-handoff "$RUNNER_TEMP/handoff-out" --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Hand this job's products to the rest of the run
       id: export-handoff

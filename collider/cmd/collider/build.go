@@ -34,7 +34,7 @@ func planCommand() *cobra.Command { return resolveCommand(modePlan) }
 
 func resolveCommand(mode mode) *cobra.Command {
 	var options plan.Options
-	var repositoryName, trustedRoot, resultsPath, handoffIn, handoffOut string
+	var repositoryName, trustedRoot, resultsPath, handoffIn, handoffOut, expectPath string
 	var outputs []string
 	var asJSON bool
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
@@ -85,6 +85,15 @@ func resolveCommand(mode mode) *cobra.Command {
 		}
 		if options.Await > 0 && os.Getenv("GITHUB_RUN_ID") != "" {
 			options.Attempt = os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT")
+		}
+		if expectPath != "" {
+			data, err := os.ReadFile(expectPath)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal(data, &options.Expect); err != nil {
+				return fmt.Errorf("read %s: %w", expectPath, err)
+			}
 		}
 		if handoffIn != "" {
 			if options.Handoff, err = product.OpenHandoff(handoffIn); err != nil {
@@ -142,6 +151,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.StringVar(&resultsPath, "results", "", "Write each task's result, with its key's canonical inputs, as JSON")
+	flags.StringVar(&expectPath, "expect-keys", "", "Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them")
 	flags.StringVar(&handoffIn, "handoff", "", "Resolve other roles' misses from the results an earlier job of this contributor run exported")
 	if mode == modePlan {
 		flags.BoolVar(&asJSON, "json", false, "Print the results as JSON instead of a table")
