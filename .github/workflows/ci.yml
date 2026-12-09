@@ -52,8 +52,6 @@ jobs:
           tools/collider-go-launcher.sh --go-tool test -race ./...
           tools/collider-go-launcher.sh doctor
           (cd collider/cmd && ../../tools/collider-go-launcher.sh status)
-      - name: Measure launcher startup
-        run: tools/measure-collider-go-launcher.sh
 
   # Protected main produces the SDK chain on its owning roles. A hit skips
   # toolchain installation and execution; one signing proves every product a
