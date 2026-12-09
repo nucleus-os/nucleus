@@ -64,9 +64,6 @@ private let fixtureSwiftPackageRoot = FilePath("/workspace")
 private let fixtureJavaScriptWorkspace =
     ReactNativeColliderRecipe
     .javaScriptWorkspace(cacheRoot: FilePath("/cache"))
-private let fixtureCodegenRoot =
-    ReactNativeColliderRecipe
-    .codegenRoot(cacheRoot: FilePath("/cache"))
 private let fixtureRepositoryRoot = FilePath(
     URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
@@ -2088,7 +2085,7 @@ private func artifactInput(
     let nativeArtifacts = try ReactNativeColliderRecipe.publishNativeSDK(
         root: root,
         nodeModules: fixtureJavaScriptWorkspace,
-        codegen: fixtureCodegenRoot,
+        codegen: codegen.output,
         sdkRoot: sdkRoot,
         target: target,
         dependencies: dependencies,
@@ -2096,10 +2093,12 @@ private func artifactInput(
         prebuilt: fixtureReactNativePrebuilt(target))
     let native = nativeArtifacts.task
 
-    // The SDK links the installed prebuilt and never reaches a build of it.
+    // The SDK links the installed prebuilt and never reaches a build of it,
+    // and it consumes the library codegen whose headers it links.
     #expect(
         Set(native.dependencies) == [
             TaskID(rawValue: "rn.boost"),
+            TaskID(rawValue: "rn.codegen"),
             TaskID(rawValue: "rn.javascript-dependencies"),
             TaskID(rawValue: "native-deps.react-native.linux-x86_64"),
         ])

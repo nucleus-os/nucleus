@@ -241,7 +241,7 @@ public enum ReactNativeColliderRecipe {
                 root: root,
                 nodeModules: javaScriptWorkspace(cacheRoot: context.cacheRoot)
                     .appending("node_modules"),
-                codegen: codegenRoot(cacheRoot: context.cacheRoot),
+                codegen: codegen.output,
                 sdkRoot: native.nativeSDK(for: target),
                 target: target,
                 dependencies: javascript.nodeModules,
@@ -966,7 +966,7 @@ public enum ReactNativeColliderRecipe {
     package static func publishNativeSDK(
         root: FilePath,
         nodeModules: FilePath,
-        codegen: FilePath,
+        codegen: ArtifactReference,
         sdkRoot: FilePath,
         target: NativeLinuxTarget,
         dependencies: ArtifactReference,
@@ -1021,7 +1021,8 @@ public enum ReactNativeColliderRecipe {
                 ),
                 (
                     "include/rn-library-codegen",
-                    codegen.appending("android/app/build/generated/source/codegen/jni").string
+                    codegen.path.appending("android/app/build/generated/source/codegen/jni")
+                        .string
                 ),
             ]
         var builder = TaskBuilder(
@@ -1029,6 +1030,9 @@ public enum ReactNativeColliderRecipe {
             component: ComponentID(rawValue: "rn"))
         builder.consume(prebuilt)
         builder.consume(dependencies)
+        // The library codegen headers are linked, not copied, so the SDK
+        // consumes the task that writes them.
+        builder.consume(codegen)
         builder.consume(boost)
         // The tree itself, so a build through these links changes identity
         // with the prebuilt rather than only with the links' text.

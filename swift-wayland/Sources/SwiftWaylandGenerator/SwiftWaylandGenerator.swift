@@ -811,7 +811,9 @@ package enum SwiftWaylandGenerator {
                     let emitsEvents = !isLibwaylandBootstrap && !iface.events.isEmpty
                     let P = upperCamel(iface.name)
                     var source = SwiftSourceFileBuilder()
-                    source.addImport("WaylandServerC", packageAccess: emitsEvents)
+                    // Event senders call the C façades only in their bodies, so
+                    // no package declaration names a WaylandServerC type.
+                    source.addImport("WaylandServerC")
                     source.addImport("WaylandServer", packageAccess: true)
                     let usesProtocolValues =
                         iface.enumerations.contains { $0.name == "error" }
