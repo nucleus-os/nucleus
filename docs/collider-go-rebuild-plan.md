@@ -68,9 +68,11 @@ the latest failure. Record interrupted runs after process death. Implement
 machine-output, and Actions reporting contracts, including credential
 scrubbing, safe workflow annotations, and per-task failure groups.
 
-Exercise the Go launcher directly in the rebuild checks until the Phase 5
-cutover. Swift continues to serve ordinary invocations during the port. Run
-Go tests on both roles as soon as the module exists.
+Run Go-only CI on both roles for main and pull requests throughout the
+port. Suspend the Swift-driven verification sweep, contributor checks, and
+SDK publication. Keep the Swift sources available as a reference for the
+port. Phase 2 adds an admitted Go-only hosted job for the SDK dependency-chain
+proof.
 
 **Gate.** Launch from nested directories in two worktrees with different
 Collider sources and confirm each executes its own code. Time the actual
@@ -235,7 +237,8 @@ changed role-specific manifest metadata. Imported results stay scoped to that
 run. Trusted publishing and release assembly accept only the protected-main
 evidence required by the [CI architecture](ci-architecture.md).
 
-**Gate.** Compare Go and Swift on the same revision on both roles. Check
+**Gate.** Compare Go and Swift on the same revision on both roles using recorded Swift baseline evidence
+or reference builds outside hosted CI. Check
 selected tasks, lane and filter coverage, generated files, SDK release file
 lists and content digests, and builds of real consumer fixtures. Identify
 allowed build metadata differences field by field. Run two worktrees while
@@ -275,9 +278,10 @@ production dry run with the retained release inventory before enabling it.
 
 ## Phase 5 — Replace the Swift Collider
 
-Switch the installed shim, role jobs, cross-role consumers, contributor
-verification, SDK assembly, and hygiene to the Go module. Use the existing
-protected-main admission and publication boundaries. Remove the role-index
+Switch the installed shim to Go. Restore the full hosted sweep, cross-role
+consumers, contributor verification, SDK assembly and publication, and
+hygiene with Go Collider. Restore the protected-main admission and
+publication boundaries. Remove the role-index
 handoff once **every** cross-role consumer resolves its verified inputs on a
 fresh host. New task keys get products through ordinary execution on the
 owning role. Budget for the first cold sweep.

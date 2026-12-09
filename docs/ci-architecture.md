@@ -1,5 +1,11 @@
 # CI Architecture
 
+During the [Collider Go rebuild](collider-go-rebuild-plan.md), hosted CI
+runs Go Collider checks on macOS and Linux for main and pull requests.
+The full verification and publication contracts below resume at Go cutover.
+Phase 2 exercises protected-main admission and attestation for the Go SDK
+dependency-chain proof.
+
 Every CI job runs on a GitHub-hosted runner. No machine the project owns runs
 an Actions runner, holds a builder account, or keeps state a CI job depends on.
 Collider runs in-process in the invoking account against that account's own

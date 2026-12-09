@@ -62,14 +62,13 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   directly. Each host builds its own role (macOS, or Linux x86_64 with
   Android) and fetches the other role's tasks from CI's attested product
   store; [CI architecture](docs/ci-architecture.md) defines both.
-- Protected-main CI runs the full graph on every pushed revision that changes
-  more than Markdown. A Markdown-only push starts no run and supersedes none;
-  the run for the last source-changing revision stands. Keep local runs to
-  what you changed, push, read the CI result for that revision, and say which
-  tests you ran locally and which are left to CI. A filtered run never counts
-  as the full gate.
+- During the [Go rebuild](docs/collider-go-rebuild-plan.md), hosted CI runs
+  only Go Collider checks on macOS and Linux. The full Nucleus sweep and SDK
+  publication resume with the Go cutover. Check the hosted result for each
+  pushed source revision and distinguish it from the full gate. A Markdown-only
+  push starts no run.
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
-  hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI
+  hook runs `tools/check-hygiene.sh --changes` over what the push sends; the full CI sweep
   runs the same checks over the whole tree (Swift formatting, the Collider
   skill against Collider's command grammar, the React Native workspace's
   Prettier, ESLint, and `tsc`, and `shellcheck`). `--fix` rewrites what is
