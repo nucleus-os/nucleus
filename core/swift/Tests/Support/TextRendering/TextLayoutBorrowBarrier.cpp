@@ -124,10 +124,12 @@ bool TextLayoutBorrowBarrier::waitUntilBodyCompleted() const {
   if (!impl_) {
     return false;
   }
+  // The body completes before the borrow returns its result, so waiting for
+  // the borrow to finish is what makes borrowSucceeded() meaningful.
   std::unique_lock lock(impl_->mutex);
   impl_->condition.wait(
       lock,
-      [&] { return impl_->completed; });
+      [&] { return impl_->finished; });
   return impl_->completed;
 }
 
