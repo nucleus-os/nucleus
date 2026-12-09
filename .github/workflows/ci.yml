@@ -144,15 +144,20 @@ jobs:
         run: >-
           echo "id=$({ xcrun swift --version 2>/dev/null || true; xcrun clang --version 2>/dev/null || true; }
           | shasum -a 256 | cut -c1-16)" >> "${GITHUB_OUTPUT}"
+      # Restored here and saved by the save step after the job's verification,
+      # whether it passed or failed: they only speed compilation up, so a
+      # failed run's caches are as good as a passing one's, and most runs fail
+      # or are superseded before a whole job could succeed.
       - &compiler-cache
         name: Restore the compiler caches
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        id: compiler-caches
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: |
+          path: &compiler-cache-paths |
             ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/host-ccache
             ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/workspaces/*-ccache-*
             ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/swift-compilation-cache
-          key: compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ steps.toolchain.outputs.id }}-${{ github.sha }}
+          key: &compiler-cache-key compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ steps.toolchain.outputs.id }}-${{ github.sha }}
           restore-keys: compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ steps.toolchain.outputs.id }}-
       # Collider's executable and the launcher's record of the sources it was
       # built from, keyed by those sources. On a hit the launcher's fingerprint
@@ -224,6 +229,14 @@ jobs:
           NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
         run: >-
           collider verify all --role-index "${RUNNER_TEMP}/role-index.json"
+      # A cancelled run is skipped: its compilers were killed mid-write.
+      - &save-compiler-cache
+        name: Save the compiler caches
+        if: ${{ !cancelled() && steps.compiler-caches.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: *compiler-cache-paths
+          key: *compiler-cache-key
       # The other role fetches this role's products through these identities
       # in the cross-role stage; it never hashes this role's tasks itself.
       - &role-index
@@ -308,6 +321,7 @@ jobs:
       - name: Verify protected main provenance
         run: collider check protected-main-source
       - *verify
+      - *save-compiler-cache
       - *role-index
       - *subjects
       - *attest
@@ -351,6 +365,7 @@ jobs:
             indexes+=(--other-role-index "${index}")
           done
           collider verify all "${indexes[@]}"
+      - *save-compiler-cache
       - *subjects
       - *attest
 
@@ -377,6 +392,7 @@ jobs:
           pattern: role-index-Linux-*-${{ github.run_id }}
           path: ${{ runner.temp }}/other-role
       - *cross-role
+      - *save-compiler-cache
       - *subjects
       - *attest
 
