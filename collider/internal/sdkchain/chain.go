@@ -95,10 +95,6 @@ type chain struct {
 }
 
 type prerequisites struct {
-	SkiaLinuxPrebuilt struct {
-		Task     string `json:"task"`
-		Manifest string `json:"manifest"`
-	} `json:"skiaLinuxPrebuilt"`
 	SkiaXCFramework struct {
 		URL    string `json:"url"`
 		SHA256 string `json:"sha256"`

@@ -1,8 +1,4 @@
 {
-  "skiaLinuxPrebuilt": {
-    "task": "native-deps.skia.linux-x86_64",
-    "manifest": "sha256:ca3720c24f256e3c296a857c48bf8621c19466a13c469c98ae488549a79a6f52"
-  },
   "skiaXCFramework": {
     "url": "https://github.com/nucleus-os/nucleus-sdk/releases/download/nucleus-skia-7b0fdaf9885fa01f/NucleusSkia.xcframework.zip",
     "sha256": "db068d520947809c9c5de55b435c6a800a33264f716325bc3fe6e5ebd5b73ace"
