@@ -89,10 +89,11 @@ until Phase 3, which isolates the semantic change from the executor move.
 Introduce one dedicated render executor for each render device. Move
 `RenderCore`, `FrameDriver`, the Graphite context, the submission queue,
 presentation backends, imported client images, cache registries, scanout
-targets, and GPU retirement state onto it. The compositor and Android hosts
-submit typed snapshot, output, resource, capture, session, and shutdown
-messages; completions return typed `Sendable` results through the existing
-thread-safe wake mechanism and are applied on the main actor.
+targets, and GPU retirement state onto it. The compositor, the macOS and Linux
+application hosts, and the Android host submit typed snapshot, output,
+resource, capture, session, and shutdown messages; completions return typed
+`Sendable` results through the existing thread-safe wake mechanism and are
+applied on the main actor.
 
 Make owner-thread checks explicit at the Swift/C++ façade in debug and
 sanitizer configurations. Every Graphite recorder and every C++ RAII value is
@@ -114,7 +115,40 @@ sanitizer tests. Exercise repeated bring-up and shutdown and device-loss failure
 paths. Run the applicable `collider test runtime`, `collider test gpu-headless`,
 `collider test gpu-drm`, and `collider test android` selections.
 
-## Phase 4: Split preparation, recording, and submission
+## Phase 4: Animate and scroll on the render executor
+
+Animations and scroll physics advance on the render executor, so they keep
+moving while the main actor is busy, as Core Animation's render server and a
+browser's compositor thread move them. React renders on the main actor under
+the [NitroUI platform plan](nitro-ui-platform-plan.md), so this is what keeps
+an application's motion smooth while it renders.
+
+- **Animations are intent.** The main actor commits each animation to the
+  snapshot as its property, its from and to values, its timing curve or
+  spring, and its start time. The render executor evaluates every running
+  animation at each frame's target presentation time. The main actor's views
+  hold model values, as Core Animation's model layers do; completion, and the
+  presented value of an interrupted animation, return as revision-bearing
+  messages applied on the main actor.
+- **Momentum is presentation state.** Input that drags or wheels a scroll view
+  reaches it through the main actor, which publishes the new offset and
+  velocity. Deceleration, bounce, and snapping then run on the render
+  executor, which reports the settled offset back. A drag that interrupts
+  momentum starts from the presented offset.
+- **Scroll-linked effects follow the presented offset.** Sticky headers and
+  transforms bound to a scroll offset evaluate on the render executor.
+- **Every host.** The compositor, the macOS and Linux application hosts, and
+  Android present this way.
+
+Gate: with the main actor blocked for 500 ms by a synthetic task, a running
+spring animation and a fling's deceleration keep presenting at the display's
+rate with no missed deadline, and their completions arrive once the main
+actor resumes; a drag that interrupts momentum begins from the presented
+offset; a sticky header holds its position during momentum; pixel tests match
+the same animations evaluated before this phase. Run the applicable
+`collider test runtime` and `collider test gpu-headless` selections.
+
+## Phase 5: Split preparation, recording, and submission
 
 Replace the monolithic frame call with three explicit contracts:
 
@@ -146,7 +180,7 @@ semantics and `PreparedFrame`, stale-work cancellation tests, backdrop and
 vibrancy ordering tests, direct-scanout tests, multi-output tests, and pixel
 comparisons for representative scenes.
 
-## Phase 5: Add deadline-driven scheduling and bounded back pressure
+## Phase 6: Add deadline-driven scheduling and bounded back pressure
 
 Make every output presentation request carry a target presentation timestamp,
 CPU submission deadline, refresh interval, variable-refresh state, and allowed
@@ -170,7 +204,7 @@ animation, and two outputs with different refresh rates. Benchmark evidence
 must show bounded prepared-frame age and queue depth and no regression in
 commit-to-present or input/Wayland dispatch latency.
 
-## Phase 6: Record independent producer work concurrently
+## Phase 7: Record independent producer work concurrently
 
 Add a bounded Graphite recording pool only after the stage evidence identifies
 producer recording as material. Create one Graphite recorder per worker and
@@ -198,7 +232,7 @@ device-loss and cancellation tests, thread-sanitizer coverage, GPU pixel tests,
 and memory-pressure benchmarks. Keep concurrency only where benchmark evidence
 improves the CPU-bound scenes without regressing simple or GPU-bound scenes.
 
-## Phase 7: Pipeline independent outputs
+## Phase 8: Pipeline independent outputs
 
 Snapshot and tick the scene once per presentation epoch, then prepare damaged
 outputs independently. Give each output distinct prepared-frame state,
@@ -219,7 +253,7 @@ simultaneous capture, direct scanout on one output with composition on another,
 and device retirement. The two-output benchmark must demonstrate overlapping
 CPU preparation while preserving deterministic queue and pageflip accounting.
 
-## Phase 8: Consolidate the public rendering API and durable contract
+## Phase 9: Consolidate the public rendering API and durable contract
 
 Delete the synchronous main-actor renderer entry points, `MainActor.assumeIsolated`
 render calls, direct retained-store dependencies, and compatibility wrappers

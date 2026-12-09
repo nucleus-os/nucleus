@@ -1,6 +1,8 @@
 # React Native networking, WebSocket, and Blob plan
 
-Status: active; Phases 1–3 are complete and Phase 4 remains.
+Status: superseded by the [NitroUI platform plan](nitro-ui-platform-plan.md).
+Its Swift transports move to that plan's Phase 6, and its Phase 10 deletes
+React Native's networking modules and this document.
 
 ## Invariant
 

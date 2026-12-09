@@ -1,6 +1,8 @@
 # React Native platform completion plan
 
-Status: active. Phases 1 through 3 are complete; Phases 4 through 6 are implemented, awaiting their gates; Phase 7 follows Phase 2 of the NucleusUI desktop foundations plan, and Phase 8 follows its Phase 1.
+Status: superseded by the [NitroUI platform plan](nitro-ui-platform-plan.md).
+The NucleusUI view extensions its phases made stay; Phase 10 of that plan
+deletes its React Native code and this document.
 
 ## Invariant
 

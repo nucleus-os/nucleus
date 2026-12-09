@@ -40,8 +40,8 @@ on the command line.
   produce a usable interface.
 - **Product scope.** `Nucleus` and `NucleusFoundation` on macOS first.
   `NucleusDesktop` and the Linux products join in Phase 7.
-  `NucleusReactRuntime` and `NitroModules` join on both platforms through
-  the [React Native SDK plan](react-native-sdk-plan.md).
+  `NucleusNitroUI` and `NitroModules` join on both platforms through
+  the [NitroUI SDK plan](nitro-ui-sdk-plan.md).
 - **No binary target in the development manifest.** SwiftPM refuses to load a
   manifest whose local binary target is missing. The development manifest keeps linking through the
   native SDK Collider supplies; only the generated manifest declares binary

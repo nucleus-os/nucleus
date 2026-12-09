@@ -88,18 +88,18 @@ actor by the thread-safe mount consumer. The main actor reaches JavaScript
 only by queuing work on the JavaScript thread; the JavaScript thread reaches
 the main actor through the runtime's main queue. A runtime paused in the
 debugger stops only its JavaScript thread. The
-[JavaScript thread plan](react-native-javascript-thread-plan.md) owns the
-remaining gates.
+[NitroUI platform plan](nitro-ui-platform-plan.md) replaces this threading
+model with React on the main actor and deletes it in its Phase 10.
 
 ### React Native modules
 
-Native code becomes callable from JavaScript through
-[Nitro](nitro-plan.md). Until Phase 3 of that plan moves them, first-party
-modules are C++ TurboModules registered in `ReactRuntimeHost`. A module is
-behaviorally implemented, deliberately absent so its first consumer fails
-clearly, or platform-inapplicable behind React Native's platform guard; no
-module registers a fake success implementation to satisfy `getEnforcing`.
-Each registration carries a headless Hermes lookup and behavior test.
+First-party modules are C++ TurboModules registered in `ReactRuntimeHost`,
+until Phase 10 of the [NitroUI platform plan](nitro-ui-platform-plan.md)
+deletes React Native. A module is behaviorally implemented, deliberately absent
+so its first consumer fails clearly, or platform-inapplicable behind React
+Native's platform guard; no module registers a fake success implementation to
+satisfy `getEnforcing`. Each registration carries a headless Hermes lookup and
+behavior test.
 
 ### React Native networking
 

@@ -27,8 +27,8 @@ and Detour for navigation mesh baking, queries, and crowds. Engine code owns
 the integration, the data formats, and everything the rendering differentiates.
 
 Audio is not an engine module. Games build their soundscapes from
-`react-native-audio-api`'s Web Audio nodes, and Phase 7 adds what those nodes
-lack for a 3D game.
+`nitro-audio-api`'s Web Audio nodes, and Phase 7 adds what those nodes lack
+for a 3D game.
 
 These modules build on the scene, renderer, and physics of the
 [engine core plan](nucleus-engine-core-plan.md), the objects of the scripting
@@ -62,21 +62,20 @@ A first-person camera renders the player's arms and held tools as a view model:
 a separate pass with its own field of view and near plane, depth-tested against
 itself and composited over the world, lit by the world's lights and probes, and
 casting no shadow into the scene. A tool's readout (charge, mode, warnings) is a
-React Native surface rendered into a texture on the tool's mesh.
+NitroUI surface rendered into a texture on the tool's mesh.
 
-A piloted machine is the same model at a larger scale. Its cockpit renders as an
-interior view model around the camera, its instruments are React Native
-surfaces on the cockpit's meshes, and its canopy takes the same rain and
-condensation as a helmet visor. A walking machine's legs place their feet with
-IK against the ground, and its gait follows its Jolt body; animation never
-moves the body. A driven vehicle is a Jolt wheeled or tracked vehicle
-constraint, with suspension and traction that depends on the ground's
-material; its cab is the same interior view model with React Native
-instruments and a wet windscreen. A buoyant aircraft is a Jolt body with lift,
-drag, thrust, and trim forces computed at each physics step from the wind
-field, with lift tied to an envelope parameter the game sets, so damage that
-costs lift is a parameter change; its docking reads closing speed and
-alignment from the two bodies.
+A piloted machine is the same model at a larger scale. Its cockpit renders as
+an interior view model around the camera, its instruments are NitroUI surfaces
+on the cockpit's meshes, and its canopy takes the same rain and condensation as
+a helmet visor. A walking machine's legs place their feet with IK against the
+ground, and its gait follows its Jolt body; animation never moves the body. A
+driven vehicle is a Jolt wheeled or tracked vehicle constraint, with suspension
+and traction that depends on the ground's material; its cab is the same
+interior view model with NitroUI instruments and a wet windscreen. A buoyant
+aircraft is a Jolt body with lift, drag, thrust, and trim forces computed at
+each physics step from the wind field, with lift tied to an envelope parameter
+the game sets, so damage that costs lift is a parameter change; its docking
+reads closing speed and alignment from the two bodies.
 
 Gate: a character walks, runs, turns, and climbs slopes with grounded feet;
 clip events arrive at their authored clip times at 30, 60, and 120 frames per
@@ -173,19 +172,18 @@ tracks are still there when the player returns.
 
 ## Phase 7 — Spatial audio on Web Audio
 
-`react-native-audio-api`'s panner implements only the equal-power panning
-model, so headphone listeners cannot place a sound above, below, or behind
-them.
+`nitro-audio-api`'s panner implements only the equal-power panning model, so
+headphone listeners cannot place a sound above, below, or behind them.
 
 - **HRTF.** The library's `PannerNode` gains the HRTF panning model the Web
   Audio specification defines, convolving each source with head-related
   impulse responses interpolated by direction. The change is offered
   upstream and carried meanwhile as a `nucleus-os` fork of the library at the
   version the SDK pins.
-- **Positions from the engine.** A game reads its listener's and sources'
-  transforms from the engine and sets the panners' positions and
-  orientations with the library's parameter ramps, so moving sources glide
-  between JavaScript frames instead of stepping.
+- **Positions from the engine.** The library installs into an engine's
+  render-thread runtime, so a frame listener sets the listener's and panners'
+  positions and orientations from the engine's transforms every frame, with
+  the library's parameter ramps gliding between frames.
 - **Built from nodes.** Distance attenuation, occlusion from Jolt ray queries
   driving a low-pass filter, reverb zones as convolvers crossfaded by
   position, buses with ducking, and streamed music and ambience are the
@@ -226,9 +224,9 @@ and resumed rebuilds the same stage with the player's carried state.
 ## Phase 9 — Prove the foundations in one playable run
 
 A generated run becomes a playable slice built only on engine modules and a
-React Native application: a first-person character with a view model, a
+NitroUI application: a first-person character with a view model, a
 piloted aircraft flown through wind to dock at a generated station, a creature
-with perception, one encounter, a conversation in React Native UI, and an end
+with perception, one encounter, a conversation in NitroUI, and an end
 to the run that keeps persistent state.
 
 Gate: a person plays the slice from start to finish on several seeds without a

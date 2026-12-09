@@ -70,53 +70,50 @@ The published SDK builds on Linux with a stock Swift toolchain, as on macOS.
    manifest closure, the static-library artifact bundle, and Linux consumer
    and samples checks.
 
-### React Native SDK
+### NitroUI SDK
 
-A React Native application builds against the published SDK and npm packages
-on macOS and Linux, shown by a sample in `nucleus-os/samples`. It follows the
-Linux SDK above.
+Nucleus is a NitroUI platform: a NitroUI application builds against the
+published SDK and npm packages on macOS and Linux, shown by a sample in
+`nucleus-os/samples`. It follows the Linux SDK above.
 
-1. Complete Phases 1 through 6 of the
-   [React Native platform completion plan](react-native-platform-completion-plan.md):
-   scrolling, faithful text, text editing, and image loading, on the lanes
-   that build React Native.
-2. Complete the [React Native JavaScript thread plan](react-native-javascript-thread-plan.md):
-   each runtime on a JavaScript thread of its own, mounting and Reanimated on
-   the main actor, and a view that keeps drawing while the debugger pauses.
-3. Complete the [React Native development mode plan](react-native-development-mode-plan.md):
-   every development module method, the developer menu, the element
-   inspector, and React Native DevTools against the running Hermes runtime.
-4. Complete Phases 1 and 2 of the
+1. Phases 1 and 2 of the [NitroUI platform plan](nitro-ui-platform-plan.md):
+   NucleusUI laid out by Lynx Starlight through NitroUI's layout provider
+   contract, with its flex, stack, and grid layout views deleted; then the
+   `nucleus-os/nitro` fork with the `@Nucleus` platform and per-runtime
+   registries, Hermes `static_h`, and NitroUI's runtime on macOS and Linux.
+2. Phases 1 and 2 of the
    [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md):
    commands dispatched through the responder chain and bound to keys by one
    keymap, which the macOS menus present, and gesture recognizers that
    NucleusUI's scroll views, drag and drop, and reordering use.
-5. Complete the React Native platform completion plan with Phases 7 and 8:
-   React Native Gesture Handler over NucleusUI's gesture recognizers, and key
-   events and focus on views.
-6. Complete Phases 7 and 8 of the
-   [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
-   pasteboard, accessibility, and menus, then React Native on macOS.
-7. Phases 3 through 6 of the [React Native SDK plan](react-native-sdk-plan.md):
-   the exported native stack and `hermesc`, the bundling plugin, lockstep npm
-   publication, and the `react-native-basics` sample.
-8. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
-   fork with its core on macOS and Linux, installed in the React Native
-   runtime, and the `@Nucleus` platform with NucleusUI hybrid views.
-9. Phase 7 of the React Native SDK plan: application and library
-   modules and views through Nitro, published with the SDK and shown in the
-   sample.
-10. Phase 8 of the React Native SDK plan: WebGPU and React Native Skia on one
-    Dawn device per application, so TypeGPU and React Native Skia applications
-    run on Nucleus.
-11. Phase 9 of the React Native SDK plan: Web Audio through
-    `react-native-audio-api` on Core Audio and PipeWire, the only audio layer
-    of applications and games, with microphone input.
-12. Phase 10 of the React Native SDK plan: three.js and React Three Fiber
-    applications with native texture and compressed-asset decoding, positional
-    audio, React Native pointer events, and no Expo modules.
-13. Complete the React Native SDK plan with Phase 11: `react-native-mmkv` on
-    Nucleus through a `nucleus-os` fork that adds its Nucleus platform.
+3. Phase 7 of the [macOS Metal app host plan](macos-metal-app-host-plan.md):
+   text input, pasteboard, accessibility, and menus.
+4. Phases 3 and 4 of the NitroUI platform plan: NitroUI's views over
+   NucleusUI with React on the main actor, through the `nucleus-os/nitro-ui`
+   fork, then gesture recognizers and animators.
+5. Phases 3 through 5 of the desktop foundations plan: the frame-time report
+   every frame budget reads, windows opened and closed while running with
+   single-instance launch and fullscreen, and split, tab, and outline views.
+6. Phases 5 through 9 of the NitroUI platform plan: the desktop's pointer,
+   keys, focus, menus, windows, navigation, and accessibility; `fetch` and
+   WebSocket over the Swift transports; the dev server, the developer menu,
+   and an inspector for every runtime; Worklets runtimes without React Native;
+   and release builds compiled with Static Hermes.
+7. Complete the NitroUI platform plan with Phase 10: React Native leaves the
+   repository.
+8. Phases 1 through 4 of the [NitroUI SDK plan](nitro-ui-sdk-plan.md):
+   `NucleusNitroUI` and `NitroModules` in the SDK, the SwiftPM bundling
+   plugin, lockstep npm publication of the `@nucleus-os` and fork packages,
+   and the `nitro-ui-basics` sample with its own Nitro module and view.
+9. Phase 5 of the NitroUI SDK plan: WebGPU on one Dawn device per
+   application, so TypeGPU and three.js's `WebGPURenderer` run on Nucleus.
+10. Phase 6 of the NitroUI SDK plan: Web Audio through `nitro-audio-api` on
+    Core Audio and PipeWire, the only audio layer of applications and games,
+    with microphone input and audio in Worklets runtimes.
+11. Phase 7 of the NitroUI SDK plan: three.js and React Three Fiber
+    applications with native texture and compressed-asset decoding,
+    positional audio, and pointer events from NitroUI's gestures.
+12. Complete the NitroUI SDK plan with Phase 8: `nitro-mmkv` on Nucleus.
 
 ### Upstream convergence
 
@@ -139,31 +136,24 @@ Linux SDK above.
    Phases 1 and 2 of the [platform reach plan](nucleus-platform-reach-plan.md)
    land with its Phases 3 and 4: cooking per export target, and the
    renderer's desktop and mobile tiers.
-3. Complete the [Nitro plan](nitro-plan.md): first-party modules on Nitro,
-   then Nitro in Worklets runtimes.
-4. Complete [engine scripting](nucleus-engine-scripting-plan.md): games as
-   React Native applications over the engine's Nitro objects and
-   `EngineView`, each engine's render thread with its Worklets runtime and
-   frame listeners, Reanimated bindings, physics objects, plain
+3. Complete [engine scripting](nucleus-engine-scripting-plan.md): games as
+   NitroUI applications over the engine's Nitro objects and `EngineView`,
+   each engine's render thread with its Worklets runtime and frame
+   listeners, bindings driven by gestures and input, physics objects, plain
    React components, project native modules, and application surfaces such
    as three.js minigames embedded in the world.
-5. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
+4. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
    layouts derived from schemas, TypeScript shader functions
    translated to Slang, and declarative compute passes, materials, and post
    effects with shader reload.
-6. Complete the
-   [NucleusUI desktop foundations](nucleus-ui-desktop-foundations-plan.md):
-   the frame-time report every frame budget reads, windows opened and closed
-   while running with single-instance launch and fullscreen, and split, tab,
-   and outline views.
-7. Complete [Nucleus game input](nucleus-game-input-plan.md): controllers in
+5. Complete [Nucleus game input](nucleus-game-input-plan.md): controllers in
    the standard gamepad layout with rumble and directional focus, pointer
    lock with relative motion, and their `@nucleus-os` modules, read from any
    thread so a frame listener polls them.
-8. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+6. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`
    with programming ligatures, for the game engine's debug console.
-9. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
+7. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
    buffer, a display map drawn in retained bands with ligatures, proportional
    fonts, and a minimap, tree-sitter syntax, project search, workspace
    windows of code editors and terminals, version control,
@@ -172,35 +162,35 @@ Linux SDK above.
    Its buffer and syntax phases need no UI. Phases 1 through 6 depend on no
    engine phase; Phase 7 follows projects and editor Phase 2, and Phases 8
    and 9 follow its Phase 5.
-10. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
-    projects as React Native applications, the `nucleus` project tool on
-    Collider's engine libraries, headless runs with captures and tests, an
-    editor that hosts the running application and writes scene edits back to
-    source, addons, export, and published tools, with Cutaway and Homo
-    Infinitus as projects.
-11. Complete the [engine developer tools](nucleus-engine-devtools-plan.md):
-    native panels over the Chrome DevTools Protocol and React DevTools'
-    bridge, in the editor and as an overlay on development builds: the React
-    tree, a console, frame counters, and one timeline of engine, GPU,
-    JavaScript, and React events. Its Phase 1 lands with projects and editor
-    Phase 4.
-12. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
+8. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
+   projects as NitroUI applications, the `nucleus` project tool on
+   Collider's engine libraries, headless runs with captures and tests, an
+   editor that hosts the running application and writes scene edits back to
+   source, addons, export, and published tools, with Cutaway and Homo
+   Infinitus as projects.
+9. Complete the [engine developer tools](nucleus-engine-devtools-plan.md):
+   native panels over the Chrome DevTools Protocol and React DevTools'
+   bridge, in the editor and as an overlay on development builds: the React
+   tree, a console, frame counters, and one timeline of engine, GPU,
+   JavaScript, and React events. Its Phase 1 lands with projects and editor
+   Phase 4.
+10. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
     whose deferral ends with the engine core and hosted CI plans, then Phase 3
     of the [platform reach plan](nucleus-platform-reach-plan.md): the engine,
     the `nucleus` tool, and the editor on Windows x86_64, with ConPTY
     terminals and Authenticode-signed exports.
-13. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+11. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
     skeletal animation and its control with first-person view models, piloted
     walking machines, driven vehicles, and buoyant aircraft; navigation and
     crowds; combat queries and abilities; visual effects; a wind field and
     environment, streamed terrain, cloud, translucent growth, and
     thermal view rendering; HRTF spatial audio on Web Audio; and seeded stage
     generation with sweeps over seeds, proven in a playable generated run.
-14. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+12. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
     procedural modeling in TypeScript, look-development captures and metrics,
     spatial queries and rule placement, scene checks, variant contact sheets,
     and art direction.
-15. Phases 4 through 6 of the platform reach plan: iOS and iPadOS through a
+13. Phases 4 through 6 of the platform reach plan: iOS and iPadOS through a
     UIKit host, Android on the mobile tier, and Windows and Linux on arm64. Its
     console phases are deferred (see Deferred product plans).
 
@@ -246,22 +236,21 @@ Linux SDK above.
 
 ### Platform completion
 
-1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phase 9
+1. Complete [macOS Metal app host](macos-metal-app-host-plan.md) Phase 8
    for application bundles.
-2. [RN networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
-3. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
-4. [Android render stack](android-render-stack-plan.md)
-5. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
-6. [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
-7. [Native shell completion](native-shell-completion-plan.md)
-8. Complete the [distributed actors plan](distributed-actors-plan.md): the
+2. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
+3. [Android render stack](android-render-stack-plan.md)
+4. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
+5. [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
+6. [Native shell completion](native-shell-completion-plan.md)
+7. Complete the [distributed actors plan](distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
-9. [Screen capture and recording](screen-recording-plan.md)
-10. [View pixel alignment](view-pixel-alignment-plan.md)
-11. [Glyph dilation](text-glyph-dilation-plan.md)
-12. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
+8. [Screen capture and recording](screen-recording-plan.md)
+9. [View pixel alignment](view-pixel-alignment-plan.md)
+10. [Glyph dilation](text-glyph-dilation-plan.md)
+11. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
     runtimes from the Linux role's toolchain, every sanitizer selection
     passing, and sanitizers in the hosted Linux role job.
 
@@ -279,6 +268,20 @@ deferred Linux product delivery:
 - The [build input currency plan](build-input-currency-plan.md) is complete;
   its remaining Swift 6.4.4 floor is Phase 8 of the
   [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
+
+## Superseded plans
+
+These plans describe the React Native platform, which the NitroUI platform
+replaces. Phase 10 of the [NitroUI platform plan](nitro-ui-platform-plan.md)
+deletes them with React Native's code; no phase of theirs executes.
+
+- [React Native SDK](react-native-sdk-plan.md), superseded by the
+  [NitroUI SDK plan](nitro-ui-sdk-plan.md)
+- [React Native platform completion](react-native-platform-completion-plan.md)
+- [React Native JavaScript thread](react-native-javascript-thread-plan.md)
+- [React Native development mode](react-native-development-mode-plan.md)
+- [React Native networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
+- [Nitro](nitro-plan.md)
 
 ## Deferred product plans
 

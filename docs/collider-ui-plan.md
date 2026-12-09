@@ -27,7 +27,7 @@ build, so those outputs carry no version field.
 The UI is an executable target of the root package in the top-level
 `collider-ui/` directory, runs on the Nucleus macOS AppKit host, and is built
 and launched with `collider run collider-ui`. Its log, graph, and terminal views are
-NucleusUI views with no React Native layer.
+NucleusUI views with no JavaScript layer.
 
 Every performance gate in this plan measures the 99th percentile frame time
 reported by NucleusUI's frame timing and requires it to stay within the display

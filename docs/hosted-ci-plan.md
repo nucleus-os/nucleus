@@ -371,8 +371,8 @@ tasks whose declarations state the state they check, in under one minute.
 Status: implemented; the gate runs on the first hosted protected-main run.
 
 Lands after the [npm native sources plan](npm-native-sources-plan.md), so a
-JavaScript-only lock-file change does not invalidate every fetched React Native
-native product.
+JavaScript-only lock-file change does not invalidate every fetched native
+product.
 
 Every cacheable task's declared outputs become one product: an OCI artifact in
 `ghcr.io/nucleus-os/products`, tagged with its task identity, whose manifest is

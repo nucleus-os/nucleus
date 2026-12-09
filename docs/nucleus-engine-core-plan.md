@@ -244,8 +244,8 @@ Jolt Physics is a root-managed submodule behind `noexcept` C++ entry points.
 A physics world steps in the frame loop's native-systems stage, by the frame's
 delta in fixed substeps, and moves the entities its bodies are bound to; a
 world created with automatic stepping off steps only when its owner calls it
-to. The engine has no audio: games play sound through `react-native-audio-api`,
-Phase 9 of the [React Native SDK plan](react-native-sdk-plan.md).
+to. The engine has no audio: games play sound through `nitro-audio-api`,
+Phase 6 of the [NitroUI SDK plan](nitro-ui-sdk-plan.md).
 
 Gate: a physics world stepped by the same sequence of deltas replays
 identically within one build and architecture.

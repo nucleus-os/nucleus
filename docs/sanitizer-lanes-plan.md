@@ -34,7 +34,10 @@ links, and reports a deliberate fault.
 `NucleusReactRuntimeFabricTests`, and the thread lane gains a harness for
 Fabric text measurement, because a release build compiled per file crashed that
 test product with a segmentation fault while those suites were running.
-Every report the lanes produce is fixed at its cause.
+Every report the lanes produce is fixed at its cause. Phase 10 of the
+[NitroUI platform plan](nitro-ui-platform-plan.md) deletes those suites with
+React Native, so a cause that lies in NucleusUI's text layout keeps a
+NucleusUI test in the lanes.
 
 Gate: all three selections pass on the Linux role.
 

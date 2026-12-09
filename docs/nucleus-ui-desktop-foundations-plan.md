@@ -4,8 +4,8 @@ Status: active. Phase 1 precedes Phase 7 of the
 [macOS Metal app host plan](macos-metal-app-host-plan.md), whose menus present
 its commands. Phase 2 follows Phase 2 of the
 [Linux application host plan](linux-app-host-plan.md), whose touch and
-trackpad gesture events it recognizes, and precedes Phase 7 of the
-[React Native platform completion plan](react-native-platform-completion-plan.md).
+trackpad gesture events it recognizes, and precedes Phase 4 of the
+[NitroUI platform plan](nitro-ui-platform-plan.md).
 Phases 3 through 5 follow Phase 7 of the macOS plan and Phase 2 of the Linux
 plan. The
 [Nucleus terminal plan](nucleus-terminal-plan.md) and the
@@ -47,7 +47,7 @@ A command is a named operation: a `CommandID`, a dotted name such as
 use; a title; and an optional `Codable` argument. Commands are declared in the
 application's command registry, which is the one list menus, palettes, and
 keymaps read. Commands an application declares while it runs, such as the menu
-items a React Native application declares, enter the same registry. A responder
+items a NitroUI application declares, enter the same registry. A responder
 handles a command through a handler it registers, with an optional validation
 that reports whether the command is enabled and checked for that responder.
 Dispatch walks the responder chain from the key window's first responder
@@ -104,8 +104,9 @@ A menu item is one of two kinds:
   never registered as a command and appears in no palette or keymap; the code
   that presented the menu performs whatever command the choice selects.
 
-React Native's menu modules, which Phase 3 of the [Nitro plan](nitro-plan.md)
-builds, map onto these two kinds.
+`@nucleus-os/menus`, which Phase 5 of the
+[NitroUI platform plan](nitro-ui-platform-plan.md) builds, maps onto these two
+kinds.
 
 `ActionID`, `Responder.setAction`, `tryToPerform`, and `performAction`,
 `Control.sendAction`, `MenuKeyEquivalent`, and the shortcut switches inside
@@ -151,10 +152,8 @@ before the hit view, and resolves among them:
 - Applications subclass `GestureRecognizer` for gestures of their own.
 
 `View.shouldTakeCapturedSequence` is deleted with its callers: `ScrollView`
-takes drags through its pan recognizer, and React Native's scroll component
-configures that recognizer's delegate in place of its override. Drag and drop
-starts from a pan or long-press recognizer, and collection reordering from a
-long press.
+takes drags through its pan recognizer. Drag and drop starts from a pan or
+long-press recognizer, and collection reordering from a long press.
 
 Gate: tests drive pointer, touch, and trackpad sequences of both hosts' event
 values through a window scene and observe a double tap recognized while the

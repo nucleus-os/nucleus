@@ -1,6 +1,8 @@
 # React Native development mode plan
 
-Status: active; Phases 1 through 4 are implemented, awaiting their gates.
+Status: superseded by the [NitroUI platform plan](nitro-ui-platform-plan.md),
+whose Phase 7 develops against NitroUI's dev server. Phase 10 of that plan
+deletes this plan's React Native code and this document.
 
 ## Invariant
 

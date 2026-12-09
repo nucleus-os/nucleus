@@ -1,6 +1,6 @@
 # macOS Metal app host plan
 
-Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone; Phase 7 is next, after Phase 1 of the [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md), and Phases 8 and 9 follow it. The [Swift SDK distribution plan](swift-sdk-distribution-plan.md) owns external consumption.
+Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the Homo Infinitus Cutaway milestone; Phase 7 is next, after Phase 1 of the [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md), and Phase 8 follows it. NitroUI applications run on macOS through the [NitroUI platform plan](nitro-ui-platform-plan.md), whose gates run on macOS. The [Swift SDK distribution plan](swift-sdk-distribution-plan.md) owns external consumption.
 
 ## Invariant
 
@@ -416,35 +416,9 @@ Gate: the text-input, pasteboard, accessibility, and menu translators pass
 behavior tests on the `macos-arm64` lane. The user runs the `ui-basics` sample
 in `nucleus-os/samples` to qualify VoiceOver and IME candidate placement.
 
-## Phase 8 — Run React Native on macOS
+## Phase 8 — Assemble application bundles
 
 Status: follows Phase 7.
-
-Host actions build the following for macOS arm64 into
-`~/.cache/nucleus/nucleus-native-sdk/macos-arm64/rn`:
-
-- Hermes;
-- ReactCommon and the React C++ platform;
-- folly, glog, fmt, and double-conversion;
-- yoga, worklets, and Reanimated.
-
-Each builds in both native flavors: the release flavor and the development
-flavor with Hermes's debugger and React Native's inspector. Debug-configuration
-builds link the development flavor and release builds the release flavor.
-
-`nucleus-react bundle`, the SDK's single bundling contract, produces the
-JavaScript bundle and Hermes bytecode.
-
-The React Native Swift and C++ settings select `SK_METAL` on macOS.
-`NucleusReactRuntime` mounts into `NucleusMacHost` through the same
-`PlatformAppHost` path as native NucleusUI scenes.
-
-Gate: the React Native runtime tests pass on the `macos-arm64` lane. The user
-runs the React Native reference application on macOS.
-
-## Phase 9 — Assemble application bundles
-
-Status: follows Phase 8.
 
 A Collider macOS assembly action produces an `.app` bundle. It writes:
 

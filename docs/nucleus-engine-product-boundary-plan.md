@@ -25,8 +25,9 @@ The open tier is the platform:
 - `Nucleus` (NucleusUI, the app model, and the desktop foundations),
   `NucleusDesktop`, `NucleusFoundation`, `NucleusSessionProtocol`, the render
   core with its Skia and text bridges, and the application hosts;
-- the React Native platform: `NucleusReactRuntime`, the `@nucleus-os` npm
-  packages, and the Nitro fork with its Worklets support;
+- the NitroUI platform: `NucleusNitroUI`, the `@nucleus-os` npm packages,
+  and the Nitro, NitroUI, and Worklets forks, which keep their upstream
+  licenses;
 - `NucleusTerminal`, the terminal component;
 - `NucleusGPU`, the GPU layer: its math, the `GPUDevice` API, the Metal and
   Vulkan backends, GPU profiling, and the Slang compiler with its build

@@ -4,7 +4,7 @@ Status: active.
 
 ## Invariant
 
-A game made with `NucleusEngine` is an engine project: a React Native
+A game made with `NucleusEngine` is an engine project: a NitroUI
 application a licensee creates, builds, runs, and ships with the engine's
 released tools and no Nucleus checkout. The tools are the engine's closed tier
 and the runtime its source-available tier under the
@@ -13,7 +13,7 @@ project contains:
 
 - `project.json`: the project's name, engine release, addons, and export
   targets;
-- `src/`: the application's TypeScript: its React components, its React Native
+- `src/`: the application's TypeScript: its React components, its NitroUI
   UI, and plain TypeScript;
 - `assets/`: source assets, which the build cooks;
 - `native/`: an optional Swift package of the project's Nitro modules in Swift
@@ -51,10 +51,10 @@ its inspector or viewport is an edit to the `.tsx` source that Fast Refresh
 applies.
 
 A project builds with the toolchain the engine release pins: the Swift
-toolchain, Bun, and Metro, with the Hermes compiler the SDK carries, which
-bundles the application under the contract of the
-[React Native SDK plan](react-native-sdk-plan.md). Exported games run the same
-engine binary as development builds, with the editor channel and Fast Refresh
+toolchain, Bun, and NitroUI's bundler, with the Hermes compilers the SDK
+carries, which bundle the application under the contract of the
+[NitroUI SDK plan](nitro-ui-sdk-plan.md). Exported games run the same engine
+binary as development builds, with the editor channel and Fast Refresh
 disabled.
 
 ## Phase 1 — Make Collider's engine libraries consumable by the project tool
@@ -76,11 +76,12 @@ The engine repository's `tools/nucleus` is the tool's executable. `nucleus new`
 creates a project from a template; `nucleus build` compiles the project's
 native package against the engine release, which Phase 4 of the boundary plan
 delivers with this phase, cooks its assets through the engine's asset APIs,
-compiles its shaders, and bundles its application with Metro into Hermes
-bytecode; `nucleus run` builds and launches a development build connected to
-Metro. `project.json` is a `Codable` engine type. The tool provisions the
-pinned toolchain on first use for its engine version and records what it uses
-in the project's lock file. The agent skill lands with the tool.
+compiles its shaders, and bundles its application with NitroUI's bundler into
+Hermes bytecode and a compiled framework; `nucleus run` builds and launches a
+development build connected to NitroUI's dev server. `project.json` is a
+`Codable` engine type. The tool provisions the pinned toolchain on first use
+for its engine version and records what it uses in the project's lock file. The
+agent skill lands with the tool.
 
 Gate: on a Mac with no Nucleus checkout, `nucleus new` followed by `nucleus run`
 opens a window showing the template project's `EngineView`; an unchanged
@@ -93,8 +94,8 @@ a component reaches the running game through Fast Refresh.
   offscreen on a fixed clock: each frame's `FrameInfo` advances by a fixed
   delta, independent of wall time. It writes frame captures and Tracy timings
   with a JSON summary.
-- In development builds, the project's Babel configuration annotates each JSX
-  element with its source file, line, and column, and
+- In development builds, a bundler plugin annotates each JSX element with
+  its source file, line, and column, and
   `@nucleus-engine/react` attaches that annotation to the objects a component
   creates.
 - Captures carry an entity-ID buffer. A pixel query names the entity at a
@@ -156,7 +157,7 @@ relaunches it.
 
 Launch runs the project runtime built through `nucleus run` as a separate
 process in its own windows. Source edits reach the viewport's runtime and
-every launched game through Metro's Fast Refresh, which keeps the state of
+every launched game through NitroUI's Fast Refresh, which keeps the state of
 edited components, and shader edits through Phase 5 of the
 [typed shaders plan](nucleus-engine-typed-shaders-plan.md); the editor
 triggers shader reloads without restarting the game.

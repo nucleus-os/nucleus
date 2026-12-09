@@ -1,16 +1,9 @@
 # React Native SDK plan
 
-Status: active. Phases 1 and 2 are complete. Phase 3 onward follows the rest of
-that plan, Phase 8 of the
-[macOS Metal app host plan](macos-metal-app-host-plan.md), Phases 1 and 2 of
-the [Linux application host plan](linux-app-host-plan.md), and Phase 7 of the
-[Swift SDK distribution plan](swift-sdk-distribution-plan.md). Phases 3 through 6 publish the runtime and the sample
-without application native code. Phase 7, application native modules and
-views, follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose
-Nucleus platform it publishes. Phase 8, WebGPU and React Native Skia,
-Phase 9, Web Audio through `react-native-audio-api`, Phase 10, three.js and
-React Three Fiber applications, and Phase 11, `react-native-mmkv`, follow it
-in order; the plan is complete only with all five.
+Status: superseded by the [NitroUI SDK plan](nitro-ui-sdk-plan.md).
+Phase 10 of the [NitroUI platform plan](nitro-ui-platform-plan.md) deletes
+the React Native runtime surface its completed phases built, and this
+document.
 
 ## Invariant
 

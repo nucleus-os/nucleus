@@ -11,11 +11,16 @@
 - `AndroidRenderEngine` drives the retained scene through the shared renderer.
 - The JNI host and Gradle packaging consume the Swift artifact; no Zig or software-framebuffer path remains.
 
-## Phase 1 — Complete React Native content
+## Phase 1 — Complete NitroUI content
 
-Build the RN runtime and native stack for Android, bind Fabric surfaces to the Android render engine, and route Choreographer through the shared RN animation-clock seam. Keep the Android framework wrapper limited to lifecycle and platform handles.
+Build Hermes, Nitro, Starlight, and Worklets for Android, run the
+[NitroUI platform](nitro-ui-platform-plan.md)'s views on the Android render
+engine, and drive animation frames from Choreographer through NucleusUI's
+frame callbacks. Keep the Android framework wrapper limited to lifecycle and
+platform handles.
 
-Gate: the signed smoke APK renders a deterministic Fabric scene with text and images through Vulkan Graphite.
+Gate: the signed smoke APK renders a deterministic NitroUI scene with text and
+images through Vulkan Graphite.
 
 ## Phase 2 — Close lifecycle and input
 

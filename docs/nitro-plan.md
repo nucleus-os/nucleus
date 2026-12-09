@@ -1,8 +1,8 @@
 # Nitro plan
 
-Status: active. Phase 1 is next. It follows Phase 6 of the
-[React Native SDK plan](react-native-sdk-plan.md) and precedes its Phase 7, which publishes what Phases 1 and 2 build. Phases 3 and 4 precede the
-[engine scripting plan](nucleus-engine-scripting-plan.md).
+Status: superseded by the [NitroUI platform plan](nitro-ui-platform-plan.md),
+whose Phases 2 and 8 fork Nitro and install it in Worklets runtimes without
+React Native. Phase 10 of that plan deletes this document.
 
 ## Invariant
 

@@ -14,8 +14,8 @@ it draws through. Phase 5 hosts terminals once the terminal plan is complete.
 Phases 1 through 6 depend on no engine phase. Phase 7 follows Phase 2 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md),
 Phase 8 its Phases 3 and 5, and Phase 9 its Phase 5, Phase 3 of the
-[engine scripting plan](nucleus-engine-scripting-plan.md), and Phase 4 of the
-[React Native development mode plan](react-native-development-mode-plan.md).
+[engine scripting plan](nucleus-engine-scripting-plan.md), and Phase 7 of the
+[NitroUI platform plan](nitro-ui-platform-plan.md).
 Phase 4 of the projects and editor plan builds on Phase 5 here.
 
 ## Invariant
@@ -30,7 +30,7 @@ editor or fixed upstream, never reimplemented beside it.
 
 The editor serves the languages an engine project is written in. First Swift,
 C++, and C, in a project's `native/` package, and TypeScript, TSX, and
-JavaScript, in its React Native application and Nitro specs. Then
+JavaScript, in its NitroUI application and Nitro specs. Then
 Slang for shaders, JSON for `project.json`, `addon.json`, `tsconfig.json`, and
 `package.json`, and Markdown.
 
@@ -480,8 +480,8 @@ keystroke.
 
 `nucleus build`, `run`, and `test` with `--format json` report diagnostics as
 records with a file, range, severity, message, related locations, and fixes.
-The records come from the Swift and C++ compilers, Metro, the shader
-compiler, and the asset cook, and land in `nucleus` with this phase. The
+The records come from the Swift and C++ compilers, NitroUI's bundler, the
+shader compiler, and the asset cook, and land in `nucleus` with this phase. The
 editor shows them with the language servers' diagnostics, labelled by source,
 and replaces them on the next build. A fix applies like a code action. Each
 `nucleus` run's output opens as a read-only buffer whose paths link to their
@@ -495,7 +495,7 @@ capture tests from `nucleus test --list --format json`. Each test gets a gutter
 marker that runs it through `nucleus test`, and its outcome shows at its
 declaration and each failure at its failing line.
 
-Gate: a Swift compile error, a C++ compile error, a Metro bundling error, and a
+Gate: a Swift compile error, a C++ compile error, a bundling error, and a
 shader compile error from `nucleus build` each appear at their source range
 with their message; a Swift test and a TypeScript test run from their gutter
 markers and report their outcomes at their declarations; a failing assertion
@@ -515,11 +515,10 @@ a launched game can both be stopped.
   Yama. Both land in `nucleus`'s development builds with this phase.
 - **TypeScript** debugs through `js-debug`, VS Code's JavaScript debug
   adapter, under Bun. It attaches over the Chrome DevTools Protocol to the
-  runtime's Hermes runtimes through Metro's inspector proxy: the React Native
-  runtimes Phase 4 of the React Native development mode plan registers, and
-  each engine's render-thread runtime, which Phase 1 of the
-  [engine developer tools plan](nucleus-engine-devtools-plan.md) registers as
-  a target of its own. Breakpoints map to TypeScript sources through the bundle's
+  runtime's Hermes runtimes through the inspector of Phase 7 of the NitroUI
+  platform plan: the main runtime and each Worklets runtime, including each
+  engine's render-thread runtime, which the
+  [engine developer tools plan](nucleus-engine-devtools-plan.md) also reads. Breakpoints map to TypeScript sources through the bundle's
   source maps. A paused render-thread runtime stops its engine's frame loop,
   and its views keep presenting their last frame.
 
@@ -532,9 +531,9 @@ state directory, so they survive edits and restarts.
 Gate: breakpoints in a project module's Swift frame listener and in a C++
 function stop the viewport runtime and show locals; a breakpoint in a frame
 listener worklet stops the render thread at its TypeScript line with its
-captured values inspectable; a breakpoint in a React Native UI handler stops
-the React Native runtime;
-the viewport runtime and a launched game are debugged at once; the editor
+captured values inspectable; a breakpoint in a NitroUI press handler stops
+the main runtime while the game's windows keep presenting; the viewport
+runtime and a launched game are debugged at once; the editor
 holds its frame budget while a runtime is paused; killing a paused runtime
 ends its session and leaves the editor running.
 

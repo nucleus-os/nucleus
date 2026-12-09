@@ -52,7 +52,7 @@ and an export contains only its target's cooked assets:
 
 - BC7 textures for desktop-tier targets and ASTC for mobile-tier targets;
 - shader binaries for the target's backend;
-- audio in a codec `react-native-audio-api` decodes on the target.
+- audio in a codec `nitro-audio-api` decodes on the target.
 
 Platform work, such as hosts, toolchains, and the GPU layer's public backends,
 lands in this repository. Engine work, such as tiers, cooking, export
@@ -83,7 +83,7 @@ GitHub-hosted runners.
   Direct3D 12, in tests that never ship.
 - **UI on consoles draws through the GPU layer.** Skia Graphite has Metal,
   Vulkan, and Dawn backends, and none runs on a console. A Graphite backend
-  written over the GPU layer's `GPUDevice` draws NucleusUI and React Native
+  written over the GPU layer's `GPUDevice` draws NucleusUI, and so NitroUI,
   wherever the GPU layer runs. Each console then needs only its GPU backend.
 - **Consoles wait for a viable game.**
   - Every console maker grants SDK access and dev kits for an approved game
@@ -136,13 +136,13 @@ Gate:
 ## Phase 3 — Ship on Windows
 
 This phase follows the Windows Vulkan app host plan, which brings NucleusUI,
-React Native, and MSIX packaging to Windows x86_64.
+NitroUI, and MSIX packaging to Windows x86_64.
 
 **Engine.** The engine runs on Windows on the Vulkan backend, with the editor
 viewport's shared texture and fence crossing processes as Win32 handles.
 
-**Audio.** `react-native-audio-api` gains a Nucleus backend over WASAPI for
-output and capture.
+**Audio.** `nitro-audio-api` gains a Nucleus backend over WASAPI for output
+and capture.
 
 **Input.** The Windows host reports controllers through GameInput, the input
 API Windows shares with the Xbox GDK, in the standard layout of the
@@ -187,12 +187,13 @@ This is Phase 2 of the [application runtime roadmap](app-runtime-roadmap.md)
 for iOS.
 
 **SDK.** The SDK's XCFramework gains `ios-arm64` and `ios-arm64-simulator`
-slices, and its products build for iOS. React Native runs on the Nucleus
-React host, whose Hermes bytecode already satisfies iOS's no-JIT rule.
+slices, and its products build for iOS. NitroUI applications run on the
+Nucleus platform there, whose Hermes bytecode and Static Hermes framework
+already satisfy iOS's no-JIT rule.
 
-**Engine.** The engine runs the mobile tier on the shared Metal backend.
-Audio uses `react-native-audio-api`'s upstream iOS backend and its audio
-session, and controllers come through GameController as on macOS.
+**Engine.** The engine runs the mobile tier on the shared Metal backend. Audio
+uses `nitro-audio-api`'s upstream iOS audio engine and audio session, and
+controllers come through GameController as on macOS.
 
 **Export.** `nucleus export --target ios-arm64` produces a signed archive for
 TestFlight and the App Store, for iPhone and iPad alike.
@@ -208,11 +209,11 @@ Gate:
 ## Phase 5 — Ship on Android
 
 This phase follows the Android render stack plan and the Android Swift/Java
-qualification, which complete NucleusUI and React Native on Android.
+qualification, which complete NucleusUI and NitroUI on Android.
 
 **Engine.** The engine runs the mobile tier on the Vulkan backend, with:
 
-- audio through `react-native-audio-api`'s upstream Android backend;
+- audio through `nitro-audio-api`'s upstream Android backend;
 - touch, and controllers through `GameActivity` in the game input plan's
   standard layout;
 - surface loss and recreation across the activity lifecycle.
@@ -310,11 +311,11 @@ up four things:
   compiler.
 - **UI.** The Skia Graphite backend over `GPUDevice`, with Graphite's
   generated shaders compiled into the console's format.
-- **Native dependencies.** Hermes, React Native's C++ core with folly, Jolt,
-  and the engine's other native libraries, built with the console's toolchain.
+- **Native dependencies.** Hermes, Nitro, Starlight, Worklets, Jolt, and
+  the engine's other native libraries, built with the console's toolchain.
 
 Gate: on each console's dev kit, the template game renders its scene in its
-tier with a React Native heads-up display drawn through Graphite, and passes
+tier with a NitroUI heads-up display drawn through Graphite, and passes
 its capture tests.
 
 ## Phase 9 — Ship on consoles

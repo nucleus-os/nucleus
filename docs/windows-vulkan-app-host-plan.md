@@ -144,16 +144,15 @@ their behavior tests on the GitHub-hosted runner, and on the dual-boot
 installation the user qualifies Narrator, the IME candidate UI, and touchpad
 scrolling on a sample application.
 
-## Phase 5 — Run React Native on Windows
+## Phase 5 — Run NitroUI on Windows
 
-The Windows role builds Hermes, ReactCommon, the React C++ platform, folly,
-glog, fmt, double-conversion, yoga, Worklets, and Reanimated with `clang-cl`
-against the MSVC STL for Windows x86_64. `NucleusReactRuntime` mounts into
-`NucleusWindowsHost`.
+The Windows role builds Hermes, Nitro, Starlight, and Worklets with `clang-cl`
+against the MSVC STL for Windows x86_64, and the
+[NitroUI platform](nitro-ui-platform-plan.md) runs in `NucleusWindowsHost`.
 
-Gate: the React Native runtime tests that need no GPU pass on the GitHub-hosted
-runner, and the user runs the React Native reference application on the
-dual-boot installation.
+Gate: the NitroUI platform tests that need no GPU pass on the GitHub-hosted
+runner, and the user runs the NitroUI test applications on the dual-boot
+installation.
 
 ## Phase 6 — Verify, package, and publish
 

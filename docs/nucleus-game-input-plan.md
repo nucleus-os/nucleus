@@ -1,18 +1,19 @@
 # Nucleus game input plan
 
 Status: active. Phases 1 and 2 follow Phase 2 of the
-[Linux application host plan](linux-app-host-plan.md). Phase 3 follows Phase 4
-of the [Nitro plan](nitro-plan.md), whose Worklets runtimes read controllers
-and pointer movement on an engine's render thread, and Phase 4 of the
-[NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
+[Linux application host plan](linux-app-host-plan.md). Phase 3 follows
+Phases 5 and 8 of the [NitroUI platform plan](nitro-ui-platform-plan.md),
+whose focusable views a controller navigates and whose Worklets runtimes read
+controllers and pointer movement on an engine's render thread, and Phase 4 of
+the [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
 whose fullscreen windows it exposes.
 
 ## Invariant
 
 A game reads controllers, locks the pointer, and fills the screen through
 NucleusUI and the `@nucleus-os` modules over it, with no engine involved.
-Input belongs to the platform, so a game's menus, its plain React Native
-screens, and an engine's frame listeners read the same devices.
+Input belongs to the platform, so a game's menus, its plain NitroUI screens,
+and an engine's frame listeners read the same devices.
 
 - **Controllers are platform input.** NucleusUI reports each connected
   controller in the standard gamepad layout of the W3C Gamepad
@@ -94,12 +95,12 @@ hosts.
   runtime.
 - **Fullscreen.** `WindowManager` enters and leaves fullscreen and reports
   changes.
-- **Views.** React Native views that are `focusable` take part in directional
-  focus movement, so a controller navigates a React Native menu.
+- **Views.** Focusable NitroUI views take part in directional focus
+  movement, so a controller navigates a NitroUI menu.
 
 Gate: on macOS and Linux x86_64, a test application lists a virtual
 controller, observes it connect and disconnect, reads its state from the
-JavaScript thread and from a Worklets runtime on another thread, polls into an
-`ArrayBuffer` without allocating, navigates a React Native menu with the
+main runtime and from a Worklets runtime on another thread, polls into an
+`ArrayBuffer` without allocating, navigates a NitroUI menu with the
 directional pad, locks the pointer and reads its movement, and enters and
 leaves fullscreen.
