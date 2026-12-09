@@ -80,9 +80,14 @@ runs:
           handoff=(--handoff "$RUNNER_TEMP/handoff-in")
           printf 'HANDOFF_IN=%s\n' "$RUNNER_TEMP/handoff-in" >> "$GITHUB_ENV"
         fi
-        # shellcheck disable=SC2086
-        if [[ "$MODE" != reproduce ]] && tools/collider-go-launcher.sh build --fetch-only "${handoff[@]}" $TASKS; then
-          printf 'hit=true\n' >> "$GITHUB_OUTPUT"
+        # Only a task this host must execute needs the toolchain: plan says
+        # whether any does, without fetching or failing on a miss.
+        if [[ "$MODE" != reproduce ]]; then
+          # shellcheck disable=SC2086
+          tools/collider-go-launcher.sh plan --json "${handoff[@]}" $TASKS > "$RUNNER_TEMP/plan.json"
+          if jq -e 'all(.[]; .state == "hit" or .state == "cached" or .state == "handed off")' "$RUNNER_TEMP/plan.json" > /dev/null; then
+            printf 'hit=true\n' >> "$GITHUB_OUTPUT"
+          fi
         fi
     - name: Install the declared Linux toolchain
       id: install-toolchain
