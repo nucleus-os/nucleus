@@ -175,7 +175,7 @@ jobs:
               'swift-sdk/toolchain-inputs.json') }}
       - &setup
         name: Set up Collider
-        run: ./collider-setup.sh
+        run: ./collider-setup.sh --without-native-sources
       # Swift formatting and the Collider skill, on the job that already has
       # the toolchain and Collider. They fail the job at the end, so a hygiene
       # slip never hides a build result.

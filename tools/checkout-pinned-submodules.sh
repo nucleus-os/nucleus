@@ -6,30 +6,23 @@
 # like swiftlang/swift that is hundreds of thousands of objects across
 # release branches no build reads. Fetching the pinned commit by name receives
 # only its missing history. A submodule this checkout has never cloned still
-# takes a full clone once; every later move is incremental.
+# takes a shallow clone of that commit; every later move is incremental.
 #
-# With --without-native-sources it leaves out the third-party native sources the
-# prebuilt native dependencies are built from. Their fingerprints read only the
-# superproject's gitlinks, so a job that installs the prebuilts never needs
-# them; only a job that builds a missing prebuilt checks them out.
+# With --without-native-sources it leaves out the submodules
+# tools/native-source-submodules.txt lists: only building a missing prebuilt
+# native dependency reads them.
 #
 # The checkout is anonymous: SSH submodule URLs are rewritten to HTTPS for the
 # duration of each command, and no credential is stored.
 set -euo pipefail
 
-readonly native_sources=(
-  core/third-party/skia
-  react-native/third-party/hermes
-  react-native/third-party/folly
-  react-native/third-party/glog
-  react-native/third-party/fmt
-  react-native/third-party/fast_float
-  react-native/third-party/double-conversion
-)
 skip=()
 case "$*" in
   "") ;;
-  --without-native-sources) skip=("${native_sources[@]}") ;;
+  --without-native-sources)
+    while IFS= read -r line; do skip+=("$line"); done \
+      < <(grep -v -e '^#' -e '^$' "$(dirname "$0")/native-source-submodules.txt")
+    ;;
   *)
     echo "usage: $0 [--without-native-sources]" >&2
     exit 64
@@ -45,7 +38,7 @@ readonly anonymous=(-c "url.https://github.com/.insteadOf=git@github.com:" -c pr
 git clean -ffdx --quiet
 git "${anonymous[@]}" submodule sync --quiet
 git config -f .gitmodules --get-regexp '\.path$' | while read -r _ path; do
-  for skipped in "${skip[@]}"; do
+  for skipped in ${skip[@]+"${skip[@]}"}; do
     [[ "$path" == "$skipped" ]] && continue 2
   done
   pinned="$(git rev-parse "HEAD:$path")"
@@ -56,8 +49,11 @@ git config -f .gitmodules --get-regexp '\.path$' | while read -r _ path; do
     fi
     git "${anonymous[@]}" submodule update --init --force --no-fetch -- "$path"
   else
+    # Shallow: a build reads the pinned tree, never its history, and a clone
+    # with history costs most of a CI job's checkout. A later pin is fetched
+    # by commit above, which a shallow clone serves the same way.
     echo "cloning $path"
-    git "${anonymous[@]}" submodule update --init --force -- "$path"
+    git "${anonymous[@]}" submodule update --init --force --depth 1 -- "$path"
   fi
   test "$(git -C "$path" rev-parse HEAD)" = "$pinned"
 done

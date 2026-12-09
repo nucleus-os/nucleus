@@ -19,6 +19,15 @@ case "$(uname -s)/$(uname -m)" in
     ;;
 esac
 
+# --without-native-sources leaves the submodules tools/native-source-submodules.txt
+# lists uninitialized: a checkout that installs the prebuilt native
+# dependencies never reads them, and CI checks out that way.
+without_native_sources=0
+if [[ "${1:-}" == --without-native-sources ]]; then
+  without_native_sources=1
+  shift
+fi
+
 case "${1:-}" in
   "" | --repair | --force) ;;
   *)
@@ -38,11 +47,19 @@ host_env="$root/tools/host-env.sh"
 # source state and must never be reset to the index by setup/repair.
 initialize_missing_submodules() {
   local line submodule_path
+  local skipped=()
+  if [[ "$without_native_sources" == 1 ]]; then
+    while IFS= read -r line; do skipped+=("$line"); done \
+      < <(grep -v -e '^#' -e '^$' "$root/tools/native-source-submodules.txt")
+  fi
   while IFS= read -r line; do
     [[ "${line:0:1}" == "-" ]] || continue
     line="${line:1}"
     submodule_path="${line#* }"
     submodule_path="${submodule_path%% *}"
+    for skip in ${skipped[@]+"${skipped[@]}"}; do
+      [[ "$submodule_path" == "$skip" ]] && continue 2
+    done
     # An uninitialized submodule's directory still sits inside the
     # superproject's work tree; only its own top level marks a checkout.
     if [[ "$(git -C "$root/$submodule_path" rev-parse --show-toplevel 2>/dev/null)" \

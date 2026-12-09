@@ -151,7 +151,7 @@ jobs:
               'collider/engine/Sources/**', 'tools/collider-launcher.sh', 'tools/host-env.sh',
               'swift-sdk/toolchain-inputs.json') }}
       - name: Set up the build role
-        run: ./collider-setup.sh
+        run: ./collider-setup.sh --without-native-sources
       - name: Put the Collider launcher on PATH
         run: echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
       - name: Check the build role

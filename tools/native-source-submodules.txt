@@ -1,0 +1,12 @@
+# The third-party native sources the prebuilt native dependencies are built
+# from. Their fingerprints read only the superproject's gitlinks, so a checkout
+# that installs the prebuilts never needs them; only building a missing
+# prebuilt does. Read by tools/checkout-pinned-submodules.sh and
+# collider-setup.sh, both of which skip them with --without-native-sources.
+core/third-party/skia
+react-native/third-party/hermes
+react-native/third-party/folly
+react-native/third-party/glog
+react-native/third-party/fmt
+react-native/third-party/fast_float
+react-native/third-party/double-conversion
