@@ -1,0 +1,116 @@
+// Package product resolves and verifies immutable Collider products.
+package product
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	oci "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/sigstore/sigstore-go/pkg/bundle"
+	"github.com/sigstore/sigstore-go/pkg/root"
+	"github.com/sigstore/sigstore-go/pkg/verify"
+	"oras.land/oras-go/v2/content"
+	"oras.land/oras-go/v2/registry"
+	"oras.land/oras-go/v2/registry/remote"
+)
+
+const maxProofBytes = 8 << 20
+
+type Verifier struct {
+	sigstore *verify.Verifier
+	identity verify.CertificateIdentity
+}
+
+func NewVerifier(trustedRootPath string) (*Verifier, error) {
+	trusted, err := root.NewTrustedRootFromPath(trustedRootPath)
+	if err != nil {
+		return nil, err
+	}
+	verifier, err := verify.NewVerifier(trusted, verify.WithObserverTimestamps(1))
+	if err != nil {
+		return nil, err
+	}
+	identity, err := verify.NewShortCertificateIdentity(
+		"https://token.actions.githubusercontent.com", "",
+		"https://github.com/nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main", "",
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &Verifier{sigstore: verifier, identity: identity}, nil
+}
+
+// Resolve finds a tag once and verifies an attached provenance bundle for that
+// exact manifest digest before making its descriptor available to the caller.
+func (verifier *Verifier) Resolve(ctx context.Context, repository *remote.Repository, reference string) (oci.Descriptor, error) {
+	subject, err := repository.Resolve(ctx, reference)
+	if err != nil {
+		return oci.Descriptor{}, fmt.Errorf("resolve product %s: %w", reference, err)
+	}
+	if subject.MediaType != oci.MediaTypeImageManifest || subject.Digest.Algorithm() != "sha256" {
+		return oci.Descriptor{}, fmt.Errorf("unexpected product manifest %s (%s)", subject.Digest, subject.MediaType)
+	}
+	referrers, err := registry.Referrers(ctx, repository, subject, "")
+	if err != nil {
+		return oci.Descriptor{}, fmt.Errorf("discover proofs for %s: %w", subject.Digest, err)
+	}
+
+	var rejected []error
+	for _, referrer := range referrers {
+		if err := verifier.verifyReferrer(ctx, repository, subject, referrer); err != nil {
+			rejected = append(rejected, fmt.Errorf("proof %s: %w", referrer.Digest, err))
+			continue
+		}
+		return subject, nil
+	}
+	return oci.Descriptor{}, errors.Join(append([]error{fmt.Errorf("no verified provenance for %s", subject.Digest)}, rejected...)...)
+}
+
+func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote.Repository, subject, referrer oci.Descriptor) error {
+	var manifest oci.Manifest
+	if err := fetchProofJSON(ctx, repository, referrer, &manifest); err != nil {
+		return err
+	}
+	if manifest.Subject == nil || manifest.Subject.Digest != subject.Digest {
+		return fmt.Errorf("referrer does not name %s", subject.Digest)
+	}
+	digest, err := hex.DecodeString(subject.Digest.Encoded())
+	if err != nil {
+		return err
+	}
+	var rejected []error
+	for _, layer := range manifest.Layers {
+		var proof bundle.Bundle
+		if err := fetchProofJSON(ctx, repository, layer, &proof); err != nil {
+			rejected = append(rejected, err)
+			continue
+		}
+		result, err := verifier.sigstore.Verify(&proof, verify.NewPolicy(
+			verify.WithArtifactDigest("sha256", digest),
+			verify.WithCertificateIdentity(verifier.identity),
+		))
+		if err != nil {
+			rejected = append(rejected, err)
+			continue
+		}
+		if result.Statement != nil && result.Statement.GetPredicateType() == "https://slsa.dev/provenance/v1" {
+			return nil
+		}
+		rejected = append(rejected, fmt.Errorf("bundle lacks SLSA build provenance"))
+	}
+	return errors.Join(append([]error{fmt.Errorf("referrer has no accepted provenance bundle")}, rejected...)...)
+}
+
+func fetchProofJSON(ctx context.Context, repository *remote.Repository, descriptor oci.Descriptor, output any) error {
+	if descriptor.Size < 0 || descriptor.Size > maxProofBytes {
+		return fmt.Errorf("proof object %s exceeds size limit", descriptor.Digest)
+	}
+	data, err := content.FetchAll(ctx, repository, descriptor)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, output)
+}
