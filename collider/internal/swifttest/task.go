@@ -205,6 +205,11 @@ func Task(lane Lane) task.Task {
 				testVariables = append(slices.Clone(testVariables), "NUCLEUS_BENCHMARK_SWIFT_VERSION="+strings.TrimSpace(first))
 			}
 			native := append(swiftbuild.NativeFlags(lane.Role, swift, skia), swiftbuild.SanitizerFlags(lane.Sanitizer)...)
+			if lane.Release {
+				// The release gate's suites import their modules @testable,
+				// which an optimized build allows only when compiled for testing.
+				native = append(native, "-Xswiftc", "-enable-testing")
+			}
 			// Resolution reaches the network; building and testing stay offline.
 			actions := []task.Action{{
 				Name: lane.Name + ".resolve",

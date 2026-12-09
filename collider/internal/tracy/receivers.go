@@ -38,6 +38,18 @@ var dependencies = []dependency{
 		"12d9c05363fa3d36f4916a78f1c7e237748dfe111ef44b8b7a7ca0f3edad44da", "PPQSort-1.0.6"},
 	{"json", "https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz",
 		"42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa", "json"},
+	// PPQSort's own CMakeLists adds this through CPM.
+	{"PackageProject.cmake", "https://github.com/TheLartians/PackageProject.cmake/archive/refs/tags/v1.11.1.tar.gz",
+		"63f07c6814e9e39e0a21131be0a8093507bd9b0c5d3ff6ca113cb890a26f6ed2", "PackageProject.cmake-1.11.1"},
+}
+
+// cpmBootstrap is the CPM.cmake PPQSort's cmake/CPM.cmake downloads into
+// the build directory. CMake skips a download whose file already exists
+// with the expected hash, so the build places the verified copy there.
+var cpmBootstrap = struct{ url, sha256, path string }{
+	"https://github.com/cpm-cmake/CPM.cmake/releases/download/v0.38.7/CPM.cmake",
+	"83e5eb71b2bbb8b1f2ad38f1950287a057624e385c238f6087f94cdfc44af9c5",
+	"cmake/CPM_0.38.7.cmake",
 }
 
 // receivers are Tracy's tool directories and the executables the tree's bin
@@ -60,6 +72,7 @@ func Task() task.Task {
 	for _, d := range dependencies {
 		arguments = append(arguments, d.name+"="+d.sha256)
 	}
+	arguments = append(arguments, "CPM="+cpmBootstrap.sha256)
 	return task.Task{
 		Name:    name,
 		Role:    role.Linux,
@@ -108,8 +121,15 @@ func Task() task.Task {
 				if err := os.Mkdir(vendored, 0755); err != nil {
 					return nil, err
 				}
+				build := filepath.Join(directory, "build-"+receiver.directory)
+				if err := os.MkdirAll(filepath.Join(build, filepath.Dir(cpmBootstrap.path)), 0755); err != nil {
+					return nil, err
+				}
+				if err := acquire.Download(ctx, cpmBootstrap.url, cpmBootstrap.sha256, filepath.Join(build, cpmBootstrap.path)); err != nil {
+					return nil, err
+				}
 				configure := []string{
-					"-S", filepath.Join(source, receiver.directory), "-B", filepath.Join(directory, "build-"+receiver.directory),
+					"-S", filepath.Join(source, receiver.directory), "-B", build,
 					"-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
 					// Portable receivers: no host CPU tuning, no host-found
 					// linker or compiler cache, no Capstone download.
@@ -127,7 +147,7 @@ func Task() task.Task {
 				actions = append(actions,
 					task.Action{Name: configureStep, After: extracted, Command: command(directory, "cmake", configure...)},
 					task.Action{Name: name + "." + receiver.directory + ".compile", After: []string{configureStep},
-						Command: command(directory, "cmake", "--build", filepath.Join(directory, "build-"+receiver.directory))},
+						Command: command(directory, "cmake", "--build", build)},
 				)
 			}
 			if err := env.Execute(ctx, actions); err != nil {
