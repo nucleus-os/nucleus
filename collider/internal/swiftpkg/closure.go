@@ -1,4 +1,5 @@
-package sdk
+// Package swiftpkg reads the declarations SwiftPM dumps for a package.
+package swiftpkg
 
 import (
 	"encoding/json"

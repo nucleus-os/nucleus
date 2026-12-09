@@ -3,6 +3,7 @@
 package catalog
 
 import (
+	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -35,6 +36,7 @@ func Tasks() []task.Task {
 		sdk.Export("sdk.export", producers),
 		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, "sdk.export"),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, "sdk.export"),
+		docc.Site("sdk.docs", "sdk.export"),
 		vulkan.Generate("vulkan.generate"),
 		generated.Check("vulkan.generated-check", "vulkan.generate", role.MacOS, []string{vulkan.Bindings}),
 		wayland.Generate("wayland.generate"),

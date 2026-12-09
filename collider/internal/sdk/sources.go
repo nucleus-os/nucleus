@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 )
 
 const tracyCheckout = "swift-tracy/third-party/tracy"
@@ -41,7 +42,7 @@ func ResolveSourcePackage(ctx context.Context, workspace string, macOSManifest, 
 		platform string
 		manifest []byte
 	}{{"macos", macOSManifest}, {"linux", linuxManifest}} {
-		closure, err := ResolveClosure(bytes.NewReader(role.manifest), role.platform, sdkProducts)
+		closure, err := swiftpkg.ResolveClosure(bytes.NewReader(role.manifest), role.platform, sdkProducts)
 		if err != nil {
 			return SourcePackage{}, err
 		}
