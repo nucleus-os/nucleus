@@ -10,8 +10,10 @@ store on every machine, CI included.
 Every Collider task belongs to exactly one build role:
 
 - **macOS arm64** runs host-native work: Collider's own tests, core's macOS
-  and Metal tests, the XCFramework, the SDK documentation, and the SDK
-  release. It runs no containers.
+  tests, the XCFramework, the SDK documentation, and the SDK release. It runs
+  no containers. Suites that need a real Apple GPU family form the
+  `apple-gpu` lane, which hosted runners cannot run: it runs by hand on a
+  developer's Mac.
 - **Linux x86_64** runs every Linux and Android task natively at its real
   paths, with swift.org's toolchain at `/opt/swift`, the declared Ubuntu
   packages, the image's Android NDK at `/opt/android-ndk`, and swift.org's

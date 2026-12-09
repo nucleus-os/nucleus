@@ -248,8 +248,12 @@ recorded:
 
 Assignments from these facts:
 
-- The Metal lanes run by hand on the maintainer's Mac unless a larger macOS
-  label exposes a real Apple GPU family.
+- Suites that need an Apple GPU family form the `apple-gpu` lane: the
+  engine's Metal 4 suites and the render core's Metal GPU, which requires
+  Apple 7. It runs by hand on the maintainer's Mac unless a larger macOS
+  label exposes a real Apple GPU family. The other Metal suites (Skia
+  Graphite, whose Metal backend accepts any family through `Mac2`, and the
+  shader library) run hosted on the Paravirtual device.
 - `gpu-drm` runs on the Linux role's runner against `vkms` loaded on the host
   kernel, with setup granting the primary node.
 - Linux builds use the LLVM 22 tools from the declared packages, not the
@@ -554,7 +558,7 @@ Gate: on the Linux machine, the physical `gpu-drm` lane passes, including
 `gpuDRM_externalFramesImportAndReleaseInOrder` and the DRM fixture that
 composites imported GBM frames between sibling layers, against main's fetched
 products, which completes the Linux gate of
-[external GPU content](macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content). On the M2, core's Metal tests pass against main's macOS products.
+[external GPU content](macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content). On the M2, `collider test apple-gpu` passes against main's macOS products.
 Both records name the products' digests.
 
 ## Phase 10: Cache Swift Compilation by Content

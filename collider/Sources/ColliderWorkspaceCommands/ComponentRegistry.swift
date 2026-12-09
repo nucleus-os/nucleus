@@ -482,12 +482,12 @@ package struct ComponentRegistry {
                         entrypoint: LinuxEntrypoints.testCurrentLibwayland)
                 ]),
             ComponentEntrypointRoute(
-                spelling: "metal4",
+                spelling: "apple-gpu",
                 requestedEntrypoint: .testDefault,
                 destinations: [
                     ComponentEntrypointReference(
                         component: core,
-                        entrypoint: CoreEntrypoints.testMetal4)
+                        entrypoint: CoreEntrypoints.testAppleGPU)
                 ]),
             ComponentEntrypointRoute(
                 spelling: "gpu-drm",
@@ -573,7 +573,7 @@ package struct ComponentRegistry {
             to: runtimeSpellings
                 + [
                     "android", "macos", "cef", "gpu-headless",
-                    "gpu-drm", "loader", "metal4", "sdk", "libwayland-current",
+                    "gpu-drm", "loader", "apple-gpu", "sdk", "libwayland-current",
                 ])
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [

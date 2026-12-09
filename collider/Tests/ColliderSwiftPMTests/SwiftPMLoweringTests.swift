@@ -1262,3 +1262,79 @@ private func commitFixtureCheckout(_ package: URL) throws {
     #expect(builder.identity == other.identity)
     #expect(builder.environment["HOME"] == "/Users/runner")
 }
+
+@Test func aTestTaskIsSatisfiedByItsResultsRecordAlone() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "collider-swift-test-record-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let package = directory.appendingPathComponent("package")
+    let tools = directory.appendingPathComponent("tools")
+    let scratch = directory.appendingPathComponent("scratch")
+    let commands = directory.appendingPathComponent("commands")
+    try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+    try Data("// swift-tools-version: 6.4\n".utf8).write(
+        to: package.appendingPathComponent("Package.swift"))
+    let swift = tools.appendingPathComponent("swift")
+    try Data(
+        """
+        #!/bin/sh
+        set -eu
+        \(fakeSwiftBinPathResponse)
+        printf '%s\\n' "$1" >> "\(commands.path)"
+        mkdir -p "\(scratch.path)"
+        """.utf8
+    ).write(to: swift)
+    try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: swift.path)
+
+    let packageRoot = FilePath(package.path)
+    let invocation = SwiftPMInvocation(
+        context: SwiftBuildContext(
+            packageRoot: packageRoot,
+            configuration: .debug,
+            target: .host(identity: "arm64-macos"),
+            toolchainIdentity: "fixture-toolchain"),
+        scratchPath: FilePath(scratch.path))
+    let testTask = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.test"),
+        component: ComponentID(rawValue: "fixture"),
+        swiftTests: [
+            SwiftTestRequirement(
+                package: "fixture",
+                testProduct: "FixtureTests",
+                packageRoot: packageRoot,
+                invocation: invocation,
+                inputs: [],
+                environment: ["PATH": "\(tools.path):/usr/bin:/bin"])
+        ])
+    let stateRoot = FilePath(directory.appendingPathComponent("state").path)
+    func run() async throws -> Int {
+        _ = try await executeWithSwiftPM(
+            graph: TaskGraph([testTask]), selected: [testTask.id], stateRoot: stateRoot)
+        return try String(contentsOf: commands, encoding: .utf8)
+            .split(whereSeparator: \.isNewline)
+            .filter { $0 == "test" }.count
+    }
+
+    #expect(try await run() == 1)
+    // The run left a record of its own beside the scratch's other results.
+    let results = scratch.appendingPathComponent(".collider/test-results")
+    let records = try FileManager.default.contentsOfDirectory(atPath: results.path)
+    #expect(records.count == 1)
+    let record = results.appendingPathComponent(records[0])
+    #expect(
+        try String(contentsOf: record.appendingPathComponent("passed"), encoding: .utf8)
+            == "swift-package.test\n")
+
+    // A product fetched onto a fresh machine restores the record and nothing
+    // of the scratch build it came from. The task is current with that alone.
+    for entry in try FileManager.default.contentsOfDirectory(atPath: scratch.path) {
+        try FileManager.default.removeItem(at: scratch.appendingPathComponent(entry))
+    }
+    let restored = results.appendingPathComponent(records[0])
+    try FileManager.default.createDirectory(at: restored, withIntermediateDirectories: true)
+    try Data("swift-package.test\n".utf8).write(
+        to: restored.appendingPathComponent("passed"))
+    #expect(try await run() == 1)
+}

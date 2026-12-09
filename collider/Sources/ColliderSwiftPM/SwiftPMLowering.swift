@@ -396,18 +396,26 @@ public struct SwiftPMLowering: TaskPlanLowering {
         for reference in requirements.flatMap(\.artifactReferences) {
             builder.consume(reference)
         }
+        // A test task's product is the record of its passing run, in a
+        // directory of its own: tasks sharing a scratch never share results.
+        // The products link is not part of it. It points into the scratch
+        // build of whichever machine ran the tests, and a test task carries
+        // none of that build, so a fetched link would point at nothing.
+        let results = first.invocation.testResultsDirectory.appending(
+            ArtifactDigest.sha256(identity.bytes).hexadecimal)
+        let _: ArtifactReference = try builder.output(
+            "test-results", path: results, validation: .nonEmptyDirectory)
         return LoweredTask(
             task: builder.build(
                 inputs: inputs,
-                postconditions: [first.invocation.postcondition]
-                    + uniqued(requirements.flatMap(\.expectedBuildOutputs)),
+                postconditions: uniqued(requirements.flatMap(\.expectedBuildOutputs)),
                 locks: [first.invocation.lock] + logicalOwnerLocks(owners: owners),
                 durationEstimationMode: first.invocation.context.configuration.rawValue,
                 action: try swiftPMAction(
                     invocation: first.invocation,
                     environment: environment,
                     operations: testOperations,
-                    recordsTestResults: true)
+                    testResults: results)
             ),
             identityBytes: identity.bytes)
     }
@@ -426,7 +434,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
         invocation: SwiftPMInvocation,
         environment: [String: String],
         operations: [SwiftPMOperation],
-        recordsTestResults: Bool = false
+        testResults: FilePath? = nil
     ) throws -> AnyColliderAction {
         // On Linux a test process that crashes prints the crashed thread's
         // backtrace to the stage log, so a trap names where it happened;
@@ -437,7 +445,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
         // named outright: the test binaries' runtime does not sit beside the
         // toolchain's libexec, where the runtime looks.
         let testProcessEnvironment: [String: String] =
-            recordsTestResults
+            testResults != nil
                 && invocation.context.execution.platform.operatingSystem == .linux
             ? [
                 "SWIFT_BACKTRACE":
@@ -449,10 +457,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
             $1
         }
         let processes = operations.enumerated().map { index, operation in
-            let results =
-                recordsTestResults
-                ? invocation.testResultsDirectory.appending("swift-test-\(index).xml")
-                : nil
+            let results = testResults?.appending("swift-test-\(index).xml")
             return SwiftPMProcess(
                 stageName: operation.stageName,
                 command: invocation.command(
@@ -477,6 +482,7 @@ public struct SwiftPMLowering: TaskPlanLowering {
                 packageRoot: invocation.context.packageRoot,
                 scratchPath: invocation.scratchPath,
                 productsDirectory: invocation.productsDirectory,
+                testResultsDirectory: testResults,
                 linkedLibraryDirectories: invocation.linkedLibraryDirectories,
                 platform: invocation.context.execution.platform,
                 artifactTarget: invocation.context.execution.artifactTarget))
@@ -628,6 +634,8 @@ private struct SwiftPMAction: ColliderAction {
     /// the declared `swift` tool through.
     let environment: [String: String]
     let productsDirectory: FilePath
+    /// Where a test invocation records its run; nil for a build.
+    let testResultsDirectory: FilePath?
     let scratchPath: FilePath
     let linkedLibraryDirectories: [FilePath]
 
@@ -636,6 +644,7 @@ private struct SwiftPMAction: ColliderAction {
         packageRoot: FilePath,
         scratchPath: FilePath,
         productsDirectory: FilePath,
+        testResultsDirectory: FilePath?,
         linkedLibraryDirectories: [FilePath],
         platform: ExecutionPlatform,
         artifactTarget: ArtifactTarget?
@@ -646,6 +655,7 @@ private struct SwiftPMAction: ColliderAction {
         identity = Identity(processes: processes, productsDirectory: productsDirectory)
         environment = first.command.environment
         self.productsDirectory = productsDirectory
+        self.testResultsDirectory = testResultsDirectory
         self.scratchPath = scratchPath
         self.linkedLibraryDirectories = linkedLibraryDirectories
         requirements = ActionRequirements(
@@ -665,9 +675,9 @@ private struct SwiftPMAction: ColliderAction {
     func execute(in context: ActionContext) async throws {
         try LinkedLibraryScratch.discardOutputBuiltAgainstOtherLibraries(
             scratch: scratchPath, libraries: linkedLibraryDirectories, files: context.files)
-        for results in identity.processes.compactMap(\.testResults) {
-            try context.files.createDirectory(results.removingLastComponent())
-            try context.files.remove(results)
+        if let testResultsDirectory {
+            try context.files.remove(testResultsDirectory)
+            try context.files.createDirectory(testResultsDirectory)
         }
         for (index, process) in identity.processes.enumerated() {
             try context.cancellation.check()
@@ -692,6 +702,14 @@ private struct SwiftPMAction: ColliderAction {
             if index == identity.processes.indices.last {
                 try publishProductsDirectory(result.standardOutput, context: context)
             }
+        }
+        if let testResultsDirectory {
+            // Written only once every test stage passed, so the record exists
+            // exactly when the run it describes succeeded.
+            let stages = identity.processes.filter { $0.testResults != nil }.map(\.stageName)
+            try context.files.write(
+                Array((stages.joined(separator: "\n") + "\n").utf8),
+                to: testResultsDirectory.appending("passed"))
         }
     }
 
