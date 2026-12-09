@@ -431,13 +431,16 @@ Hermes `static_h` from `nitro-hermes` in its release and development flavors,
 with `hermesc` and `shermes`; and the `react-native-worklets` core. Each is an
 ordinary task whose consumer fixture builds against it. Add sanitizers,
 benchmarks, the release-gate stress test, and the development runtime and
-profiling commands. Nucleus no longer carries React Native, so Collider
+profiling commands. `collider generate NAME` writes a generator's tree into
+the checkout, which the generated-source check then accepts; it replaces the
+Swift Collider's generate and adopt. Nucleus no longer carries React Native, so Collider
 builds no React Native workspace, codegen, or C++ tree.
 
 **Gate.** On both roles, each runtime prebuilt's consumer builds and runs
 against it, and rebuilding reproduces its digests. Sanitizer and benchmark
 runs record their results against the products they exercised. The
-development runtime starts against locally built products.
+development runtime starts against locally built products, and regenerating
+the Wayland and Vulkan bindings leaves a checkout their checks accept.
 
 ## Phase 7 — Share storage safely and hand off contributor products
 
@@ -465,39 +468,11 @@ reclaimable. A contributor run that changes a Linux SDK payload builds the
 macOS sample against those new bytes with read-only permissions. It leaves the
 product store untouched.
 
-## Phase 8 — Qualify exact packages and preserve their evidence
+## Phase 8 — Replace the Swift Collider
 
-Build the runtime prefix, payloads, cohort assembly, and lifecycle checks.
-[nFPM](https://nfpm.goreleaser.com) builds the Debian, RPM, and Arch packages
-in process from one package description per payload. A cohort names the
-immutable package digests. Each qualification is an ordinary result task
-whose inputs identify the exact candidate cohort, previous cohort for an
-upgrade or downgrade, distribution image, architecture, capabilities, and
-test procedure. Its result records what passed. Release assembly verifies
-that the required results cover the exact bytes it will distribute. Physical
-GPU, DRM, and benchmark evidence stays tied to the tested products and the
-actual hardware under the [hosted CI plan](hosted-ci-plan.md).
-
-Prune GHCR by reachability. Retain the products referenced by protected-main
-revisions in the last 90 days, the latest green sweep, published releases,
-and supported rollback cohorts. Record those roots durably as immutable
-manifest digests, including hits reused from previous runs. Follow them to
-the required products, layers, qualification results, and attestation
-referrers. Protect in-flight publications. A missing or incomplete root
-inventory stops deletion. The scheduled collector reports the proposed
-deletions before its first destructive run.
-
-**Gate.** On each distribution, install, upgrade, downgrade, remove, and
-reinstall the exact cohort. Reject evidence for another package digest,
-baseline, or distribution. Exercise collection on an isolated registry
-containing an old release, a rollback cohort, a shared dependency, an
-unreferenced product, and an interrupted upload. Re-fetch retained products
-and verify their attestations and qualifications after collection. Compare the
-production dry run with the retained release inventory before enabling it.
-
-## Phase 9 — Replace the Swift Collider
-
-Switch the installed shim to Go. Restore the full hosted sweep, cross-role
+Switch the installed shim to Go. Linux package production leaves with the
+Swift Collider and returns as Go tasks in Phase 9; no release publishes
+packages in between. Restore the full hosted sweep, cross-role
 consumers, contributor verification, SDK assembly and publication, and
 hygiene with Go Collider. Restore the protected-main admission and
 publication boundaries. Every cross-role consumer resolves its verified inputs
@@ -535,9 +510,39 @@ check and inspect the uploaded bundle for the interrupted run, scrubbed logs,
 and an eligible crash report or an explicit omission. Confirm diagnostics
 also survive a failure before the task graph starts.
 
+## Phase 9 — Qualify exact packages and preserve their evidence
+
+Build the runtime prefix, payloads, cohort assembly, and lifecycle checks.
+[nFPM](https://nfpm.goreleaser.com) builds the Debian, RPM, and Arch packages
+in process from one package description per payload. A cohort names the
+immutable package digests. Each qualification is an ordinary result task
+whose inputs identify the exact candidate cohort, previous cohort for an
+upgrade or downgrade, distribution image, architecture, capabilities, and
+test procedure. Its result records what passed. Release assembly verifies
+that the required results cover the exact bytes it will distribute. Physical
+GPU, DRM, and benchmark evidence stays tied to the tested products and the
+actual hardware under the [hosted CI plan](hosted-ci-plan.md).
+
+Prune GHCR by reachability. Retain the products referenced by protected-main
+revisions in the last 90 days, the latest green sweep, published releases,
+and supported rollback cohorts. Record those roots durably as immutable
+manifest digests, including hits reused from previous runs. Follow them to
+the required products, layers, qualification results, and attestation
+referrers. Protect in-flight publications. A missing or incomplete root
+inventory stops deletion. The scheduled collector reports the proposed
+deletions before its first destructive run.
+
+**Gate.** On each distribution, install, upgrade, downgrade, remove, and
+reinstall the exact cohort. Reject evidence for another package digest,
+baseline, or distribution. Exercise collection on an isolated registry
+containing an old release, a rollback cohort, a shared dependency, an
+unreferenced product, and an interrupted upload. Re-fetch retained products
+and verify their attestations and qualifications after collection. Compare the
+production dry run with the retained release inventory before enabling it.
+
 ## Phase 10 — Use hosted concurrency where it shortens the build
 
-Use Phase 9 run records to compare cold, unchanged, and leaf-change sweeps.
+Use Phase 8 run records to compare cold, unchanged, and leaf-change sweeps.
 Measure queue and setup time, CPU, peak memory, compiler-cache transfers,
 attestation work, and time on the critical path. Move portable work off macOS
 where its inputs and consumers permit. Split a role into matrix jobs only
