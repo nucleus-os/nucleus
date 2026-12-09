@@ -156,3 +156,29 @@ func sdkSourcePackageCommand() *cobra.Command {
 		},
 	}
 }
+
+func sdkSnapshotKeyCommand() *cobra.Command {
+	var gitVersion string
+	var explain bool
+	command := &cobra.Command{
+		Use:   "sdk-snapshot-key MACOS_MANIFEST LINUX_MANIFEST XCFRAMEWORK_DIGEST LINUX_ZIP_DIGEST",
+		Short: "Compute the SDK snapshot key from its consumed inputs",
+		Args:  cobra.ExactArgs(4),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			key, inputs, err := sdk.SnapshotKey(cmd.Context(), os.Getenv("NUCLEUS_WORKSPACE_ROOT"), args[0], args[1], args[2], args[3], gitVersion)
+			if err != nil {
+				return err
+			}
+			if explain {
+				if _, err := fmt.Fprintln(cmd.ErrOrStderr(), string(inputs)); err != nil {
+					return err
+				}
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), key)
+			return err
+		},
+	}
+	command.Flags().StringVar(&gitVersion, "git", "", "Declared Git toolchain identity")
+	command.Flags().BoolVar(&explain, "explain-identity", false, "Print canonical task inputs to stderr")
+	return command
+}

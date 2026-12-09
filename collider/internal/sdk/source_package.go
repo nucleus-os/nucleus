@@ -15,45 +15,8 @@ import (
 // PrepareSourcePackage stages the union of the two SDK roles' source
 // closures and renders the local package manifest.
 func PrepareSourcePackage(workspace, macOSManifest, linuxManifest, output string) error {
-	macOS, err := os.ReadFile(macOSManifest)
+	paths, manifest, err := sourcePackageInputs(workspace, macOSManifest, linuxManifest)
 	if err != nil {
-		return err
-	}
-	linux, err := os.ReadFile(linuxManifest)
-	if err != nil {
-		return err
-	}
-	pins, err := os.ReadFile(filepath.Join(workspace, "Package.resolved"))
-	if err != nil {
-		return err
-	}
-	paths := make(map[string]string)
-	for _, role := range []struct {
-		platform string
-		manifest []byte
-	}{{"macos", macOS}, {"linux", linux}} {
-		closure, err := swiftmanifest.ResolveClosure(bytes.NewReader(role.manifest), role.platform, sdkProducts)
-		if err != nil {
-			return err
-		}
-		for name, declaration := range closure.Targets {
-			var target struct {
-				Path string `json:"path"`
-			}
-			if err := json.Unmarshal(declaration, &target); err != nil {
-				return err
-			}
-			if !filepath.IsLocal(target.Path) || target.Path == "." || !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
-				return fmt.Errorf("invalid SDK target path: %s at %q", name, target.Path)
-			}
-			if existing, ok := paths[name]; ok && existing != target.Path {
-				return fmt.Errorf("SDK target %s has conflicting source paths", name)
-			}
-			paths[name] = target.Path
-		}
-	}
-	var manifest bytes.Buffer
-	if err := RenderManifest(bytes.NewReader(macOS), bytes.NewReader(linux), bytes.NewReader(pins), &manifest); err != nil {
 		return err
 	}
 
@@ -77,8 +40,54 @@ func PrepareSourcePackage(workspace, macOSManifest, linuxManifest, output string
 			return fmt.Errorf("copy Tracy headers: %w", err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(stage, "Package.swift"), manifest.Bytes(), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(stage, "Package.swift"), manifest, 0644); err != nil {
 		return err
 	}
 	return os.Rename(stage, output)
+}
+
+func sourcePackageInputs(workspace, macOSManifest, linuxManifest string) (map[string]string, []byte, error) {
+	macOS, err := os.ReadFile(macOSManifest)
+	if err != nil {
+		return nil, nil, err
+	}
+	linux, err := os.ReadFile(linuxManifest)
+	if err != nil {
+		return nil, nil, err
+	}
+	pins, err := os.ReadFile(filepath.Join(workspace, "Package.resolved"))
+	if err != nil {
+		return nil, nil, err
+	}
+	paths := make(map[string]string)
+	for _, role := range []struct {
+		platform string
+		manifest []byte
+	}{{"macos", macOS}, {"linux", linux}} {
+		closure, err := swiftmanifest.ResolveClosure(bytes.NewReader(role.manifest), role.platform, sdkProducts)
+		if err != nil {
+			return nil, nil, err
+		}
+		for name, declaration := range closure.Targets {
+			var target struct {
+				Path string `json:"path"`
+			}
+			if err := json.Unmarshal(declaration, &target); err != nil {
+				return nil, nil, err
+			}
+			if !filepath.IsLocal(target.Path) || target.Path == "." || !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
+				return nil, nil, fmt.Errorf("invalid SDK target path: %s at %q", name, target.Path)
+			}
+			if existing, ok := paths[name]; ok && existing != target.Path {
+				return nil, nil, fmt.Errorf("SDK target %s has conflicting source paths", name)
+			}
+			paths[name] = target.Path
+		}
+	}
+	var manifest bytes.Buffer
+	if err := RenderManifest(bytes.NewReader(macOS), bytes.NewReader(linux), bytes.NewReader(pins), &manifest); err != nil {
+		return nil, nil, err
+	}
+
+	return paths, manifest.Bytes(), nil
 }
