@@ -258,7 +258,7 @@ struct NucleusFoundationLifecycleStressTests {
 
         model.alpha = 0.25
         await settleObservationBoundary(until: { view.alphaValue == 0.25 })
-        #expect(view.alphaValue == 0.25)
+        #expect(view.alphaValue == 0.25, "\(token.observationState)")
         #expect(outcomes == [.completed])
 
         _ = try publisher.publish(roots: [view])
