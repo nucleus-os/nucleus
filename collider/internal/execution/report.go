@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"time"
+
+	"golang.org/x/term"
 	"strings"
 	"sync"
 )
@@ -15,11 +19,19 @@ type Report struct {
 	Actions bool
 	Secrets []string
 
-	mu sync.Mutex
+	mu          sync.Mutex
+	terminal    *os.File
+	active      map[string]time.Time
+	statusShown bool
+	foreground  string
 }
 
 func NewReport(output, summary io.Writer, actions bool) *Report {
 	report := &Report{Output: output, Summary: summary, Actions: actions}
+	if terminal, ok := output.(*os.File); ok && !actions && term.IsTerminal(int(terminal.Fd())) {
+		report.terminal = terminal
+		report.active = make(map[string]time.Time)
+	}
 	for _, entry := range os.Environ() {
 		key, value, _ := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
@@ -42,34 +54,105 @@ func (report *Report) scrub(value string) string {
 	return value
 }
 
-func (report *Report) line(task, line string) error {
-	if report.Output == nil {
-		return nil
-	}
+func (report *Report) start(task string, foreground bool) error {
 	report.mu.Lock()
 	defer report.mu.Unlock()
-	// Every child line starts with Collider's prefix. Strip control bytes so
-	// a child cannot move the cursor or synthesize a fresh workflow line.
+	if report.terminal == nil {
+		_, err := fmt.Fprintf(report.writer(), "[%q] running\n", task)
+		return err
+	}
+	report.active[task] = time.Now()
+	if foreground {
+		report.foreground = task
+	}
+	return report.drawStatus()
+}
+
+func (report *Report) writer() io.Writer {
+	if report.Output == nil {
+		return io.Discard
+	}
+	return report.Output
+}
+
+func (report *Report) clearStatus() error {
+	if !report.statusShown {
+		return nil
+	}
+	report.statusShown = false
+	_, err := io.WriteString(report.writer(), "\r\x1b[2K")
+	return err
+}
+
+func (report *Report) drawStatus() error {
+	if err := report.clearStatus(); err != nil {
+		return err
+	}
+	if report.terminal == nil || report.foreground != "" || len(report.active) == 0 {
+		return nil
+	}
+	width, _, err := term.GetSize(int(report.terminal.Fd()))
+	if err != nil || width < 2 {
+		return nil
+	}
+	names := make([]string, 0, len(report.active))
+	for name := range report.active {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	first := names[0]
+	status := fmt.Sprintf("%d running | %+q (%s)", len(names), first, time.Since(report.active[first]).Round(time.Second))
+	// %+q renders the task name as ASCII, so a byte is one terminal column.
+	if len(status) >= width {
+		status = status[:width-1]
+	}
+	_, err = io.WriteString(report.writer(), status)
+	report.statusShown = err == nil
+	return err
+}
+
+func (report *Report) line(task, line string) error {
+	report.mu.Lock()
+	defer report.mu.Unlock()
+	if err := report.clearStatus(); err != nil {
+		return err
+	}
+	// Prefix every child line and strip control characters before displaying it.
 	line = strings.Map(func(char rune) rune {
 		if char < 32 && char != '\t' || char == 127 {
 			return -1
 		}
 		return char
 	}, line)
-	_, err := fmt.Fprintf(report.Output, "[%q] %s\n", task, line)
-	return err
+	if _, err := fmt.Fprintf(report.writer(), "[%q] %s\n", task, line); err != nil {
+		return err
+	}
+	return report.drawStatus()
 }
 
 func (report *Report) finish(event Event) error {
-	if !report.Actions || event.State != "failed" || report.Output == nil {
-		return report.line(event.Task, event.State)
-	}
 	report.mu.Lock()
 	defer report.mu.Unlock()
-	message := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").
-		Replace(event.Task + ": " + event.Error)
-	_, err := fmt.Fprintf(report.Output, "::group::Failed task %q\n::error::%s\n::endgroup::\n", event.Task, message)
-	return err
+	delete(report.active, event.Task)
+	if report.foreground == event.Task {
+		report.foreground = ""
+	}
+	if report.foreground != "" {
+		return nil
+	}
+	if err := report.clearStatus(); err != nil {
+		return err
+	}
+	if report.Actions && event.State == "failed" {
+		message := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").
+			Replace(event.Task + ": " + event.Error)
+		_, err := fmt.Fprintf(report.writer(), "::group::Failed task %q\n::error::%s\n::endgroup::\n", event.Task, message)
+		return err
+	}
+	if _, err := fmt.Fprintf(report.writer(), "[%q] %s\n", event.Task, event.State); err != nil {
+		return err
+	}
+	return report.drawStatus()
 }
 
 func (report *Report) summarize(summary Summary, runID string) error {

@@ -116,12 +116,16 @@ func Run(ctx context.Context, workspace string, actions []Action, report *Report
 	var recordErr error
 	var results []Event
 	runErr := schedule.Run(ctx, runtime.GOMAXPROCS(0), func(ctx context.Context, task graph.Task) error {
+		command := commands[task.Name]
+		if err := report.start(task.Name, command.Interactive); err != nil {
+			return err
+		}
 		log, err := os.OpenFile(filepath.Join(dir, logNames[task.Name]), os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			return err
 		}
 		output := &taskOutput{report: report, log: log, task: task.Name}
-		err = runner.Run(ctx, commands[task.Name], output)
+		err = runner.Run(ctx, command, output)
 		return errors.Join(err, output.flush(false), log.Close())
 	}, func(result graph.Result) {
 		event := Event{Task: result.Name, State: "passed", At: time.Now().UTC()}
