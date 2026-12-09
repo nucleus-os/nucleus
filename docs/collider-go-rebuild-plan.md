@@ -45,7 +45,10 @@ subdirectory, selects the exact Go version recorded in the module with
 `GOTOOLCHAIN=goX.Y.Z`, and runs
 `go -C "$root/collider" build -o "$checkout_bin" ./cmd/collider` before
 executing the result. The binary path belongs to that checkout. Go decides
-whether compilation or linking is necessary. Setup bootstraps the pinned
+whether compilation or linking is necessary. Disable Go's VCS stamping and
+bound build parallelism to avoid a repository-wide status scan and excessive
+filesystem concurrency on large hosts. Run provenance records the source
+revision separately. Setup bootstraps the pinned
 toolchain by checksum on hosts without Go and provisions each role's existing
 prerequisites. CI restores the Go module and build caches by host OS,
 architecture, and toolchain, with dependency-compatible restore keys.
