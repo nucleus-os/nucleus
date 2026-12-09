@@ -96,7 +96,7 @@ jobs:
           credentials = os.environ["COLLIDER_REGISTRY_USER"] + ":" + os.environ["COLLIDER_REGISTRY_TOKEN"]
           token = base64.b64encode(credentials.encode()).decode()
           path = Path.home() / ".docker" / "config.json"
-          with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as config:
+          with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as config:
               json.dump({"auths": {"ghcr.io": {"auth": token}}}, config)
           PY
       - name: Attach the attestation

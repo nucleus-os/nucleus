@@ -35,7 +35,7 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	verifier, err := verify.NewVerifier(trusted, verify.WithObserverTimestamps(1))
+	verifier, err := verify.NewVerifier(trusted, verify.WithObserverTimestamps(1), verify.WithTransparencyLog(1))
 	if err != nil {
 		return nil, err
 	}
