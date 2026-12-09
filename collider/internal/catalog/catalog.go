@@ -22,6 +22,12 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
 )
 
+// Generators are the generators whose trees the checkout commits.
+var Generators = []generated.Generator{
+	{Name: "vulkan", Producer: "vulkan.generate", Role: role.MacOS, Roots: []string{vulkan.Bindings}},
+	{Name: "wayland", Producer: "wayland.generate", Role: role.Linux, Roots: wayland.Roots},
+}
+
 // Tasks returns the catalog in dependency order.
 func Tasks() []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
@@ -53,9 +59,9 @@ func Tasks() []task.Task {
 		release.Check("sdk.release-check.macos-arm64", role.MacOS, "sdk.release", ""),
 		release.Check("sdk.release-check.linux-x86_64", role.Linux, "sdk.release", "sdk.release-check.macos-arm64"),
 		vulkan.Generate("vulkan.generate"),
-		generated.Check("vulkan.generated-check", "vulkan.generate", role.MacOS, []string{vulkan.Bindings}),
+		Generators[0].Check(),
 		wayland.Generate("wayland.generate"),
-		generated.Check("wayland.generated-check", "wayland.generate", role.Linux, wayland.Roots),
+		Generators[1].Check(),
 		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
 		swifttest.Task(swifttest.Lane{
 			Name: "test.core.macos-arm64", Role: role.MacOS, Products: macOSCoreTests,

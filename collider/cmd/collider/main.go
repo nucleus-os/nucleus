@@ -10,7 +10,7 @@ import (
 func main() {
 	root := &cobra.Command{Use: "collider", SilenceUsage: true}
 	root.AddCommand(
-		buildCommand(), testCommand(), planCommand(), setupCommand(),
+		buildCommand(), testCommand(), planCommand(), generateCommand(), setupCommand(),
 		runsCommand(), logsCommand(), ciCommand(),
 	)
 	if info, ok := debug.ReadBuildInfo(); ok {

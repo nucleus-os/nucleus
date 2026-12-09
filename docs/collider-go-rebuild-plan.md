@@ -475,6 +475,13 @@ runs record their results against the products they exercised. The
 development runtime starts against locally built products, and regenerating
 the Wayland and Vulkan bindings leaves a checkout their checks accept.
 
+Current evidence. `collider generate NAME` takes the generators the catalog
+lists (`vulkan`, `wayland`); each also defines its generated-source check. It
+resolves the producer as build does and makes the committed roots exactly its
+tree, leaving untracked files alone. On macOS, `collider generate vulkan` and
+`collider generate wayland` (the Linux role's tree, fetched) rewrite their
+roots with no difference, and a deleted generated file is restored.
+
 ## Phase 7 — Share storage safely and hand off contributor products
 
 Each checkout admits one executing command with `flock`. Downloads, Git

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,12 +32,24 @@ type Record struct {
 	Generated string   `json:"generated"`
 }
 
-// Check compares producer's tree with the committed files under roots. It
-// runs on the producer's role, where the tree already is.
-func Check(name, producer, owner string, roots []string) task.Task {
+// Generator is a task whose "tree" output is committed under Roots, which
+// hold nothing else.
+type Generator struct {
+	// Name is what `collider generate` takes, and prefixes the check's name.
+	Name     string
+	Producer string
+	// Role is the producer's role, where its tree already is.
+	Role  string
+	Roots []string
+}
+
+// Check compares the producer's tree with the committed files under the
+// roots.
+func (g Generator) Check() task.Task {
+	name, producer, roots := g.Name+".generated-check", g.Producer, g.Roots
 	return task.Task{
 		Name:    name,
-		Role:    owner,
+		Role:    g.Role,
 		Needs:   []string{producer},
 		Recipe:  recipe,
 		Outputs: []string{"record"},
@@ -90,8 +103,8 @@ func Check(name, producer, owner string, roots []string) task.Task {
 				}
 			}
 			if len(stale) > 0 {
-				return nil, fmt.Errorf("committed sources differ from what %s generates:\n  %s\nregenerate them with: collider build %s --output %s:tree=generated.tar && tar -xf generated.tar",
-					producer, strings.Join(stale, "\n  "), producer, producer)
+				return nil, fmt.Errorf("committed sources differ from what %s generates:\n  %s\nregenerate them with: collider generate %s",
+					producer, strings.Join(stale, "\n  "), g.Name)
 			}
 			digest, err := env.Digest(producer, "tree")
 			if err != nil {
@@ -119,4 +132,64 @@ func files(root string) ([]string, error) {
 	})
 	slices.Sort(paths)
 	return paths, err
+}
+
+// Write makes the committed files under the roots exactly tree's: it writes
+// every generated file and removes each tracked file under the roots that
+// is no longer generated. Untracked files are left alone.
+func (g Generator) Write(ctx context.Context, workspace, tree string) error {
+	scratch, err := os.MkdirTemp("", "collider-generate-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	generated := filepath.Join(scratch, "tree")
+	if err := archive.Extract(tree, generated); err != nil {
+		return err
+	}
+	produced, err := files(generated)
+	if err != nil {
+		return err
+	}
+	for _, path := range produced {
+		if !g.covers(path) {
+			return fmt.Errorf("%s generates %s, outside its roots %s", g.Producer, path, strings.Join(g.Roots, ", "))
+		}
+	}
+	list := exec.CommandContext(ctx, "git", append([]string{"ls-files", "-z", "--"}, g.Roots...)...)
+	list.Dir = workspace
+	listed, err := list.Output()
+	if err != nil {
+		return fmt.Errorf("list the tracked files under %s: %w", strings.Join(g.Roots, ", "), err)
+	}
+	for _, path := range strings.Split(strings.TrimSuffix(string(listed), "\x00"), "\x00") {
+		if path != "" && !slices.Contains(produced, path) {
+			if err := os.Remove(filepath.Join(workspace, path)); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+	}
+	for _, path := range produced {
+		data, err := os.ReadFile(filepath.Join(generated, path))
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(workspace, path)
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, data, 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g Generator) covers(path string) bool {
+	for _, root := range g.Roots {
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return true
+		}
+	}
+	return false
 }

@@ -59,6 +59,9 @@ Generated output is committed and reproduced with:
 collider generate wayland
 ```
 
+`wayland.generated-check` requires the committed roots to hold exactly the
+generator's output.
+
 ## Resource and Handler Ownership
 
 Every generated server interface has a unique process-lifetime request-vtable

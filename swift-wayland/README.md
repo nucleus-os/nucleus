@@ -37,8 +37,11 @@ The generated modules are committed. Regenerate after a protocol bump:
 
 ```sh
 collider generate wayland
-collider adopt wayland
 ```
+
+It writes the generator's tree into the checkout, removing files it no longer
+generates, and `wayland.generated-check` then accepts it. The generator runs on
+the Linux role; a Mac fetches the tree CI built for the same inputs.
 
 `SwiftWaylandGen` is its own package, [`generator`](generator): building it resolves only
 swift-syntax, never the root package's graph or system libraries. Its tests run there too.
