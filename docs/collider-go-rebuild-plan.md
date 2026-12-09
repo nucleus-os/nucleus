@@ -553,9 +553,14 @@ publication boundaries. Every cross-role consumer resolves its verified inputs
 on a fresh host. New task keys get products through ordinary execution on the
 owning role. Budget for the first cold sweep.
 
-Add `cache prune`, the last command of the surface above. Generate the
-Collider skill from the Cobra tree, verify it in Go tests, and update every
-caller and document that names the Swift grammar. Run `gofmt`, `go vet ./...`, and
+Agent skills kept in the checkout are generated trees like the bindings, so
+they need no commands of their own. `collider generate collider-skill`
+renders the Collider skill from the Cobra command tree, and its
+generated-source check fails a command change that leaves the skill behind.
+`collider generate swift-cxx-interop` renders that skill from a pinned
+`swiftlang/swift-org-website` commit; updating it bumps the pin. Neither
+check reads the network or follows an upstream branch. Update every caller
+and document that names the Swift grammar. Run `gofmt`, `go vet ./...`, and
 `go test ./...` from the module, covering platform-specific code on each
 role. Remove the two Swift Collider packages, obsolete host helpers, launcher
 fingerprint and executable cache, and their hygiene rules. Update the root
