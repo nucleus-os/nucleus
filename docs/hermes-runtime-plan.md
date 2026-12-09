@@ -3,7 +3,8 @@
 Status: active. Phase 1 is next, after the cutover of the
 [Collider Go rebuild](collider-go-rebuild-plan.md), and opens the NitroUI
 track: Phase 2 of the [NitroUI platform plan](nitro-ui-platform-plan.md)
-consumes what this plan produces.
+consumes what this plan produces. Phase 6 waits with the
+[Windows Vulkan app host plan](windows-vulkan-app-host-plan.md).
 
 ## Invariant
 
@@ -26,9 +27,9 @@ comes from the same build:
   which the NitroUI platform's inspector serves. Every other option is the
   same in both.
 - **Same JavaScript on every platform.** The same program sees the same
-  built-ins, `Intl` included, with the same conformance, on macOS and Linux
-  x86_64. Locale data and time-zone rules come from the operating system on
-  both, as a browser's do, so they follow its updates.
+  built-ins, `Intl` included, with the same conformance, on every platform
+  Nucleus builds for. Locale data and time-zone rules come from the operating
+  system on each, as a browser's do, so they follow its updates.
 
 ## Current state
 
@@ -211,3 +212,23 @@ executable artifact bundles from the same build.
 Gate: NitroUI platform Phase 2's gate passes against these products, and
 `nm` finds no second copy of any Hermes symbol in a NitroUI application on
 either role.
+
+## Phase 6 — Build Hermes on Windows
+
+This phase runs as part of the NitroUI phase of the
+[Windows Vulkan app host plan](windows-vulkan-app-host-plan.md), and waits
+with it.
+
+`hermes.release.windows-x86_64` and `hermes.development.windows-x86_64` build
+the same tree with the Windows role's `clang-cl` against the MSVC STL, with
+the same options as the other roles, producing `NucleusHermes.lib`,
+`hermesc.exe`, and `shermes.exe`. `Intl` uses Phase 3's backend through a
+second loader: Windows 10 1903 and later carry ICU as `icu.dll`, whose C API
+is unversioned, so the loader opens it with `LoadLibraryExW` from the system
+directory and resolves the same functions without a version suffix. The
+consumer and `test.hermes-intl.windows-x86_64` run on the Windows role.
+
+Gate: on a GitHub-hosted Windows runner, the consumer passes against both
+flavors, rebuilding reproduces every output digest, and
+`test.hermes-intl.windows-x86_64` passes every `intl402` test the macOS lane
+passes, except tests listed with the CLDR change they wait on.

@@ -13,18 +13,22 @@ Win32 surface swapchain, and receives windows, input, text services,
 accessibility, clipboard, menus, and run-loop ownership from Win32. Windows on
 arm64 is not a supported target.
 
-Windows is Collider's third build role, **Windows x86_64**, and it builds
+Windows is Collider's third build role, **`windows-x86_64`**, and it builds
 natively on Windows with the official toolchains: swift.org's Windows Swift
-toolchain, and the MSVC toolset and Windows SDK. Every task belongs to one
-role, so the Windows role builds and tests every Windows artifact and no other
-role builds for Windows. It runs in two places with one implementation:
+toolchain, and the MSVC toolset and Windows SDK. Every task that runs a
+Windows tool belongs to that role, so the Windows role builds and tests every
+Windows artifact and no other role builds for Windows; portable tasks, such as
+the SDK release join, run on any role as they do today. It runs in two places
+with one implementation:
 
-- in protected-main CI, on GitHub-hosted Windows runners under the
-  [hosted CI plan](hosted-ci-plan.md), which fetch the other roles' products
-  from the product store and publish their own;
-- on the developer's Windows installation, from an ordinary clone and the
-  account's own store. The developer's dual-boot Windows on the Linux
-  machine is where Windows work is developed.
+- in protected-main CI, on GitHub-hosted Windows runners in the jobs
+  `collider ci jobs` divides, which fetch the other roles' products from the
+  product store, await them while they are produced, and publish their own;
+- on a developer's Windows installation, from an ordinary clone. It fetches
+  every published product anonymously, builds the rest, and keys what it
+  builds by its own toolchains when they differ from the declared ones, as a
+  macOS or Linux developer machine does. The developer's dual-boot Windows on
+  the Linux machine is where Windows work is developed.
 
 Hosted runners have no GPU. Windows tests that need none run in
 protected-main CI; GPU, visual, and interactive behavior is qualified by the
@@ -71,27 +75,56 @@ artifact, and they are not used.
 
 ## Phase 1 — Add the Windows build role
 
-Collider builds, runs, and tests on Windows. `BuildRole` gains Windows x86_64,
-whose tasks are the Windows targets. Host actions acquire the pinned Swift
-toolchain and check the Build Tools; build actions run in the AppContainer
-sandbox. `collider-setup` provisions a Windows clone, and Collider's own host
-tests pass there. The root manifest selects Windows target dependencies.
+Go Collider builds, runs, and tests on Windows:
 
-Gate: on a GitHub-hosted Windows runner, Collider's host tests pass, and a
-Swift package with a C++ target over the MSVC STL and Swift/C++
-interoperability in both directions, and a Swift macro in its graph, builds
-in the sandbox and its tests pass with MSVC runtime validation. A
-protected-main job runs it on the Windows role, fetching the other roles'
-products and publishing its own. The same build passes on the dual-boot
-installation.
+- **Role.** `collider/roles.json` declares `windows-x86_64`: the swift.org
+  Windows toolchain installer's version and SHA-256, the Visual Studio Build
+  Tools version, the MSVC toolset version (`VCToolsVersion`), and the Windows
+  SDK version. Each becomes part of the keys of the role's tasks, as Xcode's
+  build and Linux's package versions do.
+- **Host check.** The role reads the installed Build Tools, toolset, and SDK
+  through `vswhere` and the toolset's environment script, and the Swift
+  toolchain's version from `swift --version`. A machine that matches is a
+  producer; one that differs keys what it builds by what it has and keeps the
+  results local, and a machine without the Build Tools or the toolchain fails
+  with what it lacks.
+- **Environment.** Build actions get the toolset's environment (`INCLUDE`,
+  `LIB`, `LIBPATH`, and `PATH`) captured once from `vcvarsall.bat x64` per
+  command, rather than inheriting a developer prompt.
+- **Isolation.** Actions marked isolated run in an AppContainer without
+  network capabilities, created through `golang.org/x/sys/windows` with
+  access granted to the action's inputs and workspace only: the counterpart of
+  the Linux role's `bwrap` sandbox.
+- **Setup.** `collider setup` reports what differs from the role, and
+  `--install` installs the pinned Swift toolchain after verifying its
+  installer and the Build Tools workload through the Visual Studio installer.
+- **Launcher.** `tools/collider-go-launcher.ps1` does what the shell launcher
+  does: verifies the pinned Go, builds Collider into its cache, and runs it.
+  The `collider` command resolves to it on Windows.
+- **CI.** `cijobs` gains the Windows runner label, so the role's jobs appear
+  when its tasks have work; the products action installs the pinned toolchain
+  on Windows as it installs the Linux one.
+- **Manifest.** The root manifest selects Windows target dependencies with
+  `.when(platforms: [.windows])`, and Windows-only C targets compile to nothing
+  elsewhere, as the Linux-only targets do.
+
+Gate: the `collider-go` check passes on a GitHub-hosted Windows runner; a
+fixture package with a C++ target over the MSVC STL, Swift/C++
+interoperability in both directions, and a Swift macro in its graph builds in
+the AppContainer, cannot reach the network there, and its tests pass with
+MSVC runtime validation, as `test.fixture.windows-x86_64` in protected-main
+CI; and on the dual-boot installation the same task is fetched unchanged when
+its toolchains match the role, and builds under a local key when they do not.
 
 ## Phase 2 — Build Skia for Windows
 
-The Windows role builds Skia for `target_os="win"` with `clang-cl` and the
-MSVC toolset, with Graphite on Vulkan and the DirectWrite font
-manager, and without fontconfig and FreeType. The render SDK stages under the
-Windows x86_64 target root. `TextRegistry.cpp` creates its platform font manager
-with `SkFontMgr_New_DirectWrite` on Windows.
+`skia.prebuilt.windows-x86_64` builds Skia for `target_os="win"` with
+`clang-cl` and the MSVC toolset, from the same pinned checkout and the same
+recipe as the other roles, with Graphite on Vulkan and the DirectWrite font
+manager, and without fontconfig and FreeType. Its tree holds the same headers
+and one `.lib` per archive the other roles produce. `TextRegistry.cpp` creates
+its platform font manager with `SkFontMgr_New_DirectWrite` on Windows, and the
+Skia bridge links the archives on Windows as it does on Linux.
 
 Gate: the Skia tests that need no GPU pass on the GitHub-hosted runner, and on
 the dual-boot installation the user's run of the Graphite tests and the
@@ -144,22 +177,44 @@ their behavior tests on the GitHub-hosted runner, and on the dual-boot
 installation the user qualifies Narrator, the IME candidate UI, and touchpad
 scrolling on a sample application.
 
-## Phase 5 — Run NitroUI on Windows
+## Phase 5 — Ship the Windows SDK slice
 
-The Windows role builds Hermes, Nitro, Starlight, and Worklets with `clang-cl`
-against the MSVC STL for Windows x86_64, and the
-[NitroUI platform](nitro-ui-platform-plan.md) runs in `NucleusWindowsHost`.
+The [Swift SDK](swift-sdk-distribution-plan.md) gains a Windows slice beside
+the macOS and Linux ones:
+
+- `sdk.Windows` is the slice's platform: its manifest section is
+  `os(Windows)`, and its binary is the Windows Skia archives as an artifact
+  bundle of static libraries, as Linux's are.
+- `sdk.skia-bundle.windows` and `sdk.slice.windows` build them, and
+  `sdk.release` joins three slices instead of two; the join's rule that one
+  path holds the same bytes in every slice is unchanged.
+- `sdk.consumer.windows-x86_64` builds and runs the consumer fixture against
+  the Windows slice alone, and `sdk.release-check.windows-x86_64` checks that
+  slice in the release.
+
+Gate: on a GitHub-hosted Windows runner the consumer fixture builds against
+the published Windows slice and runs its GPU-free tests; the release holds
+the three slices and evaluates on each platform to that platform's section
+only.
+
+## Phase 6 — Run NitroUI on Windows
+
+The Windows role builds Hermes, as the
+[Hermes runtime plan](hermes-runtime-plan.md)'s Windows phase describes, and
+Nitro, Starlight, and Worklets with `clang-cl` against the MSVC STL for
+Windows x86_64, and the [NitroUI platform](nitro-ui-platform-plan.md) runs in
+`NucleusWindowsHost`.
 
 Gate: the NitroUI platform tests that need no GPU pass on the GitHub-hosted
 runner, and the user runs the NitroUI test applications on the dual-boot
 installation.
 
-## Phase 6 — Verify, package, and publish
+## Phase 7 — Verify, package, and publish
 
 The Windows role's protected-main jobs build Windows and run every Windows
-test lane that needs no GPU. A Collider assembly action produces an MSIX
-package with the executable, the Swift runtime and native DLLs, Hermes
-bytecode, fonts, assets, and notices, and publishes it to the product store.
+test lane that needs no GPU. A Collider task produces an MSIX package with the
+executable, the Swift runtime and native DLLs, Hermes bytecode, fonts, assets,
+and notices, and publishes it to the product store.
 A signing job in a protected environment signs it with Authenticode and
 publishes it. Locally dirty or non-`main` packages never qualify for delivery.
 The MSIX package identity and its executable names come from the single product
@@ -167,7 +222,7 @@ identity definition in the
 [runtime architecture](nucleus-runtime-architecture.md#product-identity).
 
 Gate: protected-main verification builds Windows and runs its GPU-free tests
-on hosted Windows runners; the signed MSIX packages of the Swift and React
-Native samples install, launch, update, and uninstall as a standard user on a
+on hosted Windows runners; the signed MSIX packages of the Swift and NitroUI
+samples install, launch, update, and uninstall as a standard user on a
 fresh GitHub-hosted Windows runner with no checkout, developer toolchain, or
 WSL.
