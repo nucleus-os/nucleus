@@ -83,23 +83,26 @@ jobs:
           COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
+          # Sign whatever was published, even when another task failed.
+          status=0
           # shellcheck disable=SC2086
           tools/collider-go-launcher.sh sdk-chain --publish --swift "$RUNNER_TEMP/swift/usr/bin/swift" \
-            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" $TASKS
-          cat "$RUNNER_TEMP/subjects.txt"
+            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" $TASKS || status=$?
           if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
+            cat "$RUNNER_TEMP/subjects.txt"
             printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
           fi
+          exit "$status"
         id: build
       - name: Sign the published products
-        if: steps.build.outputs.subjects != ''
+        if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
         id: attest
         uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
         with:
           subject-checksums: ${{ steps.build.outputs.subjects }}
           show-summary: false
       - name: Attach and verify the proofs
-        if: steps.build.outputs.subjects != ''
+        if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
         env:
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -131,21 +134,23 @@ jobs:
         shell: bash
         run: |
           git submodule update --init -- swift-tracy/third-party/tracy
+          status=0
           tools/collider-go-launcher.sh sdk-chain --publish \
-            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.check
-          cat "$RUNNER_TEMP/subjects.txt"
+            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.check || status=$?
           if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
+            cat "$RUNNER_TEMP/subjects.txt"
             printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
           fi
+          exit "$status"
       - name: Sign the published products
-        if: steps.build.outputs.subjects != ''
+        if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
         id: attest
         uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
         with:
           subject-checksums: ${{ steps.build.outputs.subjects }}
           show-summary: false
       - name: Attach and verify the proofs
-        if: steps.build.outputs.subjects != ''
+        if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
         env:
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}

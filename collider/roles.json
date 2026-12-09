@@ -2,9 +2,9 @@
   "linux-x86_64": {
     "system": "ubuntu-26.04",
     "packages": {
-      "clang-21": "1:21.1.6-1ubuntu1",
+      "clang-21": "1:21.1.8-6ubuntu1",
       "libfontconfig1-dev": "2.17.1-3ubuntu1",
-      "llvm-21": "1:21.1.6-1ubuntu1"
+      "llvm-21": "1:21.1.8-6ubuntu1"
     }
   },
   "macos-arm64": {
