@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -19,19 +20,19 @@ const (
 	generator = "swift-vulkan/Tools/VulkanGen"
 	registry  = "swift-vulkan/third-party/vk.xml"
 	format    = ".swift-format"
-	// Committed is the checked-in copy of the generated bindings.
-	Committed = "swift-vulkan/Sources/Vulkan/Vulkan.swift"
+	// Bindings is the checked-in path of the generated bindings.
+	Bindings = "swift-vulkan/Sources/Vulkan/Vulkan.swift"
 )
 
 // Generate compiles the generator, runs it over the registry, and formats the
-// result under the repository's formatting contract, so the output is
-// byte-identical to the copy a developer commits.
+// result under the repository's formatting contract. Its tree holds the
+// bindings at their checkout path.
 func Generate(name string) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    role.MacOS,
 		Recipe:  recipe,
-		Outputs: []string{"bindings"},
+		Outputs: []string{"tree"},
 		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{generator, registry, format})
@@ -43,7 +44,11 @@ func Generate(name string) task.Task {
 				return nil, fmt.Errorf("no Swift sources in %s", generator)
 			}
 			executable := filepath.Join(directory, "VulkanGen")
-			bindings := filepath.Join(directory, "bindings")
+			stage := filepath.Join(directory, "stage")
+			bindings := filepath.Join(stage, Bindings)
+			if err := os.MkdirAll(filepath.Dir(bindings), 0755); err != nil {
+				return nil, err
+			}
 			variables := os.Environ()
 			command := func(path string, args ...string) process.Command {
 				return process.Command{Path: path, Args: args, Dir: env.Workspace, Env: variables}
@@ -62,7 +67,11 @@ func Generate(name string) task.Task {
 					Command: command("/usr/bin/xcrun", "swift-format", "format", "--in-place", "--configuration", filepath.Join(env.Workspace, format), bindings),
 				},
 			})
-			return map[string]string{"bindings": bindings}, err
+			if err != nil {
+				return nil, err
+			}
+			tree := filepath.Join(directory, "tree")
+			return map[string]string{"tree": tree}, archive.Write(stage, tree)
 		},
 	}
 }

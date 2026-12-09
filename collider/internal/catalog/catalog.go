@@ -12,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
+	"github.com/nucleus-os/nucleus/collider/internal/wayland"
 )
 
 // Tasks returns the catalog in dependency order.
@@ -35,6 +36,8 @@ func Tasks() []task.Task {
 		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, "sdk.export"),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, "sdk.export"),
 		vulkan.Generate("vulkan.generate"),
-		generated.Check("vulkan.generated-check", "vulkan.generate", "bindings", role.MacOS, vulkan.Committed),
+		generated.Check("vulkan.generated-check", "vulkan.generate", role.MacOS, []string{vulkan.Bindings}),
+		wayland.Generate("wayland.generate"),
+		generated.Check("wayland.generated-check", "wayland.generate", role.Linux, wayland.Roots),
 	}
 }
