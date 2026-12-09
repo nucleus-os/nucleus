@@ -1,6 +1,8 @@
 # Sanitizer lanes plan
 
-Status: active.
+Status: active. Phase 1 is complete in the Go Collider. Phases 2 and 3 gate
+on `sanitize-linux`, the protected-main job that runs every `sanitize.*`
+task.
 
 ## Invariant
 
@@ -13,8 +15,8 @@ toolchain.
 
 ## Phase 1 — Use the runner toolchain's sanitizer runtimes
 
-Status: deferred until Phase 6 of the [hosted CI plan](hosted-ci-plan.md)
-deletes the target Swift SDK.
+Achieved: the Go Collider builds every sanitizer lane natively on the Linux
+role with the pinned swift.org toolchain, with no target Swift SDK.
 
 The sanitizer selections compile with the Linux role's host Swift toolchain,
 whose Clang resource directory carries the compiler-rt sanitizer runtimes
@@ -28,26 +30,24 @@ links, and reports a deliberate fault.
 
 ## Phase 2 — Run every sanitizer selection clean
 
-`collider check address-sanitizer`, `undefined-behavior-sanitizer`, and
-`thread-sanitizer` run to completion. The address lane gains the
-`MountConsumerTests` and `TextLayoutConcurrencyTests` suites of
-`NucleusReactRuntimeFabricTests`, and the thread lane gains a harness for
-Fabric text measurement, because a release build compiled per file crashed that
-test product with a segmentation fault while those suites were running.
-Every report the lanes produce is fixed at its cause. Phase 10 of the
-[NitroUI platform plan](nitro-ui-platform-plan.md) deletes those suites with
-React Native, so a cause that lies in NucleusUI's text layout keeps a
-NucleusUI test in the lanes.
+Every `sanitize.address.*`, `sanitize.undefined.*`, and `sanitize.thread.*`
+task runs to completion, and every report the lanes produce is fixed at its
+cause. Locks are `NucleusSynchronization.Lock`, which ThreadSanitizer
+observes on Linux, because Swift's `Synchronization.Mutex` takes contended
+locks in the uninstrumented standard library there. The thread lane gains
+a harness for NucleusUI's text measurement, since a release build compiled per
+file once crashed Fabric's text-measurement tests, which leave with React
+Native.
 
 Gate: all three selections pass on the Linux role.
 
 ## Phase 3 — Run sanitizers on protected main
 
-The three sanitizer selections are ordinary identity-keyed tasks of the
-`verify-linux` job: a sanitizer lane re-executes when an input it reads
-changes and is otherwise fetched as a pass record from the product store. Each
-selection builds in its own SwiftPM context, so it leaves the release lanes'
-build state untouched.
+The sanitizer lanes are ordinary keyed tasks of the `sanitize-linux` job: a
+lane re-executes when a source it compiles changes and is otherwise fetched
+as a pass record from the product store. Each sanitizer builds in its own
+SwiftPM build directory, so it leaves the other lanes' build state
+untouched.
 
 Gate: two consecutive protected-main sweeps pass with the sanitizer lanes
-included, and the run manifests record the time the lanes add to a sweep.
+included, and their results record the time the lanes add to a sweep.

@@ -26,6 +26,5 @@ workspace leaves every native compilation's inputs. Nitrogen's output is
 checked in beside its specs, so no generation step joins them.
 
 Gate: a lock-file change confined to JavaScript tooling (TypeScript, ESLint, or
-a Rolldown plugin) leaves every native task identity unchanged in `collider
-graph`; the NitroUI platform tests pass on Linux x86_64, and the Android build
+a Rolldown plugin) leaves every native task key unchanged in `collider plan`; the NitroUI platform tests pass on Linux x86_64, and the Android build
 passes reading only the artifact.

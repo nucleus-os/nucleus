@@ -2,6 +2,7 @@ package plan
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -182,5 +183,52 @@ func TestHandoffResolvesAnotherRolesUnpublishedResults(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); string(data) != "built on linux" {
 		t.Fatalf("staged %q", data)
+	}
+}
+
+// One failure blocks only its dependents: an independent task still runs,
+// and the run reports every failure.
+func TestAFailureBlocksOnlyItsDependents(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	build := func(name string, fail bool, needs ...string) task.Task {
+		return task.Task{
+			Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+			Outputs: []string{"out"}, Needs: needs,
+			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
+				return identity.Inputs{Task: name}, nil
+			},
+			Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
+				if fail {
+					return nil, fmt.Errorf("%s broke", name)
+				}
+				output := filepath.Join(directory, "out")
+				return map[string]string{"out": output}, os.WriteFile(output, []byte(name), 0644)
+			},
+		}
+	}
+	catalog := []task.Task{
+		build("first", true), build("second", true), build("dependent", false, "first"),
+		build("transitive", false, "dependent"), build("independent", false),
+	}
+	selected := map[string]bool{}
+	for _, t := range catalog {
+		selected[t.Name] = true
+	}
+	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	err := p.resolveAll(context.Background(), catalog, selected)
+	if err == nil || !strings.Contains(err.Error(), "first broke") || !strings.Contains(err.Error(), "second broke") {
+		t.Fatalf("want both failures, got %v", err)
+	}
+	want := map[string]string{
+		"first": StateFailed, "second": StateFailed, "dependent": StateBlocked,
+		"transitive": StateBlocked, "independent": StateExecuted,
+	}
+	for name, state := range want {
+		if got := p.results[name].State; got != state {
+			t.Errorf("%s: %s, want %s", name, got, state)
+		}
+	}
+	if blocked := p.results["dependent"].Blocked; len(blocked) != 1 || blocked[0] != "first" {
+		t.Errorf("dependent names %v as its cause", blocked)
 	}
 }

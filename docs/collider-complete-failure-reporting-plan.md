@@ -1,7 +1,8 @@
 # Collider complete failure reporting plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 waits on an upstream
-SwiftPM change.
+Status: active. Phase 1 is complete in the Go Collider. Phase 2 lands with
+the [Go Collider rebuild](collider-go-rebuild-plan.md)'s cutover. Phase 3
+waits on an upstream SwiftPM change.
 
 ## Invariant
 
@@ -17,80 +18,35 @@ Interruption is not failure. The first interruption still stops the whole run
 through the existing cancellation path, and a stopped task is recorded as
 cancelled, never as failed or blocked.
 
-## Prior behavior
+## Phase 1 — The planner runs past a failure
 
-Before Phase 1:
-
-- `TaskEngine` scheduled through `withThrowingTaskGroup`. The first task that
-  threw ended `group.next()`, the group cancelled every running task, and those
-  tasks were recorded as `cancelled`. Pending tasks were never recorded.
-- `TerminalRunEvent` named one `failedTask`, and the terminal summary, the
-  GitHub Actions reporter, and the CI diagnostic index all reported that one.
-- SwiftPM's `makeBuildRequest` never set swift-build's
-  `SWBBuildRequest.continueBuildingAfterErrors`, which defaults to false, so a
-  package build stopped scheduling modules at its first error.
-- A task's success was, and still is, recorded in task state when it
-  completes, so work that finished in a failed run is not re-executed.
-
-The cost of that behavior was measured: the Linux lane went red at one
-revision with about ten independent breakages (a toolset flag, the SDK
-identity, missing imports, a stale integration test, Skia linking), and each
-was visible only after the one before it was fixed.
-
-## Phase 1 — The engine runs past a failure
-
-When a scheduled task or Swift package build fails, the scheduler records the
-failure and keeps going:
-
-- The failed task's transitive dependents leave the pending set. Each is
-  recorded with a new `TaskEvent.blocked(task:by:)` naming the failed tasks it
-  depends on, directly or transitively.
-- Running tasks are left to finish, and every pending task that does not depend
-  on a failure is still scheduled.
-- When nothing more can run, the engine throws one `RunFailure` carrying every
-  `ExecutionFailure` and the blocked tasks grouped by cause.
-- `TerminalRunEvent.failedTask` becomes `failedTasks: [TaskID]`.
-
-This replaces the first-failure path; there is no option to restore it. Local
-runs keep going too: a run reports the state of its whole selection, and a
-developer who wants to stop early interrupts it. Run manifests written by an
-earlier Collider migrate once to `failedTasks` when they are read.
-
-Gate: engine tests over a graph with two independent failing tasks, a dependent
-of one of them, and an independent task that succeeds. Both failures are
-recorded, the dependent is blocked naming its cause, the success executes and
-its state is recorded, and the run ends failed with both failures. An
-interruption test shows a stopped run still records running tasks as cancelled
-and nothing as blocked. `swift test --package-path collider/engine` and
-`swift test --package-path collider` both pass.
-
-Achieved: the scheduler's child tasks return a failure as a result, so only an
-interruption throws. A failure blocks its transitive dependents, each naming
-every upstream failure, and the run throws `RunFailure` with all failures.
-Records carry `failedTasks` and `blocked` events; old manifests migrate once.
-Evidence: `aRunKeepsGoingPastAFailureAndReportsEveryFailure` and the
-interruption test pass; both Collider test packages pass.
+Achieved: `internal/plan` resolves the selection in dependency order. A task
+whose resolution fails is recorded `failed`; each task that needs a failed or
+blocked task is recorded `blocked`, naming the tasks it waited on; every
+independent task still resolves; and the run returns every failure joined.
+The Swift Collider's scheduler kept the same invariant and records old runs.
+Evidence: `TestAFailureBlocksOnlyItsDependents` runs two failing tasks, a
+dependent and a transitive dependent of one, and an independent task; both
+failures are reported, both dependents are blocked, and the independent task
+executes.
 
 ## Phase 2 — Every report names every failure
 
-- The terminal summary lists each failed task with its reason and stage log,
-  then the blocked tasks, counted per cause.
-- The GitHub Actions reporter emits one error annotation per failed task, as it
-  does now, and its markdown run summary lists every failure and the blocked
-  tasks per cause.
-- `collider runs` and its JSON report carry `failedTasks` and the blocked set.
-- The CI diagnostic bundle's index records each failure and the blocked set.
+- The terminal summary lists each failed task with its reason and log, then
+  the blocked tasks, counted per cause.
+- In GitHub Actions, the command emits one error annotation per failed task
+  and a step summary listing every failure and the blocked tasks per cause.
+- `collider runs` and `--results` carry each task's `failed` or `blocked`
+  state and what blocked it.
+- The CI diagnostic bundle, collected by `collider diagnostics collect`,
+  indexes each failure and the blocked set.
 
-Gate: reporter tests over a recorded run with several failures and blocked
-tasks, for the terminal summary, the GitHub Actions summary and annotations, and
-the JSON report. Both Collider test packages pass.
+`--results` already carries the states. The summary, annotations, and
+diagnostic index land with the cutover.
 
-Achieved: the terminal summary counts blocked tasks and lists each failure
-with its reason, log, and how many tasks it blocked; the Actions step summary
-has a failed-task table; the command prints and records every failure; `collider
-runs`, `collider runs watch`, and the diagnostic index carry `failedTasks`.
-Evidence: `terminalSummaryNamesEveryFailureAndWhatItBlocked` and
-`aRunFailureReportsEachFailedTask` pass; both Collider test packages pass.
+Gate: command tests over a run with several failures and blocked tasks, for
+the terminal summary, the Actions annotations and step summary, and the
+results JSON.
 
 ## Phase 3 — A Swift package build reports every failing module
 
@@ -100,8 +56,8 @@ diagnostics instead of one reason for the whole package.
 
 Stock SwiftPM stops a build at its first failing module; swift-build supports
 building on (`continueBuildingAfterErrors`), and SwiftPM does not expose it.
-Collider runs stock SwiftPM, so this phase waits on the upstream proposal the
-[simplification plan](collider-architecture-simplification-plan.md) records.
+Collider runs stock SwiftPM, so this phase waits on an upstream SwiftPM
+option for it.
 Until it lands, independent products and test lanes are separate tasks, and
 each failing one is reported.
 

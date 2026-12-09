@@ -90,6 +90,8 @@ const (
 	StateWaiting    = "waiting"
 	StateExecuted   = "executed"
 	StateReproduced = "reproduced"
+	StateFailed     = "failed"
+	StateBlocked    = "blocked"
 )
 
 type planner struct {
@@ -244,9 +246,13 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 			return session, fmt.Errorf("no task matches %q", pattern)
 		}
 	}
-	// The catalog lists producers before consumers. A failure blocks its
-	// dependents; independent tasks still resolve so one run reports every
-	// failure.
+	return session, p.resolveAll(ctx, catalog, selected)
+}
+
+// resolveAll resolves the selected tasks. The catalog lists producers before
+// consumers. A failure blocks its dependents; independent tasks still resolve
+// so one run reports every failure.
+func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected map[string]bool) error {
 	var failures []error
 	failed, pending := make(map[string]bool), make(map[string]bool)
 	for _, t := range catalog {
@@ -256,7 +262,7 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		var blocked, waiting []string
 		for _, need := range t.Needs {
 			if _, resolved := p.results[need]; !resolved {
-				return session, fmt.Errorf("%s needs %s, which the catalog lists after it", t.Name, need)
+				return fmt.Errorf("%s needs %s, which the catalog lists after it", t.Name, need)
 			}
 			if failed[need] {
 				blocked = append(blocked, need)
@@ -274,7 +280,7 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		}
 		if len(blocked) > 0 {
 			failed[t.Name] = true
-			p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: "blocked", Blocked: blocked}
+			p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateBlocked, Blocked: blocked}
 			continue
 		}
 		result, err := p.resolve(ctx, t)
@@ -282,14 +288,16 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 			pending[t.Name] = true
 		}
 		if result == nil {
-			p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: "failed"}
+			result = &Result{Task: t.Name, Role: t.Role}
+			p.results[t.Name] = result
 		}
 		if err != nil {
+			result.State = StateFailed
 			failed[t.Name] = true
 			failures = append(failures, fmt.Errorf("%s: %w", t.Name, err))
 		}
 	}
-	return session, errors.Join(failures...)
+	return errors.Join(failures...)
 }
 
 // inputs completes a task's own inputs with its recipe identity and the

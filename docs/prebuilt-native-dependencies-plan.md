@@ -1,6 +1,13 @@
 # Prebuilt Native Dependencies Plan
 
-Status: active; Phase 1 complete; Phases 2 and 3 landed and await their gates.
+Status: superseded by the [Go Collider rebuild](collider-go-rebuild-plan.md).
+Skia's macOS, Linux, and Android prebuilts are ordinary Go tasks keyed by
+their pinned sources, recipe, and declared tools, published to the product
+store like every product, so protected main compiles Skia only when one of
+those changes. The React Native prebuilt is dropped with React Native; Hermes
+`static_h`, Starlight, and Worklets arrive as prebuilt tasks in the rebuild's
+Phase 6. This record describes the Swift Collider's `native-deps` component
+and leaves with it at the cutover.
 
 ## Invariant
 

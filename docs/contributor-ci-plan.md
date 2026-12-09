@@ -1,8 +1,9 @@
 # Contributor CI Plan
 
-Status: active. Phase 1 is implemented except its fork gate, which no fork
-pull request has exercised yet. Phases 2 through 4 follow Phase 6 of the
-[hosted CI plan](hosted-ci-plan.md).
+Status: active. Phase 1 runs the Go Collider checks on every pull request;
+its fork gate, and the full hygiene sweep that returns with the
+[Go Collider rebuild](collider-go-rebuild-plan.md)'s cutover, remain. Phase 3's
+product chain is in `ci.yml`, and Phases 2 through 4 follow the cutover.
 
 ## Invariant
 
@@ -67,26 +68,18 @@ runs the Go Collider checks on every pull request, and its
 `contributor-linux`, `contributor-macos`, and `contributor-linux-consumer`
 jobs build the protected product chain with read-only permissions, handing
 the products a pull request changes between them as artifacts of the run.
-The phases below are restated against Go Collider's commands at the cutover;
-no fork has exercised the gate yet. The hosted `xcode-27` and `ubuntu-26.04`
+No fork has exercised the gate yet. The hosted `xcode-27` and `ubuntu-26.04`
 runners already build the samples against the published SDK, and the hosted
 `hygiene` job checks the React Native workspace and shell scripts.
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
-A `contributor-verification` workflow runs on `pull_request` only, and takes
-one macOS runner. It runs:
-
-- `tools/check-hygiene.sh` over the whole tree;
-- `swift test --package-path collider` and
-  `swift test --package-path collider/engine` on `xcode-27`;
-- on `ubuntu-26.04`, Linux contributor setup, `collider doctor`, both Collider
-  test suites, and `collider verify all --dry-run`.
+`ci.yml`'s `collider-go` job runs on every pull request, on `ubuntu-26.04` and
+`xcode-27`: `tools/check-hygiene.sh go`, the Go tests under the race detector,
+and `collider setup` against each role. At the cutover, a Linux job runs every
+hygiene section over the whole tree, as the pre-push hook does over a push.
 
 GitHub's approval for first-time contributors is enabled.
-
-Status: implemented in `.github/workflows/contributor-verification.yml`; the
-fork gate remains.
 
 Gate: a pull request from a fork runs every job after first-time approval. A
 fork pull request that rewrites any workflow to target a larger-runner group
@@ -94,9 +87,9 @@ starts no job there.
 
 ## Phase 2: Fit the Role Jobs to Standard Runners
 
-On a standard `xcode-27` and `ubuntu-26.04` runner, install Collider through
-contributor setup, fetch the products of main's tip that each role consumes,
-and build a representative pull request's change. Record, for each role and
+On a standard `xcode-27` and `ubuntu-26.04` runner, fetch the products of
+main's tip that each role consumes and build a representative pull request's
+change. Record, for each role and
 lane:
 
 - the free disk left after the fetch and after the build;
@@ -109,19 +102,24 @@ Gate: the measurements and the resulting lane assignment are recorded here.
 
 ## Phase 3: Run the Role Jobs on Pull Requests
 
-The contributor workflow runs `collider verify all --role macos-arm64` on
-`xcode-27` and `collider verify all --role linux-x86_64` on `ubuntu-26.04`,
-excluding the lanes Phase 2 declared post-merge. It runs `gpu-headless` on
-lavapipe and `gpu-drm` against `vkms` where Phase 1 of the hosted CI plan
-placed them. The jobs read the product store and never write it. Compiler
-caches persist through the GitHub Actions cache, keyed by lane and toolchain.
-Each job's summary lists the lanes it left for after merge.
+`contributor-linux`, `contributor-macos`, and `contributor-linux-consumer` run
+protected main's product chain with read-only permissions. They read the
+product store anonymously, and a product the pull request changes travels to
+the dependent jobs of the same run as a handoff artifact (`collider build
+--export-handoff` and `--handoff`), never through the store. The test lanes
+join them: the Linux lanes, `gpu-headless` on lavapipe, and Android on the
+Linux role, and the macOS core lanes, excluding what Phase 2 declared
+post-merge and `gpu-drm`, which runs on hardware. Compiler caches persist
+through the GitHub Actions cache, keyed by lane and toolchain. Each job's
+summary lists the lanes it left for after merge.
 
 Gate:
 
 - A pull request that changes NucleusUI runs the macOS lanes.
 - One that changes the compositor runs the Linux lanes.
-- One that changes the React Native runtime builds Android on the Linux role.
+- One that changes the Android library builds Android on the Linux role.
+- One that changes a Linux SDK payload builds the macOS consumer against
+  those bytes, handed off within the run.
 - Each fetches every product of its merge base that it did not change.
 - A pull request's cache writes are invisible to every other pull request.
 
@@ -130,9 +128,8 @@ Gate:
 The samples compile only against a complete SDK distribution, so they wait for
 the role jobs that produce one. The macOS job builds the pull request's SDK
 release. A pull request cannot write the product store, so the Linux job hands
-the Linux products the release consumes to the macOS job as a workflow
-artifact. A
-following job on a fresh `xcode-27` runner assembles that release into a local
+the Linux products the release consumes to the macOS job as Phase 3's
+handoff. A following job on a fresh `xcode-27` runner assembles that release into a local
 `nucleus-sdk` repository:
 
 - Its manifest names the binary artifacts by path.
@@ -157,5 +154,6 @@ check, and leaves `nucleus-sdk` untouched.
 - Do not treat a contributor result as a merge gate or a release input; only
   the protected-main sweep is either.
 - Do not let contributor runs write the product store, publish, sign, or
-  attest anything, or fetch anything protected main did not attest. A
-  contributor SDK release exists only inside its workflow run.
+  attest anything, or fetch from the store anything protected main did not
+  attest. A product a contributor run builds, its SDK release included, exists
+  only inside that run.

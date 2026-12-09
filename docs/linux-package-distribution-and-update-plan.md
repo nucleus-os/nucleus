@@ -512,8 +512,9 @@ distribution-specific Nucleus code or build outputs.
 
 ## Phase 9: Run Development Generations Beside the Installed Session
 
-Status: deferred until Phase 2 of the [hosted CI plan](hosted-ci-plan.md)
-builds the Linux graph on the Linux role.
+Status: deferred until the [Go Collider rebuild](collider-go-rebuild-plan.md)'s
+cutover; its `collider run` already builds the Linux runtime on the Linux
+role.
 
 `collider run` on the developer's Linux machine builds or reuses a development
 generation from the developer's checkout, in the developer's own store, after

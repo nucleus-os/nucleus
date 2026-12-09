@@ -4,7 +4,9 @@ Status: deferred. Every CI job now runs on GitHub-hosted runners, where GitHub
 Actions presents each remote run: a log group per task, failure annotations,
 and the run summary. Collider's own progress and inspection commands serve
 local runs. This plan remains valid future work but takes no place in the
-execution sequence.
+execution sequence. Its phases name the Swift Collider's machine outputs; when
+it resumes, they are restated against the Go Collider's `plan --json`,
+`--results`, `runs`, and `logs`.
 
 ## Invariant
 
@@ -18,8 +20,7 @@ paths Collider's machine output names; everything else arrives as machine
 output. It never imports Collider's packages, never executes actions, controls
 locks, or schedules tasks, and
 introduces no daemon and no independently versioned protocol: live updates come
-from following the run's event log, and warm planning comes from the persistent
-state of the [Collider planning latency plan](collider-planning-latency-plan.md). Every machine
+from following the run's event log, and planning is Collider's own. Every machine
 output it consumes is a general-purpose CLI output that remains useful to
 scripts and agents without the UI. Its producer and consumer ship from one
 build, so those outputs carry no version field.

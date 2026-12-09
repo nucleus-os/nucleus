@@ -48,8 +48,8 @@ verification below.
 ### Build feedback
 
 1. Complete the [Collider complete failure reporting plan](collider-complete-failure-reporting-plan.md):
-   a failed task blocks only its dependents, a Swift package build reports
-   every failing module, and one red run shows every breakage.
+   every report names every failure and what it blocked, and a Swift package
+   build reports every failing module, so one red run shows every breakage.
 
 ### macOS application host
 
@@ -206,29 +206,22 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 
 ### Developer workflows
 
-1. Stage [npm native sources](npm-native-sources-plan.md) so JavaScript-only
-   changes leave native builds and their fetched products untouched; Phase 5
-   of the hosted CI plan follows it.
-2. Complete the [Collider Go rebuild](collider-go-rebuild-plan.md): Collider
+1. Complete the [Collider Go rebuild](collider-go-rebuild-plan.md): Collider
    becomes a Go program that every machine and CI job runs from its checkout
-   through Go's build cache. Gate cutover on crash evidence and measured
+   through Go's build cache, and it carries the hosted role jobs, the product
+   store, and Skia's prebuilts. Gate cutover on crash evidence and measured
    unchanged and changed-input sweeps; Linux packages return as Go tasks
    after it. The NitroUI SDK track follows the cutover, starting with the
-   Linux SDK, once the Collider, hosted CI, prebuilt, and contributor plans
-   are reconciled with the Go Collider.
-3. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
-   build the Linux role natively, identify host work
-   and tests by what they read and retire forced tasks, fetch products by task
-   identity from GHCR, run protected main as hosted role jobs with Linux and
-   Android leaving macOS, retire every self-hosted runner, builder account,
-   and machine store, shrink a run's fixed cost, and qualify hardware by hand.
-4. Complete [prebuilt native dependencies](prebuilt-native-dependencies-plan.md):
-   Skia, Hermes, and the React Native C++ core arrive as attested prebuilts
-   keyed by declared inputs, and protected main compiles no third-party native
-   code.
-5. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
-   the role jobs on standard hosted runners, reading protected-main's products.
-6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+   Linux SDK.
+2. Complete the [hosted CI plan](hosted-ci-plan.md): delete the owned
+   machine's builder state, cache Swift compilation by content, and qualify
+   hardware by hand.
+3. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
+   the role jobs on standard hosted runners, reading protected-main's products
+   and handing its own between its jobs.
+4. Stage [npm native sources](npm-native-sources-plan.md) once NitroUI's
+   Phase 10 leaves the workspace's native sources to NitroUI's packages.
+5. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
 
@@ -285,6 +278,7 @@ These plans change the Swift Collider, which the
 [Collider Go rebuild plan](collider-go-rebuild-plan.md) replaces. Its Phase 8
 deletes them with that code; no phase of theirs executes.
 
+- [Prebuilt native dependencies](prebuilt-native-dependencies-plan.md)
 - [Collider architecture simplification](collider-architecture-simplification-plan.md)
 - [Collider derived declarations](collider-derived-declarations-plan.md)
 - [Collider planning latency](collider-planning-latency-plan.md)

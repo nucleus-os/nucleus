@@ -1,6 +1,9 @@
 # Collider Go rebuild plan
 
-Status: active. Phases 1 and 2 are complete. Phases 3 and 4 are in progress.
+Status: active. Phases 1 and 2 are complete. Phases 3 through 7 are
+implemented and await their gates: the Reproduce workflow for Phase 3,
+passing hosted lanes for Phases 4 and 6, an Ubuntu developer machine for
+Phase 5, and two worktrees on one cache and a contributor run for Phase 7.
 
 ## Invariant
 
@@ -594,8 +597,10 @@ Update the [Collider architecture](collider-architecture.md), absorb its
 [storage contract](collider-build-storage-architecture.md), and align the CI,
 hosted, contributor, and Linux distribution documents with the verified
 behavior. Remove the superseded [Swift architecture simplification](collider-architecture-simplification-plan.md),
-[derived declarations](collider-derived-declarations-plan.md), and
-[planning latency](collider-planning-latency-plan.md) plans and their references.
+[derived declarations](collider-derived-declarations-plan.md),
+[planning latency](collider-planning-latency-plan.md), and
+[prebuilt native dependencies](prebuilt-native-dependencies-plan.md) plans and
+their references.
 
 **Gate.** A full protected-main sweep passes from cold Go product state.
 A second sweep on fresh runners at the same revision completes in under five
@@ -654,8 +659,7 @@ improves the measured critical path and still meets the unchanged and
 changed-input gates. A single job per role is a complete outcome when it
 wins that comparison.
 
-The [native prebuilt](prebuilt-native-dependencies-plan.md),
-[complete failure reporting](collider-complete-failure-reporting-plan.md),
+The [complete failure reporting](collider-complete-failure-reporting-plan.md),
 [contributor CI](contributor-ci-plan.md), and
 [Linux distribution](linux-package-distribution-and-update-plan.md) plans
 retain ownership of their product and qualification gates. Recheck the
