@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -111,27 +112,73 @@ func (baseline Baseline) Package(name string) (string, error) {
 	return name + "=" + version, nil
 }
 
-// AndroidNDK returns the root of this host's Android NDK: the one
-// ANDROID_NDK_LATEST_HOME names, which must be the declared revision.
+// AndroidNDK returns the root of this host's Android NDK of the declared
+// revision: ANDROID_NDK_LATEST_HOME's, as hosted runners provide it, or the
+// SDK manager's installation under ANDROID_HOME or ANDROID_SDK_ROOT.
 func (baseline Baseline) AndroidNDK() (string, error) {
-	root := os.Getenv("ANDROID_NDK_LATEST_HOME")
-	if root == "" {
-		return "", fmt.Errorf("ANDROID_NDK_LATEST_HOME must name an Android NDK %s", baseline.Linux.AndroidNDK)
+	declared := baseline.Linux.AndroidNDK
+	var candidates, rejected []string
+	if root := os.Getenv("ANDROID_NDK_LATEST_HOME"); root != "" {
+		candidates = append(candidates, root)
 	}
-	data, err := os.ReadFile(filepath.Join(root, "source.properties"))
-	if err != nil {
-		return "", fmt.Errorf("read the Android NDK at ANDROID_NDK_LATEST_HOME: %w", err)
-	}
-	for line := range strings.Lines(string(data)) {
-		key, value, ok := strings.Cut(line, "=")
-		if ok && strings.TrimSpace(key) == "Pkg.Revision" {
-			if revision := strings.TrimSpace(value); revision != baseline.Linux.AndroidNDK {
-				return "", fmt.Errorf("the Android NDK at %s is %s, collider/roles.json declares %s", root, revision, baseline.Linux.AndroidNDK)
-			}
-			return root, nil
+	for _, sdk := range []string{"ANDROID_HOME", "ANDROID_SDK_ROOT"} {
+		if root := os.Getenv(sdk); root != "" {
+			candidates = append(candidates, filepath.Join(root, "ndk", declared))
 		}
 	}
-	return "", fmt.Errorf("%s/source.properties records no Pkg.Revision", root)
+	for _, root := range candidates {
+		revision, err := ndkRevision(root)
+		if err == nil && revision == declared {
+			return root, nil
+		}
+		if err == nil {
+			err = fmt.Errorf("revision %s", revision)
+		}
+		rejected = append(rejected, fmt.Sprintf("%s: %v", root, err))
+	}
+	if len(rejected) == 0 {
+		return "", fmt.Errorf("no Android NDK %s: set ANDROID_NDK_LATEST_HOME to it, or ANDROID_HOME to an SDK that installs it", declared)
+	}
+	return "", fmt.Errorf("no Android NDK %s:\n  %s", declared, strings.Join(rejected, "\n  "))
+}
+
+func ndkRevision(root string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, "source.properties"))
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(string(data)) {
+		if key, value, ok := strings.Cut(line, "="); ok && strings.TrimSpace(key) == "Pkg.Revision" {
+			return strings.TrimSpace(value), nil
+		}
+	}
+	return "", fmt.Errorf("source.properties records no Pkg.Revision")
+}
+
+// SwiftToolchainReceipt is the file in which the Linux toolchain installer
+// records the SHA-256 of the archive it verified and installed.
+const SwiftToolchainReceipt = "swift-toolchain.sha256"
+
+// LinuxSwift returns the swift executable on PATH after requiring its
+// installation to be the declared toolchain archive.
+func (baseline Baseline) LinuxSwift() (string, error) {
+	swift, err := exec.LookPath("swift")
+	if err != nil {
+		return "", fmt.Errorf("no swift on PATH: install the pinned toolchain with tools/install-swift-toolchain-linux.sh")
+	}
+	if resolved, err := filepath.EvalSymlinks(swift); err == nil {
+		swift = resolved
+	}
+	// The installer's prefix holds usr/bin/swift.
+	prefix := filepath.Dir(filepath.Dir(filepath.Dir(swift)))
+	data, err := os.ReadFile(filepath.Join(prefix, SwiftToolchainReceipt))
+	if err != nil {
+		return "", fmt.Errorf("%s was not installed by tools/install-swift-toolchain-linux.sh, so it cannot be the declared toolchain: %w", swift, err)
+	}
+	if installed := strings.TrimSpace(string(data)); installed != baseline.SwiftLinux {
+		return "", fmt.Errorf("%s is toolchain archive %s, swift-sdk/toolchain-inputs.json pins %s", swift, installed, baseline.SwiftLinux)
+	}
+	return swift, nil
 }
 
 // Swift returns the declared Swift toolchain identity of a role.

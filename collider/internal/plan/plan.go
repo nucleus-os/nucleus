@@ -291,7 +291,11 @@ func (p *planner) check(ctx context.Context, t task.Task) error {
 			if _, err := p.env.Baseline.AndroidNDK(); err != nil {
 				return err
 			}
-		case t.Role == role.Linux && name != "swift":
+		case name == "swift" && t.Role == role.Linux:
+			if _, err := p.env.Baseline.LinuxSwift(); err != nil {
+				return err
+			}
+		case t.Role == role.Linux:
 			packages = append(packages, name)
 		}
 	}

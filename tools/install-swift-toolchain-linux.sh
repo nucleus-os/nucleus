@@ -2,7 +2,9 @@
 # Installs the official swift.org x86_64 toolchain Nucleus pins, the one SDK
 # consumers build with on Linux, into a prefix, and verifies it against the
 # pinned SHA-256. The pin lives in swift-sdk/toolchain-inputs.json, which this
-# reads from a checkout or a URL.
+# reads from a checkout or a URL. The prefix records the verified SHA-256 in
+# swift-toolchain.sha256, which Collider compares with the checkout's pin
+# before it builds with the toolchain.
 #
 # Usage: tools/install-swift-toolchain-linux.sh <toolchain-inputs.json path or URL> <prefix>
 set -euo pipefail
@@ -37,4 +39,5 @@ curl --fail --silent --show-error --location "$url" --output "$work/swift.tar.gz
 echo "$sha256  $work/swift.tar.gz" | sha256sum --check --quiet
 mkdir -p "$prefix"
 tar --extract --gzip --file "$work/swift.tar.gz" --directory "$prefix" --strip-components 1
+printf '%s\n' "$sha256" > "$prefix/swift-toolchain.sha256"
 "$prefix/usr/bin/swift" --version
