@@ -121,13 +121,22 @@ import WaylandServerC
         unsafe wl_display_next_serial(display)
     }
 
-    isolated deinit {
+    /// Destroy every client: the managed ones, then those adopted with
+    /// `createClient(fd:)`, which `wl_display_destroy` would leave allocated.
+    /// Destroying a client runs its resources' destroy handlers, so the owner
+    /// of the objects those handlers reach calls this first in its own
+    /// teardown, while they are alive. The display's deinit calls it again
+    /// for any client created since, which finds none in an ordered teardown.
+    @MainActor
+    package func destroyClients() {
         while let client = managedClients.last {
             client.destroy()
         }
-        // wl_display_destroy leaves the remaining clients, the adopted
-        // ones, allocated; libwayland destroys them only on request.
         unsafe wl_display_destroy_clients(display)
+    }
+
+    isolated deinit {
+        destroyClients()
         unsafe wl_display_set_global_filter(display, nil, nil)
         globalFilter = nil
         unsafe wl_display_destroy(display)

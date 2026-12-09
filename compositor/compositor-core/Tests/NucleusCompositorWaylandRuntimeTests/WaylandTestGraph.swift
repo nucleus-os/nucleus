@@ -12,8 +12,9 @@ import WaylandServer
 /// the host own them and outlive the session. Tests once had to pin this with
 /// `withExtendedLifetime` so an optimized build would not release it after its
 /// last read and leave a driver reading a destroyed object. They no longer do:
-/// nothing in this graph reaches outward from a `deinit`, so the order ARC
-/// happens to release these in cannot matter.
+/// the graph destroys the display's clients in its own deinit, while the host
+/// their resources reach is alive, and nothing else reaches outward from a
+/// `deinit`, so the order ARC releases the rest in cannot matter.
 @MainActor
 final class WaylandTestGraph {
     let server: NucleusCompositorServer
@@ -28,6 +29,10 @@ final class WaylandTestGraph {
         self.windowManager = windowManager
         self.host = RouterHost(server: server, windowManager: windowManager)
         self.display = WaylandDisplay()!
+    }
+
+    isolated deinit {
+        display.destroyClients()
     }
 
     func compositor() -> WlCompositor {

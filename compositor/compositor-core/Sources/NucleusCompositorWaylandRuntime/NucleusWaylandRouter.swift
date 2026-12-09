@@ -69,6 +69,9 @@ final class NucleusWaylandRouter {
     func flushClients() { display.flushClients() }
 
     isolated deinit {
+        // Destroy clients first: their resources' destroy handlers reach the
+        // objects the globals' registrations own.
+        display.destroyClients()
         // Destroy globals before the display. wl_display_destroy frees every
         // remaining global itself, so releasing the WaylandGlobal wrappers
         // afterwards would wl_global_destroy freed memory. Running this in the
