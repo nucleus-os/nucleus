@@ -15,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -135,11 +136,7 @@ func Task(lane Lane) task.Task {
 			}
 			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "test-"+lane.Role)
 			common := []string{"--package-path", env.Workspace, "--scratch-path", scratch}
-			native := []string{
-				"-Xcc", "-isystem", "-Xcc", filepath.Join(skia, "include", "skia"),
-				"-Xcc", "-isystem", "-Xcc", filepath.Join(skia, "include", "skia", "src"),
-				"-Xlinker", "-L" + filepath.Join(skia, "lib"),
-			}
+			native := append(skiainclude.Flags(skia), "-Xlinker", "-L"+filepath.Join(skia, "lib"))
 			if lane.Role == role.Linux {
 				// C and C++ targets import <swift/bridging>, which ships in the
 				// toolchain rather than on the system include path.
@@ -167,6 +164,19 @@ func Task(lane Lane) task.Task {
 					args = append(args, "--skip", skip)
 				}
 				step := lane.Name + "." + product
+				if lane.Role == role.Linux {
+					// SwiftPM 6.4's swift-build backend builds only a test
+					// product's own target for --test-product, not the separate
+					// <product>-test-runner target the test process is on Linux.
+					runner := append([]string{"build"}, common...)
+					runner = append(runner, "--disable-automatic-resolution", "--target", product+"-test-runner")
+					runner = append(runner, native...)
+					actions = append(actions, task.Action{
+						Name: step + ".runner", After: []string{previous}, Exclusive: true,
+						Command: process.Command{Path: swift, Args: runner, Dir: env.Workspace, Env: testVariables, Isolated: true},
+					})
+					previous = step + ".runner"
+				}
 				actions = append(actions, task.Action{
 					Name: step, After: []string{previous}, Exclusive: true,
 					Command: process.Command{Path: swift, Args: args, Dir: env.Workspace, Env: testVariables, Isolated: lane.Role == role.Linux},

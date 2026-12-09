@@ -15,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
+	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -98,9 +99,9 @@ func Host(name, manifest, prebuilt string) task.Task {
 			}
 			interop := filepath.Join(sdks, sdk.bundle(), "swift-android", "swift-resources", "usr", "lib", "swift-aarch64", "android")
 			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product, "--static-swift-stdlib",
-				"-Xswiftc", "-disable-cmo",
-				"-Xcc", "-isystem", "-Xcc", filepath.Join(skiaTree, "include", "skia"),
-				"-Xcc", "-isystem", "-Xcc", filepath.Join(skiaTree, "include", "skia", "src"),
+				"-Xswiftc", "-disable-cmo")
+			build = append(build, skiainclude.Flags(skiaTree)...)
+			build = append(build,
 				"-Xcc", "-I"+filepath.Join(toolchain, "include"),
 				"-Xcxx", "-I"+filepath.Join(toolchain, "include"),
 				"-Xlinker", "-L"+filepath.Join(skiaTree, "lib"),

@@ -1,0 +1,30 @@
+// Package skiainclude names the header search paths a Skia prebuilt's
+// consumers compile against.
+package skiainclude
+
+import (
+	"os"
+	"path/filepath"
+)
+
+// Flags returns the -Xcc search-path arguments for the prebuilt tree at
+// tree, in the order Skia's own build resolves them: the root, which the
+// text backend's third_party/externals includes are relative to, then src,
+// then Skia's vendored Vulkan headers ahead of the memory allocator's. A
+// directory a platform's prebuilt does not carry is left out.
+func Flags(tree string) []string {
+	root := filepath.Join(tree, "include", "skia")
+	var flags []string
+	for _, directory := range []string{
+		root,
+		filepath.Join(root, "src"),
+		filepath.Join(root, "include", "third_party", "vulkan"),
+		filepath.Join(root, "src", "gpu", "vk", "vulkanmemoryallocator"),
+		filepath.Join(root, "third_party", "externals", "vulkanmemoryallocator", "include"),
+	} {
+		if info, err := os.Stat(directory); err == nil && info.IsDir() {
+			flags = append(flags, "-Xcc", "-isystem", "-Xcc", directory)
+		}
+	}
+	return flags
+}
