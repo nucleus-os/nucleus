@@ -202,10 +202,10 @@ func linuxLane(lane swifttest.Lane, skia string) swifttest.Lane {
 }
 
 // linuxExcludedTests are the test targets the Linux role does not build: the
-// Apple and Android hosts' and the React Native bridges'.
+// Apple and Android hosts'.
 var linuxExcludedTests = []string{
 	"EngineGPUMetalTests", "NucleusAndroidHostLifecycleTests", "NucleusMacHostTests",
-	"NucleusReactNativeCxxTests", "NucleusReactRuntimeFabricTests", "NucleusRendererMetalTests",
+	"NucleusRendererMetalTests",
 }
 
 var macOSCoreTests = []string{

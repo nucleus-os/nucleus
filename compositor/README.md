@@ -2,7 +2,7 @@
 
 The compositor directories own the Linux Wayland/DRM render server inside the root SwiftPM package.
 
-`compositor-core/` contains Wayland protocol dispatch, input and window policy, DRM/KMS presentation, and the renderer integration. `compositor/` contains the thin `NucleusCompositor` executable entry point. The compositor links no React Native or shell product code.
+`compositor-core/` contains Wayland protocol dispatch, input and window policy, DRM/KMS presentation, and the renderer integration. `compositor/` contains the thin `NucleusCompositor` executable entry point. The compositor links no shell product code.
 
 The shell is an ordinary out-of-process Wayland client. Desktop-global policy remains in the compositor; bars, lock UI, notifications, application discovery, and service presentation remain in the shell.
 

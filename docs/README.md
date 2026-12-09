@@ -100,24 +100,22 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    single-instance launch and fullscreen, and split, tab, and outline views.
 6. Phases 5 through 9 of the NitroUI platform plan: the desktop's pointer,
    keys, focus, menus, windows, navigation, and accessibility; `fetch` and
-   WebSocket over the Swift transports; the dev server, the developer menu,
-   and an inspector for every runtime; Worklets runtimes without React Native;
-   and release builds compiled with Static Hermes.
-7. Complete the NitroUI platform plan with Phase 10: React Native leaves the
-   repository.
-8. Phases 1 through 4 of the [NitroUI SDK plan](nitro-ui-sdk-plan.md):
+   WebSocket through `nitro-networking` on macOS and Linux; the dev server,
+   the developer menu, and an inspector for every runtime through the dev
+   server; Worklets runtimes; and release builds compiled with Static Hermes.
+7. Phases 1 through 4 of the [NitroUI SDK plan](nitro-ui-sdk-plan.md):
    `NucleusNitroUI` and `NitroModules` in the SDK, the SwiftPM bundling
    plugin, lockstep npm publication of the `@nucleus-os` and fork packages,
    and the `nitro-ui-basics` sample with its own Nitro module and view.
-9. Phase 5 of the NitroUI SDK plan: WebGPU on one Dawn device per
+8. Phase 5 of the NitroUI SDK plan: WebGPU on one Dawn device per
    application, so TypeGPU and three.js's `WebGPURenderer` run on Nucleus.
-10. Phase 6 of the NitroUI SDK plan: Web Audio through `nitro-audio-api` on
+9. Phase 6 of the NitroUI SDK plan: Web Audio through `nitro-audio-api` on
     Core Audio and PipeWire, the only audio layer of applications and games,
     with microphone input and audio in Worklets runtimes.
-11. Phase 7 of the NitroUI SDK plan: three.js and React Three Fiber
+10. Phase 7 of the NitroUI SDK plan: three.js and React Three Fiber
     applications with native texture and compressed-asset decoding,
     positional audio, and pointer events from NitroUI's gestures.
-12. Complete the NitroUI SDK plan with Phase 8: `nitro-mmkv` on Nucleus.
+11. Complete the NitroUI SDK plan with Phase 8: `nitro-mmkv` on Nucleus.
 
 ### Upstream convergence
 
@@ -231,7 +229,7 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    the role jobs on standard hosted runners, reading protected-main's products
    and handing its own between its jobs.
 5. Stage [npm native sources](npm-native-sources-plan.md) once NitroUI's
-   Phase 10 leaves the workspace's native sources to NitroUI's packages.
+   Phase 2 brings the `nitro-ui/` workspace.
 6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
@@ -268,21 +266,6 @@ deferred Linux product delivery:
 ## Completed architecture consolidation
 
 - The [build input currency plan](build-input-currency-plan.md) is complete.
-
-## Superseded plans
-
-These plans describe the React Native platform, which the NitroUI platform
-replaces. Phase 10 of the [NitroUI platform plan](nitro-ui-platform-plan.md)
-deletes them with React Native's code; no phase of theirs executes.
-
-- [React Native SDK](react-native-sdk-plan.md), superseded by the
-  [NitroUI SDK plan](nitro-ui-sdk-plan.md)
-- [React Native platform completion](react-native-platform-completion-plan.md)
-- [React Native JavaScript thread](react-native-javascript-thread-plan.md)
-- [React Native development mode](react-native-development-mode-plan.md)
-- [React Native networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
-- [Nitro](nitro-plan.md)
-
 
 ## Deferred product plans
 

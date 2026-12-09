@@ -43,9 +43,8 @@ SDK.
 Condition every GNU-linker flag in `Package.swift` on `.linux` or `.android`:
 `--start-group`/`--end-group`, `--exclude-libs`, `-z relro`, `-z now`,
 `--no-undefined`, `--as-needed`, `--export-dynamic`, and `-latomic`. Condition
-`-DSK_VULKAN` the same way. This includes the shared React Native settings and
-the test, benchmark, and sanitizer targets whose linker settings have no
-condition today. macOS link settings use ld64 forms and `linkedFramework`.
+`-DSK_VULKAN` the same way. This includes the test, benchmark, and sanitizer
+targets whose linker settings have no condition today. macOS link settings use ld64 forms and `linkedFramework`.
 
 Make the portable closure compile against Darwin:
 

@@ -31,21 +31,14 @@ let products: [Product] = [
         name: "NucleusLinuxThreadSanitizerHarness", targets: ["NucleusLinuxThreadSanitizerHarness"]),
     .executable(name: "NucleusLinuxBenchmarks", targets: ["NucleusLinuxBenchmarks"]),
     .executable(name: "NucleusSessionSupervisor", targets: ["NucleusSessionSupervisor"]),
-    .library(name: "NucleusReactRuntime", targets: ["NucleusReactRuntime"]),
-    .executable(
-        name: "NucleusReactThreadSanitizerHarness", targets: ["NucleusReactThreadSanitizerHarness"]),
-    .executable(name: "NucleusReactBenchmarks", targets: ["NucleusReactBenchmarks"]),
     .library(name: "NucleusSessionProtocol", targets: ["NucleusSessionProtocol"]),
     .library(name: "nucleus-android", type: .dynamic, targets: ["NucleusAndroidDeployment"]),
 ]
 let dependencies: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-binary-parsing.git", exact: "0.0.4"),
     .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
-    .package(url: "https://github.com/swift-server/async-http-client.git", exact: "1.37.1"),
     .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     .package(name: "swift-java", path: "third-party/swift-java"),
-    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.3"),
-    .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.37.8"),
     // No target imports swift-syntax; swift-java needs exactly 604.0.0, and
     // swift-binary-parsing 0.0.4 still declares 603.x. Only a root revision
     // pin of the 604.0.0 tag overrides that range. Delete it once a
@@ -54,21 +47,6 @@ let dependencies: [Package.Dependency] = [
         url: "https://github.com/swiftlang/swift-syntax.git",
         revision: "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf"),
     .package(url: "https://github.com/apple/swift-system.git", exact: "1.9.0"),
-]
-
-let reactNativeSwiftSettings: [SwiftSetting] = [
-    .unsafeFlags([
-        "-Xcc", "-DJS_RUNTIME_HERMES=1",
-        "-Xcc", "-DHERMES_V1_ENABLED=1",
-        "-Xcc", "-DREACT_NATIVE_DEBUG=1",
-        "-Xcc", "-DFOLLY_NO_CONFIG=1",
-        "-Xcc", "-DFOLLY_MOBILE=0",
-        "-Xcc", "-DFOLLY_CFG_NO_COROUTINES=1",
-        "-Xcc", "-DFMT_USE_CONSTEVAL=0",
-        "-Xcc", "-DSK_GRAPHITE",
-        "-Xcc", "-std=c++20",
-    ]),
-    .unsafeFlags(["-Xcc", "-DSK_VULKAN"], .when(platforms: [.linux, .android])),
 ]
 
 /// What a translation unit compiled against Skia's public headers declares:
@@ -129,39 +107,6 @@ let skiaLinuxLinkerSettings: [LinkerSetting] = [
                 "--exclude-libs=" + skiaLinuxArchives.map { "lib\($0).a" }.joined(separator: ":"),
             ],
         .when(platforms: [.linux]))
-]
-
-let reactNativeBridgeCxxSettings: [CXXSetting] = [
-    .unsafeFlags([
-        "-std=c++20", "-DFOLLY_NO_CONFIG=1", "-DFOLLY_MOBILE=0", "-DFOLLY_USE_LIBCPP=1",
-        "-DFOLLY_CFG_NO_COROUTINES=1", "-DFOLLY_HAVE_CLOCK_GETTIME=1",
-        "-DFOLLY_HAVE_PTHREAD=1",
-    ])
-]
-
-let reactNativeHostCxxSettings: [CXXSetting] = [
-    .unsafeFlags([
-        "-std=c++20", "-fexceptions", "-frtti", "-DJS_RUNTIME_HERMES=1",
-        "-DHERMES_V1_ENABLED=1", "-DREACT_NATIVE_DEBUG=1", "-DFOLLY_NO_CONFIG=1",
-        "-DFOLLY_MOBILE=0", "-DFOLLY_CFG_NO_COROUTINES=1", "-DFMT_USE_CONSTEVAL=0",
-        "-DSK_GRAPHITE", "-DNUCLEUS=1",
-    ]),
-    .unsafeFlags(["-DSK_VULKAN"], .when(platforms: [.linux, .android])),
-]
-
-let reactNativeRuntimeLinkerSettings: [LinkerSetting] = [
-    .unsafeFlags(
-        linuxArchiveGroup([
-            "hermes_lean_combined", "react_native", "worklets", "reanimated",
-            "react_cxx_platform", "yogacore", "folly_runtime", "glog", "fmt",
-            "double-conversion",
-        ]) + [
-            "-latomic", "-lpthread", "-ldl",
-            "-lm",
-        ] + linuxArchiveGroup(skiaLinuxArchives) + [
-            "-ldl",
-            "-lpthread", "-lm",
-        ], .when(platforms: [.linux, .android]))
 ]
 
 /// The engine's own language settings, on top of the uniform ones every
@@ -1149,101 +1094,6 @@ let targets: [Target] =
                 "NucleusIPCTransport", "NucleusIPCTransportC", "NucleusControlCLI",
                 "NucleusSessionProtocol",
             ], path: "platform-linux/session/Tests/NucleusLinuxSessionTests"),
-        .systemLibrary(
-            name: "NucleusReactRuntimeCxxBridge",
-            path: "react-native/swiftpm/cmodules/NucleusReactRuntimeCxxBridge"),
-        .target(
-            name: "NucleusReactNativeCxxBridge",
-            path: "react-native/swift/Sources/NucleusReactNativeCxxBridge",
-            cxxSettings: reactNativeBridgeCxxSettings),
-        .testTarget(
-            name: "NucleusReactNativeCxxTests", dependencies: ["NucleusReactNativeCxxBridge"],
-            path: "react-native/swift/Tests/NucleusReactNativeCxxTests",
-            linkerSettings: [
-                .unsafeFlags(
-                    linuxArchiveGroup([
-                        "hermes_lean_combined", "folly_runtime", "glog", "fmt",
-                        "double-conversion",
-                    ]) + [
-                        "-licu",
-                        "-lpthread", "-ldl", "-lm",
-                    ], .when(platforms: [.linux, .android]))
-            ]),
-        .testTarget(
-            name: "NucleusReactRuntimeFabricTests",
-            dependencies: [
-                "NucleusAppHostProtocols", "NucleusDiagnostics",
-                "NucleusReactRuntime",
-                "NucleusReactRuntimeCxxBridge",
-                "NucleusReactRuntimeHostCxx", "NucleusReactRuntimeCxx",
-                "Nucleus",
-                "NucleusApp", "NucleusAppHostBundle", "NucleusLayers", "NucleusRenderHost",
-                "NucleusRenderModel", "NucleusRenderer", "NucleusSkiaGraphiteBridge",
-                "NucleusTextBackend",
-                "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
-                "NucleusUITestSupport",
-            ], path: "react-native/swift/Tests/NucleusReactRuntimeFabricTests",
-            swiftSettings: reactNativeSwiftSettings,
-            linkerSettings: reactNativeRuntimeLinkerSettings),
-        .executableTarget(
-            name: "NucleusReactThreadSanitizerHarness",
-            dependencies: [
-                "NucleusReactRuntimeHostCxx", "NucleusReactRuntimeCxx",
-                "Nucleus",
-                "NucleusApp", "NucleusAppHostBundle", "NucleusLayers", "NucleusRenderHost",
-                "NucleusRenderModel", "NucleusRenderer", "NucleusSkiaGraphiteBridge",
-                "NucleusTextBackend",
-                "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
-            ], path: "react-native/swift/SanitizerHarnesses/NucleusReactThreadSanitizerHarness",
-            linkerSettings: reactNativeRuntimeLinkerSettings),
-        .executableTarget(
-            name: "NucleusReactBenchmarks",
-            dependencies: [
-                "NucleusReactRuntimeHostCxx", "NucleusReactRuntimeCxx",
-                "NucleusBenchmarkSupport", "Nucleus", "NucleusApp", "NucleusAppHostBundle",
-                "NucleusLayers",
-                "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
-                "NucleusSkiaGraphiteBridge",
-                "NucleusTextBackend", "NucleusTextRenderingBridge", "NucleusUI",
-                "NucleusUIEmbedder",
-            ], path: "react-native/swift/Benchmarks/NucleusReactBenchmarks",
-            swiftSettings: reactNativeSwiftSettings,
-            linkerSettings: reactNativeRuntimeLinkerSettings),
-        .target(
-            name: "NucleusReactRuntimeCxx",
-            dependencies: [
-                .product(name: "AsyncHTTPClient", package: "async-http-client"),
-                .product(name: "NIOCore", package: "swift-nio"),
-                .product(name: "NIOHTTP1", package: "swift-nio"),
-                .product(name: "NIOPosix", package: "swift-nio"),
-                .product(name: "NIOWebSocket", package: "swift-nio"),
-                .product(name: "NIOSSL", package: "swift-nio-ssl"),
-                "Nucleus", "NucleusApp", "NucleusAppHostBundle", "NucleusLayers",
-                "NucleusRenderHost",
-                "NucleusRenderModel", "NucleusRenderer", "NucleusSkiaGraphiteBridge",
-                "NucleusTextBackend", "NucleusTextBackendNative",
-                "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder", "Tracy",
-                "NucleusFoundation",
-                "NucleusReactRuntimeCxxBridge",
-            ], path: "react-native/swift/Sources/NucleusReactRuntimeCxx",
-            swiftSettings: reactNativeSwiftSettings),
-        .target(
-            name: "NucleusReactRuntimeHostCxx",
-            path: "react-native/swift/Sources/NucleusReactRuntime/cxx",
-            publicHeadersPath: "empty-public",
-            cxxSettings: reactNativeHostCxxSettings),
-        .target(
-            name: "NucleusReactRuntime",
-            dependencies: [
-                "NucleusReactRuntimeCxx", "Nucleus", "NucleusApp", "NucleusAppHostBundle",
-                "NucleusLayers",
-                "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
-                "NucleusSkiaGraphiteBridge",
-                "NucleusTextBackend", "NucleusTextRenderingBridge", "NucleusUI",
-                "NucleusUIEmbedder",
-                "NucleusFoundation", "NucleusAppHostProtocols", "Tracy",
-            ], path: "react-native/swift/Sources/NucleusReactRuntime", exclude: ["cxx"],
-            swiftSettings: reactNativeSwiftSettings),
         .target(
             name: "NucleusSessionProtocol",
             dependencies: ["NucleusConfig", "NucleusIPCTransport", "NucleusIPCTransportC"],
@@ -1657,12 +1507,6 @@ let cxxInteropTargets: Set<String> = [
     "NucleusLinuxHostIntegrationTests",
     "NucleusMacHost",
     "NucleusMacHostTests",
-    "NucleusReactBenchmarks",
-    "NucleusReactNativeCxxTests",
-    "NucleusReactRuntime",
-    "NucleusReactRuntimeCxx",
-    "NucleusReactRuntimeFabricTests",
-    "NucleusReactThreadSanitizerHarness",
     "NucleusRenderServerRuntime",
     "NucleusRenderServerRuntimeTests",
     "NucleusRenderServerTestSupport",

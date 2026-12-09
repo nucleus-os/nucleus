@@ -5,15 +5,13 @@ follows Phase 7 of the [macOS Metal app host plan](macos-metal-app-host-plan.md)
 and Phase 2 of the [Linux application host plan](linux-app-host-plan.md),
 which supply text input. Phase 4 follows Phase 2 of the
 [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
-and Phase 5 follows its Phases 4 and 5. Phase 10 follows every other phase.
+and Phase 5 follows its Phases 4 and 5. Phase 10 is complete: React Native left
+the repository ahead of the other phases, with the
+[Nucleus frameworks plan](nucleus-frameworks-plan.md)'s cutover.
 
-This plan supersedes the React Native platform: the
-[React Native platform completion](react-native-platform-completion-plan.md),
-[JavaScript thread](react-native-javascript-thread-plan.md),
-[development mode](react-native-development-mode-plan.md), and
-[networking](rn-networking-and-websocket-plan.md) plans, and the
-[Nitro plan](nitro-plan.md). The [NitroUI SDK plan](nitro-ui-sdk-plan.md)
-publishes what it builds.
+This plan superseded the React Native platform and its plans, which were
+deleted with its code. The [NitroUI SDK plan](nitro-ui-sdk-plan.md) publishes
+what it builds.
 
 ## Invariant
 
@@ -209,8 +207,8 @@ created natively and handed to the runtime works there.
 
 Gate: on macOS and Linux x86_64, NitroUI's renderer tests pass in a Nucleus
 application through `nitro-ui-harness`, which the fork extends to the
-`nucleus` platform; the counter, image, input, list, and text applications of
-`react-native/test-apps`, ported to NitroUI, mount, update, and unmount; a
+`nucleus` platform; a counter, image, input, list, and text application mount,
+update, and unmount; a
 10,000-row list scrolls with only its visible rows mounted; a text input
 edits through an input method; a prop update reaches the screen in the frame
 whose commit made it.
@@ -273,19 +271,22 @@ exposes its views' labels and roles to the platform accessibility API.
 
 ## Phase 6 — Fetch and open WebSockets
 
-`nitro-networking`'s specs gain `@Nucleus` implementations over the
-AsyncHTTPClient and NIOWebSocket transports the networking plan built, moved
-unchanged in behavior: TLS verification, bounded redirects that drop
-caller-supplied `Authorization` and `Cookie` headers across origins, one
-cookie jar for the application, streamed bodies with back pressure, text,
-binary, URL-encoded, multipart, and Blob bodies, cancellation through
-`AbortSignal`, and WebSocket text, binary, ping, and close frames. Callbacks
-reach JavaScript only through the runtime's dispatcher.
+`nitro-networking` runs on Nucleus unchanged in its JavaScript and its Swift:
+its Apple implementation over `URLSession` serves macOS, and the same
+implementation serves Linux over swift-corelibs-foundation's
+`FoundationNetworking`, whose `URLSession` runs on the system's libcurl, so
+TLS, HTTP/2, and certificate trust stay the operating system's. Where
+`FoundationNetworking` lacks behavior the package relies on, such as
+WebSocket tasks, the Linux transport calls libcurl's own API behind the same
+Swift types; the gap and its replacement are recorded beside the
+implementation. Callbacks reach JavaScript only through the runtime's
+dispatcher, and the package's tests run on both platforms.
 
-Gate: the networking plan's local HTTP, HTTPS, and WebSocket fixtures pass
-through `fetch` and `WebSocket` on macOS and Linux x86_64, including
-redirects, cookies, cancellation mid-body, back pressure, malformed peers,
-and teardown with requests and sockets in flight.
+Gate: `nitro-networking`'s tests pass through `fetch` and `WebSocket` on
+macOS and Linux x86_64 against local HTTP, HTTPS, and WebSocket fixtures,
+including redirects that drop `Authorization` and `Cookie` across origins,
+cookies, cancellation mid-body, streamed bodies with back pressure, malformed
+peers, and teardown with requests and sockets in flight.
 
 ## Phase 7 — Develop against the dev server
 
@@ -296,9 +297,11 @@ and teardown with requests and sockets in flight.
   binding; the error sheet with symbolicated stacks and source excerpts;
   toasts; reload; and the launcher that picks a dev server.
 - **Inspector.** Every runtime registers as a Chrome DevTools Protocol target
-  through Hermes's CDP agent. The targets are listed through the DevTools
-  discovery endpoints (`/json/list` and `/json/version`) and served over
-  WebSocket on a loopback port, several sessions to a target at once, so
+  through Hermes's CDP agent, and the application connects out to the dev
+  server over one WebSocket that carries every target's sessions; the
+  application embeds no server. The dev server's inspector proxy lists the
+  targets through the DevTools discovery endpoints (`/json/list` and
+  `/json/version`) and serves several sessions to a target at once, so
   Chrome DevTools, the [code editor](nucleus-code-editor-plan.md)'s
   `js-debug`, and the [engine developer tools](nucleus-engine-devtools-plan.md)
   attach side by side.
@@ -363,31 +366,13 @@ inspector.
 
 ## Phase 10 — Retire React Native
 
-React Native leaves the repository in one change:
-
-- `NucleusReactRuntime`, its C++ bridge, the Fabric component views, the mount
-  consumer, the React Native runtime host and JavaScript thread, and the
-  Reanimated integration are deleted, with their tests and
-  `react-native/test-apps`.
-- The React Native, folly, glog, fmt, double-conversion, and fast_float
-  submodules, the Reanimated and Worklets Bun patches, `@nucleus-os/app`'s
-  Metro configuration and `nucleus-react`, and `@nucleus-os/metro-resolver`
-  are deleted.
-- Collider's React Native recipes and the `react-native` prebuilt are deleted;
-  the `hermes` and Starlight prebuilts and the `nitro-ui/` workspace's
-  recipes stand alone.
-- The Android host's React Native content becomes NitroUI content under the
-  [Android render stack plan](android-render-stack-plan.md).
-- Every document that describes React Native's code describes the NitroUI
-  platform instead: `CLAUDE.md`'s repository map and supported products; the
-  [runtime](nucleus-runtime-architecture.md),
-  [single-root SwiftPM](single-root-swiftpm-architecture.md),
-  [accessibility](accessibility-architecture.md), CI, and Collider
-  architectures; the [UI authoring model](ui-authoring-model.md); and the
-  prebuilt native dependencies, hosted CI, contributor CI, and sanitizer
-  lanes plans. The superseded React Native plans are deleted.
-
-Gate: protected main's full graph passes with no React Native source, recipe,
-or prebuilt; the render benchmarks record the NitroUI host's update-to-screen
-latency and its main-actor time for updating 1,000 list rows on macOS and
-Linux x86_64.
+Achieved with the frameworks cutover, before the NitroUI runtime landed:
+`NucleusReactRuntime`, its C++ bridges, tests, benchmarks, and sanitizer
+harness, the `react-native/` workspace and test apps, the React Native,
+Hermes, folly, glog, fmt, double-conversion, and fast_float submodules, and
+SwiftNIO, NIO-SSL, and AsyncHTTPClient, which only React Native used, left
+the repository; Bun left hygiene and CI. The architecture documents and the
+agent guide no longer describe React Native, and the superseded React Native
+plans were deleted. The Android host's content becomes NitroUI content under
+the [Android render stack plan](android-render-stack-plan.md). Hermes returns
+as a Collider product under the [Hermes runtime plan](hermes-runtime-plan.md).

@@ -1,8 +1,8 @@
 # npm native sources plan
 
-Status: active. Phase 1 follows Phase 10 of the
-[NitroUI platform plan](nitro-ui-platform-plan.md), which removes the React
-Native packages whose native sources the workspace compiles today.
+Status: active. Phase 1 follows Phase 2 of the
+[NitroUI platform plan](nitro-ui-platform-plan.md), which brings the
+`nitro-ui/` workspace whose native sources the platform compiles.
 
 ## Invariant
 

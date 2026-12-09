@@ -1,7 +1,6 @@
 import DesktopClient
 import FoundationClient
 import PortableAuthoringClient
-import ReactRuntimeClient
 import SessionProtocolClient
 import Testing
 
@@ -18,6 +17,4 @@ func deploymentProductsExposeTheirSupportedContracts() {
     #expect(makeSessionMilestone() == .compositorReady)
     _ = makeDesktopConfiguration()
     _ = makePortableViewHierarchy
-    _ = makeReactView
-    _ = makeBytecodeBundle()
 }

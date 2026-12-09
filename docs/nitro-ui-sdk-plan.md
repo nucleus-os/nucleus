@@ -8,7 +8,7 @@ Phase 5, WebGPU, Phase 6, Web Audio through `nitro-audio-api`, Phase 7,
 three.js and React Three Fiber, and Phase 8, `nitro-mmkv`, follow Phase 4 in
 order; the plan is complete only with all eight.
 
-This plan supersedes the [React Native SDK plan](react-native-sdk-plan.md).
+This plan superseded the React Native SDK plan.
 
 ## Invariant
 

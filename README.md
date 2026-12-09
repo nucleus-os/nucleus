@@ -7,7 +7,6 @@ Nucleus is a Swift 6.4 platform for native applications and operating-system UI 
 All first-party runtime code belongs to the single SwiftPM package rooted at `Package.swift`:
 
 - `core/` owns the portable render and UI core plus the Android application host.
-- `react-native/` owns the React Native platform, Hermes, Fabric, and native RN stack.
 - `compositor/compositor-core/` and `compositor/compositor/` own the Linux Wayland/DRM render server and executable.
 - `shell/` owns the out-of-process native Swift desktop shell.
 - `config/`, `session/`, and `platform-linux/` own shared runtime services and platform contracts.

@@ -1,8 +1,7 @@
 # Nucleus Agent Guide
 
-Nucleus is a Swift 6.4 monorepo: a portable render and UI core, a React Native
-platform, a Wayland/DRM compositor and desktop shell, a real-time 3D engine, and
-Collider, the tool that builds, tests, and ships them. Before changing an area,
+Nucleus is a Swift 6.4 monorepo: a portable render and UI core, a Wayland/DRM
+compositor and desktop shell, a real-time 3D engine, and Collider, the tool that builds, tests, and ships them. Before changing an area,
 read the document that owns it; [docs/README.md](docs/README.md) lists them all,
 and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 [Collider's architecture](docs/collider-architecture.md) are the starting points.
@@ -10,7 +9,6 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 ## Repository map
 
 - `core/`: the render and UI core (`Nucleus`, NucleusUI) and the app hosts.
-- `react-native/`: the React Native platform, Hermes, and Fabric; a Bun workspace.
 - `compositor/`, `shell/`, `session/`, `config/`, `platform-linux/`: the Linux desktop.
 - `engine/`: the real-time 3D engine (`NucleusEngine`).
 - `collider/`: Collider, the build tool, a Go module; `tools/collider` runs it.
@@ -30,23 +28,21 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   caller in the same change, along with any dead code that falls out.
 - Hard-require modern platform features (Vulkan, kernel, toolchain) where they
   fit; failing clearly when one is missing is correct.
-- Follow macOS patterns for compositor work and iOS patterns for React Native
-  libraries, then account for Linux constraints.
+- Follow macOS patterns for compositor work and Apple platform patterns for
+  application frameworks, then account for Linux constraints.
 - Internal contracts whose producer and consumer ship from the same build carry
   no version fields and no magic bytes. Add either only for a concrete need you
   state beside it: independently deployed endpoints, or a parser that must
   resynchronize or tell formats apart. Persisted state migrates once or resets.
 - Swift visibility follows the consumer: `public` only for the supported
   external products (`Nucleus`, `NucleusDesktop`, `NucleusEngine`,
-  `NucleusReactRuntime`, `NucleusFoundation`, `NucleusSessionProtocol`),
+  `NucleusFoundation`, `NucleusSessionProtocol`),
   `package` for first-party cross-module API, `internal` or narrower otherwise.
   Facades re-export with `@_exported import`. No SPI for tests or first-party
   code.
 - New or changed `public` API carries a doc comment in the same change: it is
   the SDK's published documentation. Update the SDK skill in the same change
   when it alters what the skill teaches.
-- React 19 with the React Compiler: no `useMemo`, `useCallback`, or similar.
-  Never patch vendored React Native; patch dependencies with `bun patch`.
 - Scope work by files, dependencies, and risk. Never give wall-clock estimates.
 
 ## Working in the repository
@@ -70,10 +66,10 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI's
   hygiene job runs the same checks over the whole tree (Swift formatting;
   Collider's `gofmt`, `go mod tidy`, and `go vet`; the Collider skill against
-  Collider's command tree; the React Native workspace's Prettier, ESLint, and
-  `tsc`; and `shellcheck`). `--fix` rewrites what is mechanical, regenerating
-  the skill. Never bypass the hook with `--no-verify` to push a failure. Keep
-  repository-wide reformatting out of functional changes.
+  Collider's command tree; and `shellcheck`). `--fix` rewrites what is
+  mechanical, regenerating the skill. Never bypass the hook with `--no-verify`
+  to push a failure. Keep repository-wide reformatting out of functional
+  changes.
 - Test behavior and runtime contracts, never source shape or whether a
   declaration exists.
 - Containers never reach external networks: acquisition runs on the host first.

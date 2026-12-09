@@ -35,13 +35,13 @@ The native shell installs `AtSPIBridge` and `AtSPIService` at its composition
 root. Export-model, wire-boundary, private-bus live, reconnect, malformed
 request, announcement, action, and teardown tests define the Linux contract.
 
-## React Native mapping
+## NitroUI mapping
 
-Fabric accessibility properties lower into the same NucleusUI semantic model.
-RN roles, labels, hints, values, state, actions, relationships, live regions,
-focus, and text semantics do not create a second accessibility tree. Missing RN
-properties are added to the shared vocabulary only when they have a stable
-platform-neutral meaning.
+NitroUI views' accessibility properties lower into the same NucleusUI semantic
+model. Their roles, labels, hints, values, state, actions, relationships, live
+regions, focus, and text semantics do not create a second accessibility tree.
+Missing properties are added to the shared vocabulary only when they have a
+stable platform-neutral meaning.
 
 ## Future platform bridges
 

@@ -6,8 +6,8 @@ mutates. A declarative layer may describe how a subtree is *built*; it never des
 
 A reconciler exists in exactly one place: where a tree of UI arrives as data from outside the
 process's own code — a script runtime, a JavaScript bundle — and must be matched against retained
-views it cannot hold references to. That is a boundary property, not an authoring style, and it is
-already solved in Nucleus by React Native's mounting layer.
+views it cannot hold references to. That is a boundary property, not an authoring style, and
+NitroUI's renderer solves it over NucleusUI's retained views.
 
 ## What Noctalia actually does
 
@@ -51,9 +51,8 @@ holds its controls as stored properties and mutates them when its data changes. 
 settable property, not a prop diffed out of a tree.
 
 Nucleus does not build a reconciler for the native shell. The case that justifies one is already
-covered: React Native's mounting layer is precisely a reconciler over retained `View`s, reached
-through `ReactLayerBinding`. If scripted plugins arrive later, that path is the precedent to
-follow, and the vocabulary to reuse is `PaintRecording` and the view tree — not a second diffing
+covered: NitroUI's renderer is precisely a reconciler over retained `View`s. If scripted plugins
+arrive later, that path is the precedent to follow, and the vocabulary to reuse is `PaintRecording` and the view tree — not a second diffing
 engine.
 
 What Nucleus adds is the layer it is currently missing: a **builder** for construction. Today a

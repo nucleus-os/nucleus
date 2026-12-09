@@ -80,8 +80,7 @@ jobs:
         run: |
           tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$RUNNER_TEMP/swift"
           export PATH="$RUNNER_TEMP/swift/usr/bin:$PATH"
-          tools/install-bun.sh
-          PATH="$HOME/.local/bin:$PATH" tools/check-hygiene.sh
+          tools/check-hygiene.sh
 
   # One job plans the run: every task hosted CI runs falls in exactly one job,
   # by role and build group, and only the jobs with work run.

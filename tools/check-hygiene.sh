@@ -1,20 +1,18 @@
 #!/bin/bash
 # Repository hygiene: Swift formatting; Collider's Go formatting, module
 # tidiness, and vet; the Collider skill rendered from Collider's command tree;
-# the React Native workspace's formatting, lint, and type check; and shell
-# script lint. Protected-main CI runs the same checks over
+# and shell script lint. Protected-main CI runs the same checks over
 # the whole tree; the pre-push hook in tools/git-hooks runs them over what a
 # push sends.
 #
-# Usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|react-native|shell]...
-#   --fix      rewrite Swift, Go, and React Native sources into their formatted
+# Usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|shell]...
+#   --fix      rewrite Swift and Go sources into their formatted
 #              shape, tidy the Go module, and regenerate the Collider skill,
 #              instead of reporting them.
 #   --changes  check what <base>..<head> adds or changes, as <head> holds it,
 #              rather than the working tree. Swift, Go, and shell files are read
-#              from <head>. Go's module and vet checks, and the skills and React
-#              Native sections, build from the
-#              working tree, so they run only when the range changes their
+#              from <head>. Go's module and vet checks, and the skills section,
+#              build from the working tree, so they run only when the range changes their
 #              inputs and the working tree holds <head>'s version of those
 #              inputs; otherwise they say what they skipped.
 # With no section named, every section runs.
@@ -27,7 +25,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo "usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|react-native|shell]..." >&2
+  echo "usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|shell]..." >&2
   exit 2
 }
 
@@ -42,18 +40,17 @@ while [[ $# -gt 0 ]]; do
       changes=$2
       shift
       ;;
-    swift | go | skills | react-native | shell) sections+=("$1") ;;
+    swift | go | skills | shell) sections+=("$1") ;;
     *) usage ;;
   esac
   shift
 done
 if $fix && [[ -n $changes ]]; then usage; fi
-[[ ${#sections[@]} -eq 0 ]] && sections=(swift go skills react-native shell)
+[[ ${#sections[@]} -eq 0 ]] && sections=(swift go skills shell)
 
 shell_pathspecs=('*.sh' 'tools/git-hooks/*')
 go_inputs=(collider/go.mod collider/go.sum collider/cmd collider/internal)
 skills_inputs=(collider/cmd .agents/skills/collider)
-react_native_inputs=(react-native)
 
 # NUL-separated paths matching the pathspecs: with --changes, those the range
 # adds or changes; otherwise every tracked one.
@@ -170,18 +167,6 @@ check_skills() {
   fi
 }
 
-check_react_native() {
-  (
-    cd react-native
-    bun install --frozen-lockfile >/dev/null
-    if $fix; then
-      bun run fmt
-      bun run lint:fix
-    fi
-    bun run check
-  )
-}
-
 check_shell() {
   # Errors only until the existing warnings are cleared.
   files "${shell_pathspecs[@]}" | (cd "$tree" && xargs -0 -r shellcheck --severity=error)
@@ -200,11 +185,6 @@ for section in "${sections[@]}"; do
     skills)
       if runs_on_working_tree skills "${skills_inputs[@]}"; then
         check_skills || failed+=(skills)
-      fi
-      ;;
-    react-native)
-      if runs_on_working_tree react-native "${react_native_inputs[@]}"; then
-        check_react_native || failed+=(react-native)
       fi
       ;;
     shell) check_shell || failed+=(shell) ;;

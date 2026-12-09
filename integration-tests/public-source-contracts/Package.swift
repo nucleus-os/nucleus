@@ -27,11 +27,6 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
         .target(
-            name: "ReactRuntimeClient",
-            dependencies: [.product(name: "NucleusReactRuntime", package: "nucleus")],
-            swiftSettings: swiftSettings
-        ),
-        .target(
             name: "FoundationClient",
             dependencies: [.product(name: "NucleusFoundation", package: "nucleus")],
             swiftSettings: swiftSettings
@@ -45,7 +40,7 @@ let package = Package(
             name: "PublicSourceContractTests",
             dependencies: [
                 "DesktopClient", "FoundationClient",
-                "PortableAuthoringClient", "ReactRuntimeClient", "SessionProtocolClient",
+                "PortableAuthoringClient", "SessionProtocolClient",
             ],
             swiftSettings: swiftSettings
         ),

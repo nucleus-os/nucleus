@@ -2,7 +2,7 @@
 
 `core/` owns the portable render/UI implementation and Android application host inside the root SwiftPM package.
 
-Its targets provide shared value types, retained render state, Skia Graphite/Vulkan rendering, text layout, NucleusUI, application/scene vocabulary, and platform host seams. Compositor and React Native targets consume these modules through the root manifest; `core/` is not a standalone Swift package.
+Its targets provide shared value types, retained render state, Skia Graphite/Vulkan rendering, text layout, NucleusUI, application/scene vocabulary, and platform host seams. The compositor, shell, and hosts consume these modules through the root manifest; `core/` is not a standalone Swift package.
 
 The component owns `render` within each per-target native SDK root, such as
 `~/.cache/nucleus/nucleus-native-sdk/linux-arm64/render`. Collider keeps Skia

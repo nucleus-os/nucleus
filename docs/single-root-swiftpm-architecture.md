@@ -27,7 +27,7 @@ interfaces, such as the session launcher's named options and its text status
 file. Each package therefore resolves its own dependency versions.
 
 The supported external Swift source products are `Nucleus`, `NucleusDesktop`,
-`NucleusReactRuntime`, `NucleusFoundation`, and `NucleusSessionProtocol`. They
+`NucleusEngine`, `NucleusFoundation`, and `NucleusSessionProtocol`. They
 are automatic SwiftPM libraries because a
 source-consumer boundary does not imply a shared-object deployment boundary.
 `nucleus-android` remains explicitly dynamic because Android loads that JNI
