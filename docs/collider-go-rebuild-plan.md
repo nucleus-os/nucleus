@@ -62,14 +62,15 @@ commands exclusive CPU admission, and serialize writers to the same mutable
 tool scratch. On task failure, finish independent branches and report all
 failures and blocked dependents. An interrupt cancels the run, signals child
 process groups, and escalates on a second interrupt. Preserve terminal
-ownership for interactive children and the one-hour silence bound.
+ownership with interactive children, and fail a command that stays silent for
+an hour.
 
 A run writes its plan, task events, logs, and summary to
 `.nucleus/runs/<run>/`. Keep active runs, the latest 20 completed runs, and
 the latest failure. Record interrupted runs after process death. Implement
-`status`, `runs`, `logs`, and `doctor` first. Preserve the TTY, append-only,
-machine-output, and Actions reporting contracts, including credential
-scrubbing, safe workflow annotations, and per-task failure groups.
+`status`, `runs`, `logs`, and `doctor` first. Report to a TTY, an append-only
+log, machine-readable output, and GitHub Actions, with credential scrubbing,
+safe workflow annotations, and per-task failure groups.
 
 Run Go-only CI on both roles for main and pull requests throughout the
 port. Suspend the Swift-driven verification sweep, contributor checks, and
@@ -117,12 +118,12 @@ when a task can run. Use source-relative paths and map build paths out of
 compiler outputs.
 
 - **Recipe changes.** Derive command arguments and output declarations from
-  the same values that drive execution. Include the source digests of the
-  action implementation and the shared helpers that shape its outputs or
-  verdict. Group those files by responsibility so a console edit leaves
-  package keys alone. Carry forward the explicit recipe revision where an
-  existing native-prebuilt fingerprint requires it. Expose the individual
-  inputs and consumed digests through `--explain-identity`.
+  the same values that drive execution. A task's recipe identity is the Git
+  bytes of the module packages its recipe imports, directly or transitively.
+  Package boundaries are responsibility boundaries: recipe packages never
+  import console or reporting code, so a console edit leaves every key alone.
+  Expose the individual inputs and consumed digests through
+  `--explain-identity`.
 - **Git inputs.** Use Git tree entries for a clean checkout. Overlay
   additions, deletions, file modes, symlinks, and effective working-tree bytes
   for dirty paths, including new files selected by the recipe. An edit has
@@ -257,43 +258,91 @@ process.
   an unchanged rerun, found every product as a hit. It executed nothing,
   signed nothing, and skipped the Linux toolchain installation.
 
-Phase 3 removes the temporary boundaries this phase consumed. It builds the
-Linux Skia prebuilt in Go, which retires `product.StageTree` and the
-`skiaLinuxPrebuilt` entry in `collider/prerequisites.json`. It builds the
-XCFramework as an ordinary task. A consumer fixture replaces `sdk.check`.
+Phase 3 removes the temporary boundaries this phase consumed: the
+Swift-produced Linux Skia prebuilt, the released XCFramework download, the
+`sdk-chain` command, and `sdk.check`.
 
-## Phase 3 — Build the catalog and prove local and contributor behavior
+## Catalog design
 
-Build the Go catalog from first principles in dependency order using the
-Phase 2 contracts. The Swift Collider is a reference for what the repository
-builds, not a parity target. Each recipe is judged by its own outputs and
-checks. Cover Skia
-DEPS and native prebuilts (Skia, Hermes, React Native C++), CEF, Wayland and
-Vulkan generation, the Swift Android SDK and Android library, Linux build and
-test lanes including DRM, macOS native SDK and tests, the SDK source closure,
-XCFramework, Linux artifact bundle, DocC, release assembly and consumer
-fixtures. Include sanitizers, benchmarks, and the development runtime and
-profiling commands. Build the React Native work that exists at this phase under
-the [NitroUI platform plan](nitro-ui-platform-plan.md).
+Phases 3 through 6 build the Go catalog from first principles in dependency
+order on the Phase 2 contracts. The Swift Collider is a reference for what the
+repository builds, not a parity target; each recipe is judged by its own
+outputs and checks.
 
-Keep acquisition separate. Downloads resume and verify pinned digests. Bun,
-SwiftPM, and Skia resolve or fetch pinned dependencies before offline builds.
-Every Linux build command without declared network access runs under
-`bwrap --dev-bind / / --unshare-net`. Distribution image jobs receive their
-inputs from host acquisition. Preserve the native-prebuilt path that needs
-only gitlinks and skips the native source checkout on a hit.
+- **One task type.** A task is a plain value: a name, an owning role, the
+  producers it reads, a key function, and a run function. The catalog is one
+  Go value assembled in one package, with no registries and no `init` side
+  effects. Domain packages (`skia`, `swiftpm`, `cef`, `android`, `fixture`,
+  and so on) export task constructors and own their recipes. The general
+  planner in `internal/plan` resolves, executes, and publishes any selection.
+- **Task-name selection.** The command surface is
+  `collider build|test|check <pattern>…` over task names, such as `skia.*` or
+  `test.linux.*`, plus `explain`, `status`, `runs`, `logs`, `doctor`,
+  `product`, `clean`, and `cache prune`. A lane is a naming convention, not a
+  separate model. Cobra owns the tree, and the Collider skill is generated
+  from it.
+- **Go where bytes must be deterministic.** Archives, zips, downloads, and
+  file staging use the standard library. External tools run only where they
+  own a build graph: SwiftPM, xcodebuild, GN and Ninja, Bun, and Git.
+- **Acquisition is separate.** Downloads resume and verify pinned digests.
+  Git dependencies are fetched by commit into the account cache. Bun, SwiftPM,
+  and Skia resolve or fetch pinned dependencies before offline builds. Every
+  Linux build command without declared network access runs under
+  `bwrap --dev-bind / / --unshare-net`. Distribution image jobs receive their
+  inputs from host acquisition. A native prebuilt hit needs only its gitlink
+  and skips the native source checkout.
 
-Each checkout admits one executing command with `flock`. Downloads and
-products are content-addressed in the account cache under
+## Phase 3 — Build the native prebuilts and the SDK release path
+
+Replace the `sdk-chain` command and its catalog with `internal/plan` and the
+task-name commands. Build the Skia prebuilts for Linux and macOS from the
+pinned gitlink and DEPS, then Hermes, the React Native C++ prebuilts, and CEF.
+Build Wayland and Vulkan generation, the Swift Android SDK, the SDK source
+closure, the XCFramework, the Linux artifact bundle, DocC, and release
+assembly as ordinary tasks. The SDK consumer fixtures under
+`integration-tests/` replace `sdk.check`.
+
+**Gate.** On both roles, the fixtures build and run against the assembled SDK,
+and the release carries exactly the files its manifest declares. Generated
+sources match the committed copies. Rebuilding every product at the same
+revision reproduces its output digests. A fresh host on either role resolves
+the whole release path as hits with its native sources absent.
+
+## Phase 4 — Build and run the test lanes
+
+Build the Linux lanes, including headless GPU, libwayland, the loader, and
+DRM, the macOS native SDK and test lanes, and the Android library. A test
+task's key includes its filters and coverage options, and its result is a
+passing test record.
+
+**Gate.** On both roles, every lane runs its declared tests and a filtered run
+records a distinct result. An unchanged rerun fetches each record and runs no
+test. A leaf change reruns the lanes that read it and no others.
+
+## Phase 5 — Build React Native and the development tooling
+
+Build the React Native work that exists at this phase under the
+[NitroUI platform plan](nitro-ui-platform-plan.md): codegen, Hermes
+integration, and the C++ and JavaScript trees. Add sanitizers, benchmarks, the
+release-gate stress test, and the development runtime and profiling commands.
+
+**Gate.** The React Native lanes pass on their roles and the JavaScript checks
+match the hygiene gate. Sanitizer and benchmark runs record their results
+against the products they exercised. The development runtime starts against
+locally built products.
+
+## Phase 6 — Share storage safely and hand off contributor products
+
+Each checkout admits one executing command with `flock`. Downloads, Git
+objects, and products are content-addressed in the account cache under
 `~/Library/Caches/Nucleus/Collider` on macOS and the XDG cache directory's
-`nucleus/collider` on Linux. Tool scratch belongs to
-a checkout, role, and configuration. Publish completed entries atomically.
-Hold a kernel-backed shared lease while an entry is being installed or used.
-Reclamation requires exclusive ownership of that entry, including the
-transition from lookup to use. After execution, reclaim idle entries in LRU
-order toward one byte budget. Retry deferred reclamation after active users
-finish. Component clean and account cache prune respect the same ownership.
-Inspection can run during a build.
+`nucleus/collider` on Linux. Tool scratch belongs to a checkout, role, and
+configuration. Publish completed entries atomically. Hold a kernel-backed
+shared lease while an entry is being installed or used. Reclamation requires
+exclusive ownership of that entry, including the transition from lookup to
+use. After execution, reclaim idle entries in LRU order toward one byte
+budget, and retry deferred reclamation after active users finish. `clean` and
+`cache prune` respect the same ownership. Inspection can run during a build.
 
 Contributor jobs read protected-main products anonymously. For a changed
 foreign product, hand its manifest, digests, and payload to the dependent job
@@ -302,20 +351,17 @@ changed role-specific manifest metadata. Imported results stay scoped to that
 run. Trusted publishing and release assembly accept only the protected-main
 evidence required by the [CI architecture](ci-architecture.md).
 
-**Gate.** On both roles, every lane runs its declared tests and a filtered
-run records a distinct result. Generated sources match the committed copies.
-The SDK release carries the files its manifest declares, and real consumer
-fixtures build and run against it. A rerun at the same revision reproduces
-each product's output digests. Run two worktrees while
-one builds and the other cleans or exceeds its cache budget, then kill an
-owner and verify that its unused entries become reclaimable. A contributor
-run that changes a Linux SDK payload builds the macOS sample against those
-new bytes with read-only permissions. It leaves the product store untouched.
+**Gate.** Run two worktrees while one builds and the other cleans or exceeds
+its cache budget, then kill an owner and verify that its unused entries become
+reclaimable. A contributor run that changes a Linux SDK payload builds the
+macOS sample against those new bytes with read-only permissions. It leaves the
+product store untouched.
 
-## Phase 4 — Qualify exact packages and preserve their evidence
+## Phase 7 — Qualify exact packages and preserve their evidence
 
-Port the runtime prefix, payloads, Debian, RPM and Arch adapters, cohort
-assembly, packaging helpers, and lifecycle checks. A cohort names the
+Build the runtime prefix, payloads, cohort assembly, and lifecycle checks.
+[nFPM](https://nfpm.goreleaser.com) builds the Debian, RPM, and Arch packages
+in process from one package description per payload. A cohort names the
 immutable package digests. Each qualification is an ordinary result task
 whose inputs identify the exact candidate cohort, previous cohort for an
 upgrade or downgrade, distribution image, architecture, capabilities, and
@@ -341,32 +387,28 @@ unreferenced product, and an interrupted upload. Re-fetch retained products
 and verify their attestations and qualifications after collection. Compare the
 production dry run with the retained release inventory before enabling it.
 
-## Phase 5 — Replace the Swift Collider
+## Phase 8 — Replace the Swift Collider
 
 Switch the installed shim to Go. Restore the full hosted sweep, cross-role
 consumers, contributor verification, SDK assembly and publication, and
 hygiene with Go Collider. Restore the protected-main admission and
-publication boundaries. Remove the role-index
-handoff once **every** cross-role consumer resolves its verified inputs on a
-fresh host. New task keys get products through ordinary execution on the
+publication boundaries. Every cross-role consumer resolves its verified inputs
+on a fresh host. New task keys get products through ordinary execution on the
 owning role. Budget for the first cold sweep.
 
-Provide component and lane selectors, dry run, task and graph
-inspection, identity explanations, rebuild and reproduction checks, run and
-log inspection, and component clean. Generate the Collider skill from the
-Cobra tree and verify it in Go tests. Update callers and the command reference
-together for deliberate grammar changes. Run `gofmt`, `go vet ./...`, and
+Complete the command surface with dry run, graph inspection, and rebuild and
+reproduction checks. Verify the generated Collider skill in Go tests, and
+update every caller and document that names the Swift grammar. Run `gofmt`, `go vet ./...`, and
 `go test ./...` from the module, covering platform-specific code on each
 role. Remove the two Swift Collider packages, obsolete host helpers, launcher
 fingerprint and executable cache, and their hygiene rules. Update the root
 agent guide and setup instructions.
 
-Simplify diagnostic selection to the current checkout and attempt. Keep a
-collector runnable after the Collider process dies. It scrubs and bounds
-run records, captures eligible macOS crash reports, reports omissions, and
-uploads independently of the job outcome under the existing
-[diagnostic artifact contract](ci-diagnostic-artifacts-contract.md). Replace
-the current collector only when the replacement passes those tests.
+`collider diagnostics collect` gathers the current checkout and attempt and
+runs after the Collider process that produced them has died. It scrubs and
+bounds run records, captures eligible macOS crash reports, reports omissions,
+and uploads independently of the job outcome under the
+[diagnostic artifact contract](ci-diagnostic-artifacts-contract.md).
 
 Update the [Collider architecture](collider-architecture.md), absorb its
 [storage contract](collider-build-storage-architecture.md), and align the CI,
@@ -385,9 +427,9 @@ check and inspect the uploaded bundle for the interrupted run, scrubbed logs,
 and an eligible crash report or an explicit omission. Confirm diagnostics
 also survive a failure before the task graph starts.
 
-## Phase 6 — Use hosted concurrency where it shortens the build
+## Phase 9 — Use hosted concurrency where it shortens the build
 
-Use Phase 5 run records to compare cold, unchanged, and leaf-change sweeps.
+Use Phase 8 run records to compare cold, unchanged, and leaf-change sweeps.
 Measure queue and setup time, CPU, peak memory, compiler-cache transfers,
 attestation work, and time on the critical path. Move portable work off macOS
 where its inputs and consumers permit. Split a role into matrix jobs only
