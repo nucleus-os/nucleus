@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 )
 
 func sdkCommand() *cobra.Command {
@@ -15,7 +15,7 @@ func sdkCommand() *cobra.Command {
 		Short: "Write an exported snapshot as a tagged local SwiftPM repository",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			version, err := sdk.MaterializeSnapshot(cmd.Context(), args[0], args[1])
+			version, err := sdkrepo.Materialize(cmd.Context(), args[0], args[1])
 			if err != nil {
 				return err
 			}

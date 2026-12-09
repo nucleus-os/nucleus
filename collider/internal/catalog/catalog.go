@@ -3,9 +3,9 @@
 package catalog
 
 import (
+	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkcheck"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
@@ -30,6 +30,6 @@ func Tasks() []task.Task {
 		skiasdk.LinuxBundle(producers.LinuxSkia, linuxPrebuilt.Name),
 		skiasdk.MacOSFramework(producers.MacOSSkia, macOSPrebuilt.Name),
 		sdk.Export("sdk.export", producers),
-		sdkcheck.Task("sdk.check", "sdk.export"),
+		fixture.MacOSConsumer("sdk.consumer.macos-arm64", "sdk.export"),
 	}
 }

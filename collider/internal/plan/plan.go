@@ -38,8 +38,6 @@ type Options struct {
 	// Publish pushes every executed result. The hosted workflow attests the
 	// returned subjects.
 	Publish bool
-	// Filters narrow the coverage of the selected test tasks.
-	Filters []string
 	Explain bool
 	Log     io.Writer
 }
@@ -137,7 +135,7 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		local:   make(map[string]map[string]string),
 	}
 	p.env = &task.Env{
-		Workspace: options.Workspace, Baseline: baseline, Log: options.Log, Filters: options.Filters,
+		Workspace: options.Workspace, Baseline: baseline, Log: options.Log,
 		Digest: p.digest, Fetch: p.fetch, Execute: p.execute,
 	}
 	session := &Session{planner: p}

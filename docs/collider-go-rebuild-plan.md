@@ -313,7 +313,10 @@ and macOS SDK export consumed it. The macOS prebuilt builds the same way, and
 deterministic tar, which retires the released XCFramework download. System
 header packages declare their upstream version as a compatibility baseline,
 so a security revision of glibc's headers does not invalidate products;
-compilers declare their exact Debian revision.
+compilers declare their exact Debian revision. `sdk.consumer.macos-arm64` resolves the
+exported snapshot as the published package, builds
+`integration-tests/sdk-consumer` against it, and runs the engine client; it
+replaces `sdk.check`.
 
 **Gate.** On both roles, the fixtures build and run against the assembled SDK,
 and the release carries exactly the files its manifest declares. Generated

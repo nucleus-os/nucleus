@@ -190,7 +190,7 @@ jobs:
           git submodule update --init -- swift-tracy/third-party/tracy
           status=0
           tools/collider-go-launcher.sh build --publish \
-            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.check || status=$?
+            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.consumer.macos-arm64 || status=$?
           if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
             cat "$RUNNER_TEMP/subjects.txt"
             printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
@@ -252,7 +252,7 @@ jobs:
           git submodule update --init -- swift-tracy/third-party/tracy
           tools/collider-go-launcher.sh build --fetch-only --explain-identity \
             --plan "$RUNNER_TEMP/plan-${{ matrix.role }}.json" \
-            --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" sdk.check
+            --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" sdk.consumer.macos-arm64
           tools/collider-go-launcher.sh sdk materialize "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
           python3 -I - "$RUNNER_TEMP/plan-${{ matrix.role }}.json" <<'PY'
           import json

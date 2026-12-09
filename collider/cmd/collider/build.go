@@ -89,7 +89,6 @@ func buildCommand() *cobra.Command {
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&options.FetchOnly, "fetch-only", false, "Fail instead of executing a miss")
 	flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
-	flags.StringSliceVar(&options.Filters, "filter", nil, "Narrow the coverage of the selected test tasks")
 	flags.BoolVar(&options.Explain, "explain-identity", false, "Record each task's canonical inputs in the plan")
 	flags.StringVar(&planPath, "plan", "", "Write the resolved plan as JSON")
 	flags.StringVar(&subjectsPath, "subjects", "", "Write published manifest digests in checksum format for attestation")

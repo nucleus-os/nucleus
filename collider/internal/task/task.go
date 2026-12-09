@@ -39,9 +39,6 @@ type Env struct {
 	Workspace string
 	Baseline  role.Baseline
 	Log       io.Writer
-	// Filters narrow a test task's coverage. A task that reads them records
-	// them in its arguments, so a filtered result has its own key.
-	Filters []string
 	// Digest returns a resolved producer's output digest.
 	Digest func(task, slot string) (string, error)
 	// Fetch returns a local copy of a resolved producer's output.
