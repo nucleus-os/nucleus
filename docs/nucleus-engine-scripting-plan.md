@@ -26,8 +26,12 @@ state lives.
   a camera, a light, a physics world, or a sound source returns an object.
   Entities are numbers, vectors and quaternions are tuples, a matrix is a
   16-element tuple, and bulk data such as vertices and instance transforms is
-  an `ArrayBuffer`. `EngineView` is a hybrid view, a NucleusUI view, that
-  presents one camera of one engine; several views can present one engine.
+  an `ArrayBuffer`. Hot paths have bulk forms over `ArrayBuffer`s: setting or
+  reading the transforms of many entities, or reading many bodies' positions
+  and velocities, is one call, so code that touches thousands of entities a
+  frame allocates nothing per entity. `EngineView` is a hybrid view, a
+  NucleusUI view, that presents one camera of one engine; several views can
+  present one engine.
 - **Each engine owns a render thread.** Every scene mutation, GPU submission,
   and per-frame callback of an engine happens on its render thread. Each
   method's spec states its thread class:
@@ -104,18 +108,20 @@ function moved to a runtime that cannot unpack it.
 `@nucleus-engine/core` publishes the engine's specs, and `NucleusEngine`
 implements them in Swift over the scene and frame loop of engine core Phase 5.
 `Engine` starts the render thread and owns everything made from it: models
-loaded asynchronously from cooked assets, entities and their transforms, model
-instances, cameras, and lights, each method in its thread class. The resource
-graph, the shared object state, render-thread destruction, external memory
-sizes, and `shutdown()` land with them, and the React Native host shuts every
-engine down before a reload.
+loaded asynchronously from cooked assets, entities and their transforms with
+the bulk transform calls, model instances, cameras, and lights, each method in
+its thread class. The resource graph, the shared object state, render-thread
+destruction, external memory sizes, and `shutdown()` land with them, and the
+React Native host shuts every engine down before a reload.
 
 Gate: on macOS and Linux x86_64, a test application loads a model, places
 instances of it, and disposes them; a render-thread method called from the
 JavaScript thread throws an error naming its thread class; a call on a
-disposed object throws; disposing a model disposes its instances; a thousand
-engines created and shut down in sequence, and a hundred reloads with engines
-live, leave the process's GPU and native memory where they started.
+disposed object throws; disposing a model disposes its instances; setting the
+transforms of 10,000 entities through one bulk call allocates no JavaScript
+object per entity; a thousand engines created and shut down in sequence, and a
+hundred reloads with engines live, leave the process's GPU and native memory
+where they started.
 
 ## Phase 2 — Present engines in views
 
@@ -139,13 +145,19 @@ returns the runtime to a pool instead of destroying it, because Worklets
 caches values by runtime address. `runOnRenderThread` and frame listeners land
 with it. A frame listener is a Nitro `Sync` callback returning a boolean,
 because Nitro runs a callback returning `void` asynchronously. Removing a
-subscription never moves the worklet's cleanup to another runtime.
+subscription never moves the worklet's cleanup to another runtime. Hermes
+reports each garbage collection in the render-thread runtime through its GC
+event callback, and the engine records it in Tracy beside the frame it
+delayed.
 
-Gate: a frame listener moves 10,000 instances every frame within the frame
-budget; a render-thread worklet that awaits an engine promise resumes before
-the next frame; a listener that returns false lets an on-demand engine go
-idle; a thousand engines created and shut down in sequence, each with a
-listener, run without a crash; a hybrid object created on the JavaScript
+Gate: a frame listener moves 10,000 instances every frame through the bulk
+transform call within the frame budget and allocates nothing on its runtime's
+heap in steady state; over a ten-minute run, a listener that allocates a tuple
+per entity for 10,000 entities a frame never misses a 60 fps frame deadline
+because of a collection; a render-thread worklet that awaits an engine promise
+resumes before the next frame; a listener that returns false lets an on-demand
+engine go idle; a thousand engines created and shut down in sequence, each with
+a listener, run without a crash; a hybrid object created on the JavaScript
 thread is called from a frame listener.
 
 ## Phase 4 — Drive engines from Reanimated and gestures
@@ -166,13 +178,15 @@ full rejects the setter with an error instead of blocking its caller.
 `PhysicsWorld` wraps a Jolt world of engine core Phase 7. Bodies bind to
 entities and move them natively. A world steps itself each frame unless it is
 created with automatic stepping off; then it steps only when the game calls
-`step(dt)`, from a frame listener or from native code. Ray, shape, and sweep
-queries are render-thread methods, and contacts reach contact listeners on the
-render thread. Sound sources, the listener, and buses wrap the mixer, and a
-source can follow an entity.
+`step(dt)`, from a frame listener or from native code. Bodies' positions,
+rotations, and velocities read into an `ArrayBuffer` in one call. Ray, shape,
+and sweep queries are render-thread methods, and contacts reach contact
+listeners on the render thread. Sound sources, the listener, and buses wrap the
+mixer, and a source can follow an entity.
 
 Gate: 1,000 bodies falling onto a mesh move their entities with no JavaScript
-per frame; a world stepped from a frame listener by fixed deltas replays
+per frame; reading 1,000 bodies' positions in one call allocates no JavaScript
+object per body; a world stepped from a frame listener by fixed deltas replays
 identically within one build and architecture; a sound source attached to a
 moving entity pans and attenuates with it.
 
@@ -202,7 +216,11 @@ Gate: a project module's Swift frame listener updates 100,000 instances within
 the frame budget; a C++ module's object is called from the JavaScript thread
 and from a frame listener; a project render pass draws in a view; a Worklets
 worker runtime runs a TypeScript computation and hands its result to a frame
-listener without blocking the JavaScript thread.
+listener without blocking the JavaScript thread; one flocking workload over
+10,000 entities runs as a TypeScript frame listener using the bulk calls and
+as a Swift frame listener, both are timed through Tracy on macOS and Linux
+x86_64, and the engine's TypeScript documentation publishes both timings so
+developers can see when to move a loop into native code.
 
 ## Phase 8 — Embed application surfaces in the world
 
