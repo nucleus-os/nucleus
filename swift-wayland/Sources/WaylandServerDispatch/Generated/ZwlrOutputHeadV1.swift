@@ -14,7 +14,9 @@ package extension ZwlrOutputHeadV1Requests {
 }
 package enum ZwlrOutputHeadV1Server: WaylandServerInterface {
     package typealias Requests = any ZwlrOutputHeadV1Requests
-    package nonisolated static let maximumVersion: Int32 = 4
+    package nonisolated static let protocolVersion: Int32 = 4
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwlr_output_head_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwlr_output_head_v1_requests(
@@ -26,46 +28,46 @@ package enum ZwlrOutputHeadV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwlr_output_head_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe zwlr_output_head_v1_send_name(target, name)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_name(target, name)
     }
     package static func sendDescription(_ target: UnsafeMutablePointer<wl_resource>, description: UnsafePointer<CChar>?) {
-        unsafe zwlr_output_head_v1_send_description(target, description)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_description(target, description)
     }
     package static func sendPhysicalSize(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32) {
-        unsafe zwlr_output_head_v1_send_physical_size(target, width, height)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_physical_size(target, width, height)
     }
     package static func sendMode(_ target: UnsafeMutablePointer<wl_resource>, mode: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwlr_output_head_v1_send_mode(target, mode)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_mode(target, mode)
     }
     package static func sendEnabled(_ target: UnsafeMutablePointer<wl_resource>, enabled: Int32) {
-        unsafe zwlr_output_head_v1_send_enabled(target, enabled)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_enabled(target, enabled)
     }
     package static func sendCurrentMode(_ target: UnsafeMutablePointer<wl_resource>, mode: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwlr_output_head_v1_send_current_mode(target, mode)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_current_mode(target, mode)
     }
     package static func sendPosition(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32) {
-        unsafe zwlr_output_head_v1_send_position(target, x, y)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_position(target, x, y)
     }
     package static func sendTransform(_ target: UnsafeMutablePointer<wl_resource>, transform: WlOutputTransform) {
-        unsafe zwlr_output_head_v1_send_transform(target, Int32(bitPattern: transform.rawValue))
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_transform(target, Int32(bitPattern: transform.rawValue))
     }
     package static func sendScale(_ target: UnsafeMutablePointer<wl_resource>, scale: Double) {
-        unsafe zwlr_output_head_v1_send_scale(target, swift_wayland_fixed_from_double(scale))
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_scale(target, swift_wayland_fixed_from_double(scale))
     }
     package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwlr_output_head_v1_send_finished(target)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_finished(target)
     }
     package static func sendMake(_ target: UnsafeMutablePointer<wl_resource>, make: UnsafePointer<CChar>?) {
-        unsafe zwlr_output_head_v1_send_make(target, make)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_make(target, make)
     }
     package static func sendModel(_ target: UnsafeMutablePointer<wl_resource>, model: UnsafePointer<CChar>?) {
-        unsafe zwlr_output_head_v1_send_model(target, model)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_model(target, model)
     }
     package static func sendSerialNumber(_ target: UnsafeMutablePointer<wl_resource>, serial_number: UnsafePointer<CChar>?) {
-        unsafe zwlr_output_head_v1_send_serial_number(target, serial_number)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_serial_number(target, serial_number)
     }
     package static func sendAdaptiveSync(_ target: UnsafeMutablePointer<wl_resource>, state: ZwlrOutputHeadV1AdaptiveSyncState) {
-        unsafe zwlr_output_head_v1_send_adaptive_sync(target, state.rawValue)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_adaptive_sync(target, state.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrOutputHeadV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -115,7 +117,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
             return false
         }
         return unsafe withWaylandEventCString(name) { _event_nameCString in
-            unsafe zwlr_output_head_v1_send_name(target, _event_nameCString)
+            unsafe swift_wayland_server_event_zwlr_output_head_v1_name(target, _event_nameCString)
             return true
         }
     }
@@ -125,7 +127,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
             return false
         }
         return unsafe withWaylandEventCString(description) { _event_descriptionCString in
-            unsafe zwlr_output_head_v1_send_description(target, _event_descriptionCString)
+            unsafe swift_wayland_server_event_zwlr_output_head_v1_description(target, _event_descriptionCString)
             return true
         }
     }
@@ -134,7 +136,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_head_v1_send_physical_size(target, width, height)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_physical_size(target, width, height)
         return true
     }
     @discardableResult
@@ -145,7 +147,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         guard let _event_modeResource = unsafe mode.resource else {
             return false
         }
-        unsafe zwlr_output_head_v1_send_mode(target, _event_modeResource)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_mode(target, _event_modeResource)
         return true
     }
     @discardableResult
@@ -174,7 +176,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_head_v1_send_enabled(target, enabled)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_enabled(target, enabled)
         return true
     }
     @discardableResult
@@ -185,7 +187,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         guard let _event_modeResource = unsafe mode.resource else {
             return false
         }
-        unsafe zwlr_output_head_v1_send_current_mode(target, _event_modeResource)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_current_mode(target, _event_modeResource)
         return true
     }
     @discardableResult
@@ -193,7 +195,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_head_v1_send_position(target, x, y)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_position(target, x, y)
         return true
     }
     @discardableResult
@@ -201,7 +203,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_head_v1_send_transform(target, Int32(bitPattern: transform.rawValue))
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_transform(target, Int32(bitPattern: transform.rawValue))
         return true
     }
     @discardableResult
@@ -209,7 +211,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_head_v1_send_scale(target, swift_wayland_fixed_from_double(scale))
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_scale(target, swift_wayland_fixed_from_double(scale))
         return true
     }
     @discardableResult
@@ -217,7 +219,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_head_v1_send_finished(target)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_finished(target)
         return true
     }
     @discardableResult
@@ -227,7 +229,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         }
         precondition(supportsMake, "zwlr_output_head_v1.make requires version 2")
         return unsafe withWaylandEventCString(make) { _event_makeCString in
-            unsafe zwlr_output_head_v1_send_make(target, _event_makeCString)
+            unsafe swift_wayland_server_event_zwlr_output_head_v1_make(target, _event_makeCString)
             return true
         }
     }
@@ -238,7 +240,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         }
         precondition(supportsModel, "zwlr_output_head_v1.model requires version 2")
         return unsafe withWaylandEventCString(model) { _event_modelCString in
-            unsafe zwlr_output_head_v1_send_model(target, _event_modelCString)
+            unsafe swift_wayland_server_event_zwlr_output_head_v1_model(target, _event_modelCString)
             return true
         }
     }
@@ -249,7 +251,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
         }
         precondition(supportsSerialNumber, "zwlr_output_head_v1.serial_number requires version 2")
         return unsafe withWaylandEventCString(serial_number) { _event_serial_numberCString in
-            unsafe zwlr_output_head_v1_send_serial_number(target, _event_serial_numberCString)
+            unsafe swift_wayland_server_event_zwlr_output_head_v1_serial_number(target, _event_serial_numberCString)
             return true
         }
     }
@@ -259,7 +261,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputHeadV1Serve
             return false
         }
         precondition(supportsAdaptiveSync, "zwlr_output_head_v1.adaptive_sync requires version 4")
-        unsafe zwlr_output_head_v1_send_adaptive_sync(target, state.rawValue)
+        unsafe swift_wayland_server_event_zwlr_output_head_v1_adaptive_sync(target, state.rawValue)
         return true
     }
 }

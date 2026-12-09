@@ -15,7 +15,9 @@ package extension ZxdgPopupV6Requests {
 }
 package enum ZxdgPopupV6Server: WaylandServerInterface {
     package typealias Requests = any ZxdgPopupV6Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zxdg_popup_v6_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zxdg_popup_v6_requests(
@@ -28,10 +30,10 @@ package enum ZxdgPopupV6Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zxdg_popup_v6(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, width: Int32, height: Int32) {
-        unsafe zxdg_popup_v6_send_configure(target, x, y, width, height)
+        unsafe swift_wayland_server_event_zxdg_popup_v6_configure(target, x, y, width, height)
     }
     package static func sendPopupDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zxdg_popup_v6_send_popup_done(target)
+        unsafe swift_wayland_server_event_zxdg_popup_v6_popup_done(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgPopupV6Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -62,7 +64,7 @@ package extension WaylandResourceHandle where Interface == ZxdgPopupV6Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_popup_v6_send_configure(target, x, y, width, height)
+        unsafe swift_wayland_server_event_zxdg_popup_v6_configure(target, x, y, width, height)
         return true
     }
     @discardableResult
@@ -70,7 +72,7 @@ package extension WaylandResourceHandle where Interface == ZxdgPopupV6Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_popup_v6_send_popup_done(target)
+        unsafe swift_wayland_server_event_zxdg_popup_v6_popup_done(target)
         return true
     }
 }

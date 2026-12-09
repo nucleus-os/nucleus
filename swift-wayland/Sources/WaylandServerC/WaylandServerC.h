@@ -185,6 +185,2755 @@ static inline void swift_wayland_resource_lifetime_listener_destroy(
 static inline wl_fixed_t swift_wayland_fixed_from_double(double d) { return wl_fixed_from_double(d); }
 static inline double swift_wayland_fixed_to_double(wl_fixed_t f) { return wl_fixed_to_double(f); }
 
+/* Non-variadic event façades generated from the selected XML. They post
+ * through wl_resource_post_event by opcode, so a core event newer than the
+ * distribution's wayland-server-protocol.h compiles; the registry never
+ * binds above the loaded libwayland's version, so it is never sent where
+ * that libwayland cannot encode it. */
+static inline void
+swift_wayland_server_event_wl_display_error(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_object_id, uint32_t swift_wayland_arg_code, const char * swift_wayland_arg_message
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_object_id, swift_wayland_arg_code, swift_wayland_arg_message);
+}
+
+static inline void
+swift_wayland_server_event_wl_display_delete_id(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_wl_registry_global(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_name, const char * swift_wayland_arg_interface, uint32_t swift_wayland_arg_version
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_name, swift_wayland_arg_interface, swift_wayland_arg_version);
+}
+
+static inline void
+swift_wayland_server_event_wl_registry_global_remove(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_wl_callback_done(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_callback_data
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_callback_data);
+}
+
+static inline void
+swift_wayland_server_event_wl_shm_format(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_format);
+}
+
+static inline void
+swift_wayland_server_event_wl_buffer_release(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_offer_offer(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_mime_type
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_mime_type);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_offer_source_actions(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_source_actions
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_source_actions);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_offer_action(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_dnd_action
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_dnd_action);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_source_target(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_mime_type
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_mime_type);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_source_send(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_mime_type, int32_t swift_wayland_arg_fd
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_mime_type, swift_wayland_arg_fd);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_source_cancelled(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_source_dnd_drop_performed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_source_dnd_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_source_action(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_dnd_action
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_dnd_action);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_device_data_offer(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_device_enter(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_surface, wl_fixed_t swift_wayland_arg_x, wl_fixed_t swift_wayland_arg_y, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_serial, swift_wayland_arg_surface, swift_wayland_arg_x, swift_wayland_arg_y, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_device_leave(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_device_motion(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, wl_fixed_t swift_wayland_arg_x, wl_fixed_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_time, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_device_drop(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_wl_data_device_selection(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_wl_shell_surface_ping(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_wl_shell_surface_configure(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_edges, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_edges, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_wl_shell_surface_popup_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_wl_surface_enter(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_output
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_output);
+}
+
+static inline void
+swift_wayland_server_event_wl_surface_leave(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_output
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_output);
+}
+
+static inline void
+swift_wayland_server_event_wl_surface_preferred_buffer_scale(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_factor
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_factor);
+}
+
+static inline void
+swift_wayland_server_event_wl_surface_preferred_buffer_transform(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_transform
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_transform);
+}
+
+static inline void
+swift_wayland_server_event_wl_seat_capabilities(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_capabilities
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_capabilities);
+}
+
+static inline void
+swift_wayland_server_event_wl_seat_name(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_enter(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_surface, wl_fixed_t swift_wayland_arg_surface_x, wl_fixed_t swift_wayland_arg_surface_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial, swift_wayland_arg_surface, swift_wayland_arg_surface_x, swift_wayland_arg_surface_y);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_leave(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_serial, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_motion(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, wl_fixed_t swift_wayland_arg_surface_x, wl_fixed_t swift_wayland_arg_surface_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_time, swift_wayland_arg_surface_x, swift_wayland_arg_surface_y);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_button(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, uint32_t swift_wayland_arg_button, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_button, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_axis(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, uint32_t swift_wayland_arg_axis, wl_fixed_t swift_wayland_arg_value
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_time, swift_wayland_arg_axis, swift_wayland_arg_value);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_frame(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 5);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_axis_source(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_axis_source
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_axis_source);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_axis_stop(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, uint32_t swift_wayland_arg_axis
+) {
+    wl_resource_post_event(swift_wayland_resource, 7, swift_wayland_arg_time, swift_wayland_arg_axis);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_axis_discrete(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_axis, int32_t swift_wayland_arg_discrete
+) {
+    wl_resource_post_event(swift_wayland_resource, 8, swift_wayland_arg_axis, swift_wayland_arg_discrete);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_axis_value120(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_axis, int32_t swift_wayland_arg_value120
+) {
+    wl_resource_post_event(swift_wayland_resource, 9, swift_wayland_arg_axis, swift_wayland_arg_value120);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_axis_relative_direction(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_axis, uint32_t swift_wayland_arg_direction
+) {
+    wl_resource_post_event(swift_wayland_resource, 10, swift_wayland_arg_axis, swift_wayland_arg_direction);
+}
+
+static inline void
+swift_wayland_server_event_wl_pointer_warp(
+    struct wl_resource *swift_wayland_resource, wl_fixed_t swift_wayland_arg_surface_x, wl_fixed_t swift_wayland_arg_surface_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 11, swift_wayland_arg_surface_x, swift_wayland_arg_surface_y);
+}
+
+static inline void
+swift_wayland_server_event_wl_keyboard_keymap(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format, int32_t swift_wayland_arg_fd, uint32_t swift_wayland_arg_size
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_format, swift_wayland_arg_fd, swift_wayland_arg_size);
+}
+
+static inline void
+swift_wayland_server_event_wl_keyboard_enter(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_surface, struct wl_array * swift_wayland_arg_keys
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_serial, swift_wayland_arg_surface, swift_wayland_arg_keys);
+}
+
+static inline void
+swift_wayland_server_event_wl_keyboard_leave(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_serial, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_wl_keyboard_key(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, uint32_t swift_wayland_arg_key, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_key, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_wl_keyboard_modifiers(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_mods_depressed, uint32_t swift_wayland_arg_mods_latched, uint32_t swift_wayland_arg_mods_locked, uint32_t swift_wayland_arg_group
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_serial, swift_wayland_arg_mods_depressed, swift_wayland_arg_mods_latched, swift_wayland_arg_mods_locked, swift_wayland_arg_group);
+}
+
+static inline void
+swift_wayland_server_event_wl_keyboard_repeat_info(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_rate, int32_t swift_wayland_arg_delay
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_rate, swift_wayland_arg_delay);
+}
+
+static inline void
+swift_wayland_server_event_wl_touch_down(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, struct wl_resource * swift_wayland_arg_surface, int32_t swift_wayland_arg_id, wl_fixed_t swift_wayland_arg_x, wl_fixed_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_surface, swift_wayland_arg_id, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_wl_touch_up(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, int32_t swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_wl_touch_motion(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, int32_t swift_wayland_arg_id, wl_fixed_t swift_wayland_arg_x, wl_fixed_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_time, swift_wayland_arg_id, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_wl_touch_frame(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_wl_touch_cancel(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_wl_touch_shape(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_id, wl_fixed_t swift_wayland_arg_major, wl_fixed_t swift_wayland_arg_minor
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_id, swift_wayland_arg_major, swift_wayland_arg_minor);
+}
+
+static inline void
+swift_wayland_server_event_wl_touch_orientation(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_id, wl_fixed_t swift_wayland_arg_orientation
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_id, swift_wayland_arg_orientation);
+}
+
+static inline void
+swift_wayland_server_event_wl_output_geometry(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y, int32_t swift_wayland_arg_physical_width, int32_t swift_wayland_arg_physical_height, int32_t swift_wayland_arg_subpixel, const char * swift_wayland_arg_make, const char * swift_wayland_arg_model, int32_t swift_wayland_arg_transform
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_x, swift_wayland_arg_y, swift_wayland_arg_physical_width, swift_wayland_arg_physical_height, swift_wayland_arg_subpixel, swift_wayland_arg_make, swift_wayland_arg_model, swift_wayland_arg_transform);
+}
+
+static inline void
+swift_wayland_server_event_wl_output_mode(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_flags, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height, int32_t swift_wayland_arg_refresh
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_flags, swift_wayland_arg_width, swift_wayland_arg_height, swift_wayland_arg_refresh);
+}
+
+static inline void
+swift_wayland_server_event_wl_output_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_wl_output_scale(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_factor
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_factor);
+}
+
+static inline void
+swift_wayland_server_event_wl_output_name(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_wl_output_description(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_description
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_description);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v2_activate(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v2_deactivate(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v2_surrounding_text(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_text, uint32_t swift_wayland_arg_cursor, uint32_t swift_wayland_arg_anchor
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_text, swift_wayland_arg_cursor, swift_wayland_arg_anchor);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v2_text_change_cause(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_cause
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_cause);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v2_content_type(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_hint, uint32_t swift_wayland_arg_purpose
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_hint, swift_wayland_arg_purpose);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v2_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 5);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v2_unavailable(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 6);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_popup_surface_v2_text_input_rectangle(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_x, swift_wayland_arg_y, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_keymap(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format, int32_t swift_wayland_arg_fd, uint32_t swift_wayland_arg_size
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_format, swift_wayland_arg_fd, swift_wayland_arg_size);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_key(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, uint32_t swift_wayland_arg_key, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_key, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_modifiers(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_mods_depressed, uint32_t swift_wayland_arg_mods_latched, uint32_t swift_wayland_arg_mods_locked, uint32_t swift_wayland_arg_group
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_serial, swift_wayland_arg_mods_depressed, swift_wayland_arg_mods_latched, swift_wayland_arg_mods_locked, swift_wayland_arg_group);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_repeat_info(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_rate, int32_t swift_wayland_arg_delay
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_rate, swift_wayland_arg_delay);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_manager_v1_toplevel(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_toplevel
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_toplevel);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_manager_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_title(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_title
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_title);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_app_id(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_app_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_app_id);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_output_enter(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_output
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_output);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_output_leave(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_output
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_output);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_state(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 5);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_closed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 6);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_parent(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_parent
+) {
+    wl_resource_post_event(swift_wayland_resource, 7, swift_wayland_arg_parent);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_gamma_control_v1_gamma_size(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_size
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_size);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_gamma_control_v1_failed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_layer_surface_v1_configure(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_width, uint32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_layer_surface_v1_closed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_manager_v1_head(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_head
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_head);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_manager_v1_done(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_manager_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_name(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_description(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_description
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_description);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_physical_size(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_mode(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_mode
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_mode);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_enabled(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_enabled
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_enabled);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_current_mode(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_mode
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_mode);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_position(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_transform(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_transform
+) {
+    wl_resource_post_event(swift_wayland_resource, 7, swift_wayland_arg_transform);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_scale(
+    struct wl_resource *swift_wayland_resource, wl_fixed_t swift_wayland_arg_scale
+) {
+    wl_resource_post_event(swift_wayland_resource, 8, swift_wayland_arg_scale);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 9);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_make(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_make
+) {
+    wl_resource_post_event(swift_wayland_resource, 10, swift_wayland_arg_make);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_model(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_model
+) {
+    wl_resource_post_event(swift_wayland_resource, 11, swift_wayland_arg_model);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_serial_number(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_serial_number
+) {
+    wl_resource_post_event(swift_wayland_resource, 12, swift_wayland_arg_serial_number);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_head_v1_adaptive_sync(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 13, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_mode_v1_size(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_mode_v1_refresh(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_refresh
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_refresh);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_mode_v1_preferred(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_mode_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_configuration_v1_succeeded(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_configuration_v1_failed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_output_configuration_v1_cancelled(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_screencopy_frame_v1_buffer(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format, uint32_t swift_wayland_arg_width, uint32_t swift_wayland_arg_height, uint32_t swift_wayland_arg_stride
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_format, swift_wayland_arg_width, swift_wayland_arg_height, swift_wayland_arg_stride);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_screencopy_frame_v1_flags(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_flags
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_flags);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_screencopy_frame_v1_ready(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_tv_sec_hi, uint32_t swift_wayland_arg_tv_sec_lo, uint32_t swift_wayland_arg_tv_nsec
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_tv_sec_hi, swift_wayland_arg_tv_sec_lo, swift_wayland_arg_tv_nsec);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_screencopy_frame_v1_failed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_screencopy_frame_v1_damage(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_x, uint32_t swift_wayland_arg_y, uint32_t swift_wayland_arg_width, uint32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_x, swift_wayland_arg_y, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_screencopy_frame_v1_linux_dmabuf(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format, uint32_t swift_wayland_arg_width, uint32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_format, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_zwlr_screencopy_frame_v1_buffer_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 6);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_v1_format(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_format);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_v1_modifier(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format, uint32_t swift_wayland_arg_modifier_hi, uint32_t swift_wayland_arg_modifier_lo
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_format, swift_wayland_arg_modifier_hi, swift_wayland_arg_modifier_lo);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_buffer_params_v1_created(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_buffer
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_buffer);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_buffer_params_v1_failed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_format_table(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_fd, uint32_t swift_wayland_arg_size
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_fd, swift_wayland_arg_size);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_main_device(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_device
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_device);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_target_device(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_device
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_device);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_formats(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_indices
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_indices);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_flags(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_flags
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_flags);
+}
+
+static inline void
+swift_wayland_server_event_wp_presentation_clock_id(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_clk_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_clk_id);
+}
+
+static inline void
+swift_wayland_server_event_wp_presentation_feedback_sync_output(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_output
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_output);
+}
+
+static inline void
+swift_wayland_server_event_wp_presentation_feedback_presented(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_tv_sec_hi, uint32_t swift_wayland_arg_tv_sec_lo, uint32_t swift_wayland_arg_tv_nsec, uint32_t swift_wayland_arg_refresh, uint32_t swift_wayland_arg_seq_hi, uint32_t swift_wayland_arg_seq_lo, uint32_t swift_wayland_arg_flags
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_tv_sec_hi, swift_wayland_arg_tv_sec_lo, swift_wayland_arg_tv_nsec, swift_wayland_arg_refresh, swift_wayland_arg_seq_hi, swift_wayland_arg_seq_lo, swift_wayland_arg_flags);
+}
+
+static inline void
+swift_wayland_server_event_wp_presentation_feedback_discarded(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_seat_v2_tablet_added(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_seat_v2_tool_added(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_seat_v2_pad_added(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_type(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_tool_type
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_tool_type);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_hardware_serial(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_hardware_serial_hi, uint32_t swift_wayland_arg_hardware_serial_lo
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_hardware_serial_hi, swift_wayland_arg_hardware_serial_lo);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_hardware_id_wacom(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_hardware_id_hi, uint32_t swift_wayland_arg_hardware_id_lo
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_hardware_id_hi, swift_wayland_arg_hardware_id_lo);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_capability(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_capability
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_capability);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_removed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 5);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_proximity_in(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_tablet, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_serial, swift_wayland_arg_tablet, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_proximity_out(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 7);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_down(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 8, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_up(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 9);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_motion(
+    struct wl_resource *swift_wayland_resource, wl_fixed_t swift_wayland_arg_x, wl_fixed_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 10, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_pressure(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_pressure
+) {
+    wl_resource_post_event(swift_wayland_resource, 11, swift_wayland_arg_pressure);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_distance(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_distance
+) {
+    wl_resource_post_event(swift_wayland_resource, 12, swift_wayland_arg_distance);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_tilt(
+    struct wl_resource *swift_wayland_resource, wl_fixed_t swift_wayland_arg_tilt_x, wl_fixed_t swift_wayland_arg_tilt_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 13, swift_wayland_arg_tilt_x, swift_wayland_arg_tilt_y);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_rotation(
+    struct wl_resource *swift_wayland_resource, wl_fixed_t swift_wayland_arg_degrees
+) {
+    wl_resource_post_event(swift_wayland_resource, 14, swift_wayland_arg_degrees);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_slider(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_position
+) {
+    wl_resource_post_event(swift_wayland_resource, 15, swift_wayland_arg_position);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_wheel(
+    struct wl_resource *swift_wayland_resource, wl_fixed_t swift_wayland_arg_degrees, int32_t swift_wayland_arg_clicks
+) {
+    wl_resource_post_event(swift_wayland_resource, 16, swift_wayland_arg_degrees, swift_wayland_arg_clicks);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_button(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_button, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 17, swift_wayland_arg_serial, swift_wayland_arg_button, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v2_frame(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time
+) {
+    wl_resource_post_event(swift_wayland_resource, 18, swift_wayland_arg_time);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v2_name(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v2_id(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_vid, uint32_t swift_wayland_arg_pid
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_vid, swift_wayland_arg_pid);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v2_path(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_path
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_path);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v2_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v2_removed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v2_bustype(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_bustype
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_bustype);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_ring_v2_source(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_source
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_source);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_ring_v2_angle(
+    struct wl_resource *swift_wayland_resource, wl_fixed_t swift_wayland_arg_degrees
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_degrees);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_ring_v2_stop(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_ring_v2_frame(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_time);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_strip_v2_source(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_source
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_source);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_strip_v2_position(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_position
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_position);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_strip_v2_stop(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_strip_v2_frame(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_time);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_group_v2_buttons(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_buttons
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_buttons);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_group_v2_ring(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_ring
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_ring);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_group_v2_strip(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_strip
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_strip);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_group_v2_modes(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_modes
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_modes);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_group_v2_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_group_v2_mode_switch(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_mode
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_time, swift_wayland_arg_serial, swift_wayland_arg_mode);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_group_v2_dial(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_dial
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_dial);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_v2_group(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_pad_group
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_pad_group);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_v2_path(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_path
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_path);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_v2_buttons(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_buttons
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_buttons);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_v2_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_v2_button(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, uint32_t swift_wayland_arg_button, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_time, swift_wayland_arg_button, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_v2_enter(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_tablet, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_serial, swift_wayland_arg_tablet, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_v2_leave(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_serial, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_v2_removed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 7);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_dial_v2_delta(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_value120
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_value120);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_pad_dial_v2_frame(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_time);
+}
+
+static inline void
+swift_wayland_server_event_xdg_wm_base_ping(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_xdg_surface_configure(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_xdg_toplevel_configure(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height, struct wl_array * swift_wayland_arg_states
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_width, swift_wayland_arg_height, swift_wayland_arg_states);
+}
+
+static inline void
+swift_wayland_server_event_xdg_toplevel_close(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_xdg_toplevel_configure_bounds(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_xdg_toplevel_wm_capabilities(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_capabilities
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_capabilities);
+}
+
+static inline void
+swift_wayland_server_event_xdg_popup_configure(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_x, swift_wayland_arg_y, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_xdg_popup_popup_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_xdg_popup_repositioned(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_token
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_token);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_manager_v1_supported_intent(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_render_intent
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_render_intent);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_manager_v1_supported_feature(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_feature
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_feature);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_manager_v1_supported_tf_named(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_tf
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_tf);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_manager_v1_supported_primaries_named(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_primaries
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_primaries);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_manager_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_management_output_v1_image_description_changed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_management_surface_feedback_v1_preferred_changed(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_identity
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_identity);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_management_surface_feedback_v1_preferred_changed2(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_identity_hi, uint32_t swift_wayland_arg_identity_lo
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_identity_hi, swift_wayland_arg_identity_lo);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_v1_failed(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_cause, const char * swift_wayland_arg_msg
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_cause, swift_wayland_arg_msg);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_v1_ready(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_identity
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_identity);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_v1_ready2(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_identity_hi, uint32_t swift_wayland_arg_identity_lo
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_identity_hi, swift_wayland_arg_identity_lo);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_icc_file(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_icc, uint32_t swift_wayland_arg_icc_size
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_icc, swift_wayland_arg_icc_size);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_primaries(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_r_x, int32_t swift_wayland_arg_r_y, int32_t swift_wayland_arg_g_x, int32_t swift_wayland_arg_g_y, int32_t swift_wayland_arg_b_x, int32_t swift_wayland_arg_b_y, int32_t swift_wayland_arg_w_x, int32_t swift_wayland_arg_w_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_r_x, swift_wayland_arg_r_y, swift_wayland_arg_g_x, swift_wayland_arg_g_y, swift_wayland_arg_b_x, swift_wayland_arg_b_y, swift_wayland_arg_w_x, swift_wayland_arg_w_y);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_primaries_named(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_primaries
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_primaries);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_tf_power(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_eexp
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_eexp);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_tf_named(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_tf
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_tf);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_luminances(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_min_lum, uint32_t swift_wayland_arg_max_lum, uint32_t swift_wayland_arg_reference_lum
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_min_lum, swift_wayland_arg_max_lum, swift_wayland_arg_reference_lum);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_target_primaries(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_r_x, int32_t swift_wayland_arg_r_y, int32_t swift_wayland_arg_g_x, int32_t swift_wayland_arg_g_y, int32_t swift_wayland_arg_b_x, int32_t swift_wayland_arg_b_y, int32_t swift_wayland_arg_w_x, int32_t swift_wayland_arg_w_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 7, swift_wayland_arg_r_x, swift_wayland_arg_r_y, swift_wayland_arg_g_x, swift_wayland_arg_g_y, swift_wayland_arg_b_x, swift_wayland_arg_b_y, swift_wayland_arg_w_x, swift_wayland_arg_w_y);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_target_luminance(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_min_lum, uint32_t swift_wayland_arg_max_lum
+) {
+    wl_resource_post_event(swift_wayland_resource, 8, swift_wayland_arg_min_lum, swift_wayland_arg_max_lum);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_target_max_cll(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_max_cll
+) {
+    wl_resource_post_event(swift_wayland_resource, 9, swift_wayland_arg_max_cll);
+}
+
+static inline void
+swift_wayland_server_event_wp_image_description_info_v1_target_max_fall(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_max_fall
+) {
+    wl_resource_post_event(swift_wayland_resource, 10, swift_wayland_arg_max_fall);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_representation_manager_v1_supported_alpha_mode(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_alpha_mode
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_alpha_mode);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_representation_manager_v1_supported_coefficients_and_ranges(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_coefficients, uint32_t swift_wayland_arg_range
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_coefficients, swift_wayland_arg_range);
+}
+
+static inline void
+swift_wayland_server_event_wp_color_representation_manager_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_device_v1_drm_fd(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_fd
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_fd);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_device_v1_connector(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_device_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_device_v1_released(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_connector_v1_name(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_connector_v1_description(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_description
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_description);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_connector_v1_connector_id(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_connector_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_connector_id);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_connector_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_connector_v1_withdrawn(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_v1_lease_fd(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_leased_fd
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_leased_fd);
+}
+
+static inline void
+swift_wayland_server_event_wp_drm_lease_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_ext_background_effect_manager_v1_capabilities(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_flags
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_flags);
+}
+
+static inline void
+swift_wayland_server_event_ext_data_control_device_v1_data_offer(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_ext_data_control_device_v1_selection(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_ext_data_control_device_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_ext_data_control_device_v1_primary_selection(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_ext_data_control_source_v1_send(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_mime_type, int32_t swift_wayland_arg_fd
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_mime_type, swift_wayland_arg_fd);
+}
+
+static inline void
+swift_wayland_server_event_ext_data_control_source_v1_cancelled(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_ext_data_control_offer_v1_offer(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_mime_type
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_mime_type);
+}
+
+static inline void
+swift_wayland_server_event_ext_foreign_toplevel_list_v1_toplevel(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_toplevel
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_toplevel);
+}
+
+static inline void
+swift_wayland_server_event_ext_foreign_toplevel_list_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_ext_foreign_toplevel_handle_v1_closed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_ext_foreign_toplevel_handle_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_ext_foreign_toplevel_handle_v1_title(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_title
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_title);
+}
+
+static inline void
+swift_wayland_server_event_ext_foreign_toplevel_handle_v1_app_id(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_app_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_app_id);
+}
+
+static inline void
+swift_wayland_server_event_ext_foreign_toplevel_handle_v1_identifier(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_identifier
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_identifier);
+}
+
+static inline void
+swift_wayland_server_event_ext_idle_notification_v1_idled(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_ext_idle_notification_v1_resumed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_session_v1_buffer_size(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_width, uint32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_session_v1_shm_format(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_format);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_session_v1_dmabuf_device(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_device
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_device);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_session_v1_dmabuf_format(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_format, struct wl_array * swift_wayland_arg_modifiers
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_format, swift_wayland_arg_modifiers);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_session_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_session_v1_stopped(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 5);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_frame_v1_transform(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_transform
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_transform);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_frame_v1_damage(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_x, swift_wayland_arg_y, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_frame_v1_presentation_time(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_tv_sec_hi, uint32_t swift_wayland_arg_tv_sec_lo, uint32_t swift_wayland_arg_tv_nsec
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_tv_sec_hi, swift_wayland_arg_tv_sec_lo, swift_wayland_arg_tv_nsec);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_frame_v1_ready(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_frame_v1_failed(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_reason
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_reason);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_enter(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_leave(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_position(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_hotspot(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_ext_session_lock_v1_locked(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_ext_session_lock_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_ext_session_lock_surface_v1_configure(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_width, uint32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_ext_transient_seat_v1_ready(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_global_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_global_name);
+}
+
+static inline void
+swift_wayland_server_event_ext_transient_seat_v1_denied(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_manager_v1_workspace_group(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_workspace_group
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_workspace_group);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_manager_v1_workspace(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_workspace
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_workspace);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_manager_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_manager_v1_finished(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_group_handle_v1_capabilities(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_capabilities
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_capabilities);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_group_handle_v1_output_enter(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_output
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_output);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_group_handle_v1_output_leave(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_output
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_output);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_group_handle_v1_workspace_enter(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_workspace
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_workspace);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_group_handle_v1_workspace_leave(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_workspace
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_workspace);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_group_handle_v1_removed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 5);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_handle_v1_id(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_handle_v1_name(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_handle_v1_coordinates(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_coordinates
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_coordinates);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_handle_v1_state(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_handle_v1_capabilities(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_capabilities
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_capabilities);
+}
+
+static inline void
+swift_wayland_server_event_ext_workspace_handle_v1_removed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 5);
+}
+
+static inline void
+swift_wayland_server_event_wp_fractional_scale_v1_preferred_scale(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_scale
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_scale);
+}
+
+static inline void
+swift_wayland_server_event_xdg_activation_token_v1_done(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_token
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_token);
+}
+
+static inline void
+swift_wayland_server_event_xdg_session_v1_created(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_session_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_session_id);
+}
+
+static inline void
+swift_wayland_server_event_xdg_session_v1_restored(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_xdg_session_v1_replaced(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_xdg_toplevel_session_v1_restored(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_xdg_toplevel_icon_manager_v1_icon_size(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_size
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_size);
+}
+
+static inline void
+swift_wayland_server_event_xdg_toplevel_icon_manager_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_fullscreen_shell_v1_capability(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_capability
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_capability);
+}
+
+static inline void
+swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_mode_successful(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_mode_failed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_present_cancelled(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_context_v1_surrounding_text(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_text, uint32_t swift_wayland_arg_cursor, uint32_t swift_wayland_arg_anchor
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_text, swift_wayland_arg_cursor, swift_wayland_arg_anchor);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_context_v1_reset(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_context_v1_content_type(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_hint, uint32_t swift_wayland_arg_purpose
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_hint, swift_wayland_arg_purpose);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_context_v1_invoke_action(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_button, uint32_t swift_wayland_arg_index
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_button, swift_wayland_arg_index);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_context_v1_commit_state(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_context_v1_preferred_language(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_language
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_language);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v1_activate(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_method_v1_deactivate(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_context
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_context);
+}
+
+static inline void
+swift_wayland_server_event_zwp_input_timestamps_v1_timestamp(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_tv_sec_hi, uint32_t swift_wayland_arg_tv_sec_lo, uint32_t swift_wayland_arg_tv_nsec
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_tv_sec_hi, swift_wayland_arg_tv_sec_lo, swift_wayland_arg_tv_nsec);
+}
+
+static inline void
+swift_wayland_server_event_zwp_keyboard_shortcuts_inhibitor_v1_active(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zwp_keyboard_shortcuts_inhibitor_v1_inactive(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_buffer_release_v1_fenced_release(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_fence
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_fence);
+}
+
+static inline void
+swift_wayland_server_event_zwp_linux_buffer_release_v1_immediate_release(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_locked_pointer_v1_locked(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zwp_locked_pointer_v1_unlocked(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_confined_pointer_v1_confined(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zwp_confined_pointer_v1_unconfined(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_pointer_gesture_swipe_v1_begin(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, struct wl_resource * swift_wayland_arg_surface, uint32_t swift_wayland_arg_fingers
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_surface, swift_wayland_arg_fingers);
+}
+
+static inline void
+swift_wayland_server_event_zwp_pointer_gesture_swipe_v1_update(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, wl_fixed_t swift_wayland_arg_dx, wl_fixed_t swift_wayland_arg_dy
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_time, swift_wayland_arg_dx, swift_wayland_arg_dy);
+}
+
+static inline void
+swift_wayland_server_event_zwp_pointer_gesture_swipe_v1_end(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, int32_t swift_wayland_arg_cancelled
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_cancelled);
+}
+
+static inline void
+swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_begin(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, struct wl_resource * swift_wayland_arg_surface, uint32_t swift_wayland_arg_fingers
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_surface, swift_wayland_arg_fingers);
+}
+
+static inline void
+swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_update(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time, wl_fixed_t swift_wayland_arg_dx, wl_fixed_t swift_wayland_arg_dy, wl_fixed_t swift_wayland_arg_scale, wl_fixed_t swift_wayland_arg_rotation
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_time, swift_wayland_arg_dx, swift_wayland_arg_dy, swift_wayland_arg_scale, swift_wayland_arg_rotation);
+}
+
+static inline void
+swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_end(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, int32_t swift_wayland_arg_cancelled
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_cancelled);
+}
+
+static inline void
+swift_wayland_server_event_zwp_pointer_gesture_hold_v1_begin(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, struct wl_resource * swift_wayland_arg_surface, uint32_t swift_wayland_arg_fingers
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_surface, swift_wayland_arg_fingers);
+}
+
+static inline void
+swift_wayland_server_event_zwp_pointer_gesture_hold_v1_end(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, int32_t swift_wayland_arg_cancelled
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_cancelled);
+}
+
+static inline void
+swift_wayland_server_event_zwp_primary_selection_device_v1_data_offer(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_offer
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_offer);
+}
+
+static inline void
+swift_wayland_server_event_zwp_primary_selection_device_v1_selection(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_zwp_primary_selection_offer_v1_offer(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_mime_type
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_mime_type);
+}
+
+static inline void
+swift_wayland_server_event_zwp_primary_selection_source_v1_send(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_mime_type, int32_t swift_wayland_arg_fd
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_mime_type, swift_wayland_arg_fd);
+}
+
+static inline void
+swift_wayland_server_event_zwp_primary_selection_source_v1_cancelled(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_relative_pointer_v1_relative_motion(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_utime_hi, uint32_t swift_wayland_arg_utime_lo, wl_fixed_t swift_wayland_arg_dx, wl_fixed_t swift_wayland_arg_dy, wl_fixed_t swift_wayland_arg_dx_unaccel, wl_fixed_t swift_wayland_arg_dy_unaccel
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_utime_hi, swift_wayland_arg_utime_lo, swift_wayland_arg_dx, swift_wayland_arg_dy, swift_wayland_arg_dx_unaccel, swift_wayland_arg_dy_unaccel);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_seat_v1_tablet_added(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_seat_v1_tool_added(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_id
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_id);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_type(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_tool_type
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_tool_type);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_hardware_serial(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_hardware_serial_hi, uint32_t swift_wayland_arg_hardware_serial_lo
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_hardware_serial_hi, swift_wayland_arg_hardware_serial_lo);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_hardware_id_wacom(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_hardware_id_hi, uint32_t swift_wayland_arg_hardware_id_lo
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_hardware_id_hi, swift_wayland_arg_hardware_id_lo);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_capability(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_capability
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_capability);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_removed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 5);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_proximity_in(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, struct wl_resource * swift_wayland_arg_tablet, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_serial, swift_wayland_arg_tablet, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_proximity_out(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 7);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_down(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 8, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_up(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 9);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_motion(
+    struct wl_resource *swift_wayland_resource, wl_fixed_t swift_wayland_arg_x, wl_fixed_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 10, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_pressure(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_pressure
+) {
+    wl_resource_post_event(swift_wayland_resource, 11, swift_wayland_arg_pressure);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_distance(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_distance
+) {
+    wl_resource_post_event(swift_wayland_resource, 12, swift_wayland_arg_distance);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_tilt(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_tilt_x, int32_t swift_wayland_arg_tilt_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 13, swift_wayland_arg_tilt_x, swift_wayland_arg_tilt_y);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_rotation(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_degrees
+) {
+    wl_resource_post_event(swift_wayland_resource, 14, swift_wayland_arg_degrees);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_slider(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_position
+) {
+    wl_resource_post_event(swift_wayland_resource, 15, swift_wayland_arg_position);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_wheel(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_degrees, int32_t swift_wayland_arg_clicks
+) {
+    wl_resource_post_event(swift_wayland_resource, 16, swift_wayland_arg_degrees, swift_wayland_arg_clicks);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_button(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_button, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 17, swift_wayland_arg_serial, swift_wayland_arg_button, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_tool_v1_frame(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_time
+) {
+    wl_resource_post_event(swift_wayland_resource, 18, swift_wayland_arg_time);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v1_name(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v1_id(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_vid, uint32_t swift_wayland_arg_pid
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_vid, swift_wayland_arg_pid);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v1_path(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_path
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_path);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 3);
+}
+
+static inline void
+swift_wayland_server_event_zwp_tablet_v1_removed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 4);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_enter(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_leave(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_modifiers_map(
+    struct wl_resource *swift_wayland_resource, struct wl_array * swift_wayland_arg_map
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_map);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_input_panel_state(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_state
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_state);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_preedit_string(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, const char * swift_wayland_arg_text, const char * swift_wayland_arg_commit
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_serial, swift_wayland_arg_text, swift_wayland_arg_commit);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_preedit_styling(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_index, uint32_t swift_wayland_arg_length, uint32_t swift_wayland_arg_style
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_index, swift_wayland_arg_length, swift_wayland_arg_style);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_preedit_cursor(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_index
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_index);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_commit_string(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, const char * swift_wayland_arg_text
+) {
+    wl_resource_post_event(swift_wayland_resource, 7, swift_wayland_arg_serial, swift_wayland_arg_text);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_cursor_position(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_index, int32_t swift_wayland_arg_anchor
+) {
+    wl_resource_post_event(swift_wayland_resource, 8, swift_wayland_arg_index, swift_wayland_arg_anchor);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_delete_surrounding_text(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_index, uint32_t swift_wayland_arg_length
+) {
+    wl_resource_post_event(swift_wayland_resource, 9, swift_wayland_arg_index, swift_wayland_arg_length);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_keysym(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_time, uint32_t swift_wayland_arg_sym, uint32_t swift_wayland_arg_state, uint32_t swift_wayland_arg_modifiers
+) {
+    wl_resource_post_event(swift_wayland_resource, 10, swift_wayland_arg_serial, swift_wayland_arg_time, swift_wayland_arg_sym, swift_wayland_arg_state, swift_wayland_arg_modifiers);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_language(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, const char * swift_wayland_arg_language
+) {
+    wl_resource_post_event(swift_wayland_resource, 11, swift_wayland_arg_serial, swift_wayland_arg_language);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v1_text_direction(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial, uint32_t swift_wayland_arg_direction
+) {
+    wl_resource_post_event(swift_wayland_resource, 12, swift_wayland_arg_serial, swift_wayland_arg_direction);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_enter(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_leave(
+    struct wl_resource *swift_wayland_resource, struct wl_resource * swift_wayland_arg_surface
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_surface);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_preedit_string(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_text, int32_t swift_wayland_arg_cursor_begin, int32_t swift_wayland_arg_cursor_end
+) {
+    wl_resource_post_event(swift_wayland_resource, 2, swift_wayland_arg_text, swift_wayland_arg_cursor_begin, swift_wayland_arg_cursor_end);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_commit_string(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_text
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_text);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_delete_surrounding_text(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_before_length, uint32_t swift_wayland_arg_after_length
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_before_length, swift_wayland_arg_after_length);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_done(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 5, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_action(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_action, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 6, swift_wayland_arg_action, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_language(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_language
+) {
+    wl_resource_post_event(swift_wayland_resource, 7, swift_wayland_arg_language);
+}
+
+static inline void
+swift_wayland_server_event_zwp_text_input_v3_preedit_hint(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_start, uint32_t swift_wayland_arg_end, uint32_t swift_wayland_arg_hint
+) {
+    wl_resource_post_event(swift_wayland_resource, 8, swift_wayland_arg_start, swift_wayland_arg_end, swift_wayland_arg_hint);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_toplevel_decoration_v1_configure(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_mode
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_mode);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_exported_v1_handle(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_handle
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_handle);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_imported_v1_destroyed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_exported_v2_handle(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_handle
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_handle);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_imported_v2_destroyed(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 0);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_output_v1_logical_position(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_x, swift_wayland_arg_y);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_output_v1_logical_size(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 1, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_output_v1_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 2);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_output_v1_name(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_name
+) {
+    wl_resource_post_event(swift_wayland_resource, 3, swift_wayland_arg_name);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_output_v1_description(
+    struct wl_resource *swift_wayland_resource, const char * swift_wayland_arg_description
+) {
+    wl_resource_post_event(swift_wayland_resource, 4, swift_wayland_arg_description);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_shell_v6_ping(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_surface_v6_configure(
+    struct wl_resource *swift_wayland_resource, uint32_t swift_wayland_arg_serial
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_serial);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_toplevel_v6_configure(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height, struct wl_array * swift_wayland_arg_states
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_width, swift_wayland_arg_height, swift_wayland_arg_states);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_toplevel_v6_close(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_popup_v6_configure(
+    struct wl_resource *swift_wayland_resource, int32_t swift_wayland_arg_x, int32_t swift_wayland_arg_y, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height
+) {
+    wl_resource_post_event(swift_wayland_resource, 0, swift_wayland_arg_x, swift_wayland_arg_y, swift_wayland_arg_width, swift_wayland_arg_height);
+}
+
+static inline void
+swift_wayland_server_event_zxdg_popup_v6_popup_done(
+    struct wl_resource *swift_wayland_resource
+) {
+    wl_resource_post_event(swift_wayland_resource, 1);
+}
+
 /* Interface-descriptor accessors — the client binds/creates by &<name>_interface; the server
  * reads them for globals. Expose each as a plain accessor so Swift gets a clean pointer. */
 static inline const struct wl_interface *swift_wayland_iface_wl_display(void) { return &wl_display_interface; }
@@ -399,6 +3148,7 @@ typedef struct swift_wayland_wl_registry_requests {
 typedef struct swift_wayland_wl_compositor_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *create_surface)(struct wl_client *, struct wl_resource *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *create_region)(struct wl_client *, struct wl_resource *, uint32_t);
+    void (NUCLEUS_WL_MAIN_ACTOR *release)(struct wl_client *, struct wl_resource *);
 } swift_wayland_wl_compositor_requests;
 typedef struct swift_wayland_wl_shm_pool_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *create_buffer)(struct wl_client *, struct wl_resource *, uint32_t, int32_t, int32_t, int32_t, int32_t, uint32_t);
@@ -432,6 +3182,7 @@ typedef struct swift_wayland_wl_data_device_requests {
 typedef struct swift_wayland_wl_data_device_manager_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *create_data_source)(struct wl_client *, struct wl_resource *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *get_data_device)(struct wl_client *, struct wl_resource *, uint32_t, struct wl_resource *);
+    void (NUCLEUS_WL_MAIN_ACTOR *release)(struct wl_client *, struct wl_resource *);
 } swift_wayland_wl_data_device_manager_requests;
 typedef struct swift_wayland_wl_shell_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *get_shell_surface)(struct wl_client *, struct wl_resource *, uint32_t, struct wl_resource *);
@@ -460,6 +3211,7 @@ typedef struct swift_wayland_wl_surface_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *set_buffer_scale)(struct wl_client *, struct wl_resource *, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *damage_buffer)(struct wl_client *, struct wl_resource *, int32_t, int32_t, int32_t, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *offset)(struct wl_client *, struct wl_resource *, int32_t, int32_t);
+    void (NUCLEUS_WL_MAIN_ACTOR *get_release)(struct wl_client *, struct wl_resource *, uint32_t);
 } swift_wayland_wl_surface_requests;
 typedef struct swift_wayland_wl_seat_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *get_pointer)(struct wl_client *, struct wl_resource *, uint32_t);
@@ -500,6 +3252,7 @@ typedef struct swift_wayland_wl_subsurface_requests {
 typedef struct swift_wayland_wl_fixes_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *destroy)(struct wl_client *, struct wl_resource *);
     void (NUCLEUS_WL_MAIN_ACTOR *destroy_registry)(struct wl_client *, struct wl_resource *, struct wl_resource *);
+    void (NUCLEUS_WL_MAIN_ACTOR *ack_global_remove)(struct wl_client *, struct wl_resource *, struct wl_resource *, uint32_t);
 } swift_wayland_wl_fixes_requests;
 typedef struct swift_wayland_zwp_input_method_v2_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *commit_string)(struct wl_client *, struct wl_resource *, const char *);

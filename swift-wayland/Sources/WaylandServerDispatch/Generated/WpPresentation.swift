@@ -15,7 +15,9 @@ package extension WpPresentationRequests {
 }
 package enum WpPresentationServer: WaylandServerInterface {
     package typealias Requests = any WpPresentationRequests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_presentation_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_presentation_requests(
@@ -28,7 +30,7 @@ package enum WpPresentationServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_presentation(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendClockId(_ target: UnsafeMutablePointer<wl_resource>, clk_id: UInt32) {
-        unsafe wp_presentation_send_clock_id(target, clk_id)
+        unsafe swift_wayland_server_event_wp_presentation_clock_id(target, clk_id)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpPresentationRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -59,7 +61,7 @@ package extension WaylandResourceHandle where Interface == WpPresentationServer 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_presentation_send_clock_id(target, clk_id)
+        unsafe swift_wayland_server_event_wp_presentation_clock_id(target, clk_id)
         return true
     }
 }

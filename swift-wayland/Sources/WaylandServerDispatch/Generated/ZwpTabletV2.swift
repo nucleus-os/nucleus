@@ -14,7 +14,9 @@ package extension ZwpTabletV2Requests {
 }
 package enum ZwpTabletV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpTabletV2Requests
-    package nonisolated static let maximumVersion: Int32 = 2
+    package nonisolated static let protocolVersion: Int32 = 2
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_tablet_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_tablet_v2_requests(
@@ -26,22 +28,22 @@ package enum ZwpTabletV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_tablet_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe zwp_tablet_v2_send_name(target, name)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_name(target, name)
     }
     package static func sendId(_ target: UnsafeMutablePointer<wl_resource>, vid: UInt32, pid: UInt32) {
-        unsafe zwp_tablet_v2_send_id(target, vid, pid)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_id(target, vid, pid)
     }
     package static func sendPath(_ target: UnsafeMutablePointer<wl_resource>, path: UnsafePointer<CChar>?) {
-        unsafe zwp_tablet_v2_send_path(target, path)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_path(target, path)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_v2_send_done(target)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_done(target)
     }
     package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_v2_send_removed(target)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_removed(target)
     }
     package static func sendBustype(_ target: UnsafeMutablePointer<wl_resource>, bustype: ZwpTabletV2Bustype) {
-        unsafe zwp_tablet_v2_send_bustype(target, bustype.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_bustype(target, bustype.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -73,7 +75,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV2Server {
             return false
         }
         return unsafe withWaylandEventCString(name) { _event_nameCString in
-            unsafe zwp_tablet_v2_send_name(target, _event_nameCString)
+            unsafe swift_wayland_server_event_zwp_tablet_v2_name(target, _event_nameCString)
             return true
         }
     }
@@ -82,7 +84,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV2Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_v2_send_id(target, vid, pid)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_id(target, vid, pid)
         return true
     }
     @discardableResult
@@ -91,7 +93,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV2Server {
             return false
         }
         return unsafe withWaylandEventCString(path) { _event_pathCString in
-            unsafe zwp_tablet_v2_send_path(target, _event_pathCString)
+            unsafe swift_wayland_server_event_zwp_tablet_v2_path(target, _event_pathCString)
             return true
         }
     }
@@ -100,7 +102,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV2Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_v2_send_done(target)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_done(target)
         return true
     }
     @discardableResult
@@ -108,7 +110,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV2Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_v2_send_removed(target)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_removed(target)
         return true
     }
     @discardableResult
@@ -117,7 +119,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV2Server {
             return false
         }
         precondition(supportsBustype, "zwp_tablet_v2.bustype requires version 2")
-        unsafe zwp_tablet_v2_send_bustype(target, bustype.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_v2_bustype(target, bustype.rawValue)
         return true
     }
 }

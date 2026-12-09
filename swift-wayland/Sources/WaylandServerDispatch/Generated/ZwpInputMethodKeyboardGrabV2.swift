@@ -14,7 +14,9 @@ package extension ZwpInputMethodKeyboardGrabV2Requests {
 }
 package enum ZwpInputMethodKeyboardGrabV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpInputMethodKeyboardGrabV2Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_input_method_keyboard_grab_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_input_method_keyboard_grab_v2_requests(
@@ -26,16 +28,16 @@ package enum ZwpInputMethodKeyboardGrabV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_input_method_keyboard_grab_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendKeymap(_ target: UnsafeMutablePointer<wl_resource>, format: WlKeyboardKeymapFormat, fd: Int32, size: UInt32) {
-        unsafe zwp_input_method_keyboard_grab_v2_send_keymap(target, format.rawValue, fd, size)
+        unsafe swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_keymap(target, format.rawValue, fd, size)
     }
     package static func sendKey(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, key: UInt32, state: WlKeyboardKeyState) {
-        unsafe zwp_input_method_keyboard_grab_v2_send_key(target, serial, time, key, state.rawValue)
+        unsafe swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_key(target, serial, time, key, state.rawValue)
     }
     package static func sendModifiers(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, mods_depressed: UInt32, mods_latched: UInt32, mods_locked: UInt32, group: UInt32) {
-        unsafe zwp_input_method_keyboard_grab_v2_send_modifiers(target, serial, mods_depressed, mods_latched, mods_locked, group)
+        unsafe swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_modifiers(target, serial, mods_depressed, mods_latched, mods_locked, group)
     }
     package static func sendRepeatInfo(_ target: UnsafeMutablePointer<wl_resource>, rate: Int32, delay: Int32) {
-        unsafe zwp_input_method_keyboard_grab_v2_send_repeat_info(target, rate, delay)
+        unsafe swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_repeat_info(target, rate, delay)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpInputMethodKeyboardGrabV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -60,7 +62,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodKeyboar
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_keyboard_grab_v2_send_keymap(target, format.rawValue, fd, size)
+        unsafe swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_keymap(target, format.rawValue, fd, size)
         return true
     }
     @discardableResult
@@ -68,7 +70,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodKeyboar
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_keyboard_grab_v2_send_key(target, serial, time, key, state.rawValue)
+        unsafe swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_key(target, serial, time, key, state.rawValue)
         return true
     }
     @discardableResult
@@ -76,7 +78,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodKeyboar
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_keyboard_grab_v2_send_modifiers(target, serial, mods_depressed, mods_latched, mods_locked, group)
+        unsafe swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_modifiers(target, serial, mods_depressed, mods_latched, mods_locked, group)
         return true
     }
     @discardableResult
@@ -84,7 +86,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodKeyboar
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_keyboard_grab_v2_send_repeat_info(target, rate, delay)
+        unsafe swift_wayland_server_event_zwp_input_method_keyboard_grab_v2_repeat_info(target, rate, delay)
         return true
     }
 }

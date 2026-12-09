@@ -14,7 +14,9 @@ package extension ZwpLinuxDmabufFeedbackV1Requests {
 }
 package enum ZwpLinuxDmabufFeedbackV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpLinuxDmabufFeedbackV1Requests
-    package nonisolated static let maximumVersion: Int32 = 6
+    package nonisolated static let protocolVersion: Int32 = 6
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_linux_dmabuf_feedback_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_linux_dmabuf_feedback_v1_requests(
@@ -26,25 +28,25 @@ package enum ZwpLinuxDmabufFeedbackV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_linux_dmabuf_feedback_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_linux_dmabuf_feedback_v1_send_done(target)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_done(target)
     }
     package static func sendFormatTable(_ target: UnsafeMutablePointer<wl_resource>, fd: Int32, size: UInt32) {
-        unsafe zwp_linux_dmabuf_feedback_v1_send_format_table(target, fd, size)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_format_table(target, fd, size)
     }
     package static func sendMainDevice(_ target: UnsafeMutablePointer<wl_resource>, device: UnsafeMutablePointer<wl_array>?) {
-        unsafe zwp_linux_dmabuf_feedback_v1_send_main_device(target, device)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_main_device(target, device)
     }
     package static func sendTrancheDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_linux_dmabuf_feedback_v1_send_tranche_done(target)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_done(target)
     }
     package static func sendTrancheTargetDevice(_ target: UnsafeMutablePointer<wl_resource>, device: UnsafeMutablePointer<wl_array>?) {
-        unsafe zwp_linux_dmabuf_feedback_v1_send_tranche_target_device(target, device)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_target_device(target, device)
     }
     package static func sendTrancheFormats(_ target: UnsafeMutablePointer<wl_resource>, indices: UnsafeMutablePointer<wl_array>?) {
-        unsafe zwp_linux_dmabuf_feedback_v1_send_tranche_formats(target, indices)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_formats(target, indices)
     }
     package static func sendTrancheFlags(_ target: UnsafeMutablePointer<wl_resource>, flags: ZwpLinuxDmabufFeedbackV1TrancheFlags) {
-        unsafe zwp_linux_dmabuf_feedback_v1_send_tranche_flags(target, flags.rawValue)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_flags(target, flags.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpLinuxDmabufFeedbackV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -69,7 +71,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufFeedbac
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_linux_dmabuf_feedback_v1_send_done(target)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_done(target)
         return true
     }
     @discardableResult
@@ -77,7 +79,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufFeedbac
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_linux_dmabuf_feedback_v1_send_format_table(target, fd, size)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_format_table(target, fd, size)
         return true
     }
     @discardableResult
@@ -86,7 +88,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufFeedbac
             return false
         }
         return unsafe withWaylandEventArray(device) { _event_deviceArray in
-            unsafe zwp_linux_dmabuf_feedback_v1_send_main_device(target, _event_deviceArray)
+            unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_main_device(target, _event_deviceArray)
             return true
         }
     }
@@ -95,7 +97,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufFeedbac
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_linux_dmabuf_feedback_v1_send_tranche_done(target)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_done(target)
         return true
     }
     @discardableResult
@@ -104,7 +106,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufFeedbac
             return false
         }
         return unsafe withWaylandEventArray(device) { _event_deviceArray in
-            unsafe zwp_linux_dmabuf_feedback_v1_send_tranche_target_device(target, _event_deviceArray)
+            unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_target_device(target, _event_deviceArray)
             return true
         }
     }
@@ -114,7 +116,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufFeedbac
             return false
         }
         return unsafe withWaylandEventArray(indices) { _event_indicesArray in
-            unsafe zwp_linux_dmabuf_feedback_v1_send_tranche_formats(target, _event_indicesArray)
+            unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_formats(target, _event_indicesArray)
             return true
         }
     }
@@ -123,7 +125,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufFeedbac
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_linux_dmabuf_feedback_v1_send_tranche_flags(target, flags.rawValue)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_flags(target, flags.rawValue)
         return true
     }
 }

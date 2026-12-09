@@ -17,7 +17,9 @@ package extension ZxdgShellV6Requests {
 }
 package enum ZxdgShellV6Server: WaylandServerInterface {
     package typealias Requests = any ZxdgShellV6Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zxdg_shell_v6_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zxdg_shell_v6_requests(
@@ -32,7 +34,7 @@ package enum ZxdgShellV6Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zxdg_shell_v6(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendPing(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe zxdg_shell_v6_send_ping(target, serial)
+        unsafe swift_wayland_server_event_zxdg_shell_v6_ping(target, serial)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgShellV6Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -75,7 +77,7 @@ package extension WaylandResourceHandle where Interface == ZxdgShellV6Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_shell_v6_send_ping(target, serial)
+        unsafe swift_wayland_server_event_zxdg_shell_v6_ping(target, serial)
         return true
     }
 }

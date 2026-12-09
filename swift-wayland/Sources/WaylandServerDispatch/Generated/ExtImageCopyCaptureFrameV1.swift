@@ -17,7 +17,9 @@ package extension ExtImageCopyCaptureFrameV1Requests {
 }
 package enum ExtImageCopyCaptureFrameV1Server: WaylandServerInterface {
     package typealias Requests = any ExtImageCopyCaptureFrameV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_image_copy_capture_frame_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_image_copy_capture_frame_v1_requests(
@@ -32,19 +34,19 @@ package enum ExtImageCopyCaptureFrameV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_image_copy_capture_frame_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendTransform(_ target: UnsafeMutablePointer<wl_resource>, transform: WlOutputTransform) {
-        unsafe ext_image_copy_capture_frame_v1_send_transform(target, transform.rawValue)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_transform(target, transform.rawValue)
     }
     package static func sendDamage(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, width: Int32, height: Int32) {
-        unsafe ext_image_copy_capture_frame_v1_send_damage(target, x, y, width, height)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_damage(target, x, y, width, height)
     }
     package static func sendPresentationTime(_ target: UnsafeMutablePointer<wl_resource>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32) {
-        unsafe ext_image_copy_capture_frame_v1_send_presentation_time(target, tv_sec_hi, tv_sec_lo, tv_nsec)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_presentation_time(target, tv_sec_hi, tv_sec_lo, tv_nsec)
     }
     package static func sendReady(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_image_copy_capture_frame_v1_send_ready(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_ready(target)
     }
     package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>, reason: ExtImageCopyCaptureFrameV1FailureReason) {
-        unsafe ext_image_copy_capture_frame_v1_send_failed(target, reason.rawValue)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_failed(target, reason.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtImageCopyCaptureFrameV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -87,7 +89,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureFr
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_frame_v1_send_transform(target, transform.rawValue)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_transform(target, transform.rawValue)
         return true
     }
     @discardableResult
@@ -95,7 +97,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureFr
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_frame_v1_send_damage(target, x, y, width, height)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_damage(target, x, y, width, height)
         return true
     }
     @discardableResult
@@ -103,7 +105,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureFr
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_frame_v1_send_presentation_time(target, tv_sec_hi, tv_sec_lo, tv_nsec)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_presentation_time(target, tv_sec_hi, tv_sec_lo, tv_nsec)
         return true
     }
     @discardableResult
@@ -111,7 +113,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureFr
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_frame_v1_send_ready(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_ready(target)
         return true
     }
     @discardableResult
@@ -119,7 +121,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureFr
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_frame_v1_send_failed(target, reason.rawValue)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_failed(target, reason.rawValue)
         return true
     }
 }

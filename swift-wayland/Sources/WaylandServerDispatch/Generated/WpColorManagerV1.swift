@@ -22,7 +22,9 @@ package extension WpColorManagerV1Requests {
 }
 package enum WpColorManagerV1Server: WaylandServerInterface {
     package typealias Requests = any WpColorManagerV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_color_manager_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_color_manager_v1_requests(
@@ -42,19 +44,19 @@ package enum WpColorManagerV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_color_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendSupportedIntent(_ target: UnsafeMutablePointer<wl_resource>, render_intent: WpColorManagerV1RenderIntent) {
-        unsafe wp_color_manager_v1_send_supported_intent(target, render_intent.rawValue)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_intent(target, render_intent.rawValue)
     }
     package static func sendSupportedFeature(_ target: UnsafeMutablePointer<wl_resource>, feature: WpColorManagerV1Feature) {
-        unsafe wp_color_manager_v1_send_supported_feature(target, feature.rawValue)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_feature(target, feature.rawValue)
     }
     package static func sendSupportedTfNamed(_ target: UnsafeMutablePointer<wl_resource>, tf: WpColorManagerV1TransferFunction) {
-        unsafe wp_color_manager_v1_send_supported_tf_named(target, tf.rawValue)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_tf_named(target, tf.rawValue)
     }
     package static func sendSupportedPrimariesNamed(_ target: UnsafeMutablePointer<wl_resource>, primaries: WpColorManagerV1Primaries) {
-        unsafe wp_color_manager_v1_send_supported_primaries_named(target, primaries.rawValue)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_primaries_named(target, primaries.rawValue)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wp_color_manager_v1_send_done(target)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_done(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpColorManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -127,7 +129,7 @@ package extension WaylandResourceHandle where Interface == WpColorManagerV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_manager_v1_send_supported_intent(target, render_intent.rawValue)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_intent(target, render_intent.rawValue)
         return true
     }
     @discardableResult
@@ -135,7 +137,7 @@ package extension WaylandResourceHandle where Interface == WpColorManagerV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_manager_v1_send_supported_feature(target, feature.rawValue)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_feature(target, feature.rawValue)
         return true
     }
     @discardableResult
@@ -143,7 +145,7 @@ package extension WaylandResourceHandle where Interface == WpColorManagerV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_manager_v1_send_supported_tf_named(target, tf.rawValue)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_tf_named(target, tf.rawValue)
         return true
     }
     @discardableResult
@@ -151,7 +153,7 @@ package extension WaylandResourceHandle where Interface == WpColorManagerV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_manager_v1_send_supported_primaries_named(target, primaries.rawValue)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_primaries_named(target, primaries.rawValue)
         return true
     }
     @discardableResult
@@ -159,7 +161,7 @@ package extension WaylandResourceHandle where Interface == WpColorManagerV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_manager_v1_send_done(target)
+        unsafe swift_wayland_server_event_wp_color_manager_v1_done(target)
         return true
     }
 }

@@ -13,7 +13,9 @@ package extension ZwpPointerGestureHoldV1Requests {
 }
 package enum ZwpPointerGestureHoldV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpPointerGestureHoldV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_pointer_gesture_hold_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_pointer_gesture_hold_v1_requests(
@@ -25,10 +27,10 @@ package enum ZwpPointerGestureHoldV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_pointer_gesture_hold_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendBegin(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, surface: UnsafeMutablePointer<wl_resource>?, fingers: UInt32) {
-        unsafe zwp_pointer_gesture_hold_v1_send_begin(target, serial, time, surface, fingers)
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_hold_v1_begin(target, serial, time, surface, fingers)
     }
     package static func sendEnd(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, cancelled: Int32) {
-        unsafe zwp_pointer_gesture_hold_v1_send_end(target, serial, time, cancelled)
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_hold_v1_end(target, serial, time, cancelled)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpPointerGestureHoldV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -69,7 +71,7 @@ package extension WaylandResourceHandle where Interface == ZwpPointerGestureHold
         guard let _event_surfaceResource = unsafe surface.resource else {
             return false
         }
-        unsafe zwp_pointer_gesture_hold_v1_send_begin(target, serial, time, _event_surfaceResource, fingers)
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_hold_v1_begin(target, serial, time, _event_surfaceResource, fingers)
         return true
     }
     @discardableResult
@@ -78,7 +80,7 @@ package extension WaylandResourceHandle where Interface == ZwpPointerGestureHold
             return false
         }
         precondition(supportsEnd, "zwp_pointer_gesture_hold_v1.end requires version 3")
-        unsafe zwp_pointer_gesture_hold_v1_send_end(target, serial, time, cancelled)
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_hold_v1_end(target, serial, time, cancelled)
         return true
     }
 }

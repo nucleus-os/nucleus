@@ -15,7 +15,9 @@ package extension XdgToplevelIconManagerV1Requests {
 }
 package enum XdgToplevelIconManagerV1Server: WaylandServerInterface {
     package typealias Requests = any XdgToplevelIconManagerV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xdg_toplevel_icon_manager_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xdg_toplevel_icon_manager_v1_requests(
@@ -29,10 +31,10 @@ package enum XdgToplevelIconManagerV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_xdg_toplevel_icon_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendIconSize(_ target: UnsafeMutablePointer<wl_resource>, size: Int32) {
-        unsafe xdg_toplevel_icon_manager_v1_send_icon_size(target, size)
+        unsafe swift_wayland_server_event_xdg_toplevel_icon_manager_v1_icon_size(target, size)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe xdg_toplevel_icon_manager_v1_send_done(target)
+        unsafe swift_wayland_server_event_xdg_toplevel_icon_manager_v1_done(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgToplevelIconManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -69,7 +71,7 @@ package extension WaylandResourceHandle where Interface == XdgToplevelIconManage
         guard let target = unsafe resource else {
             return false
         }
-        unsafe xdg_toplevel_icon_manager_v1_send_icon_size(target, size)
+        unsafe swift_wayland_server_event_xdg_toplevel_icon_manager_v1_icon_size(target, size)
         return true
     }
     @discardableResult
@@ -77,7 +79,7 @@ package extension WaylandResourceHandle where Interface == XdgToplevelIconManage
         guard let target = unsafe resource else {
             return false
         }
-        unsafe xdg_toplevel_icon_manager_v1_send_done(target)
+        unsafe swift_wayland_server_event_xdg_toplevel_icon_manager_v1_done(target)
         return true
     }
 }

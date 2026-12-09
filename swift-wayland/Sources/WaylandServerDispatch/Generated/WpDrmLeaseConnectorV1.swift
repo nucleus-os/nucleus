@@ -13,7 +13,9 @@ package extension WpDrmLeaseConnectorV1Requests {
 }
 package enum WpDrmLeaseConnectorV1Server: WaylandServerInterface {
     package typealias Requests = any WpDrmLeaseConnectorV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_drm_lease_connector_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_drm_lease_connector_v1_requests(
@@ -25,19 +27,19 @@ package enum WpDrmLeaseConnectorV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_drm_lease_connector_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe wp_drm_lease_connector_v1_send_name(target, name)
+        unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_name(target, name)
     }
     package static func sendDescription(_ target: UnsafeMutablePointer<wl_resource>, description: UnsafePointer<CChar>?) {
-        unsafe wp_drm_lease_connector_v1_send_description(target, description)
+        unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_description(target, description)
     }
     package static func sendConnectorId(_ target: UnsafeMutablePointer<wl_resource>, connector_id: UInt32) {
-        unsafe wp_drm_lease_connector_v1_send_connector_id(target, connector_id)
+        unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_connector_id(target, connector_id)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wp_drm_lease_connector_v1_send_done(target)
+        unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_done(target)
     }
     package static func sendWithdrawn(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wp_drm_lease_connector_v1_send_withdrawn(target)
+        unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_withdrawn(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpDrmLeaseConnectorV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -63,7 +65,7 @@ package extension WaylandResourceHandle where Interface == WpDrmLeaseConnectorV1
             return false
         }
         return unsafe withWaylandEventCString(name) { _event_nameCString in
-            unsafe wp_drm_lease_connector_v1_send_name(target, _event_nameCString)
+            unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_name(target, _event_nameCString)
             return true
         }
     }
@@ -73,7 +75,7 @@ package extension WaylandResourceHandle where Interface == WpDrmLeaseConnectorV1
             return false
         }
         return unsafe withWaylandEventCString(description) { _event_descriptionCString in
-            unsafe wp_drm_lease_connector_v1_send_description(target, _event_descriptionCString)
+            unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_description(target, _event_descriptionCString)
             return true
         }
     }
@@ -82,7 +84,7 @@ package extension WaylandResourceHandle where Interface == WpDrmLeaseConnectorV1
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_drm_lease_connector_v1_send_connector_id(target, connector_id)
+        unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_connector_id(target, connector_id)
         return true
     }
     @discardableResult
@@ -90,7 +92,7 @@ package extension WaylandResourceHandle where Interface == WpDrmLeaseConnectorV1
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_drm_lease_connector_v1_send_done(target)
+        unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_done(target)
         return true
     }
     @discardableResult
@@ -98,7 +100,7 @@ package extension WaylandResourceHandle where Interface == WpDrmLeaseConnectorV1
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_drm_lease_connector_v1_send_withdrawn(target)
+        unsafe swift_wayland_server_event_wp_drm_lease_connector_v1_withdrawn(target)
         return true
     }
 }

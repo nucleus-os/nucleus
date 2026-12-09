@@ -14,7 +14,9 @@ package extension WpColorManagementOutputV1Requests {
 }
 package enum WpColorManagementOutputV1Server: WaylandServerInterface {
     package typealias Requests = any WpColorManagementOutputV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_color_management_output_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_color_management_output_v1_requests(
@@ -27,7 +29,7 @@ package enum WpColorManagementOutputV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_color_management_output_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendImageDescriptionChanged(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wp_color_management_output_v1_send_image_description_changed(target)
+        unsafe swift_wayland_server_event_wp_color_management_output_v1_image_description_changed(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpColorManagementOutputV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -58,7 +60,7 @@ package extension WaylandResourceHandle where Interface == WpColorManagementOutp
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_management_output_v1_send_image_description_changed(target)
+        unsafe swift_wayland_server_event_wp_color_management_output_v1_image_description_changed(target)
         return true
     }
 }

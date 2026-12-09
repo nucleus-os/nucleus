@@ -13,7 +13,9 @@ package extension ZwpKeyboardShortcutsInhibitorV1Requests {
 }
 package enum ZwpKeyboardShortcutsInhibitorV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpKeyboardShortcutsInhibitorV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_keyboard_shortcuts_inhibitor_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_keyboard_shortcuts_inhibitor_v1_requests(
@@ -25,10 +27,10 @@ package enum ZwpKeyboardShortcutsInhibitorV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_keyboard_shortcuts_inhibitor_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendActive(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_keyboard_shortcuts_inhibitor_v1_send_active(target)
+        unsafe swift_wayland_server_event_zwp_keyboard_shortcuts_inhibitor_v1_active(target)
     }
     package static func sendInactive(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_keyboard_shortcuts_inhibitor_v1_send_inactive(target)
+        unsafe swift_wayland_server_event_zwp_keyboard_shortcuts_inhibitor_v1_inactive(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpKeyboardShortcutsInhibitorV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -53,7 +55,7 @@ package extension WaylandResourceHandle where Interface == ZwpKeyboardShortcutsI
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_keyboard_shortcuts_inhibitor_v1_send_active(target)
+        unsafe swift_wayland_server_event_zwp_keyboard_shortcuts_inhibitor_v1_active(target)
         return true
     }
     @discardableResult
@@ -61,7 +63,7 @@ package extension WaylandResourceHandle where Interface == ZwpKeyboardShortcutsI
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_keyboard_shortcuts_inhibitor_v1_send_inactive(target)
+        unsafe swift_wayland_server_event_zwp_keyboard_shortcuts_inhibitor_v1_inactive(target)
         return true
     }
 }

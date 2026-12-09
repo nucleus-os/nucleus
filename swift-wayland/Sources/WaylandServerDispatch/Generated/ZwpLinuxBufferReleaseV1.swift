@@ -5,7 +5,9 @@ package import WaylandServerC
 package import WaylandServer
 package enum ZwpLinuxBufferReleaseV1Server: WaylandServerInterface {
     package typealias Requests = AnyObject
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         unsafe vtable.initialize(to: 0)
@@ -15,10 +17,10 @@ package enum ZwpLinuxBufferReleaseV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_linux_buffer_release_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendFencedRelease(_ target: UnsafeMutablePointer<wl_resource>, fence: Int32) {
-        unsafe zwp_linux_buffer_release_v1_send_fenced_release(target, fence)
+        unsafe swift_wayland_server_event_zwp_linux_buffer_release_v1_fenced_release(target, fence)
     }
     package static func sendImmediateRelease(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_linux_buffer_release_v1_send_immediate_release(target)
+        unsafe swift_wayland_server_event_zwp_linux_buffer_release_v1_immediate_release(target)
     }
 }
 package extension WaylandResourceHandle where Interface == ZwpLinuxBufferReleaseV1Server {
@@ -27,7 +29,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxBufferRelease
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_linux_buffer_release_v1_send_fenced_release(target, fence)
+        unsafe swift_wayland_server_event_zwp_linux_buffer_release_v1_fenced_release(target, fence)
         return true
     }
     @discardableResult
@@ -35,7 +37,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxBufferRelease
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_linux_buffer_release_v1_send_immediate_release(target)
+        unsafe swift_wayland_server_event_zwp_linux_buffer_release_v1_immediate_release(target)
         return true
     }
 }

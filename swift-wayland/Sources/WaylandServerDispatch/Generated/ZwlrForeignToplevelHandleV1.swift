@@ -22,7 +22,9 @@ package extension ZwlrForeignToplevelHandleV1Requests {
 }
 package enum ZwlrForeignToplevelHandleV1Server: WaylandServerInterface {
     package typealias Requests = any ZwlrForeignToplevelHandleV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwlr_foreign_toplevel_handle_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwlr_foreign_toplevel_handle_v1_requests(
@@ -43,28 +45,28 @@ package enum ZwlrForeignToplevelHandleV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwlr_foreign_toplevel_handle_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendTitle(_ target: UnsafeMutablePointer<wl_resource>, title: UnsafePointer<CChar>?) {
-        unsafe zwlr_foreign_toplevel_handle_v1_send_title(target, title)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_title(target, title)
     }
     package static func sendAppId(_ target: UnsafeMutablePointer<wl_resource>, app_id: UnsafePointer<CChar>?) {
-        unsafe zwlr_foreign_toplevel_handle_v1_send_app_id(target, app_id)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_app_id(target, app_id)
     }
     package static func sendOutputEnter(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwlr_foreign_toplevel_handle_v1_send_output_enter(target, output)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_output_enter(target, output)
     }
     package static func sendOutputLeave(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwlr_foreign_toplevel_handle_v1_send_output_leave(target, output)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_output_leave(target, output)
     }
     package static func sendState(_ target: UnsafeMutablePointer<wl_resource>, state: UnsafeMutablePointer<wl_array>?) {
-        unsafe zwlr_foreign_toplevel_handle_v1_send_state(target, state)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_state(target, state)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwlr_foreign_toplevel_handle_v1_send_done(target)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_done(target)
     }
     package static func sendClosed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwlr_foreign_toplevel_handle_v1_send_closed(target)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_closed(target)
     }
     package static func sendParent(_ target: UnsafeMutablePointer<wl_resource>, parent: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwlr_foreign_toplevel_handle_v1_send_parent(target, parent)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_parent(target, parent)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrForeignToplevelHandleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -150,7 +152,7 @@ package extension WaylandResourceHandle where Interface == ZwlrForeignToplevelHa
             return false
         }
         return unsafe withWaylandEventCString(title) { _event_titleCString in
-            unsafe zwlr_foreign_toplevel_handle_v1_send_title(target, _event_titleCString)
+            unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_title(target, _event_titleCString)
             return true
         }
     }
@@ -160,7 +162,7 @@ package extension WaylandResourceHandle where Interface == ZwlrForeignToplevelHa
             return false
         }
         return unsafe withWaylandEventCString(app_id) { _event_app_idCString in
-            unsafe zwlr_foreign_toplevel_handle_v1_send_app_id(target, _event_app_idCString)
+            unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_app_id(target, _event_app_idCString)
             return true
         }
     }
@@ -172,7 +174,7 @@ package extension WaylandResourceHandle where Interface == ZwlrForeignToplevelHa
         guard let _event_outputResource = unsafe output.resource else {
             return false
         }
-        unsafe zwlr_foreign_toplevel_handle_v1_send_output_enter(target, _event_outputResource)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_output_enter(target, _event_outputResource)
         return true
     }
     @discardableResult
@@ -183,7 +185,7 @@ package extension WaylandResourceHandle where Interface == ZwlrForeignToplevelHa
         guard let _event_outputResource = unsafe output.resource else {
             return false
         }
-        unsafe zwlr_foreign_toplevel_handle_v1_send_output_leave(target, _event_outputResource)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_output_leave(target, _event_outputResource)
         return true
     }
     @discardableResult
@@ -192,7 +194,7 @@ package extension WaylandResourceHandle where Interface == ZwlrForeignToplevelHa
             return false
         }
         return unsafe withWaylandEventArray(state) { _event_stateArray in
-            unsafe zwlr_foreign_toplevel_handle_v1_send_state(target, _event_stateArray)
+            unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_state(target, _event_stateArray)
             return true
         }
     }
@@ -201,7 +203,7 @@ package extension WaylandResourceHandle where Interface == ZwlrForeignToplevelHa
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_foreign_toplevel_handle_v1_send_done(target)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_done(target)
         return true
     }
     @discardableResult
@@ -209,7 +211,7 @@ package extension WaylandResourceHandle where Interface == ZwlrForeignToplevelHa
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_foreign_toplevel_handle_v1_send_closed(target)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_closed(target)
         return true
     }
     @discardableResult
@@ -227,7 +229,7 @@ package extension WaylandResourceHandle where Interface == ZwlrForeignToplevelHa
         } else {
             unsafe _event_parentResource = nil
         }
-        unsafe zwlr_foreign_toplevel_handle_v1_send_parent(target, _event_parentResource)
+        unsafe swift_wayland_server_event_zwlr_foreign_toplevel_handle_v1_parent(target, _event_parentResource)
         return true
     }
 }

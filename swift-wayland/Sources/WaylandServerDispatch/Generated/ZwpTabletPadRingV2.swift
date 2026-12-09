@@ -15,7 +15,9 @@ package extension ZwpTabletPadRingV2Requests {
 }
 package enum ZwpTabletPadRingV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpTabletPadRingV2Requests
-    package nonisolated static let maximumVersion: Int32 = 2
+    package nonisolated static let protocolVersion: Int32 = 2
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_ring_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_tablet_pad_ring_v2_requests(
@@ -28,16 +30,16 @@ package enum ZwpTabletPadRingV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_tablet_pad_ring_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendSource(_ target: UnsafeMutablePointer<wl_resource>, source: ZwpTabletPadRingV2Source) {
-        unsafe zwp_tablet_pad_ring_v2_send_source(target, source.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_source(target, source.rawValue)
     }
     package static func sendAngle(_ target: UnsafeMutablePointer<wl_resource>, degrees: Double) {
-        unsafe zwp_tablet_pad_ring_v2_send_angle(target, swift_wayland_fixed_from_double(degrees))
+        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_angle(target, swift_wayland_fixed_from_double(degrees))
     }
     package static func sendStop(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_pad_ring_v2_send_stop(target)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_stop(target)
     }
     package static func sendFrame(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32) {
-        unsafe zwp_tablet_pad_ring_v2_send_frame(target, time)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_frame(target, time)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletPadRingV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -68,7 +70,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadRingV2Ser
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_ring_v2_send_source(target, source.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_source(target, source.rawValue)
         return true
     }
     @discardableResult
@@ -76,7 +78,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadRingV2Ser
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_ring_v2_send_angle(target, swift_wayland_fixed_from_double(degrees))
+        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_angle(target, swift_wayland_fixed_from_double(degrees))
         return true
     }
     @discardableResult
@@ -84,7 +86,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadRingV2Ser
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_ring_v2_send_stop(target)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_stop(target)
         return true
     }
     @discardableResult
@@ -92,7 +94,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadRingV2Ser
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_ring_v2_send_frame(target, time)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_frame(target, time)
         return true
     }
 }

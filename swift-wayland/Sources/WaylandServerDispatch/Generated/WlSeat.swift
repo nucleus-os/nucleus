@@ -17,7 +17,9 @@ package extension WlSeatRequests {
 }
 package enum WlSeatServer: WaylandServerInterface {
     package typealias Requests = any WlSeatRequests
-    package nonisolated static let maximumVersion: Int32 = 10
+    package nonisolated static let protocolVersion: Int32 = 11
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_seat_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_seat_requests(
@@ -32,10 +34,10 @@ package enum WlSeatServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_seat(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendCapabilities(_ target: UnsafeMutablePointer<wl_resource>, capabilities: WlSeatCapability) {
-        unsafe wl_seat_send_capabilities(target, capabilities.rawValue)
+        unsafe swift_wayland_server_event_wl_seat_capabilities(target, capabilities.rawValue)
     }
     package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe wl_seat_send_name(target, name)
+        unsafe swift_wayland_server_event_wl_seat_name(target, name)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlSeatRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -47,19 +49,19 @@ package enum WlSeatServer: WaylandServerInterface {
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.getPointer(WaylandRequest<WlSeatServer>(res), id: WlNewId<WlPointerServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(10))))
+        unsafe h.getPointer(WaylandRequest<WlSeatServer>(res), id: WlNewId<WlPointerServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(11))))
     }
     private static let getKeyboard_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?, UInt32) -> Void = { client, res, id in
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.getKeyboard(WaylandRequest<WlSeatServer>(res), id: WlNewId<WlKeyboardServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(10))))
+        unsafe h.getKeyboard(WaylandRequest<WlSeatServer>(res), id: WlNewId<WlKeyboardServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(11))))
     }
     private static let getTouch_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?, UInt32) -> Void = { client, res, id in
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.getTouch(WaylandRequest<WlSeatServer>(res), id: WlNewId<WlTouchServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(10))))
+        unsafe h.getTouch(WaylandRequest<WlSeatServer>(res), id: WlNewId<WlTouchServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(11))))
     }
     private static let release_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?) -> Void = { _, res in
         guard let res = unsafe res else {
@@ -84,7 +86,7 @@ package extension WaylandResourceHandle where Interface == WlSeatServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_seat_send_capabilities(target, capabilities.rawValue)
+        unsafe swift_wayland_server_event_wl_seat_capabilities(target, capabilities.rawValue)
         return true
     }
     @discardableResult
@@ -94,7 +96,7 @@ package extension WaylandResourceHandle where Interface == WlSeatServer {
         }
         precondition(supportsName, "wl_seat.name requires version 2")
         return unsafe withWaylandEventCString(name) { _event_nameCString in
-            unsafe wl_seat_send_name(target, _event_nameCString)
+            unsafe swift_wayland_server_event_wl_seat_name(target, _event_nameCString)
             return true
         }
     }

@@ -18,7 +18,9 @@ package extension XdgActivationTokenV1Requests {
 }
 package enum XdgActivationTokenV1Server: WaylandServerInterface {
     package typealias Requests = any XdgActivationTokenV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xdg_activation_token_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xdg_activation_token_v1_requests(
@@ -34,7 +36,7 @@ package enum XdgActivationTokenV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_xdg_activation_token_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>, token: UnsafePointer<CChar>?) {
-        unsafe xdg_activation_token_v1_send_done(target, token)
+        unsafe swift_wayland_server_event_xdg_activation_token_v1_done(target, token)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgActivationTokenV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -84,7 +86,7 @@ package extension WaylandResourceHandle where Interface == XdgActivationTokenV1S
             return false
         }
         return unsafe withWaylandEventCString(token) { _event_tokenCString in
-            unsafe xdg_activation_token_v1_send_done(target, _event_tokenCString)
+            unsafe swift_wayland_server_event_xdg_activation_token_v1_done(target, _event_tokenCString)
             return true
         }
     }

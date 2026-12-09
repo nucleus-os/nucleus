@@ -16,7 +16,9 @@ package extension XdgPopupRequests {
 }
 package enum XdgPopupServer: WaylandServerInterface {
     package typealias Requests = any XdgPopupRequests
-    package nonisolated static let maximumVersion: Int32 = 7
+    package nonisolated static let protocolVersion: Int32 = 7
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xdg_popup_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xdg_popup_requests(
@@ -30,13 +32,13 @@ package enum XdgPopupServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_xdg_popup(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, width: Int32, height: Int32) {
-        unsafe xdg_popup_send_configure(target, x, y, width, height)
+        unsafe swift_wayland_server_event_xdg_popup_configure(target, x, y, width, height)
     }
     package static func sendPopupDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe xdg_popup_send_popup_done(target)
+        unsafe swift_wayland_server_event_xdg_popup_popup_done(target)
     }
     package static func sendRepositioned(_ target: UnsafeMutablePointer<wl_resource>, token: UInt32) {
-        unsafe xdg_popup_send_repositioned(target, token)
+        unsafe swift_wayland_server_event_xdg_popup_repositioned(target, token)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgPopupRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -79,7 +81,7 @@ package extension WaylandResourceHandle where Interface == XdgPopupServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe xdg_popup_send_configure(target, x, y, width, height)
+        unsafe swift_wayland_server_event_xdg_popup_configure(target, x, y, width, height)
         return true
     }
     @discardableResult
@@ -87,7 +89,7 @@ package extension WaylandResourceHandle where Interface == XdgPopupServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe xdg_popup_send_popup_done(target)
+        unsafe swift_wayland_server_event_xdg_popup_popup_done(target)
         return true
     }
     @discardableResult
@@ -96,7 +98,7 @@ package extension WaylandResourceHandle where Interface == XdgPopupServer {
             return false
         }
         precondition(supportsRepositioned, "xdg_popup.repositioned requires version 3")
-        unsafe xdg_popup_send_repositioned(target, token)
+        unsafe swift_wayland_server_event_xdg_popup_repositioned(target, token)
         return true
     }
 }

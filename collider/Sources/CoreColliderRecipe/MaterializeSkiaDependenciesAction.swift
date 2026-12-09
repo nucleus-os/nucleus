@@ -7,16 +7,10 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
     package struct Identity: ColliderActionIdentity {
         let skia: FilePath
         let destination: FilePath
-        let dependencies: [SkiaGitDependency]
 
         package func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: skia)
             encoder.append(path: destination)
-            encoder.appendSequence(dependencies) { dependencyEncoder, dependency in
-                dependencyEncoder.append(dependency.relativePath)
-                dependencyEncoder.append(dependency.remote)
-                dependencyEncoder.append(dependency.commit)
-            }
         }
     }
 
@@ -33,24 +27,20 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
     /// under a root Collider does own, and the build is given them where it
     /// expects them by a mount rather than by a copy.
     package let destination: FilePath
-    package let dependencies: [SkiaGitDependency]
     package let environment: [String: String]
 
     package init(
         skia: FilePath,
         destination: FilePath,
-        dependencies: [SkiaGitDependency],
         environment: [String: String]
     ) {
         self.skia = skia
         self.destination = destination
-        self.dependencies = dependencies
         self.environment = environment
     }
 
     package var identity: Identity {
-        Identity(
-            skia: skia, destination: destination, dependencies: dependencies)
+        Identity(skia: skia, destination: destination)
     }
 
     package var requirements: ActionRequirements {
@@ -79,6 +69,12 @@ package struct MaterializeSkiaDependenciesAction: ColliderAction {
         guard try context.files.metadata(for: disabled) == nil else {
             throw SkiaDependencyFailure.disabled(disabled)
         }
+        // DEPS is read here rather than when the graph is planned, so a
+        // checkout without Skia's source (every verification job, which
+        // installs the prebuilt) still plans; the task's DEPS input carries
+        // the pinned revisions into its identity.
+        let dependencies = try CoreColliderRecipe.skiaGitDependencies(
+            from: skia.appending("DEPS"))
         try context.files.createDirectory(destination)
         let concurrencyLimit = 8
         for start in stride(from: 0, to: dependencies.count, by: concurrencyLimit) {

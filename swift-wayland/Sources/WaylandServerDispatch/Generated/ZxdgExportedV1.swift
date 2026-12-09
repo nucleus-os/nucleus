@@ -13,7 +13,9 @@ package extension ZxdgExportedV1Requests {
 }
 package enum ZxdgExportedV1Server: WaylandServerInterface {
     package typealias Requests = any ZxdgExportedV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zxdg_exported_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zxdg_exported_v1_requests(
@@ -25,7 +27,7 @@ package enum ZxdgExportedV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zxdg_exported_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendHandle(_ target: UnsafeMutablePointer<wl_resource>, handle: UnsafePointer<CChar>?) {
-        unsafe zxdg_exported_v1_send_handle(target, handle)
+        unsafe swift_wayland_server_event_zxdg_exported_v1_handle(target, handle)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgExportedV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -51,7 +53,7 @@ package extension WaylandResourceHandle where Interface == ZxdgExportedV1Server 
             return false
         }
         return unsafe withWaylandEventCString(handle) { _event_handleCString in
-            unsafe zxdg_exported_v1_send_handle(target, _event_handleCString)
+            unsafe swift_wayland_server_event_zxdg_exported_v1_handle(target, _event_handleCString)
             return true
         }
     }

@@ -16,6 +16,7 @@ package import WaylandProtocolTypes
     func setBufferScale(_ request: WaylandRequest<WlSurfaceServer>, scale: Int32)
     func damageBuffer(_ request: WaylandRequest<WlSurfaceServer>, x: Int32, y: Int32, width: Int32, height: Int32)
     func offset(_ request: WaylandRequest<WlSurfaceServer>, x: Int32, y: Int32)
+    func getRelease(_ request: WaylandRequest<WlSurfaceServer>, callback: WlNewId<WlCallbackServer>)
 }
 package extension WlSurfaceRequests {
     func destroy(_ request: WaylandRequest<WlSurfaceServer>) {
@@ -24,7 +25,9 @@ package extension WlSurfaceRequests {
 }
 package enum WlSurfaceServer: WaylandServerInterface {
     package typealias Requests = any WlSurfaceRequests
-    package nonisolated static let maximumVersion: Int32 = 6
+    package nonisolated static let protocolVersion: Int32 = 7
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_surface_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_surface_requests(
@@ -38,7 +41,8 @@ package enum WlSurfaceServer: WaylandServerInterface {
             set_buffer_transform: setBufferTransform_impl,
             set_buffer_scale: setBufferScale_impl,
             damage_buffer: damageBuffer_impl,
-            offset: offset_impl
+            offset: offset_impl,
+            get_release: getRelease_impl
         ))
         return UnsafeRawPointer(vtable)
     }()
@@ -46,16 +50,16 @@ package enum WlSurfaceServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_surface(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe wl_surface_send_enter(target, output)
+        unsafe swift_wayland_server_event_wl_surface_enter(target, output)
     }
     package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe wl_surface_send_leave(target, output)
+        unsafe swift_wayland_server_event_wl_surface_leave(target, output)
     }
     package static func sendPreferredBufferScale(_ target: UnsafeMutablePointer<wl_resource>, factor: Int32) {
-        unsafe wl_surface_send_preferred_buffer_scale(target, factor)
+        unsafe swift_wayland_server_event_wl_surface_preferred_buffer_scale(target, factor)
     }
     package static func sendPreferredBufferTransform(_ target: UnsafeMutablePointer<wl_resource>, transform: WlOutputTransform) {
-        unsafe wl_surface_send_preferred_buffer_transform(target, transform.rawValue)
+        unsafe swift_wayland_server_event_wl_surface_preferred_buffer_transform(target, transform.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlSurfaceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -133,6 +137,12 @@ package enum WlSurfaceServer: WaylandServerInterface {
         }
         unsafe h.offset(WaylandRequest<WlSurfaceServer>(res), x: x, y: y)
     }
+    private static let getRelease_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?, UInt32) -> Void = { client, res, callback in
+        guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
+            return
+        }
+        unsafe h.getRelease(WaylandRequest<WlSurfaceServer>(res), callback: WlNewId<WlCallbackServer>(client: client, id: callback, version: Swift::min(wl_resource_get_version(res), Int32(1))))
+    }
 }
 package extension WaylandResourceHandle where Interface == WlSurfaceServer {
     var supportsPreferredBufferScale: Bool {
@@ -155,7 +165,7 @@ package extension WaylandResourceHandle where Interface == WlSurfaceServer {
         guard let _event_outputResource = unsafe output.resource else {
             return false
         }
-        unsafe wl_surface_send_enter(target, _event_outputResource)
+        unsafe swift_wayland_server_event_wl_surface_enter(target, _event_outputResource)
         return true
     }
     @discardableResult
@@ -166,7 +176,7 @@ package extension WaylandResourceHandle where Interface == WlSurfaceServer {
         guard let _event_outputResource = unsafe output.resource else {
             return false
         }
-        unsafe wl_surface_send_leave(target, _event_outputResource)
+        unsafe swift_wayland_server_event_wl_surface_leave(target, _event_outputResource)
         return true
     }
     @discardableResult
@@ -175,7 +185,7 @@ package extension WaylandResourceHandle where Interface == WlSurfaceServer {
             return false
         }
         precondition(supportsPreferredBufferScale, "wl_surface.preferred_buffer_scale requires version 6")
-        unsafe wl_surface_send_preferred_buffer_scale(target, factor)
+        unsafe swift_wayland_server_event_wl_surface_preferred_buffer_scale(target, factor)
         return true
     }
     @discardableResult
@@ -184,7 +194,7 @@ package extension WaylandResourceHandle where Interface == WlSurfaceServer {
             return false
         }
         precondition(supportsPreferredBufferTransform, "wl_surface.preferred_buffer_transform requires version 6")
-        unsafe wl_surface_send_preferred_buffer_transform(target, transform.rawValue)
+        unsafe swift_wayland_server_event_wl_surface_preferred_buffer_transform(target, transform.rawValue)
         return true
     }
 }

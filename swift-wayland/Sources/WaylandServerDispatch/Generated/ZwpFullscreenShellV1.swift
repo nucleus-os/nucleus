@@ -16,7 +16,9 @@ package extension ZwpFullscreenShellV1Requests {
 }
 package enum ZwpFullscreenShellV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpFullscreenShellV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_fullscreen_shell_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_fullscreen_shell_v1_requests(
@@ -30,7 +32,7 @@ package enum ZwpFullscreenShellV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_fullscreen_shell_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendCapability(_ target: UnsafeMutablePointer<wl_resource>, capability: ZwpFullscreenShellV1Capability) {
-        unsafe zwp_fullscreen_shell_v1_send_capability(target, capability.rawValue)
+        unsafe swift_wayland_server_event_zwp_fullscreen_shell_v1_capability(target, capability.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpFullscreenShellV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -67,7 +69,7 @@ package extension WaylandResourceHandle where Interface == ZwpFullscreenShellV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_fullscreen_shell_v1_send_capability(target, capability.rawValue)
+        unsafe swift_wayland_server_event_zwp_fullscreen_shell_v1_capability(target, capability.rawValue)
         return true
     }
 }

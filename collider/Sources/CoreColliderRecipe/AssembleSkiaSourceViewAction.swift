@@ -19,13 +19,11 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
         let skia: FilePath
         let dependencies: FilePath
         let view: FilePath
-        let dependencyRoots: [String]
 
         package func encode(into encoder: inout IdentityEncoder) {
             encoder.append(path: skia)
             encoder.append(path: dependencies)
             encoder.append(path: view)
-            encoder.appendSequence(dependencyRoots) { $0.append($1) }
         }
     }
 
@@ -35,21 +33,15 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
     /// The DEPS materialization root.
     package let dependencies: FilePath
     package let view: FilePath
-    package let dependencyRoots: [String]
 
-    package init(
-        skia: FilePath, dependencies: FilePath, view: FilePath, dependencyRoots: [String]
-    ) {
+    package init(skia: FilePath, dependencies: FilePath, view: FilePath) {
         self.skia = skia
         self.dependencies = dependencies
         self.view = view
-        self.dependencyRoots = dependencyRoots
     }
 
     package var identity: Identity {
-        Identity(
-            skia: skia, dependencies: dependencies, view: view,
-            dependencyRoots: dependencyRoots)
+        Identity(skia: skia, dependencies: dependencies, view: view)
     }
 
     package var requirements: ActionRequirements {
@@ -63,6 +55,10 @@ package struct AssembleSkiaSourceViewAction: ColliderAction {
 
     package func execute(in context: ActionContext) async throws {
         let files = context.files
+        // Read when the view is built, like the materialization: planning
+        // never needs Skia's source.
+        let dependencyRoots = skiaDependencyRoots(
+            try CoreColliderRecipe.skiaGitDependencies(from: skia.appending("DEPS")))
         let topLevel = Set(dependencyRoots.filter { !$0.contains("/") })
         let nested = dependencyRoots.filter { $0.contains("/") }
         for root in nested

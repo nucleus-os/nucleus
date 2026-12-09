@@ -10,6 +10,7 @@ import WaylandServerDispatch
 struct SurfaceCurrentState {
     var buffer: WaylandResourceReference<WlBufferServer>?
     var bufferPixelSize = BufferPixelSize()
+    var releaseCallback: WaylandResourceReference<WlCallbackServer>?
     var bufferReleased = false
 
     var bufferScale: Int32 = 1

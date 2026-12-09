@@ -17,7 +17,9 @@ package extension XdgWmBaseRequests {
 }
 package enum XdgWmBaseServer: WaylandServerInterface {
     package typealias Requests = any XdgWmBaseRequests
-    package nonisolated static let maximumVersion: Int32 = 7
+    package nonisolated static let protocolVersion: Int32 = 7
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xdg_wm_base_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xdg_wm_base_requests(
@@ -32,7 +34,7 @@ package enum XdgWmBaseServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_xdg_wm_base(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendPing(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe xdg_wm_base_send_ping(target, serial)
+        unsafe swift_wayland_server_event_xdg_wm_base_ping(target, serial)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgWmBaseRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -75,7 +77,7 @@ package extension WaylandResourceHandle where Interface == XdgWmBaseServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe xdg_wm_base_send_ping(target, serial)
+        unsafe swift_wayland_server_event_xdg_wm_base_ping(target, serial)
         return true
     }
 }

@@ -168,8 +168,10 @@ package final class WaylandRouterRuntime {
         // The production global catalog. Versions and bind-time behavior live
         // here so the advertised protocol contract is one composition decision.
         router.addGlobal(
+            // Version 7 adds wl_surface.get_release; registration clamps
+            // it to what the loaded libwayland supports.
             WlCompositorServer.global(
-                implementation: compositor, advertisedVersion: 6))
+                implementation: compositor, advertisedVersion: 7))
         router.addGlobal(
             WlSubcompositorServer.global(
                 implementation: subcompositor))

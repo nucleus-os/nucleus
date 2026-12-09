@@ -6,7 +6,9 @@ package import WaylandServer
 package import WaylandProtocolTypes
 package enum WpPresentationFeedbackServer: WaylandServerInterface {
     package typealias Requests = AnyObject
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         unsafe vtable.initialize(to: 0)
@@ -16,13 +18,13 @@ package enum WpPresentationFeedbackServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_presentation_feedback(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendSyncOutput(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe wp_presentation_feedback_send_sync_output(target, output)
+        unsafe swift_wayland_server_event_wp_presentation_feedback_sync_output(target, output)
     }
     package static func sendPresented(_ target: UnsafeMutablePointer<wl_resource>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32, refresh: UInt32, seq_hi: UInt32, seq_lo: UInt32, flags: WpPresentationFeedbackKind) {
-        unsafe wp_presentation_feedback_send_presented(target, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags.rawValue)
+        unsafe swift_wayland_server_event_wp_presentation_feedback_presented(target, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags.rawValue)
     }
     package static func sendDiscarded(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wp_presentation_feedback_send_discarded(target)
+        unsafe swift_wayland_server_event_wp_presentation_feedback_discarded(target)
     }
 }
 package extension WaylandResourceHandle where Interface == WpPresentationFeedbackServer {
@@ -34,7 +36,7 @@ package extension WaylandResourceHandle where Interface == WpPresentationFeedbac
         guard let _event_outputResource = unsafe output.resource else {
             return false
         }
-        unsafe wp_presentation_feedback_send_sync_output(target, _event_outputResource)
+        unsafe swift_wayland_server_event_wp_presentation_feedback_sync_output(target, _event_outputResource)
         return true
     }
     @discardableResult
@@ -42,7 +44,7 @@ package extension WaylandResourceHandle where Interface == WpPresentationFeedbac
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_presentation_feedback_send_presented(target, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags.rawValue)
+        unsafe swift_wayland_server_event_wp_presentation_feedback_presented(target, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags.rawValue)
         return true
     }
     @discardableResult
@@ -50,7 +52,7 @@ package extension WaylandResourceHandle where Interface == WpPresentationFeedbac
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_presentation_feedback_send_discarded(target)
+        unsafe swift_wayland_server_event_wp_presentation_feedback_discarded(target)
         return true
     }
 }

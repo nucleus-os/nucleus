@@ -10,6 +10,8 @@ private final class DispatchTracker {
     var createCount = 0
     var createdVersion: Int32?
     var defaultOwnerDeinitCount = 0
+    var overrideReleaseCount = 0
+    var overrideOwnerDeinitCount = 0
     var destroyOnlyFallbackDeinitCount = 0
     var destroyOnlyOverrideCount = 0
     var destroyOnlyOverrideDeinitCount = 0
@@ -114,6 +116,11 @@ private final class TestSurfaceOwner: WlSurfaceRequests {
         _ request: WaylandRequest<WlSurfaceServer>,
         x: Int32,
         y: Int32
+    ) {}
+
+    func getRelease(
+        _ request: WaylandRequest<WlSurfaceServer>,
+        callback: WlNewId<WlCallbackServer>
     ) {}
 }
 
@@ -242,6 +249,40 @@ private final class DefaultReleaseCompositor: WlCompositorRequests {
         id: WlNewId<WlRegionServer>
     ) {
         _ = id.create { _ in TestRegionOwner() }
+    }
+}
+
+@MainActor
+private final class OverrideReleaseCompositor: WlCompositorRequests {
+    private let tracker: DispatchTracker
+
+    init(tracker: DispatchTracker) {
+        self.tracker = tracker
+    }
+
+    isolated deinit {
+        tracker.overrideOwnerDeinitCount += 1
+    }
+
+    func createSurface(
+        _ request: WaylandRequest<WlCompositorServer>,
+        id: WlNewId<WlSurfaceServer>
+    ) {
+        _ = id.create { _ in TestSurfaceOwner() }
+    }
+
+    func createRegion(
+        _ request: WaylandRequest<WlCompositorServer>,
+        id: WlNewId<WlRegionServer>
+    ) {
+        _ = id.create { _ in TestRegionOwner() }
+    }
+
+    func release(_ request: WaylandRequest<WlCompositorServer>) {
+        let resource = unsafe request.resource
+        MainActor.preconditionIsolated()
+        tracker.overrideReleaseCount += 1
+        unsafe wl_resource_destroy(resource)
     }
 }
 
@@ -426,6 +467,10 @@ struct ServerDispatchIsolationTests {
             hasCreateSurface,
             "generated create_surface trampoline")
         let createSurface = unsafe createSurfaceEntry!
+        let releaseEntry = unsafe requestTable.release
+        let hasRelease = unsafe releaseEntry != nil
+        try #require(hasRelease, "generated release trampoline")
+        let release = unsafe releaseEntry!
 
         var defaultOwner: DefaultReleaseCompositor? =
             DefaultReleaseCompositor(tracker: tracker)
@@ -446,8 +491,27 @@ struct ServerDispatchIsolationTests {
         #expect(tracker.createCount == 1)
         #expect(tracker.createdVersion == 6)
 
-        unsafe wl_resource_destroy(defaultResource)
+        unsafe release(client, defaultResource)
         #expect(tracker.defaultOwnerDeinitCount == 1)
+
+        var overrideOwner: OverrideReleaseCompositor? =
+            OverrideReleaseCompositor(tracker: tracker)
+        let createdOverrideResource = unsafe WaylandResource.create(
+            client: client,
+            interface: WlCompositorServer.self,
+            version: 6,
+            id: 4,
+            owner: overrideOwner!)
+        let hasOverrideResource = unsafe createdOverrideResource != nil
+        try #require(
+            hasOverrideResource,
+            "override compositor resource")
+        let overrideResource = unsafe createdOverrideResource!
+        overrideOwner = nil
+
+        unsafe release(client, overrideResource)
+        #expect(tracker.overrideReleaseCount == 1)
+        #expect(tracker.overrideOwnerDeinitCount == 1)
 
         let bufferRequestTable = unsafe WlBufferServer.descriptor
             .nativeRequestVtable!

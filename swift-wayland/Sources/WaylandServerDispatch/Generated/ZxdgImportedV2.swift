@@ -15,7 +15,9 @@ package extension ZxdgImportedV2Requests {
 }
 package enum ZxdgImportedV2Server: WaylandServerInterface {
     package typealias Requests = any ZxdgImportedV2Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zxdg_imported_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zxdg_imported_v2_requests(
@@ -28,7 +30,7 @@ package enum ZxdgImportedV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zxdg_imported_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDestroyed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zxdg_imported_v2_send_destroyed(target)
+        unsafe swift_wayland_server_event_zxdg_imported_v2_destroyed(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgImportedV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -59,7 +61,7 @@ package extension WaylandResourceHandle where Interface == ZxdgImportedV2Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_imported_v2_send_destroyed(target)
+        unsafe swift_wayland_server_event_zxdg_imported_v2_destroyed(target)
         return true
     }
 }

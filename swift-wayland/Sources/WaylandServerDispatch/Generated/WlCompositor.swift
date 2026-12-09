@@ -6,15 +6,24 @@ package import WaylandServer
 @MainActor package protocol WlCompositorRequests: AnyObject {
     func createSurface(_ request: WaylandRequest<WlCompositorServer>, id: WlNewId<WlSurfaceServer>)
     func createRegion(_ request: WaylandRequest<WlCompositorServer>, id: WlNewId<WlRegionServer>)
+    func release(_ request: WaylandRequest<WlCompositorServer>)
+}
+package extension WlCompositorRequests {
+    func release(_ request: WaylandRequest<WlCompositorServer>) {
+        unsafe wl_resource_destroy(request.resource)
+    }
 }
 package enum WlCompositorServer: WaylandServerInterface {
     package typealias Requests = any WlCompositorRequests
-    package nonisolated static let maximumVersion: Int32 = 6
+    package nonisolated static let protocolVersion: Int32 = 7
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_compositor_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_compositor_requests(
             create_surface: createSurface_impl,
-            create_region: createRegion_impl
+            create_region: createRegion_impl,
+            release: release_impl
         ))
         return UnsafeRawPointer(vtable)
     }()
@@ -31,13 +40,23 @@ package enum WlCompositorServer: WaylandServerInterface {
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.createSurface(WaylandRequest<WlCompositorServer>(res), id: WlNewId<WlSurfaceServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(6))))
+        unsafe h.createSurface(WaylandRequest<WlCompositorServer>(res), id: WlNewId<WlSurfaceServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(7))))
     }
     private static let createRegion_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?, UInt32) -> Void = { client, res, id in
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.createRegion(WaylandRequest<WlCompositorServer>(res), id: WlNewId<WlRegionServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(1))))
+        unsafe h.createRegion(WaylandRequest<WlCompositorServer>(res), id: WlNewId<WlRegionServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(7))))
+    }
+    private static let release_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?) -> Void = { _, res in
+        guard let res = unsafe res else {
+            return
+        }
+        if let h = unsafe handler(res) {
+            unsafe h.release(WaylandRequest<WlCompositorServer>(res))
+        } else {
+            unsafe wl_resource_destroy(res)
+        }
     }
 }
 package extension WlNewId where Interface == WlCompositorServer {

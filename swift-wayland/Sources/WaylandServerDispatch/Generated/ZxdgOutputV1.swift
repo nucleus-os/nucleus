@@ -13,7 +13,9 @@ package extension ZxdgOutputV1Requests {
 }
 package enum ZxdgOutputV1Server: WaylandServerInterface {
     package typealias Requests = any ZxdgOutputV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zxdg_output_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zxdg_output_v1_requests(
@@ -25,19 +27,19 @@ package enum ZxdgOutputV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zxdg_output_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendLogicalPosition(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32) {
-        unsafe zxdg_output_v1_send_logical_position(target, x, y)
+        unsafe swift_wayland_server_event_zxdg_output_v1_logical_position(target, x, y)
     }
     package static func sendLogicalSize(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32) {
-        unsafe zxdg_output_v1_send_logical_size(target, width, height)
+        unsafe swift_wayland_server_event_zxdg_output_v1_logical_size(target, width, height)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zxdg_output_v1_send_done(target)
+        unsafe swift_wayland_server_event_zxdg_output_v1_done(target)
     }
     package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe zxdg_output_v1_send_name(target, name)
+        unsafe swift_wayland_server_event_zxdg_output_v1_name(target, name)
     }
     package static func sendDescription(_ target: UnsafeMutablePointer<wl_resource>, description: UnsafePointer<CChar>?) {
-        unsafe zxdg_output_v1_send_description(target, description)
+        unsafe swift_wayland_server_event_zxdg_output_v1_description(target, description)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgOutputV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -74,7 +76,7 @@ package extension WaylandResourceHandle where Interface == ZxdgOutputV1Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_output_v1_send_logical_position(target, x, y)
+        unsafe swift_wayland_server_event_zxdg_output_v1_logical_position(target, x, y)
         return true
     }
     @discardableResult
@@ -82,7 +84,7 @@ package extension WaylandResourceHandle where Interface == ZxdgOutputV1Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_output_v1_send_logical_size(target, width, height)
+        unsafe swift_wayland_server_event_zxdg_output_v1_logical_size(target, width, height)
         return true
     }
     @discardableResult
@@ -90,7 +92,7 @@ package extension WaylandResourceHandle where Interface == ZxdgOutputV1Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_output_v1_send_done(target)
+        unsafe swift_wayland_server_event_zxdg_output_v1_done(target)
         return true
     }
     @discardableResult
@@ -100,7 +102,7 @@ package extension WaylandResourceHandle where Interface == ZxdgOutputV1Server {
         }
         precondition(supportsName, "zxdg_output_v1.name requires version 2")
         return unsafe withWaylandEventCString(name) { _event_nameCString in
-            unsafe zxdg_output_v1_send_name(target, _event_nameCString)
+            unsafe swift_wayland_server_event_zxdg_output_v1_name(target, _event_nameCString)
             return true
         }
     }
@@ -111,7 +113,7 @@ package extension WaylandResourceHandle where Interface == ZxdgOutputV1Server {
         }
         precondition(supportsDescription, "zxdg_output_v1.description requires version 2")
         return unsafe withWaylandEventCString(description) { _event_descriptionCString in
-            unsafe zxdg_output_v1_send_description(target, _event_descriptionCString)
+            unsafe swift_wayland_server_event_zxdg_output_v1_description(target, _event_descriptionCString)
             return true
         }
     }

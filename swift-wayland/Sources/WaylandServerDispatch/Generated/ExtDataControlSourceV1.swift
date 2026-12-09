@@ -15,7 +15,9 @@ package extension ExtDataControlSourceV1Requests {
 }
 package enum ExtDataControlSourceV1Server: WaylandServerInterface {
     package typealias Requests = any ExtDataControlSourceV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_data_control_source_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_data_control_source_v1_requests(
@@ -28,10 +30,10 @@ package enum ExtDataControlSourceV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_data_control_source_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendSend(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?, fd: Int32) {
-        unsafe ext_data_control_source_v1_send_send(target, mime_type, fd)
+        unsafe swift_wayland_server_event_ext_data_control_source_v1_send(target, mime_type, fd)
     }
     package static func sendCancelled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_data_control_source_v1_send_cancelled(target)
+        unsafe swift_wayland_server_event_ext_data_control_source_v1_cancelled(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtDataControlSourceV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -63,7 +65,7 @@ package extension WaylandResourceHandle where Interface == ExtDataControlSourceV
             return false
         }
         return unsafe withWaylandEventCString(mime_type) { _event_mime_typeCString in
-            unsafe ext_data_control_source_v1_send_send(target, _event_mime_typeCString, fd)
+            unsafe swift_wayland_server_event_ext_data_control_source_v1_send(target, _event_mime_typeCString, fd)
             return true
         }
     }
@@ -72,7 +74,7 @@ package extension WaylandResourceHandle where Interface == ExtDataControlSourceV
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_data_control_source_v1_send_cancelled(target)
+        unsafe swift_wayland_server_event_ext_data_control_source_v1_cancelled(target)
         return true
     }
 }

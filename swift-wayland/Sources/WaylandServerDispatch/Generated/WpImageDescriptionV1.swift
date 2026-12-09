@@ -15,7 +15,9 @@ package extension WpImageDescriptionV1Requests {
 }
 package enum WpImageDescriptionV1Server: WaylandServerInterface {
     package typealias Requests = any WpImageDescriptionV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_image_description_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_image_description_v1_requests(
@@ -28,13 +30,13 @@ package enum WpImageDescriptionV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_image_description_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>, cause: WpImageDescriptionV1Cause, msg: UnsafePointer<CChar>?) {
-        unsafe wp_image_description_v1_send_failed(target, cause.rawValue, msg)
+        unsafe swift_wayland_server_event_wp_image_description_v1_failed(target, cause.rawValue, msg)
     }
     package static func sendReady(_ target: UnsafeMutablePointer<wl_resource>, identity: UInt32) {
-        unsafe wp_image_description_v1_send_ready(target, identity)
+        unsafe swift_wayland_server_event_wp_image_description_v1_ready(target, identity)
     }
     package static func sendReady2(_ target: UnsafeMutablePointer<wl_resource>, identity_hi: UInt32, identity_lo: UInt32) {
-        unsafe wp_image_description_v1_send_ready2(target, identity_hi, identity_lo)
+        unsafe swift_wayland_server_event_wp_image_description_v1_ready2(target, identity_hi, identity_lo)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpImageDescriptionV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -72,7 +74,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionV1S
             return false
         }
         return unsafe withWaylandEventCString(msg) { _event_msgCString in
-            unsafe wp_image_description_v1_send_failed(target, cause.rawValue, _event_msgCString)
+            unsafe swift_wayland_server_event_wp_image_description_v1_failed(target, cause.rawValue, _event_msgCString)
             return true
         }
     }
@@ -81,7 +83,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_v1_send_ready(target, identity)
+        unsafe swift_wayland_server_event_wp_image_description_v1_ready(target, identity)
         return true
     }
     @discardableResult
@@ -90,7 +92,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionV1S
             return false
         }
         precondition(supportsReady2, "wp_image_description_v1.ready2 requires version 2")
-        unsafe wp_image_description_v1_send_ready2(target, identity_hi, identity_lo)
+        unsafe swift_wayland_server_event_wp_image_description_v1_ready2(target, identity_hi, identity_lo)
         return true
     }
 }

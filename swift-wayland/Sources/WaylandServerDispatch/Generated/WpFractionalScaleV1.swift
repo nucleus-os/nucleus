@@ -13,7 +13,9 @@ package extension WpFractionalScaleV1Requests {
 }
 package enum WpFractionalScaleV1Server: WaylandServerInterface {
     package typealias Requests = any WpFractionalScaleV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_fractional_scale_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_fractional_scale_v1_requests(
@@ -25,7 +27,7 @@ package enum WpFractionalScaleV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_fractional_scale_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendPreferredScale(_ target: UnsafeMutablePointer<wl_resource>, scale: UInt32) {
-        unsafe wp_fractional_scale_v1_send_preferred_scale(target, scale)
+        unsafe swift_wayland_server_event_wp_fractional_scale_v1_preferred_scale(target, scale)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpFractionalScaleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -50,7 +52,7 @@ package extension WaylandResourceHandle where Interface == WpFractionalScaleV1Se
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_fractional_scale_v1_send_preferred_scale(target, scale)
+        unsafe swift_wayland_server_event_wp_fractional_scale_v1_preferred_scale(target, scale)
         return true
     }
 }

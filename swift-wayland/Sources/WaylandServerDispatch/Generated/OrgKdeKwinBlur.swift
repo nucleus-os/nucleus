@@ -15,7 +15,9 @@ package extension OrgKdeKwinBlurRequests {
 }
 package enum OrgKdeKwinBlurServer: WaylandServerInterface {
     package typealias Requests = any OrgKdeKwinBlurRequests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_org_kde_kwin_blur_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_org_kde_kwin_blur_requests(

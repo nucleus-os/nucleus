@@ -26,7 +26,9 @@ package extension ZxdgToplevelV6Requests {
 }
 package enum ZxdgToplevelV6Server: WaylandServerInterface {
     package typealias Requests = any ZxdgToplevelV6Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zxdg_toplevel_v6_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zxdg_toplevel_v6_requests(
@@ -51,10 +53,10 @@ package enum ZxdgToplevelV6Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zxdg_toplevel_v6(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32, states: UnsafeMutablePointer<wl_array>?) {
-        unsafe zxdg_toplevel_v6_send_configure(target, width, height, states)
+        unsafe swift_wayland_server_event_zxdg_toplevel_v6_configure(target, width, height, states)
     }
     package static func sendClose(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zxdg_toplevel_v6_send_close(target)
+        unsafe swift_wayland_server_event_zxdg_toplevel_v6_close(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgToplevelV6Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -158,7 +160,7 @@ package extension WaylandResourceHandle where Interface == ZxdgToplevelV6Server 
             return false
         }
         return unsafe withWaylandEventArray(states) { _event_statesArray in
-            unsafe zxdg_toplevel_v6_send_configure(target, width, height, _event_statesArray)
+            unsafe swift_wayland_server_event_zxdg_toplevel_v6_configure(target, width, height, _event_statesArray)
             return true
         }
     }
@@ -167,7 +169,7 @@ package extension WaylandResourceHandle where Interface == ZxdgToplevelV6Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_toplevel_v6_send_close(target)
+        unsafe swift_wayland_server_event_zxdg_toplevel_v6_close(target)
         return true
     }
 }

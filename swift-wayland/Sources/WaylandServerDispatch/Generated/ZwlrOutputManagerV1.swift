@@ -9,7 +9,9 @@ package import WaylandServer
 }
 package enum ZwlrOutputManagerV1Server: WaylandServerInterface {
     package typealias Requests = any ZwlrOutputManagerV1Requests
-    package nonisolated static let maximumVersion: Int32 = 4
+    package nonisolated static let protocolVersion: Int32 = 4
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwlr_output_manager_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwlr_output_manager_v1_requests(
@@ -22,13 +24,13 @@ package enum ZwlrOutputManagerV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwlr_output_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendHead(_ target: UnsafeMutablePointer<wl_resource>, head: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwlr_output_manager_v1_send_head(target, head)
+        unsafe swift_wayland_server_event_zwlr_output_manager_v1_head(target, head)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe zwlr_output_manager_v1_send_done(target, serial)
+        unsafe swift_wayland_server_event_zwlr_output_manager_v1_done(target, serial)
     }
     package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwlr_output_manager_v1_send_finished(target)
+        unsafe swift_wayland_server_event_zwlr_output_manager_v1_finished(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrOutputManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -58,7 +60,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputManagerV1Se
         guard let _event_headResource = unsafe head.resource else {
             return false
         }
-        unsafe zwlr_output_manager_v1_send_head(target, _event_headResource)
+        unsafe swift_wayland_server_event_zwlr_output_manager_v1_head(target, _event_headResource)
         return true
     }
     @discardableResult
@@ -87,7 +89,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputManagerV1Se
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_manager_v1_send_done(target, serial)
+        unsafe swift_wayland_server_event_zwlr_output_manager_v1_done(target, serial)
         return true
     }
     @discardableResult
@@ -95,7 +97,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputManagerV1Se
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_manager_v1_send_finished(target)
+        unsafe swift_wayland_server_event_zwlr_output_manager_v1_finished(target)
         return true
     }
 }

@@ -15,7 +15,9 @@ package extension WpColorRepresentationManagerV1Requests {
 }
 package enum WpColorRepresentationManagerV1Server: WaylandServerInterface {
     package typealias Requests = any WpColorRepresentationManagerV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_color_representation_manager_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_color_representation_manager_v1_requests(
@@ -28,13 +30,13 @@ package enum WpColorRepresentationManagerV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_color_representation_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendSupportedAlphaMode(_ target: UnsafeMutablePointer<wl_resource>, alpha_mode: WpColorRepresentationSurfaceV1AlphaMode) {
-        unsafe wp_color_representation_manager_v1_send_supported_alpha_mode(target, alpha_mode.rawValue)
+        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_supported_alpha_mode(target, alpha_mode.rawValue)
     }
     package static func sendSupportedCoefficientsAndRanges(_ target: UnsafeMutablePointer<wl_resource>, coefficients: WpColorRepresentationSurfaceV1Coefficients, range: WpColorRepresentationSurfaceV1Range) {
-        unsafe wp_color_representation_manager_v1_send_supported_coefficients_and_ranges(target, coefficients.rawValue, range.rawValue)
+        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_supported_coefficients_and_ranges(target, coefficients.rawValue, range.rawValue)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wp_color_representation_manager_v1_send_done(target)
+        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_done(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpColorRepresentationManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -65,7 +67,7 @@ package extension WaylandResourceHandle where Interface == WpColorRepresentation
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_representation_manager_v1_send_supported_alpha_mode(target, alpha_mode.rawValue)
+        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_supported_alpha_mode(target, alpha_mode.rawValue)
         return true
     }
     @discardableResult
@@ -73,7 +75,7 @@ package extension WaylandResourceHandle where Interface == WpColorRepresentation
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_representation_manager_v1_send_supported_coefficients_and_ranges(target, coefficients.rawValue, range.rawValue)
+        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_supported_coefficients_and_ranges(target, coefficients.rawValue, range.rawValue)
         return true
     }
     @discardableResult
@@ -81,7 +83,7 @@ package extension WaylandResourceHandle where Interface == WpColorRepresentation
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_representation_manager_v1_send_done(target)
+        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_done(target)
         return true
     }
 }

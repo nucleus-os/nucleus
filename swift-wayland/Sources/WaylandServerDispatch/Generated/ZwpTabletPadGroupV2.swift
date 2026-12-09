@@ -13,7 +13,9 @@ package extension ZwpTabletPadGroupV2Requests {
 }
 package enum ZwpTabletPadGroupV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpTabletPadGroupV2Requests
-    package nonisolated static let maximumVersion: Int32 = 2
+    package nonisolated static let protocolVersion: Int32 = 2
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_group_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_tablet_pad_group_v2_requests(
@@ -25,25 +27,25 @@ package enum ZwpTabletPadGroupV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_tablet_pad_group_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendButtons(_ target: UnsafeMutablePointer<wl_resource>, buttons: UnsafeMutablePointer<wl_array>?) {
-        unsafe zwp_tablet_pad_group_v2_send_buttons(target, buttons)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_buttons(target, buttons)
     }
     package static func sendRing(_ target: UnsafeMutablePointer<wl_resource>, ring: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_tablet_pad_group_v2_send_ring(target, ring)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_ring(target, ring)
     }
     package static func sendStrip(_ target: UnsafeMutablePointer<wl_resource>, strip: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_tablet_pad_group_v2_send_strip(target, strip)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_strip(target, strip)
     }
     package static func sendModes(_ target: UnsafeMutablePointer<wl_resource>, modes: UInt32) {
-        unsafe zwp_tablet_pad_group_v2_send_modes(target, modes)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_modes(target, modes)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_pad_group_v2_send_done(target)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_done(target)
     }
     package static func sendModeSwitch(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, serial: UInt32, mode: UInt32) {
-        unsafe zwp_tablet_pad_group_v2_send_mode_switch(target, time, serial, mode)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_mode_switch(target, time, serial, mode)
     }
     package static func sendDial(_ target: UnsafeMutablePointer<wl_resource>, dial: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_tablet_pad_group_v2_send_dial(target, dial)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_dial(target, dial)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletPadGroupV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -75,7 +77,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadGroupV2Se
             return false
         }
         return unsafe withWaylandEventArray(buttons) { _event_buttonsArray in
-            unsafe zwp_tablet_pad_group_v2_send_buttons(target, _event_buttonsArray)
+            unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_buttons(target, _event_buttonsArray)
             return true
         }
     }
@@ -87,7 +89,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadGroupV2Se
         guard let _event_ringResource = unsafe ring.resource else {
             return false
         }
-        unsafe zwp_tablet_pad_group_v2_send_ring(target, _event_ringResource)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_ring(target, _event_ringResource)
         return true
     }
     @discardableResult
@@ -119,7 +121,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadGroupV2Se
         guard let _event_stripResource = unsafe strip.resource else {
             return false
         }
-        unsafe zwp_tablet_pad_group_v2_send_strip(target, _event_stripResource)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_strip(target, _event_stripResource)
         return true
     }
     @discardableResult
@@ -148,7 +150,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadGroupV2Se
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_group_v2_send_modes(target, modes)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_modes(target, modes)
         return true
     }
     @discardableResult
@@ -156,7 +158,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadGroupV2Se
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_group_v2_send_done(target)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_done(target)
         return true
     }
     @discardableResult
@@ -164,7 +166,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadGroupV2Se
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_group_v2_send_mode_switch(target, time, serial, mode)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_mode_switch(target, time, serial, mode)
         return true
     }
     @discardableResult
@@ -176,7 +178,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadGroupV2Se
         guard let _event_dialResource = unsafe dial.resource else {
             return false
         }
-        unsafe zwp_tablet_pad_group_v2_send_dial(target, _event_dialResource)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_dial(target, _event_dialResource)
         return true
     }
     @discardableResult

@@ -16,7 +16,9 @@ package extension WlDataSourceRequests {
 }
 package enum WlDataSourceServer: WaylandServerInterface {
     package typealias Requests = any WlDataSourceRequests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 4
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_data_source_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_data_source_requests(
@@ -30,22 +32,22 @@ package enum WlDataSourceServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_data_source(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendTarget(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?) {
-        unsafe wl_data_source_send_target(target, mime_type)
+        unsafe swift_wayland_server_event_wl_data_source_target(target, mime_type)
     }
     package static func sendSend(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?, fd: Int32) {
-        unsafe wl_data_source_send_send(target, mime_type, fd)
+        unsafe swift_wayland_server_event_wl_data_source_send(target, mime_type, fd)
     }
     package static func sendCancelled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_data_source_send_cancelled(target)
+        unsafe swift_wayland_server_event_wl_data_source_cancelled(target)
     }
     package static func sendDndDropPerformed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_data_source_send_dnd_drop_performed(target)
+        unsafe swift_wayland_server_event_wl_data_source_dnd_drop_performed(target)
     }
     package static func sendDndFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_data_source_send_dnd_finished(target)
+        unsafe swift_wayland_server_event_wl_data_source_dnd_finished(target)
     }
     package static func sendAction(_ target: UnsafeMutablePointer<wl_resource>, dnd_action: WlDataDeviceManagerDndAction) {
-        unsafe wl_data_source_send_action(target, dnd_action.rawValue)
+        unsafe swift_wayland_server_event_wl_data_source_action(target, dnd_action.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlDataSourceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -101,7 +103,7 @@ package extension WaylandResourceHandle where Interface == WlDataSourceServer {
             return false
         }
         return unsafe withWaylandEventCString(mime_type) { _event_mime_typeCString in
-            unsafe wl_data_source_send_target(target, _event_mime_typeCString)
+            unsafe swift_wayland_server_event_wl_data_source_target(target, _event_mime_typeCString)
             return true
         }
     }
@@ -111,7 +113,7 @@ package extension WaylandResourceHandle where Interface == WlDataSourceServer {
             return false
         }
         return unsafe withWaylandEventCString(mime_type) { _event_mime_typeCString in
-            unsafe wl_data_source_send_send(target, _event_mime_typeCString, fd)
+            unsafe swift_wayland_server_event_wl_data_source_send(target, _event_mime_typeCString, fd)
             return true
         }
     }
@@ -120,7 +122,7 @@ package extension WaylandResourceHandle where Interface == WlDataSourceServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_data_source_send_cancelled(target)
+        unsafe swift_wayland_server_event_wl_data_source_cancelled(target)
         return true
     }
     @discardableResult
@@ -129,7 +131,7 @@ package extension WaylandResourceHandle where Interface == WlDataSourceServer {
             return false
         }
         precondition(supportsDndDropPerformed, "wl_data_source.dnd_drop_performed requires version 3")
-        unsafe wl_data_source_send_dnd_drop_performed(target)
+        unsafe swift_wayland_server_event_wl_data_source_dnd_drop_performed(target)
         return true
     }
     @discardableResult
@@ -138,7 +140,7 @@ package extension WaylandResourceHandle where Interface == WlDataSourceServer {
             return false
         }
         precondition(supportsDndFinished, "wl_data_source.dnd_finished requires version 3")
-        unsafe wl_data_source_send_dnd_finished(target)
+        unsafe swift_wayland_server_event_wl_data_source_dnd_finished(target)
         return true
     }
     @discardableResult
@@ -147,7 +149,7 @@ package extension WaylandResourceHandle where Interface == WlDataSourceServer {
             return false
         }
         precondition(supportsAction, "wl_data_source.action requires version 3")
-        unsafe wl_data_source_send_action(target, dnd_action.rawValue)
+        unsafe swift_wayland_server_event_wl_data_source_action(target, dnd_action.rawValue)
         return true
     }
 }

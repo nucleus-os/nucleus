@@ -5,7 +5,9 @@ package import WaylandServerC
 package import WaylandServer
 package enum ZwpFullscreenShellModeFeedbackV1Server: WaylandServerInterface {
     package typealias Requests = AnyObject
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         unsafe vtable.initialize(to: 0)
@@ -15,13 +17,13 @@ package enum ZwpFullscreenShellModeFeedbackV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_fullscreen_shell_mode_feedback_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendModeSuccessful(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_fullscreen_shell_mode_feedback_v1_send_mode_successful(target)
+        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_mode_successful(target)
     }
     package static func sendModeFailed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_fullscreen_shell_mode_feedback_v1_send_mode_failed(target)
+        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_mode_failed(target)
     }
     package static func sendPresentCancelled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_fullscreen_shell_mode_feedback_v1_send_present_cancelled(target)
+        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_present_cancelled(target)
     }
 }
 package extension WaylandResourceHandle where Interface == ZwpFullscreenShellModeFeedbackV1Server {
@@ -30,7 +32,7 @@ package extension WaylandResourceHandle where Interface == ZwpFullscreenShellMod
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_fullscreen_shell_mode_feedback_v1_send_mode_successful(target)
+        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_mode_successful(target)
         return true
     }
     @discardableResult
@@ -38,7 +40,7 @@ package extension WaylandResourceHandle where Interface == ZwpFullscreenShellMod
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_fullscreen_shell_mode_feedback_v1_send_mode_failed(target)
+        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_mode_failed(target)
         return true
     }
     @discardableResult
@@ -46,7 +48,7 @@ package extension WaylandResourceHandle where Interface == ZwpFullscreenShellMod
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_fullscreen_shell_mode_feedback_v1_send_present_cancelled(target)
+        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_present_cancelled(target)
         return true
     }
 }

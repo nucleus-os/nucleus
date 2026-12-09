@@ -6,7 +6,9 @@ package import WaylandServer
 package import WaylandProtocolTypes
 package enum WpImageDescriptionInfoV1Server: WaylandServerInterface {
     package typealias Requests = AnyObject
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         unsafe vtable.initialize(to: 0)
@@ -16,37 +18,37 @@ package enum WpImageDescriptionInfoV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_image_description_info_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wp_image_description_info_v1_send_done(target)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_done(target)
     }
     package static func sendIccFile(_ target: UnsafeMutablePointer<wl_resource>, icc: Int32, icc_size: UInt32) {
-        unsafe wp_image_description_info_v1_send_icc_file(target, icc, icc_size)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_icc_file(target, icc, icc_size)
     }
     package static func sendPrimaries(_ target: UnsafeMutablePointer<wl_resource>, r_x: Int32, r_y: Int32, g_x: Int32, g_y: Int32, b_x: Int32, b_y: Int32, w_x: Int32, w_y: Int32) {
-        unsafe wp_image_description_info_v1_send_primaries(target, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_primaries(target, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
     }
     package static func sendPrimariesNamed(_ target: UnsafeMutablePointer<wl_resource>, primaries: WpColorManagerV1Primaries) {
-        unsafe wp_image_description_info_v1_send_primaries_named(target, primaries.rawValue)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_primaries_named(target, primaries.rawValue)
     }
     package static func sendTfPower(_ target: UnsafeMutablePointer<wl_resource>, eexp: UInt32) {
-        unsafe wp_image_description_info_v1_send_tf_power(target, eexp)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_tf_power(target, eexp)
     }
     package static func sendTfNamed(_ target: UnsafeMutablePointer<wl_resource>, tf: WpColorManagerV1TransferFunction) {
-        unsafe wp_image_description_info_v1_send_tf_named(target, tf.rawValue)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_tf_named(target, tf.rawValue)
     }
     package static func sendLuminances(_ target: UnsafeMutablePointer<wl_resource>, min_lum: UInt32, max_lum: UInt32, reference_lum: UInt32) {
-        unsafe wp_image_description_info_v1_send_luminances(target, min_lum, max_lum, reference_lum)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_luminances(target, min_lum, max_lum, reference_lum)
     }
     package static func sendTargetPrimaries(_ target: UnsafeMutablePointer<wl_resource>, r_x: Int32, r_y: Int32, g_x: Int32, g_y: Int32, b_x: Int32, b_y: Int32, w_x: Int32, w_y: Int32) {
-        unsafe wp_image_description_info_v1_send_target_primaries(target, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_target_primaries(target, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
     }
     package static func sendTargetLuminance(_ target: UnsafeMutablePointer<wl_resource>, min_lum: UInt32, max_lum: UInt32) {
-        unsafe wp_image_description_info_v1_send_target_luminance(target, min_lum, max_lum)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_target_luminance(target, min_lum, max_lum)
     }
     package static func sendTargetMaxCll(_ target: UnsafeMutablePointer<wl_resource>, max_cll: UInt32) {
-        unsafe wp_image_description_info_v1_send_target_max_cll(target, max_cll)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_target_max_cll(target, max_cll)
     }
     package static func sendTargetMaxFall(_ target: UnsafeMutablePointer<wl_resource>, max_fall: UInt32) {
-        unsafe wp_image_description_info_v1_send_target_max_fall(target, max_fall)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_target_max_fall(target, max_fall)
     }
 }
 package extension WaylandResourceHandle where Interface == WpImageDescriptionInfoV1Server {
@@ -55,7 +57,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_done(target)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_done(target)
         return true
     }
     @discardableResult
@@ -63,7 +65,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_icc_file(target, icc, icc_size)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_icc_file(target, icc, icc_size)
         return true
     }
     @discardableResult
@@ -71,7 +73,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_primaries(target, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_primaries(target, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
         return true
     }
     @discardableResult
@@ -79,7 +81,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_primaries_named(target, primaries.rawValue)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_primaries_named(target, primaries.rawValue)
         return true
     }
     @discardableResult
@@ -87,7 +89,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_tf_power(target, eexp)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_tf_power(target, eexp)
         return true
     }
     @discardableResult
@@ -95,7 +97,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_tf_named(target, tf.rawValue)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_tf_named(target, tf.rawValue)
         return true
     }
     @discardableResult
@@ -103,7 +105,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_luminances(target, min_lum, max_lum, reference_lum)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_luminances(target, min_lum, max_lum, reference_lum)
         return true
     }
     @discardableResult
@@ -111,7 +113,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_target_primaries(target, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_target_primaries(target, r_x, r_y, g_x, g_y, b_x, b_y, w_x, w_y)
         return true
     }
     @discardableResult
@@ -119,7 +121,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_target_luminance(target, min_lum, max_lum)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_target_luminance(target, min_lum, max_lum)
         return true
     }
     @discardableResult
@@ -127,7 +129,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_target_max_cll(target, max_cll)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_target_max_cll(target, max_cll)
         return true
     }
     @discardableResult
@@ -135,7 +137,7 @@ package extension WaylandResourceHandle where Interface == WpImageDescriptionInf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_image_description_info_v1_send_target_max_fall(target, max_fall)
+        unsafe swift_wayland_server_event_wp_image_description_info_v1_target_max_fall(target, max_fall)
         return true
     }
 }

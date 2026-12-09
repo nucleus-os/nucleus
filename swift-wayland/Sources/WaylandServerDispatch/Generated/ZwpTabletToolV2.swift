@@ -15,7 +15,9 @@ package extension ZwpTabletToolV2Requests {
 }
 package enum ZwpTabletToolV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpTabletToolV2Requests
-    package nonisolated static let maximumVersion: Int32 = 2
+    package nonisolated static let protocolVersion: Int32 = 2
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_tablet_tool_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_tablet_tool_v2_requests(
@@ -28,61 +30,61 @@ package enum ZwpTabletToolV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_tablet_tool_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendType(_ target: UnsafeMutablePointer<wl_resource>, tool_type: ZwpTabletToolV2Type) {
-        unsafe zwp_tablet_tool_v2_send_type(target, tool_type.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_type(target, tool_type.rawValue)
     }
     package static func sendHardwareSerial(_ target: UnsafeMutablePointer<wl_resource>, hardware_serial_hi: UInt32, hardware_serial_lo: UInt32) {
-        unsafe zwp_tablet_tool_v2_send_hardware_serial(target, hardware_serial_hi, hardware_serial_lo)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_hardware_serial(target, hardware_serial_hi, hardware_serial_lo)
     }
     package static func sendHardwareIdWacom(_ target: UnsafeMutablePointer<wl_resource>, hardware_id_hi: UInt32, hardware_id_lo: UInt32) {
-        unsafe zwp_tablet_tool_v2_send_hardware_id_wacom(target, hardware_id_hi, hardware_id_lo)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_hardware_id_wacom(target, hardware_id_hi, hardware_id_lo)
     }
     package static func sendCapability(_ target: UnsafeMutablePointer<wl_resource>, capability: ZwpTabletToolV2Capability) {
-        unsafe zwp_tablet_tool_v2_send_capability(target, capability.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_capability(target, capability.rawValue)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_tool_v2_send_done(target)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_done(target)
     }
     package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_tool_v2_send_removed(target)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_removed(target)
     }
     package static func sendProximityIn(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, tablet: UnsafeMutablePointer<wl_resource>?, surface: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_tablet_tool_v2_send_proximity_in(target, serial, tablet, surface)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_proximity_in(target, serial, tablet, surface)
     }
     package static func sendProximityOut(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_tool_v2_send_proximity_out(target)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_proximity_out(target)
     }
     package static func sendDown(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe zwp_tablet_tool_v2_send_down(target, serial)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_down(target, serial)
     }
     package static func sendUp(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_tool_v2_send_up(target)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_up(target)
     }
     package static func sendMotion(_ target: UnsafeMutablePointer<wl_resource>, x: Double, y: Double) {
-        unsafe zwp_tablet_tool_v2_send_motion(target, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_motion(target, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
     }
     package static func sendPressure(_ target: UnsafeMutablePointer<wl_resource>, pressure: UInt32) {
-        unsafe zwp_tablet_tool_v2_send_pressure(target, pressure)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_pressure(target, pressure)
     }
     package static func sendDistance(_ target: UnsafeMutablePointer<wl_resource>, distance: UInt32) {
-        unsafe zwp_tablet_tool_v2_send_distance(target, distance)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_distance(target, distance)
     }
     package static func sendTilt(_ target: UnsafeMutablePointer<wl_resource>, tilt_x: Double, tilt_y: Double) {
-        unsafe zwp_tablet_tool_v2_send_tilt(target, swift_wayland_fixed_from_double(tilt_x), swift_wayland_fixed_from_double(tilt_y))
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_tilt(target, swift_wayland_fixed_from_double(tilt_x), swift_wayland_fixed_from_double(tilt_y))
     }
     package static func sendRotation(_ target: UnsafeMutablePointer<wl_resource>, degrees: Double) {
-        unsafe zwp_tablet_tool_v2_send_rotation(target, swift_wayland_fixed_from_double(degrees))
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_rotation(target, swift_wayland_fixed_from_double(degrees))
     }
     package static func sendSlider(_ target: UnsafeMutablePointer<wl_resource>, position: Int32) {
-        unsafe zwp_tablet_tool_v2_send_slider(target, position)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_slider(target, position)
     }
     package static func sendWheel(_ target: UnsafeMutablePointer<wl_resource>, degrees: Double, clicks: Int32) {
-        unsafe zwp_tablet_tool_v2_send_wheel(target, swift_wayland_fixed_from_double(degrees), clicks)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_wheel(target, swift_wayland_fixed_from_double(degrees), clicks)
     }
     package static func sendButton(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, button: UInt32, state: ZwpTabletToolV2ButtonState) {
-        unsafe zwp_tablet_tool_v2_send_button(target, serial, button, state.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_button(target, serial, button, state.rawValue)
     }
     package static func sendFrame(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32) {
-        unsafe zwp_tablet_tool_v2_send_frame(target, time)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_frame(target, time)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletToolV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -113,7 +115,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_type(target, tool_type.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_type(target, tool_type.rawValue)
         return true
     }
     @discardableResult
@@ -121,7 +123,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_hardware_serial(target, hardware_serial_hi, hardware_serial_lo)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_hardware_serial(target, hardware_serial_hi, hardware_serial_lo)
         return true
     }
     @discardableResult
@@ -129,7 +131,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_hardware_id_wacom(target, hardware_id_hi, hardware_id_lo)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_hardware_id_wacom(target, hardware_id_hi, hardware_id_lo)
         return true
     }
     @discardableResult
@@ -137,7 +139,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_capability(target, capability.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_capability(target, capability.rawValue)
         return true
     }
     @discardableResult
@@ -145,7 +147,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_done(target)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_done(target)
         return true
     }
     @discardableResult
@@ -153,7 +155,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_removed(target)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_removed(target)
         return true
     }
     @discardableResult
@@ -167,7 +169,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let _event_surfaceResource = unsafe surface.resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_proximity_in(target, serial, _event_tabletResource, _event_surfaceResource)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_proximity_in(target, serial, _event_tabletResource, _event_surfaceResource)
         return true
     }
     @discardableResult
@@ -175,7 +177,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_proximity_out(target)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_proximity_out(target)
         return true
     }
     @discardableResult
@@ -183,7 +185,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_down(target, serial)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_down(target, serial)
         return true
     }
     @discardableResult
@@ -191,7 +193,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_up(target)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_up(target)
         return true
     }
     @discardableResult
@@ -199,7 +201,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_motion(target, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_motion(target, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
         return true
     }
     @discardableResult
@@ -207,7 +209,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_pressure(target, pressure)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_pressure(target, pressure)
         return true
     }
     @discardableResult
@@ -215,7 +217,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_distance(target, distance)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_distance(target, distance)
         return true
     }
     @discardableResult
@@ -223,7 +225,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_tilt(target, swift_wayland_fixed_from_double(tilt_x), swift_wayland_fixed_from_double(tilt_y))
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_tilt(target, swift_wayland_fixed_from_double(tilt_x), swift_wayland_fixed_from_double(tilt_y))
         return true
     }
     @discardableResult
@@ -231,7 +233,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_rotation(target, swift_wayland_fixed_from_double(degrees))
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_rotation(target, swift_wayland_fixed_from_double(degrees))
         return true
     }
     @discardableResult
@@ -239,7 +241,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_slider(target, position)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_slider(target, position)
         return true
     }
     @discardableResult
@@ -247,7 +249,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_wheel(target, swift_wayland_fixed_from_double(degrees), clicks)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_wheel(target, swift_wayland_fixed_from_double(degrees), clicks)
         return true
     }
     @discardableResult
@@ -255,7 +257,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_button(target, serial, button, state.rawValue)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_button(target, serial, button, state.rawValue)
         return true
     }
     @discardableResult
@@ -263,7 +265,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletToolV2Server
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_tool_v2_send_frame(target, time)
+        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_frame(target, time)
         return true
     }
 }

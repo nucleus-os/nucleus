@@ -19,7 +19,9 @@ package import WaylandProtocolTypes
 }
 package enum ZwpTextInputV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpTextInputV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_text_input_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_text_input_v1_requests(
@@ -41,43 +43,43 @@ package enum ZwpTextInputV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_text_input_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, surface: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_text_input_v1_send_enter(target, surface)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_enter(target, surface)
     }
     package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_text_input_v1_send_leave(target)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_leave(target)
     }
     package static func sendModifiersMap(_ target: UnsafeMutablePointer<wl_resource>, map: UnsafeMutablePointer<wl_array>?) {
-        unsafe zwp_text_input_v1_send_modifiers_map(target, map)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_modifiers_map(target, map)
     }
     package static func sendInputPanelState(_ target: UnsafeMutablePointer<wl_resource>, state: UInt32) {
-        unsafe zwp_text_input_v1_send_input_panel_state(target, state)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_input_panel_state(target, state)
     }
     package static func sendPreeditString(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, text: UnsafePointer<CChar>?, commit: UnsafePointer<CChar>?) {
-        unsafe zwp_text_input_v1_send_preedit_string(target, serial, text, commit)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_preedit_string(target, serial, text, commit)
     }
     package static func sendPreeditStyling(_ target: UnsafeMutablePointer<wl_resource>, index: UInt32, length: UInt32, style: ZwpTextInputV1PreeditStyle) {
-        unsafe zwp_text_input_v1_send_preedit_styling(target, index, length, style.rawValue)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_preedit_styling(target, index, length, style.rawValue)
     }
     package static func sendPreeditCursor(_ target: UnsafeMutablePointer<wl_resource>, index: Int32) {
-        unsafe zwp_text_input_v1_send_preedit_cursor(target, index)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_preedit_cursor(target, index)
     }
     package static func sendCommitString(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, text: UnsafePointer<CChar>?) {
-        unsafe zwp_text_input_v1_send_commit_string(target, serial, text)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_commit_string(target, serial, text)
     }
     package static func sendCursorPosition(_ target: UnsafeMutablePointer<wl_resource>, index: Int32, anchor: Int32) {
-        unsafe zwp_text_input_v1_send_cursor_position(target, index, anchor)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_cursor_position(target, index, anchor)
     }
     package static func sendDeleteSurroundingText(_ target: UnsafeMutablePointer<wl_resource>, index: Int32, length: UInt32) {
-        unsafe zwp_text_input_v1_send_delete_surrounding_text(target, index, length)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_delete_surrounding_text(target, index, length)
     }
     package static func sendKeysym(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, sym: UInt32, state: UInt32, modifiers: UInt32) {
-        unsafe zwp_text_input_v1_send_keysym(target, serial, time, sym, state, modifiers)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_keysym(target, serial, time, sym, state, modifiers)
     }
     package static func sendLanguage(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, language: UnsafePointer<CChar>?) {
-        unsafe zwp_text_input_v1_send_language(target, serial, language)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_language(target, serial, language)
     }
     package static func sendTextDirection(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, direction: ZwpTextInputV1TextDirection) {
-        unsafe zwp_text_input_v1_send_text_direction(target, serial, direction.rawValue)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_text_direction(target, serial, direction.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTextInputV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -161,7 +163,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let _event_surfaceResource = unsafe surface.resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_enter(target, _event_surfaceResource)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_enter(target, _event_surfaceResource)
         return true
     }
     @discardableResult
@@ -169,7 +171,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_leave(target)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_leave(target)
         return true
     }
     @discardableResult
@@ -178,7 +180,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
             return false
         }
         return unsafe withWaylandEventArray(map) { _event_mapArray in
-            unsafe zwp_text_input_v1_send_modifiers_map(target, _event_mapArray)
+            unsafe swift_wayland_server_event_zwp_text_input_v1_modifiers_map(target, _event_mapArray)
             return true
         }
     }
@@ -187,7 +189,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_input_panel_state(target, state)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_input_panel_state(target, state)
         return true
     }
     @discardableResult
@@ -197,7 +199,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         }
         return unsafe withWaylandEventCString(text) { _event_textCString in
             return unsafe withWaylandEventCString(commit) { _event_commitCString in
-                unsafe zwp_text_input_v1_send_preedit_string(target, serial, _event_textCString, _event_commitCString)
+                unsafe swift_wayland_server_event_zwp_text_input_v1_preedit_string(target, serial, _event_textCString, _event_commitCString)
                 return true
             }
         }
@@ -207,7 +209,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_preedit_styling(target, index, length, style.rawValue)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_preedit_styling(target, index, length, style.rawValue)
         return true
     }
     @discardableResult
@@ -215,7 +217,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_preedit_cursor(target, index)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_preedit_cursor(target, index)
         return true
     }
     @discardableResult
@@ -224,7 +226,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
             return false
         }
         return unsafe withWaylandEventCString(text) { _event_textCString in
-            unsafe zwp_text_input_v1_send_commit_string(target, serial, _event_textCString)
+            unsafe swift_wayland_server_event_zwp_text_input_v1_commit_string(target, serial, _event_textCString)
             return true
         }
     }
@@ -233,7 +235,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_cursor_position(target, index, anchor)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_cursor_position(target, index, anchor)
         return true
     }
     @discardableResult
@@ -241,7 +243,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_delete_surrounding_text(target, index, length)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_delete_surrounding_text(target, index, length)
         return true
     }
     @discardableResult
@@ -249,7 +251,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_keysym(target, serial, time, sym, state, modifiers)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_keysym(target, serial, time, sym, state, modifiers)
         return true
     }
     @discardableResult
@@ -258,7 +260,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
             return false
         }
         return unsafe withWaylandEventCString(language) { _event_languageCString in
-            unsafe zwp_text_input_v1_send_language(target, serial, _event_languageCString)
+            unsafe swift_wayland_server_event_zwp_text_input_v1_language(target, serial, _event_languageCString)
             return true
         }
     }
@@ -267,7 +269,7 @@ package extension WaylandResourceHandle where Interface == ZwpTextInputV1Server 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_text_input_v1_send_text_direction(target, serial, direction.rawValue)
+        unsafe swift_wayland_server_event_zwp_text_input_v1_text_direction(target, serial, direction.rawValue)
         return true
     }
 }

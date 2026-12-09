@@ -18,7 +18,9 @@ package extension ExtWorkspaceHandleV1Requests {
 }
 package enum ExtWorkspaceHandleV1Server: WaylandServerInterface {
     package typealias Requests = any ExtWorkspaceHandleV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_workspace_handle_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_workspace_handle_v1_requests(
@@ -34,22 +36,22 @@ package enum ExtWorkspaceHandleV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_workspace_handle_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendId(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafePointer<CChar>?) {
-        unsafe ext_workspace_handle_v1_send_id(target, id)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_id(target, id)
     }
     package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe ext_workspace_handle_v1_send_name(target, name)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_name(target, name)
     }
     package static func sendCoordinates(_ target: UnsafeMutablePointer<wl_resource>, coordinates: UnsafeMutablePointer<wl_array>?) {
-        unsafe ext_workspace_handle_v1_send_coordinates(target, coordinates)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_coordinates(target, coordinates)
     }
     package static func sendState(_ target: UnsafeMutablePointer<wl_resource>, state: ExtWorkspaceHandleV1State) {
-        unsafe ext_workspace_handle_v1_send_state(target, state.rawValue)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_state(target, state.rawValue)
     }
     package static func sendCapabilities(_ target: UnsafeMutablePointer<wl_resource>, capabilities: ExtWorkspaceHandleV1WorkspaceCapabilities) {
-        unsafe ext_workspace_handle_v1_send_capabilities(target, capabilities.rawValue)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_capabilities(target, capabilities.rawValue)
     }
     package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_workspace_handle_v1_send_removed(target)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_removed(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtWorkspaceHandleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -99,7 +101,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceHandleV1S
             return false
         }
         return unsafe withWaylandEventCString(id) { _event_idCString in
-            unsafe ext_workspace_handle_v1_send_id(target, _event_idCString)
+            unsafe swift_wayland_server_event_ext_workspace_handle_v1_id(target, _event_idCString)
             return true
         }
     }
@@ -109,7 +111,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceHandleV1S
             return false
         }
         return unsafe withWaylandEventCString(name) { _event_nameCString in
-            unsafe ext_workspace_handle_v1_send_name(target, _event_nameCString)
+            unsafe swift_wayland_server_event_ext_workspace_handle_v1_name(target, _event_nameCString)
             return true
         }
     }
@@ -119,7 +121,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceHandleV1S
             return false
         }
         return unsafe withWaylandEventArray(coordinates) { _event_coordinatesArray in
-            unsafe ext_workspace_handle_v1_send_coordinates(target, _event_coordinatesArray)
+            unsafe swift_wayland_server_event_ext_workspace_handle_v1_coordinates(target, _event_coordinatesArray)
             return true
         }
     }
@@ -128,7 +130,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceHandleV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_workspace_handle_v1_send_state(target, state.rawValue)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_state(target, state.rawValue)
         return true
     }
     @discardableResult
@@ -136,7 +138,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceHandleV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_workspace_handle_v1_send_capabilities(target, capabilities.rawValue)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_capabilities(target, capabilities.rawValue)
         return true
     }
     @discardableResult
@@ -144,7 +146,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceHandleV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_workspace_handle_v1_send_removed(target)
+        unsafe swift_wayland_server_event_ext_workspace_handle_v1_removed(target)
         return true
     }
 }

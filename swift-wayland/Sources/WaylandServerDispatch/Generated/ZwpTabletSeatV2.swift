@@ -13,7 +13,9 @@ package extension ZwpTabletSeatV2Requests {
 }
 package enum ZwpTabletSeatV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpTabletSeatV2Requests
-    package nonisolated static let maximumVersion: Int32 = 2
+    package nonisolated static let protocolVersion: Int32 = 2
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_tablet_seat_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_tablet_seat_v2_requests(
@@ -25,13 +27,13 @@ package enum ZwpTabletSeatV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_tablet_seat_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendTabletAdded(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_tablet_seat_v2_send_tablet_added(target, id)
+        unsafe swift_wayland_server_event_zwp_tablet_seat_v2_tablet_added(target, id)
     }
     package static func sendToolAdded(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_tablet_seat_v2_send_tool_added(target, id)
+        unsafe swift_wayland_server_event_zwp_tablet_seat_v2_tool_added(target, id)
     }
     package static func sendPadAdded(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_tablet_seat_v2_send_pad_added(target, id)
+        unsafe swift_wayland_server_event_zwp_tablet_seat_v2_pad_added(target, id)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletSeatV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -59,7 +61,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletSeatV2Server
         guard let _event_idResource = unsafe id.resource else {
             return false
         }
-        unsafe zwp_tablet_seat_v2_send_tablet_added(target, _event_idResource)
+        unsafe swift_wayland_server_event_zwp_tablet_seat_v2_tablet_added(target, _event_idResource)
         return true
     }
     @discardableResult
@@ -91,7 +93,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletSeatV2Server
         guard let _event_idResource = unsafe id.resource else {
             return false
         }
-        unsafe zwp_tablet_seat_v2_send_tool_added(target, _event_idResource)
+        unsafe swift_wayland_server_event_zwp_tablet_seat_v2_tool_added(target, _event_idResource)
         return true
     }
     @discardableResult
@@ -123,7 +125,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletSeatV2Server
         guard let _event_idResource = unsafe id.resource else {
             return false
         }
-        unsafe zwp_tablet_seat_v2_send_pad_added(target, _event_idResource)
+        unsafe swift_wayland_server_event_zwp_tablet_seat_v2_pad_added(target, _event_idResource)
         return true
     }
     @discardableResult

@@ -20,7 +20,9 @@ package extension ZwpInputMethodV2Requests {
 }
 package enum ZwpInputMethodV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpInputMethodV2Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_input_method_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_input_method_v2_requests(
@@ -38,25 +40,25 @@ package enum ZwpInputMethodV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_input_method_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendActivate(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_input_method_v2_send_activate(target)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_activate(target)
     }
     package static func sendDeactivate(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_input_method_v2_send_deactivate(target)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_deactivate(target)
     }
     package static func sendSurroundingText(_ target: UnsafeMutablePointer<wl_resource>, text: UnsafePointer<CChar>?, cursor: UInt32, anchor: UInt32) {
-        unsafe zwp_input_method_v2_send_surrounding_text(target, text, cursor, anchor)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_surrounding_text(target, text, cursor, anchor)
     }
     package static func sendTextChangeCause(_ target: UnsafeMutablePointer<wl_resource>, cause: ZwpTextInputV3ChangeCause) {
-        unsafe zwp_input_method_v2_send_text_change_cause(target, cause.rawValue)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_text_change_cause(target, cause.rawValue)
     }
     package static func sendContentType(_ target: UnsafeMutablePointer<wl_resource>, hint: ZwpTextInputV3ContentHint, purpose: ZwpTextInputV3ContentPurpose) {
-        unsafe zwp_input_method_v2_send_content_type(target, hint.rawValue, purpose.rawValue)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_content_type(target, hint.rawValue, purpose.rawValue)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_input_method_v2_send_done(target)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_done(target)
     }
     package static func sendUnavailable(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_input_method_v2_send_unavailable(target)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_unavailable(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpInputMethodV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -117,7 +119,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV2Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_v2_send_activate(target)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_activate(target)
         return true
     }
     @discardableResult
@@ -125,7 +127,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV2Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_v2_send_deactivate(target)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_deactivate(target)
         return true
     }
     @discardableResult
@@ -134,7 +136,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV2Serve
             return false
         }
         return unsafe withWaylandEventCString(text) { _event_textCString in
-            unsafe zwp_input_method_v2_send_surrounding_text(target, _event_textCString, cursor, anchor)
+            unsafe swift_wayland_server_event_zwp_input_method_v2_surrounding_text(target, _event_textCString, cursor, anchor)
             return true
         }
     }
@@ -143,7 +145,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV2Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_v2_send_text_change_cause(target, cause.rawValue)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_text_change_cause(target, cause.rawValue)
         return true
     }
     @discardableResult
@@ -151,7 +153,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV2Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_v2_send_content_type(target, hint.rawValue, purpose.rawValue)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_content_type(target, hint.rawValue, purpose.rawValue)
         return true
     }
     @discardableResult
@@ -159,7 +161,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV2Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_v2_send_done(target)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_done(target)
         return true
     }
     @discardableResult
@@ -167,7 +169,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV2Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_method_v2_send_unavailable(target)
+        unsafe swift_wayland_server_event_zwp_input_method_v2_unavailable(target)
         return true
     }
 }

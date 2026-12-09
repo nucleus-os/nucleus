@@ -5,7 +5,9 @@ package import WaylandServerC
 package import WaylandServer
 package enum ZwpInputMethodV1Server: WaylandServerInterface {
     package typealias Requests = AnyObject
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         unsafe vtable.initialize(to: 0)
@@ -15,10 +17,10 @@ package enum ZwpInputMethodV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_input_method_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendActivate(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_input_method_v1_send_activate(target, id)
+        unsafe swift_wayland_server_event_zwp_input_method_v1_activate(target, id)
     }
     package static func sendDeactivate(_ target: UnsafeMutablePointer<wl_resource>, context: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_input_method_v1_send_deactivate(target, context)
+        unsafe swift_wayland_server_event_zwp_input_method_v1_deactivate(target, context)
     }
 }
 package extension WaylandResourceHandle where Interface == ZwpInputMethodV1Server {
@@ -30,7 +32,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV1Serve
         guard let _event_idResource = unsafe id.resource else {
             return false
         }
-        unsafe zwp_input_method_v1_send_activate(target, _event_idResource)
+        unsafe swift_wayland_server_event_zwp_input_method_v1_activate(target, _event_idResource)
         return true
     }
     @discardableResult
@@ -62,7 +64,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputMethodV1Serve
         guard let _event_contextResource = unsafe context.resource else {
             return false
         }
-        unsafe zwp_input_method_v1_send_deactivate(target, _event_contextResource)
+        unsafe swift_wayland_server_event_zwp_input_method_v1_deactivate(target, _event_contextResource)
         return true
     }
 }

@@ -27,7 +27,9 @@ package extension XdgToplevelRequests {
 }
 package enum XdgToplevelServer: WaylandServerInterface {
     package typealias Requests = any XdgToplevelRequests
-    package nonisolated static let maximumVersion: Int32 = 7
+    package nonisolated static let protocolVersion: Int32 = 7
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xdg_toplevel_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xdg_toplevel_requests(
@@ -52,16 +54,16 @@ package enum XdgToplevelServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_xdg_toplevel(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32, states: UnsafeMutablePointer<wl_array>?) {
-        unsafe xdg_toplevel_send_configure(target, width, height, states)
+        unsafe swift_wayland_server_event_xdg_toplevel_configure(target, width, height, states)
     }
     package static func sendClose(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe xdg_toplevel_send_close(target)
+        unsafe swift_wayland_server_event_xdg_toplevel_close(target)
     }
     package static func sendConfigureBounds(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32) {
-        unsafe xdg_toplevel_send_configure_bounds(target, width, height)
+        unsafe swift_wayland_server_event_xdg_toplevel_configure_bounds(target, width, height)
     }
     package static func sendWmCapabilities(_ target: UnsafeMutablePointer<wl_resource>, capabilities: UnsafeMutablePointer<wl_array>?) {
-        unsafe xdg_toplevel_send_wm_capabilities(target, capabilities)
+        unsafe swift_wayland_server_event_xdg_toplevel_wm_capabilities(target, capabilities)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgToplevelRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -177,7 +179,7 @@ package extension WaylandResourceHandle where Interface == XdgToplevelServer {
             return false
         }
         return unsafe withWaylandEventArray(states) { _event_statesArray in
-            unsafe xdg_toplevel_send_configure(target, width, height, _event_statesArray)
+            unsafe swift_wayland_server_event_xdg_toplevel_configure(target, width, height, _event_statesArray)
             return true
         }
     }
@@ -186,7 +188,7 @@ package extension WaylandResourceHandle where Interface == XdgToplevelServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe xdg_toplevel_send_close(target)
+        unsafe swift_wayland_server_event_xdg_toplevel_close(target)
         return true
     }
     @discardableResult
@@ -195,7 +197,7 @@ package extension WaylandResourceHandle where Interface == XdgToplevelServer {
             return false
         }
         precondition(supportsConfigureBounds, "xdg_toplevel.configure_bounds requires version 4")
-        unsafe xdg_toplevel_send_configure_bounds(target, width, height)
+        unsafe swift_wayland_server_event_xdg_toplevel_configure_bounds(target, width, height)
         return true
     }
     @discardableResult
@@ -205,7 +207,7 @@ package extension WaylandResourceHandle where Interface == XdgToplevelServer {
         }
         precondition(supportsWmCapabilities, "xdg_toplevel.wm_capabilities requires version 5")
         return unsafe withWaylandEventArray(capabilities) { _event_capabilitiesArray in
-            unsafe xdg_toplevel_send_wm_capabilities(target, _event_capabilitiesArray)
+            unsafe swift_wayland_server_event_xdg_toplevel_wm_capabilities(target, _event_capabilitiesArray)
             return true
         }
     }

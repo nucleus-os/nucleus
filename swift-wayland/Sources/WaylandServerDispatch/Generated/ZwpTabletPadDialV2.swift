@@ -14,7 +14,9 @@ package extension ZwpTabletPadDialV2Requests {
 }
 package enum ZwpTabletPadDialV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpTabletPadDialV2Requests
-    package nonisolated static let maximumVersion: Int32 = 2
+    package nonisolated static let protocolVersion: Int32 = 2
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_dial_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_tablet_pad_dial_v2_requests(
@@ -27,10 +29,10 @@ package enum ZwpTabletPadDialV2Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_tablet_pad_dial_v2(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDelta(_ target: UnsafeMutablePointer<wl_resource>, value120: Int32) {
-        unsafe zwp_tablet_pad_dial_v2_send_delta(target, value120)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_dial_v2_delta(target, value120)
     }
     package static func sendFrame(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32) {
-        unsafe zwp_tablet_pad_dial_v2_send_frame(target, time)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_dial_v2_frame(target, time)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletPadDialV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -61,7 +63,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadDialV2Ser
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_dial_v2_send_delta(target, value120)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_dial_v2_delta(target, value120)
         return true
     }
     @discardableResult
@@ -69,7 +71,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletPadDialV2Ser
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_pad_dial_v2_send_frame(target, time)
+        unsafe swift_wayland_server_event_zwp_tablet_pad_dial_v2_frame(target, time)
         return true
     }
 }

@@ -16,7 +16,9 @@ package extension ZxdgToplevelDecorationV1Requests {
 }
 package enum ZxdgToplevelDecorationV1Server: WaylandServerInterface {
     package typealias Requests = any ZxdgToplevelDecorationV1Requests
-    package nonisolated static let maximumVersion: Int32 = 2
+    package nonisolated static let protocolVersion: Int32 = 2
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zxdg_toplevel_decoration_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zxdg_toplevel_decoration_v1_requests(
@@ -30,7 +32,7 @@ package enum ZxdgToplevelDecorationV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zxdg_toplevel_decoration_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, mode: ZxdgToplevelDecorationV1Mode) {
-        unsafe zxdg_toplevel_decoration_v1_send_configure(target, mode.rawValue)
+        unsafe swift_wayland_server_event_zxdg_toplevel_decoration_v1_configure(target, mode.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgToplevelDecorationV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -67,7 +69,7 @@ package extension WaylandResourceHandle where Interface == ZxdgToplevelDecoratio
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zxdg_toplevel_decoration_v1_send_configure(target, mode.rawValue)
+        unsafe swift_wayland_server_event_zxdg_toplevel_decoration_v1_configure(target, mode.rawValue)
         return true
     }
 }

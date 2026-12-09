@@ -13,7 +13,9 @@ package extension ZwlrOutputModeV1Requests {
 }
 package enum ZwlrOutputModeV1Server: WaylandServerInterface {
     package typealias Requests = any ZwlrOutputModeV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwlr_output_mode_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwlr_output_mode_v1_requests(
@@ -25,16 +27,16 @@ package enum ZwlrOutputModeV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwlr_output_mode_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendSize(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32) {
-        unsafe zwlr_output_mode_v1_send_size(target, width, height)
+        unsafe swift_wayland_server_event_zwlr_output_mode_v1_size(target, width, height)
     }
     package static func sendRefresh(_ target: UnsafeMutablePointer<wl_resource>, refresh: Int32) {
-        unsafe zwlr_output_mode_v1_send_refresh(target, refresh)
+        unsafe swift_wayland_server_event_zwlr_output_mode_v1_refresh(target, refresh)
     }
     package static func sendPreferred(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwlr_output_mode_v1_send_preferred(target)
+        unsafe swift_wayland_server_event_zwlr_output_mode_v1_preferred(target)
     }
     package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwlr_output_mode_v1_send_finished(target)
+        unsafe swift_wayland_server_event_zwlr_output_mode_v1_finished(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrOutputModeV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -59,7 +61,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputModeV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_mode_v1_send_size(target, width, height)
+        unsafe swift_wayland_server_event_zwlr_output_mode_v1_size(target, width, height)
         return true
     }
     @discardableResult
@@ -67,7 +69,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputModeV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_mode_v1_send_refresh(target, refresh)
+        unsafe swift_wayland_server_event_zwlr_output_mode_v1_refresh(target, refresh)
         return true
     }
     @discardableResult
@@ -75,7 +77,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputModeV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_mode_v1_send_preferred(target)
+        unsafe swift_wayland_server_event_zwlr_output_mode_v1_preferred(target)
         return true
     }
     @discardableResult
@@ -83,7 +85,7 @@ package extension WaylandResourceHandle where Interface == ZwlrOutputModeV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_output_mode_v1_send_finished(target)
+        unsafe swift_wayland_server_event_zwlr_output_mode_v1_finished(target)
         return true
     }
 }

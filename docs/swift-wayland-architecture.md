@@ -23,22 +23,22 @@ end-to-end loopback tests protect their ABI agreement.
 
 Core interfaces come from the distribution's libwayland, which may be older
 than the vendored `wayland.xml`; extension interfaces are the package's own,
-generated at the XML's version. A core listener is therefore asserted to be a
-prefix of the generated mirror, since protocols only append events, and each
-client interface's `maximumVersion` is the lower of its XML version
-(`protocolVersion`) and the loaded libwayland's `wl_interface` version. The
-registry never binds above it, so a compositor never sends an event the loaded
-libwayland cannot decode. Each generated C module links the libwayland its
-header is written against.
+generated at the XML's version. The XML is the newest libwayland release, so
+every core request and event exists in the generated code wherever it runs,
+and each interface offers the lower of its XML version (`protocolVersion`)
+and the loaded libwayland's `wl_interface` version (`maximumVersion`): a
+global never advertises above it and a client never binds above it. On
+Ubuntu 26.04's libwayland 1.24, `wl_surface` stops at version 6 and
+`get_release` is never reached; on a 1.26 system it is offered and works.
 
-The build uses Ubuntu's libwayland: its headers and library from
-`libwayland-dev` and its `wayland-scanner` from `libwayland-bin`, the same
-libwayland the shipped packages run against. `wayland.xml` is vendored under
-`Protocols/wayland` at that libwayland's release, because the generated core
-dispatch calls the `wl_*_send_*` helpers its headers declare; the scanner
-generates only the extension protocols, because libwayland provides the core
-interfaces. Moving to a newer libwayland vendors its `wayland.xml` and
-regenerates in the same change.
+Nothing generated depends on the installed headers' version. Client requests
+marshal through `wl_proxy_marshal_flags` and server events post through
+`wl_resource_post_event`, both by opcode, from non-variadic façades generated
+from the XML; request and event tables are first-party structures. A core
+listener is asserted to be a prefix of the generated mirror, since protocols
+only append events. The build uses Ubuntu's libwayland (`libwayland-dev`,
+`libwayland-bin` for `wayland-scanner`), which generates only the extension
+protocols, because libwayland provides the core interfaces.
 
 Generated output is committed and reproduced with:
 

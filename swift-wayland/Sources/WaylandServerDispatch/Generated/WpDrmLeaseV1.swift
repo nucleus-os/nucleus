@@ -13,7 +13,9 @@ package extension WpDrmLeaseV1Requests {
 }
 package enum WpDrmLeaseV1Server: WaylandServerInterface {
     package typealias Requests = any WpDrmLeaseV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_drm_lease_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_drm_lease_v1_requests(
@@ -25,10 +27,10 @@ package enum WpDrmLeaseV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_drm_lease_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendLeaseFd(_ target: UnsafeMutablePointer<wl_resource>, leased_fd: Int32) {
-        unsafe wp_drm_lease_v1_send_lease_fd(target, leased_fd)
+        unsafe swift_wayland_server_event_wp_drm_lease_v1_lease_fd(target, leased_fd)
     }
     package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wp_drm_lease_v1_send_finished(target)
+        unsafe swift_wayland_server_event_wp_drm_lease_v1_finished(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpDrmLeaseV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -53,7 +55,7 @@ package extension WaylandResourceHandle where Interface == WpDrmLeaseV1Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_drm_lease_v1_send_lease_fd(target, leased_fd)
+        unsafe swift_wayland_server_event_wp_drm_lease_v1_lease_fd(target, leased_fd)
         return true
     }
     @discardableResult
@@ -61,7 +63,7 @@ package extension WaylandResourceHandle where Interface == WpDrmLeaseV1Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_drm_lease_v1_send_finished(target)
+        unsafe swift_wayland_server_event_wp_drm_lease_v1_finished(target)
         return true
     }
 }

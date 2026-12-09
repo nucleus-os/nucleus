@@ -15,7 +15,9 @@ package extension ExtWorkspaceGroupHandleV1Requests {
 }
 package enum ExtWorkspaceGroupHandleV1Server: WaylandServerInterface {
     package typealias Requests = any ExtWorkspaceGroupHandleV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_workspace_group_handle_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_workspace_group_handle_v1_requests(
@@ -28,22 +30,22 @@ package enum ExtWorkspaceGroupHandleV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_workspace_group_handle_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendCapabilities(_ target: UnsafeMutablePointer<wl_resource>, capabilities: ExtWorkspaceGroupHandleV1GroupCapabilities) {
-        unsafe ext_workspace_group_handle_v1_send_capabilities(target, capabilities.rawValue)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_capabilities(target, capabilities.rawValue)
     }
     package static func sendOutputEnter(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe ext_workspace_group_handle_v1_send_output_enter(target, output)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_output_enter(target, output)
     }
     package static func sendOutputLeave(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe ext_workspace_group_handle_v1_send_output_leave(target, output)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_output_leave(target, output)
     }
     package static func sendWorkspaceEnter(_ target: UnsafeMutablePointer<wl_resource>, workspace: UnsafeMutablePointer<wl_resource>?) {
-        unsafe ext_workspace_group_handle_v1_send_workspace_enter(target, workspace)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_workspace_enter(target, workspace)
     }
     package static func sendWorkspaceLeave(_ target: UnsafeMutablePointer<wl_resource>, workspace: UnsafeMutablePointer<wl_resource>?) {
-        unsafe ext_workspace_group_handle_v1_send_workspace_leave(target, workspace)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_workspace_leave(target, workspace)
     }
     package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_workspace_group_handle_v1_send_removed(target)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_removed(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtWorkspaceGroupHandleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -74,7 +76,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceGroupHand
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_workspace_group_handle_v1_send_capabilities(target, capabilities.rawValue)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_capabilities(target, capabilities.rawValue)
         return true
     }
     @discardableResult
@@ -85,7 +87,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceGroupHand
         guard let _event_outputResource = unsafe output.resource else {
             return false
         }
-        unsafe ext_workspace_group_handle_v1_send_output_enter(target, _event_outputResource)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_output_enter(target, _event_outputResource)
         return true
     }
     @discardableResult
@@ -96,7 +98,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceGroupHand
         guard let _event_outputResource = unsafe output.resource else {
             return false
         }
-        unsafe ext_workspace_group_handle_v1_send_output_leave(target, _event_outputResource)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_output_leave(target, _event_outputResource)
         return true
     }
     @discardableResult
@@ -107,7 +109,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceGroupHand
         guard let _event_workspaceResource = unsafe workspace.resource else {
             return false
         }
-        unsafe ext_workspace_group_handle_v1_send_workspace_enter(target, _event_workspaceResource)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_workspace_enter(target, _event_workspaceResource)
         return true
     }
     @discardableResult
@@ -118,7 +120,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceGroupHand
         guard let _event_workspaceResource = unsafe workspace.resource else {
             return false
         }
-        unsafe ext_workspace_group_handle_v1_send_workspace_leave(target, _event_workspaceResource)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_workspace_leave(target, _event_workspaceResource)
         return true
     }
     @discardableResult
@@ -126,7 +128,7 @@ package extension WaylandResourceHandle where Interface == ExtWorkspaceGroupHand
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_workspace_group_handle_v1_send_removed(target)
+        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_removed(target)
         return true
     }
 }

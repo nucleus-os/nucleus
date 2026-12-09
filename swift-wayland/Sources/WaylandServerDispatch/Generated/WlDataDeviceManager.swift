@@ -6,15 +6,24 @@ package import WaylandServer
 @MainActor package protocol WlDataDeviceManagerRequests: AnyObject {
     func createDataSource(_ request: WaylandRequest<WlDataDeviceManagerServer>, id: WlNewId<WlDataSourceServer>)
     func getDataDevice(_ request: WaylandRequest<WlDataDeviceManagerServer>, id: WlNewId<WlDataDeviceServer>, seat: WaylandBorrowedObject<WlSeatServer>)
+    func release(_ request: WaylandRequest<WlDataDeviceManagerServer>)
+}
+package extension WlDataDeviceManagerRequests {
+    func release(_ request: WaylandRequest<WlDataDeviceManagerServer>) {
+        unsafe wl_resource_destroy(request.resource)
+    }
 }
 package enum WlDataDeviceManagerServer: WaylandServerInterface {
     package typealias Requests = any WlDataDeviceManagerRequests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 4
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_data_device_manager_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_data_device_manager_requests(
             create_data_source: createDataSource_impl,
-            get_data_device: getDataDevice_impl
+            get_data_device: getDataDevice_impl,
+            release: release_impl
         ))
         return UnsafeRawPointer(vtable)
     }()
@@ -31,13 +40,23 @@ package enum WlDataDeviceManagerServer: WaylandServerInterface {
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.createDataSource(WaylandRequest<WlDataDeviceManagerServer>(res), id: WlNewId<WlDataSourceServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(3))))
+        unsafe h.createDataSource(WaylandRequest<WlDataDeviceManagerServer>(res), id: WlNewId<WlDataSourceServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(4))))
     }
     private static let getDataDevice_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?, UInt32, UnsafeMutablePointer<wl_resource>?) -> Void = { client, res, id, seat in
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.getDataDevice(WaylandRequest<WlDataDeviceManagerServer>(res), id: WlNewId<WlDataDeviceServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(3))), seat: WaylandBorrowedObject<WlSeatServer>(seat!))
+        unsafe h.getDataDevice(WaylandRequest<WlDataDeviceManagerServer>(res), id: WlNewId<WlDataDeviceServer>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(4))), seat: WaylandBorrowedObject<WlSeatServer>(seat!))
+    }
+    private static let release_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?) -> Void = { _, res in
+        guard let res = unsafe res else {
+            return
+        }
+        if let h = unsafe handler(res) {
+            unsafe h.release(WaylandRequest<WlDataDeviceManagerServer>(res))
+        } else {
+            unsafe wl_resource_destroy(res)
+        }
     }
 }
 package extension WlNewId where Interface == WlDataDeviceManagerServer {

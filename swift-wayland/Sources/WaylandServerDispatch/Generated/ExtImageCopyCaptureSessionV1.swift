@@ -15,7 +15,9 @@ package extension ExtImageCopyCaptureSessionV1Requests {
 }
 package enum ExtImageCopyCaptureSessionV1Server: WaylandServerInterface {
     package typealias Requests = any ExtImageCopyCaptureSessionV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_image_copy_capture_session_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_image_copy_capture_session_v1_requests(
@@ -28,22 +30,22 @@ package enum ExtImageCopyCaptureSessionV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_image_copy_capture_session_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendBufferSize(_ target: UnsafeMutablePointer<wl_resource>, width: UInt32, height: UInt32) {
-        unsafe ext_image_copy_capture_session_v1_send_buffer_size(target, width, height)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_buffer_size(target, width, height)
     }
     package static func sendShmFormat(_ target: UnsafeMutablePointer<wl_resource>, format: WlShmFormat) {
-        unsafe ext_image_copy_capture_session_v1_send_shm_format(target, format.rawValue)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_shm_format(target, format.rawValue)
     }
     package static func sendDmabufDevice(_ target: UnsafeMutablePointer<wl_resource>, device: UnsafeMutablePointer<wl_array>?) {
-        unsafe ext_image_copy_capture_session_v1_send_dmabuf_device(target, device)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_dmabuf_device(target, device)
     }
     package static func sendDmabufFormat(_ target: UnsafeMutablePointer<wl_resource>, format: UInt32, modifiers: UnsafeMutablePointer<wl_array>?) {
-        unsafe ext_image_copy_capture_session_v1_send_dmabuf_format(target, format, modifiers)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_dmabuf_format(target, format, modifiers)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_image_copy_capture_session_v1_send_done(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_done(target)
     }
     package static func sendStopped(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_image_copy_capture_session_v1_send_stopped(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_stopped(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtImageCopyCaptureSessionV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -74,7 +76,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureSe
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_session_v1_send_buffer_size(target, width, height)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_buffer_size(target, width, height)
         return true
     }
     @discardableResult
@@ -82,7 +84,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureSe
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_session_v1_send_shm_format(target, format.rawValue)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_shm_format(target, format.rawValue)
         return true
     }
     @discardableResult
@@ -91,7 +93,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureSe
             return false
         }
         return unsafe withWaylandEventArray(device) { _event_deviceArray in
-            unsafe ext_image_copy_capture_session_v1_send_dmabuf_device(target, _event_deviceArray)
+            unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_dmabuf_device(target, _event_deviceArray)
             return true
         }
     }
@@ -101,7 +103,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureSe
             return false
         }
         return unsafe withWaylandEventArray(modifiers) { _event_modifiersArray in
-            unsafe ext_image_copy_capture_session_v1_send_dmabuf_format(target, format, _event_modifiersArray)
+            unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_dmabuf_format(target, format, _event_modifiersArray)
             return true
         }
     }
@@ -110,7 +112,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureSe
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_session_v1_send_done(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_done(target)
         return true
     }
     @discardableResult
@@ -118,7 +120,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureSe
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_session_v1_send_stopped(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_stopped(target)
         return true
     }
 }

@@ -14,7 +14,9 @@ package extension ZwpConfinedPointerV1Requests {
 }
 package enum ZwpConfinedPointerV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpConfinedPointerV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_confined_pointer_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_confined_pointer_v1_requests(
@@ -27,10 +29,10 @@ package enum ZwpConfinedPointerV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_confined_pointer_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendConfined(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_confined_pointer_v1_send_confined(target)
+        unsafe swift_wayland_server_event_zwp_confined_pointer_v1_confined(target)
     }
     package static func sendUnconfined(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_confined_pointer_v1_send_unconfined(target)
+        unsafe swift_wayland_server_event_zwp_confined_pointer_v1_unconfined(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpConfinedPointerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -61,7 +63,7 @@ package extension WaylandResourceHandle where Interface == ZwpConfinedPointerV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_confined_pointer_v1_send_confined(target)
+        unsafe swift_wayland_server_event_zwp_confined_pointer_v1_confined(target)
         return true
     }
     @discardableResult
@@ -69,7 +71,7 @@ package extension WaylandResourceHandle where Interface == ZwpConfinedPointerV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_confined_pointer_v1_send_unconfined(target)
+        unsafe swift_wayland_server_event_zwp_confined_pointer_v1_unconfined(target)
         return true
     }
 }

@@ -13,7 +13,9 @@ package extension WlBufferRequests {
 }
 package enum WlBufferServer: WaylandServerInterface {
     package typealias Requests = any WlBufferRequests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_buffer_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_buffer_requests(
@@ -25,7 +27,7 @@ package enum WlBufferServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_buffer(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendRelease(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_buffer_send_release(target)
+        unsafe swift_wayland_server_event_wl_buffer_release(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlBufferRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -50,7 +52,7 @@ package extension WaylandResourceHandle where Interface == WlBufferServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_buffer_send_release(target)
+        unsafe swift_wayland_server_event_wl_buffer_release(target)
         return true
     }
 }

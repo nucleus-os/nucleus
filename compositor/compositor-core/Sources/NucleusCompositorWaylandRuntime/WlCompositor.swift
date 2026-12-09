@@ -85,8 +85,11 @@ final class WlCompositor {
     /// for every visible scene node.
     private var surfacesByRenderIOSurfaceID: [UInt32: WeakSurface] = [:]
     private var submittedFrames: [SubmittedFrameKey: SubmittedOutputFrame] = [:]
-    private var deferredBufferReleases: [UInt32: [WaylandResourceReference<WlBufferServer>]] =
-        [:]
+    private struct DeferredBufferRelease {
+        let buffer: WaylandResourceReference<WlBufferServer>
+        let callback: WaylandResourceReference<WlCallbackServer>?
+    }
+    private var deferredBufferReleases: [UInt32: [DeferredBufferRelease]] = [:]
 
     init(host: RouterHost) {
         self.host = host
@@ -94,13 +97,21 @@ final class WlCompositor {
 
     func deferBufferRelease(
         iosurfaceID: UInt32,
-        buffer: WaylandResourceReference<WlBufferServer>
+        buffer: WaylandResourceReference<WlBufferServer>,
+        callback: WaylandResourceReference<WlCallbackServer>?
     ) {
         guard iosurfaceID != 0 else {
             buffer.handle.sendRelease()
+            if let callback {
+                callback.handle.sendDone(callback_data: 0)
+                callback.destroy()
+            }
             return
         }
-        deferredBufferReleases[iosurfaceID, default: []].append(buffer)
+        deferredBufferReleases[iosurfaceID, default: []].append(
+            DeferredBufferRelease(
+                buffer: buffer,
+                callback: callback))
     }
 
     /// The renderer retired one imported generation under this stable IOSurface id.
@@ -113,7 +124,11 @@ final class WlCompositor {
         } else {
             deferredBufferReleases[iosurfaceID] = releases
         }
-        release.handle.sendRelease()
+        release.buffer.handle.sendRelease()
+        if let callback = release.callback {
+            callback.handle.sendDone(callback_data: 0)
+            callback.destroy()
+        }
     }
 
     /// Live wl_output advertisements, retained for the compositor's lifetime (the

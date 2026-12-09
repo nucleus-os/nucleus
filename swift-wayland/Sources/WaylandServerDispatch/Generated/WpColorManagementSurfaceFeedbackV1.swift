@@ -16,7 +16,9 @@ package extension WpColorManagementSurfaceFeedbackV1Requests {
 }
 package enum WpColorManagementSurfaceFeedbackV1Server: WaylandServerInterface {
     package typealias Requests = any WpColorManagementSurfaceFeedbackV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_color_management_surface_feedback_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_color_management_surface_feedback_v1_requests(
@@ -30,10 +32,10 @@ package enum WpColorManagementSurfaceFeedbackV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wp_color_management_surface_feedback_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendPreferredChanged(_ target: UnsafeMutablePointer<wl_resource>, identity: UInt32) {
-        unsafe wp_color_management_surface_feedback_v1_send_preferred_changed(target, identity)
+        unsafe swift_wayland_server_event_wp_color_management_surface_feedback_v1_preferred_changed(target, identity)
     }
     package static func sendPreferredChanged2(_ target: UnsafeMutablePointer<wl_resource>, identity_hi: UInt32, identity_lo: UInt32) {
-        unsafe wp_color_management_surface_feedback_v1_send_preferred_changed2(target, identity_hi, identity_lo)
+        unsafe swift_wayland_server_event_wp_color_management_surface_feedback_v1_preferred_changed2(target, identity_hi, identity_lo)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpColorManagementSurfaceFeedbackV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -76,7 +78,7 @@ package extension WaylandResourceHandle where Interface == WpColorManagementSurf
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wp_color_management_surface_feedback_v1_send_preferred_changed(target, identity)
+        unsafe swift_wayland_server_event_wp_color_management_surface_feedback_v1_preferred_changed(target, identity)
         return true
     }
     @discardableResult
@@ -85,7 +87,7 @@ package extension WaylandResourceHandle where Interface == WpColorManagementSurf
             return false
         }
         precondition(supportsPreferredChanged2, "wp_color_management_surface_feedback_v1.preferred_changed2 requires version 2")
-        unsafe wp_color_management_surface_feedback_v1_send_preferred_changed2(target, identity_hi, identity_lo)
+        unsafe swift_wayland_server_event_wp_color_management_surface_feedback_v1_preferred_changed2(target, identity_hi, identity_lo)
         return true
     }
 }

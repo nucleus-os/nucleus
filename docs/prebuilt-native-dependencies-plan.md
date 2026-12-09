@@ -1,6 +1,6 @@
 # Prebuilt Native Dependencies Plan
 
-Status: active; Phase 1 complete; Phase 2 landed and awaits its gate.
+Status: active; Phase 1 complete; Phases 2 and 3 landed and await their gates.
 
 ## Invariant
 
@@ -117,9 +117,14 @@ planner test covers the React Native producer tasks.
 libwayland is Ubuntu's (`libwayland-dev`, `libwayland-bin`) rather than a
 prebuilt, and its submodule is gone.
 
-Stop checking out the third-party native submodules (`core/third-party/skia`,
-Hermes, and React Native's native dependencies) in the verify jobs; only the
-`native-deps` jobs check them out, and only when they build.
+Landed: `tools/checkout-pinned-submodules.sh --without-native-sources` leaves
+out `core/third-party/skia`, Hermes, folly, glog, fmt, fast_float, and
+double-conversion, and every CI job checks out that way. A `native-deps` job
+checks them out only in its build step, when a prebuilt is missing. Planning
+reads none of them: Skia's DEPS is parsed when its materialization and
+source view run, and the macOS targets take Skia's headers from the prebuilt's
+`include/skia`, not the checkout. `react-native/third-party/react-native`
+stays, because the JavaScript packages and codegen read it.
 
 Gate: protected main's sweep passes without those submodules;
 `ci-architecture.md` and `collider-architecture.md` state the producer and

@@ -16,7 +16,9 @@ package extension ZwpLinuxDmabufV1Requests {
 }
 package enum ZwpLinuxDmabufV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpLinuxDmabufV1Requests
-    package nonisolated static let maximumVersion: Int32 = 6
+    package nonisolated static let protocolVersion: Int32 = 6
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_linux_dmabuf_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_linux_dmabuf_v1_requests(
@@ -31,10 +33,10 @@ package enum ZwpLinuxDmabufV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_linux_dmabuf_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendFormat(_ target: UnsafeMutablePointer<wl_resource>, format: UInt32) {
-        unsafe zwp_linux_dmabuf_v1_send_format(target, format)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_v1_format(target, format)
     }
     package static func sendModifier(_ target: UnsafeMutablePointer<wl_resource>, format: UInt32, modifier_hi: UInt32, modifier_lo: UInt32) {
-        unsafe zwp_linux_dmabuf_v1_send_modifier(target, format, modifier_hi, modifier_lo)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_v1_modifier(target, format, modifier_hi, modifier_lo)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpLinuxDmabufV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -83,7 +85,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_linux_dmabuf_v1_send_format(target, format)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_v1_format(target, format)
         return true
     }
     @discardableResult
@@ -92,7 +94,7 @@ package extension WaylandResourceHandle where Interface == ZwpLinuxDmabufV1Serve
             return false
         }
         precondition(supportsModifier, "zwp_linux_dmabuf_v1.modifier requires version 3")
-        unsafe zwp_linux_dmabuf_v1_send_modifier(target, format, modifier_hi, modifier_lo)
+        unsafe swift_wayland_server_event_zwp_linux_dmabuf_v1_modifier(target, format, modifier_hi, modifier_lo)
         return true
     }
 }

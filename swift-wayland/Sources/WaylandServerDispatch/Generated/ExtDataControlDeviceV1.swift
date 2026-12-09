@@ -16,7 +16,9 @@ package extension ExtDataControlDeviceV1Requests {
 }
 package enum ExtDataControlDeviceV1Server: WaylandServerInterface {
     package typealias Requests = any ExtDataControlDeviceV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_data_control_device_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_data_control_device_v1_requests(
@@ -30,16 +32,16 @@ package enum ExtDataControlDeviceV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_data_control_device_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDataOffer(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe ext_data_control_device_v1_send_data_offer(target, id)
+        unsafe swift_wayland_server_event_ext_data_control_device_v1_data_offer(target, id)
     }
     package static func sendSelection(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe ext_data_control_device_v1_send_selection(target, id)
+        unsafe swift_wayland_server_event_ext_data_control_device_v1_selection(target, id)
     }
     package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_data_control_device_v1_send_finished(target)
+        unsafe swift_wayland_server_event_ext_data_control_device_v1_finished(target)
     }
     package static func sendPrimarySelection(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe ext_data_control_device_v1_send_primary_selection(target, id)
+        unsafe swift_wayland_server_event_ext_data_control_device_v1_primary_selection(target, id)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtDataControlDeviceV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -79,7 +81,7 @@ package extension WaylandResourceHandle where Interface == ExtDataControlDeviceV
         guard let _event_idResource = unsafe id.resource else {
             return false
         }
-        unsafe ext_data_control_device_v1_send_data_offer(target, _event_idResource)
+        unsafe swift_wayland_server_event_ext_data_control_device_v1_data_offer(target, _event_idResource)
         return true
     }
     @discardableResult
@@ -117,7 +119,7 @@ package extension WaylandResourceHandle where Interface == ExtDataControlDeviceV
         } else {
             unsafe _event_idResource = nil
         }
-        unsafe ext_data_control_device_v1_send_selection(target, _event_idResource)
+        unsafe swift_wayland_server_event_ext_data_control_device_v1_selection(target, _event_idResource)
         return true
     }
     @discardableResult
@@ -125,7 +127,7 @@ package extension WaylandResourceHandle where Interface == ExtDataControlDeviceV
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_data_control_device_v1_send_finished(target)
+        unsafe swift_wayland_server_event_ext_data_control_device_v1_finished(target)
         return true
     }
     @discardableResult
@@ -142,7 +144,7 @@ package extension WaylandResourceHandle where Interface == ExtDataControlDeviceV
         } else {
             unsafe _event_idResource = nil
         }
-        unsafe ext_data_control_device_v1_send_primary_selection(target, _event_idResource)
+        unsafe swift_wayland_server_event_ext_data_control_device_v1_primary_selection(target, _event_idResource)
         return true
     }
 }

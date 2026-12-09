@@ -71,8 +71,6 @@ public enum CoreColliderRecipe {
         /// Where the DEPS checkouts are materialized, mirroring the paths
         /// Skia's own build names them by.
         package let materializationRoot: FilePath
-        /// What DEPS names, so a consumer attaches exactly those paths.
-        package let dependencies: [SkiaGitDependency]
         package let externalSources: ArtifactReference
         /// Skia's source root as the Linux and Android sandbox read it.
         package let sourceView: ArtifactReference
@@ -855,7 +853,6 @@ public enum CoreColliderRecipe {
     ) throws -> SkiaSourceArtifacts {
         let skia = root.appending("third-party/skia")
         let gnArchive = downloadRoot.appending("gn-linux-x86_64.zip")
-        let dependencies = try skiaGitDependencies(from: skia.appending("DEPS"))
         guard
             let gnURL = URL(
                 string:
@@ -911,7 +908,6 @@ public enum CoreColliderRecipe {
                     MaterializeSkiaDependenciesAction(
                         skia: skia,
                         destination: materializationRoot,
-                        dependencies: dependencies,
                         environment: environment)))
 
         var installBuilder = TaskBuilder(
@@ -951,12 +947,10 @@ public enum CoreColliderRecipe {
                     AssembleSkiaSourceViewAction(
                         skia: skia,
                         dependencies: materializationRoot,
-                        view: sourceViewPath,
-                        dependencyRoots: skiaDependencyRoots(dependencies))))
+                        view: sourceViewPath)))
         return SkiaSourceArtifacts(
             tasks: [download, sources, install, view],
             materializationRoot: materializationRoot,
-            dependencies: dependencies,
             externalSources: externalSources,
             sourceView: sourceView,
             sourceViewPath: sourceViewPath,
@@ -970,7 +964,7 @@ public enum CoreColliderRecipe {
             contentsOf: URL(fileURLWithPath: deps.string),
             encoding: .utf8)
         let expression =
-            #/(?m)^  ["']([^"']+)["']\s*:\s*["'](https://[^"']+)@([0-9a-f]{40})["']\s*,?\s*$/#
+            #/(?m)^  ["']([^"']+)["']\s*:\s*["']((?:https|file)://[^"']+)@([0-9a-f]{40})["']\s*,?\s*$/#
         var paths: Set<String> = []
         let dependencies = source.matches(of: expression).map { match in
             return SkiaGitDependency(

@@ -14,7 +14,9 @@ package extension ExtForeignToplevelListV1Requests {
 }
 package enum ExtForeignToplevelListV1Server: WaylandServerInterface {
     package typealias Requests = any ExtForeignToplevelListV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_foreign_toplevel_list_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_foreign_toplevel_list_v1_requests(
@@ -27,10 +29,10 @@ package enum ExtForeignToplevelListV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_foreign_toplevel_list_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendToplevel(_ target: UnsafeMutablePointer<wl_resource>, toplevel: UnsafeMutablePointer<wl_resource>?) {
-        unsafe ext_foreign_toplevel_list_v1_send_toplevel(target, toplevel)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_list_v1_toplevel(target, toplevel)
     }
     package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_foreign_toplevel_list_v1_send_finished(target)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_list_v1_finished(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtForeignToplevelListV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -64,7 +66,7 @@ package extension WaylandResourceHandle where Interface == ExtForeignToplevelLis
         guard let _event_toplevelResource = unsafe toplevel.resource else {
             return false
         }
-        unsafe ext_foreign_toplevel_list_v1_send_toplevel(target, _event_toplevelResource)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_list_v1_toplevel(target, _event_toplevelResource)
         return true
     }
     @discardableResult
@@ -93,7 +95,7 @@ package extension WaylandResourceHandle where Interface == ExtForeignToplevelLis
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_foreign_toplevel_list_v1_send_finished(target)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_list_v1_finished(target)
         return true
     }
 }

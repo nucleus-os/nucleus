@@ -128,7 +128,7 @@ jobs:
           submodules: false
       - &submodules
         name: Check out the pinned submodules
-        run: tools/checkout-pinned-submodules.sh
+        run: tools/checkout-pinned-submodules.sh --without-native-sources
       -
         name: Load vkms for the gpu-drm lane
         run: sudo modprobe vkms
@@ -283,7 +283,9 @@ jobs:
         if: ${{ steps.prebuilts.outcome == 'failure' }}
         env:
           NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
-        run: collider build native-deps && collider bootstrap native-deps
+        run: |
+          tools/checkout-pinned-submodules.sh
+          collider build native-deps && collider bootstrap native-deps
       - *subjects
       - *attest
       - *collect

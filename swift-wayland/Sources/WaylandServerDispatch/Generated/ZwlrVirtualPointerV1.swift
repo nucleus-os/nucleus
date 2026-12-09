@@ -22,7 +22,9 @@ package extension ZwlrVirtualPointerV1Requests {
 }
 package enum ZwlrVirtualPointerV1Server: WaylandServerInterface {
     package typealias Requests = any ZwlrVirtualPointerV1Requests
-    package nonisolated static let maximumVersion: Int32 = 2
+    package nonisolated static let protocolVersion: Int32 = 2
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwlr_virtual_pointer_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwlr_virtual_pointer_v1_requests(

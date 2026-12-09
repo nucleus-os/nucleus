@@ -15,7 +15,9 @@ package extension WlPointerRequests {
 }
 package enum WlPointerServer: WaylandServerInterface {
     package typealias Requests = any WlPointerRequests
-    package nonisolated static let maximumVersion: Int32 = 10
+    package nonisolated static let protocolVersion: Int32 = 11
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_pointer_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_pointer_requests(
@@ -28,37 +30,40 @@ package enum WlPointerServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_pointer(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?, surface_x: Double, surface_y: Double) {
-        unsafe wl_pointer_send_enter(target, serial, surface, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
+        unsafe swift_wayland_server_event_wl_pointer_enter(target, serial, surface, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
     }
     package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?) {
-        unsafe wl_pointer_send_leave(target, serial, surface)
+        unsafe swift_wayland_server_event_wl_pointer_leave(target, serial, surface)
     }
     package static func sendMotion(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, surface_x: Double, surface_y: Double) {
-        unsafe wl_pointer_send_motion(target, time, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
+        unsafe swift_wayland_server_event_wl_pointer_motion(target, time, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
     }
     package static func sendButton(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, button: UInt32, state: WlPointerButtonState) {
-        unsafe wl_pointer_send_button(target, serial, time, button, state.rawValue)
+        unsafe swift_wayland_server_event_wl_pointer_button(target, serial, time, button, state.rawValue)
     }
     package static func sendAxis(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, axis: WlPointerAxis, value: Double) {
-        unsafe wl_pointer_send_axis(target, time, axis.rawValue, swift_wayland_fixed_from_double(value))
+        unsafe swift_wayland_server_event_wl_pointer_axis(target, time, axis.rawValue, swift_wayland_fixed_from_double(value))
     }
     package static func sendFrame(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_pointer_send_frame(target)
+        unsafe swift_wayland_server_event_wl_pointer_frame(target)
     }
     package static func sendAxisSource(_ target: UnsafeMutablePointer<wl_resource>, axis_source: WlPointerAxisSource) {
-        unsafe wl_pointer_send_axis_source(target, axis_source.rawValue)
+        unsafe swift_wayland_server_event_wl_pointer_axis_source(target, axis_source.rawValue)
     }
     package static func sendAxisStop(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, axis: WlPointerAxis) {
-        unsafe wl_pointer_send_axis_stop(target, time, axis.rawValue)
+        unsafe swift_wayland_server_event_wl_pointer_axis_stop(target, time, axis.rawValue)
     }
     package static func sendAxisDiscrete(_ target: UnsafeMutablePointer<wl_resource>, axis: WlPointerAxis, discrete: Int32) {
-        unsafe wl_pointer_send_axis_discrete(target, axis.rawValue, discrete)
+        unsafe swift_wayland_server_event_wl_pointer_axis_discrete(target, axis.rawValue, discrete)
     }
     package static func sendAxisValue120(_ target: UnsafeMutablePointer<wl_resource>, axis: WlPointerAxis, value120: Int32) {
-        unsafe wl_pointer_send_axis_value120(target, axis.rawValue, value120)
+        unsafe swift_wayland_server_event_wl_pointer_axis_value120(target, axis.rawValue, value120)
     }
     package static func sendAxisRelativeDirection(_ target: UnsafeMutablePointer<wl_resource>, axis: WlPointerAxis, direction: WlPointerAxisRelativeDirection) {
-        unsafe wl_pointer_send_axis_relative_direction(target, axis.rawValue, direction.rawValue)
+        unsafe swift_wayland_server_event_wl_pointer_axis_relative_direction(target, axis.rawValue, direction.rawValue)
+    }
+    package static func sendWarp(_ target: UnsafeMutablePointer<wl_resource>, surface_x: Double, surface_y: Double) {
+        unsafe swift_wayland_server_event_wl_pointer_warp(target, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlPointerRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -120,6 +125,12 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
         }
         return version >= 9
     }
+    var supportsWarp: Bool {
+        guard let version else {
+            return false
+        }
+        return version >= 11
+    }
     @discardableResult
     func sendEnter(serial: UInt32, surface: WaylandResourceHandle<WlSurfaceServer>, surface_x: Double, surface_y: Double) -> Bool {
         guard let target = unsafe resource else {
@@ -128,7 +139,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
         guard let _event_surfaceResource = unsafe surface.resource else {
             return false
         }
-        unsafe wl_pointer_send_enter(target, serial, _event_surfaceResource, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
+        unsafe swift_wayland_server_event_wl_pointer_enter(target, serial, _event_surfaceResource, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
         return true
     }
     @discardableResult
@@ -139,7 +150,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
         guard let _event_surfaceResource = unsafe surface.resource else {
             return false
         }
-        unsafe wl_pointer_send_leave(target, serial, _event_surfaceResource)
+        unsafe swift_wayland_server_event_wl_pointer_leave(target, serial, _event_surfaceResource)
         return true
     }
     @discardableResult
@@ -147,7 +158,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_pointer_send_motion(target, time, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
+        unsafe swift_wayland_server_event_wl_pointer_motion(target, time, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
         return true
     }
     @discardableResult
@@ -155,7 +166,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_pointer_send_button(target, serial, time, button, state.rawValue)
+        unsafe swift_wayland_server_event_wl_pointer_button(target, serial, time, button, state.rawValue)
         return true
     }
     @discardableResult
@@ -163,7 +174,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_pointer_send_axis(target, time, axis.rawValue, swift_wayland_fixed_from_double(value))
+        unsafe swift_wayland_server_event_wl_pointer_axis(target, time, axis.rawValue, swift_wayland_fixed_from_double(value))
         return true
     }
     @discardableResult
@@ -172,7 +183,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
             return false
         }
         precondition(supportsFrame, "wl_pointer.frame requires version 5")
-        unsafe wl_pointer_send_frame(target)
+        unsafe swift_wayland_server_event_wl_pointer_frame(target)
         return true
     }
     @discardableResult
@@ -181,7 +192,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
             return false
         }
         precondition(supportsAxisSource, "wl_pointer.axis_source requires version 5")
-        unsafe wl_pointer_send_axis_source(target, axis_source.rawValue)
+        unsafe swift_wayland_server_event_wl_pointer_axis_source(target, axis_source.rawValue)
         return true
     }
     @discardableResult
@@ -190,7 +201,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
             return false
         }
         precondition(supportsAxisStop, "wl_pointer.axis_stop requires version 5")
-        unsafe wl_pointer_send_axis_stop(target, time, axis.rawValue)
+        unsafe swift_wayland_server_event_wl_pointer_axis_stop(target, time, axis.rawValue)
         return true
     }
     @discardableResult
@@ -199,7 +210,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
             return false
         }
         precondition(supportsAxisDiscrete, "wl_pointer.axis_discrete requires version 5")
-        unsafe wl_pointer_send_axis_discrete(target, axis.rawValue, discrete)
+        unsafe swift_wayland_server_event_wl_pointer_axis_discrete(target, axis.rawValue, discrete)
         return true
     }
     @discardableResult
@@ -208,7 +219,7 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
             return false
         }
         precondition(supportsAxisValue120, "wl_pointer.axis_value120 requires version 8")
-        unsafe wl_pointer_send_axis_value120(target, axis.rawValue, value120)
+        unsafe swift_wayland_server_event_wl_pointer_axis_value120(target, axis.rawValue, value120)
         return true
     }
     @discardableResult
@@ -217,7 +228,16 @@ package extension WaylandResourceHandle where Interface == WlPointerServer {
             return false
         }
         precondition(supportsAxisRelativeDirection, "wl_pointer.axis_relative_direction requires version 9")
-        unsafe wl_pointer_send_axis_relative_direction(target, axis.rawValue, direction.rawValue)
+        unsafe swift_wayland_server_event_wl_pointer_axis_relative_direction(target, axis.rawValue, direction.rawValue)
+        return true
+    }
+    @discardableResult
+    func sendWarp(surface_x: Double, surface_y: Double) -> Bool {
+        guard let target = unsafe resource else {
+            return false
+        }
+        precondition(supportsWarp, "wl_pointer.warp requires version 11")
+        unsafe swift_wayland_server_event_wl_pointer_warp(target, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
         return true
     }
 }

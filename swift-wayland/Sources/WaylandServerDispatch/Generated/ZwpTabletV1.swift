@@ -13,7 +13,9 @@ package extension ZwpTabletV1Requests {
 }
 package enum ZwpTabletV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpTabletV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_tablet_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_tablet_v1_requests(
@@ -25,19 +27,19 @@ package enum ZwpTabletV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_tablet_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe zwp_tablet_v1_send_name(target, name)
+        unsafe swift_wayland_server_event_zwp_tablet_v1_name(target, name)
     }
     package static func sendId(_ target: UnsafeMutablePointer<wl_resource>, vid: UInt32, pid: UInt32) {
-        unsafe zwp_tablet_v1_send_id(target, vid, pid)
+        unsafe swift_wayland_server_event_zwp_tablet_v1_id(target, vid, pid)
     }
     package static func sendPath(_ target: UnsafeMutablePointer<wl_resource>, path: UnsafePointer<CChar>?) {
-        unsafe zwp_tablet_v1_send_path(target, path)
+        unsafe swift_wayland_server_event_zwp_tablet_v1_path(target, path)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_v1_send_done(target)
+        unsafe swift_wayland_server_event_zwp_tablet_v1_done(target)
     }
     package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_tablet_v1_send_removed(target)
+        unsafe swift_wayland_server_event_zwp_tablet_v1_removed(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -63,7 +65,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV1Server {
             return false
         }
         return unsafe withWaylandEventCString(name) { _event_nameCString in
-            unsafe zwp_tablet_v1_send_name(target, _event_nameCString)
+            unsafe swift_wayland_server_event_zwp_tablet_v1_name(target, _event_nameCString)
             return true
         }
     }
@@ -72,7 +74,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV1Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_v1_send_id(target, vid, pid)
+        unsafe swift_wayland_server_event_zwp_tablet_v1_id(target, vid, pid)
         return true
     }
     @discardableResult
@@ -81,7 +83,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV1Server {
             return false
         }
         return unsafe withWaylandEventCString(path) { _event_pathCString in
-            unsafe zwp_tablet_v1_send_path(target, _event_pathCString)
+            unsafe swift_wayland_server_event_zwp_tablet_v1_path(target, _event_pathCString)
             return true
         }
     }
@@ -90,7 +92,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV1Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_v1_send_done(target)
+        unsafe swift_wayland_server_event_zwp_tablet_v1_done(target)
         return true
     }
     @discardableResult
@@ -98,7 +100,7 @@ package extension WaylandResourceHandle where Interface == ZwpTabletV1Server {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_tablet_v1_send_removed(target)
+        unsafe swift_wayland_server_event_zwp_tablet_v1_removed(target)
         return true
     }
 }

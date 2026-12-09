@@ -63,7 +63,7 @@ import Testing
         ["-C", fixture.checkout.path, "remote", "get-url", "origin"])
     let mismatched = SkiaGitDependency(
         relativePath: fixture.dependency.relativePath,
-        remote: fixture.root.appendingPathComponent("replacement.git").path,
+        remote: "file://" + fixture.root.appendingPathComponent("replacement.git").path,
         commit: fixture.dependency.commit)
 
     await #expect(throws: (any Error).self) {
@@ -192,7 +192,9 @@ private func makeSkiaDependencyFixture() throws -> SkiaDependencyFixture {
     try FileManager.default.createDirectory(
         at: checkout.deletingLastPathComponent(),
         withIntermediateDirectories: true)
-    _ = try runGit(["clone", remote.path, checkout.path])
+    // DEPS names remotes by URL, so the fixture's checkout is cloned from one.
+    let remoteURL = "file://" + remote.path
+    _ = try runGit(["clone", remoteURL, checkout.path])
     return SkiaDependencyFixture(
         root: root,
         skia: skia,
@@ -200,7 +202,7 @@ private func makeSkiaDependencyFixture() throws -> SkiaDependencyFixture {
         checkout: checkout,
         dependency: SkiaGitDependency(
             relativePath: "third_party/externals/example",
-            remote: remote.path,
+            remote: remoteURL,
             commit: pinnedObject))
 }
 
@@ -209,19 +211,29 @@ private func executeSkiaDependencyAction(
     destination: URL,
     dependency: SkiaGitDependency
 ) async throws {
+    try writeSkiaDEPS(
+        [(dependency.relativePath, "\(dependency.remote)@\(dependency.commit)")],
+        to: root)
     let runtime = ColliderRuntime()
     do {
         _ = try await runtime.execute(
             MaterializeSkiaDependenciesAction(
                 skia: FilePath(root.path),
                 destination: FilePath(destination.path),
-                dependencies: [dependency],
                 environment: ProcessInfo.processInfo.environment))
         await runtime.shutdown()
     } catch {
         await runtime.shutdown()
         throw error
     }
+}
+
+/// Writes a DEPS file naming each path at its pinned remote, in the layout the
+/// recipe parses.
+private func writeSkiaDEPS(_ entries: [(String, String)], to skia: URL) throws {
+    let lines = entries.map { "  \"\($0.0)\": \"\($0.1)\"," }
+    try Data(("deps = {\n" + lines.joined(separator: "\n") + "\n}\n").utf8)
+        .write(to: skia.appendingPathComponent("DEPS"))
 }
 
 private func runGit(_ arguments: [String]) throws -> String {
@@ -268,11 +280,14 @@ private func runGit(_ arguments: [String]) throws -> String {
     }
     let view = FilePath(directory.appendingPathComponent("view").path)
     let dependencies = FilePath("/materialized/skia")
+    let pin = "https://example.com/x.git@" + String(repeating: "1", count: 40)
+    try writeSkiaDEPS(
+        ["third_party/externals/libpng", "buildtools", "agents/shared"].map { ($0, pin) },
+        to: skia)
     let action = AssembleSkiaSourceViewAction(
         skia: FilePath(skia.path),
         dependencies: dependencies,
-        view: view,
-        dependencyRoots: ["third_party/externals", "buildtools", "agents/shared"])
+        view: view)
     let files = ColliderRuntime().actionFileSystem()
     try await action.execute(
         in: ActionContext(
@@ -304,11 +319,11 @@ private func runGit(_ arguments: [String]) throws -> String {
     #expect(
         !FileManager.default.fileExists(atPath: view.appending(".git").string))
 
+    try writeSkiaDEPS([("buildtools", pin), ("buildtools/vendored", pin)], to: skia)
     let nested = AssembleSkiaSourceViewAction(
         skia: FilePath(skia.path),
         dependencies: dependencies,
-        view: view,
-        dependencyRoots: ["buildtools", "buildtools/vendored"])
+        view: view)
     await #expect(throws: (any Error).self) {
         try await nested.execute(
             in: ActionContext(

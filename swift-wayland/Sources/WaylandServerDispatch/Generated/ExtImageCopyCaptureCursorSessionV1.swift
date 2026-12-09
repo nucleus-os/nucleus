@@ -15,7 +15,9 @@ package extension ExtImageCopyCaptureCursorSessionV1Requests {
 }
 package enum ExtImageCopyCaptureCursorSessionV1Server: WaylandServerInterface {
     package typealias Requests = any ExtImageCopyCaptureCursorSessionV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_image_copy_capture_cursor_session_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_image_copy_capture_cursor_session_v1_requests(
@@ -28,16 +30,16 @@ package enum ExtImageCopyCaptureCursorSessionV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_image_copy_capture_cursor_session_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_image_copy_capture_cursor_session_v1_send_enter(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_enter(target)
     }
     package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_image_copy_capture_cursor_session_v1_send_leave(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_leave(target)
     }
     package static func sendPosition(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32) {
-        unsafe ext_image_copy_capture_cursor_session_v1_send_position(target, x, y)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_position(target, x, y)
     }
     package static func sendHotspot(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32) {
-        unsafe ext_image_copy_capture_cursor_session_v1_send_hotspot(target, x, y)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_hotspot(target, x, y)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtImageCopyCaptureCursorSessionV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -68,7 +70,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureCu
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_cursor_session_v1_send_enter(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_enter(target)
         return true
     }
     @discardableResult
@@ -76,7 +78,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureCu
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_cursor_session_v1_send_leave(target)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_leave(target)
         return true
     }
     @discardableResult
@@ -84,7 +86,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureCu
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_cursor_session_v1_send_position(target, x, y)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_position(target, x, y)
         return true
     }
     @discardableResult
@@ -92,7 +94,7 @@ package extension WaylandResourceHandle where Interface == ExtImageCopyCaptureCu
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_image_copy_capture_cursor_session_v1_send_hotspot(target, x, y)
+        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_hotspot(target, x, y)
         return true
     }
 }

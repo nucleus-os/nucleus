@@ -19,7 +19,9 @@ package extension ExtSessionLockV1Requests {
 }
 package enum ExtSessionLockV1Server: WaylandServerInterface {
     package typealias Requests = any ExtSessionLockV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_session_lock_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_session_lock_v1_requests(
@@ -33,10 +35,10 @@ package enum ExtSessionLockV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_session_lock_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendLocked(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_session_lock_v1_send_locked(target)
+        unsafe swift_wayland_server_event_ext_session_lock_v1_locked(target)
     }
     package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_session_lock_v1_send_finished(target)
+        unsafe swift_wayland_server_event_ext_session_lock_v1_finished(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtSessionLockV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -77,7 +79,7 @@ package extension WaylandResourceHandle where Interface == ExtSessionLockV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_session_lock_v1_send_locked(target)
+        unsafe swift_wayland_server_event_ext_session_lock_v1_locked(target)
         return true
     }
     @discardableResult
@@ -85,7 +87,7 @@ package extension WaylandResourceHandle where Interface == ExtSessionLockV1Serve
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_session_lock_v1_send_finished(target)
+        unsafe swift_wayland_server_event_ext_session_lock_v1_finished(target)
         return true
     }
 }

@@ -82,6 +82,18 @@ extension WlSurface: WlSurfaceRequests {
         setOffset(x: x, y: y)
     }
 
+    func getRelease(
+        _ request: WaylandRequest<WlSurfaceServer>,
+        callback: WlNewId<WlCallbackServer>
+    ) {
+        guard installPendingReleaseCallback(callback) else {
+            request.postError(
+                .noBuffer,
+                message: "get_release without an attached buffer")
+            return
+        }
+    }
+
     func setBufferScale(
         _ request: WaylandRequest<WlSurfaceServer>,
         scale: Int32

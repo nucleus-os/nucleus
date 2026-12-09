@@ -15,7 +15,9 @@ package extension ZwlrGammaControlV1Requests {
 }
 package enum ZwlrGammaControlV1Server: WaylandServerInterface {
     package typealias Requests = any ZwlrGammaControlV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwlr_gamma_control_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwlr_gamma_control_v1_requests(
@@ -28,10 +30,10 @@ package enum ZwlrGammaControlV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwlr_gamma_control_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendGammaSize(_ target: UnsafeMutablePointer<wl_resource>, size: UInt32) {
-        unsafe zwlr_gamma_control_v1_send_gamma_size(target, size)
+        unsafe swift_wayland_server_event_zwlr_gamma_control_v1_gamma_size(target, size)
     }
     package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwlr_gamma_control_v1_send_failed(target)
+        unsafe swift_wayland_server_event_zwlr_gamma_control_v1_failed(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrGammaControlV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -62,7 +64,7 @@ package extension WaylandResourceHandle where Interface == ZwlrGammaControlV1Ser
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_gamma_control_v1_send_gamma_size(target, size)
+        unsafe swift_wayland_server_event_zwlr_gamma_control_v1_gamma_size(target, size)
         return true
     }
     @discardableResult
@@ -70,7 +72,7 @@ package extension WaylandResourceHandle where Interface == ZwlrGammaControlV1Ser
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwlr_gamma_control_v1_send_failed(target)
+        unsafe swift_wayland_server_event_zwlr_gamma_control_v1_failed(target)
         return true
     }
 }

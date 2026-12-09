@@ -14,7 +14,9 @@ package extension ZwpPrimarySelectionDeviceV1Requests {
 }
 package enum ZwpPrimarySelectionDeviceV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpPrimarySelectionDeviceV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_primary_selection_device_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_primary_selection_device_v1_requests(
@@ -27,10 +29,10 @@ package enum ZwpPrimarySelectionDeviceV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_primary_selection_device_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDataOffer(_ target: UnsafeMutablePointer<wl_resource>, offer: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_primary_selection_device_v1_send_data_offer(target, offer)
+        unsafe swift_wayland_server_event_zwp_primary_selection_device_v1_data_offer(target, offer)
     }
     package static func sendSelection(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe zwp_primary_selection_device_v1_send_selection(target, id)
+        unsafe swift_wayland_server_event_zwp_primary_selection_device_v1_selection(target, id)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpPrimarySelectionDeviceV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -64,7 +66,7 @@ package extension WaylandResourceHandle where Interface == ZwpPrimarySelectionDe
         guard let _event_offerResource = unsafe offer.resource else {
             return false
         }
-        unsafe zwp_primary_selection_device_v1_send_data_offer(target, _event_offerResource)
+        unsafe swift_wayland_server_event_zwp_primary_selection_device_v1_data_offer(target, _event_offerResource)
         return true
     }
     @discardableResult
@@ -102,7 +104,7 @@ package extension WaylandResourceHandle where Interface == ZwpPrimarySelectionDe
         } else {
             unsafe _event_idResource = nil
         }
-        unsafe zwp_primary_selection_device_v1_send_selection(target, _event_idResource)
+        unsafe swift_wayland_server_event_zwp_primary_selection_device_v1_selection(target, _event_idResource)
         return true
     }
 }

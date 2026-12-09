@@ -18,7 +18,9 @@ package extension WlDataOfferRequests {
 }
 package enum WlDataOfferServer: WaylandServerInterface {
     package typealias Requests = any WlDataOfferRequests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 4
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_data_offer_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_data_offer_requests(
@@ -34,13 +36,13 @@ package enum WlDataOfferServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_data_offer(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendOffer(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?) {
-        unsafe wl_data_offer_send_offer(target, mime_type)
+        unsafe swift_wayland_server_event_wl_data_offer_offer(target, mime_type)
     }
     package static func sendSourceActions(_ target: UnsafeMutablePointer<wl_resource>, source_actions: WlDataDeviceManagerDndAction) {
-        unsafe wl_data_offer_send_source_actions(target, source_actions.rawValue)
+        unsafe swift_wayland_server_event_wl_data_offer_source_actions(target, source_actions.rawValue)
     }
     package static func sendAction(_ target: UnsafeMutablePointer<wl_resource>, dnd_action: WlDataDeviceManagerDndAction) {
-        unsafe wl_data_offer_send_action(target, dnd_action.rawValue)
+        unsafe swift_wayland_server_event_wl_data_offer_action(target, dnd_action.rawValue)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlDataOfferRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -104,7 +106,7 @@ package extension WaylandResourceHandle where Interface == WlDataOfferServer {
             return false
         }
         return unsafe withWaylandEventCString(mime_type) { _event_mime_typeCString in
-            unsafe wl_data_offer_send_offer(target, _event_mime_typeCString)
+            unsafe swift_wayland_server_event_wl_data_offer_offer(target, _event_mime_typeCString)
             return true
         }
     }
@@ -114,7 +116,7 @@ package extension WaylandResourceHandle where Interface == WlDataOfferServer {
             return false
         }
         precondition(supportsSourceActions, "wl_data_offer.source_actions requires version 3")
-        unsafe wl_data_offer_send_source_actions(target, source_actions.rawValue)
+        unsafe swift_wayland_server_event_wl_data_offer_source_actions(target, source_actions.rawValue)
         return true
     }
     @discardableResult
@@ -123,7 +125,7 @@ package extension WaylandResourceHandle where Interface == WlDataOfferServer {
             return false
         }
         precondition(supportsAction, "wl_data_offer.action requires version 3")
-        unsafe wl_data_offer_send_action(target, dnd_action.rawValue)
+        unsafe swift_wayland_server_event_wl_data_offer_action(target, dnd_action.rawValue)
         return true
     }
 }

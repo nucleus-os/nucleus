@@ -13,7 +13,9 @@ package extension ZwpPointerGesturePinchV1Requests {
 }
 package enum ZwpPointerGesturePinchV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpPointerGesturePinchV1Requests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 3
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_pointer_gesture_pinch_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_pointer_gesture_pinch_v1_requests(
@@ -25,13 +27,13 @@ package enum ZwpPointerGesturePinchV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_pointer_gesture_pinch_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendBegin(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, surface: UnsafeMutablePointer<wl_resource>?, fingers: UInt32) {
-        unsafe zwp_pointer_gesture_pinch_v1_send_begin(target, serial, time, surface, fingers)
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_begin(target, serial, time, surface, fingers)
     }
     package static func sendUpdate(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, dx: Double, dy: Double, scale: Double, rotation: Double) {
-        unsafe zwp_pointer_gesture_pinch_v1_send_update(target, time, swift_wayland_fixed_from_double(dx), swift_wayland_fixed_from_double(dy), swift_wayland_fixed_from_double(scale), swift_wayland_fixed_from_double(rotation))
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_update(target, time, swift_wayland_fixed_from_double(dx), swift_wayland_fixed_from_double(dy), swift_wayland_fixed_from_double(scale), swift_wayland_fixed_from_double(rotation))
     }
     package static func sendEnd(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, cancelled: Int32) {
-        unsafe zwp_pointer_gesture_pinch_v1_send_end(target, serial, time, cancelled)
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_end(target, serial, time, cancelled)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpPointerGesturePinchV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -59,7 +61,7 @@ package extension WaylandResourceHandle where Interface == ZwpPointerGesturePinc
         guard let _event_surfaceResource = unsafe surface.resource else {
             return false
         }
-        unsafe zwp_pointer_gesture_pinch_v1_send_begin(target, serial, time, _event_surfaceResource, fingers)
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_begin(target, serial, time, _event_surfaceResource, fingers)
         return true
     }
     @discardableResult
@@ -67,7 +69,7 @@ package extension WaylandResourceHandle where Interface == ZwpPointerGesturePinc
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_pointer_gesture_pinch_v1_send_update(target, time, swift_wayland_fixed_from_double(dx), swift_wayland_fixed_from_double(dy), swift_wayland_fixed_from_double(scale), swift_wayland_fixed_from_double(rotation))
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_update(target, time, swift_wayland_fixed_from_double(dx), swift_wayland_fixed_from_double(dy), swift_wayland_fixed_from_double(scale), swift_wayland_fixed_from_double(rotation))
         return true
     }
     @discardableResult
@@ -75,7 +77,7 @@ package extension WaylandResourceHandle where Interface == ZwpPointerGesturePinc
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_pointer_gesture_pinch_v1_send_end(target, serial, time, cancelled)
+        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_end(target, serial, time, cancelled)
         return true
     }
 }

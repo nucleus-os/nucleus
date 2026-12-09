@@ -18,7 +18,9 @@ package import WaylandProtocolTypes
 }
 package enum WlShellSurfaceServer: WaylandServerInterface {
     package typealias Requests = any WlShellSurfaceRequests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_shell_surface_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_shell_surface_requests(
@@ -39,13 +41,13 @@ package enum WlShellSurfaceServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_shell_surface(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendPing(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe wl_shell_surface_send_ping(target, serial)
+        unsafe swift_wayland_server_event_wl_shell_surface_ping(target, serial)
     }
     package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, edges: WlShellSurfaceResize, width: Int32, height: Int32) {
-        unsafe wl_shell_surface_send_configure(target, edges.rawValue, width, height)
+        unsafe swift_wayland_server_event_wl_shell_surface_configure(target, edges.rawValue, width, height)
     }
     package static func sendPopupDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_shell_surface_send_popup_done(target)
+        unsafe swift_wayland_server_event_wl_shell_surface_popup_done(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlShellSurfaceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -120,7 +122,7 @@ package extension WaylandResourceHandle where Interface == WlShellSurfaceServer 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_shell_surface_send_ping(target, serial)
+        unsafe swift_wayland_server_event_wl_shell_surface_ping(target, serial)
         return true
     }
     @discardableResult
@@ -128,7 +130,7 @@ package extension WaylandResourceHandle where Interface == WlShellSurfaceServer 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_shell_surface_send_configure(target, edges.rawValue, width, height)
+        unsafe swift_wayland_server_event_wl_shell_surface_configure(target, edges.rawValue, width, height)
         return true
     }
     @discardableResult
@@ -136,7 +138,7 @@ package extension WaylandResourceHandle where Interface == WlShellSurfaceServer 
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_shell_surface_send_popup_done(target)
+        unsafe swift_wayland_server_event_wl_shell_surface_popup_done(target)
         return true
     }
 }

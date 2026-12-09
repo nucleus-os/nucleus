@@ -14,7 +14,9 @@ package extension ZwpPrimarySelectionOfferV1Requests {
 }
 package enum ZwpPrimarySelectionOfferV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpPrimarySelectionOfferV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_primary_selection_offer_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_primary_selection_offer_v1_requests(
@@ -27,7 +29,7 @@ package enum ZwpPrimarySelectionOfferV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_primary_selection_offer_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendOffer(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?) {
-        unsafe zwp_primary_selection_offer_v1_send_offer(target, mime_type)
+        unsafe swift_wayland_server_event_zwp_primary_selection_offer_v1_offer(target, mime_type)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpPrimarySelectionOfferV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -59,7 +61,7 @@ package extension WaylandResourceHandle where Interface == ZwpPrimarySelectionOf
             return false
         }
         return unsafe withWaylandEventCString(mime_type) { _event_mime_typeCString in
-            unsafe zwp_primary_selection_offer_v1_send_offer(target, _event_mime_typeCString)
+            unsafe swift_wayland_server_event_zwp_primary_selection_offer_v1_offer(target, _event_mime_typeCString)
             return true
         }
     }

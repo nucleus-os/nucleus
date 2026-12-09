@@ -13,7 +13,9 @@ package extension ZwpInputTimestampsV1Requests {
 }
 package enum ZwpInputTimestampsV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpInputTimestampsV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_input_timestamps_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_input_timestamps_v1_requests(
@@ -25,7 +27,7 @@ package enum ZwpInputTimestampsV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_input_timestamps_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendTimestamp(_ target: UnsafeMutablePointer<wl_resource>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32) {
-        unsafe zwp_input_timestamps_v1_send_timestamp(target, tv_sec_hi, tv_sec_lo, tv_nsec)
+        unsafe swift_wayland_server_event_zwp_input_timestamps_v1_timestamp(target, tv_sec_hi, tv_sec_lo, tv_nsec)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpInputTimestampsV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -50,7 +52,7 @@ package extension WaylandResourceHandle where Interface == ZwpInputTimestampsV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_input_timestamps_v1_send_timestamp(target, tv_sec_hi, tv_sec_lo, tv_nsec)
+        unsafe swift_wayland_server_event_zwp_input_timestamps_v1_timestamp(target, tv_sec_hi, tv_sec_lo, tv_nsec)
         return true
     }
 }

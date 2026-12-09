@@ -14,7 +14,9 @@ package extension WlOutputRequests {
 }
 package enum WlOutputServer: WaylandServerInterface {
     package typealias Requests = any WlOutputRequests
-    package nonisolated static let maximumVersion: Int32 = 4
+    package nonisolated static let protocolVersion: Int32 = 4
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_output_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_output_requests(
@@ -26,22 +28,22 @@ package enum WlOutputServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_output(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendGeometry(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, physical_width: Int32, physical_height: Int32, subpixel: WlOutputSubpixel, make: UnsafePointer<CChar>?, model: UnsafePointer<CChar>?, transform: WlOutputTransform) {
-        unsafe wl_output_send_geometry(target, x, y, physical_width, physical_height, Int32(bitPattern: subpixel.rawValue), make, model, Int32(bitPattern: transform.rawValue))
+        unsafe swift_wayland_server_event_wl_output_geometry(target, x, y, physical_width, physical_height, Int32(bitPattern: subpixel.rawValue), make, model, Int32(bitPattern: transform.rawValue))
     }
     package static func sendMode(_ target: UnsafeMutablePointer<wl_resource>, flags: WlOutputMode, width: Int32, height: Int32, refresh: Int32) {
-        unsafe wl_output_send_mode(target, flags.rawValue, width, height, refresh)
+        unsafe swift_wayland_server_event_wl_output_mode(target, flags.rawValue, width, height, refresh)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_output_send_done(target)
+        unsafe swift_wayland_server_event_wl_output_done(target)
     }
     package static func sendScale(_ target: UnsafeMutablePointer<wl_resource>, factor: Int32) {
-        unsafe wl_output_send_scale(target, factor)
+        unsafe swift_wayland_server_event_wl_output_scale(target, factor)
     }
     package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe wl_output_send_name(target, name)
+        unsafe swift_wayland_server_event_wl_output_name(target, name)
     }
     package static func sendDescription(_ target: UnsafeMutablePointer<wl_resource>, description: UnsafePointer<CChar>?) {
-        unsafe wl_output_send_description(target, description)
+        unsafe swift_wayland_server_event_wl_output_description(target, description)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlOutputRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -92,7 +94,7 @@ package extension WaylandResourceHandle where Interface == WlOutputServer {
         }
         return unsafe withWaylandEventCString(make) { _event_makeCString in
             return unsafe withWaylandEventCString(model) { _event_modelCString in
-                unsafe wl_output_send_geometry(target, x, y, physical_width, physical_height, Int32(bitPattern: subpixel.rawValue), _event_makeCString, _event_modelCString, Int32(bitPattern: transform.rawValue))
+                unsafe swift_wayland_server_event_wl_output_geometry(target, x, y, physical_width, physical_height, Int32(bitPattern: subpixel.rawValue), _event_makeCString, _event_modelCString, Int32(bitPattern: transform.rawValue))
                 return true
             }
         }
@@ -102,7 +104,7 @@ package extension WaylandResourceHandle where Interface == WlOutputServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_output_send_mode(target, flags.rawValue, width, height, refresh)
+        unsafe swift_wayland_server_event_wl_output_mode(target, flags.rawValue, width, height, refresh)
         return true
     }
     @discardableResult
@@ -111,7 +113,7 @@ package extension WaylandResourceHandle where Interface == WlOutputServer {
             return false
         }
         precondition(supportsDone, "wl_output.done requires version 2")
-        unsafe wl_output_send_done(target)
+        unsafe swift_wayland_server_event_wl_output_done(target)
         return true
     }
     @discardableResult
@@ -120,7 +122,7 @@ package extension WaylandResourceHandle where Interface == WlOutputServer {
             return false
         }
         precondition(supportsScale, "wl_output.scale requires version 2")
-        unsafe wl_output_send_scale(target, factor)
+        unsafe swift_wayland_server_event_wl_output_scale(target, factor)
         return true
     }
     @discardableResult
@@ -130,7 +132,7 @@ package extension WaylandResourceHandle where Interface == WlOutputServer {
         }
         precondition(supportsName, "wl_output.name requires version 4")
         return unsafe withWaylandEventCString(name) { _event_nameCString in
-            unsafe wl_output_send_name(target, _event_nameCString)
+            unsafe swift_wayland_server_event_wl_output_name(target, _event_nameCString)
             return true
         }
     }
@@ -141,7 +143,7 @@ package extension WaylandResourceHandle where Interface == WlOutputServer {
         }
         precondition(supportsDescription, "wl_output.description requires version 4")
         return unsafe withWaylandEventCString(description) { _event_descriptionCString in
-            unsafe wl_output_send_description(target, _event_descriptionCString)
+            unsafe swift_wayland_server_event_wl_output_description(target, _event_descriptionCString)
             return true
         }
     }

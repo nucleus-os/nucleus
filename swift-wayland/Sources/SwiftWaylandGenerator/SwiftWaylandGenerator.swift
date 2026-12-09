@@ -340,6 +340,46 @@ package enum SwiftWaylandGenerator {
                 }
             }
         }
+        if mode == .server {
+            out += """
+                /* Non-variadic event façades generated from the selected XML. They post
+                 * through wl_resource_post_event by opcode, so a core event newer than the
+                 * distribution's wayland-server-protocol.h compiles; the registry never
+                 * binds above the loaded libwayland's version, so it is never sent where
+                 * that libwayland cannot encode it. */
+
+                """
+            for proto in closure {
+                for iface in proto.interfaces {
+                    for (opcode, event) in iface.events.enumerated() {
+                        var parameters = ["struct wl_resource *swift_wayland_resource"]
+                        for argument in event.args {
+                            let type: String
+                            switch argument.type {
+                            case "int", "fd": type = "int32_t"
+                            case "uint": type = "uint32_t"
+                            case "fixed": type = "wl_fixed_t"
+                            case "string": type = "const char *"
+                            case "object", "new_id": type = "struct wl_resource *"
+                            case "array": type = "struct wl_array *"
+                            default:
+                                fatalError(
+                                    "unsupported server event argument type '\(argument.type)' in \(iface.name).\(event.name)"
+                                )
+                            }
+                            parameters.append("\(type) swift_wayland_arg_\(argument.name)")
+                        }
+                        let suffix = event.args.map { ", swift_wayland_arg_\($0.name)" }.joined()
+                        out += "static inline void\n"
+                        out += "swift_wayland_server_event_\(iface.name)_\(event.name)(\n"
+                        out += "    \(parameters.joined(separator: ", "))\n) {\n"
+                        out +=
+                            "    wl_resource_post_event(swift_wayland_resource, \(opcode)\(suffix));\n"
+                        out += "}\n\n"
+                    }
+                }
+            }
+        }
         out += """
             /* Interface-descriptor accessors — the client binds/creates by &<name>_interface; the server
              * reads them for globals. Expose each as a plain accessor so Swift gets a clean pointer. */
@@ -840,7 +880,14 @@ package enum SwiftWaylandGenerator {
                             "package typealias Requests = \(dispatchesRequests ? "any \(P)Requests" : "AnyObject")"
                         ]),
                         declaration([
-                            "package nonisolated static let maximumVersion: Int32 = \(iface.version)"
+                            "package nonisolated static let protocolVersion: Int32 = \(iface.version)"
+                        ]),
+                        // The loaded libwayland's interface may predate the XML,
+                        // and wl_global_create refuses a version above it, so a
+                        // global advertises no more than both allow.
+                        declaration([
+                            "package nonisolated static let maximumVersion: Int32 = unsafe min(",
+                            "    protocolVersion, descriptor.nativeInterface.pointee.version)",
                         ]),
                     ]
                     if dispatchesRequests {
@@ -902,7 +949,7 @@ package enum SwiftWaylandGenerator {
                         serverMembers.append(
                             declaration([
                                 "package static func send\(upperCamel(e.name))(\(sp.joined(separator: ", "))) {",
-                                "    unsafe \(iface.name)_send_\(e.name)(\(ca.joined(separator: ", ")))",
+                                "    unsafe swift_wayland_server_event_\(iface.name)_\(e.name)(\(ca.joined(separator: ", ")))",
                                 "}",
                             ]))
                     }
@@ -1089,7 +1136,7 @@ package enum SwiftWaylandGenerator {
                                 }
                             }
                             var body =
-                                "unsafe \(iface.name)_send_\(event.name)(\(callArguments.joined(separator: ", ")))\n"
+                                "unsafe swift_wayland_server_event_\(iface.name)_\(event.name)(\(callArguments.joined(separator: ", ")))\n"
                                 + "return true"
                             for argument in event.args.reversed() {
                                 let name = esc(argument.name)

@@ -13,7 +13,9 @@ package extension ExtForeignToplevelHandleV1Requests {
 }
 package enum ExtForeignToplevelHandleV1Server: WaylandServerInterface {
     package typealias Requests = any ExtForeignToplevelHandleV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_foreign_toplevel_handle_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_foreign_toplevel_handle_v1_requests(
@@ -25,19 +27,19 @@ package enum ExtForeignToplevelHandleV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_ext_foreign_toplevel_handle_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendClosed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_foreign_toplevel_handle_v1_send_closed(target)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_closed(target)
     }
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe ext_foreign_toplevel_handle_v1_send_done(target)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_done(target)
     }
     package static func sendTitle(_ target: UnsafeMutablePointer<wl_resource>, title: UnsafePointer<CChar>?) {
-        unsafe ext_foreign_toplevel_handle_v1_send_title(target, title)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_title(target, title)
     }
     package static func sendAppId(_ target: UnsafeMutablePointer<wl_resource>, app_id: UnsafePointer<CChar>?) {
-        unsafe ext_foreign_toplevel_handle_v1_send_app_id(target, app_id)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_app_id(target, app_id)
     }
     package static func sendIdentifier(_ target: UnsafeMutablePointer<wl_resource>, identifier: UnsafePointer<CChar>?) {
-        unsafe ext_foreign_toplevel_handle_v1_send_identifier(target, identifier)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_identifier(target, identifier)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtForeignToplevelHandleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -62,7 +64,7 @@ package extension WaylandResourceHandle where Interface == ExtForeignToplevelHan
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_foreign_toplevel_handle_v1_send_closed(target)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_closed(target)
         return true
     }
     @discardableResult
@@ -70,7 +72,7 @@ package extension WaylandResourceHandle where Interface == ExtForeignToplevelHan
         guard let target = unsafe resource else {
             return false
         }
-        unsafe ext_foreign_toplevel_handle_v1_send_done(target)
+        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_done(target)
         return true
     }
     @discardableResult
@@ -79,7 +81,7 @@ package extension WaylandResourceHandle where Interface == ExtForeignToplevelHan
             return false
         }
         return unsafe withWaylandEventCString(title) { _event_titleCString in
-            unsafe ext_foreign_toplevel_handle_v1_send_title(target, _event_titleCString)
+            unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_title(target, _event_titleCString)
             return true
         }
     }
@@ -89,7 +91,7 @@ package extension WaylandResourceHandle where Interface == ExtForeignToplevelHan
             return false
         }
         return unsafe withWaylandEventCString(app_id) { _event_app_idCString in
-            unsafe ext_foreign_toplevel_handle_v1_send_app_id(target, _event_app_idCString)
+            unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_app_id(target, _event_app_idCString)
             return true
         }
     }
@@ -99,7 +101,7 @@ package extension WaylandResourceHandle where Interface == ExtForeignToplevelHan
             return false
         }
         return unsafe withWaylandEventCString(identifier) { _event_identifierCString in
-            unsafe ext_foreign_toplevel_handle_v1_send_identifier(target, _event_identifierCString)
+            unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_identifier(target, _event_identifierCString)
             return true
         }
     }

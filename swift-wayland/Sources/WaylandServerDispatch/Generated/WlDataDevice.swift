@@ -16,7 +16,9 @@ package extension WlDataDeviceRequests {
 }
 package enum WlDataDeviceServer: WaylandServerInterface {
     package typealias Requests = any WlDataDeviceRequests
-    package nonisolated static let maximumVersion: Int32 = 3
+    package nonisolated static let protocolVersion: Int32 = 4
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_data_device_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_data_device_requests(
@@ -30,22 +32,22 @@ package enum WlDataDeviceServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_data_device(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDataOffer(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe wl_data_device_send_data_offer(target, id)
+        unsafe swift_wayland_server_event_wl_data_device_data_offer(target, id)
     }
     package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?, x: Double, y: Double, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe wl_data_device_send_enter(target, serial, surface, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), id)
+        unsafe swift_wayland_server_event_wl_data_device_enter(target, serial, surface, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), id)
     }
     package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_data_device_send_leave(target)
+        unsafe swift_wayland_server_event_wl_data_device_leave(target)
     }
     package static func sendMotion(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, x: Double, y: Double) {
-        unsafe wl_data_device_send_motion(target, time, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
+        unsafe swift_wayland_server_event_wl_data_device_motion(target, time, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
     }
     package static func sendDrop(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe wl_data_device_send_drop(target)
+        unsafe swift_wayland_server_event_wl_data_device_drop(target)
     }
     package static func sendSelection(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe wl_data_device_send_selection(target, id)
+        unsafe swift_wayland_server_event_wl_data_device_selection(target, id)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlDataDeviceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -85,7 +87,7 @@ package extension WaylandResourceHandle where Interface == WlDataDeviceServer {
         guard let _event_idResource = unsafe id.resource else {
             return false
         }
-        unsafe wl_data_device_send_data_offer(target, _event_idResource)
+        unsafe swift_wayland_server_event_wl_data_device_data_offer(target, _event_idResource)
         return true
     }
     @discardableResult
@@ -126,7 +128,7 @@ package extension WaylandResourceHandle where Interface == WlDataDeviceServer {
         } else {
             unsafe _event_idResource = nil
         }
-        unsafe wl_data_device_send_enter(target, serial, _event_surfaceResource, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), _event_idResource)
+        unsafe swift_wayland_server_event_wl_data_device_enter(target, serial, _event_surfaceResource, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), _event_idResource)
         return true
     }
     @discardableResult
@@ -134,7 +136,7 @@ package extension WaylandResourceHandle where Interface == WlDataDeviceServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_data_device_send_leave(target)
+        unsafe swift_wayland_server_event_wl_data_device_leave(target)
         return true
     }
     @discardableResult
@@ -142,7 +144,7 @@ package extension WaylandResourceHandle where Interface == WlDataDeviceServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_data_device_send_motion(target, time, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
+        unsafe swift_wayland_server_event_wl_data_device_motion(target, time, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
         return true
     }
     @discardableResult
@@ -150,7 +152,7 @@ package extension WaylandResourceHandle where Interface == WlDataDeviceServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_data_device_send_drop(target)
+        unsafe swift_wayland_server_event_wl_data_device_drop(target)
         return true
     }
     @discardableResult
@@ -167,7 +169,7 @@ package extension WaylandResourceHandle where Interface == WlDataDeviceServer {
         } else {
             unsafe _event_idResource = nil
         }
-        unsafe wl_data_device_send_selection(target, _event_idResource)
+        unsafe swift_wayland_server_event_wl_data_device_selection(target, _event_idResource)
         return true
     }
 }

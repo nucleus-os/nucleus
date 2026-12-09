@@ -14,7 +14,9 @@ package extension ZwpPrimarySelectionSourceV1Requests {
 }
 package enum ZwpPrimarySelectionSourceV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpPrimarySelectionSourceV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_primary_selection_source_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_primary_selection_source_v1_requests(
@@ -27,10 +29,10 @@ package enum ZwpPrimarySelectionSourceV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_zwp_primary_selection_source_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendSend(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?, fd: Int32) {
-        unsafe zwp_primary_selection_source_v1_send_send(target, mime_type, fd)
+        unsafe swift_wayland_server_event_zwp_primary_selection_source_v1_send(target, mime_type, fd)
     }
     package static func sendCancelled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe zwp_primary_selection_source_v1_send_cancelled(target)
+        unsafe swift_wayland_server_event_zwp_primary_selection_source_v1_cancelled(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpPrimarySelectionSourceV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -62,7 +64,7 @@ package extension WaylandResourceHandle where Interface == ZwpPrimarySelectionSo
             return false
         }
         return unsafe withWaylandEventCString(mime_type) { _event_mime_typeCString in
-            unsafe zwp_primary_selection_source_v1_send_send(target, _event_mime_typeCString, fd)
+            unsafe swift_wayland_server_event_zwp_primary_selection_source_v1_send(target, _event_mime_typeCString, fd)
             return true
         }
     }
@@ -71,7 +73,7 @@ package extension WaylandResourceHandle where Interface == ZwpPrimarySelectionSo
         guard let target = unsafe resource else {
             return false
         }
-        unsafe zwp_primary_selection_source_v1_send_cancelled(target)
+        unsafe swift_wayland_server_event_zwp_primary_selection_source_v1_cancelled(target)
         return true
     }
 }

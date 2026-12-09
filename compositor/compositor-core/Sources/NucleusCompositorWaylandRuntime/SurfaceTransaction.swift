@@ -15,6 +15,7 @@ struct SurfaceTransaction {
     let commitID: UInt64
     let bufferAttached: Bool
     let buffer: WaylandResourceReference<WlBufferServer>?
+    let releaseCallback: WaylandResourceReference<WlCallbackServer>?
     let offsetX: Int32
     let offsetY: Int32
     let bufferScale: Int32
@@ -48,6 +49,10 @@ struct SurfaceTransaction {
             bufferAttached:
                 bufferAttached || previous.bufferAttached,
             buffer: bufferAttached ? buffer : previous.buffer,
+            releaseCallback:
+                bufferAttached
+                ? releaseCallback
+                : previous.releaseCallback,
             offsetX:
                 bufferAttached ? offsetX : previous.offsetX,
             offsetY:

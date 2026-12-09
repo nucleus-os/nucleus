@@ -14,7 +14,9 @@ package extension XdgToplevelSessionV1Requests {
 }
 package enum XdgToplevelSessionV1Server: WaylandServerInterface {
     package typealias Requests = any XdgToplevelSessionV1Requests
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xdg_toplevel_session_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xdg_toplevel_session_v1_requests(
@@ -27,7 +29,7 @@ package enum XdgToplevelSessionV1Server: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_xdg_toplevel_session_v1(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendRestored(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe xdg_toplevel_session_v1_send_restored(target)
+        unsafe swift_wayland_server_event_xdg_toplevel_session_v1_restored(target)
     }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgToplevelSessionV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
@@ -58,7 +60,7 @@ package extension WaylandResourceHandle where Interface == XdgToplevelSessionV1S
         guard let target = unsafe resource else {
             return false
         }
-        unsafe xdg_toplevel_session_v1_send_restored(target)
+        unsafe swift_wayland_server_event_xdg_toplevel_session_v1_restored(target)
         return true
     }
 }

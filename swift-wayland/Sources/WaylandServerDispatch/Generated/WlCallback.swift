@@ -5,7 +5,9 @@ package import WaylandServerC
 package import WaylandServer
 package enum WlCallbackServer: WaylandServerInterface {
     package typealias Requests = AnyObject
-    package nonisolated static let maximumVersion: Int32 = 1
+    package nonisolated static let protocolVersion: Int32 = 1
+    package nonisolated static let maximumVersion: Int32 = unsafe min(
+        protocolVersion, descriptor.nativeInterface.pointee.version)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         unsafe vtable.initialize(to: 0)
@@ -15,7 +17,7 @@ package enum WlCallbackServer: WaylandServerInterface {
         nativeInterface: swift_wayland_iface_wl_callback(),
         nativeRequestVtable: nativeRequestVtable)
     package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>, callback_data: UInt32) {
-        unsafe wl_callback_send_done(target, callback_data)
+        unsafe swift_wayland_server_event_wl_callback_done(target, callback_data)
     }
 }
 package extension WaylandResourceHandle where Interface == WlCallbackServer {
@@ -24,7 +26,7 @@ package extension WaylandResourceHandle where Interface == WlCallbackServer {
         guard let target = unsafe resource else {
             return false
         }
-        unsafe wl_callback_send_done(target, callback_data)
+        unsafe swift_wayland_server_event_wl_callback_done(target, callback_data)
         return true
     }
 }
