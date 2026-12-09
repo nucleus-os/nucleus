@@ -120,7 +120,7 @@ jobs:
       - name: Run this role's test lanes
         uses: ./.github/actions/products
         with:
-          tasks: test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.libwayland-current.linux-x86_64 test.wayland-generator.linux-x86_64
+          tasks: test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.libwayland-current.linux-x86_64 test.wayland-generator.linux-x86_64 benchmark.core.linux-x86_64 benchmark.linux.linux-x86_64
           token: ${{ secrets.GITHUB_TOKEN }}
 
   # Each sanitizer builds its own debug tree, so they run beside the test

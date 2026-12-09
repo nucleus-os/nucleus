@@ -103,6 +103,13 @@ func Tasks() []task.Task {
 			Libraries: "wayland.libwayland-current",
 		}, linuxPrebuilt.Name)),
 	}
+	// Benchmarks: each run is recorded against the sources of the products
+	// it measured.
+	for _, benchmark := range [][2]string{{"core", "NucleusHeadlessBenchmarks"}, {"linux", "NucleusLinuxBenchmarks"}} {
+		tasks = append(tasks, swifttest.Task(linuxLane(swifttest.Lane{
+			Name: "benchmark." + benchmark[0] + ".linux-x86_64", Executables: []string{benchmark[1]}, Measure: true,
+		}, linuxPrebuilt.Name)))
+	}
 	for _, workload := range sanitized {
 		lane := linuxLane(swifttest.Lane{
 			Name:        "sanitize." + workload.sanitizer + "." + workload.name + ".linux-x86_64",

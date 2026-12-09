@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -53,6 +54,9 @@ type Lane struct {
 	// Executables are harness products the lane builds and runs in place of
 	// tests; each must exit zero.
 	Executables []string
+	// Measure builds the executables in release and runs each as a
+	// benchmark, writing its measurements under the lane's "results" tree.
+	Measure bool
 }
 
 // sanitizerOptions are each sanitizer's runtime options.
@@ -86,7 +90,7 @@ func Task(lane Lane) task.Task {
 		Role:    lane.Role,
 		Needs:   lane.needs(),
 		Recipe:  recipe,
-		Outputs: []string{"record"},
+		Outputs: lane.outputs(),
 		Tools:   tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			products, closure, err := lane.resolve(ctx, env)
@@ -116,6 +120,9 @@ func Task(lane Lane) task.Task {
 			}
 			if len(lane.Executables) > 0 {
 				arguments = append(arguments, "run=executables")
+			}
+			if lane.Measure {
+				arguments = append(arguments, "measure")
 			}
 			return identity.Inputs{
 				Arguments: arguments,
@@ -181,6 +188,20 @@ func Task(lane Lane) task.Task {
 				scratch += "-" + lane.Sanitizer
 				common = []string{"--package-path", env.Workspace, "--scratch-path", scratch, "--sanitize=" + lane.Sanitizer}
 			}
+			results := filepath.Join(directory, "results")
+			if lane.Measure {
+				// Measurements are of optimized code.
+				scratch += "-release"
+				common = []string{"--package-path", env.Workspace, "--scratch-path", scratch, "--configuration", "release"}
+				version := exec.CommandContext(ctx, swift, "--version")
+				version.Env = variables
+				reported, err := version.Output()
+				if err != nil {
+					return nil, fmt.Errorf("%s: read the Swift version: %w", lane.Name, err)
+				}
+				first, _, _ := strings.Cut(string(reported), "\n")
+				testVariables = append(slices.Clone(testVariables), "NUCLEUS_BENCHMARK_SWIFT_VERSION="+strings.TrimSpace(first))
+			}
 			native := append(skiainclude.Flags(skia), "-Xlinker", "-L"+filepath.Join(skia, "lib"))
 			if lane.Role == role.Linux {
 				// C and C++ targets import <swift/bridging>, which ships in the
@@ -219,7 +240,8 @@ func Task(lane Lane) task.Task {
 							Name: step, After: []string{step + ".build"}, Exclusive: true,
 							Command: process.Command{
 								Path: filepath.Join(strings.TrimSpace(string(bin)), product), Dir: env.Workspace,
-								Env: testVariables, Isolated: lane.Role == role.Linux,
+								Args: lane.runArguments(results, product),
+								Env:  testVariables, Isolated: lane.Role == role.Linux,
 							},
 						})
 					previous = step
@@ -267,9 +289,35 @@ func Task(lane Lane) task.Task {
 				return nil, err
 			}
 			output := filepath.Join(directory, "record.json")
-			return map[string]string{"record": output}, os.WriteFile(output, data, 0644)
+			if err := os.WriteFile(output, data, 0644); err != nil {
+				return nil, err
+			}
+			outputs := map[string]string{"record": output}
+			if lane.Measure {
+				outputs["results"] = filepath.Join(directory, "results.tar")
+				if err := archive.Write(results, outputs["results"]); err != nil {
+					return nil, err
+				}
+			}
+			return outputs, nil
 		},
 	}
+}
+
+func (lane Lane) outputs() []string {
+	if lane.Measure {
+		return []string{"record", "results"}
+	}
+	return []string{"record"}
+}
+
+// runArguments are an executable's arguments: a benchmark writes into its
+// own directory of the results tree.
+func (lane Lane) runArguments(results, product string) []string {
+	if !lane.Measure {
+		return nil
+	}
+	return []string{"--output", filepath.Join(results, product), "--iterations", "3"}
 }
 
 func (lane Lane) needs() []string {
