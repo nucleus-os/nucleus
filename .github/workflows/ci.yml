@@ -155,7 +155,8 @@ jobs:
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
       - name: Keep this job's SwiftPM trees
-        if: matrix.build_cache && env.PROTECTED == 'true'
+        # A failed test leaves a valid build tree; only a cancelled job may not.
+        if: ${{ !cancelled() && matrix.build_cache && env.PROTECTED == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .nucleus/swiftpm
