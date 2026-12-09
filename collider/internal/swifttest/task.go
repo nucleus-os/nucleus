@@ -271,16 +271,13 @@ func platform(owner string) string {
 	return "linux"
 }
 
-// renderNode is the DRM node the tests allocate on: the one
-// NUCLEUS_TEST_DRM_RENDER_NODE names, otherwise the first render node this
-// process can read and write, otherwise the first such primary node. vkms,
-// which hosted runners load, exposes only a primary node.
+// renderNode is the DRM render node the tests allocate on: the one
+// NUCLEUS_TEST_DRM_RENDER_NODE names, otherwise the first this process can
+// read and write. Its Vulkan device must be the node's GPU, which a software
+// driver over a display-only node such as vkms's is not.
 func renderNode() (string, error) {
-	render, _ := filepath.Glob("/dev/dri/renderD*")
-	primary, _ := filepath.Glob("/dev/dri/card*")
-	slices.Sort(render)
-	slices.Sort(primary)
-	candidates := append(render, primary...)
+	candidates, _ := filepath.Glob("/dev/dri/renderD*")
+	slices.Sort(candidates)
 	if explicit := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE"); explicit != "" {
 		candidates = []string{explicit}
 	}
@@ -294,7 +291,7 @@ func renderNode() (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", fmt.Errorf("the lane needs a readable and writable DRM node under /dev/dri; load vkms and grant its node, or set NUCLEUS_TEST_DRM_RENDER_NODE")
+	return "", fmt.Errorf("the lane needs a readable and writable DRM render node of a GPU under /dev/dri, or NUCLEUS_TEST_DRM_RENDER_NODE naming one")
 }
 
 // withProducts adds to a failed lane's error what SwiftPM's build left in its

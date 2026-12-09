@@ -394,10 +394,16 @@ keep its key and that edits inside it, or a filter, change it. Lanes:
 - `test.core.macos-arm64` (fourteen suites) and `test.apple-gpu.macos-arm64`
   (the Metal suites, run by hand) pass locally against the Go Skia prebuilt.
 - `test.core.linux-x86_64`, `test.gpu-loader`, `test.gpu-headless`
-  (lavapipe), `test.gpu-drm` (vkms on hosted runners), and
-  `test.libwayland-current` (a Go-built libwayland 1.26 loaded first) run in
-  CI's Linux test job, with the packages they build against declared in
-  `roles.json`.
+  (lavapipe), and `test.libwayland-current` (a Go-built libwayland 1.26
+  loaded first) run in CI's Linux test job, with the packages they build
+  against declared in `roles.json`. Each Linux step builds SwiftPM's
+  `<product>-test-runner` target first, since `--test-product` builds only
+  the test product under swift-build. `test.gpu-drm` needs a GPU's
+  render node and runs on hardware: on hosted runners `vkms` offers only a
+  display node, which lavapipe cannot serve.
+- In hosted CI, `test.core.macos-arm64` passes on Xcode 27.2 once every
+  Linux-only target compiles to nothing off its platforms, and
+  `test.gpu-loader` and `test.libwayland-current` pass on Linux.
 
 - `skia.prebuilt.android-arm64`, `android.host`, and `android.project` build
   the Android host on the Linux role. `roles.json` declares the NDK revision

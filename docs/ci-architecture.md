@@ -132,7 +132,8 @@ it shows whether the store spared the work.
   already built. CI speed comes from that reuse and from the prebuilts, not
   from splitting a role across runners, which pays setup and fetches once per
   job and competes for runners. `verify-linux` runs on the standard
-  `ubuntu-26.04` runner with `vkms` loaded for `gpu-drm`, and also runs the
+  `ubuntu-26.04` runner, where `gpu-drm` cannot run for want of a GPU render
+  node, and also runs the
   Swift formatting and Collider skill checks with the pinned toolchain's
   swift-format, which formats as Xcode's of the same Swift release does.
   `verify-macos` runs on the standard `xcode-27` runner and runs the

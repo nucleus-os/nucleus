@@ -82,8 +82,8 @@ func Tasks() []task.Task {
 			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}},
 			Tools:     []string{"mesa-vulkan-drivers"},
 		}, linuxPrebuilt.Name)),
-		// GBM allocation and dma-buf import on a DRM render node; hosted
-		// runners provide vkms's.
+		// GBM allocation and dma-buf import on a GPU's DRM render node, which
+		// hosted runners lack: it runs on hardware.
 		swifttest.Task(linuxLane(swifttest.Lane{
 			Name: "test.gpu-drm.linux-x86_64", Products: []string{"NucleusCompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true,

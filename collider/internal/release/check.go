@@ -101,7 +101,8 @@ func declaredPaths(ctx context.Context, owner, pkg, directory string) ([]string,
 			return nil, err
 		}
 	}
-	dump := exec.CommandContext(ctx, swift, "package", "dump-package")
+	// SwiftPM's scratch stays out of the package whose entries are checked.
+	dump := exec.CommandContext(ctx, swift, "package", "--scratch-path", filepath.Join(directory, "scratch"), "dump-package")
 	dump.Dir = pkg
 	dump.Env = []string{"PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "HOME=" + directory}
 	if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {

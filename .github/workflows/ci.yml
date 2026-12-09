@@ -120,7 +120,7 @@ jobs:
       - name: Run this role's test lanes
         uses: ./.github/actions/products
         with:
-          tasks: test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.gpu-drm.linux-x86_64 test.libwayland-current.linux-x86_64 test.wayland-generator.linux-x86_64
+          tasks: test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.libwayland-current.linux-x86_64 test.wayland-generator.linux-x86_64
           token: ${{ secrets.GITHUB_TOKEN }}
 
   # The Android host cross-compiles on the Linux role with the runner's NDK.
@@ -208,7 +208,7 @@ jobs:
           tools/collider-go-launcher.sh build --fetch-only \
             --results "$RUNNER_TEMP/results-${{ matrix.role }}.json" \
             --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" 'sdk.consumer.*' 'sdk.release-check.*' '*.generated-check' 'cef.*' \
-            'test.core.*' 'test.gpu-*' 'test.libwayland-current.*' 'test.wayland-generator.*' android.project
+            'test.core.*' 'test.gpu-loader.*' 'test.gpu-headless.*' 'test.libwayland-current.*' 'test.wayland-generator.*' android.project
           tools/collider-go-launcher.sh ci materialize-sdk "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
           python3 -I - "$RUNNER_TEMP/results-${{ matrix.role }}.json" <<'PY'
           import json

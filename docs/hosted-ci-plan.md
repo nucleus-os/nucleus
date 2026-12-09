@@ -254,8 +254,10 @@ Assignments from these facts:
   label exposes a real Apple GPU family. The other Metal suites (Skia
   Graphite, whose Metal backend accepts any family through `Mac2`, and the
   shader library) run hosted on the Paravirtual device.
-- `gpu-drm` runs on the Linux role's runner against `vkms` loaded on the host
-  kernel, with setup granting the primary node.
+- `gpu-drm` runs on hardware, not hosted. `vkms` loads on the hosted kernel
+  but adds only a display-only primary node, and lavapipe is no DRM device:
+  the first hosted run found no physical device satisfying the lane's Vulkan
+  contract on it. The lane needs a GPU's render node.
 - Linux builds use the LLVM 22 tools from the declared packages, not the
   image's default Clang 21, and setup installs Meson.
 
@@ -424,8 +426,8 @@ fetches them from the store.
   comes from the job token on admitted protected-main runs only.
 - **Concurrency.** The concurrency group keeps cancelling the run for a
   superseded tip. No machine admission remains.
-- **GPU lanes.** `gpu-headless` runs on lavapipe and `gpu-drm` against `vkms`,
-  as Phase 1 placed it, both in the Linux role. Every lane that declares
+- **GPU lanes.** `gpu-headless` runs on lavapipe in the Linux role, and
+  `gpu-drm` runs on hardware, as Phase 1 placed them. Every lane that declares
   physical hardware is excluded and listed in the job summary.
 - **Evidence.** The uploaded diagnostic bundle is the run's whole evidence,
   because the runner keeps nothing.

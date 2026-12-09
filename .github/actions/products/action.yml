@@ -74,10 +74,6 @@ runs:
         dpkg-query -W "${packages[@]}"
         # Gradle runs on the Java the Android project pins.
         printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-        # The gpu-drm lane's DRM node: vkms on the runner's kernel adds only
-        # a primary node, readable by root until this grants it.
-        sudo modprobe vkms
-        sudo chmod a+rw /dev/dri/card*
     - name: Rebuild and compare the products
       id: reproduce
       if: inputs.reproduce == 'true'

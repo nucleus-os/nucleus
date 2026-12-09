@@ -110,10 +110,16 @@ public final class NucleusDesktopHost {
             wayland = NucleusDesktopConnection(
                 socketName: configuration.waylandSocketName)
         }
-        guard let wayland,
-            let reactor = try? LinuxHostReactor(
-                queueDepth: configuration.reactorQueueDepth)
-        else {
+        let log = NucleusLogger(subsystem: "desktop-host")
+        guard let wayland else {
+            log.error("cannot connect to the Wayland compositor")
+            return nil
+        }
+        let reactor: LinuxHostReactor
+        do {
+            reactor = try LinuxHostReactor(queueDepth: configuration.reactorQueueDepth)
+        } catch {
+            log.error("cannot create the host reactor: \(error)")
             return nil
         }
 
@@ -123,8 +129,7 @@ public final class NucleusDesktopHost {
             resourceHost: resourceHost)
         let textSystem = TextSystem()
         guard SkiaTextLayoutBackend.install(in: textSystem) else {
-            NucleusLogger(subsystem: "desktop-host").error(
-                "conflicting Graphite text borrow provider")
+            log.error("conflicting Graphite text borrow provider")
             return nil
         }
         guard
@@ -135,6 +140,7 @@ public final class NucleusDesktopHost {
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else {
+            log.error("no Vulkan device presents to the Wayland compositor's surfaces")
             return nil
         }
 
