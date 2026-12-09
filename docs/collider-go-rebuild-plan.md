@@ -446,6 +446,13 @@ unedited checkout fetches every product. The same holds on an Ubuntu 26.04
 host whose package versions differ. `collider setup` on a fresh Ubuntu 26.04
 host produces a host whose misses run under declared keys.
 
+Current evidence. On a Mac with Xcode 27.3 against the declared 27.2,
+`collider test core.macos-arm64` executed the macOS manifest, Skia, and the
+fourteen-suite core lane under observed keys and stored each as a local
+result; an unchanged rerun resolved all three as `cached` and executed
+nothing. Remaining: the edit-scoped rerun, `--publish` refusing local
+results (covered so far only by unit tests), and the Ubuntu host checks.
+
 ## Phase 6 — Build the JavaScript runtime prebuilts and the development tooling
 
 Build the native prebuilts the [NitroUI platform plan](nitro-ui-platform-plan.md)
