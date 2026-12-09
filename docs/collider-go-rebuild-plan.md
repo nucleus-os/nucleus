@@ -450,8 +450,10 @@ Current evidence. On a Mac with Xcode 27.3 against the declared 27.2,
 `collider test core.macos-arm64` executed the macOS manifest, Skia, and the
 fourteen-suite core lane under observed keys and stored each as a local
 result; an unchanged rerun resolved all three as `cached` and executed
-nothing. Remaining: the edit-scoped rerun, `--publish` refusing local
-results (covered so far only by unit tests), and the Ubuntu host checks.
+nothing. A one-line edit to `NucleusUITests` changed
+`test.core.macos-arm64`'s observed key and left `test.apple-gpu.macos-arm64`'s
+unchanged. Remaining: `--publish` refusing local results (covered so far
+only by unit tests) and the Ubuntu host checks.
 
 ## Phase 6 — Build the JavaScript runtime prebuilts and the development tooling
 
