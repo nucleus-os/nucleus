@@ -19,6 +19,8 @@ type Command struct {
 	Dir         string
 	Env         []string
 	Interactive bool
+	// Isolated runs the command without network access.
+	Isolated bool
 }
 
 type Runner struct {
@@ -40,6 +42,9 @@ func (runner Runner) Run(ctx context.Context, command Command, output io.Writer)
 	}
 
 	cmd := exec.Command(command.Path, command.Args...)
+	if command.Isolated {
+		cmd = exec.Command("bwrap", isolatedArgs(command.Path, command.Args)...)
+	}
 	cmd.Dir = command.Dir
 	cmd.Env = append([]string{}, command.Env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

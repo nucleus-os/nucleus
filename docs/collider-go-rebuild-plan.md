@@ -302,6 +302,14 @@ closure, the XCFramework, the Linux artifact bundle, DocC, and release
 assembly as ordinary tasks. The SDK consumer fixtures under
 `integration-tests/` replace `sdk.check`.
 
+In progress. `collider build` resolves task-name patterns through
+`internal/plan` over the catalog in `internal/catalog`. Each task's recipe
+identity is its package's module import closure. The Linux Skia prebuilt
+builds from the gitlink and its twelve DEPS checkouts with pinned GN and
+Ninja under `bwrap`: [run 48258331805](https://github.com/nucleus-os/nucleus/actions/runs/48258331805)
+compiled it in 9 minutes on a hosted runner, and the Linux artifact bundle
+and macOS SDK export consumed it.
+
 **Gate.** On both roles, the fixtures build and run against the assembled SDK,
 and the release carries exactly the files its manifest declares. Generated
 sources match the committed copies. Rebuilding every product at the same

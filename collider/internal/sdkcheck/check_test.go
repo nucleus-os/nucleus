@@ -1,4 +1,4 @@
-package sdk
+package sdkcheck
 
 import (
 	"os"
@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 )
 
 func TestCheckSnapshotHonorsPlatformFilter(t *testing.T) {
 	root := t.TempDir()
 	tree := filepath.Join(root, "tree")
-	for _, name := range []string{"Package.swift", LinuxSkiaBundle + "/info.json"} {
+	for _, name := range []string{"Package.swift", sdklayout.LinuxSkiaBundle + "/info.json"} {
 		path := filepath.Join(tree, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)

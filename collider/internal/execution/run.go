@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,9 +18,12 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
 
+// Action runs either a command or a Go function that writes its diagnostics
+// to log.
 type Action struct {
 	Task    graph.Task
 	Command process.Command
+	Func    func(ctx context.Context, log io.Writer) error
 }
 
 type Event struct {
@@ -35,13 +39,13 @@ func Run(ctx context.Context, workspace string, actions []Action, report *Report
 		report = NewReport(nil, nil, false)
 	}
 	tasks := make([]graph.Task, 0, len(actions))
-	commands := make(map[string]process.Command, len(actions))
+	byName := make(map[string]Action, len(actions))
 	logNames := make(map[string]string, len(actions))
 	for i, action := range actions {
 		task := action.Task
 		task.Exclusive = task.Exclusive || action.Command.Interactive
 		tasks = append(tasks, task)
-		commands[action.Task.Name] = action.Command
+		byName[action.Task.Name] = action
 		logNames[action.Task.Name] = fmt.Sprintf("task-%04d.log", i+1)
 	}
 	schedule, err := graph.New(tasks)
@@ -116,8 +120,8 @@ func Run(ctx context.Context, workspace string, actions []Action, report *Report
 	var recordErr error
 	var results []Event
 	runErr := schedule.Run(ctx, runtime.GOMAXPROCS(0), func(ctx context.Context, task graph.Task) error {
-		command := commands[task.Name]
-		if err := report.start(task.Name, command.Interactive); err != nil {
+		action := byName[task.Name]
+		if err := report.start(task.Name, action.Command.Interactive); err != nil {
 			return err
 		}
 		log, err := os.OpenFile(filepath.Join(dir, logNames[task.Name]), os.O_CREATE|os.O_WRONLY, 0600)
@@ -125,7 +129,11 @@ func Run(ctx context.Context, workspace string, actions []Action, report *Report
 			return err
 		}
 		output := &taskOutput{report: report, log: log, task: task.Name}
-		err = runner.Run(ctx, command, output)
+		if action.Func != nil {
+			err = action.Func(ctx, output)
+		} else {
+			err = runner.Run(ctx, action.Command, output)
+		}
 		return errors.Join(err, output.flush(false), log.Close())
 	}, func(result graph.Result) {
 		event := Event{Task: result.Name, State: "passed", At: time.Now().UTC()}

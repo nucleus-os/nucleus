@@ -1,5 +1,4 @@
-// Package sdk builds the immutable artifacts distributed in the Nucleus SDK.
-package sdk
+package skiasdk
 
 import (
 	"archive/zip"
@@ -14,9 +13,9 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
-)
 
-const LinuxSkiaBundle = "NucleusSkiaLinux.artifactbundle"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
+)
 
 var skiaHeaderRoots = []string{
 	"include",
@@ -24,7 +23,6 @@ var skiaHeaderRoots = []string{
 	"include/include/third_party/vulkan",
 	"include/src/gpu/vk/vulkanmemoryallocator",
 	"include/third_party/externals/vulkanmemoryallocator/include",
-	"include/third_party/externals/vulkan-headers/include",
 }
 
 type skiaVariant struct {
@@ -157,7 +155,7 @@ func addRegularFile(archive *zip.Writer, source, name string) error {
 }
 
 func entryWriter(archive *zip.Writer, name string) (io.Writer, error) {
-	header := &zip.FileHeader{Name: path.Join(LinuxSkiaBundle, name), Method: zip.Deflate}
+	header := &zip.FileHeader{Name: path.Join(sdklayout.LinuxSkiaBundle, name), Method: zip.Deflate}
 	header.Modified = time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)
 	header.SetMode(0644)
 	return archive.CreateHeader(header)

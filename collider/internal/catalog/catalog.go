@@ -1,0 +1,33 @@
+// Package catalog assembles every task Collider can resolve, producers before
+// their consumers.
+package catalog
+
+import (
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkcheck"
+	"github.com/nucleus-os/nucleus/collider/internal/skia"
+	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+// Tasks returns the catalog in dependency order.
+func Tasks() []task.Task {
+	linuxPrebuilt := skia.Prebuilt(skia.Linux)
+	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
+	producers := sdk.Producers{
+		LinuxManifest: "swift-manifest.linux-x86_64",
+		MacOSManifest: "swift-manifest.macos-arm64",
+		LinuxSkia:     "sdk.skia-bundle.linux",
+	}
+	return []task.Task{
+		swiftmanifest.Task(producers.LinuxManifest, role.Linux),
+		swiftmanifest.Task(producers.MacOSManifest, role.MacOS),
+		linuxPrebuilt,
+		macOSPrebuilt,
+		skiasdk.LinuxBundle(producers.LinuxSkia, linuxPrebuilt.Name),
+		sdk.Export("sdk.export", producers),
+		sdkcheck.Task("sdk.check", "sdk.export"),
+	}
+}

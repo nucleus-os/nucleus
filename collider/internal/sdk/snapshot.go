@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 )
 
 // ExportSnapshot writes a prepared SDK source package and both native Skia
@@ -39,7 +40,7 @@ func ExportSnapshot(ctx context.Context, source, framework, linuxZIP, output str
 		return fmt.Errorf("copy SDK sources: %w", err)
 	}
 	// Apple frameworks can use relative version and header symlinks.
-	copyFramework := exec.CommandContext(ctx, "cp", "-RP", framework, filepath.Join(packageTree, "NucleusSkia.xcframework"))
+	copyFramework := exec.CommandContext(ctx, "cp", "-RP", framework, filepath.Join(packageTree, sdklayout.SkiaXCFramework))
 	if output, err := copyFramework.CombinedOutput(); err != nil {
 		return fmt.Errorf("copy SDK XCFramework: %w: %s", err, output)
 	}
@@ -132,16 +133,16 @@ func extractLinuxSkiaZIP(file, destination string) error {
 		return err
 	}
 	defer archive.Close()
-	bundleRoot := filepath.Join(destination, LinuxSkiaBundle)
+	bundleRoot := filepath.Join(destination, sdklayout.LinuxSkiaBundle)
 	if err := os.Mkdir(bundleRoot, 0755); err != nil {
 		return err
 	}
 	for _, entry := range archive.File {
 		name := strings.TrimSuffix(entry.Name, "/")
-		if name == LinuxSkiaBundle && entry.FileInfo().IsDir() {
+		if name == sdklayout.LinuxSkiaBundle && entry.FileInfo().IsDir() {
 			continue
 		}
-		relative, ok := strings.CutPrefix(name, LinuxSkiaBundle+"/")
+		relative, ok := strings.CutPrefix(name, sdklayout.LinuxSkiaBundle+"/")
 		if !ok || !filepath.IsLocal(relative) || filepath.ToSlash(filepath.Clean(relative)) != relative || relative == "." {
 			return fmt.Errorf("invalid Skia archive path %q", entry.Name)
 		}

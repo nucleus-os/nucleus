@@ -8,25 +8,34 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkchain"
 )
 
-func sdkChainCommand() *cobra.Command {
-	var options sdkchain.Options
-	var repositoryName, trustedRoot, planPath, subjectsPath, snapshotPath string
+func buildCommand() *cobra.Command {
+	var options plan.Options
+	var repositoryName, trustedRoot, planPath, subjectsPath string
+	var outputs []string
 	command := &cobra.Command{
-		Use:   "sdk-chain TASK...",
-		Short: "Resolve, build, and publish the cross-role SDK dependency chain",
-		Long: "Resolve each selected task and its dependencies in order. A task whose " +
+		Use:   "build PATTERN...",
+		Short: "Resolve, build, and publish the tasks whose names match",
+		Long: "Resolve each matching task and its dependencies in order. A task whose " +
 			"product is verified on the registry is a hit. This host executes a miss " +
-			"of its own role; a foreign miss names the role that produces it.\n\nTasks: " +
-			strings.Join(sdkchain.Tasks(), ", "),
+			"of its own role; a foreign miss names the role that produces it. " +
+			"Patterns use shell glob syntax over task names.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 			options.Log = cmd.ErrOrStderr()
+			requested := make(map[string]string, len(outputs))
+			for _, output := range outputs {
+				slot, path, ok := strings.Cut(output, "=")
+				if !ok || !strings.Contains(slot, ":") || path == "" {
+					return fmt.Errorf("expected --output TASK:SLOT=PATH, got %q", output)
+				}
+				requested[slot] = path
+			}
 			var err error
 			if options.Repository, err = productRepository(repositoryName, options.Publish); err != nil {
 				return err
@@ -34,21 +43,22 @@ func sdkChainCommand() *cobra.Command {
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 				return err
 			}
-			session, runErr := sdkchain.Run(cmd.Context(), options, args)
+			session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(), args)
 			if session == nil {
 				return runErr
 			}
 			defer session.Close()
-			if runErr == nil && snapshotPath != "" {
-				snapshot, err := session.Fetch(cmd.Context(), "sdk.export", "snapshot")
-				if err != nil {
-					return err
+			if runErr == nil {
+				for slot, path := range requested {
+					name, slot, _ := strings.Cut(slot, ":")
+					local, err := session.Fetch(cmd.Context(), name, slot)
+					if err != nil {
+						return err
+					}
+					if err := copyFile(local, path); err != nil {
+						return err
+					}
 				}
-				version, err := sdk.MaterializeSnapshot(cmd.Context(), snapshot, snapshotPath)
-				if err != nil {
-					return err
-				}
-				fmt.Fprintln(cmd.OutOrStdout(), version)
 			}
 			results := session.Results()
 			if planPath != "" {
@@ -71,10 +81,7 @@ func sdkChainCommand() *cobra.Command {
 					return err
 				}
 			}
-			if runErr != nil {
-				return runErr
-			}
-			return nil
+			return runErr
 		},
 	}
 	flags := command.Flags()
@@ -82,11 +89,18 @@ func sdkChainCommand() *cobra.Command {
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&options.FetchOnly, "fetch-only", false, "Fail instead of executing a miss")
 	flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
-	flags.StringVar(&options.Swift, "swift", "swift", "Swift executable of this host's role")
-	flags.StringSliceVar(&options.CheckPlatforms, "check-platform", nil, "Limit sdk.check to these platforms (linux, macos)")
+	flags.StringSliceVar(&options.Filters, "filter", nil, "Narrow the coverage of the selected test tasks")
 	flags.BoolVar(&options.Explain, "explain-identity", false, "Record each task's canonical inputs in the plan")
 	flags.StringVar(&planPath, "plan", "", "Write the resolved plan as JSON")
 	flags.StringVar(&subjectsPath, "subjects", "", "Write published manifest digests in checksum format for attestation")
-	flags.StringVar(&snapshotPath, "snapshot", "", "Materialize the SDK snapshot repository at this directory")
+	flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
 	return command
+}
+
+func copyFile(from, to string) error {
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, data, 0644)
 }

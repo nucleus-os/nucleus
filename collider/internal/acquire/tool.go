@@ -8,8 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-
-	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
 // Tool is an executable shipped as one member of a pinned zip archive.
@@ -25,7 +23,7 @@ func (tool Tool) Install(ctx context.Context, destination string) error {
 		return err
 	}
 	archive := destination + ".zip"
-	if err := product.Download(ctx, tool.URL, tool.SHA256, archive); err != nil {
+	if err := Download(ctx, tool.URL, tool.SHA256, archive); err != nil {
 		return err
 	}
 	defer os.Remove(archive)

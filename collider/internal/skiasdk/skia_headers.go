@@ -1,14 +1,15 @@
-package sdk
+package skiasdk
 
 import (
 	"context"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
 
 // DiscoverSkiaHeaders exports the Skia and Swift headers read by the bridge
@@ -46,7 +47,7 @@ func DiscoverSkiaHeaders(ctx context.Context, clang, skia, swiftInclude, destina
 		for _, root := range skiaHeaderRoots {
 			args = append(args, "-I", filepath.Join(skia, skiaHeaderRelative(root)))
 		}
-		cmd := exec.CommandContext(ctx, clang, append(args, bridge)...)
+		cmd := process.Isolated(ctx, clang, append(args, bridge)...)
 		cmd.Stderr = diagnostics
 		output, err := cmd.Output()
 		if err != nil {

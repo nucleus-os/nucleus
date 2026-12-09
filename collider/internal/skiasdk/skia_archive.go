@@ -1,41 +1,35 @@
-package sdk
+package skiasdk
 
 import (
 	"context"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
 
-// Keep the producer's order. llvm-ar controls archive layout and the symbol
-// index for the Linux target.
-var linuxSkiaArchives = []string{
-	"libskia.a", "libskshaper.a", "libskparagraph.a", "libskunicode_core.a",
-	"libskunicode_icu.a", "libsvg.a", "libskcms.a", "libskresources.a",
-	"libfreetype2.a", "libharfbuzz.a", "libicu.a", "libpng.a", "libjpeg.a",
-	"libjpeg12.a", "libjpeg16.a", "libwebp.a", "libwebp_sse41.a", "libexpat.a",
-	"libzlib.a", "libwuffs.a", "libdng_sdk.a", "libpiex.a",
-}
-
-// MergeLinuxSkia combines the static archives from a Linux Skia prebuilt.
+// MergeLinuxSkia combines every static archive of a Skia prebuilt, in name
+// order, into one library.
 func MergeLinuxSkia(ctx context.Context, tool, archives, destination string, diagnostics io.Writer) error {
 	staging, err := os.MkdirTemp(filepath.Dir(destination), ".skia-archive-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(staging)
-	archives, err = filepath.Abs(archives)
-	if err != nil {
-		return err
+	inputs, err := filepath.Glob(filepath.Join(archives, "*.a"))
+	if err != nil || len(inputs) == 0 {
+		return fmt.Errorf("the Skia prebuilt has no static archives in %s", archives)
 	}
+	slices.Sort(inputs)
 	const merged = "libNucleusSkia.a"
 	var script strings.Builder
 	fmt.Fprintf(&script, "CREATE %s\n", merged)
-	for _, name := range linuxSkiaArchives {
-		input := filepath.Join(archives, name)
+	for _, input := range inputs {
+		name := filepath.Base(input)
 		if err := validateArchive(input); err != nil {
 			return fmt.Errorf("Skia archive %s: %w", name, err)
 		}
@@ -46,7 +40,7 @@ func MergeLinuxSkia(ctx context.Context, tool, archives, destination string, dia
 	}
 	script.WriteString("SAVE\nEND\n")
 
-	cmd := exec.CommandContext(ctx, tool, "-M")
+	cmd := process.Isolated(ctx, tool, "-M")
 	cmd.Dir = staging
 	cmd.Stdin = strings.NewReader(script.String())
 	cmd.Stdout = diagnostics

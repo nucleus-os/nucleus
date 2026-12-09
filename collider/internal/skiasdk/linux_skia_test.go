@@ -1,4 +1,4 @@
-package sdk
+package skiasdk
 
 import (
 	"archive/zip"
@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 )
 
 func TestSkiaBundleIsStableAcrossInputTimestamps(t *testing.T) {
@@ -41,7 +43,7 @@ func TestSkiaBundleIsStableAcrossInputTimestamps(t *testing.T) {
 	}
 	defer archive.Close()
 	for _, name := range []string{"include/src/skia.h", triple + "/libNucleusSkia.a", "info.json"} {
-		file, err := archive.Open(LinuxSkiaBundle + "/" + name)
+		file, err := archive.Open(sdklayout.LinuxSkiaBundle + "/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}

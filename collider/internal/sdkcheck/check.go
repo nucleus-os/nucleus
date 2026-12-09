@@ -1,4 +1,4 @@
-package sdk
+package sdkcheck
 
 import (
 	"archive/tar"
@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"slices"
+
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 )
 
 // CheckPlatforms are the snapshot checks a filter can select.
@@ -15,8 +17,8 @@ var CheckPlatforms = []string{"linux", "macos"}
 
 var checkedEntries = map[string][]string{
 	"":      {"Package.swift"},
-	"linux": {LinuxSkiaBundle + "/info.json"},
-	"macos": {"NucleusSkia.xcframework/Info.plist"},
+	"linux": {sdklayout.LinuxSkiaBundle + "/info.json"},
+	"macos": {sdklayout.SkiaXCFramework + "/Info.plist"},
 }
 
 // CheckRecord is the passing result of a snapshot check.

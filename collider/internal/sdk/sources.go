@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
 )
 
 const tracyCheckout = "swift-tracy/third-party/tracy"
@@ -24,9 +23,8 @@ const tracyCheckout = "swift-tracy/third-party/tracy"
 type SourcePackage struct {
 	workspace string
 	Manifest  []byte
-	// Sources are the effective inputs, including the recipe files that shape
-	// the package. Staged maps each copied source to its package paths; nested
-	// target directories copy a file into each target.
+	// Sources are the effective inputs. Staged maps each copied source to its
+	// package paths; nested target directories copy a file into each target.
 	Sources []identity.Source
 	Staged  map[string][]string
 }
@@ -43,7 +41,7 @@ func ResolveSourcePackage(ctx context.Context, workspace string, macOSManifest, 
 		platform string
 		manifest []byte
 	}{{"macos", macOSManifest}, {"linux", linuxManifest}} {
-		closure, err := swiftmanifest.ResolveClosure(bytes.NewReader(role.manifest), role.platform, sdkProducts)
+		closure, err := ResolveClosure(bytes.NewReader(role.manifest), role.platform, sdkProducts)
 		if err != nil {
 			return SourcePackage{}, err
 		}
@@ -68,14 +66,7 @@ func ResolveSourcePackage(ctx context.Context, workspace string, macOSManifest, 
 		return SourcePackage{}, err
 	}
 
-	recipe := []string{
-		"collider/internal/archive/tree.go",
-		"collider/internal/sdk/manifest.go",
-		"collider/internal/sdk/snapshot.go",
-		"collider/internal/sdk/sources.go",
-		"collider/internal/swiftmanifest/closure.go",
-	}
-	selected := append([]string{"sdk-package"}, recipe...)
+	selected := []string{"sdk-package"}
 	for _, name := range slices.Sorted(maps.Keys(targets)) {
 		selected = append(selected, targets[name])
 	}
@@ -87,9 +78,6 @@ func ResolveSourcePackage(ctx context.Context, workspace string, macOSManifest, 
 	for _, source := range sources {
 		if source.Mode == "160000" {
 			return SourcePackage{}, fmt.Errorf("SDK source %s is a submodule", source.Path)
-		}
-		if slices.Contains(recipe, source.Path) {
-			continue
 		}
 		if relative, ok := strings.CutPrefix(source.Path, "sdk-package/"); ok {
 			staged[source.Path] = []string{relative}

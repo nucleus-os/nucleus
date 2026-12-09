@@ -11,40 +11,118 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/execution"
-	"github.com/nucleus-os/nucleus/collider/internal/graph"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// LinuxDependencies are the DEPS checkouts the Linux configuration reads. GN
-// and Ninja fail on a missing input, so this list is complete when the build
-// succeeds offline.
-var LinuxDependencies = []string{
-	"third_party/externals/dng_sdk",
-	"third_party/externals/expat",
-	"third_party/externals/freetype",
-	"third_party/externals/harfbuzz",
-	"third_party/externals/icu",
-	"third_party/externals/libjpeg-turbo",
-	"third_party/externals/libpng",
-	"third_party/externals/libwebp",
-	"third_party/externals/piex",
-	"third_party/externals/vulkanmemoryallocator",
-	"third_party/externals/wuffs",
-	"third_party/externals/zlib",
+// Platform is one Skia prebuilt configuration. GN and Ninja fail on a missing
+// input, so Dependencies is complete when the build succeeds offline.
+type Platform struct {
+	Name         string
+	Dependencies []string
+	Archives     []string
+	GN, Ninja    acquire.Tool
+	// Arguments receives the real source and build directories, which the
+	// compiler maps out of its outputs.
+	Arguments func(source, build string) []string
+	// Tools are the role declarations the compile reads.
+	Tools []string
+	// Isolated commands run in a network namespace. Linux hosts provide one.
+	Isolated bool
+}
+
+// Linux compiler executables; their packages are part of the Linux key.
+const (
+	LinuxClang   = "clang-21"
+	LinuxClangxx = "clang++-21"
+	LinuxAr      = "llvm-ar-21"
+)
+
+// Linux renders through Vulkan and rasterizes glyphs with FreeType and
+// fontconfig.
+var Linux = Platform{
+	Name: "linux-x86_64",
+	Dependencies: []string{
+		"third_party/externals/dng_sdk", "third_party/externals/expat",
+		"third_party/externals/freetype", "third_party/externals/harfbuzz",
+		"third_party/externals/icu", "third_party/externals/libjpeg-turbo",
+		"third_party/externals/libpng", "third_party/externals/libwebp",
+		"third_party/externals/piex", "third_party/externals/vulkanmemoryallocator",
+		"third_party/externals/wuffs", "third_party/externals/zlib",
+	},
+	Archives: append([]string{"libfreetype2.a"}, commonArchives...),
+	GN:       LinuxGN,
+	Ninja:    LinuxNinja,
+	// The compiler, the archiver, and the system headers Skia includes.
+	Tools: []string{"clang-21", "libc6-dev", "libfontconfig1-dev", "libstdc++-15-dev", "llvm-21"},
+	Arguments: func(source, build string) []string {
+		mapping := prefixMap(source, build)
+		return append([]string{
+			`target_os="linux"`, `target_cpu="x64"`,
+			fmt.Sprintf(`cc="%s"`, LinuxClang), fmt.Sprintf(`cxx="%s"`, LinuxClangxx), fmt.Sprintf(`ar="%s"`, LinuxAr),
+			"skia_use_partition_alloc=false", "skia_use_fontconfig=true",
+			// Skia's x86-64 raster pipeline passes 8-wide vectors between static
+			// inline helpers compiled for SSE alone; no call crosses that ABI.
+			`extra_cflags=[` + mapping + `,"-Wno-psabi"]`,
+			`extra_cflags_cc=[` + mapping + `]`,
+			"skia_use_vulkan=true", "skia_use_freetype=true",
+		}, sharedGNArguments...)
+	},
+	Isolated: true,
+}
+
+// MacOS renders through Metal and takes fonts and glyphs from CoreText. The
+// selected Xcode supplies the compiler and SDK.
+var MacOS = Platform{
+	Name: "macos-arm64",
+	Dependencies: []string{
+		"third_party/externals/dng_sdk", "third_party/externals/expat",
+		"third_party/externals/harfbuzz", "third_party/externals/icu",
+		"third_party/externals/libjpeg-turbo", "third_party/externals/libpng",
+		"third_party/externals/libwebp", "third_party/externals/piex",
+		"third_party/externals/wuffs", "third_party/externals/zlib",
+	},
+	Archives: commonArchives,
+	GN:       MacOSGN,
+	Ninja:    MacOSNinja,
+	Tools:    []string{"xcode"},
+	Arguments: func(source, build string) []string {
+		mapping := prefixMap(source, build)
+		return append([]string{
+			`target_os="mac"`, `target_cpu="arm64"`, `cc="clang"`, `cxx="clang++"`,
+			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
+			"skia_use_metal=true", "skia_use_gl=false",
+			`extra_cflags=[` + mapping + `]`,
+			"skia_use_vulkan=false", "skia_use_freetype=false",
+		}, sharedGNArguments...)
+	},
 }
 
 // NinjaTargets are the Skia libraries Nucleus links.
 var NinjaTargets = []string{"skia", "skshaper", "skparagraph", "skunicode", "svg"}
 
-// LinuxArchives are the static libraries the Linux prebuilt carries.
-var LinuxArchives = []string{
-	"libdng_sdk.a", "libexpat.a", "libfreetype2.a", "libharfbuzz.a", "libicu.a",
+var commonArchives = []string{
+	"libdng_sdk.a", "libexpat.a", "libharfbuzz.a", "libicu.a",
 	"libjpeg.a", "libjpeg12.a", "libjpeg16.a", "libpiex.a", "libpng.a",
 	"libskcms.a", "libskia.a", "libskparagraph.a", "libskresources.a",
 	"libskshaper.a", "libskunicode_core.a", "libskunicode_icu.a", "libsvg.a",
 	"libwebp.a", "libwebp_sse41.a", "libwuffs.a", "libzlib.a",
+}
+
+// KeyArguments are the platform's build arguments as its task key records
+// them, with placeholders for the mapped directories.
+func (platform Platform) KeyArguments() []string {
+	arguments := append(platform.Arguments(KeySource, KeyBuild), "--")
+	arguments = append(append(arguments, NinjaTargets...), "--")
+	arguments = append(append(arguments, platform.Dependencies...), "--")
+	return append(arguments, platform.Archives...)
+}
+
+func prefixMap(source, build string) string {
+	return fmt.Sprintf(`"-ffile-prefix-map=%s=.","-ffile-prefix-map=%s=out"`, source, build)
 }
 
 // HeaderSubtrees are the Skia source subtrees consumers compile against. DEPS
@@ -61,22 +139,6 @@ const (
 	KeySource = "<source>"
 	KeyBuild  = "<build>"
 )
-
-// LinuxGNArguments configure the Linux x86_64 build: Graphite over Vulkan,
-// FreeType and fontconfig for text, and every codec built from DEPS.
-func LinuxGNArguments(clang, clangxx, ar, source, build string) []string {
-	mapping := fmt.Sprintf(`"-ffile-prefix-map=%s=.","-ffile-prefix-map=%s=out"`, source, build)
-	return append([]string{
-		`target_os="linux"`, `target_cpu="x64"`,
-		fmt.Sprintf(`cc="%s"`, clang), fmt.Sprintf(`cxx="%s"`, clangxx), fmt.Sprintf(`ar="%s"`, ar),
-		"skia_use_partition_alloc=false", "skia_use_fontconfig=true",
-		// Skia's x86-64 raster pipeline passes 8-wide vectors between static
-		// inline helpers compiled for SSE alone; no call crosses that ABI.
-		`extra_cflags=[` + mapping + `,"-Wno-psabi"]`,
-		`extra_cflags_cc=[` + mapping + `]`,
-		"skia_use_vulkan=true", "skia_use_freetype=true",
-	}, sharedGNArguments...)
-}
 
 var sharedGNArguments = []string{
 	"is_official_build=true", "skia_enable_tools=false",
@@ -96,59 +158,98 @@ var sharedGNArguments = []string{
 	"skia_use_system_libwebp=false", "skia_use_system_zlib=false",
 }
 
-// BuildOptions name the inputs of one prebuilt build.
-type BuildOptions struct {
-	Workspace string
-	// Source is a staged Skia tree with its DEPS checkouts; Work is scratch
-	// for the build directory. Both are bound at fixed paths offline.
-	Source, Work string
-	GN, Ninja    string
-	// Arguments receives the real source and build directories.
-	Arguments func(source, build string) []string
-	Archives  []string
-	Output    string
-	Report    *execution.Report
+const recipe = identity.Module + "/internal/skia"
+
+// Prebuilt builds platform's Skia libraries and headers from the pinned
+// gitlink. Its key reads only the gitlink, so a hit needs no Skia checkout.
+func Prebuilt(platform Platform) task.Task {
+	return task.Task{
+		Name:    "skia.prebuilt." + platform.Name,
+		Role:    platform.Name,
+		Recipe:  recipe,
+		Outputs: []string{"tree"},
+		Tools:   platform.Tools,
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{Gitlink})
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			if _, err := commit(sources); err != nil {
+				return identity.Inputs{}, err
+			}
+			return identity.Inputs{
+				Arguments: platform.KeyArguments(),
+				Sources:   sources,
+				Tools:     map[string]string{"gn": platform.GN.SHA256, "ninja": platform.Ninja.SHA256},
+			}, nil
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{Gitlink})
+			if err != nil {
+				return nil, err
+			}
+			pinned, err := commit(sources)
+			if err != nil {
+				return nil, err
+			}
+			source := filepath.Join(directory, "source")
+			if err := StageSource(ctx, pinned, platform.Dependencies, source); err != nil {
+				return nil, fmt.Errorf("acquire Skia %s: %w", pinned, err)
+			}
+			gn, ninja := filepath.Join(directory, "bin", "gn"), filepath.Join(directory, "bin", "ninja")
+			if err := platform.GN.Install(ctx, gn); err != nil {
+				return nil, fmt.Errorf("acquire GN: %w", err)
+			}
+			if err := platform.Ninja.Install(ctx, ninja); err != nil {
+				return nil, fmt.Errorf("acquire Ninja: %w", err)
+			}
+			build := filepath.Join(directory, "out")
+			if err := os.MkdirAll(build, 0755); err != nil {
+				return nil, err
+			}
+			var variables []string
+			for _, name := range []string{"PATH", "HOME", "TMPDIR", "LANG", "DEVELOPER_DIR"} {
+				if value, ok := os.LookupEnv(name); ok {
+					variables = append(variables, name+"="+value)
+				}
+			}
+			command := func(path string, args ...string) process.Command {
+				return process.Command{Path: path, Args: args, Dir: source, Env: variables, Isolated: platform.Isolated}
+			}
+			name := "skia.prebuilt." + platform.Name
+			err = env.Execute(ctx, []task.Action{
+				{
+					Name:    name + ".gn",
+					Command: command(gn, "gen", build, "--args="+strings.Join(platform.Arguments(source, build), " ")),
+				},
+				{
+					Name:      name + ".ninja",
+					After:     []string{name + ".gn"},
+					Exclusive: true,
+					Command:   command(ninja, append([]string{"-C", build}, NinjaTargets...)...),
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+			stage := filepath.Join(directory, "stage")
+			if err := packageTree(source, build, platform.Archives, stage); err != nil {
+				return nil, err
+			}
+			tree := filepath.Join(directory, "tree")
+			return map[string]string{"tree": tree}, archive.Write(stage, tree)
+		},
+	}
 }
 
-// Build runs GN and Ninja offline and writes the prebuilt tree as a
-// deterministic tar: lib/ holds the archives and include/skia the headers.
-func Build(ctx context.Context, options BuildOptions) (string, error) {
-	build := filepath.Join(options.Work, "out")
-	if err := os.MkdirAll(build, 0755); err != nil {
-		return "", err
-	}
-	var env []string
-	for _, name := range []string{"PATH", "HOME", "TMPDIR", "LANG"} {
-		if value, ok := os.LookupEnv(name); ok {
-			env = append(env, name+"="+value)
+// commit reads the Skia commit the checkout pins.
+func commit(sources []identity.Source) (string, error) {
+	for _, source := range sources {
+		if source.Path == Gitlink && source.Mode == "160000" {
+			return source.Object, nil
 		}
 	}
-	offline := func(args ...string) process.Command {
-		return process.Command{
-			Path: "bwrap",
-			Args: append([]string{"--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", "--"}, args...),
-			Dir:  options.Source,
-			Env:  env,
-		}
-	}
-	run, err := execution.Run(ctx, options.Workspace, []execution.Action{
-		{
-			Task:    graph.Task{Name: "skia.gn-gen.linux"},
-			Command: offline(options.GN, "gen", build, "--args="+strings.Join(options.Arguments(options.Source, build), " ")),
-		},
-		{
-			Task:    graph.Task{Name: "skia.ninja.linux", Dependencies: []string{"skia.gn-gen.linux"}, Exclusive: true},
-			Command: offline(append([]string{options.Ninja, "-C", build}, NinjaTargets...)...),
-		},
-	}, options.Report)
-	if err != nil {
-		return run, err
-	}
-	tree := filepath.Join(options.Work, "tree")
-	if err := packageTree(options.Source, build, options.Archives, tree); err != nil {
-		return run, err
-	}
-	return run, archive.Write(tree, options.Output)
+	return "", fmt.Errorf("%s is not a pinned gitlink", Gitlink)
 }
 
 func packageTree(source, build string, archives []string, tree string) error {

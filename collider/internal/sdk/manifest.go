@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
+	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 )
 
 var sdkProducts = []string{"Nucleus", "NucleusEngine", "NucleusFoundation"}
@@ -34,7 +34,7 @@ type sdkTarget struct {
 	} `json:"settings"`
 }
 
-func renderTargets(closure swiftmanifest.Closure, platform string) ([]string, error) {
+func renderTargets(closure Closure, platform string) ([]string, error) {
 	names := slices.Sorted(maps.Keys(closure.Targets))
 	targets := make([]string, 0, len(names))
 	for _, name := range names {
@@ -59,7 +59,7 @@ func (target sdkTarget) render(name, platform string) (string, error) {
 	if target.Type != "regular" {
 		return "", fmt.Errorf("unsupported target type %q", target.Type)
 	}
-	dependencies, err := swiftmanifest.Dependencies(target.Dependencies, platform)
+	dependencies, err := Dependencies(target.Dependencies, platform)
 	if err != nil {
 		return "", err
 	}
@@ -202,10 +202,10 @@ func RenderManifest(macOS, linux, resolved io.Reader, output io.Writer) error {
 		input    io.Reader
 		binary   string
 	}{
-		{"macos", macOS, `.binaryTarget(name: "NucleusSkia", path: "NucleusSkia.xcframework")`},
-		{"linux", linux, `.binaryTarget(name: "NucleusSkiaLinux", path: "NucleusSkiaLinux.artifactbundle")`},
+		{"macos", macOS, `.binaryTarget(name: "NucleusSkia", path: "` + sdklayout.SkiaXCFramework + `")`},
+		{"linux", linux, `.binaryTarget(name: "NucleusSkiaLinux", path: "` + sdklayout.LinuxSkiaBundle + `")`},
 	} {
-		closure, err := swiftmanifest.ResolveClosure(role.input, role.platform, sdkProducts)
+		closure, err := ResolveClosure(role.input, role.platform, sdkProducts)
 		if err != nil {
 			return err
 		}

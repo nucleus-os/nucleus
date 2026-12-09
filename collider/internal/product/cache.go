@@ -7,19 +7,20 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
 	"github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
+
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 )
 
 // MaterializeCached stages a verified OCI layer from the account cache. The
 // caller supplies the descriptor from verified product metadata.
 func MaterializeCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination string) error {
-	account, err := CacheRoot()
+	account, err := acquire.CacheRoot()
 	if err != nil {
 		return err
 	}
@@ -28,18 +29,6 @@ func MaterializeCached(ctx context.Context, source content.Fetcher, descriptor o
 		return err
 	}
 	return prunePayloads(root, payloadCacheBudget)
-}
-
-// CacheRoot is the account cache shared by every checkout of this user.
-func CacheRoot() (string, error) {
-	account, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	if runtime.GOOS == "darwin" {
-		return filepath.Join(account, "Nucleus", "Collider"), nil
-	}
-	return filepath.Join(account, "nucleus", "collider"), nil
 }
 
 func materializeCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination, root string) error {

@@ -1,0 +1,79 @@
+package plan
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, body string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("collider/roles.json", `{"linux-x86_64":{"system":"ubuntu","packages":{"clang-21":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
+	write("swift-sdk/toolchain-inputs.json", `{"linuxToolchain":{"sha256":"`+strings.Repeat("a", 64)+`"}}`)
+	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
+	write("collider/internal/recipe/recipe.go", "package recipe\nimport _ \""+identity.Module+"/internal/helper\"\n")
+	write("collider/internal/helper/helper.go", "package helper\n")
+	write("collider/internal/console/console.go", "package console\n")
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
+		command := exec.Command("git", args...)
+		command.Dir = root
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	baseline, err := role.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &planner{Options: Options{Workspace: root}, env: &task.Env{Workspace: root, Baseline: baseline}}
+	recipe := task.Task{
+		Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+		Outputs: []string{"out"}, Tools: []string{"clang-21"},
+	}
+	key := func() string {
+		t.Helper()
+		inputs, err := p.inputs(context.Background(), recipe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inputs.Tools["clang-21"] != "clang-21=21" || inputs.Tools["system"] != "ubuntu" || inputs.Tools["go"] != "go1.27.5" {
+			t.Fatalf("tools %v do not carry the declarations", inputs.Tools)
+		}
+		key, _, err := inputs.Key()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	original := key()
+	write("collider/internal/console/console.go", "package console\n\nconst Edited = true\n")
+	if key() != original {
+		t.Fatal("an edit outside the recipe's imports changed its key")
+	}
+	write("collider/internal/helper/helper.go", "package helper\n\nconst Edited = true\n")
+	if key() == original {
+		t.Fatal("an edit to an imported package left the key unchanged")
+	}
+
+	recipe.Tools = []string{"clang-22"}
+	if _, err := p.inputs(context.Background(), recipe); err == nil {
+		t.Fatal("an undeclared tool was accepted")
+	}
+}

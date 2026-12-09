@@ -56,7 +56,7 @@ jobs:
   # Protected main produces the SDK chain on its owning roles. A hit skips
   # toolchain installation and execution; one signing proves every product a
   # job publishes.
-  sdk-chain-linux:
+  products-linux:
     if: github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main'
     permissions:
       contents: read
@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           # shellcheck disable=SC2086
-          if tools/collider-go-launcher.sh sdk-chain --fetch-only $TASKS; then
+          if tools/collider-go-launcher.sh build --fetch-only $TASKS; then
             printf 'hit=true\n' >> "$GITHUB_OUTPUT"
           fi
       - name: Install the declared Linux toolchain
@@ -101,8 +101,9 @@ jobs:
         run: |
           tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$RUNNER_TEMP/swift"
           sudo apt-get update
-          sudo apt-get install -y bubblewrap clang-21 llvm-21 libfontconfig1-dev
-          dpkg-query -W clang-21 llvm-21 libfontconfig1-dev
+          sudo apt-get install -y bubblewrap clang-21 llvm-21 libc6-dev libfontconfig1-dev libstdc++-15-dev
+          dpkg-query -W clang-21 llvm-21 libc6-dev libfontconfig1-dev libstdc++-15-dev
+          printf '%s\n' "$RUNNER_TEMP/swift/usr/bin" >> "$GITHUB_PATH"
       - name: Build and publish the Linux products
         if: steps.resolve.outputs.hit != 'true'
         env:
@@ -113,7 +114,7 @@ jobs:
           # Sign whatever was published, even when another task failed.
           status=0
           # shellcheck disable=SC2086
-          tools/collider-go-launcher.sh sdk-chain --publish --swift "$RUNNER_TEMP/swift/usr/bin/swift" \
+          tools/collider-go-launcher.sh build --publish \
             --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" $TASKS || status=$?
           if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
             cat "$RUNNER_TEMP/subjects.txt"
@@ -138,15 +139,16 @@ jobs:
         shell: bash
         run: tools/collider-go-launcher.sh product attach-proof ghcr.io/nucleus-os/products "$BUNDLE" "$SUBJECTS"
 
-  sdk-chain-macos:
-    needs: sdk-chain-linux
+  products-macos:
+    needs: products-linux
     permissions:
       contents: read
       packages: write
       attestations: write
       id-token: write
     runs-on: xcode-27
-    timeout-minutes: 30
+    # A Skia prebuilt miss compiles Skia from source.
+    timeout-minutes: 90
     steps:
       # The image carries several Xcodes; select the one collider/roles.json
       # declares for the macOS role.
@@ -187,8 +189,8 @@ jobs:
         run: |
           git submodule update --init -- swift-tracy/third-party/tracy
           status=0
-          tools/collider-go-launcher.sh sdk-chain --publish \
-            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.check || status=$?
+          tools/collider-go-launcher.sh build --publish \
+            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.check skia.prebuilt.macos-arm64 || status=$?
           if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
             cat "$RUNNER_TEMP/subjects.txt"
             printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
@@ -213,8 +215,8 @@ jobs:
 
   # Fresh read-only jobs on both roles derive every key from the checkout's
   # declarations, with no other-role toolchain, and fetch the verified chain.
-  sdk-chain-verify:
-    needs: sdk-chain-macos
+  products-verify:
+    needs: products-macos
     strategy:
       fail-fast: false
       matrix:
@@ -248,8 +250,10 @@ jobs:
         shell: bash
         run: |
           git submodule update --init -- swift-tracy/third-party/tracy
-          tools/collider-go-launcher.sh sdk-chain --fetch-only --explain-identity \
-            --plan "$RUNNER_TEMP/plan-${{ matrix.role }}.json" --snapshot "$RUNNER_TEMP/sdk" sdk.check
+          tools/collider-go-launcher.sh build --fetch-only --explain-identity \
+            --plan "$RUNNER_TEMP/plan-${{ matrix.role }}.json" \
+            --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" sdk.check
+          tools/collider-go-launcher.sh sdk materialize "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
           python3 -I - "$RUNNER_TEMP/plan-${{ matrix.role }}.json" <<'PY'
           import json
           import sys
@@ -281,18 +285,18 @@ jobs:
       - name: Keep the resolved plan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: sdk-chain-${{ matrix.role }}
+          name: plan-${{ matrix.role }}
           path: ${{ runner.temp }}/plan-${{ matrix.role }}.json
 
-  sdk-chain-compare:
-    needs: sdk-chain-verify
+  products-compare:
+    needs: products-verify
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Collect both roles' plans
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: sdk-chain-*
+          pattern: plan-*
           merge-multiple: true
           path: plans
       - name: Compare keys, inputs, and output digests

@@ -14,9 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
-
-	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -28,7 +25,7 @@ func GitCommit(ctx context.Context, remote, commit string) (string, error) {
 	if !commitPattern.MatchString(commit) {
 		return "", fmt.Errorf("invalid pinned commit %q for %s", commit, remote)
 	}
-	account, err := product.CacheRoot()
+	account, err := CacheRoot()
 	if err != nil {
 		return "", err
 	}
@@ -37,14 +34,11 @@ func GitCommit(ctx context.Context, remote, commit string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(repository), 0700); err != nil {
 		return "", err
 	}
-	lock, err := os.OpenFile(repository+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	unlock, err := lock(repository + ".lock")
 	if err != nil {
 		return "", err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return "", err
-	}
+	defer unlock()
 	if _, err := os.Stat(filepath.Join(repository, "HEAD")); err != nil {
 		if _, err := git(ctx, "", "init", "--quiet", "--bare", repository); err != nil {
 			return "", err

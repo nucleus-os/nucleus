@@ -12,7 +12,7 @@ import (
 func main() {
 	root := &cobra.Command{Use: "collider", SilenceUsage: true}
 	root.AddCommand(
-		runsCommand(), logsCommand(), productCommand(), sdkChainCommand(), skiaBundleCommand(), skiaArchiveCommand(), skiaHeadersCommand(),
+		runsCommand(), logsCommand(), productCommand(), buildCommand(), sdkCommand(),
 		&cobra.Command{
 			Use:   "status",
 			Short: "Show the current workspace",

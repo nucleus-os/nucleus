@@ -1,4 +1,4 @@
-package swiftmanifest
+package sdk
 
 import (
 	"encoding/json"

@@ -2,63 +2,26 @@ package main
 
 import (
 	"fmt"
-	"strings"
+
+	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/spf13/cobra"
 )
 
-func skiaBundleCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "linux-skia-bundle HEADERS ZIP TRIPLE=LIBRARY...",
-		Short: "Assemble the Linux Skia SwiftPM artifact bundle",
-		Args:  cobra.MinimumNArgs(3),
+func sdkCommand() *cobra.Command {
+	command := &cobra.Command{Use: "sdk", Short: "Work with exported SDK snapshots"}
+	command.AddCommand(&cobra.Command{
+		Use:   "materialize SNAPSHOT DIRECTORY",
+		Short: "Write an exported snapshot as a tagged local SwiftPM repository",
+		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			libraries := make(map[string]string)
-			for _, arg := range args[2:] {
-				triple, library, ok := strings.Cut(arg, "=")
-				if !ok || triple == "" || library == "" {
-					return fmt.Errorf("expected TRIPLE=LIBRARY, got %q", arg)
-				}
-				if _, exists := libraries[triple]; exists {
-					return fmt.Errorf("duplicate triple %q", triple)
-				}
-				libraries[triple] = library
-			}
-			checksum, err := sdk.AssembleLinuxSkia(args[0], libraries, args[1])
+			version, err := sdk.MaterializeSnapshot(cmd.Context(), args[0], args[1])
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), checksum)
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
 			return err
 		},
-	}
-}
-
-func skiaArchiveCommand() *cobra.Command {
-	var tool string
-	command := &cobra.Command{
-		Use:   "linux-skia-archive ARCHIVE_DIRECTORY OUTPUT",
-		Short: "Merge the Linux Skia prebuilt static archives",
-		Args:  cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return sdk.MergeLinuxSkia(cmd.Context(), tool, args[0], args[1], cmd.ErrOrStderr())
-		},
-	}
-	command.Flags().StringVar(&tool, "ar", "llvm-ar", "Archive tool with MRI support")
-	return command
-}
-
-func skiaHeadersCommand() *cobra.Command {
-	var clang string
-	command := &cobra.Command{
-		Use:   "linux-skia-headers SKIA_HEADERS SWIFT_INCLUDE OUTPUT BRIDGE...",
-		Short: "Export the Skia and Swift headers read by the SDK bridges",
-		Args:  cobra.MinimumNArgs(4),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return sdk.DiscoverSkiaHeaders(cmd.Context(), clang, args[0], args[1], args[2], args[3:], cmd.ErrOrStderr())
-		},
-	}
-	command.Flags().StringVar(&clang, "clang", "clang++", "Clang C++ compiler")
+	})
 	return command
 }
