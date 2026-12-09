@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 
@@ -46,4 +47,24 @@ func swiftManifestKeyCommand() *cobra.Command {
 	command.Flags().StringVar(&toolchain, "toolchain", "", "Declared role toolchain identity")
 	command.Flags().BoolVar(&explain, "explain-identity", false, "Print canonical task inputs to stderr")
 	return command
+}
+
+func swiftClosureCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "swift-closure PLATFORM MANIFEST PRODUCT...",
+		Short: "Select Swift target declarations and packages for a product",
+		Args:  cobra.MinimumNArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			file, err := os.Open(args[1])
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			closure, err := swiftmanifest.ResolveClosure(file, args[0], args[2:])
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(closure)
+		},
+	}
 }
