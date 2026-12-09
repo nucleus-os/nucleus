@@ -53,8 +53,10 @@ runs:
         TASKS: ${{ inputs.tasks }}
         REPRODUCE: ${{ inputs.reproduce }}
       run: |
-        # The SDK source closure reads Tracy's public headers.
-        git submodule update --init -- swift-tracy/third-party/tracy
+        # The SDK source closure reads Tracy's public headers, and resolving the
+        # root package reads its local swift-java packages.
+        git submodule update --init -- swift-tracy/third-party/tracy \
+          third-party/swift-java third-party/swift-java-jni-core
         # shellcheck disable=SC2086
         if [[ "$REPRODUCE" != true ]] && tools/collider-go-launcher.sh build --fetch-only $TASKS; then
           printf 'hit=true\n' >> "$GITHUB_OUTPUT"

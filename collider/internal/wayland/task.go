@@ -18,6 +18,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -70,10 +71,15 @@ func Generate(name string) task.Task {
 		Outputs: []string{"tree"},
 		Tools:   []string{"swift", "libwayland-bin"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, append([]string{protocols}, generatorSources...))
+			// SwiftPM resolves the whole root package to build the generator.
+			paths := append(append([]string{protocols}, generatorSources...), swiftpkg.LocalPackages...)
+			sources, err := identity.GitSources(ctx, env.Workspace, paths)
 			return identity.Inputs{Sources: sources}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			if err := swiftpkg.CheckLocalPackages(ctx, env.Workspace); err != nil {
+				return nil, err
+			}
 			records, err := protocolRecords(env.Workspace)
 			if err != nil {
 				return nil, err
