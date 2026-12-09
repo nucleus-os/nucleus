@@ -726,10 +726,22 @@ private struct SwiftPMAction: ColliderAction {
             throw SwiftPMLoweringFailure.invalidBinPath(value)
         }
         if path == productsDirectory { return }
-        try context.files.createDirectory(productsDirectory.removingLastComponent())
+        // Relative, so the link names the same directory of this scratch
+        // wherever the scratch sits: a build product carries it, and an
+        // absolute target would name the producing machine's bin directory.
+        let linkDirectory = productsDirectory.removingLastComponent()
+        guard let binDirectory = path.relativeSubpath(from: scratchPath),
+            let linkBelowScratch = linkDirectory.relativeSubpath(from: scratchPath)
+        else {
+            throw SwiftPMLoweringFailure.invalidBinPath(value)
+        }
+        let target =
+            Array(repeating: "..", count: linkBelowScratch.components.count)
+            + binDirectory.components.map(\.string)
+        try context.files.createDirectory(linkDirectory)
         try context.files.replaceSymlink(
             at: productsDirectory,
-            target: path.string)
+            target: target.joined(separator: "/"))
     }
 }
 

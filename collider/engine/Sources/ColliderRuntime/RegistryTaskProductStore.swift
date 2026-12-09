@@ -1,10 +1,17 @@
 import ColliderCore
+import ColliderPlatformC
 import Crypto
 import Foundation
 import SystemPackage
 
 #if canImport(FoundationNetworking)
 import FoundationNetworking
+#endif
+
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
 #endif
 
 /// Task products in an OCI registry, trusted only when protected main built
@@ -177,19 +184,92 @@ public struct RegistryTaskProductStore: TaskProductStore {
             placed.append((entry, extracted.appending(entry.archivePath)))
             _ = destination
         }
-        for (entry, staged) in placed {
-            let destination = placement.resolve(
-                root: entry.root, relativePath: entry.relativePath)!
-            try FileManager.default.createDirectory(
-                atPath: destination.removingLastComponent().string,
-                withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: destination.string)
-                || (try? FileManager.default.destinationOfSymbolicLink(
-                    atPath: destination.string)) != nil
-            {
-                try FileManager.default.removeItem(atPath: destination.string)
+        try Self.place(placed, placement: placement)
+    }
+
+    /// Moves a fetched product's extracted entries to their declared paths,
+    /// each entry before any entry beneath it.
+    ///
+    /// An entry that is a symbolic link stands for a directory its producer
+    /// keeps elsewhere in the same scratch -- a Swift build's products link
+    /// into SwiftPM's bin directory -- and the product's other entries may lie
+    /// beneath it. The link is placed through an atomic rename, because tasks
+    /// that share a build context import the same link concurrently. When
+    /// entries lie beneath it, the directory it names is created, so they land
+    /// where a local build of that context puts its products; a link that
+    /// names a path outside its own placement root names the producer's host,
+    /// and such a product has nowhere to put those entries here.
+    package static func place(
+        _ entries: [(entry: TaskProductManifest.Entry, staged: FilePath)],
+        placement: IdentityPathMap
+    ) throws {
+        let manager = FileManager.default
+        func isSymbolicLink(_ path: FilePath) -> Bool {
+            (try? manager.destinationOfSymbolicLink(atPath: path.string)) != nil
+        }
+        let ordered = try entries.enumerated().map { index, item in
+            guard
+                let destination = placement.resolve(
+                    root: item.entry.root, relativePath: item.entry.relativePath),
+                let root = placement.resolve(root: item.entry.root, relativePath: "")
+            else {
+                throw ProductMiss.rejected(
+                    "entry \(item.entry.relativePath) has no placement on this machine")
             }
-            try FileManager.default.moveItem(atPath: staged.string, toPath: destination.string)
+            return (index: index, staged: item.staged, destination: destination, root: root)
+        }
+        .sorted {
+            ($0.destination.components.count, $0.index)
+                < ($1.destination.components.count, $1.index)
+        }
+        for item in ordered {
+            if let target = try? manager.destinationOfSymbolicLink(atPath: item.staged.string) {
+                let holdsEntries = ordered.contains {
+                    $0.destination != item.destination
+                        && $0.destination.isContained(in: item.destination)
+                }
+                if holdsEntries {
+                    let named =
+                        FilePath(target).isAbsolute
+                        ? FilePath(target)
+                        : item.destination.removingLastComponent().appending(target)
+                    guard named.isContained(in: item.root) else {
+                        throw ProductMiss.rejected(
+                            "\(item.destination) links to \(target), outside \(item.root)")
+                    }
+                    try manager.createDirectory(
+                        atPath: named.lexicallyNormalized().string,
+                        withIntermediateDirectories: true)
+                }
+                try manager.createDirectory(
+                    atPath: item.destination.removingLastComponent().string,
+                    withIntermediateDirectories: true)
+                if !isSymbolicLink(item.destination),
+                    manager.fileExists(atPath: item.destination.string)
+                {
+                    try manager.removeItem(atPath: item.destination.string)
+                }
+                let candidate = item.destination.removingLastComponent().appending(
+                    ".\(item.destination.lastComponent?.string ?? "link").\(UUID().uuidString)")
+                try manager.createSymbolicLink(
+                    atPath: candidate.string, withDestinationPath: target)
+                guard unsafe collider_replace(candidate.string, item.destination.string) == 0
+                else {
+                    let failure = Errno(rawValue: errno)
+                    try? manager.removeItem(atPath: candidate.string)
+                    throw failure
+                }
+                continue
+            }
+            try manager.createDirectory(
+                atPath: item.destination.removingLastComponent().string,
+                withIntermediateDirectories: true)
+            if manager.fileExists(atPath: item.destination.string)
+                || isSymbolicLink(item.destination)
+            {
+                try manager.removeItem(atPath: item.destination.string)
+            }
+            try manager.moveItem(atPath: item.staged.string, toPath: item.destination.string)
         }
     }
 

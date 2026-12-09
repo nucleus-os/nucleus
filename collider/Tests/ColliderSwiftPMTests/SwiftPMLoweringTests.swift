@@ -613,6 +613,66 @@ private func executeWithSwiftPM(
     #expect(report.executionDurationNanoseconds > 0)
 }
 
+/// A build product carries the products link, and a product built on one
+/// machine is imported into another machine's scratch: the link must name the
+/// bin directory relative to itself, never the producer's absolute path.
+@Test func theProductsLinkNamesTheBinDirectoryRelativeToItself() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "collider-swift-products-link-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let package = directory.appendingPathComponent("package")
+    let tools = directory.appendingPathComponent("tools")
+    let scratch = directory.appendingPathComponent("scratch")
+    try FileManager.default.createDirectory(
+        at: package, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(
+        at: tools, withIntermediateDirectories: true)
+    try Data("// swift-tools-version: 6.4\n".utf8).write(
+        to: package.appendingPathComponent("Package.swift"))
+    let swift = tools.appendingPathComponent("swift")
+    let script = """
+        #!/bin/sh
+        set -eu
+        \(fakeSwiftBinPathResponse)
+        mkdir -p "\(scratch.path)"
+        """
+    try Data(script.utf8).write(to: swift)
+    try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: swift.path)
+
+    let packageRoot = FilePath(package.path)
+    let invocation = SwiftPMInvocation(
+        context: SwiftBuildContext(
+            packageRoot: packageRoot,
+            configuration: .debug,
+            target: .host(identity: "arm64-macos"),
+            toolchainIdentity: "fixture-toolchain"),
+        scratchPath: FilePath(scratch.path))
+    let task = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.Product"),
+        component: ComponentID(rawValue: "fixture"),
+        swiftProducts: [
+            SwiftProductRequirement(
+                package: "fixture",
+                product: "Product",
+                packageRoot: packageRoot,
+                invocation: invocation,
+                inputs: [.file(packageRoot.appending("Package.swift"))],
+                environment: ["PATH": "\(tools.path):/usr/bin:/bin"])
+        ])
+
+    _ = try await executeWithSwiftPM(
+        graph: TaskGraph([task]),
+        selected: [task.id],
+        stateRoot: FilePath(directory.appendingPathComponent("state").path))
+
+    let link = invocation.productsDirectory.string
+    #expect(
+        try FileManager.default.destinationOfSymbolicLink(atPath: link) == "../.fixture-bin")
+    #expect(
+        FileManager.default.contents(atPath: link + "/.fixture") == Data("fixture".utf8))
+}
+
 @Test func duplicateProductOwnersRetainExactSwiftPMSelection() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-swift-duplicate-product-\(UUID().uuidString)")
