@@ -34,8 +34,11 @@ header is written against.
 The build uses Ubuntu's libwayland: its headers and library from
 `libwayland-dev` and its `wayland-scanner` from `libwayland-bin`, the same
 libwayland the shipped packages run against. `wayland.xml` is vendored under
-`Protocols/wayland` as data for the Swift generator; the scanner generates only
-the extension protocols, because libwayland provides the core interfaces.
+`Protocols/wayland` at that libwayland's release, because the generated core
+dispatch calls the `wl_*_send_*` helpers its headers declare; the scanner
+generates only the extension protocols, because libwayland provides the core
+interfaces. Moving to a newer libwayland vendors its `wayland.xml` and
+regenerates in the same change.
 
 Generated output is committed and reproduced with:
 

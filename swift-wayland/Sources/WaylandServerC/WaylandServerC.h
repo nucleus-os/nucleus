@@ -399,7 +399,6 @@ typedef struct swift_wayland_wl_registry_requests {
 typedef struct swift_wayland_wl_compositor_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *create_surface)(struct wl_client *, struct wl_resource *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *create_region)(struct wl_client *, struct wl_resource *, uint32_t);
-    void (NUCLEUS_WL_MAIN_ACTOR *release)(struct wl_client *, struct wl_resource *);
 } swift_wayland_wl_compositor_requests;
 typedef struct swift_wayland_wl_shm_pool_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *create_buffer)(struct wl_client *, struct wl_resource *, uint32_t, int32_t, int32_t, int32_t, int32_t, uint32_t);
@@ -433,7 +432,6 @@ typedef struct swift_wayland_wl_data_device_requests {
 typedef struct swift_wayland_wl_data_device_manager_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *create_data_source)(struct wl_client *, struct wl_resource *, uint32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *get_data_device)(struct wl_client *, struct wl_resource *, uint32_t, struct wl_resource *);
-    void (NUCLEUS_WL_MAIN_ACTOR *release)(struct wl_client *, struct wl_resource *);
 } swift_wayland_wl_data_device_manager_requests;
 typedef struct swift_wayland_wl_shell_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *get_shell_surface)(struct wl_client *, struct wl_resource *, uint32_t, struct wl_resource *);
@@ -462,7 +460,6 @@ typedef struct swift_wayland_wl_surface_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *set_buffer_scale)(struct wl_client *, struct wl_resource *, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *damage_buffer)(struct wl_client *, struct wl_resource *, int32_t, int32_t, int32_t, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *offset)(struct wl_client *, struct wl_resource *, int32_t, int32_t);
-    void (NUCLEUS_WL_MAIN_ACTOR *get_release)(struct wl_client *, struct wl_resource *, uint32_t);
 } swift_wayland_wl_surface_requests;
 typedef struct swift_wayland_wl_seat_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *get_pointer)(struct wl_client *, struct wl_resource *, uint32_t);
@@ -503,7 +500,6 @@ typedef struct swift_wayland_wl_subsurface_requests {
 typedef struct swift_wayland_wl_fixes_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *destroy)(struct wl_client *, struct wl_resource *);
     void (NUCLEUS_WL_MAIN_ACTOR *destroy_registry)(struct wl_client *, struct wl_resource *, struct wl_resource *);
-    void (NUCLEUS_WL_MAIN_ACTOR *ack_global_remove)(struct wl_client *, struct wl_resource *, struct wl_resource *, uint32_t);
 } swift_wayland_wl_fixes_requests;
 typedef struct swift_wayland_zwp_input_method_v2_requests {
     void (NUCLEUS_WL_MAIN_ACTOR *commit_string)(struct wl_client *, struct wl_resource *, const char *);

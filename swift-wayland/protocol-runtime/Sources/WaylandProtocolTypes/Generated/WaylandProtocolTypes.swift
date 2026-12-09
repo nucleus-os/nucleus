@@ -46,30 +46,11 @@
 @frozen package enum WlCompositorRequestOpcode: UInt16, WaylandRequestOpcode {
     case createSurface = 0
     case createRegion = 1
-    case release = 2
 }
 @frozen package enum WlShmPoolRequestOpcode: UInt16, WaylandRequestOpcode {
     case createBuffer = 0
     case destroy = 1
     case resize = 2
-}
-@frozen package struct WlShmPoolError: WaylandProtocolErrorValue, Hashable, Sendable {
-    package let rawValue: UInt32
-    package init(rawValue: UInt32) {
-        self.rawValue = rawValue
-    }
-    package static let invalidFormat = Self(rawValue: 0)
-    package static let invalidStride = Self(rawValue: 1)
-    package var knownName: String? {
-        switch self {
-        case .invalidFormat:
-            "invalid_format"
-        case .invalidStride:
-            "invalid_stride"
-        default:
-            nil
-        }
-    }
 }
 @frozen package enum WlShmRequestOpcode: UInt16, WaylandRequestOpcode {
     case createPool = 0
@@ -227,31 +208,6 @@
     package static let avuy8888 = Self(rawValue: 0x59555641)
     package static let xvuy8888 = Self(rawValue: 0x59555658)
     package static let p030 = Self(rawValue: 0x30333050)
-    package static let rgb161616 = Self(rawValue: 0x38344752)
-    package static let bgr161616 = Self(rawValue: 0x38344742)
-    package static let r16f = Self(rawValue: 0x48202052)
-    package static let gr1616f = Self(rawValue: 0x48205247)
-    package static let bgr161616f = Self(rawValue: 0x48524742)
-    package static let r32f = Self(rawValue: 0x46202052)
-    package static let gr3232f = Self(rawValue: 0x46205247)
-    package static let bgr323232f = Self(rawValue: 0x46524742)
-    package static let abgr32323232f = Self(rawValue: 0x46384241)
-    package static let nv20 = Self(rawValue: 0x3032564e)
-    package static let nv30 = Self(rawValue: 0x3033564e)
-    package static let s010 = Self(rawValue: 0x30313053)
-    package static let s210 = Self(rawValue: 0x30313253)
-    package static let s410 = Self(rawValue: 0x30313453)
-    package static let s012 = Self(rawValue: 0x32313053)
-    package static let s212 = Self(rawValue: 0x32313253)
-    package static let s412 = Self(rawValue: 0x32313453)
-    package static let s016 = Self(rawValue: 0x36313053)
-    package static let s216 = Self(rawValue: 0x36313253)
-    package static let s416 = Self(rawValue: 0x36313453)
-    package static let xvuy2101010 = Self(rawValue: 0x30335958)
-    package static let p230 = Self(rawValue: 0x30333250)
-    package static let t430 = Self(rawValue: 0x30333454)
-    package static let y8 = Self(rawValue: 0x59455247)
-    package static let xyyy2101010 = Self(rawValue: 0x34415059)
     package var knownName: String? {
         switch self {
         case .argb8888:
@@ -500,56 +456,6 @@
             "xvuy8888"
         case .p030:
             "p030"
-        case .rgb161616:
-            "rgb161616"
-        case .bgr161616:
-            "bgr161616"
-        case .r16f:
-            "r16f"
-        case .gr1616f:
-            "gr1616f"
-        case .bgr161616f:
-            "bgr161616f"
-        case .r32f:
-            "r32f"
-        case .gr3232f:
-            "gr3232f"
-        case .bgr323232f:
-            "bgr323232f"
-        case .abgr32323232f:
-            "abgr32323232f"
-        case .nv20:
-            "nv20"
-        case .nv30:
-            "nv30"
-        case .s010:
-            "s010"
-        case .s210:
-            "s210"
-        case .s410:
-            "s410"
-        case .s012:
-            "s012"
-        case .s212:
-            "s212"
-        case .s412:
-            "s412"
-        case .s016:
-            "s016"
-        case .s216:
-            "s216"
-        case .s416:
-            "s416"
-        case .xvuy2101010:
-            "xvuy2101010"
-        case .p230:
-            "p230"
-        case .t430:
-            "t430"
-        case .y8:
-            "y8"
-        case .xyyy2101010:
-            "xyyy2101010"
         default:
             nil
         }
@@ -662,7 +568,6 @@
 @frozen package enum WlDataDeviceManagerRequestOpcode: UInt16, WaylandRequestOpcode {
     case createDataSource = 0
     case getDataDevice = 1
-    case release = 2
 }
 @frozen package struct WlDataDeviceManagerDndAction: OptionSet, Hashable, Sendable {
     package let rawValue: UInt32
@@ -767,7 +672,6 @@
     case setBufferScale = 8
     case damageBuffer = 9
     case offset = 10
-    case getRelease = 11
 }
 @frozen package enum WlSurfaceEventOpcode: UInt16, WaylandEventOpcode {
     case enter = 0
@@ -785,7 +689,6 @@
     package static let invalidSize = Self(rawValue: 2)
     package static let invalidOffset = Self(rawValue: 3)
     package static let defunctRoleObject = Self(rawValue: 4)
-    package static let noBuffer = Self(rawValue: 5)
     package var knownName: String? {
         switch self {
         case .invalidScale:
@@ -798,8 +701,6 @@
             "invalid_offset"
         case .defunctRoleObject:
             "defunct_role_object"
-        case .noBuffer:
-            "no_buffer"
         default:
             nil
         }
@@ -855,7 +756,6 @@
     case axisDiscrete = 8
     case axisValue120 = 9
     case axisRelativeDirection = 10
-    case warp = 11
 }
 @frozen package struct WlPointerError: WaylandProtocolErrorValue, Hashable, Sendable {
     package let rawValue: UInt32
@@ -1150,22 +1050,6 @@
 @frozen package enum WlFixesRequestOpcode: UInt16, WaylandRequestOpcode {
     case destroy = 0
     case destroyRegistry = 1
-    case ackGlobalRemove = 2
-}
-@frozen package struct WlFixesError: WaylandProtocolErrorValue, Hashable, Sendable {
-    package let rawValue: UInt32
-    package init(rawValue: UInt32) {
-        self.rawValue = rawValue
-    }
-    package static let invalidAckRemove = Self(rawValue: 0)
-    package var knownName: String? {
-        switch self {
-        case .invalidAckRemove:
-            "invalid_ack_remove"
-        default:
-            nil
-        }
-    }
 }
 @frozen package enum ZwpInputMethodV2RequestOpcode: UInt16, WaylandRequestOpcode {
     case commitString = 0

@@ -15,7 +15,7 @@ package extension WlRegionRequests {
 }
 package enum WlRegionServer: WaylandServerInterface {
     package typealias Requests = any WlRegionRequests
-    package nonisolated static let maximumVersion: Int32 = 7
+    package nonisolated static let maximumVersion: Int32 = 1
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_region_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_region_requests(

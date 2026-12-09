@@ -6,6 +6,10 @@ import SystemPackage
 
 package enum CoreEntrypoints {
     package static let androidBuild = ComponentEntrypointID(rawValue: "android.build")
+    /// The engine's Metal 4 backend against a real GPU. Hosted macOS runners
+    /// present a paravirtual device without Metal 4, so this lane runs on a
+    /// developer's Mac and is outside the verification sweep.
+    package static let testMetal4 = ComponentEntrypointID(rawValue: "test.metal4")
     package static let androidNative = ComponentEntrypointID(rawValue: "android.native")
     package static let androidVerify = ComponentEntrypointID(rawValue: "android.verify")
     package static let sdkConsumer = ComponentEntrypointID(rawValue: "sdk.consumer")
@@ -31,6 +35,7 @@ package enum CoreTaskIDs {
         rawValue: "core.android-host.validate")
     package static let androidBuild = TaskID(rawValue: "core.android.build")
     package static let macOSTest = TaskID(rawValue: "core.test.macos-arm64")
+    package static let macOSMetal4Test = TaskID(rawValue: "core.test.metal4.macos-arm64")
     package static let macOSGNDownload = TaskID(rawValue: "core.gn-download.macos-arm64")
     package static let macOSGNInstall = TaskID(rawValue: "core.gn-install.macos-arm64")
     package static let macOSNinjaDownload = TaskID(rawValue: "core.ninja-download.macos-arm64")
@@ -244,6 +249,14 @@ public enum CoreColliderRecipe {
             skia: macOSSkia.tree)
         let macOSSwiftPM = try context.swiftPM(.macOSARM64)
         let macOSTest = testMacOS(
+            id: CoreTaskIDs.macOSTest,
+            products: macOSTestProducts,
+            swiftPM: macOSSwiftPM,
+            environment: context.environment,
+            nativeSDK: macOSNativeSDK.outputs)
+        let macOSMetal4Test = testMacOS(
+            id: CoreTaskIDs.macOSMetal4Test,
+            products: ["EngineGPUMetalTests"],
             swiftPM: macOSSwiftPM,
             environment: context.environment,
             nativeSDK: macOSNativeSDK.outputs)
@@ -391,7 +404,7 @@ public enum CoreColliderRecipe {
             macOSTools.tasks + linuxSkiaBundle.tasks + linuxConsumer.tasks + [
                 androidNativeSDK.task, androidHost.task,
                 androidValidation.task, androidBuild, macOSNativeSDK.task,
-                macOSTest, sdkArchiveTask, sdkSnapshotTask, sdkDocsTask,
+                macOSTest, macOSMetal4Test, sdkArchiveTask, sdkSnapshotTask, sdkDocsTask,
                 sdkReleaseTask, sdkConsumerTask,
             ]
         func producers(_ matches: (String) -> Bool) -> Set<StorageProducer> {
@@ -524,6 +537,7 @@ public enum CoreColliderRecipe {
                     id: CoreEntrypoints.androidVerify,
                     roots: [androidBuild.id]),
                 ComponentEntrypoint(id: .testDefault, roots: [macOSTest.id]),
+                ComponentEntrypoint(id: CoreEntrypoints.testMetal4, roots: [macOSMetal4Test.id]),
                 ComponentEntrypoint(
                     id: CoreEntrypoints.sdkConsumer,
                     roots: Set([sdkConsumerTask.id] + linuxConsumer.tasks.map(\.id))),
@@ -554,16 +568,18 @@ public enum CoreColliderRecipe {
         "NucleusRenderHostTests", "NucleusRenderModelTests", "NucleusRendererMetalTests",
         "NucleusRendererTests", "NucleusRuntimeGraphTests", "NucleusSkiaGraphiteTests",
         "NucleusUIEmbedderTests", "NucleusUITests", "NucleusUmbrellaTests",
-        "EngineGPUMetalTests", "EngineGPUTests", "EngineShaderTypesTests", "EngineShadersTests",
+        "EngineGPUTests", "EngineShaderTypesTests", "EngineShadersTests",
     ]
 
     package static func testMacOS(
+        id: TaskID,
+        products: [String],
         swiftPM: SwiftPMInvocation,
         environment: [String: String],
         nativeSDK: ArtifactReferenceSet
     ) -> TaskDeclaration {
         let options = SwiftTestOptions(scope: .product)
-        let requirements = macOSTestProducts.map {
+        let requirements = products.map {
             swiftPM.testProduct(
                 package: "nucleus",
                 testProduct: $0,
@@ -572,7 +588,7 @@ public enum CoreColliderRecipe {
                 compilationArtifacts: nativeSDK,
                 options: options)
         }
-        var builder = TaskBuilder(id: CoreTaskIDs.macOSTest, component: descriptor.id)
+        var builder = TaskBuilder(id: id, component: descriptor.id)
         builder.consume(nativeSDK)
         return builder.build(
             swiftTests: requirements,

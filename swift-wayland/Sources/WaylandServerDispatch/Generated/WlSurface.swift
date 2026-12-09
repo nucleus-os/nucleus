@@ -16,7 +16,6 @@ package import WaylandProtocolTypes
     func setBufferScale(_ request: WaylandRequest<WlSurfaceServer>, scale: Int32)
     func damageBuffer(_ request: WaylandRequest<WlSurfaceServer>, x: Int32, y: Int32, width: Int32, height: Int32)
     func offset(_ request: WaylandRequest<WlSurfaceServer>, x: Int32, y: Int32)
-    func getRelease(_ request: WaylandRequest<WlSurfaceServer>, callback: WlNewId<WlCallbackServer>)
 }
 package extension WlSurfaceRequests {
     func destroy(_ request: WaylandRequest<WlSurfaceServer>) {
@@ -25,7 +24,7 @@ package extension WlSurfaceRequests {
 }
 package enum WlSurfaceServer: WaylandServerInterface {
     package typealias Requests = any WlSurfaceRequests
-    package nonisolated static let maximumVersion: Int32 = 7
+    package nonisolated static let maximumVersion: Int32 = 6
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_surface_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_surface_requests(
@@ -39,8 +38,7 @@ package enum WlSurfaceServer: WaylandServerInterface {
             set_buffer_transform: setBufferTransform_impl,
             set_buffer_scale: setBufferScale_impl,
             damage_buffer: damageBuffer_impl,
-            offset: offset_impl,
-            get_release: getRelease_impl
+            offset: offset_impl
         ))
         return UnsafeRawPointer(vtable)
     }()
@@ -134,12 +132,6 @@ package enum WlSurfaceServer: WaylandServerInterface {
             return
         }
         unsafe h.offset(WaylandRequest<WlSurfaceServer>(res), x: x, y: y)
-    }
-    private static let getRelease_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?, UInt32) -> Void = { client, res, callback in
-        guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
-            return
-        }
-        unsafe h.getRelease(WaylandRequest<WlSurfaceServer>(res), callback: WlNewId<WlCallbackServer>(client: client, id: callback, version: Swift::min(wl_resource_get_version(res), Int32(1))))
     }
 }
 package extension WaylandResourceHandle where Interface == WlSurfaceServer {

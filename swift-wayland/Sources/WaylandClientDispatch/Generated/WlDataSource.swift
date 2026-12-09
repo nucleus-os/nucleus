@@ -6,7 +6,7 @@ package import WaylandProtocolTypes
 package enum WlDataSourceClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_data_source())
-    package nonisolated static let protocolVersion: UInt32 = 4
+    package nonisolated static let protocolVersion: UInt32 = 3
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }

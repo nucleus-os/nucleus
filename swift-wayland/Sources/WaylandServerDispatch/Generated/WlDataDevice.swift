@@ -16,7 +16,7 @@ package extension WlDataDeviceRequests {
 }
 package enum WlDataDeviceServer: WaylandServerInterface {
     package typealias Requests = any WlDataDeviceRequests
-    package nonisolated static let maximumVersion: Int32 = 4
+    package nonisolated static let maximumVersion: Int32 = 3
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_data_device_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_data_device_requests(

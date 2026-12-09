@@ -474,6 +474,14 @@ package struct ComponentRegistry {
                         entrypoint: LinuxEntrypoints.testGPUHeadless)
                 ]),
             ComponentEntrypointRoute(
+                spelling: "metal4",
+                requestedEntrypoint: .testDefault,
+                destinations: [
+                    ComponentEntrypointReference(
+                        component: core,
+                        entrypoint: CoreEntrypoints.testMetal4)
+                ]),
+            ComponentEntrypointRoute(
                 spelling: "gpu-drm",
                 requestedEntrypoint: .testDefault,
                 destinations: [
@@ -557,7 +565,7 @@ package struct ComponentRegistry {
             to: runtimeSpellings
                 + [
                     "android", "macos", "cef", "gpu-headless",
-                    "gpu-drm", "loader", "sdk",
+                    "gpu-drm", "loader", "metal4", "sdk",
                 ])
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [

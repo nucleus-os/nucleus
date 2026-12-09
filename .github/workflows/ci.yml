@@ -259,11 +259,12 @@ jobs:
     strategy: *dependencies-part
     steps:
       # macOS jobs build with the newest Xcode the xcode-27 image carries
-      # rather than its default. Linux jobs must not see DEVELOPER_DIR:
-      # swift-build reads it on every platform.
+      # rather than its default. xcode-select makes it the default for every
+      # process, including the ones a build starts with a filtered
+      # environment, which DEVELOPER_DIR does not reach.
       - &xcode
         name: Select Xcode 27.2
-        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "${GITHUB_ENV}"
+        run: sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
       - *checkout
       - *submodules
       - &metal

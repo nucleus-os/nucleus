@@ -172,15 +172,6 @@ swift_wayland_client_request_wl_compositor_create_region(
         wl_proxy_get_version(swift_wayland_proxy), 0, NULL);
 }
 
-static inline void
-swift_wayland_client_request_wl_compositor_release(
-    struct wl_proxy *swift_wayland_proxy
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 2, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), WL_MARSHAL_FLAG_DESTROY);
-}
-
 static inline struct wl_proxy *
 swift_wayland_client_request_wl_shm_pool_create_buffer(
     struct wl_proxy *swift_wayland_proxy, int32_t swift_wayland_arg_offset, int32_t swift_wayland_arg_width, int32_t swift_wayland_arg_height, int32_t swift_wayland_arg_stride, uint32_t swift_wayland_arg_format
@@ -350,15 +341,6 @@ swift_wayland_client_request_wl_data_device_manager_get_data_device(
     return wl_proxy_marshal_flags(
         swift_wayland_proxy, 1, &wl_data_device_interface,
         wl_proxy_get_version(swift_wayland_proxy), 0, NULL, swift_wayland_arg_seat);
-}
-
-static inline void
-swift_wayland_client_request_wl_data_device_manager_release(
-    struct wl_proxy *swift_wayland_proxy
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 2, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), WL_MARSHAL_FLAG_DESTROY);
 }
 
 static inline struct wl_proxy *
@@ -560,15 +542,6 @@ swift_wayland_client_request_wl_surface_offset(
 }
 
 static inline struct wl_proxy *
-swift_wayland_client_request_wl_surface_get_release(
-    struct wl_proxy *swift_wayland_proxy
-) {
-    return wl_proxy_marshal_flags(
-        swift_wayland_proxy, 11, &wl_callback_interface,
-        wl_proxy_get_version(swift_wayland_proxy), 0, NULL);
-}
-
-static inline struct wl_proxy *
 swift_wayland_client_request_wl_seat_get_pointer(
     struct wl_proxy *swift_wayland_proxy
 ) {
@@ -764,15 +737,6 @@ swift_wayland_client_request_wl_fixes_destroy_registry(
     wl_proxy_marshal_flags(
         swift_wayland_proxy, 1, NULL,
         wl_proxy_get_version(swift_wayland_proxy), 0, swift_wayland_arg_registry);
-}
-
-static inline void
-swift_wayland_client_request_wl_fixes_ack_global_remove(
-    struct wl_proxy *swift_wayland_proxy, struct wl_proxy * swift_wayland_arg_registry, uint32_t swift_wayland_arg_name
-) {
-    wl_proxy_marshal_flags(
-        swift_wayland_proxy, 2, NULL,
-        wl_proxy_get_version(swift_wayland_proxy), 0, swift_wayland_arg_registry, swift_wayland_arg_name);
 }
 
 static inline void
@@ -5483,7 +5447,6 @@ struct swift_wayland_wl_pointer_events {
     void (NUCLEUS_WL_MAIN_ACTOR *axis_discrete)(void *, struct wl_proxy *, uint32_t, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *axis_value120)(void *, struct wl_proxy *, uint32_t, int32_t);
     void (NUCLEUS_WL_MAIN_ACTOR *axis_relative_direction)(void *, struct wl_proxy *, uint32_t, uint32_t);
-    void (NUCLEUS_WL_MAIN_ACTOR *warp)(void *, struct wl_proxy *, wl_fixed_t, wl_fixed_t);
 };
 _Static_assert(sizeof(struct swift_wayland_wl_pointer_events) >= sizeof(struct wl_pointer_listener), "wl_pointer listener layout mismatch");
 struct swift_wayland_wl_keyboard_events {

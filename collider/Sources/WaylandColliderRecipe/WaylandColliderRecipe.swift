@@ -326,9 +326,6 @@ struct WaylandProtocolRecord {
 }
 
 let excludedProtocolSuffixes = [
-    // The core protocol: libwayland itself provides its interfaces and
-    // headers, so only the Swift generator reads it.
-    "wayland/wayland.xml",
     "wayland-protocols/unstable/tablet/tablet-unstable-v2.xml",
     "wayland-protocols/unstable/xdg-shell/xdg-shell-unstable-v5.xml",
     "wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml",

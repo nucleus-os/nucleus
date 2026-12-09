@@ -6,7 +6,7 @@ package import WaylandProtocolTypes
 package enum WlSurfaceClient: WaylandClientInterface {
     package nonisolated static let descriptor = unsafe WaylandClientInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_surface())
-    package nonisolated static let protocolVersion: UInt32 = 7
+    package nonisolated static let protocolVersion: UInt32 = 6
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
 }
@@ -91,18 +91,6 @@ package extension WaylandProxy where Interface == WlSurfaceClient {
         let _proxy = try unsafe requireNativeProxy()
         unsafe swift_wayland_client_request_wl_surface_offset(_proxy, x, y)
         return
-    }
-    func getRelease() throws(WaylandProxyError) -> WaylandProxy<WlCallbackClient> {
-        guard version >= 7 else {
-            throw .unsupportedVersion(
-                required: 7, actual: version)
-        }
-        let _proxy = try unsafe requireNativeProxy()
-        guard let _created = unsafe swift_wayland_client_request_wl_surface_get_release(_proxy) else {
-            throw WaylandProxyError.proxyCreationFailed
-        }
-        return unsafe makeOwnedProxy(
-            adopting: _created, WlCallbackClient.self)
     }
 }
 @MainActor

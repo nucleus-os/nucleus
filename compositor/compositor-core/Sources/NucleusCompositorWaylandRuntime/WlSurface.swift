@@ -54,11 +54,6 @@ import WaylandServerDispatch
         get { current.buffer }
         set { current.buffer = newValue }
     }
-    private var currentReleaseCallback: WaylandResourceReference<WlCallbackServer>?
-    {
-        get { current.releaseCallback }
-        set { current.releaseCallback = newValue }
-    }
     private var currentBufferReleased: Bool {
         get { current.bufferReleased }
         set { current.bufferReleased = newValue }
@@ -148,11 +143,6 @@ import WaylandServerDispatch
     func releaseCurrentBufferImmediately() {
         guard hasCurrentBuffer, !currentBufferReleased else { return }
         currentBufferReference?.handle.sendRelease()
-        if let callback = currentReleaseCallback {
-            callback.handle.sendDone(callback_data: 0)
-            callback.destroy()
-            currentReleaseCallback = nil
-        }
         currentBufferReleased = true
     }
 
@@ -383,19 +373,6 @@ import WaylandServerDispatch
         pending.offsetY = y
     }
 
-    func installPendingReleaseCallback(
-        _ callback: WlNewId<WlCallbackServer>
-    ) -> Bool {
-        guard pending.bufferAttached, pending.buffer != nil else {
-            return false
-        }
-        if let stale = pending.releaseCallback {
-            stale.destroy()
-        }
-        pending.releaseCallback = callback.createBare()
-        return true
-    }
-
     // MARK: surface-adjacent protocol setters (write pending; latched on commit)
 
     func setPendingViewportSource(_ rect: WlFRect?) {
@@ -549,10 +526,6 @@ import WaylandServerDispatch
                 // attachment. State-only commits accumulate on the cached state.
                 if latch.bufferAttached, prev.bufferAttached {
                     prev.buffer?.handle.sendRelease()
-                    if let callback = prev.releaseCallback {
-                        callback.handle.sendDone(callback_data: 0)
-                        callback.destroy()
-                    }
                     // The replaced cached buffer was never presented.
                     for feedback in prev.presentationFeedbacks {
                         feedback.handle.sendDiscarded()
@@ -620,20 +593,14 @@ import WaylandServerDispatch
                     // The imported VkImage aliases client memory. Renderer retirement,
                     // not the next commit, determines when reuse is legal.
                     compositor?.deferBufferRelease(
-                        iosurfaceID: renderIosurfaceId, buffer: oldReference,
-                        callback: currentReleaseCallback)
+                        iosurfaceID: renderIosurfaceId, buffer: oldReference)
                 } else {
                     // SHM pixels were copied during commit and can be released now.
                     if let oldReference {
                         oldReference.handle.sendRelease()
                     }
-                    if let callback = currentReleaseCallback {
-                        callback.handle.sendDone(callback_data: 0)
-                        callback.destroy()
-                    }
                 }
             }
-            currentReleaseCallback = latch.releaseCallback
             currentBufferReleased = false
             offsetX = latch.offsetX
             offsetY = latch.offsetY
@@ -707,7 +674,6 @@ import WaylandServerDispatch
         if latch.bufferAttached {
             latch.buffer?.handle.sendRelease()
         }
-        latch.releaseCallback?.destroy()
         for callback in latch.frameCallbacks {
             callback.destroy()
         }
@@ -860,19 +826,7 @@ import WaylandServerDispatch
             renderIosurfaceId != 0
         {
             compositor?.deferBufferRelease(
-                iosurfaceID: renderIosurfaceId, buffer: currentBufferReference,
-                callback: currentReleaseCallback)
-        } else {
-            if let callback = currentReleaseCallback {
-                callback.handle.sendDone(callback_data: 0)
-                callback.destroy()
-            }
-        }
-        pending.releaseCallback?.destroy()
-        if let latch = subsurfaceTopology.cachedCommit,
-            let callback = latch.releaseCallback
-        {
-            callback.destroy()
+                iosurfaceID: renderIosurfaceId, buffer: currentBufferReference)
         }
     }
 
