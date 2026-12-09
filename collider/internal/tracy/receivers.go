@@ -44,13 +44,19 @@ var dependencies = []dependency{
 }
 
 // cpmBootstrap is the CPM.cmake PPQSort's cmake/CPM.cmake downloads into
-// the build directory. CMake skips a download whose file already exists
-// with the expected hash, so the build places the verified copy there.
+// the CPM source cache, which the build sets to cpmCache under its build
+// directory. CMake skips a download whose file already exists with the
+// expected hash, so the build places the verified copy there.
 var cpmBootstrap = struct{ url, sha256, path string }{
 	"https://github.com/cpm-cmake/CPM.cmake/releases/download/v0.38.7/CPM.cmake",
 	"83e5eb71b2bbb8b1f2ad38f1950287a057624e385c238f6087f94cdfc44af9c5",
-	"cmake/CPM_0.38.7.cmake",
+	cpmCache + "/cpm/CPM_0.38.7.cmake",
 }
+
+// cpmCache is the CPM source cache, relative to a receiver's build
+// directory. Every dependency comes from a vendored source, so the cache
+// holds only the bootstrap.
+const cpmCache = ".cpm-cache"
 
 // receivers are Tracy's tool directories and the executables the tree's bin
 // directory holds from them.
@@ -135,6 +141,7 @@ func Task() task.Task {
 					// linker or compiler cache, no Capstone download.
 					"-DNO_ISA_EXTENSIONS=ON", "-DNO_LTO=ON", "-DNO_MOLD_LINKER=ON", "-DNO_CCACHE=ON",
 					"-DDOWNLOAD_CAPSTONE=OFF",
+					"-DCPM_SOURCE_CACHE=" + filepath.Join(build, cpmCache),
 				}
 				var extracted []string
 				for i, d := range dependencies {
