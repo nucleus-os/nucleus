@@ -6,7 +6,7 @@ Status: active. Phase 1 follows Phase 5 of the
 support. Phase 4 also follows Phase 7 of the
 [React Native platform completion plan](react-native-platform-completion-plan.md),
 which brings React Native Gesture Handler. Phase 5 follows Phase 7 of the
-engine core plan, and Phase 8 also follows Phase 9 of the
+engine core plan, and Phase 8 also follows Phase 10 of the
 [React Native SDK plan](react-native-sdk-plan.md).
 
 ## Invariant
@@ -26,7 +26,7 @@ state lives.
   structures, and adds no binding mechanism beside them.
 - **The engine is objects.** `Engine` is a hybrid object an application
   creates, and an application may create several. Loading a model or creating
-  a camera, a light, a physics world, or a sound source returns an object.
+  a camera, a light, or a physics world returns an object.
   Entities are numbers, vectors and quaternions are tuples, a matrix is a
   16-element tuple, and bulk data such as vertices and instance transforms is
   an `ArrayBuffer`. Hot paths have bulk forms over `ArrayBuffer`s: setting or
@@ -86,6 +86,10 @@ state lives.
   StrictMode's double mount and Fast Refresh are safe, and each React commit's
   render-thread work runs as one job. Everything a component does, a game can
   do with the objects directly.
+- **Audio is the application's.** The engine has no mixer: a game plays,
+  spatializes, and records sound through `react-native-audio-api`'s Web Audio
+  graph, Phase 9 of the [React Native SDK plan](react-native-sdk-plan.md),
+  and places its panners and listener from engine state.
 - **Ownership is explicit.** Every object that holds native resources has
   `dispose()`. An engine keeps its objects in a resource graph, so disposing
   an object disposes what depends on it. An object's state (live, disposing,
@@ -184,7 +188,7 @@ vsync of the shared value's update at the 95th percentile; a pan gesture turns
 the camera while the JavaScript thread is blocked; a controller whose queue is
 full rejects the setter with an error instead of blocking its caller.
 
-## Phase 5 — Expose physics and audio
+## Phase 5 — Expose physics
 
 `PhysicsWorld` wraps a Jolt world of engine core Phase 7. Bodies bind to
 entities and move them natively. A world steps itself each frame unless it is
@@ -192,19 +196,17 @@ created with automatic stepping off; then it steps only when the game calls
 `step(dt)`, from a frame listener or from native code. Bodies' positions,
 rotations, and velocities read into an `ArrayBuffer` in one call. Ray, shape,
 and sweep queries are render-thread methods, and contacts reach contact
-listeners on the render thread. Sound sources, the listener, and buses wrap the
-mixer, and a source can follow an entity.
+listeners on the render thread.
 
 Gate: 1,000 bodies falling onto a mesh move their entities with no JavaScript
 per frame; reading 1,000 bodies' positions in one call allocates no JavaScript
 object per body; a world stepped from a frame listener by fixed deltas replays
-identically within one build and architecture; a sound source attached to a
-moving entity pans and attenuates with it.
+identically within one build and architecture.
 
 ## Phase 6 — Compose scenes with React
 
 `@nucleus-engine/react` provides components for engines, views, models,
-cameras, lights, physics bodies, and sound sources, and hooks that return a
+cameras, lights, and physics bodies, and hooks that return a
 component's objects so game code can use them directly. Props take values,
 shared values, or bindings. Each React commit collects its render-thread work
 into one job.
@@ -263,7 +265,8 @@ React Native panel on a terminal or tablet, and later a CEF page.
   application, so it reports a result, such as a score or a solved puzzle, to
   the game's state directly.
 
-Spatial audio from a surface waits for a Web Audio plan.
+A surface's sound plays through `react-native-audio-api` like the rest of the
+game's, through a panner the game places at the surface.
 
 Gate: on macOS and Linux x86_64, a React Three Fiber minigame on an in-world
 computer screen is playable with the crosshair and from the keyboard, renders

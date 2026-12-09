@@ -109,10 +109,13 @@ Linux SDK above.
 10. Phase 8 of the React Native SDK plan: WebGPU and React Native Skia on one
     Dawn device per application, so TypeGPU and React Native Skia applications
     run on Nucleus.
-11. Phase 9 of the React Native SDK plan: three.js and React Three Fiber
-    applications with native texture and compressed-asset decoding, React
-    Native pointer events, and no Expo modules.
-12. Complete the React Native SDK plan with Phase 10: `react-native-mmkv` on
+11. Phase 9 of the React Native SDK plan: Web Audio through
+    `react-native-audio-api` on Core Audio and PipeWire, the only audio layer
+    of applications and games, with microphone input.
+12. Phase 10 of the React Native SDK plan: three.js and React Three Fiber
+    applications with native texture and compressed-asset decoding, positional
+    audio, React Native pointer events, and no Expo modules.
+13. Complete the React Native SDK plan with Phase 11: `react-native-mmkv` on
     Nucleus through a `nucleus-os` fork that adds its Nucleus platform.
 
 ### Upstream convergence
@@ -132,7 +135,7 @@ Linux SDK above.
    lands with projects and editor Phase 2.
 2. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
    asset, bake, and renderer port, the native frame loop, the Vulkan backend
-   with Slang, and physics and audio.
+   with Slang, and physics.
    Phases 1 and 2 of the [platform reach plan](nucleus-platform-reach-plan.md)
    land with its Phases 3 and 4: cooking per export target, and the
    renderer's desktop and mobile tiers.
@@ -141,7 +144,7 @@ Linux SDK above.
 4. Complete [engine scripting](nucleus-engine-scripting-plan.md): games as
    React Native applications over the engine's Nitro objects and
    `EngineView`, each engine's render thread with its Worklets runtime and
-   frame listeners, Reanimated bindings, physics and audio objects, plain
+   frame listeners, Reanimated bindings, physics objects, plain
    React components, project native modules, and application surfaces such
    as three.js minigames embedded in the world.
 5. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
@@ -191,7 +194,7 @@ Linux SDK above.
     walking machines, driven vehicles, and buoyant aircraft; navigation and
     crowds; combat queries and abilities; visual effects; a wind field and
     environment, streamed terrain, cloud, translucent growth, and
-    thermal view rendering; spatial audio with dialogue; and seeded stage
+    thermal view rendering; HRTF spatial audio on Web Audio; and seeded stage
     generation with sweeps over seeds, proven in a playable generated run.
 14. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
     procedural modeling in TypeScript, look-development captures and metrics,

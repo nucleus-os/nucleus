@@ -8,9 +8,9 @@ the [Linux application host plan](linux-app-host-plan.md), and Phase 7 of the
 without application native code. Phase 7, application native modules and
 views, follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose
 Nucleus platform it publishes. Phase 8, WebGPU and React Native Skia,
-Phase 9, three.js and React Three Fiber applications, and Phase 10,
-`react-native-mmkv`, follow it in order; the plan is complete only with all
-four.
+Phase 9, Web Audio through `react-native-audio-api`, Phase 10, three.js and
+React Three Fiber applications, and Phase 11, `react-native-mmkv`, follow it
+in order; the plan is complete only with all five.
 
 ## Invariant
 
@@ -42,9 +42,10 @@ and the JavaScript package manager's install is required.
 - The `@nucleus-os` npm packages publish from the same protected-main revision
   as the SDK, at the SDK's version. The SDK carries a manifest of the exact
   JavaScript versions its native code was built against: `@nucleus-os/app`,
-  `react`, `react-native`, `react-native-reanimated`,
-  `react-native-worklets`, and the fork's Nitro packages. The plugin fails a build whose installed version of
-  any of them differs.
+  `react`, `react-native`, `react-native-reanimated`, `react-native-worklets`,
+  `react-native-gesture-handler`, `react-native-audio-api`, and the fork's
+  Nitro packages. The plugin fails a build whose installed version of any of
+  them differs.
 
 ## Decisions
 
@@ -415,7 +416,49 @@ whose result it renders, and a React Three Fiber scene on three.js's WebGPU
 renderer; the application binary links one Skia; a canvas
 updates in the same presented frame as the views around it.
 
-## Phase 9 — three.js and React Three Fiber applications
+## Phase 9 — Web Audio through react-native-audio-api
+
+`react-native-audio-api` 1.0.2, Software Mansion's Web Audio implementation,
+is the audio of every Nucleus application and game: its audio graph plays,
+processes, and records sound, and nothing else in Nucleus or the engine mixes
+audio. Its JavaScript and its C++ core run unmodified.
+
+- **Devices.** Nucleus implements the library's `AudioPlayer` and
+  `AudioRecorder` interfaces over Core Audio on macOS and PipeWire on Linux.
+  Output follows the system's default device across changes and hot-plug,
+  input opens the selected microphone, and the device list reports both. On
+  macOS the first recording asks the user's permission through the system's
+  prompt; Linux grants microphones to the session's user outside a sandbox
+  portal, so permission reports granted there.
+- **Module.** `AudioAPIModule` is a TurboModule of the React Native runtime
+  beside Reanimated's modules, because the library resolves it through
+  `TurboModuleRegistry`; `install` installs the library's bindings into the
+  runtime. The audio session and audio focus, which are iOS and Android
+  concepts, have no desktop counterpart, so their calls complete with no
+  effect. Media notifications present through Now Playing on macOS and MPRIS
+  on Linux.
+- **Build.** Collider builds the library's C++ core at the version the
+  workspace pins, from its npm native sources, with the Opus, Ogg, and Vorbis
+  libraries it decodes with built from source, and the SDK exports them as it
+  exports Reanimated. Upstream's Swift package downloads Apple-only prebuilt
+  binaries, which Nucleus does not use. FFmpeg stays disabled, because the
+  [engine product boundary plan](nucleus-engine-product-boundary-plan.md)
+  admits no copyleft code into what applications link: WAV, FLAC, MP3, Opus,
+  and Vorbis decode, and other formats fail with an error naming the format.
+- **Threads.** The graph renders on the device's real-time callback thread.
+  The JavaScript thread edits the graph and schedules parameter changes,
+  which the library applies sample-accurately, so a blocked JavaScript thread
+  never interrupts playback.
+
+Gate: on macOS and Linux x86_64, `react-native-basics` plays an Opus file and
+an oscillator through a biquad filter and a convolver, and keeps playing while
+its JavaScript thread is blocked and when the default output device changes;
+the same graph rendered through `OfflineAudioContext` matches reference
+samples; on Linux a PipeWire virtual source records into a buffer that plays
+back, and on macOS the user qualifies recording from the built-in microphone;
+an MP4 audio file fails with an error naming its format.
+
+## Phase 10 — three.js and React Three Fiber applications
 
 A three.js or React Three Fiber application written for the web runs on
 Nucleus with its scene code unchanged. Phase 8 supplies WebGPU and three.js's
@@ -445,17 +488,19 @@ asset decoders need WebAssembly and Web Workers, which Hermes does not have.
   three.js's `DRACOLoader`, `KTX2Loader`, and `MeshoptDecoder`, so a glTF that
   uses them loads through `GLTFLoader` unchanged.
 
-Audio is not part of this phase: three.js's `Audio` and `PositionalAudio` need
-Web Audio, which is its own plan.
+Audio plays through Phase 9: three.js's `AudioListener`, `Audio`, and
+`PositionalAudio` use the `react-native-audio-api` `AudioContext` the
+application hands three.js through `AudioContext.setContext`.
 
 Gate: on macOS and Linux x86_64, a sample loads a Draco-, KTX2-, and
 meshopt-compressed glTF with PBR textures, an HDR environment, and a skinned
-animation, renders it through React Three Fiber, answers `onClick` and hover
+animation, plays a positional sound attached to one of its meshes, renders it
+through React Three Fiber, answers `onClick` and hover
 on its meshes and orbit, pan, and zoom from a trackpad, a mouse, and touch, and
 reloads its scene code through Fast Refresh; the application contains no Expo
 module.
 
-## Phase 10 — Store data with react-native-mmkv
+## Phase 11 — Store data with react-native-mmkv
 
 `react-native-mmkv` 4.3.2, a Nitro library, runs on Nucleus, so applications
 and games store data with it. Nucleus prescribes no save format or location

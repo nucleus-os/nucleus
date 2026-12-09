@@ -5,9 +5,9 @@ Status: active.
 ## Invariant
 
 `NucleusEngine` provides the systems every game built on it needs beyond the
-scene, renderer, physics, and mixer: skeletal animation, navigation and
-crowds, combat queries, visual effects, environment rendering, spatial audio,
-and seeded stage generation. Each is an engine module with a Swift API and
+scene, renderer, and physics: skeletal animation, navigation and crowds,
+combat queries, visual effects, environment rendering, and seeded stage
+generation. Each is an engine module with a Swift API and
 Nitro objects of the [engine scripting plan](nucleus-engine-scripting-plan.md),
 React components where it places things in a scene, and declarative data
 authored in TypeScript as plain values passed to those objects. Each runs as
@@ -26,7 +26,11 @@ as root-managed submodules: ozz-animation for skeletal animation, and Recast
 and Detour for navigation mesh baking, queries, and crowds. Engine code owns
 the integration, the data formats, and everything the rendering differentiates.
 
-These modules build on the scene, renderer, physics, and mixer of the
+Audio is not an engine module. Games build their soundscapes from
+`react-native-audio-api`'s Web Audio nodes, and Phase 7 adds what those nodes
+lack for a 3D game.
+
+These modules build on the scene, renderer, and physics of the
 [engine core plan](nucleus-engine-core-plan.md), the objects of the scripting
 plan, and the compute passes of the
 [typed shaders plan](nucleus-engine-typed-shaders-plan.md).
@@ -167,19 +171,31 @@ with the temperatures the game set; a vehicle driven at 60 km/h across a
 four-square-kilometre canyon region never waits on a terrain tile, and its
 tracks are still there when the player returns.
 
-## Phase 7 — Spatial audio and dialogue
+## Phase 7 — Spatial audio on Web Audio
 
-The mixer of engine core Phase 7 gains 3D sources with distance attenuation,
-HRTF spatialization for headphones, occlusion and obstruction from Jolt
-queries, reverb zones placed like any other object, buses with ducking, and
-streamed music and ambience. Clip cues and game code trigger sounds. Dialogue
-lines are voice assets with subtitle text and timing, played through a dialogue
-channel that UI subscribes to.
+`react-native-audio-api`'s panner implements only the equal-power panning
+model, so headphone listeners cannot place a sound above, below, or behind
+them.
+
+- **HRTF.** The library's `PannerNode` gains the HRTF panning model the Web
+  Audio specification defines, convolving each source with head-related
+  impulse responses interpolated by direction. The change is offered
+  upstream and carried meanwhile as a `nucleus-os` fork of the library at the
+  version the SDK pins.
+- **Positions from the engine.** A game reads its listener's and sources'
+  transforms from the engine and sets the panners' positions and
+  orientations with the library's parameter ramps, so moving sources glide
+  between JavaScript frames instead of stepping.
+- **Built from nodes.** Distance attenuation, occlusion from Jolt ray queries
+  driving a low-pass filter, reverb zones as convolvers crossfaded by
+  position, buses with ducking, and streamed music and ambience are the
+  game's own graph; the template project shows each.
 
 Gate: in the Archive district, footsteps, crowd ambience, and a fountain
-spatialize and occlude correctly as the listener moves, verified by mixer tests
-and by the user on hardware, and a dialogue line plays with its subtitles in
-the React Native UI.
+spatialize through HRTF and occlude as the listener moves, verified by
+`OfflineAudioContext` renders against reference responses and by the user on
+headphones; a source moving at running speed past the listener pans without
+audible steps.
 
 ## Phase 8 — Seeded stage generation
 

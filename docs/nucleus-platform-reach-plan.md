@@ -52,7 +52,7 @@ and an export contains only its target's cooked assets:
 
 - BC7 textures for desktop-tier targets and ASTC for mobile-tier targets;
 - shader binaries for the target's backend;
-- audio in the target's codec.
+- audio in a codec `react-native-audio-api` decodes on the target.
 
 Platform work, such as hosts, toolchains, and the GPU layer's public backends,
 lands in this repository. Engine work, such as tiers, cooking, export
@@ -138,11 +138,11 @@ Gate:
 This phase follows the Windows Vulkan app host plan, which brings NucleusUI,
 React Native, and MSIX packaging to Windows x86_64.
 
-**Engine.** The engine runs on Windows:
+**Engine.** The engine runs on Windows on the Vulkan backend, with the editor
+viewport's shared texture and fence crossing processes as Win32 handles.
 
-- the Vulkan backend, with the editor viewport's shared texture and fence
-  crossing processes as Win32 handles;
-- audio through WASAPI.
+**Audio.** `react-native-audio-api` gains a Nucleus backend over WASAPI for
+output and capture.
 
 **Input.** The Windows host reports controllers through GameInput, the input
 API Windows shares with the Xbox GDK, in the standard layout of the
@@ -190,9 +190,9 @@ for iOS.
 slices, and its products build for iOS. React Native runs on the Nucleus
 React host, whose Hermes bytecode already satisfies iOS's no-JIT rule.
 
-**Engine.** The engine runs the mobile tier on the shared Metal backend, with
-audio through Core Audio and an `AVAudioSession`. Controllers come through
-GameController as on macOS.
+**Engine.** The engine runs the mobile tier on the shared Metal backend.
+Audio uses `react-native-audio-api`'s upstream iOS backend and its audio
+session, and controllers come through GameController as on macOS.
 
 **Export.** `nucleus export --target ios-arm64` produces a signed archive for
 TestFlight and the App Store, for iPhone and iPad alike.
@@ -212,7 +212,7 @@ qualification, which complete NucleusUI and React Native on Android.
 
 **Engine.** The engine runs the mobile tier on the Vulkan backend, with:
 
-- audio through AAudio;
+- audio through `react-native-audio-api`'s upstream Android backend;
 - touch, and controllers through `GameActivity` in the game input plan's
   standard layout;
 - surface loss and recreation across the activity lifecycle.
