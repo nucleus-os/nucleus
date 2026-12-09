@@ -145,3 +145,14 @@ func sdkManifestCommand() *cobra.Command {
 		},
 	}
 }
+
+func sdkSourcePackageCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "prepare-sdk-sources MACOS_MANIFEST LINUX_MANIFEST OUTPUT",
+		Short: "Stage the SDK sources and the generated SwiftPM manifest",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return sdk.PrepareSourcePackage(os.Getenv("NUCLEUS_WORKSPACE_ROOT"), args[0], args[1], args[2])
+		},
+	}
+}

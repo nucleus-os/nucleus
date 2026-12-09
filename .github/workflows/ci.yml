@@ -174,3 +174,19 @@ jobs:
           key="$(printf '%s\n' linux-skia-sdk-proof "$GITHUB_SHA" | shasum -a 256 | cut -d ' ' -f1)"
           tools/collider-go-launcher.sh product fetch ghcr.io/nucleus-os/products "$key" zip "$RUNNER_TEMP/skia.zip"
           unzip -tq "$RUNNER_TEMP/skia.zip"
+      - name: Assemble the SDK snapshot from the verified role artifacts
+        shell: bash
+        run: |
+          git submodule update --init -- swift-tracy/third-party/tracy
+          framework_url=https://github.com/nucleus-os/nucleus-sdk/releases/download/nucleus-skia-7b0fdaf9885fa01f/NucleusSkia.xcframework.zip
+          curl --fail --silent --show-error --location "$framework_url" --output "$RUNNER_TEMP/framework.zip"
+          printf '%s  %s\n' db068d520947809c9c5de55b435c6a800a33264f716325bc3fe6e5ebd5b73ace "$RUNNER_TEMP/framework.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/framework.zip" -d "$RUNNER_TEMP"
+          tools/collider-go-launcher.sh prepare-sdk-sources \
+            "$RUNNER_TEMP/macos-arm64.json" "$RUNNER_TEMP/linux-x86_64.json" "$RUNNER_TEMP/sdk-sources"
+          version="$(tools/collider-go-launcher.sh export-sdk-snapshot \
+            "$RUNNER_TEMP/sdk-sources" "$RUNNER_TEMP/NucleusSkia.xcframework" \
+            "$RUNNER_TEMP/skia.zip" "$RUNNER_TEMP/sdk-snapshot")"
+          git --git-dir "$RUNNER_TEMP/sdk-snapshot/nucleus-sdk.git" cat-file -e "$version:NucleusSkiaLinux.artifactbundle/info.json"
+          git --git-dir "$RUNNER_TEMP/sdk-snapshot/nucleus-sdk.git" cat-file -e "$version:NucleusSkia.xcframework/Info.plist"
+          git --git-dir "$RUNNER_TEMP/sdk-snapshot/nucleus-sdk.git" cat-file -e "$version:Package.swift"
