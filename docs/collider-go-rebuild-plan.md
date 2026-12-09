@@ -7,7 +7,7 @@ Phase 5, and two worktrees on one cache and a contributor run for Phase 7.
 Phase 8, the cutover, is in progress: the Swift Collider is removed, the Go
 program is Collider, the skills are generated, CI runs whole-tree hygiene,
 and the documents describe Collider; the sweep gates remain. SDK publication moves to the
-[Nucleus frameworks plan](nucleus-frameworks-plan.md)'s Phase 7.
+[Nucleus frameworks plan](nucleus-frameworks-plan.md)'s Phase 6.
 
 ## Invariant
 
@@ -593,7 +593,7 @@ cross-role consumer resolves its verified inputs on a fresh host, and new
 task keys get products through ordinary execution on the owning role.
 Protected main keeps publishing products to the product store. SDK
 publication does not return here: the release is assembled and checked on
-every sweep, and Phase 7 of the
+every sweep, and Phase 6 of the
 [Nucleus frameworks plan](nucleus-frameworks-plan.md) publishes it, with
 the samples' builds against each version, once the SDK ships frameworks.
 
