@@ -95,7 +95,16 @@ hierarchy exists.
   provider, measured faster than Yoga on incremental updates, and carries
   grid, linear, and relative algorithms beside flexbox. NucleusUI reaches it
   through NitroUI's C provider contract rather than Starlight's C++ classes,
-  exactly as NitroUI does. The contract gains `display` and grid tracks,
+  exactly as NitroUI does. The provider owns the behavior that keeps frames
+  equal to NitroUI's: Starlight's quirks configuration and default style,
+  frame delivery along dirty paths, scroll content fitting, intrinsic portal
+  roots, and solve skipping. Starlight's classes are Lynx renderer internals:
+  Swift imports `LayoutObject` as a copyable value although its tree links
+  are raw pointers, and as a reference type it can neither be constructed
+  nor passed where its `ContainerNode` base is expected, so binding them
+  would rebuild the provider as shims. Swift reaches the contract through a
+  `LayoutNode` that owns its node and exposes typed style properties. The
+  contract gains `display` and grid tracks, in the provider's C++ and
   offered upstream, because NucleusUI's grids need them.
 - **Input waits for the main actor.** AppKit delivers events only on the main
   thread, so on every host input reaches views through the main actor. A
