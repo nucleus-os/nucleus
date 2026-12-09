@@ -57,6 +57,8 @@ type Lane struct {
 	// Measure builds the executables in release and runs each as a
 	// benchmark, writing its measurements under the lane's "results" tree.
 	Measure bool
+	// Release builds the lane optimized, as shipped code runs.
+	Release bool
 }
 
 // sanitizerOptions are each sanitizer's runtime options.
@@ -124,6 +126,9 @@ func Task(lane Lane) task.Task {
 			if lane.Measure {
 				arguments = append(arguments, "measure")
 			}
+			if lane.Release {
+				arguments = append(arguments, "configuration=release")
+			}
 			return identity.Inputs{
 				Arguments: arguments,
 				Sources:   sources,
@@ -189,10 +194,12 @@ func Task(lane Lane) task.Task {
 				common = []string{"--package-path", env.Workspace, "--scratch-path", scratch, "--sanitize=" + lane.Sanitizer}
 			}
 			results := filepath.Join(directory, "results")
-			if lane.Measure {
-				// Measurements are of optimized code.
+			if lane.Measure || lane.Release {
+				// Measurements and release gates are of optimized code.
 				scratch += "-release"
 				common = []string{"--package-path", env.Workspace, "--scratch-path", scratch, "--configuration", "release"}
+			}
+			if lane.Measure {
 				version := exec.CommandContext(ctx, swift, "--version")
 				version.Env = variables
 				reported, err := version.Output()

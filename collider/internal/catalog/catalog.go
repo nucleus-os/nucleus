@@ -103,6 +103,16 @@ func Tasks() []task.Task {
 			Libraries: "wayland.libwayland-current",
 		}, linuxPrebuilt.Name)),
 	}
+	// The release gate's stress suites, against optimized code.
+	tasks = append(tasks, swifttest.Task(linuxLane(swifttest.Lane{
+		Name: "test.release-gate.linux-x86_64", Release: true,
+		Products: []string{"NucleusUITests", "NucleusWindowClientPasteboardIntegrationTests", "NucleusCompositorWaylandRuntimeTests"},
+		Selection: task.TestSelection{Filters: []string{
+			"NucleusFoundationPublicationStressTests", "NucleusFoundationLifecycleStressTests",
+			"NucleusTextEditorStressTests", "NucleusCollectionStressTests",
+			"NucleusPlatformTransportStressTests", "NucleusCompositorTransitionStressTests",
+		}},
+	}, linuxPrebuilt.Name)))
 	// Benchmarks: each run is recorded against the sources of the products
 	// it measured.
 	for _, benchmark := range [][2]string{{"core", "NucleusHeadlessBenchmarks"}, {"linux", "NucleusLinuxBenchmarks"}} {
