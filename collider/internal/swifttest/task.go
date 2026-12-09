@@ -140,6 +140,12 @@ func Task(lane Lane) task.Task {
 				"-Xcc", "-isystem", "-Xcc", filepath.Join(skia, "include", "skia", "src"),
 				"-Xlinker", "-L" + filepath.Join(skia, "lib"),
 			}
+			if lane.Role == role.Linux {
+				// C and C++ targets import <swift/bridging>, which ships in the
+				// toolchain rather than on the system include path.
+				include := filepath.Join(filepath.Dir(filepath.Dir(swift)), "include")
+				native = append(native, "-Xcc", "-I"+include, "-Xcxx", "-I"+include)
+			}
 			// Resolution reaches the network; building and testing stay offline.
 			actions := []task.Action{{
 				Name: lane.Name + ".resolve",
@@ -168,7 +174,7 @@ func Task(lane Lane) task.Task {
 				previous = step
 			}
 			if err := env.Execute(ctx, actions); err != nil {
-				return nil, err
+				return nil, withProducts(err, scratch)
 			}
 			data, err := json.Marshal(Record{Products: products, Selection: selection})
 			if err != nil {
@@ -279,4 +285,22 @@ func renderNode() (string, error) {
 		}
 	}
 	return "", fmt.Errorf("the lane needs a readable and writable DRM node under /dev/dri; load vkms and grant its node, or set NUCLEUS_TEST_DRM_RENDER_NODE")
+}
+
+// withProducts adds to a failed lane's error what SwiftPM's build left in its
+// products directories, which shows a test runner the build did not write.
+func withProducts(err error, scratch string) error {
+	directories, _ := filepath.Glob(filepath.Join(scratch, "out", "Products", "*"))
+	for _, directory := range directories {
+		entries, readErr := os.ReadDir(directory)
+		if readErr != nil {
+			continue
+		}
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		err = fmt.Errorf("%w\n%s holds: %v", err, directory, names)
+	}
+	return err
 }

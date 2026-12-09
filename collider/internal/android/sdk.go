@@ -51,12 +51,13 @@ func (sdk swiftSDK) bundle() string { return sdk.Snapshot + "_android.artifactbu
 // install returns the directory SwiftPM searches for the Android Swift SDK,
 // installing it once per archive and NDK: the bundle's own setup script links
 // the NDK's sysroot into it, so an installation belongs to one host.
-func (sdk swiftSDK) install(ctx context.Context, env *task.Env, ndk string) (string, error) {
+func (sdk swiftSDK) install(ctx context.Context, env *task.Env, ndk, revision string) (string, error) {
 	cache, err := acquire.CacheRoot()
 	if err != nil {
 		return "", err
 	}
-	root := filepath.Join(cache, "swift-android-sdk", sdk.Archive.SHA256[:24]+"-ndk-"+env.Baseline.Linux.AndroidNDK)
+	installs := filepath.Join(cache, "swift-android-sdk")
+	root := filepath.Join(installs, sdk.Archive.SHA256[:24]+"-ndk-"+revision)
 	if _, err := os.Stat(root); err == nil {
 		return root, nil
 	}
@@ -66,6 +67,9 @@ func (sdk swiftSDK) install(ctx context.Context, env *task.Env, ndk string) (str
 	}
 	candidate := root + ".partial"
 	if err := os.RemoveAll(candidate); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(installs, 0755); err != nil {
 		return "", err
 	}
 	if err := archive.Extract(download, candidate); err != nil {
