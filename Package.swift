@@ -36,7 +36,6 @@ let products: [Product] = [
         name: "NucleusReactThreadSanitizerHarness", targets: ["NucleusReactThreadSanitizerHarness"]),
     .executable(name: "NucleusReactBenchmarks", targets: ["NucleusReactBenchmarks"]),
     .library(name: "NucleusSessionProtocol", targets: ["NucleusSessionProtocol"]),
-    .executable(name: "SwiftWaylandGen", targets: ["SwiftWaylandGen"]),
     .library(name: "nucleus-android", type: .dynamic, targets: ["NucleusAndroidDeployment"]),
 ]
 let dependencies: [Package.Dependency] = [
@@ -47,9 +46,10 @@ let dependencies: [Package.Dependency] = [
     .package(name: "swift-java", path: "third-party/swift-java"),
     .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.3"),
     .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.37.8"),
-    // The 604.0.0 tag, pinned by revision rather than version: swift-binary-parsing
-    // 0.0.4 still declares swift-syntax 603.x, and only a root revision pin
-    // overrides that range. Move to `exact:` once a release admits 604.
+    // No target imports swift-syntax; swift-java needs exactly 604.0.0, and
+    // swift-binary-parsing 0.0.4 still declares 603.x. Only a root revision
+    // pin of the 604.0.0 tag overrides that range. Delete it once a
+    // swift-binary-parsing release admits 604.
     .package(
         url: "https://github.com/swiftlang/swift-syntax.git",
         revision: "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf"),
@@ -1441,18 +1441,6 @@ let targets: [Target] =
             name: "VulkanGen", path: "swift-vulkan/Tools/VulkanGen"),
         .testTarget(
             name: "VulkanTests", dependencies: ["Vulkan"], path: "swift-vulkan/Tests/VulkanTests"),
-        .target(
-            name: "WaylandProtocolModel", path: "swift-wayland/Sources/WaylandProtocolModel"),
-        .target(
-            name: "SwiftWaylandGenerator",
-            dependencies: [
-                "WaylandProtocolModel", .product(name: "SwiftBasicFormat", package: "swift-syntax"),
-                .product(name: "SwiftSyntax", package: "swift-syntax"),
-                .product(name: "SwiftSyntaxBuilder", package: "swift-syntax"),
-            ], path: "swift-wayland/Sources/SwiftWaylandGenerator"),
-        .executableTarget(
-            name: "SwiftWaylandGen", dependencies: ["SwiftWaylandGenerator"],
-            path: "swift-wayland/Sources/SwiftWaylandGen"),
         .systemLibrary(
             name: "WaylandServerC", path: "swift-wayland/Sources/WaylandServerC",
             pkgConfig: linuxPkgConfig("wayland-server")),
@@ -1502,13 +1490,6 @@ let targets: [Target] =
                 "WaylandClientC", "WaylandProtocolTypes",
                 "WaylandProtocolsC",
             ], path: "swift-wayland/Tests/WaylandClientCTests"),
-        .testTarget(
-            name: "WaylandProtocolModelTests", dependencies: ["WaylandProtocolModel"],
-            path: "swift-wayland/Tests/WaylandProtocolModelTests"),
-        .testTarget(
-            name: "SwiftWaylandGeneratorTests",
-            dependencies: ["SwiftWaylandGenerator", "WaylandProtocolModel"],
-            path: "swift-wayland/Tests/SwiftWaylandGeneratorTests"),
         .testTarget(
             name: "WaylandServerTests",
             dependencies: [

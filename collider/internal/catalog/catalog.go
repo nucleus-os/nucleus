@@ -56,6 +56,7 @@ func Tasks() []task.Task {
 		generated.Check("vulkan.generated-check", "vulkan.generate", role.MacOS, []string{vulkan.Bindings}),
 		wayland.Generate("wayland.generate"),
 		generated.Check("wayland.generated-check", "wayland.generate", role.Linux, wayland.Roots),
+		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
 		swifttest.Task(swifttest.Lane{
 			Name: "test.core.macos-arm64", Role: role.MacOS, Products: macOSCoreTests,
 			Manifest: producers.MacOSManifest, Skia: macOSPrebuilt.Name,

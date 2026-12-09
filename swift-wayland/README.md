@@ -40,7 +40,8 @@ collider generate wayland
 collider adopt wayland
 ```
 
-`SwiftWaylandGen` is a repository generator target.
+`SwiftWaylandGen` is its own package, [`generator`](generator): building it resolves only
+swift-syntax, never the root package's graph or system libraries. Its tests run there too.
 
 ## Consumers
 

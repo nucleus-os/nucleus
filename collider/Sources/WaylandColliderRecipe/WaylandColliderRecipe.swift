@@ -124,7 +124,7 @@ public enum WaylandColliderRecipe {
                 swiftPM.product(
                     package: "swift-wayland",
                     product: "SwiftWaylandGen",
-                    packageRoot: root,
+                    packageRoot: root.appending("generator"),
                     environment: environment,
                     compilationArtifacts: ArtifactReferenceSet(builder.nativeSysroot),
                     expectedOutputs: [

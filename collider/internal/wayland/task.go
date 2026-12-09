@@ -4,6 +4,7 @@ package wayland
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -18,7 +19,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -42,13 +42,9 @@ const (
 // Roots are the committed directories the generated tree covers.
 var Roots = []string{serverC, clientC, protocolsC, protocolTypes, serverDispatch, clientDispatch}
 
-// The generator's own sources and the pins of the packages it links.
-var generatorSources = []string{
-	"Package.swift", "Package.resolved",
-	"swift-wayland/Sources/SwiftWaylandGen",
-	"swift-wayland/Sources/SwiftWaylandGenerator",
-	"swift-wayland/Sources/WaylandProtocolModel",
-}
+// Generator is the generator's own package: its manifest, pins, sources,
+// and tests.
+const Generator = "swift-wayland/generator"
 
 // Protocols Nucleus does not bind: superseded or replaced versions.
 var excluded = []string{
@@ -71,15 +67,10 @@ func Generate(name string) task.Task {
 		Outputs: []string{"tree"},
 		Tools:   []string{"swift", "libwayland-bin"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			// SwiftPM resolves the whole root package to build the generator.
-			paths := append(append([]string{protocols}, generatorSources...), swiftpkg.LocalPackages...)
-			sources, err := identity.GitSources(ctx, env.Workspace, paths)
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{protocols, Generator})
 			return identity.Inputs{Sources: sources}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			if err := swiftpkg.CheckLocalPackages(ctx, env.Workspace); err != nil {
-				return nil, err
-			}
 			records, err := protocolRecords(env.Workspace)
 			if err != nil {
 				return nil, err
@@ -121,10 +112,11 @@ func Generate(name string) task.Task {
 			client := append(append([]string{"--mode", "client", "--module", "WaylandClientC"}, search...),
 				append([]string{"--dispatch", at(clientDispatch), at(clientC)}, xml...)...)
 			err = env.Execute(ctx, []task.Action{
-				{Name: name + ".resolve", Command: command(false, swift, "package", "resolve", "--scratch-path", scratch)},
+				{Name: name + ".resolve", Command: command(false, swift, "package", "resolve", "--package-path", Generator,
+					"--scratch-path", scratch, "--only-use-versions-from-resolved-file")},
 				{
 					Name: name + ".generator", After: []string{name + ".resolve"}, Exclusive: true,
-					Command: command(true, swift, "build", "--product", "SwiftWaylandGen", "-c", "release",
+					Command: command(true, swift, "build", "--package-path", Generator, "--product", "SwiftWaylandGen", "-c", "release",
 						"--scratch-path", scratch, "--disable-automatic-resolution"),
 				},
 				{Name: name + ".server", After: []string{name + ".generator"}, Command: command(true, generator, server...)},
@@ -194,4 +186,56 @@ func protocolRecords(workspace string) ([]record, error) {
 	})
 	slices.SortFunc(records, func(left, right record) int { return strings.Compare(left.path, right.path) })
 	return records, err
+}
+
+// GeneratorTests runs the generator package's tests on the toolchain that
+// generates with it.
+func GeneratorTests(name string) task.Task {
+	return task.Task{
+		Name:    name,
+		Role:    role.Linux,
+		Recipe:  recipe,
+		Outputs: []string{"record"},
+		Tools:   []string{"swift"},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{Generator})
+			if err == nil {
+				var selection []byte
+				if selection, err = json.Marshal(env.Test); err == nil {
+					return identity.Inputs{Arguments: []string{string(selection)}, Sources: sources}, nil
+				}
+			}
+			return identity.Inputs{}, err
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			swift, err := exec.LookPath("swift")
+			if err != nil {
+				return nil, err
+			}
+			variables := []string{"PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "HOME=" + os.Getenv("HOME")}
+			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "wayland-generator")
+			common := []string{"--package-path", Generator, "--scratch-path", scratch}
+			test := append(append([]string{"test"}, common...), "--disable-automatic-resolution")
+			for _, filter := range env.Test.Filters {
+				test = append(test, "--filter", filter)
+			}
+			for _, skip := range env.Test.Skips {
+				test = append(test, "--skip", skip)
+			}
+			if err := env.Execute(ctx, []task.Action{
+				{Name: name + ".resolve", Command: process.Command{Path: swift, Dir: env.Workspace, Env: variables,
+					Args: append(append([]string{"package", "resolve"}, common...), "--only-use-versions-from-resolved-file")}},
+				{Name: name + ".test", After: []string{name + ".resolve"}, Exclusive: true,
+					Command: process.Command{Path: swift, Dir: env.Workspace, Env: variables, Args: test, Isolated: true}},
+			}); err != nil {
+				return nil, err
+			}
+			record := filepath.Join(directory, "record.json")
+			data, err := json.Marshal(env.Test)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]string{"record": record}, os.WriteFile(record, data, 0644)
+		},
+	}
 }

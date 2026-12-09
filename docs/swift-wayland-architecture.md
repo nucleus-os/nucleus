@@ -10,7 +10,8 @@ lookup.
 
 ## Generated Surface
 
-`SwiftWaylandGen` generates the server request structures, client listener
+`SwiftWaylandGen`, the standalone package in `swift-wayland/generator`,
+generates the server request structures, client listener
 mirror structures, Swift descriptors, trampolines, and request vtables from the
 vendored protocol XML. Generated C callback fields carry the Swift
 `@MainActor` attribute, so their Swift function types preserve actor isolation.
