@@ -9,7 +9,10 @@ import WaylandServerDispatch
 @MainActor
 @safe final class XdgToplevel {
     let id: XdgToplevelID
-    unowned let shell: XdgShell
+    // Weak: an `isolated deinit` released off the main actor runs later, as a
+    // queued job, possibly after the object it reports to has been freed. Every
+    // reference a deinit reads must survive that.
+    weak var shell: XdgShell?
     weak var xdgSurface: XdgSurface?
     private let resource: WaylandResourceHandle<XdgToplevelServer>
     /// The most recent window geometry the surface declared (visible content rect).
@@ -34,7 +37,7 @@ import WaylandServerDispatch
     }
 
     package func installed() {
-        shell.registerToplevel(self)
+        shell?.registerToplevel(self)
     }
 
     /// Send xdg_toplevel.configure(width, height, states) — the states serialized
@@ -52,7 +55,7 @@ import WaylandServerDispatch
     }
 
     private func request(_ r: XdgToplevelRequest, replan: Bool) {
-        shell.delegate?.toplevelDidRequest(self, r)
+        shell?.delegate?.toplevelDidRequest(self, r)
         if replan { xdgSurface?.configureToplevel(initial: false) }
     }
 
@@ -71,16 +74,16 @@ import WaylandServerDispatch
     }
 
     isolated deinit {
-        shell.toplevelDidUnmap(self)
-        shell.unregisterToplevel(self)
+        shell?.toplevelDidUnmap(self)
+        shell?.unregisterToplevel(self)
         xdgSurface?.roleObjectDestroyed(self)
-        shell.delegate?.toplevelWillDestroy(self)
+        shell?.delegate?.toplevelWillDestroy(self)
     }
 }
 
 extension XdgToplevel: XdgToplevelRequests {
     func destroy(_ context: WaylandRequest<XdgToplevelServer>) {
-        shell.toplevelDidUnmap(self)
+        shell?.toplevelDidUnmap(self)
         xdgSurface?.roleObjectDestroyed(self)
         context.destroy()
     }
@@ -117,7 +120,7 @@ extension XdgToplevel: XdgToplevelRequests {
     ) {
         guard let seatOwner = seat.owner(as: SeatBinding.self)?.seat,
             let seatClientID = seat.clientID,
-            shell.delegate?.authorizeInteractiveRequest(
+            shell?.delegate?.authorizeInteractiveRequest(
                 self,
                 seat: seatOwner,
                 seatClientID: seatClientID,
@@ -132,7 +135,7 @@ extension XdgToplevel: XdgToplevelRequests {
     ) {
         guard let seatOwner = seat.owner(as: SeatBinding.self)?.seat,
             let seatClientID = seat.clientID,
-            shell.delegate?.authorizeInteractiveRequest(
+            shell?.delegate?.authorizeInteractiveRequest(
                 self,
                 seat: seatOwner,
                 seatClientID: seatClientID,
@@ -154,7 +157,7 @@ extension XdgToplevel: XdgToplevelRequests {
         }
         guard let seatOwner = seat.owner(as: SeatBinding.self)?.seat,
             let seatClientID = seat.clientID,
-            shell.delegate?.authorizeInteractiveRequest(
+            shell?.delegate?.authorizeInteractiveRequest(
                 self,
                 seat: seatOwner,
                 seatClientID: seatClientID,

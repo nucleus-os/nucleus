@@ -24,7 +24,10 @@ import WaylandServerDispatch
 /// / get_touch back to the shared WlSeat.
 @MainActor
 @safe final class SeatBinding {
-    unowned let seat: WlSeat
+    // Weak: an `isolated deinit` released off the main actor runs later, as a
+    // queued job, possibly after the object it reports to has been freed. Every
+    // reference a deinit reads must survive that.
+    weak var seat: WlSeat?
     private let resource: WaylandResourceHandle<WlSeatServer>
     init(
         resource: WaylandResourceHandle<WlSeatServer>,
@@ -34,7 +37,7 @@ import WaylandServerDispatch
         self.seat = seat
     }
     isolated deinit {
-        seat.unregisterSeatResource(resource)
+        seat?.unregisterSeatResource(resource)
     }
 }
 
@@ -749,7 +752,7 @@ extension SeatBinding: WlSeatRequests {
         _ request: WaylandRequest<WlSeatServer>,
         id: WlNewId<WlPointerServer>
     ) {
-        let me = seat
+        guard let me = seat else { return }
         guard me.hasEverAdvertised(1) else {
             request.postError(
                 .missingCapability, message: "seat has never advertised pointer capability")
@@ -770,7 +773,7 @@ extension SeatBinding: WlSeatRequests {
         _ request: WaylandRequest<WlSeatServer>,
         id: WlNewId<WlKeyboardServer>
     ) {
-        let me = seat
+        guard let me = seat else { return }
         guard me.hasEverAdvertised(2) else {
             request.postError(
                 .missingCapability, message: "seat has never advertised keyboard capability")
@@ -797,7 +800,7 @@ extension SeatBinding: WlSeatRequests {
         _ request: WaylandRequest<WlSeatServer>,
         id: WlNewId<WlTouchServer>
     ) {
-        let me = seat
+        guard let me = seat else { return }
         guard me.hasEverAdvertised(4) else {
             request.postError(
                 .missingCapability, message: "seat has never advertised touch capability")

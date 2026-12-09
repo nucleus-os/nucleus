@@ -370,6 +370,7 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
         seat: WaylandBorrowedObject<WlSeatServer>
     ) {
         guard let binding = seat.owner(as: SeatBinding.self),
+            let bindingSeat = binding.seat,
             seat.clientID == id.clientID
         else { return }
         _ = id.create(
@@ -377,7 +378,7 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
                 WlDataDevice(
                     resource: handle,
                     manager: self,
-                    seat: binding.seat,
+                    seat: bindingSeat,
                     clientKey: id.clientID)
             },
             installed: { device in
@@ -396,7 +397,10 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
     }
 
     private weak var manager: WlDataDeviceManager?
-    private unowned let dataExchange: DataExchangeService
+    // Weak: an `isolated deinit` released off the main actor runs later, as a
+    // queued job, possibly after the object it reports to has been freed. Every
+    // reference a deinit reads must survive that.
+    private weak var dataExchange: DataExchangeService?
     let exchangeHandle: DataSourceHandle
     private(set) var mimes: [String] = []
     private(set) var actions: UInt32 = 0
@@ -411,7 +415,8 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
     ) {
         self.resourceHandle = resource
         self.manager = manager
-        dataExchange = manager.dataExchange
+        let dataExchange = manager.dataExchange
+        self.dataExchange = dataExchange
         let handle = DataSourceHandle(rawValue: dataExchange.allocateHandle())
         dataExchange.sourceCreated(
             handle,
@@ -424,7 +429,7 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
     fileprivate func installed() {
         let handle = exchangeHandle
         let resourceHandle = self.resourceHandle
-        dataExchange.registerSourceEvents(
+        dataExchange?.registerSourceEvents(
             handle,
             onSend: { mime, fd in
                 guard resourceHandle.isLive else {
@@ -453,7 +458,7 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
     isolated deinit {
         manager?.sourceDestroyed(self)
         let handle = exchangeHandle
-        _ = dataExchange.sourceDestroyed(handle)
+        _ = dataExchange?.sourceDestroyed(handle)
     }
 
     fileprivate func claimForSelection() -> Bool {
@@ -500,7 +505,7 @@ extension WlDataDeviceManager: WlDataDeviceManagerRequests {
 extension WlDataSource: WlDataSourceRequests {
     func offer(_ request: WaylandRequest<WlDataSourceServer>, mime_type: String) {
         mimes.append(mime_type)
-        dataExchange.addMimeType(mime_type, to: exchangeHandle)
+        dataExchange?.addMimeType(mime_type, to: exchangeHandle)
     }
 
     func setActions(

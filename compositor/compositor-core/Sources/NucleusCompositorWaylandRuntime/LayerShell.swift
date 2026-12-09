@@ -109,7 +109,10 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
 /// bits: top=1, bottom=2, left=4, right=8.
 @MainActor
 @safe final class ZwlrLayerSurface: WlSurfaceRole {
-    unowned let shell: ZwlrLayerShell
+    // Weak: an `isolated deinit` released off the main actor runs later, as a
+    // queued job, possibly after the object it reports to has been freed. Every
+    // reference a deinit reads must survive that.
+    weak var shell: ZwlrLayerShell?
     weak var surface: WlSurface?
     let namespace: String
     let outputID: UInt64
@@ -257,7 +260,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
             // Committing a null buffer unmaps the layer surface.
             if mapped {
                 mapped = false
-                shell.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID)
+                shell?.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID)
             }
         } else {
             if let err = sizeAnchorError() {
@@ -272,7 +275,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
                     "commit-buffer surface=\(surfaceObjectID) output=\(outputID) layer=\(layer) size=\(configuredWidth)x\(configuredHeight) namespace=\(namespace)"
                 )
             }
-            shell.delegate?.layerSurfaceMapped(self)
+            shell?.delegate?.layerSurfaceMapped(self)
         }
     }
 
@@ -283,7 +286,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     /// tearing down the model window + exclusive zone even when the client keeps the
     /// underlying wl_surface. Without the unmap the reserved exclusive band leaks.
     isolated deinit {
-        if mapped { shell.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID) }
+        if mapped { shell?.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID) }
     }
 
     /// invalid_size guard: a 0 width/height requires the surface to be anchored to
@@ -319,7 +322,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
         closed = true
         if mapped {
             mapped = false
-            shell.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID)
+            shell?.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID)
         }
         resource.sendClosed()
     }
@@ -334,7 +337,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
         acknowledgedConfigureSerial = nil
         sendConfigure()
         if mapped {
-            shell.delegate?.layerSurfaceMapped(self)
+            shell?.delegate?.layerSurfaceMapped(self)
         }
     }
 
@@ -408,6 +411,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     }
 
     private func sendConfigure() {
+        guard let shell else { return }
         let serial = shell.nextSerial()
         outstandingConfigureSerials.append(serial)
         resource.sendConfigure(

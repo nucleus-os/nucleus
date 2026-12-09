@@ -7,7 +7,10 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class XdgPopup {
-    unowned let shell: XdgShell
+    // Weak: an `isolated deinit` released off the main actor runs later, as a
+    // queued job, possibly after the object it reports to has been freed. Every
+    // reference a deinit reads must survive that.
+    weak var shell: XdgShell?
     weak var xdgSurface: XdgSurface?
     weak var parent: XdgSurface?
     private weak var layerParent: WlSurface?
@@ -30,7 +33,7 @@ import WaylandServerDispatch
     }
 
     package func installed() {
-        shell.registerPopup(self, clientID: resource.clientID)
+        shell?.registerPopup(self, clientID: resource.clientID)
     }
 
     var grabOriginSurface: WlSurface? {
@@ -91,7 +94,7 @@ import WaylandServerDispatch
         self.positioner = positioner
         let base = positioner.resolve()
         placement =
-            shell.delegate?.resolvePopup(
+            shell?.delegate?.resolvePopup(
                 self, positioner: positioner, base: base) ?? base
         resource.sendConfigure(
             x: placement.x, y: placement.y,
@@ -122,7 +125,7 @@ import WaylandServerDispatch
     }
 
     isolated deinit {
-        shell.unregisterPopup(self, clientID: resource.clientID)
+        shell?.unregisterPopup(self, clientID: resource.clientID)
         xdgSurface?.roleObjectDestroyed(self)
     }
 }
@@ -130,16 +133,16 @@ import WaylandServerDispatch
 extension XdgPopup: XdgPopupRequests {
     func destroy(_ request: WaylandRequest<XdgPopupServer>) {
         guard
-            shell.canDestroyPopup(
+            shell?.canDestroyPopup(
                 self,
-                clientID: request.clientID)
+                clientID: request.clientID) != false
         else {
             xdgSurface?.postWmError(
                 .notTheTopmostPopup,
                 "popup destruction must proceed topmost-first")
             return
         }
-        shell.unregisterPopup(self, clientID: request.clientID)
+        shell?.unregisterPopup(self, clientID: request.clientID)
         xdgSurface?.roleObjectDestroyed(self)
         request.destroy()
     }
@@ -150,7 +153,7 @@ extension XdgPopup: XdgPopupRequests {
     ) {
         guard let seatOwner = seat.owner(as: SeatBinding.self)?.seat,
             let seatClientID = seat.clientID,
-            shell.delegate?.popupGrabRequested(
+            shell?.delegate?.popupGrabRequested(
                 self,
                 seat: seatOwner,
                 seatClientID: seatClientID,

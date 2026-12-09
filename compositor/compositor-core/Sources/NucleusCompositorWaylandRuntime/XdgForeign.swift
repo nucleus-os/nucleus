@@ -97,7 +97,10 @@ extension XdgForeignBinding: ZxdgImporterV2Requests {
 /// entry on teardown.
 @MainActor
 @safe final class ZxdgExported {
-    private unowned let foreign: XdgForeign
+    // Weak: an `isolated deinit` released off the main actor runs later, as a
+    // queued job, possibly after the object it reports to has been freed. Every
+    // reference a deinit reads must survive that.
+    private weak var foreign: XdgForeign?
     private let handle: String
     private let resource: WaylandResourceHandle<ZxdgExportedV2Server>
 
@@ -115,7 +118,7 @@ extension XdgForeignBinding: ZxdgImporterV2Requests {
         resource.sendHandle(handle: handle)
     }
 
-    isolated deinit { foreign.release(handle) }
+    isolated deinit { foreign?.release(handle) }
 }
 
 /// An imported handle. set_parent_of makes the resolved exported surface the parent
