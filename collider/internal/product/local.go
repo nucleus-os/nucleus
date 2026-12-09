@@ -77,16 +77,8 @@ func saveLocal(ctx context.Context, payloads, results, key string, outputs map[s
 		if err != nil {
 			return nil, err
 		}
-		// Admitting through a staged copy keeps the caller's file.
-		staged := filepath.Join(payloads, ".admit-"+result[slot].Digest.Encoded())
-		if err := os.MkdirAll(payloads, 0700); err != nil {
-			return nil, err
-		}
-		if err := materializeCached(ctx, cachedBlob(path), result[slot], staged, payloads); err != nil {
+		if err := admit(ctx, payloads, path, result[slot]); err != nil {
 			return nil, fmt.Errorf("admit %s: %w", slot, err)
-		}
-		if err := os.Remove(staged); err != nil {
-			return nil, err
 		}
 	}
 	data, err := json.Marshal(result)
@@ -106,6 +98,23 @@ func saveLocal(ctx context.Context, payloads, results, key string, outputs map[s
 		return nil, err
 	}
 	return result, os.Rename(staging.Name(), filepath.Join(results, key+".json"))
+}
+
+// admit stores path's payload in the payload cache through a staged copy,
+// which keeps the caller's file. Each admission stages in its own directory,
+// because concurrent tasks may admit the same payload, and beside the
+// caller's file, so a killed admission leaves its copy in the task's scratch
+// rather than the shared cache.
+func admit(ctx context.Context, payloads, path string, descriptor oci.Descriptor) error {
+	if err := os.MkdirAll(payloads, 0700); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(path), ".admit-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	return materializeCached(ctx, cachedBlob(path), descriptor, filepath.Join(stage, "payload"), payloads)
 }
 
 func loadLocal(ctx context.Context, payloads, results, key string) (LocalResult, bool, error) {
