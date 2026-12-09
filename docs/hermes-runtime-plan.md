@@ -111,9 +111,9 @@ pinned release version.
 ## Phase 2 — Build Hermes on Linux
 
 `hermes.release.linux-x86_64` builds the same tree under `bwrap` with the
-Linux role's declared Clang and libc++ or libstdc++, matching the ABI the
-Linux SDK's other static archives use, and the same options as macOS except
-`Intl`, which Phase 3 adds. The consumer runs on Linux too.
+Linux role's declared `clang-21` against `libstdc++-15-dev`, the C++ library
+the Linux Skia prebuilt and the Swift toolchain use, and the same options as
+macOS except `Intl`, which Phase 3 adds. The consumer runs on Linux too.
 
 Gate: on Linux x86_64, the consumer passes against the product, and
 rebuilding reproduces every output digest.
