@@ -1,0 +1,36 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/spf13/cobra"
+)
+
+func skiaBundleCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "linux-skia-bundle HEADERS ZIP TRIPLE=LIBRARY...",
+		Short: "Assemble the Linux Skia SwiftPM artifact bundle",
+		Args:  cobra.MinimumNArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			libraries := make(map[string]string)
+			for _, arg := range args[2:] {
+				triple, library, ok := strings.Cut(arg, "=")
+				if !ok || triple == "" || library == "" {
+					return fmt.Errorf("expected TRIPLE=LIBRARY, got %q", arg)
+				}
+				if _, exists := libraries[triple]; exists {
+					return fmt.Errorf("duplicate triple %q", triple)
+				}
+				libraries[triple] = library
+			}
+			checksum, err := sdk.AssembleLinuxSkia(args[0], libraries, args[1])
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), checksum)
+			return err
+		},
+	}
+}
