@@ -9,6 +9,6 @@
   },
   "macos-arm64": {
     "system": "macos-26",
-    "xcode": "Xcode 27.1 (27A9275)"
+    "xcode": "Xcode 27.2 (undeclared-build)"
   }
 }

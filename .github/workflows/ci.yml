@@ -147,6 +147,18 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
+      # The image carries several Xcodes; select the one collider/roles.json
+      # declares for the macOS role.
+      - name: Select Xcode 27.2
+        shell: bash
+        run: |
+          developer=/Applications/Xcode_27.2.app/Contents/Developer
+          if [[ ! -d "$developer" ]]; then
+            echo "::error::Xcode 27.2 is not installed; available: $(echo /Applications/Xcode*.app)"
+            exit 1
+          fi
+          printf 'DEVELOPER_DIR=%s\n' "$developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$developer" xcodebuild -version
       - name: Check out the protected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
