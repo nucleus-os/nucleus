@@ -31,8 +31,7 @@ editor or fixed upstream, never reimplemented beside it.
 The editor serves the languages an engine project is written in. First Swift,
 C++, and C, in a project's `native/` package, and TypeScript, TSX, and
 JavaScript, in its NitroUI application and Nitro specs. Then
-Slang for shaders, JSON for `project.json`, `addon.json`, `tsconfig.json`, and
-`package.json`, and Markdown.
+Slang for shaders, JSON for `package.json` and `tsconfig.json`, and Markdown.
 
 The component is part of the engine's closed tier under the
 [engine product boundary plan](nucleus-engine-product-boundary-plan.md):
@@ -434,7 +433,7 @@ sourcekit-lsp prepares targets in a scratch directory of its own in the
 project's state directory, never in the store the project's build writes,
 because its background preparation is a writer the build does not schedule. ESLint's
 server carries React's hooks and compiler lints. The JSON server validates
-`project.json` and `addon.json` against the schemas the engine release
+`package.json` and `tsconfig.json` against the schemas the engine release
 carries, and fetches nothing.
 
 Formatting goes through the same servers: swift-format through sourcekit-lsp

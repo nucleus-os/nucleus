@@ -8,11 +8,18 @@ A game made with `NucleusEngine` is an engine project: a NitroUI
 application a licensee creates, builds, runs, and ships with the engine's
 released tools and no Nucleus checkout. The tools are the engine's closed tier
 and the runtime its source-available tier under the
-[engine product boundary plan](nucleus-engine-product-boundary-plan.md). A
-project contains:
+[engine product boundary plan](nucleus-engine-product-boundary-plan.md).
 
-- `project.json`: the project's name, engine release, addons, and export
-  targets;
+A project is a Bun workspace holding a NitroUI application, recognized by its
+structure and its `package.json`; there is no project file of the engine's
+own. Its `package.json` and `bun.lock` name and pin everything it depends
+on: the `@nucleus-engine` packages, whose version is the project's engine
+release, NitroUI, and its addons. The tools open any directory; they work
+fully on a directory that is a valid Bun and NitroUI project and offer what
+applies to anything else, such as editing its files. A project's conventional
+layout is:
+
+- `package.json` and `bun.lock`;
 - `src/`: the application's TypeScript: its React components, its NitroUI
   UI, and plain TypeScript;
 - `assets/`: source assets, which the build cooks;
@@ -23,9 +30,9 @@ project contains:
 
 Levels and scenes are React components in `src/`, written with the
 [engine scripting plan](nucleus-engine-scripting-plan.md)'s components or its
-objects; there is no scene or prefab format. An addon has the same layout with
-`addon.json` in place of `project.json`. Projects depend on addons; anything a
-project may contain, an addon may ship.
+objects; there is no scene or prefab format. An addon is an npm package with
+the same layout. Projects depend on addons; anything a project may contain, an
+addon may ship.
 
 Agents work with the same files as people, and the engine release carries an
 agent skill describing the project layout and the engine's TypeScript and
@@ -48,19 +55,20 @@ carries, which bundle the application under the contract of the
 binary as development builds, with the editor channel and Fast Refresh
 disabled.
 
-## Phase 1 — Build the project format and its build
+## Phase 1 — Build projects
 
 A project is created from a template. Building it compiles its native package
 against the engine release, which Phase 4 of the boundary plan delivers with
 this phase, cooks its assets through the engine's asset APIs, compiles its
 shaders, and bundles its application with NitroUI's bundler into Hermes
 bytecode and a compiled framework; a development build runs connected to
-NitroUI's dev server. `project.json` is a `Codable` engine type. The build
-provisions the pinned toolchain for its engine version and records what it
-uses in the project's lock file. The agent skill lands with this phase.
+NitroUI's dev server. The build reads the project's engine release from the
+`@nucleus-engine` versions `bun.lock` pins and provisions that release's
+toolchain. The agent skill lands with this phase.
 
 Gate: on a Mac with no Nucleus checkout, a project created from the template
-builds and opens a window showing its `EngineView`; an unchanged rebuild
+builds and opens a window showing its `EngineView`; a directory that is not a
+NitroUI project opens for editing and reports what it lacks to build; an unchanged rebuild
 reuses every step; editing one asset re-cooks only that asset; editing a
 component reaches the running game through Fast Refresh.
 
@@ -166,9 +174,10 @@ read-only; an editor session that changes nothing writes no bytes.
 
 ## Phase 6 — Build addons
 
-`project.json` lists addons by exact source, a Git URL and revision, and the
-project's lock file records their content digests. The build resolves and
-fetches addons on the host; resolution is the only network access. An addon's
+Addons are dependencies in the project's `package.json`, from the engine
+registry, npm, or a Git URL and revision, and `bun.lock` records their
+integrity. Bun resolves and fetches them on the host; resolution is the only
+network access. An addon's
 native package becomes a Swift package dependency of the generated runtime
 package, its TypeScript becomes a workspace package, and its assets cook with
 the project's. Nothing loads dynamically: every project builds its own runtime.
@@ -180,18 +189,19 @@ engine's Swift API, as a project's do. An asset generator's output is
 committed as a source asset with the generator, model, prompt, and seed
 recorded beside it, so cooking stays reproducible.
 
-Addons are released independently of the engine, so `addon.json` declares the
-range of `NucleusEngine` versions it supports and resolution refuses an
-incompatible set. Addons build from source, so compatibility is source API
-only. Updating an addon shows its source diff before the lock file changes. An
+Addons are released independently of the engine, so an addon declares the
+`@nucleus-engine` versions it supports as peer dependencies, and the build
+refuses an incompatible set. Addons build from source, so compatibility is
+source API only. Updating an addon shows its source diff before `bun.lock`
+changes. An
 addon carries its own tests and sample project; testing an addon generates a
 host project and runs them headless.
 
 Gate: a project using two addons (one contributing a native module with its
 React components, the other an asset importer and a render pass) builds, runs,
 and tests; an exported game contains neither the importer nor anything else
-only cooking uses; an addon declaring an incompatible engine range is refused
-at resolution.
+only cooking uses; an addon whose peer range excludes the project's engine
+release is refused.
 
 ## Phase 7 — Export games
 
