@@ -34,10 +34,23 @@ func sdkChainCommand() *cobra.Command {
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 				return err
 			}
-			results, session, runErr := sdkchain.Run(cmd.Context(), options, args)
-			if session != nil {
-				defer session.Close()
+			session, runErr := sdkchain.Run(cmd.Context(), options, args)
+			if session == nil {
+				return runErr
 			}
+			defer session.Close()
+			if runErr == nil && snapshotPath != "" {
+				snapshot, err := session.Fetch(cmd.Context(), "sdk.export", "snapshot")
+				if err != nil {
+					return err
+				}
+				version, err := sdk.MaterializeSnapshot(cmd.Context(), snapshot, snapshotPath)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), version)
+			}
+			results := session.Results()
 			if planPath != "" {
 				data, err := json.MarshalIndent(results, "", "  ")
 				if err != nil {
@@ -60,17 +73,6 @@ func sdkChainCommand() *cobra.Command {
 			}
 			if runErr != nil {
 				return runErr
-			}
-			if snapshotPath != "" {
-				snapshot, err := session.Fetch(cmd.Context(), "sdk.export", "snapshot")
-				if err != nil {
-					return err
-				}
-				version, err := sdk.MaterializeSnapshot(cmd.Context(), snapshot, snapshotPath)
-				if err != nil {
-					return err
-				}
-				fmt.Fprintln(cmd.OutOrStdout(), version)
 			}
 			return nil
 		},

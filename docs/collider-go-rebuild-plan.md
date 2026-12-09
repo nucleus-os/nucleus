@@ -214,13 +214,46 @@ fetch-only or release operation fails with the product and reason.
    invalidation. Exercise a dirty edit before and after commit and distinguish
    a filtered passing test from the full suite.
 
-Current evidence. [Run 48249873018](https://github.com/nucleus-os/nucleus/actions/runs/48249873018)
-published and attested both Swift declarations and the Go-produced Linux
-Skia bundle. A fresh read-only macOS job fetched all three, checked the
-role-specific shader declarations, and exported a tagged SDK snapshot
-containing the Linux bundle, the pinned published XCFramework, and the
-generated manifest. The proof's revision-scoped Skia lookup, unchanged
-rerun, and invalidation checks remain open.
+Current evidence. `collider sdk-chain` resolves the five-task chain
+(`swift-manifest.linux-x86_64`, `swift-manifest.macos-arm64`,
+`sdk.skia-bundle.linux`, `sdk.export`, `sdk.check`) in dependency order. It
+forms each key from the role baseline in `collider/roles.json` and the
+verified output digests the task reads. It fetches hits, executes a miss of
+its own role, and names the producing role for a foreign miss. The export is a
+deterministic tar staged from exactly the keyed Git sources. Each protected
+job signs once with `subject-checksums`, and `collider product attach-proof`
+attaches that bundle to every subject as a referrer. The verifier reads it in
+process.
+
+- [Run 48253547161](https://github.com/nucleus-os/nucleus/actions/runs/48253547161)
+  found the Linux declarations published without a proof by an earlier failed
+  job. It reported them as unproven, rebuilt the same digest, and signed and
+  verified them on retry. The role check rejected undeclared Clang and Xcode
+  builds before execution.
+- [Run 48254962092](https://github.com/nucleus-os/nucleus/actions/runs/48254962092)
+  produced the Skia bundle on Linux and the export and check on macOS with
+  Xcode 27.2. Fresh read-only Linux and macOS jobs verified all five products
+  as hits. They materialized the snapshot and confirmed the Metal shader
+  declarations on macOS only. Keys, canonical inputs, and output digests were
+  identical across both roles. A local macOS host without the Linux toolchain
+  derived the same keys.
+
+- On the M2 Ultra, single edits in a scratch worktree produced the predicted
+  misses. A console-only edit missed nothing. A verdict-helper edit missed
+  only `sdk.check`. A Linux-only check filter formed a distinct
+  `sdk.check` key. An archive-helper edit re-executed `sdk.export`, which
+  reproduced the hosted snapshot digest byte for byte, so `sdk.check` stayed
+  a hit. An SDK Swift source edit missed `sdk.export` and `sdk.check`. A
+  Skia bridge edit missed `sdk.skia-bundle.linux` and named Linux as its
+  producer. The identity tests cover a dirty edit keeping its key after
+  commit.
+- Costs: one signing for two subjects took 2 s, and attaching and verifying
+  both proofs took 11 s. A read-only role spent 4–5 s resolving and verifying
+  the five products. Materializing the snapshot reads 230 MB, most of it the
+  XCFramework. An all-hit Linux producer job resolved in 3 s and skipped
+  toolchain installation, execution, and signing.
+
+The hosted unchanged rerun of the complete chain remains open.
 
 ## Phase 3 — Port the catalog and prove local and contributor behavior
 

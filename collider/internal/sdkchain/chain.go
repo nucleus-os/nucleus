@@ -89,6 +89,7 @@ type chain struct {
 	work     string
 	tasks    map[string]task
 	results  map[string]*Result
+	order    []string
 	remote   map[string]product.VerifiedProduct
 	local    map[string]map[string]string
 }
@@ -126,34 +127,44 @@ func (session Session) Close() error {
 	return os.RemoveAll(session.chain.work)
 }
 
-// Run satisfies the targets and their dependencies. Results follow dependency
-// order. The caller closes the returned session.
-func Run(ctx context.Context, options Options, targets []string) ([]Result, *Session, error) {
+// Results reports every selected task in dependency order, including fetch
+// costs incurred after Run returned.
+func (session Session) Results() []Result {
+	results := make([]Result, 0, len(session.chain.order))
+	for _, name := range session.chain.order {
+		results = append(results, *session.chain.results[name])
+	}
+	return results
+}
+
+// Run satisfies the targets and their dependencies. The caller reads the
+// results from, and closes, the returned session.
+func Run(ctx context.Context, options Options, targets []string) (*Session, error) {
 	if options.Log == nil {
 		options.Log = io.Discard
 	}
 	host, err := role.Host()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	baseline, err := role.Load(options.Workspace)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var prereqs prerequisites
 	data, err := os.ReadFile(filepath.Join(options.Workspace, "collider", "prerequisites.json"))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := json.Unmarshal(data, &prereqs); err != nil {
-		return nil, nil, fmt.Errorf("decode collider/prerequisites.json: %w", err)
+		return nil, fmt.Errorf("decode collider/prerequisites.json: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Join(options.Workspace, ".nucleus"), 0700); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	work, err := os.MkdirTemp(filepath.Join(options.Workspace, ".nucleus"), "sdk-chain-*")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	c := &chain{
 		Options: options, baseline: baseline, host: host, prereqs: prereqs, work: work,
@@ -186,12 +197,11 @@ func Run(ctx context.Context, options Options, targets []string) ([]Result, *Ses
 	}
 	for _, target := range targets {
 		if err := visit(target); err != nil {
-			return nil, session, err
+			return session, err
 		}
 	}
 	// A failure blocks its dependents. Independent tasks still resolve so one
 	// run reports every failure.
-	var results []Result
 	var failures []error
 	failed := make(map[string]bool)
 	for _, task := range catalog {
@@ -206,19 +216,22 @@ func Run(ctx context.Context, options Options, targets []string) ([]Result, *Ses
 		}
 		if len(blocked) > 0 {
 			failed[task.name] = true
-			results = append(results, Result{Task: task.name, Role: task.role, State: "blocked", Blocked: blocked})
+			c.results[task.name] = &Result{Task: task.name, Role: task.role, State: "blocked", Blocked: blocked}
+			c.order = append(c.order, task.name)
 			continue
 		}
 		result, err := c.resolve(ctx, task)
-		if result != nil {
-			results = append(results, *result)
+		if result == nil {
+			result = &Result{Task: task.name, Role: task.role, State: "failed"}
+			c.results[task.name] = result
 		}
+		c.order = append(c.order, task.name)
 		if err != nil {
 			failed[task.name] = true
 			failures = append(failures, fmt.Errorf("%s: %w", task.name, err))
 		}
 	}
-	return results, session, errors.Join(failures...)
+	return session, errors.Join(failures...)
 }
 
 func (c *chain) resolve(ctx context.Context, task task) (*Result, error) {
