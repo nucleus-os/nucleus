@@ -255,17 +255,19 @@ process.
 
 The hosted unchanged rerun of the complete chain remains open.
 
-## Phase 3 — Port the catalog and prove local and contributor behavior
+## Phase 3 — Build the catalog and prove local and contributor behavior
 
-Port components in dependency order using the Phase 2 contracts. Cover Skia
+Build the Go catalog from first principles in dependency order using the
+Phase 2 contracts. The Swift Collider is a reference for what the repository
+builds, not a parity target. Each recipe is judged by its own outputs and
+checks. Cover Skia
 DEPS and native prebuilts (Skia, Hermes, React Native C++), CEF, Wayland and
 Vulkan generation, the Swift Android SDK and Android library, Linux build and
 test lanes including DRM, macOS native SDK and tests, the SDK source closure,
 XCFramework, Linux artifact bundle, DocC, release assembly and consumer
 fixtures. Include sanitizers, benchmarks, and the development runtime and
-profiling commands. Port the React Native work that exists at this phase under
-the [NitroUI platform plan](nitro-ui-platform-plan.md). Reconcile recipe
-changes made during the port against the live Swift catalog.
+profiling commands. Build the React Native work that exists at this phase under
+the [NitroUI platform plan](nitro-ui-platform-plan.md).
 
 Keep acquisition separate. Downloads resume and verify pinned digests. Bun,
 SwiftPM, and Skia resolve or fetch pinned dependencies before offline builds.
@@ -293,11 +295,11 @@ changed role-specific manifest metadata. Imported results stay scoped to that
 run. Trusted publishing and release assembly accept only the protected-main
 evidence required by the [CI architecture](ci-architecture.md).
 
-**Gate.** Compare Go and Swift on the same revision on both roles using recorded Swift baseline evidence
-or reference builds outside hosted CI. Check
-selected tasks, lane and filter coverage, generated files, SDK release file
-lists and content digests, and builds of real consumer fixtures. Identify
-allowed build metadata differences field by field. Run two worktrees while
+**Gate.** On both roles, every lane runs its declared tests and a filtered
+run records a distinct result. Generated sources match the committed copies.
+The SDK release carries the files its manifest declares, and real consumer
+fixtures build and run against it. A rerun at the same revision reproduces
+each product's output digests. Run two worktrees while
 one builds and the other cleans or exceeds its cache budget, then kill an
 owner and verify that its unused entries become reclaimable. A contributor
 run that changes a Linux SDK payload builds the macOS sample against those
@@ -342,7 +344,7 @@ handoff once **every** cross-role consumer resolves its verified inputs on a
 fresh host. New task keys get products through ordinary execution on the
 owning role. Budget for the first cold sweep.
 
-Preserve the supported CLI selectors, lanes, dry run, task and graph
+Provide component and lane selectors, dry run, task and graph
 inspection, identity explanations, rebuild and reproduction checks, run and
 log inspection, and component clean. Generate the Collider skill from the
 Cobra tree and verify it in Go tests. Update callers and the command reference
