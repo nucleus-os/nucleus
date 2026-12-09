@@ -16,6 +16,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/supervise"
 )
 
 // Action runs either a command or a Go function that writes its diagnostics
@@ -115,7 +116,7 @@ func Run(ctx context.Context, workspace string, actions []Action, report *Report
 		}
 	}()
 
-	runner := process.Runner{Escalate: escalate}
+	runner := supervise.Runner{Escalate: escalate}
 	encoder := json.NewEncoder(events)
 	var recordErr error
 	var results []Event

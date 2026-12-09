@@ -279,7 +279,7 @@ func (p *planner) check(ctx context.Context, t task.Task) error {
 			packages = append(packages, name)
 		}
 	}
-	return p.env.Baseline.Check(ctx, packages, xcode)
+	return checkHost(ctx, p.env.Baseline, packages, xcode)
 }
 
 func (p *planner) execute(ctx context.Context, actions []task.Action) error {

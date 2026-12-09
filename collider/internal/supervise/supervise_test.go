@@ -1,4 +1,4 @@
-package process
+package supervise
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
 
 type readyWriter chan struct{}
@@ -27,7 +29,7 @@ func TestCancellationEscalatesForTermIgnoringGroup(t *testing.T) {
 	runner := Runner{Escalate: escalate, Grace: time.Minute}
 	done := make(chan error, 1)
 	go func() {
-		done <- runner.Run(ctx, Command{Path: "/bin/sh", Args: []string{
+		done <- runner.Run(ctx, process.Command{Path: "/bin/sh", Args: []string{
 			"-c", "trap '' TERM; /bin/sleep 60 & printf ready; wait",
 		}}, output)
 	}()
@@ -51,7 +53,7 @@ func TestCancellationEscalatesForTermIgnoringGroup(t *testing.T) {
 
 func TestSilentCommandStops(t *testing.T) {
 	runner := Runner{Silence: 50 * time.Millisecond}
-	err := runner.Run(context.Background(), Command{Path: "/bin/sleep", Args: []string{"30"}}, io.Discard)
+	err := runner.Run(context.Background(), process.Command{Path: "/bin/sleep", Args: []string{"30"}}, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "command silent") {
 		t.Fatalf("expected silence timeout, got %v", err)
 	}

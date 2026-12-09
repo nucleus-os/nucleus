@@ -1,5 +1,7 @@
-// Package process runs Collider actions in owned process groups.
-package process
+// Package supervise runs commands in owned process groups: it bounds silence,
+// forwards cancellation to the whole group, and hands interactive commands the
+// terminal.
+package supervise
 
 import (
 	"context"
@@ -11,17 +13,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
-)
 
-type Command struct {
-	Path        string
-	Args        []string
-	Dir         string
-	Env         []string
-	Interactive bool
-	// Isolated runs the command without network access.
-	Isolated bool
-}
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+)
 
 type Runner struct {
 	// Escalate receives a signal when the user interrupts a second time.
@@ -30,7 +24,7 @@ type Runner struct {
 	Grace    time.Duration
 }
 
-func (runner Runner) Run(ctx context.Context, command Command, output io.Writer) (runErr error) {
+func (runner Runner) Run(ctx context.Context, command process.Command, output io.Writer) (runErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -41,12 +35,7 @@ func (runner Runner) Run(ctx context.Context, command Command, output io.Writer)
 		runner.Grace = 5 * time.Second
 	}
 
-	cmd := exec.Command(command.Path, command.Args...)
-	if command.Isolated {
-		cmd = exec.Command("bwrap", isolatedArgs(command.Path, command.Args)...)
-	}
-	cmd.Dir = command.Dir
-	cmd.Env = append([]string{}, command.Env...)
+	cmd := command.Exec()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stream := &activityWriter{output: output, last: time.Now()}
 	cmd.Stdout = stream

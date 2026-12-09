@@ -1,4 +1,4 @@
-package process
+package supervise
 
 import (
 	"bufio"
@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
 
 func TestInteractiveCommandRestoresForeground(t *testing.T) {
@@ -76,7 +78,7 @@ func TestInteractiveCommandRestoresForeground(t *testing.T) {
 func runTerminalTestChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := (Runner{}).Run(ctx, Command{
+	err := (Runner{}).Run(ctx, process.Command{
 		Path: "/bin/sh",
 		Args: []string{"-c", `
 			printf 'ready for input\n'
