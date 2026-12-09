@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
@@ -18,5 +19,31 @@ func swiftManifestCommand() *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&swift, "swift", "swift", "Swift executable for the owning role")
+	return command
+}
+
+func swiftManifestKeyCommand() *cobra.Command {
+	var toolchain string
+	var explain bool
+	command := &cobra.Command{
+		Use:   "swift-manifest-key ROLE PACKAGE",
+		Short: "Compute a Swift manifest product key for the declared role",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			key, inputs, err := swiftmanifest.Key(cmd.Context(), os.Getenv("NUCLEUS_WORKSPACE_ROOT"), args[1], args[0], toolchain)
+			if err != nil {
+				return err
+			}
+			if explain {
+				if _, err := fmt.Fprintln(cmd.ErrOrStderr(), string(inputs)); err != nil {
+					return err
+				}
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), key)
+			return err
+		},
+	}
+	command.Flags().StringVar(&toolchain, "toolchain", "", "Declared role toolchain identity")
+	command.Flags().BoolVar(&explain, "explain-identity", false, "Print canonical task inputs to stderr")
 	return command
 }
