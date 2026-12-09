@@ -22,8 +22,20 @@ if [[ "${1:-}" == "--go-tool" ]]; then
   exec "$go_command" -C "$module" "$@"
 fi
 
-bin="$root/.nucleus/bin/collider-go"
-mkdir -p "$(dirname "$bin")"
-GOMAXPROCS="${GOMAXPROCS:-8}" "$go_command" -C "$module" build -mod=readonly -buildvcs=false -p 8 -o "$bin" ./cmd/collider
+# Go owns the link output and touches it when it is already current. macOS
+# rescans an executable after such a change, so the launcher runs a clone that
+# it refreshes only when Go replaces the link output's inode. The hard link
+# keeps the inode it was cloned from alive, so a reused inode number cannot
+# masquerade as the current one.
+bin_dir="$root/.nucleus/bin"
+bin="$bin_dir/collider-go"
+link="$bin_dir/collider-go.link"
+mkdir -p "$bin_dir"
+GOMAXPROCS="${GOMAXPROCS:-8}" "$go_command" -C "$module" build -mod=readonly -buildvcs=false -p 8 -o "$link" ./cmd/collider
+if [[ ! -x "$bin" || ! "$link" -ef "$bin_dir/collider-go.cloned" ]]; then
+  cp -c "$link" "$bin.next" 2>/dev/null || cp --reflink=auto "$link" "$bin.next"
+  mv -f "$bin.next" "$bin"
+  ln -f "$link" "$bin_dir/collider-go.cloned"
+fi
 export NUCLEUS_WORKSPACE_ROOT="$root"
 exec "$bin" "$@"

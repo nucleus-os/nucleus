@@ -1,6 +1,6 @@
 # Collider Go rebuild plan
 
-Status: active. Phase 1 is in progress.
+Status: active. Phase 1 is complete. Phase 2 is in progress.
 
 ## Invariant
 
@@ -86,13 +86,17 @@ the command starts within 3 seconds there and 15 seconds on a 4-vCPU hosted
 runner with warm caches. A graph with two independent failures reports both,
 and cancellation terminates its child groups and leaves readable run records.
 
-Current evidence. Run 48249873018 exercised the full dependency graph
-on both hosted roles. The first launch after a one-file edit took 1.22 s
-on Linux and 2.09 s on macOS. Cold compiler caches took 33.02 s and
-34.98 s respectively. Warm Linux launches took 180 ms and warm hosted
-macOS launches ranged from 360 to 770 ms. On the M2 Ultra, bounding the
-Go command's runtime to eight threads yielded four warm launches below
-200 ms and one at 402 ms. The warm startup gate remains open.
+Achieved. Run 48249873018 exercised the full dependency graph on both hosted
+roles: the first launch after a one-file edit took 1.22 s on Linux and
+2.09 s on macOS, and cold compiler caches took 33.02 s and 34.98 s. Go
+touches an up-to-date link output, and macOS rescans an executable after that
+change, which cost about 220 ms on every few launches. The launcher therefore
+runs a clone of Go's link output and refreshes it only when Go replaces the
+output's inode. On the M2 Ultra, 30 consecutive warm `collider status` calls
+took 165–190 ms with one at 215 ms, and the first launch after a one-file edit
+took 1.10 s. Two worktrees with different `status` sources each executed their
+own code from nested directories. The graph and process tests cover two
+independent failures, blocked dependents, and child-group cancellation.
 
 ## Phase 2 — Prove one SDK dependency chain across both roles
 
