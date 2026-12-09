@@ -67,7 +67,7 @@ type Session struct {
 // killing their process groups.
 func Open(ctx context.Context, workspace string, report *Report) (*Session, error) {
 	if report == nil {
-		report = NewReport(nil, nil, false)
+		report = NewReport(nil, false)
 	}
 	state := filepath.Join(workspace, ".nucleus")
 	if err := os.MkdirAll(filepath.Join(state, "runs"), 0700); err != nil {
@@ -129,6 +129,18 @@ func Open(ctx context.Context, workspace string, report *Report) (*Session, erro
 		case <-signals:
 			close(session.escalate)
 		case <-stopSignals:
+		}
+	}()
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				_ = session.report.pulse()
+			case <-stopSignals:
+				return
+			}
 		}
 	}()
 	return session, nil
@@ -272,8 +284,7 @@ func (session *Session) Close() error {
 	}
 	session.mu.Unlock()
 	err := errors.Join(session.events.Close(),
-		writeJSON(filepath.Join(session.dir, "summary.json"), summary),
-		session.report.summarize(summary, filepath.Base(session.dir)))
+		writeJSON(filepath.Join(session.dir, "summary.json"), summary))
 	session.release()
 	return errors.Join(err, maintainRuns(filepath.Dir(session.dir)))
 }

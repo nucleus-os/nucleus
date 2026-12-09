@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"os"
 	"path"
@@ -65,12 +66,14 @@ type Options struct {
 
 // Result records how one task was satisfied.
 type Result struct {
-	Task    string            `json:"task"`
-	Role    string            `json:"role"`
-	Key     string            `json:"key"`
-	State   string            `json:"state"`
-	Miss    string            `json:"miss,omitempty"`
-	Blocked []string          `json:"blocked,omitempty"`
+	Task    string   `json:"task"`
+	Role    string   `json:"role"`
+	Key     string   `json:"key"`
+	State   string   `json:"state"`
+	Miss    string   `json:"miss,omitempty"`
+	Blocked []string `json:"blocked,omitempty"`
+	// Error says why a failed task failed.
+	Error   string            `json:"error,omitempty"`
 	Outputs map[string]string `json:"outputs"`
 	Subject string            `json:"subject,omitempty"`
 	// Local marks a result keyed by this host's own toolchains, which differ
@@ -256,7 +259,63 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		err = errors.Join(err, p.session.Close())
 		fmt.Fprintln(p.Log, "Run:", p.session.Dir())
 	}
+	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !p.DryRun {
+		err = errors.Join(err, p.appendSummary(path, catalog, selected))
+	}
 	return session, err
+}
+
+// appendSummary adds the run's tasks to the job summary: each task's state,
+// key, and time, then the end of every failure's output.
+func (p *planner) appendSummary(path string, catalog []task.Task, selected map[string]bool) error {
+	var text strings.Builder
+	text.WriteString("### Collider\n\n| Task | State | Key | Time |\n| --- | --- | --- | --- |\n")
+	var failed []*Result
+	for _, t := range catalog {
+		result := p.results[t.Name]
+		if !selected[t.Name] || result == nil {
+			continue
+		}
+		state, key, elapsed := result.State, "", ""
+		if result.Awaited && (state == StateHit || state == StateCached) {
+			state = "awaited"
+		}
+		if len(result.Blocked) > 0 {
+			state += " by " + strings.Join(result.Blocked, ", ")
+		}
+		if len(result.Key) >= 12 {
+			key = "`" + result.Key[:12] + "`"
+		}
+		timing := result.Timing
+		if seconds := timing.LookupSeconds + timing.ExecuteSeconds + timing.PublishSeconds + timing.FetchSeconds; seconds >= 0.05 {
+			elapsed = (time.Duration(seconds * float64(time.Second))).Round(100 * time.Millisecond).String()
+		}
+		fmt.Fprintf(&text, "| `%s` | %s | %s | %s |\n", t.Name, state, key, elapsed)
+		if result.State == StateFailed {
+			failed = append(failed, result)
+		}
+	}
+	for _, result := range failed {
+		action, lines := p.report.Failure(result.Task)
+		fmt.Fprintf(&text, "\n<details><summary><code>%s</code> failed</summary>\n\n", result.Task)
+		if result.Error != "" {
+			fmt.Fprintf(&text, "%s\n\n", html.EscapeString(result.Error))
+		}
+		if len(lines) > 0 {
+			fmt.Fprintf(&text, "The end of `%s`:\n\n~~~~\n", action)
+			for _, line := range lines {
+				text.WriteString(strings.ReplaceAll(line, "~~~~", "~ ~ ~ ~") + "\n")
+			}
+			text.WriteString("~~~~\n")
+		}
+		text.WriteString("\n</details>\n")
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0644)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(text.String())
+	return errors.Join(err, file.Close())
 }
 
 // newPlanner prepares a resolution on host, which looks keys up in the
@@ -265,7 +324,8 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 	if options.Log == nil {
 		options.Log = io.Discard
 	}
-	report := execution.NewReport(options.Log, nil, os.Getenv("GITHUB_ACTIONS") == "true")
+	report := execution.NewReport(options.Log, os.Getenv("GITHUB_ACTIONS") == "true")
+	report.Workspace = options.Workspace
 	options.Log = report.Notes()
 	p := &planner{
 		Options: options, host: host, work: work, report: report,
@@ -365,7 +425,7 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 		p.results[t.Name] = result
 	}
 	if err != nil {
-		result.State = StateFailed
+		result.State, result.Error = StateFailed, err.Error()
 		if p.Publish && p.Attempt != "" && result.Key != "" && !p.awaited(t) {
 			if markErr := product.MarkFailed(ctx, p.Repository, p.Attempt, result.Key, t.Name+": "+err.Error()); markErr != nil {
 				err = errors.Join(err, fmt.Errorf("record the failure for awaiting jobs: %w", markErr))

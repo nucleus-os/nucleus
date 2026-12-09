@@ -46,7 +46,7 @@ func NewSigner(verifier *Verifier) (*Signer, error) {
 		repositoryID: environment("GITHUB_REPOSITORY_ID"), ownerID: environment("GITHUB_REPOSITORY_OWNER_ID"),
 		sha: environment("GITHUB_SHA"), ref: environment("GITHUB_REF"), workflowRef: environment("GITHUB_WORKFLOW_REF"),
 		event: environment("GITHUB_EVENT_NAME"), runID: environment("GITHUB_RUN_ID"), attempt: environment("GITHUB_RUN_ATTEMPT"),
-		runner: environment("RUNNER_ENVIRONMENT"),
+		runner:   environment("RUNNER_ENVIRONMENT"),
 		tokenURL: environment("ACTIONS_ID_TOKEN_REQUEST_URL"), token: environment("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
 	}
 	if current.tokenURL == "" || current.token == "" || current.workflowRef == "" {

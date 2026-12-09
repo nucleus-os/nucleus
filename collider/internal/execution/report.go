@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -18,15 +20,19 @@ import (
 // Report shows a run on the console. Every action's output goes to its log
 // in the run directory as it arrives; the console shows each action once, when
 // it finishes. On GitHub Actions that is a collapsed group named for the
-// action, its outcome, and its duration, holding the action's output, with an
-// error annotation for a failure. Elsewhere it is one line, followed by the
+// action, its outcome, and its duration, holding the action's output (the end
+// of it, for a long success), with an error annotation for a failure and for
+// each compiler error it printed. Elsewhere it is one line, followed by the
 // output only when the action failed. The one exception is a foreground
-// action, whose output streams to the console as it arrives.
+// action, whose output streams to the console as it arrives. Without a
+// terminal to hold a status line, a line marks each start and a periodic
+// line names what is still running.
 type Report struct {
 	Output  io.Writer
-	Summary io.Writer
 	Actions bool
 	Secrets []string
+	// Workspace roots the paths of compiler annotations.
+	Workspace string
 
 	mu          sync.Mutex
 	terminal    *os.File
@@ -40,10 +46,20 @@ type Report struct {
 	// stopToken suspends workflow commands while an action's output is
 	// shown, so a child process cannot issue them.
 	stopToken string
+	// failures keeps the end of each failed action's output.
+	failures map[string][]string
 }
 
-func NewReport(output, summary io.Writer, actions bool) *Report {
-	report := &Report{Output: output, Summary: summary, Actions: actions}
+// Lines of a successful action shown on Actions, and of a failure kept for
+// the run's summary; the run directory holds every line.
+const (
+	shownLines  = 200
+	failedLines = 60
+	annotations = 10
+)
+
+func NewReport(output io.Writer, actions bool) *Report {
+	report := &Report{Output: output, Actions: actions}
 	if terminal, ok := output.(*os.File); ok && !actions && term.IsTerminal(int(terminal.Fd())) {
 		report.terminal = terminal
 	}
@@ -79,7 +95,50 @@ func (report *Report) start(task string, foreground bool) error {
 	if foreground {
 		report.foreground = task
 	}
+	if report.terminal == nil && report.foreground == "" {
+		if _, err := fmt.Fprintf(report.writer(), "%s started\n", task); err != nil {
+			return err
+		}
+	}
 	return report.drawStatus()
+}
+
+// pulse names the running actions where no status line can.
+func (report *Report) pulse() error {
+	report.mu.Lock()
+	defer report.mu.Unlock()
+	if report.terminal != nil || report.foreground != "" || len(report.started) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(report.started))
+	for name := range report.started {
+		names = append(names, name)
+	}
+	slices.SortFunc(names, func(a, b string) int { return report.started[a].Compare(report.started[b]) })
+	running := make([]string, len(names))
+	for index, name := range names {
+		running[index] = name + " " + time.Since(report.started[name]).Round(time.Second).String()
+	}
+	_, err := fmt.Fprintf(report.writer(), "running: %s\n", strings.Join(running, ", "))
+	return err
+}
+
+// Failure is the end of the output of the first failed action whose name is
+// task or starts with task followed by a dot.
+func (report *Report) Failure(task string) (string, []string) {
+	report.mu.Lock()
+	defer report.mu.Unlock()
+	names := make([]string, 0)
+	for name := range report.failures {
+		if name == task || strings.HasPrefix(name, task+".") {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	slices.Sort(names)
+	return names[0], report.failures[names[0]]
 }
 
 func (report *Report) writer() io.Writer {
@@ -202,6 +261,12 @@ func (report *Report) finish(event Event) error {
 	if report.foreground == event.Task {
 		report.foreground = ""
 	}
+	if event.State == "failed" {
+		if report.failures == nil {
+			report.failures = make(map[string][]string)
+		}
+		report.failures[event.Task] = lines[max(0, len(lines)-failedLines):]
+	}
 	rendered := report.render(event, started, ran, lines)
 	if report.foreground != "" {
 		report.deferred = append(report.deferred, rendered)
@@ -248,19 +313,56 @@ func (report *Report) render(event Event, started time.Time, ran bool, lines []s
 		report.stopToken = hex.EncodeToString(token)
 	}
 	text.WriteString("::group::" + escapeCommandData(heading) + "\n")
-	if len(lines) > 0 {
+	shown := lines
+	if event.State != "failed" && len(lines) > shownLines {
+		shown = lines[len(lines)-shownLines:]
+		fmt.Fprintf(&text, "[%d earlier lines are in the run's logs]\n", len(lines)-shownLines)
+	}
+	if len(shown) > 0 {
 		text.WriteString("::stop-commands::" + report.stopToken + "\n")
-		for _, line := range lines {
+		for _, line := range shown {
 			text.WriteString(line + "\n")
 		}
 		text.WriteString("::" + report.stopToken + "::\n")
 	}
 	text.WriteString("::endgroup::\n")
 	if event.State == "failed" {
+		for _, diagnostic := range report.diagnostics(lines) {
+			text.WriteString(diagnostic)
+		}
 		text.WriteString("::error title=" + escapeCommandProperty(event.Task) + "::" +
 			escapeCommandData(event.Task+": "+event.Error) + "\n")
 	}
 	return text.String()
+}
+
+// diagnostic matches a compiler error: path:line:column: error: message.
+var diagnostic = regexp.MustCompile(`^(\S[^:]*):(\d+):(\d+): (?:fatal )?error: (.+)$`)
+
+// diagnostics annotates the first distinct compiler errors in lines at their
+// source, relative to the workspace.
+func (report *Report) diagnostics(lines []string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, line := range lines {
+		match := diagnostic.FindStringSubmatch(line)
+		if match == nil || seen[line] {
+			continue
+		}
+		seen[line] = true
+		file := match[1]
+		if report.Workspace != "" {
+			if relative, err := filepath.Rel(report.Workspace, file); err == nil && !strings.HasPrefix(relative, "..") {
+				file = relative
+			}
+		}
+		out = append(out, "::error file="+escapeCommandProperty(file)+",line="+match[2]+",col="+match[3]+"::"+
+			escapeCommandData(match[4])+"\n")
+		if len(out) == annotations {
+			break
+		}
+	}
+	return out
 }
 
 // escapeCommandData escapes a workflow command's message.
@@ -271,22 +373,6 @@ func escapeCommandData(value string) string {
 // escapeCommandProperty escapes a workflow command's property value.
 func escapeCommandProperty(value string) string {
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(value)
-}
-
-func (report *Report) summarize(summary Summary, runID string) error {
-	if report.Summary == nil {
-		return nil
-	}
-	_, err := fmt.Fprintf(report.Summary, "### Collider run %s\n\nState: %s\n\n", runID, summary.State)
-	if err != nil {
-		return err
-	}
-	for _, event := range summary.Results {
-		if _, err := fmt.Fprintf(report.Summary, "- %q: %s\n", event.Task, event.State); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 type taskOutput struct {

@@ -2,8 +2,10 @@ package execution
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, output *taskOutput, chunks ...string) {
@@ -23,9 +25,10 @@ func TestActionsGroupEachActionWithItsOutputAndSuspendChildCommands(t *testing.T
 	}
 	output := &taskOutput{task: "build", log: &log, report: report}
 	write(t, output, "private-", "value\n::error::child annotation\n::endgroup::\n")
-	if console.Len() != 0 {
+	if console.String() != "build started\n" {
 		t.Fatalf("output was shown before the action finished: %q", console.String())
 	}
+	console.Reset()
 	if err := report.finish(Event{Task: "build", State: "failed", Error: "exit status 1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -99,5 +102,59 @@ func TestAForegroundActionStreamsAndOthersWaitForIt(t *testing.T) {
 	}
 	if !strings.Contains(console.String(), "build passed in ") || !strings.Contains(console.String(), "session passed in ") {
 		t.Fatalf("deferred results were not shown: %q", console.String())
+	}
+}
+
+func TestActionsAnnotateCompilerErrorsAndShowTheEndOfALongSuccess(t *testing.T) {
+	var console bytes.Buffer
+	report := &Report{Output: &console, Actions: true, Workspace: "/work"}
+	for _, task := range []string{"compile", "long"} {
+		if err := report.start(task, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	compile := &taskOutput{task: "compile", log: &bytes.Buffer{}, report: report}
+	write(t, compile, "/work/core/View.swift:12:7: error: cannot find 'x' in scope\n",
+		"/work/core/View.swift:12:7: error: cannot find 'x' in scope\n", "note: unrelated\n")
+	long := &taskOutput{task: "long", log: &bytes.Buffer{}, report: report}
+	for line := range shownLines + 5 {
+		write(t, long, fmt.Sprintf("line %d\n", line))
+	}
+	if err := report.finish(Event{Task: "compile", State: "failed", Error: "exit status 1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := report.finish(Event{Task: "long", State: "passed"}); err != nil {
+		t.Fatal(err)
+	}
+	shown := console.String()
+	annotation := "::error file=core/View.swift,line=12,col=7::cannot find 'x' in scope\n"
+	if strings.Count(shown, annotation) != 1 {
+		t.Fatalf("want one annotation %q:\n%s", annotation, shown)
+	}
+	if !strings.Contains(shown, "[5 earlier lines are in the run's logs]") || strings.Contains(shown, "line 4\n") ||
+		!strings.Contains(shown, fmt.Sprintf("line %d\n", shownLines+4)) {
+		t.Fatalf("a long success was not cut to its end:\n%s", shown[:min(len(shown), 400)])
+	}
+	action, lines := report.Failure("compile")
+	if action != "compile" || len(lines) != 3 {
+		t.Fatalf("failure kept %q %v", action, lines)
+	}
+}
+
+func TestPulseNamesTheRunningActionsOldestFirst(t *testing.T) {
+	var console bytes.Buffer
+	report := &Report{Output: &console}
+	for _, task := range []string{"skia", "cef"} {
+		if err := report.start(task, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report.started["skia"] = time.Now().Add(-6 * time.Minute)
+	console.Reset()
+	if err := report.pulse(); err != nil {
+		t.Fatal(err)
+	}
+	if line := console.String(); !strings.HasPrefix(line, "running: skia 6m0s, cef ") {
+		t.Fatalf("unexpected pulse %q", line)
 	}
 }
