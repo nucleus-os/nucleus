@@ -149,6 +149,49 @@ func (report *Report) line(task, line string) error {
 	return err
 }
 
+// Notes returns a writer whose lines the console shows between actions' output,
+// never inside it.
+func (report *Report) Notes() io.Writer { return &notes{report: report} }
+
+type notes struct {
+	report  *Report
+	mu      sync.Mutex
+	pending []byte
+}
+
+func (writer *notes) Write(data []byte) (int, error) {
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	writer.pending = append(writer.pending, data...)
+	for {
+		line, rest, ended := bytes.Cut(writer.pending, []byte{'\n'})
+		if !ended {
+			return len(data), nil
+		}
+		if err := writer.report.note(string(line)); err != nil {
+			return 0, err
+		}
+		writer.pending = rest
+	}
+}
+
+func (report *Report) note(line string) error {
+	report.mu.Lock()
+	defer report.mu.Unlock()
+	line = report.scrub(line) + "\n"
+	if report.foreground != "" {
+		report.deferred = append(report.deferred, line)
+		return nil
+	}
+	if err := report.clearStatus(); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(report.writer(), line); err != nil {
+		return err
+	}
+	return report.drawStatus()
+}
+
 func (report *Report) finish(event Event) error {
 	report.mu.Lock()
 	defer report.mu.Unlock()

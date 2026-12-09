@@ -1,8 +1,9 @@
 name: Produce role products
 description: >-
   Resolve the selected tasks on this runner's role. A full hit skips toolchain
-  installation and execution; otherwise build and publish the misses, sign
-  every published manifest once, and attach that proof to each. In reproduce
+  installation and execution; otherwise build the named tasks this role
+  owns, publishing and proving each as it finishes, and await every other
+  task's product from the job that names it. In reproduce
   mode, rebuild every task this role owns and compare its outputs with the
   stored products, publishing nothing. In contributor mode, read the store
   anonymously, resolve other roles' changed products from the handoff an
@@ -18,6 +19,9 @@ inputs:
   token:
     description: Registry token with packages write access, for publish mode
     default: ''
+  await:
+    description: How long publish mode waits for products other jobs publish
+    default: 100m
   handoff:
     description: Name this job's contributor handoff artifact
     default: ''
@@ -119,34 +123,11 @@ runs:
         TASKS: ${{ inputs.tasks }}
         COLLIDER_REGISTRY_USER: ${{ github.actor }}
         COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
+        AWAIT: ${{ inputs.await }}
       run: |
-        # Sign whatever was published, even when another task failed.
-        status=0
         # shellcheck disable=SC2086
-        tools/collider-go-launcher.sh build --publish \
-          --results "$RUNNER_TEMP/results.json" --subjects "$RUNNER_TEMP/subjects.txt" $TASKS || status=$?
-        if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
-          cat "$RUNNER_TEMP/subjects.txt"
-          printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
-        fi
-        exit "$status"
-    - name: Sign the published products
-      id: attest
-      if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
-      uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
-      with:
-        subject-checksums: ${{ steps.build.outputs.subjects }}
-        show-summary: false
-    - name: Attach and verify the proofs
-      id: attach-proofs
-      if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
-      shell: bash
-      env:
-        COLLIDER_REGISTRY_USER: ${{ github.actor }}
-        COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
-        BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        SUBJECTS: ${{ steps.build.outputs.subjects }}
-      run: tools/collider-go-launcher.sh ci attach-proof ghcr.io/nucleus-os/products "$BUNDLE" "$SUBJECTS"
+        tools/collider-go-launcher.sh build --publish --await "$AWAIT" \
+          --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build the contributor's products
       id: contributor
       if: inputs.mode == 'contributor'

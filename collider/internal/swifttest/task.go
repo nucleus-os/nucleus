@@ -255,6 +255,11 @@ func Task(lane Lane) task.Task {
 			for _, product := range tests {
 				args := append([]string{"test"}, common...)
 				args = append(args, "--disable-automatic-resolution", "--test-product", product)
+				if lane.Role == role.Linux {
+					// The runner step below built everything the tests run;
+					// planning the package again would only repeat it.
+					args = append(args, "--skip-build")
+				}
 				args = append(args, native...)
 				for _, filter := range selection.Filters {
 					args = append(args, "--filter", filter)

@@ -65,7 +65,8 @@ group and cancels the run in flight; a dispatch keeps a per-revision group.
 
 Verification jobs persist no checkout credentials and receive no repository,
 signing, or publication secret. Their job token can read the revision, write
-the product store, and create artifact attestations, and nothing else. SDK and
+the product store, and request the OIDC token that signs its proofs, and
+nothing else. SDK and
 npm publication, release signing, and version reservation run in protected
 environments with mutually exclusive identities; no verification job holds
 any of them.
@@ -98,9 +99,11 @@ qualification run by hand against protected main's products.
 ## Product Store
 
 Products live in GHCR under `ghcr.io/nucleus-os/products`, one per task
-identity, each with a GitHub artifact attestation naming `ci.yml` on
-`refs/heads/main`. Before a task executes, Collider looks up its identity,
-verifies the attestation offline against that workflow and ref, and imports
+identity, each proved by a Sigstore bundle attached as the manifest's
+referrer: SLSA provenance that the publishing job signs in process with its
+OIDC identity, `ci.yml` on `refs/heads/main`, and logs in Rekor. Before a task
+executes, Collider looks up its identity, verifies the proof offline against
+that workflow and ref, and imports
 the product; a hit executes nothing. A product that fails verification is
 ignored and the task builds locally.
 

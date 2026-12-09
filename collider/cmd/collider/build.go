@@ -34,7 +34,7 @@ func planCommand() *cobra.Command { return resolveCommand(modePlan) }
 
 func resolveCommand(mode mode) *cobra.Command {
 	var options plan.Options
-	var repositoryName, trustedRoot, resultsPath, subjectsPath, handoffIn, handoffOut string
+	var repositoryName, trustedRoot, resultsPath, handoffIn, handoffOut string
 	var outputs []string
 	var asJSON bool
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
@@ -77,6 +77,14 @@ func resolveCommand(mode mode) *cobra.Command {
 		}
 		if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 			return err
+		}
+		if options.Publish {
+			if options.Signer, err = product.NewSigner(options.Verifier); err != nil {
+				return err
+			}
+		}
+		if options.Await > 0 && os.Getenv("GITHUB_RUN_ID") != "" {
+			options.Attempt = os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT")
 		}
 		if handoffIn != "" {
 			if options.Handoff, err = product.OpenHandoff(handoffIn); err != nil {
@@ -128,17 +136,6 @@ func resolveCommand(mode mode) *cobra.Command {
 				return err
 			}
 		}
-		if subjectsPath != "" {
-			var lines strings.Builder
-			for _, result := range results {
-				if result.Subject != "" {
-					fmt.Fprintf(&lines, "%s  %s:sha256-%s\n", strings.TrimPrefix(result.Subject, "sha256:"), repositoryName, result.Key)
-				}
-			}
-			if err := os.WriteFile(subjectsPath, []byte(lines.String()), 0644); err != nil {
-				return err
-			}
-		}
 		return runErr
 	}
 	flags := command.Flags()
@@ -152,9 +149,9 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.BoolVar(&options.FetchOnly, "fetch-only", false, "Fail instead of executing a miss")
 		flags.BoolVar(&options.Reproduce, "reproduce", false, "Re-execute this host's selected tasks and require their outputs to match the stored products")
 		flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
-		flags.StringVar(&subjectsPath, "subjects", "", "Write published manifest digests in checksum format for attestation")
 		flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
 		flags.StringVar(&handoffOut, "export-handoff", "", "Export the results this host produced, unpublished, for the dependent jobs of this contributor run")
+		flags.DurationVar(&options.Await, "await", 0, "Execute only the named tasks of this role, and wait up to this long for every other task's product to be published by the job that names it")
 		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish")
 		command.MarkFlagsMutuallyExclusive("publish", "export-handoff")
 		command.MarkFlagsMutuallyExclusive("publish", "handoff")

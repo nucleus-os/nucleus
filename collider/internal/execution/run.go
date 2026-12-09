@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 
@@ -35,101 +36,162 @@ type Event struct {
 	At        time.Time `json:"at"`
 }
 
-func Run(ctx context.Context, workspace string, actions []Action, report *Report) (string, error) {
+// Session is one command's execution: it holds the checkout, owns one run
+// directory, and runs every group of actions the command executes, from any
+// number of goroutines. All of them share one budget of slots, one per CPU,
+// and at most one exclusive action, a build that uses the whole machine,
+// runs at a time.
+type Session struct {
+	dir      string
+	report   *Report
+	lock     *os.File
+	lease    *os.File
+	events   *os.File
+	escalate chan struct{}
+	stop     func()
+	ctx      context.Context
+	cancel   context.CancelFunc
+	slots    chan struct{}
+	heavy    chan struct{}
+
+	mu       sync.Mutex
+	encoder  *json.Encoder
+	plan     Plan
+	results  []Event
+	failed   bool
+	recorded error
+}
+
+// Open admits one command to the checkout at workspace and starts its run.
+// The first interrupt cancels the run's actions; the second escalates to
+// killing their process groups.
+func Open(ctx context.Context, workspace string, report *Report) (*Session, error) {
 	if report == nil {
 		report = NewReport(nil, nil, false)
 	}
-	tasks := make([]graph.Task, 0, len(actions))
-	byName := make(map[string]Action, len(actions))
-	logNames := make(map[string]string, len(actions))
-	for i, action := range actions {
-		task := action.Task
-		task.Exclusive = task.Exclusive || action.Command.Interactive
-		tasks = append(tasks, task)
-		byName[action.Task.Name] = action
-		logNames[action.Task.Name] = fmt.Sprintf("task-%04d.log", i+1)
-	}
-	schedule, err := graph.New(tasks)
-	if err != nil {
-		return "", err
-	}
-
 	state := filepath.Join(workspace, ".nucleus")
 	if err := os.MkdirAll(filepath.Join(state, "runs"), 0700); err != nil {
-		return "", err
+		return nil, err
 	}
 	lock, err := os.OpenFile(filepath.Join(state, "collider.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return "", fmt.Errorf("admit checkout execution: %w", err)
+		lock.Close()
+		return nil, fmt.Errorf("admit checkout execution: %w", err)
+	}
+	session := &Session{report: report, lock: lock, plan: Plan{Logs: make(map[string]string)}}
+	fail := func(err error) (*Session, error) {
+		session.release()
+		return nil, err
 	}
 	runs := filepath.Join(state, "runs")
 	if err := maintainRuns(runs); err != nil {
-		return "", err
+		return fail(err)
 	}
-	dir, err := os.MkdirTemp(runs, time.Now().UTC().Format("20060102T150405.000Z-"))
-	if err != nil {
-		return "", err
+	if session.dir, err = os.MkdirTemp(runs, time.Now().UTC().Format("20060102T150405.000Z-")); err != nil {
+		return fail(err)
 	}
+	if session.lease, err = os.OpenFile(filepath.Join(session.dir, "lease"), os.O_CREATE|os.O_RDWR, 0600); err != nil {
+		return fail(err)
+	}
+	if err := syscall.Flock(int(session.lease.Fd()), syscall.LOCK_EX); err != nil {
+		return fail(err)
+	}
+	if err := writeJSON(filepath.Join(session.dir, "plan.json"), session.plan); err != nil {
+		return fail(err)
+	}
+	if session.events, err = os.OpenFile(filepath.Join(session.dir, "events.jsonl"), os.O_CREATE|os.O_WRONLY, 0600); err != nil {
+		return fail(err)
+	}
+	session.encoder = json.NewEncoder(session.events)
+	session.slots = make(chan struct{}, runtime.GOMAXPROCS(0))
+	session.heavy = make(chan struct{}, 1)
 
-	lease, err := os.OpenFile(filepath.Join(dir, "lease"), os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return dir, err
-	}
-	defer lease.Close()
-	if err := syscall.Flock(int(lease.Fd()), syscall.LOCK_EX); err != nil {
-		return dir, err
-	}
-
-	// Persist only graph metadata. The command environment can contain secrets.
-	plan := Plan{Tasks: tasks, Logs: logNames}
-	if err := writeJSON(filepath.Join(dir, "plan.json"), plan); err != nil {
-		return dir, err
-	}
-	events, err := os.OpenFile(filepath.Join(dir, "events.jsonl"), os.O_CREATE|os.O_WRONLY, 0600)
-	if err != nil {
-		return dir, err
-	}
-
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	escalate := make(chan struct{})
+	session.ctx, session.cancel = context.WithCancel(ctx)
+	session.escalate = make(chan struct{})
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
 	stopSignals := make(chan struct{})
-	defer close(stopSignals)
+	session.stop = func() {
+		signal.Stop(signals)
+		close(stopSignals)
+	}
 	go func() {
 		select {
 		case <-signals:
-			cancel()
+			session.cancel()
 		case <-stopSignals:
 			return
 		}
 		select {
 		case <-signals:
-			close(escalate)
+			close(session.escalate)
 		case <-stopSignals:
 		}
 	}()
+	return session, nil
+}
 
-	runner := supervise.Runner{Escalate: escalate}
-	encoder := json.NewEncoder(events)
-	var recordErr error
-	var results []Event
-	runErr := schedule.Run(ctx, runtime.GOMAXPROCS(0), func(ctx context.Context, task graph.Task) error {
-		action := byName[task.Name]
-		if err := report.start(task.Name, action.Command.Interactive); err != nil {
-			return err
+// Dir is the run directory.
+func (session *Session) Dir() string { return session.dir }
+
+// Run executes one group of actions, in dependency order, and returns when
+// each has finished or been blocked. Action names are unique across the
+// session.
+func (session *Session) Run(ctx context.Context, actions []Action) error {
+	tasks := make([]graph.Task, 0, len(actions))
+	byName := make(map[string]Action, len(actions))
+	logs := make(map[string]string, len(actions))
+	session.mu.Lock()
+	for _, action := range actions {
+		task := action.Task
+		task.Exclusive = task.Exclusive || action.Command.Interactive
+		if _, exists := session.plan.Logs[task.Name]; exists {
+			session.mu.Unlock()
+			return fmt.Errorf("action %q runs twice in one session", task.Name)
 		}
-		log, err := os.OpenFile(filepath.Join(dir, logNames[task.Name]), os.O_CREATE|os.O_WRONLY, 0600)
+		tasks = append(tasks, task)
+		byName[task.Name] = action
+		logs[task.Name] = fmt.Sprintf("task-%04d.log", len(session.plan.Logs)+len(logs)+1)
+	}
+	schedule, err := graph.New(tasks)
+	if err != nil {
+		session.mu.Unlock()
+		return err
+	}
+	// Persist only graph metadata. The command environment can contain secrets.
+	session.plan.Tasks = append(session.plan.Tasks, tasks...)
+	for name, log := range logs {
+		session.plan.Logs[name] = log
+	}
+	err = writeJSON(filepath.Join(session.dir, "plan.json"), session.plan)
+	session.mu.Unlock()
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(session.ctx, cancel)()
+	runner := supervise.Runner{Escalate: session.escalate}
+	var recordErr error
+	runErr := schedule.Run(ctx, runtime.GOMAXPROCS(0), func(ctx context.Context, task graph.Task) error {
+		release, err := session.admit(ctx, task.Exclusive)
 		if err != nil {
 			return err
 		}
-		output := &taskOutput{report: report, log: log, task: task.Name}
+		defer release()
+		action := byName[task.Name]
+		if err := session.report.start(task.Name, action.Command.Interactive); err != nil {
+			return err
+		}
+		log, err := os.OpenFile(filepath.Join(session.dir, logs[task.Name]), os.O_CREATE|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		output := &taskOutput{report: session.report, log: log, task: task.Name}
 		if action.Func != nil {
 			err = action.Func(ctx, output)
 		} else {
@@ -143,31 +205,84 @@ func Run(ctx context.Context, workspace string, actions []Action, report *Report
 			event.State = "cancelled"
 		case result.Err != nil:
 			event.State = "failed"
-			event.Error = report.scrub(result.Err.Error())
+			event.Error = session.report.scrub(result.Err.Error())
 		case len(result.BlockedBy) > 0:
 			event.State = "blocked"
 			event.BlockedBy = result.BlockedBy
 		}
-		results = append(results, event)
-		if recordErr == nil {
-			recordErr = errors.Join(encoder.Encode(event), report.finish(event))
-			if recordErr != nil {
-				cancel()
-			}
+		if err := session.record(event); err != nil && recordErr == nil {
+			recordErr = err
+			cancel()
 		}
 	})
-	recordErr = errors.Join(recordErr, events.Close())
-	summary := Summary{State: "passed", Results: results}
-	switch {
-	case recordErr != nil:
-		summary.State = "failed"
-	case ctx.Err() != nil:
-		summary.State = "cancelled"
-	case runErr != nil:
-		summary.State = "failed"
+	return errors.Join(runErr, recordErr)
+}
+
+// admit holds one of the session's slots, and for an exclusive action the
+// machine, until release.
+func (session *Session) admit(ctx context.Context, exclusive bool) (func(), error) {
+	if exclusive {
+		select {
+		case session.heavy <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
-	summaryErr := writeJSON(filepath.Join(dir, "summary.json"), summary)
-	return dir, errors.Join(runErr, recordErr, summaryErr, report.summarize(summary, filepath.Base(dir)), maintainRuns(runs))
+	select {
+	case session.slots <- struct{}{}:
+	case <-ctx.Done():
+		if exclusive {
+			<-session.heavy
+		}
+		return nil, ctx.Err()
+	}
+	return func() {
+		<-session.slots
+		if exclusive {
+			<-session.heavy
+		}
+	}, nil
+}
+
+func (session *Session) record(event Event) error {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	session.results = append(session.results, event)
+	if event.State != "passed" {
+		session.failed = true
+	}
+	if session.recorded != nil {
+		return session.recorded
+	}
+	session.recorded = errors.Join(session.encoder.Encode(event), session.report.finish(event))
+	return session.recorded
+}
+
+// Close records the run's summary and releases the checkout.
+func (session *Session) Close() error {
+	session.stop()
+	defer session.cancel()
+	session.mu.Lock()
+	summary := Summary{State: "passed", Results: session.results}
+	switch {
+	case session.recorded != nil, session.failed:
+		summary.State = "failed"
+	case session.ctx.Err() != nil:
+		summary.State = "cancelled"
+	}
+	session.mu.Unlock()
+	err := errors.Join(session.events.Close(),
+		writeJSON(filepath.Join(session.dir, "summary.json"), summary),
+		session.report.summarize(summary, filepath.Base(session.dir)))
+	session.release()
+	return errors.Join(err, maintainRuns(filepath.Dir(session.dir)))
+}
+
+func (session *Session) release() {
+	if session.lease != nil {
+		session.lease.Close()
+	}
+	session.lock.Close()
 }
 
 func writeJSON(path string, value any) error {

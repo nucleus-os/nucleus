@@ -53,9 +53,12 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 			}
 			differ(name, revision)
 		default:
+			// A missing package is a difference like any other: the plan
+			// before installation reports what this host would execute.
 			output, err := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${Version}", name).Output()
 			if err != nil {
-				return nil, nil, fmt.Errorf("the declared package %s is not installed", name)
+				differ(name, name+" (not installed)")
+				continue
 			}
 			installed := strings.TrimSpace(string(output))
 			if version := strings.TrimPrefix(declared[name], name+"="); !matches(version, installed) {

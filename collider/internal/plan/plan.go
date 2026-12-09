@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	digest "github.com/opencontainers/go-digest"
@@ -36,9 +37,9 @@ type Options struct {
 	Verifier   *product.Verifier
 	// FetchOnly forbids execution: every selected task must be a verified hit.
 	FetchOnly bool
-	// Publish pushes every executed result. The hosted workflow attests the
-	// returned subjects.
+	// Publish pushes every executed result and proves it with Signer.
 	Publish bool
+	Signer  *product.Signer
 	// Reproduce re-executes every selected task this host owns, hits
 	// included, and requires each output to match the stored product's.
 	Reproduce bool
@@ -48,6 +49,15 @@ type Options struct {
 	// Handoff answers misses of tasks another role produces with the
 	// results an earlier job of the same contributor run exported.
 	Handoff *product.Handoff
+	// Await, when positive, divides the work between hosted jobs that run at
+	// once: this run executes only the tasks its patterns name for its own
+	// role, and waits up to Await for every other task's product to appear
+	// in the repository, published by the job that names it.
+	Await time.Duration
+	// Attempt names the hosted run attempt, RUN-ATTEMPT, whose jobs divide
+	// the work. A job that cannot produce a task it names records the
+	// failure for the attempt, and a job awaiting that product stops.
+	Attempt string
 	// Test narrows the selected test tasks.
 	Test task.TestSelection
 	Log  io.Writer
@@ -68,6 +78,8 @@ type Result struct {
 	// published.
 	Local       bool     `json:"local,omitempty"`
 	Differences []string `json:"differences,omitempty"`
+	// Awaited marks a task another job produces for this run.
+	Awaited bool `json:"awaited,omitempty"`
 	// Inputs are the canonical inputs the key hashes.
 	Inputs json.RawMessage `json:"inputs,omitempty"`
 	Timing Timing          `json:"timing"`
@@ -96,16 +108,26 @@ const (
 
 type planner struct {
 	Options
-	env     *task.Env
-	host    string
-	work    string
-	tasks   map[string]task.Task
+	env    *task.Env
+	host   string
+	work   string
+	tasks  map[string]task.Task
+	order  []string
+	named  map[string]bool
+	report *execution.Report
+
+	// mu guards the maps below and the session; tasks resolve concurrently.
+	mu      sync.Mutex
 	results map[string]*Result
-	order   []string
 	remote  map[string]product.VerifiedProduct
 	cached  map[string]product.LocalResult
 	handed  map[string]product.HandedResult
 	local   map[string]map[string]string
+	// fetching serializes the fetches of one task's outputs.
+	fetching map[string]*sync.Mutex
+	session  *execution.Session
+	// poll is how often an awaited product is looked up again.
+	poll time.Duration
 	// lookup finds a key's verified product, and observe reads this host's
 	// tool facts.
 	lookup  func(ctx context.Context, key string) (product.VerifiedProduct, error)
@@ -155,9 +177,12 @@ func (session Session) Export(ctx context.Context, directory string) error {
 // Results reports every selected task in dependency order, including fetch
 // costs incurred after Run returned.
 func (session Session) Results() []Result {
-	results := make([]Result, 0, len(session.planner.order))
-	for _, name := range session.planner.order {
-		results = append(results, *session.planner.results[name])
+	p := session.planner
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	results := make([]Result, 0, len(p.order))
+	for _, name := range p.order {
+		results = append(results, *p.results[name])
 	}
 	return results
 }
@@ -166,9 +191,6 @@ func (session Session) Results() []Result {
 // dependencies. Patterns use path.Match syntax over task names. The caller
 // reads the results from, and closes, the returned session.
 func Run(ctx context.Context, options Options, catalog []task.Task, patterns []string) (*Session, error) {
-	if options.Log == nil {
-		options.Log = io.Discard
-	}
 	host, err := role.Host()
 	if err != nil {
 		return nil, err
@@ -184,25 +206,7 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	if err != nil {
 		return nil, err
 	}
-	p := &planner{
-		Options: options, host: host, work: work,
-		tasks:   make(map[string]task.Task),
-		results: make(map[string]*Result),
-		remote:  make(map[string]product.VerifiedProduct),
-		cached:  make(map[string]product.LocalResult),
-		handed:  make(map[string]product.HandedResult),
-		local:   make(map[string]map[string]string),
-	}
-	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
-		return options.Verifier.Lookup(ctx, options.Repository, key)
-	}
-	p.observe = func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error) {
-		return observe(ctx, baseline, t, declared)
-	}
-	p.env = &task.Env{
-		Workspace: options.Workspace, Baseline: baseline, Log: options.Log,
-		Digest: p.digest, Fetch: p.fetch, Execute: p.execute, Test: options.Test,
-	}
+	p := newPlanner(options, host, baseline, work)
 	session := &Session{planner: p}
 	for _, t := range catalog {
 		if _, exists := p.tasks[t.Name]; exists {
@@ -237,6 +241,7 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 			}
 			if ok {
 				matched = true
+				p.named[t.Name] = true
 				if err := visit(t.Name); err != nil {
 					return session, err
 				}
@@ -246,58 +251,162 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 			return session, fmt.Errorf("no task matches %q", pattern)
 		}
 	}
-	return session, p.resolveAll(ctx, catalog, selected)
+	err = p.resolveAll(ctx, catalog, selected)
+	if p.session != nil {
+		err = errors.Join(err, p.session.Close())
+		fmt.Fprintln(p.Log, "Run:", p.session.Dir())
+	}
+	return session, err
 }
 
-// resolveAll resolves the selected tasks. The catalog lists producers before
-// consumers. A failure blocks its dependents; independent tasks still resolve
-// so one run reports every failure.
+// newPlanner prepares a resolution on host, which looks keys up in the
+// options' repository and observes this machine's tools.
+func newPlanner(options Options, host string, baseline role.Baseline, work string) *planner {
+	if options.Log == nil {
+		options.Log = io.Discard
+	}
+	report := execution.NewReport(options.Log, nil, os.Getenv("GITHUB_ACTIONS") == "true")
+	options.Log = report.Notes()
+	p := &planner{
+		Options: options, host: host, work: work, report: report,
+		tasks:    make(map[string]task.Task),
+		named:    make(map[string]bool),
+		results:  make(map[string]*Result),
+		remote:   make(map[string]product.VerifiedProduct),
+		cached:   make(map[string]product.LocalResult),
+		handed:   make(map[string]product.HandedResult),
+		local:    make(map[string]map[string]string),
+		fetching: make(map[string]*sync.Mutex),
+		poll:     20 * time.Second,
+	}
+	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
+		return options.Verifier.Lookup(ctx, options.Repository, key)
+	}
+	p.observe = func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error) {
+		return observe(ctx, baseline, t, declared)
+	}
+	p.env = &task.Env{
+		Workspace: options.Workspace, Baseline: baseline, Log: options.Log,
+		Digest: p.digest, Fetch: p.fetch, Execute: p.execute, Test: options.Test,
+	}
+	return p
+}
+
+// resolveAll resolves the selected tasks, each as soon as its needs have
+// resolved. The catalog lists producers before consumers, which is the order
+// the results are reported in. A failure blocks its dependents; independent
+// tasks still resolve, so one run reports every failure.
 func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected map[string]bool) error {
-	var failures []error
-	failed, pending := make(map[string]bool), make(map[string]bool)
+	done := make(map[string]chan struct{})
+	var order []task.Task
 	for _, t := range catalog {
 		if !selected[t.Name] {
 			continue
 		}
-		var blocked, waiting []string
 		for _, need := range t.Needs {
-			if _, resolved := p.results[need]; !resolved {
+			if done[need] == nil {
 				return fmt.Errorf("%s needs %s, which the catalog lists after it", t.Name, need)
 			}
-			if failed[need] {
-				blocked = append(blocked, need)
-			}
-			if pending[need] {
-				waiting = append(waiting, need)
-			}
 		}
+		done[t.Name] = make(chan struct{})
 		p.order = append(p.order, t.Name)
-		if len(blocked) == 0 && len(waiting) > 0 {
-			// Its key reads outputs no run has produced yet.
-			pending[t.Name] = true
-			p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateWaiting, Blocked: waiting}
-			continue
-		}
-		if len(blocked) > 0 {
-			failed[t.Name] = true
-			p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateBlocked, Blocked: blocked}
-			continue
-		}
-		result, err := p.resolve(ctx, t)
-		if result != nil && result.State == StatePending {
-			pending[t.Name] = true
-		}
-		if result == nil {
-			result = &Result{Task: t.Name, Role: t.Role}
-			p.results[t.Name] = result
-		}
-		if err != nil {
-			result.State = StateFailed
-			failed[t.Name] = true
-			failures = append(failures, fmt.Errorf("%s: %w", t.Name, err))
+		order = append(order, t)
+	}
+	var failures []error
+	var failuresMu sync.Mutex
+	var wait sync.WaitGroup
+	for _, t := range order {
+		wait.Go(func() {
+			defer close(done[t.Name])
+			for _, need := range t.Needs {
+				<-done[need]
+			}
+			if err := p.resolveReady(ctx, t); err != nil {
+				failuresMu.Lock()
+				failures = append(failures, fmt.Errorf("%s: %w", t.Name, err))
+				failuresMu.Unlock()
+			}
+		})
+	}
+	wait.Wait()
+	slices.SortFunc(failures, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
+	return errors.Join(failures...)
+}
+
+// resolveReady resolves a task whose needs have all resolved.
+func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
+	var blocked, waiting []string
+	p.mu.Lock()
+	for _, need := range t.Needs {
+		switch p.results[need].State {
+		case StateFailed, StateBlocked:
+			blocked = append(blocked, need)
+		case StatePending, StateWaiting:
+			waiting = append(waiting, need)
 		}
 	}
-	return errors.Join(failures...)
+	switch {
+	case len(blocked) > 0:
+		p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateBlocked, Blocked: blocked}
+	case len(waiting) > 0:
+		// Its key reads outputs no run has produced yet.
+		p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateWaiting, Blocked: waiting}
+	}
+	_, settled := p.results[t.Name]
+	p.mu.Unlock()
+	if settled {
+		return nil
+	}
+	result, err := p.resolve(ctx, t)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if result == nil {
+		result = &Result{Task: t.Name, Role: t.Role}
+		p.results[t.Name] = result
+	}
+	if err != nil {
+		result.State = StateFailed
+		if p.Publish && p.Attempt != "" && result.Key != "" && !p.awaited(t) {
+			if markErr := product.MarkFailed(ctx, p.Repository, p.Attempt, result.Key, t.Name+": "+err.Error()); markErr != nil {
+				err = errors.Join(err, fmt.Errorf("record the failure for awaiting jobs: %w", markErr))
+			}
+		}
+	}
+	return err
+}
+
+// awaited reports whether another job produces a task this run needs.
+func (p *planner) awaited(t task.Task) bool {
+	return p.Await > 0 && (!p.named[t.Name] || t.Role != p.host)
+}
+
+// await looks a key up until its product appears, for at most Await.
+func (p *planner) await(ctx context.Context, t task.Task, key string) (product.VerifiedProduct, error) {
+	deadline := time.Now().Add(p.Await)
+	fmt.Fprintf(p.Log, "%-30s %s  awaiting its product\n", t.Name, key[:12])
+	for {
+		verified, err := p.lookup(ctx, key)
+		if err == nil || !(errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)) {
+			return verified, err
+		}
+		if p.Attempt != "" {
+			reason, failed, failedErr := product.Failed(ctx, p.Repository, p.Attempt, key)
+			if failedErr != nil {
+				return verified, failedErr
+			}
+			if failed {
+				return verified, fmt.Errorf("the job producing it failed: %s", reason)
+			}
+		}
+		if !time.Now().Add(p.poll).Before(deadline) {
+			return verified, fmt.Errorf("no job published product %s within %s (%v)", key, p.Await, err)
+		}
+		select {
+		case <-time.After(p.poll):
+		case <-ctx.Done():
+			return verified, ctx.Err()
+		}
+	}
 }
 
 // inputs completes a task's own inputs with its recipe identity and the
@@ -364,12 +473,20 @@ func (p *planner) execute(ctx context.Context, actions []task.Action) error {
 			Func:    action.Func,
 		})
 	}
-	report := execution.NewReport(p.Log, nil, os.Getenv("GITHUB_ACTIONS") == "true")
-	run, err := execution.Run(ctx, p.Workspace, converted, report)
-	if run != "" {
-		fmt.Fprintln(p.Log, "Run:", run)
+	// The first execution admits this command to the checkout; resolving
+	// alone never takes it.
+	p.mu.Lock()
+	if p.session == nil {
+		session, err := execution.Open(ctx, p.Workspace, p.report)
+		if err != nil {
+			p.mu.Unlock()
+			return err
+		}
+		p.session = session
 	}
-	return err
+	session := p.session
+	p.mu.Unlock()
+	return session.Run(ctx, converted)
 }
 
 func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
@@ -381,12 +498,18 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := &Result{Task: t.Name, Role: t.Role, Key: key, Outputs: make(map[string]string)}
+	result := &Result{Task: t.Name, Role: t.Role, Key: key, Outputs: make(map[string]string), Inputs: encoded, Awaited: p.awaited(t)}
+	p.mu.Lock()
 	p.results[t.Name] = result
-	result.Inputs = encoded
+	p.mu.Unlock()
 
 	started := time.Now()
 	verified, err := p.lookup(ctx, key)
+	if p.awaited(t) && !p.DryRun && (errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)) {
+		if _, handed := p.handoffResult(key); !handed {
+			verified, err = p.await(ctx, t, key)
+		}
+	}
 	result.Timing.LookupSeconds = time.Since(started).Seconds()
 	var expected map[string]string
 	switch {
@@ -396,7 +519,9 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		}
 		if !p.Reproduce || t.Role != p.host {
 			result.State = StateHit
+			p.mu.Lock()
 			p.remote[t.Name] = verified
+			p.mu.Unlock()
 			p.log(result)
 			return result, nil
 		}
@@ -417,7 +542,9 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 			result.Outputs[slot] = descriptor.Digest.String()
 		}
 		result.State = StateHanded
+		p.mu.Lock()
 		p.handed[t.Name] = handed
+		p.mu.Unlock()
 		p.log(result)
 		return result, nil
 	}
@@ -427,12 +554,15 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if p.FetchOnly {
 		return result, fmt.Errorf("product %s is %s; this run is fetch-only", key, result.Miss)
 	}
-	if t.Role != p.host {
+	if t.Role != p.host || p.awaited(t) {
 		if p.DryRun {
 			result.State = StatePending
 			result.Miss += " here; " + t.Role + " produces it"
 			p.log(result)
 			return result, nil
+		}
+		if t.Role == p.host {
+			return result, fmt.Errorf("product %s is %s; another job produces it", key, result.Miss)
 		}
 		return result, fmt.Errorf("product %s is %s; its producer runs on %s", key, result.Miss, t.Role)
 	}
@@ -462,7 +592,9 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 				result.Outputs[slot] = descriptor.Digest.String()
 			}
 			result.State = StateCached
+			p.mu.Lock()
 			p.cached[t.Name] = saved
+			p.mu.Unlock()
 			p.log(result)
 			return result, nil
 		}
@@ -506,7 +638,9 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		result.Outputs[slot] = sum.String()
 		published[slot] = product.Output{Path: path, MediaType: "application/octet-stream"}
 	}
+	p.mu.Lock()
 	p.local[t.Name] = outputs
+	p.mu.Unlock()
 	if expected != nil {
 		var differing []string
 		for slot, digest := range expected {
@@ -533,6 +667,12 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		if err != nil {
 			return result, fmt.Errorf("publish: %w", err)
 		}
+		reference := p.Repository.Reference
+		name := reference.Registry + "/" + reference.Repository + ":sha256-" + key
+		if err := p.Signer.Prove(ctx, p.Repository, name, descriptor.Digest); err != nil {
+			return result, err
+		}
+		result.Timing.PublishSeconds = time.Since(started).Seconds()
 		result.Subject = descriptor.Digest.String()
 	}
 	p.log(result)
@@ -555,6 +695,8 @@ func (p *planner) log(result *Result) {
 
 // digest returns a producer's verified or produced output digest.
 func (p *planner) digest(task, slot string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	result, ok := p.results[task]
 	if !ok {
 		return "", fmt.Errorf("%s is not resolved", task)
@@ -567,68 +709,84 @@ func (p *planner) digest(task, slot string) (string, error) {
 }
 
 func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) {
-	if path, ok := p.local[task][slot]; ok {
+	p.mu.Lock()
+	lock := p.fetching[task]
+	if lock == nil {
+		lock = new(sync.Mutex)
+		p.fetching[task] = lock
+	}
+	p.mu.Unlock()
+	lock.Lock()
+	defer lock.Unlock()
+
+	p.mu.Lock()
+	path, staged := p.local[task][slot]
+	saved, isCached := p.cached[task]
+	handed, isHanded := p.handed[task]
+	verified, isRemote := p.remote[task]
+	result := p.results[task]
+	p.mu.Unlock()
+	if staged {
 		return path, nil
 	}
 	directory := filepath.Join(p.work, task)
-	path := filepath.Join(directory, slot)
-	if saved, ok := p.cached[task]; ok {
+	path = filepath.Join(directory, slot)
+	stage := func(materialize func() error) (string, error) {
+		if err := os.MkdirAll(directory, 0700); err != nil {
+			return "", err
+		}
+		if err := materialize(); err != nil {
+			return "", err
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.local[task] == nil {
+			p.local[task] = make(map[string]string)
+		}
+		p.local[task][slot] = path
+		return path, nil
+	}
+	switch {
+	case isCached:
 		descriptor, ok := saved[slot]
 		if !ok {
 			return "", fmt.Errorf("%s has no output %q", task, slot)
 		}
-		if err := os.MkdirAll(directory, 0700); err != nil {
-			return "", err
-		}
-		if err := product.MaterializeLocal(ctx, descriptor, path); err != nil {
-			return "", fmt.Errorf("stage %s output %s: %w", task, slot, err)
-		}
-		if p.local[task] == nil {
-			p.local[task] = make(map[string]string)
-		}
-		p.local[task][slot] = path
-		return path, nil
-	}
-	if handed, ok := p.handed[task]; ok {
+		return stage(func() error {
+			if err := product.MaterializeLocal(ctx, descriptor, path); err != nil {
+				return fmt.Errorf("stage %s output %s: %w", task, slot, err)
+			}
+			return nil
+		})
+	case isHanded:
 		descriptor, ok := handed.Outputs[slot]
 		if !ok {
 			return "", fmt.Errorf("%s has no output %q", task, slot)
 		}
-		if err := os.MkdirAll(directory, 0700); err != nil {
-			return "", err
+		return stage(func() error {
+			if err := p.Handoff.Materialize(ctx, descriptor, path); err != nil {
+				return fmt.Errorf("stage handed-off %s output %s: %w", task, slot, err)
+			}
+			return nil
+		})
+	case isRemote:
+		descriptor, ok := verified.Outputs[slot]
+		if !ok {
+			return "", fmt.Errorf("%s has no output %q", task, slot)
 		}
-		if err := p.Handoff.Materialize(ctx, descriptor, path); err != nil {
-			return "", fmt.Errorf("stage handed-off %s output %s: %w", task, slot, err)
-		}
-		if p.local[task] == nil {
-			p.local[task] = make(map[string]string)
-		}
-		p.local[task][slot] = path
-		return path, nil
+		return stage(func() error {
+			started := time.Now()
+			if err := product.MaterializeCached(ctx, p.Repository, descriptor, path); err != nil {
+				return fmt.Errorf("fetch %s output %s: %w", task, slot, err)
+			}
+			p.mu.Lock()
+			result.Timing.FetchSeconds += time.Since(started).Seconds()
+			result.Timing.FetchedBytes += descriptor.Size
+			p.mu.Unlock()
+			return nil
+		})
 	}
-	verified, ok := p.remote[task]
-	if !ok {
-		return "", fmt.Errorf("%s was not resolved", task)
-	}
-	descriptor, ok := verified.Outputs[slot]
-	if !ok {
-		return "", fmt.Errorf("%s has no output %q", task, slot)
-	}
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		return "", err
-	}
-	started := time.Now()
-	if err := product.MaterializeCached(ctx, p.Repository, descriptor, path); err != nil {
-		return "", fmt.Errorf("fetch %s output %s: %w", task, slot, err)
-	}
-	result := p.results[task]
-	result.Timing.FetchSeconds += time.Since(started).Seconds()
-	result.Timing.FetchedBytes += descriptor.Size
-	if p.local[task] == nil {
-		p.local[task] = make(map[string]string)
-	}
-	p.local[task][slot] = path
-	return path, nil
+	return "", fmt.Errorf("%s was not resolved", task)
 }
 
 func fileDigest(path string) (digest.Digest, error) {

@@ -227,7 +227,7 @@ its own role, and names the producing role for a foreign miss. The export is a
 deterministic tar staged from exactly the keyed Git sources. Each protected
 job signs once with `subject-checksums`, and `collider ci attach-proof`
 attaches that bundle to every subject as a referrer. The verifier reads it in
-process.
+process. Phase 10 moves signing into `--publish`, one proof per product.
 
 - [Run 48253547161](https://github.com/nucleus-os/nucleus/actions/runs/48253547161)
   found the Linux declarations published without a proof by an earlier failed
@@ -652,6 +652,27 @@ where independent work saves more elapsed time than the extra setup and
 product transfers cost. Generate shard selection from the same task graph.
 Keep compiler-cache writes within the repository budget and restrict shared
 cache writes to protected main.
+
+Run 48380953842 measured the serial layout: a cold sweep took 50 minutes
+because every job waited for all of `products-linux` (16.7 minutes, its
+tasks run one at a time), and the Linux test job built three configurations
+in turn. The concurrent layout lands with these changes:
+
+- One command runs independent tasks at once in one execution session, all
+  sharing the host's slots, with at most one exclusive action at a time.
+- `--publish` signs each product as it publishes it: an in-toto SLSA
+  provenance statement, signed with an ephemeral key Fulcio certifies for the
+  job's OIDC identity and logged in Rekor, attached as the manifest's
+  referrer and verified before the task completes. No workflow step signs.
+- Every protected job starts at once with `--await`: it executes the tasks it
+  names on its own role and waits for every other product, which the job
+  naming it publishes. A job that cannot produce a named task records the
+  failure for the run attempt in the product store, and the jobs awaiting it
+  stop with that reason.
+- The Linux test work splits by build configuration into the debug test
+  lanes, the release gate and benchmarks, and the development runtime with
+  Tracy, so each job builds the root package once. A Linux test product runs
+  with `--skip-build` after its runner target is built.
 
 **Gate.** Record before-and-after timings for the same workloads, with
 equivalent runner and cache conditions. Keep the simplest job layout that

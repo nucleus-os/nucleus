@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strings"
 
-	digest "github.com/opencontainers/go-digest"
 	"github.com/spf13/cobra"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
@@ -42,7 +40,7 @@ func ciCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, fetchProductCommand(), inspectProductCommand(), attachProofCommand(), materializeSDKCommand())
+	group.AddCommand(check, fetchProductCommand(), inspectProductCommand(), materializeSDKCommand())
 	return group
 }
 
@@ -120,50 +118,6 @@ func productRepository(name string, write bool) (*remote.Repository, error) {
 		}),
 	}
 	return repository, nil
-}
-
-func attachProofCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "attach-proof REPOSITORY BUNDLE SUBJECTS",
-		Short: "Attach one Sigstore bundle to every product subject it covers",
-		Args:  cobra.ExactArgs(3),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, err := productRepository(args[0], true)
-			if err != nil {
-				return err
-			}
-			bundle, err := os.ReadFile(args[1])
-			if err != nil {
-				return err
-			}
-			listing, err := os.ReadFile(args[2])
-			if err != nil {
-				return err
-			}
-			var subjects []digest.Digest
-			for _, line := range strings.Split(strings.TrimSpace(string(listing)), "\n") {
-				if fields := strings.Fields(line); len(fields) == 2 {
-					subjects = append(subjects, digest.NewDigestFromEncoded(digest.SHA256, fields[0]))
-				} else if line != "" {
-					return fmt.Errorf("invalid subject line %q", line)
-				}
-			}
-			if err := product.AttachProof(cmd.Context(), repository, bundle, subjects); err != nil {
-				return err
-			}
-			verifier, err := product.NewVerifier("")
-			if err != nil {
-				return err
-			}
-			for _, subject := range subjects {
-				if _, err := verifier.Resolve(cmd.Context(), repository, subject.String()); err != nil {
-					return err
-				}
-				fmt.Fprintln(cmd.OutOrStdout(), "verified", subject)
-			}
-			return nil
-		},
-	}
 }
 
 func materializeSDKCommand() *cobra.Command {

@@ -54,94 +54,109 @@ jobs:
           # Setup reports this runner against its role from a subdirectory.
           (cd collider/cmd && ../../tools/collider-go-launcher.sh setup)
 
-  # Protected main produces products on their owning roles, in the order the
-  # cross-role dependencies require.
+  # Protected main produces every product on its owning role. All jobs start
+  # at once: each executes the tasks it names and awaits every other task's
+  # product, which the job naming that task publishes with its proof. A job
+  # that fails a task records it, so the jobs awaiting it stop.
   products-linux:
-    if: github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main'
-    permissions:
+    if: &protected github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main'
+    permissions: &publish
       contents: read
       packages: write
-      attestations: write
-      id-token: write
-    runs-on: ubuntu-26.04
-    # A miss compiles Skia or the SDK from source.
-    timeout-minutes: 90
-    steps:
-      - name: Check out the protected revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Produce this role's products
-        uses: ./.github/actions/products
-        with:
-          tasks: swift-manifest.linux-x86_64 sdk.skia-bundle.linux wayland.generated-check cef.linux-x86_64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  products-macos:
-    needs: products-linux
-    permissions:
-      contents: read
-      packages: write
-      attestations: write
-      id-token: write
-    runs-on: xcode-27
-    # A miss compiles Skia or the SDK from source.
-    timeout-minutes: 90
-    steps:
-      - name: Check out the protected revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Produce this role's products
-        uses: ./.github/actions/products
-        with:
-          tasks: sdk.consumer.macos-arm64 sdk.release-check.macos-arm64 vulkan.generated-check cef.macos-arm64 test.core.macos-arm64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  # The Linux test lanes need only the Linux role's products, so they run
-  # beside the macOS producer.
-  tests-linux:
-    needs: products-linux
-    permissions:
-      contents: read
-      packages: write
-      attestations: write
-      id-token: write
-    runs-on: ubuntu-26.04
-    # A miss builds the root package's Linux test products from source.
-    timeout-minutes: 90
-    steps:
-      - name: Check out the protected revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Run this role's test lanes
-        uses: ./.github/actions/products
-        with:
-          tasks: test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.libwayland-current.linux-x86_64 test.wayland-generator.linux-x86_64 benchmark.core.linux-x86_64 benchmark.linux.linux-x86_64 test.release-gate.linux-x86_64 runtime.debug.linux-x86_64 tracy.receivers.linux-x86_64
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  # Each sanitizer builds its own debug tree, so they run beside the test
-  # lanes rather than after them.
-  sanitize-linux:
-    needs: products-linux
-    permissions:
-      contents: read
-      packages: write
-      attestations: write
       id-token: write
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
-      - name: Check out the protected revision
+      - &checkout
+        name: Check out the protected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Run the sanitizer lanes
+      - name: Produce this job's tasks
+        uses: ./.github/actions/products
+        with:
+          tasks: skia.prebuilt.linux-x86_64 swift-manifest.linux-x86_64 sdk.skia-bundle.linux wayland.generate wayland.generated-check cef.linux-x86_64
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  products-macos:
+    if: *protected
+    permissions: *publish
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - name: Produce this job's tasks
+        uses: ./.github/actions/products
+        with:
+          tasks: skia.prebuilt.macos-arm64 swift-manifest.macos-arm64 sdk.skia-framework.macos sdk.docs sdk.export sdk.release sdk.release-check.macos-arm64 sdk.consumer.macos-arm64 vulkan.generate vulkan.generated-check cef.macos-arm64 test.core.macos-arm64
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # The Linux consumer of the SDK release the macOS job publishes.
+  products-linux-consumer:
+    if: *protected
+    permissions: *publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - name: Produce this job's tasks
+        uses: ./.github/actions/products
+        with:
+          tasks: sdk.consumer.linux-x86_64 sdk.release-check.linux-x86_64
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # The Linux test jobs each build the root package in one configuration:
+  # debug for the test lanes, release for the gate and benchmarks, and the
+  # runtime products for the development runtime and Tracy.
+  tests-linux:
+    if: *protected
+    permissions: *publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - name: Produce this job's tasks
+        uses: ./.github/actions/products
+        with:
+          tasks: wayland.libwayland-current test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.libwayland-current.linux-x86_64 test.wayland-generator.linux-x86_64
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  release-linux:
+    if: *protected
+    permissions: *publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - name: Produce this job's tasks
+        uses: ./.github/actions/products
+        with:
+          tasks: test.release-gate.linux-x86_64 benchmark.core.linux-x86_64 benchmark.linux.linux-x86_64
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  runtime-linux:
+    if: *protected
+    permissions: *publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - *checkout
+      - name: Produce this job's tasks
+        uses: ./.github/actions/products
+        with:
+          tasks: runtime.debug.linux-x86_64 tracy.receivers.linux-x86_64
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # Each sanitizer builds its own debug tree.
+  sanitize-linux:
+    if: *protected
+    permissions: *publish
+    runs-on: ubuntu-26.04
+    timeout-minutes: 150
+    steps:
+      - *checkout
+      - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
           tasks: sanitize.*
@@ -149,21 +164,12 @@ jobs:
 
   # The Android host cross-compiles on the Linux role with the runner's NDK.
   android:
-    needs: products-linux
-    permissions:
-      contents: read
-      packages: write
-      attestations: write
-      id-token: write
+    if: *protected
+    permissions: *publish
     runs-on: ubuntu-26.04
-    # A miss compiles Skia for Android and the host library from source.
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
-      - name: Check out the protected revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+      - *checkout
       # Gradle resolves the Android Gradle plugin and its dependencies from
       # Maven Central, which rate-limits a runner that fetches them cold.
       - name: Restore Gradle's distributions and dependency cache
@@ -175,38 +181,16 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('core/android/**/*.gradle.kts', 'core/android/gradle/**') }}
           restore-keys: |
             gradle-${{ runner.os }}-
-      - name: Produce the Android host
+      - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
-          tasks: android.project
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  products-linux-consumer:
-    needs: products-macos
-    permissions:
-      contents: read
-      packages: write
-      attestations: write
-      id-token: write
-    runs-on: ubuntu-26.04
-    # A miss compiles Skia or the SDK from source.
-    timeout-minutes: 90
-    steps:
-      - name: Check out the protected revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Produce this role's products
-        uses: ./.github/actions/products
-        with:
-          tasks: sdk.consumer.linux-x86_64 sdk.release-check.linux-x86_64
+          tasks: skia.prebuilt.android-arm64 android.host android.project
           token: ${{ secrets.GITHUB_TOKEN }}
 
   # Fresh read-only jobs on both roles derive every key from the checkout's
   # declarations, with no other-role toolchain, and fetch the verified chain.
   products-verify:
-    needs: [products-linux-consumer, tests-linux, android]
+    needs: [products-linux, products-macos, products-linux-consumer, tests-linux, android]
     strategy:
       fail-fast: false
       matrix:

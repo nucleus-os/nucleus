@@ -9,6 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	digest "github.com/opencontainers/go-digest"
+	oci "github.com/opencontainers/image-spec/specs-go/v1"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
@@ -34,26 +38,17 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	var differences []string
 	resolve := func(options Options) (*Result, error) {
 		t.Helper()
-		options.Workspace, options.Log = root, io.Discard
-		p := &planner{
-			Options: options, host: role.Linux, work: t.TempDir(),
-			results: make(map[string]*Result), remote: make(map[string]product.VerifiedProduct),
-			cached: make(map[string]product.LocalResult), local: make(map[string]map[string]string),
-			lookup: func(context.Context, string) (product.VerifiedProduct, error) {
-				return product.VerifiedProduct{}, product.ErrMissing
-			},
-			observe: func(_ context.Context, _ task.Task, declared map[string]string) (map[string]string, []string, error) {
-				observed := make(map[string]string)
-				for name, value := range declared {
-					observed[name] = value
-				}
-				if differences != nil {
-					observed["clang-21"] = "clang-21=22-1"
-				}
-				return observed, differences, nil
-			},
+		p := testPlanner(t, root, baseline, role.Linux, options)
+		p.observe = func(_ context.Context, _ task.Task, declared map[string]string) (map[string]string, []string, error) {
+			observed := make(map[string]string)
+			for name, value := range declared {
+				observed[name] = value
+			}
+			if differences != nil {
+				observed["clang-21"] = "clang-21=22-1"
+			}
+			return observed, differences, nil
 		}
-		p.env = &task.Env{Workspace: root, Baseline: baseline, Digest: p.digest, Fetch: p.fetch}
 		return p.resolve(context.Background(), recipe)
 	}
 
@@ -120,19 +115,13 @@ func planWorkspace(t *testing.T) (string, role.Baseline) {
 func testPlanner(t *testing.T, root string, baseline role.Baseline, host string, options Options) *planner {
 	t.Helper()
 	options.Workspace, options.Log = root, io.Discard
-	p := &planner{
-		Options: options, host: host, work: t.TempDir(),
-		results: make(map[string]*Result), remote: make(map[string]product.VerifiedProduct),
-		cached: make(map[string]product.LocalResult), handed: make(map[string]product.HandedResult),
-		local: make(map[string]map[string]string),
-		lookup: func(context.Context, string) (product.VerifiedProduct, error) {
-			return product.VerifiedProduct{}, product.ErrMissing
-		},
-		observe: func(_ context.Context, _ task.Task, declared map[string]string) (map[string]string, []string, error) {
-			return declared, nil, nil
-		},
+	p := newPlanner(options, host, baseline, t.TempDir())
+	p.lookup = func(context.Context, string) (product.VerifiedProduct, error) {
+		return product.VerifiedProduct{}, product.ErrMissing
 	}
-	p.env = &task.Env{Workspace: root, Baseline: baseline, Digest: p.digest, Fetch: p.fetch}
+	p.observe = func(_ context.Context, _ task.Task, declared map[string]string) (map[string]string, []string, error) {
+		return declared, nil, nil
+	}
 	return p
 }
 
@@ -230,5 +219,81 @@ func TestAFailureBlocksOnlyItsDependents(t *testing.T) {
 	}
 	if blocked := p.results["dependent"].Blocked; len(blocked) != 1 || blocked[0] != "first" {
 		t.Errorf("dependent names %v as its cause", blocked)
+	}
+}
+
+// Tasks that do not depend on each other resolve at once: each of these two
+// finishes only once the other has started.
+func TestIndependentTasksResolveConcurrently(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	started := map[string]chan struct{}{"left": make(chan struct{}), "right": make(chan struct{})}
+	build := func(name, other string) task.Task {
+		return task.Task{
+			Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"},
+			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) { return identity.Inputs{Task: name}, nil },
+			Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
+				close(started[name])
+				select {
+				case <-started[other]:
+				case <-time.After(10 * time.Second):
+					return nil, fmt.Errorf("%s ran alone", name)
+				}
+				output := filepath.Join(directory, "out")
+				return map[string]string{"out": output}, os.WriteFile(output, []byte(name), 0644)
+			},
+		}
+	}
+	catalog := []task.Task{build("left", "right"), build("right", "left")}
+	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	if err := p.resolveAll(context.Background(), catalog, map[string]bool{"left": true, "right": true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With Await, a dependency the patterns did not name comes from the job that
+// names it: the run waits for its product and never builds it, while the
+// named consumer builds here; an awaited product that never appears fails.
+func TestAwaitedDependenciesComeFromTheRepository(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	built := map[string]bool{}
+	build := func(name string, needs ...string) task.Task {
+		return task.Task{
+			Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"out"}, Needs: needs,
+			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) { return identity.Inputs{Task: name}, nil },
+			Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
+				built[name] = true
+				output := filepath.Join(directory, "out")
+				return map[string]string{"out": output}, os.WriteFile(output, []byte(name), 0644)
+			},
+		}
+	}
+	catalog := []task.Task{build("producer"), build("consumer", "producer")}
+	selected := map[string]bool{"producer": true, "consumer": true}
+
+	p := testPlanner(t, root, baseline, role.Linux, Options{Await: time.Minute})
+	p.named["consumer"], p.poll = true, time.Millisecond
+	lookups := 0
+	p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
+		if p.results["producer"].Key != key {
+			return product.VerifiedProduct{}, product.ErrMissing
+		}
+		if lookups++; lookups < 3 {
+			return product.VerifiedProduct{}, product.ErrUnproven
+		}
+		return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key,
+			Outputs: map[string]oci.Descriptor{"out": {Digest: digest.FromString("published")}}}}, nil
+	}
+	if err := p.resolveAll(context.Background(), catalog, selected); err != nil {
+		t.Fatal(err)
+	}
+	if p.results["producer"].State != StateHit || built["producer"] || !built["consumer"] {
+		t.Fatalf("producer %s, built %v", p.results["producer"].State, built)
+	}
+
+	p = testPlanner(t, root, baseline, role.Linux, Options{Await: 10 * time.Millisecond})
+	p.named["consumer"], p.poll = true, time.Millisecond
+	err := p.resolveAll(context.Background(), catalog, selected)
+	if err == nil || !strings.Contains(err.Error(), "no job published product") || p.results["consumer"].State != StateBlocked {
+		t.Fatalf("want the await to fail and block the consumer, got %v", err)
 	}
 }

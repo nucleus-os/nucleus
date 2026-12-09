@@ -1,0 +1,191 @@
+package product
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	digest "github.com/opencontainers/go-digest"
+	"github.com/sigstore/sigstore-go/pkg/root"
+	"github.com/sigstore/sigstore-go/pkg/sign"
+	"google.golang.org/protobuf/encoding/protojson"
+	"oras.land/oras-go/v2/registry/remote"
+)
+
+// Signer proves each product the hosted job publishes as it publishes it, so
+// a product is never visible without its proof for longer than the signing
+// takes. A proof is an in-toto statement naming the product, with the job's
+// SLSA build provenance, signed with an ephemeral key certified by Fulcio for
+// the job's GitHub OIDC identity and logged in Rekor: what Verifier accepts.
+type Signer struct {
+	fulcio  root.Service
+	rekor   []root.Service
+	trusted root.TrustedMaterial
+	job     job
+	verify  *Verifier
+}
+
+// job is the hosted run the provenance describes, from its environment.
+type job struct {
+	server, repository, repositoryID, ownerID, sha, ref, workflowRef string
+	event, runID, attempt, runner, tokenURL, token                   string
+}
+
+// NewSigner prepares signing in a GitHub Actions job that may request an
+// OIDC token, whose proofs verifier must accept.
+func NewSigner(verifier *Verifier) (*Signer, error) {
+	environment := func(name string) string { return os.Getenv(name) }
+	current := job{
+		server: environment("GITHUB_SERVER_URL"), repository: environment("GITHUB_REPOSITORY"),
+		repositoryID: environment("GITHUB_REPOSITORY_ID"), ownerID: environment("GITHUB_REPOSITORY_OWNER_ID"),
+		sha: environment("GITHUB_SHA"), ref: environment("GITHUB_REF"), workflowRef: environment("GITHUB_WORKFLOW_REF"),
+		event: environment("GITHUB_EVENT_NAME"), runID: environment("GITHUB_RUN_ID"), attempt: environment("GITHUB_RUN_ATTEMPT"),
+		runner: environment("RUNNER_ENVIRONMENT"),
+		tokenURL: environment("ACTIONS_ID_TOKEN_REQUEST_URL"), token: environment("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
+	}
+	if current.tokenURL == "" || current.token == "" || current.workflowRef == "" {
+		return nil, fmt.Errorf("publishing signs with the job's OIDC identity: run it in a GitHub Actions job with id-token: write")
+	}
+	config, err := root.FetchSigningConfig()
+	if err != nil {
+		return nil, fmt.Errorf("fetch the Sigstore signing configuration: %w", err)
+	}
+	trusted, err := root.FetchTrustedRoot()
+	if err != nil {
+		return nil, fmt.Errorf("fetch the Sigstore trusted root: %w", err)
+	}
+	now := time.Now()
+	fulcio, err := root.SelectService(config.FulcioCertificateAuthorityURLs(), sign.FulcioAPIVersions, now)
+	if err != nil {
+		return nil, err
+	}
+	// The verifier reads Rekor v1 entries.
+	rekor, err := root.SelectServices(config.RekorLogURLs(), config.RekorLogURLsConfig(), []uint32{1}, now)
+	if err != nil {
+		return nil, err
+	}
+	return &Signer{fulcio: fulcio, rekor: rekor, trusted: trusted, job: current, verify: verifier}, nil
+}
+
+// Prove signs the provenance of the product manifest subject, published in
+// repository under name, attaches it as the manifest's referrer, and
+// verifies the result.
+func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) error {
+	statement, err := signer.statement(name, subject)
+	if err != nil {
+		return err
+	}
+	token, err := signer.idToken(ctx)
+	if err != nil {
+		return err
+	}
+	keypair, err := sign.NewEphemeralKeypair(nil)
+	if err != nil {
+		return err
+	}
+	options := sign.BundleOptions{
+		Context:                    ctx,
+		CertificateProvider:        sign.NewFulcio(&sign.FulcioOptions{BaseURL: signer.fulcio.URL, Timeout: 30 * time.Second, Retries: 2}),
+		CertificateProviderOptions: &sign.CertificateProviderOptions{IDToken: token},
+		TrustedRoot:                signer.trusted,
+	}
+	for _, service := range signer.rekor {
+		options.TransparencyLogs = append(options.TransparencyLogs, sign.NewRekor(&sign.RekorOptions{
+			BaseURL: service.URL, Timeout: 90 * time.Second, Retries: 2, Version: service.MajorAPIVersion,
+		}))
+	}
+	signed, err := sign.Bundle(&sign.DSSEData{Data: statement, PayloadType: "application/vnd.in-toto+json"}, keypair, options)
+	if err != nil {
+		return fmt.Errorf("sign the provenance of %s: %w", name, err)
+	}
+	bundle, err := protojson.Marshal(signed)
+	if err != nil {
+		return err
+	}
+	if err := AttachProof(ctx, repository, bundle, []digest.Digest{subject}); err != nil {
+		return err
+	}
+	if _, err := signer.verify.Resolve(ctx, repository, subject.String()); err != nil {
+		return fmt.Errorf("verify the proof of %s: %w", name, err)
+	}
+	return nil
+}
+
+// statement is the in-toto statement of one product's build provenance, in
+// the shape GitHub's own attestations give a workflow build.
+func (signer *Signer) statement(name string, subject digest.Digest) ([]byte, error) {
+	current := signer.job
+	repositoryURL := current.server + "/" + current.repository
+	_, workflow, _ := strings.Cut(current.workflowRef, current.repository+"/")
+	workflow, _, _ = strings.Cut(workflow, "@")
+	return json.Marshal(map[string]any{
+		"_type":         "https://in-toto.io/Statement/v1",
+		"subject":       []map[string]any{{"name": name, "digest": map[string]string{"sha256": subject.Encoded()}}},
+		"predicateType": "https://slsa.dev/provenance/v1",
+		"predicate": map[string]any{
+			"buildDefinition": map[string]any{
+				"buildType": "https://actions.github.io/buildtypes/workflow/v1",
+				"externalParameters": map[string]any{
+					"workflow": map[string]string{"ref": current.ref, "repository": repositoryURL, "path": workflow},
+				},
+				"internalParameters": map[string]any{
+					"github": map[string]string{
+						"event_name": current.event, "repository_id": current.repositoryID,
+						"repository_owner_id": current.ownerID, "runner_environment": current.runner,
+					},
+				},
+				"resolvedDependencies": []map[string]any{{
+					"uri":    "git+" + repositoryURL + "@" + current.ref,
+					"digest": map[string]string{"gitCommit": current.sha},
+				}},
+			},
+			"runDetails": map[string]any{
+				"builder": map[string]string{"id": current.server + "/" + current.workflowRef},
+				"metadata": map[string]string{
+					"invocationId": repositoryURL + "/actions/runs/" + current.runID + "/attempts/" + current.attempt,
+				},
+			},
+		},
+	})
+}
+
+// idToken requests a fresh OIDC token for Sigstore; each lasts minutes.
+func (signer *Signer) idToken(ctx context.Context) (string, error) {
+	address, err := url.Parse(signer.job.tokenURL)
+	if err != nil {
+		return "", err
+	}
+	query := address.Query()
+	query.Set("audience", "sigstore")
+	address.RawQuery = query.Encode()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Authorization", "Bearer "+signer.job.token)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("request the job's OIDC token: %w", err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("request the job's OIDC token: %s", response.Status)
+	}
+	var token struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(body, &token); err != nil || token.Value == "" {
+		return "", fmt.Errorf("the job's OIDC token response holds no token")
+	}
+	return token.Value, nil
+}
