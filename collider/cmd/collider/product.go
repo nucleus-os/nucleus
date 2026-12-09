@@ -105,7 +105,7 @@ func fetchProductCommand() *cobra.Command {
 			if !exists {
 				return fmt.Errorf("product %s has no output %q", args[1], args[2])
 			}
-			return product.Materialize(cmd.Context(), repository, output, args[3])
+			return product.MaterializeCached(cmd.Context(), repository, output, args[3])
 		},
 	}
 	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
