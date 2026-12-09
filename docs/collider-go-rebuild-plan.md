@@ -357,7 +357,7 @@ the whole release path as hits with its native sources absent.
 Build the Linux lanes, including headless GPU, libwayland, the loader, and
 DRM, the macOS native SDK and test lanes, and the Android library. The
 Android lane acquires the pinned Swift Android SDK and links it to the
-declared NDK. A test
+declared NDK, which the Linux role's hosts provide. A test
 task's key includes its filters and coverage options, and its result is a
 passing test record.
 
@@ -383,7 +383,15 @@ keep its key and that edits inside it, or a filter, change it. Lanes:
   CI's Linux test job, with the packages they build against declared in
   `roles.json`.
 
-The Android lane and the hosted gate evidence remain.
+- `skia.prebuilt.android-arm64`, `android.host`, and `android.project` build
+  the Android host on the Linux role. `roles.json` declares the NDK revision
+  and a miss finds it at `ANDROID_NDK_LATEST_HOME`, where hosted runners
+  install it. The host library is cross-compiled with swift.org's Android
+  Swift SDK, installed once per archive and NDK, and is checked for the
+  Kotlin contract's JNI exports, swift-java's thunks, and a static Swift
+  runtime. Gradle's `verifyDebug` then packages and checks the AAR on Java 17.
+
+The hosted gate evidence remains.
 
 ## Phase 5 — Build the JavaScript runtime prebuilts and the development tooling
 
