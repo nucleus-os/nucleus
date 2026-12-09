@@ -2,6 +2,8 @@
 ///
 /// The contract is intentionally limited to reactor mechanics. Service
 /// lifecycle and domain state remain on each concrete owner.
+
+#if os(Linux)
 @MainActor
 package protocol LinuxReactorSource: AnyObject {
     var fileDescriptor: Int32 { get }
@@ -13,3 +15,4 @@ package protocol LinuxReactorSource: AnyObject {
 
     func transportDidFail(operation: String)
 }
+#endif

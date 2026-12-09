@@ -6,6 +6,7 @@
 // sampled it completes; the release queue maps those reports to the frames'
 // handlers.
 
+#if os(Linux)
 package import NucleusDmaBuf
 package import NucleusRenderer
 package import NucleusRendererVulkan
@@ -92,3 +93,4 @@ package final class WindowClientExternalImages: DmaBufExternalImageService {
         for handler in releases.drain() { handler() }
     }
 }
+#endif

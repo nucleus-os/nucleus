@@ -1,3 +1,4 @@
+#if os(Linux)
 package import NucleusAppHostProtocols
 import NucleusDiagnostics
 package import NucleusRenderModel
@@ -412,3 +413,4 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         core.teardownDevice()
     }
 }
+#endif

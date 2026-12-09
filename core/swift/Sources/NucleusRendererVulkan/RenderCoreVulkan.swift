@@ -3,6 +3,7 @@
 // accumulator capture into a client DMA-BUF. The state behind each lives in
 // `VulkanRenderGPU`.
 
+#if os(Linux) || os(Android)
 package import NucleusAppHostProtocols
 import NucleusDiagnostics
 package import NucleusRenderModel
@@ -156,3 +157,4 @@ extension RenderCore where GPU == VulkanRenderGPU {
             overlay: overlay, completion: completion)
     }
 }
+#endif

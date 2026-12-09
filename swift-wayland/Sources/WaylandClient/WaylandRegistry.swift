@@ -1,5 +1,6 @@
 // Typed registry binding for Wayland client globals.
 
+#if os(Linux)
 package import WaylandClientDispatch
 
 /// The type-erased storage accepted by `WaylandRegistry`.
@@ -242,3 +243,4 @@ extension WaylandRegistry: WlRegistryEvents {
         removeGlobal(name: name)
     }
 }
+#endif

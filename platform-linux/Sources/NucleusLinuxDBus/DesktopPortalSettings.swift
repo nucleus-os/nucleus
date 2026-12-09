@@ -1,4 +1,6 @@
 /// The desktop settings consumed by both Nucleus Linux hosts.
+
+#if os(Linux)
 package struct DesktopPortalSettings: Sendable, Equatable {
     package var colorScheme: UInt32?
     package var contrast: UInt32?
@@ -219,3 +221,4 @@ extension DBusConnection {
         return request
     }
 }
+#endif

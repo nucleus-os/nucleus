@@ -8,6 +8,7 @@
 // report the size → the render backend sizes its swapchain and presents (the WSI does the
 // buffer attach + commit). Resizes re-fire onConfigure.
 
+#if os(Linux)
 package import WaylandClientDispatch
 import WaylandProtocolTypes
 
@@ -219,3 +220,4 @@ extension NucleusDesktopLayerSurface: ZwlrLayerSurfaceV1Events {
         onClosed?()
     }
 }
+#endif

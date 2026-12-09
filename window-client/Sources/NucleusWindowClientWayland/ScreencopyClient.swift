@@ -4,6 +4,7 @@
 // wl_shm buffer allocation + pixel readback is the fleshing-out step when a screenshot/overview
 // panel lands. The compositor is the screencopy PRODUCER; this is its client counterpart.
 
+#if os(Linux)
 package import WaylandClientDispatch
 package import WaylandProtocolTypes
 
@@ -88,3 +89,4 @@ extension NucleusDesktopScreencopyClient.Capture: ZwlrScreencopyFrameV1Events {
     ) {}
     package func bufferDone(_ proxy: WaylandBorrowedProxy<ZwlrScreencopyFrameV1Client>) {}
 }
+#endif

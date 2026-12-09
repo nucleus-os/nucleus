@@ -1,3 +1,4 @@
+#if os(Linux)
 import NucleusLinuxDBusC
 
 #if canImport(Glibc)
@@ -811,3 +812,4 @@ struct SDBusEventLoopOperations {
         return added.overflow ? .max : added.partialValue
     }
 }
+#endif

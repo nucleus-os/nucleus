@@ -8,6 +8,7 @@
 // agnostic: at the cutover the VkImage is the GBM-scanout-BO image from the
 // attachment VkImage works.
 
+#if os(Linux) || os(Android)
 import NucleusSkiaGraphiteBridge
 package import Vulkan
 package import VulkanC
@@ -112,3 +113,4 @@ package enum ScanoutSurface {
         unsafe recorder.wrapBackendSurface(descriptor(params))
     }
 }
+#endif

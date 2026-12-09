@@ -2,6 +2,7 @@
 // server's WaylandDisplay. Runtime reads are prepared here and completed by the process's one reactor;
 // the only blocking operation is the explicitly setup-only bootstrap roundtrip.
 
+#if os(Linux)
 import WaylandClientC
 package import WaylandClientDispatch
 
@@ -162,3 +163,4 @@ package final class WaylandPreparedRead {
 
     isolated deinit { cancel() }
 }
+#endif

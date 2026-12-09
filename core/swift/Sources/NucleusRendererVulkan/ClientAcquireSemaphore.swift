@@ -1,3 +1,4 @@
+#if os(Linux) || os(Android)
 import NucleusSkiaGraphiteBridge
 import Vulkan
 import VulkanC
@@ -57,3 +58,4 @@ import Android
         unsafe dispatch.vkDestroySemaphore?(device, semaphore, nil)
     }
 }
+#endif

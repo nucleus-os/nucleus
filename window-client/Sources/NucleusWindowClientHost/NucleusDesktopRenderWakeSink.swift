@@ -1,3 +1,4 @@
+#if os(Linux)
 import Dispatch
 import Glibc
 package import NucleusAppHostProtocols
@@ -97,3 +98,4 @@ package func runDesktopRenderWakeThreadSanitizerHarness() {
         exercisedDescriptorReuse,
         "render-wake stress did not exercise descriptor-number reuse")
 }
+#endif

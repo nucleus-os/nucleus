@@ -135,6 +135,11 @@ func Generate(name string) task.Task {
 								if err := scan.Run(); err != nil {
 									return fmt.Errorf("wayland-scanner %s %s: %w", output[0], record.path, err)
 								}
+								if output[0] == "public-code" {
+									if err := guardLinux(output[1]); err != nil {
+										return err
+									}
+								}
 							}
 						}
 						return nil
@@ -158,6 +163,19 @@ func Generate(name string) task.Task {
 }
 
 type record struct{ name, path string }
+
+// guardLinux makes a scanner-written protocol source compile to nothing off
+// Linux: WaylandProtocolsC is a Linux-only target that a build for another
+// platform may still plan, and its sources include libwayland's headers.
+func guardLinux(path string) error {
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	guarded := "#if defined(__linux__)  // A Linux-only target compiles to nothing elsewhere.\n" +
+		string(source) + "#endif  // defined(__linux__)\n"
+	return os.WriteFile(path, []byte(guarded), 0644)
+}
 
 // protocolRecords lists the bound protocols in path order.
 func protocolRecords(workspace string) ([]record, error) {

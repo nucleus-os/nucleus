@@ -1,3 +1,4 @@
+#if os(Linux)
 import Glibc
 public import NucleusAppHostProtocols
 public import NucleusWindowClientContracts
@@ -400,3 +401,4 @@ extension NucleusDesktopConnection {
             configuration: configuration)
     }
 }
+#endif

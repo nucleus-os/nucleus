@@ -1,3 +1,4 @@
+#if os(Linux)
 import Dispatch
 import Glibc
 import NucleusLinuxPrimitives
@@ -1066,3 +1067,4 @@ package final class LinuxHostReactor {
         faultPlan?.failureCode(at: point)
     }
 }
+#endif

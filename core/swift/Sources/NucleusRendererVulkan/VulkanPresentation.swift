@@ -1,3 +1,4 @@
+#if os(Linux) || os(Android)
 import Vulkan
 package import VulkanC
 
@@ -119,3 +120,4 @@ package final class VulkanBootstrap {
             handle: token.vkSurface)
     }
 }
+#endif

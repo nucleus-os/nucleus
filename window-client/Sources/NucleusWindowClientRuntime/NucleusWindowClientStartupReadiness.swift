@@ -1,4 +1,6 @@
 /// Renderer-independent startup acceptance facts for one desktop surface.
+
+#if os(Linux)
 package struct NucleusWindowClientStartupSurface: Sendable, Equatable {
     package var outputID: UInt32
     package var surfaceID: UInt64
@@ -62,3 +64,4 @@ package struct NucleusWindowClientStartupReadinessTracker: Sendable, Equatable {
         return true
     }
 }
+#endif

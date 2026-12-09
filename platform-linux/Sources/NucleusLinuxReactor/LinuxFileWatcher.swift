@@ -7,6 +7,7 @@
 // nothing forever — the failure mode where reload appears to work once and then
 // stops, which is worse than not reloading at all.
 
+#if os(Linux)
 import Glibc
 
 /// Watches a single path for content changes and disappearance.
@@ -173,3 +174,4 @@ import Glibc
         return candidate == fileName
     }
 }
+#endif

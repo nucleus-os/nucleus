@@ -3,6 +3,7 @@
 // signals. `VulkanRenderGPU` wraps it as a Graphite surface and submits against
 // it according to its kind.
 
+#if os(Linux) || os(Android)
 package import Vulkan
 package import VulkanC
 
@@ -80,3 +81,4 @@ package enum FrameTargetKind {
         unsafe self.signalSemaphore = signalSemaphore
     }
 }
+#endif

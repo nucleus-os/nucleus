@@ -2,6 +2,7 @@
 // GBM scanout BO. The pNext chain assembly (external-memory + explicit DRM
 // modifier plane layouts) and live import bind imported memory to the image.
 
+#if os(Linux) || os(Android)
 import NucleusDiagnostics
 import NucleusRenderer
 package import Vulkan
@@ -584,3 +585,4 @@ private func dmaBufPlaneAspect(_ index: Int) -> VkImageAspectFlagBits {
     default: return VK_IMAGE_ASPECT_PLANE_2_BIT
     }
 }
+#endif

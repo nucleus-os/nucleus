@@ -1,3 +1,4 @@
+#if defined(__linux__)  // A Linux-only target compiles to nothing elsewhere.
 #define _GNU_SOURCE
 #include "NucleusLinuxReactorC.h"
 
@@ -99,3 +100,4 @@ int nucleus_linux_run_main_queue(void) {
     }
   }
 }
+#endif  // defined(__linux__)

@@ -1,5 +1,6 @@
 // The desktop Wayland client policy over swift-wayland's typed client layer.
 
+#if os(Linux)
 package import NucleusWindowClientContracts
 package import WaylandClient
 package import WaylandClientDispatch
@@ -514,3 +515,4 @@ extension NucleusDesktopOutput: WlOutputEvents {
         description: String
     ) {}
 }
+#endif

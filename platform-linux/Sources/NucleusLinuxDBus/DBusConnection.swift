@@ -1,3 +1,4 @@
+#if os(Linux)
 import NucleusLinuxDBusC
 
 #if canImport(Glibc)
@@ -459,3 +460,4 @@ extension DBusError {
         name: "org.nucleus.DBus.Error.Closed",
         message: "The connection is closed")
 }
+#endif

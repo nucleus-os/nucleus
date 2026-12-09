@@ -1,3 +1,4 @@
+#if defined(__linux__)  // A Linux-only target compiles to nothing elsewhere.
 #include "NucleusWindowClientProcessC.h"
 
 #include <pthread.h>
@@ -53,3 +54,4 @@ int nucleus_window_client_consume_render_wake(int fd) {
   }
   return result < 0 && errno == EAGAIN ? 0 : -1;
 }
+#endif  // defined(__linux__)

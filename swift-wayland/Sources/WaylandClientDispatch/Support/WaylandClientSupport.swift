@@ -1,5 +1,6 @@
 // Stable client-side runtime types used by generated listener dispatch.
 
+#if os(Linux)
 package import WaylandClientC
 
 #if canImport(Glibc)
@@ -373,3 +374,4 @@ package struct WaylandBorrowedProxy<
         }
     }
 }
+#endif

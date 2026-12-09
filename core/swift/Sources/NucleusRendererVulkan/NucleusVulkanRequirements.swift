@@ -1,6 +1,7 @@
 // extensions and modern features Nucleus requires. Device creation fails closed
 // when a required feature is absent (no silent fallback).
 
+#if os(Linux) || os(Android)
 import Vulkan
 import VulkanC
 
@@ -222,3 +223,4 @@ package struct VkVersion: Equatable, Comparable, Sendable {
     package var patch: UInt32 { raw & 0xFFF }
     package static func < (a: VkVersion, b: VkVersion) -> Bool { a.raw < b.raw }
 }
+#endif

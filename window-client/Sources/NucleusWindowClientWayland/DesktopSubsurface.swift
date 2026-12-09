@@ -1,3 +1,4 @@
+#if os(Linux)
 public import NucleusWindowClientContracts
 import WaylandClientDispatch
 
@@ -124,3 +125,4 @@ public final class NucleusDesktopSubsurface {
         try unsafe surface.withUnsafeNativeProxy(body)
     }
 }
+#endif

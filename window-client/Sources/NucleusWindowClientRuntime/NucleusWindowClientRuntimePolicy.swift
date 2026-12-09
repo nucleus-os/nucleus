@@ -1,3 +1,4 @@
+#if os(Linux)
 import Glibc
 import NucleusLinuxPrimitives
 
@@ -117,3 +118,4 @@ extension UInt64 {
         self >= other ? self - other : 0
     }
 }
+#endif

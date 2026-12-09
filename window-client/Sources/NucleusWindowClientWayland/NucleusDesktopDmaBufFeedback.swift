@@ -1,3 +1,4 @@
+#if os(Linux)
 import Glibc
 import WaylandClientDispatch
 import WaylandProtocolTypes
@@ -186,3 +187,4 @@ final class NucleusDesktopDmaBufFeedback:
         return result
     }
 }
+#endif

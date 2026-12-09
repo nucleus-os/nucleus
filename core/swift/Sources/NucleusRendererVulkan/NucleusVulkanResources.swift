@@ -3,6 +3,7 @@
 // device-child constructors) live in swift-vulkan (VulkanErgonomics.swift) and
 // are available via the re-export in NucleusVulkanSupport.
 
+#if os(Linux) || os(Android)
 package import Vulkan
 package import VulkanC
 
@@ -408,3 +409,4 @@ package import VulkanC
         return unsafe DeviceOwner(adopting: device, dispatch: dispatch)
     }
 }
+#endif

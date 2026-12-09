@@ -1,3 +1,4 @@
+#if os(Linux) || os(Android)
 package import NucleusRenderer
 import Vulkan
 import VulkanC
@@ -622,3 +623,4 @@ package enum SwapchainStatus: Sendable {
 private func clampU32(_ value: UInt32, _ minimum: UInt32, _ maximum: UInt32) -> UInt32 {
     min(max(value, minimum), maximum)
 }
+#endif

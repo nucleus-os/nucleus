@@ -1661,6 +1661,7 @@ package enum SwiftWaylandGenerator {
                     // client never adds a listener to it. wl_registry IS listened to, so it stays.
                     let P = upperCamel(iface.name)
                     var source = SwiftSourceFileBuilder()
+                    source.linuxOnly = true
                     source.addImport(
                         "WaylandClientC",
                         packageAccess: iface.name != "wl_display" && !iface.events.isEmpty)

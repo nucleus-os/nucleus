@@ -8,6 +8,7 @@
 // holding a blank fail-closed session, so getting this wrong is not a cosmetic
 // bug.
 
+#if os(Linux)
 package import WaylandClientDispatch
 
 @MainActor
@@ -82,3 +83,4 @@ extension NucleusDesktopSessionLockSurface: ExtSessionLockSurfaceV1Events {
         onConfigure?(width, height)
     }
 }
+#endif

@@ -1,5 +1,7 @@
 // The C shim calls libdispatch's run-loop interface; importing Dispatch links
 // libdispatch.
+
+#if os(Linux)
 import Dispatch
 import Glibc
 import NucleusLinuxReactorC
@@ -34,3 +36,4 @@ package enum LinuxMainRunLoop {
         fatalError("main run loop failed waiting on the main queue (\(failure))")
     }
 }
+#endif

@@ -1,4 +1,5 @@
 #pragma once
+#if defined(__linux__)  // A Linux-only target compiles to nothing elsewhere.
 
 #ifdef __cplusplus
 extern "C" {
@@ -10,3 +11,4 @@ int nucleus_session_consume_signal(int descriptor);
 #ifdef __cplusplus
 }
 #endif
+#endif  // defined(__linux__)

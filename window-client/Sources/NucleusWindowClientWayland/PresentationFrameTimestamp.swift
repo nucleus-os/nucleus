@@ -1,3 +1,4 @@
+#if os(Linux)
 struct NucleusPresentationFrameTimestamp {
     private var previousProtocolMilliseconds: UInt32?
     private var previousMonotonicNanoseconds: UInt64?
@@ -26,3 +27,4 @@ struct NucleusPresentationFrameTimestamp {
         return resolved
     }
 }
+#endif

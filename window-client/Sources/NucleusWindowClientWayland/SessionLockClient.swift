@@ -4,6 +4,7 @@
 // Security note: the compositor is the fail-closed authority (an unresponsive locker keeps
 // the session blocked); this client merely presents the lock UI and requests unlock.
 
+#if os(Linux)
 package import WaylandClientDispatch
 
 @MainActor
@@ -75,3 +76,4 @@ extension NucleusDesktopSessionLock: ExtSessionLockV1Events {
         onFinished?()
     }
 }
+#endif

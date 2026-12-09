@@ -1,3 +1,4 @@
+#if os(Linux)
 package import WaylandClientDispatch
 
 /// One standard `ext_idle_notification_v1` subscription.
@@ -55,3 +56,4 @@ package final class NucleusDesktopIdleNotification:
         try? proxy.destroy()
     }
 }
+#endif

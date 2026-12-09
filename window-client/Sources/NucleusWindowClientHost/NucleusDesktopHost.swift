@@ -1,3 +1,4 @@
+#if os(Linux)
 package import NucleusAppHostBundle
 public import NucleusAppHostProtocols
 import NucleusDiagnostics
@@ -146,3 +147,4 @@ public final class NucleusDesktopHost {
         self.renderer = renderer
     }
 }
+#endif

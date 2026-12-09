@@ -1,3 +1,4 @@
+#if defined(__linux__)  // A Linux-only target compiles to nothing elsewhere.
 #include "NucleusLinuxSessionC.h"
 
 #include <pthread.h>
@@ -22,3 +23,4 @@ int nucleus_session_consume_signal(int descriptor) {
              ? (int)info.ssi_signo
              : -1;
 }
+#endif  // defined(__linux__)

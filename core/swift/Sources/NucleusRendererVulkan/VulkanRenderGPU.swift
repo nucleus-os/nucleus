@@ -4,6 +4,7 @@
 // from their producers' sync_files. Linux (DRM/KMS, Wayland clients) and Android
 // render through it.
 
+#if os(Linux) || os(Android)
 import NucleusDiagnostics
 package import NucleusRenderer
 import NucleusSkiaGraphiteBridge
@@ -536,3 +537,4 @@ import Android
         instanceLifetime = nil
     }
 }
+#endif

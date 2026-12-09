@@ -1,3 +1,4 @@
+#if os(Linux)
 import Glibc
 import NucleusLinuxPrimitivesC
 
@@ -186,3 +187,4 @@ package struct LinuxFileError: Error, Equatable, Sendable {
         consume descriptor
     }
 }
+#endif

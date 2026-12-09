@@ -10,6 +10,7 @@
 // This target deliberately does not import NucleusUI. It resolves native
 // evdev/Wayland values here and emits the process-neutral NucleusTypes record.
 
+#if os(Linux)
 package import NucleusTypes
 import NucleusWindowClientRuntime
 import NucleusWindowClientXkbC
@@ -796,3 +797,4 @@ final class WindowClientKeyboardListener: WlKeyboardEvents {
         seat.noteRepeatInfo(rate: rate, delay: delay)
     }
 }
+#endif

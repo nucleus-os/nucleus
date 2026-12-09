@@ -7,6 +7,7 @@
 // compositor's. The runtime projects `windows` into typed native product state and routes typed
 // taskbar actions directly back through the handle.
 
+#if os(Linux)
 package import WaylandClientDispatch
 
 /// A window as seen over foreign-toplevel. Value snapshot the native taskbar reads.
@@ -204,3 +205,4 @@ extension NucleusDesktopForeignToplevelManager.HandleBox: ZwlrForeignToplevelHan
         manager?.removeHandle(id: id)
     }
 }
+#endif

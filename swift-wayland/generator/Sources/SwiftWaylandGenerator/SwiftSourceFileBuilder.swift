@@ -11,6 +11,10 @@ import SwiftSyntaxBuilder
 struct SwiftSourceFileBuilder {
     private var declarations: [DeclSyntax] = []
 
+    /// Compiles the file only on Linux. A Linux-only module that a build for
+    /// another platform still plans then compiles to nothing there.
+    var linuxOnly = false
+
     mutating func addImport(_ module: String, packageAccess: Bool = false) {
         let modifiers: DeclModifierListSyntax =
             packageAccess
@@ -34,10 +38,28 @@ struct SwiftSourceFileBuilder {
     }
 
     func rendered(header: [String]) -> String {
-        let statements = CodeBlockItemListSyntax(
+        var statements = CodeBlockItemListSyntax(
             declarations.map {
                 CodeBlockItemSyntax(item: .decl($0))
             })
+        if linuxOnly {
+            let linux = FunctionCallExprSyntax(
+                calledExpression: DeclReferenceExprSyntax(baseName: .identifier("os")),
+                leftParen: .leftParenToken(),
+                arguments: [
+                    LabeledExprSyntax(
+                        expression: DeclReferenceExprSyntax(baseName: .identifier("Linux")))
+                ],
+                rightParen: .rightParenToken())
+            let guarded = IfConfigDeclSyntax(
+                clauses: [
+                    IfConfigClauseSyntax(
+                        poundKeyword: .poundIfToken(),
+                        condition: ExprSyntax(linux),
+                        elements: .statements(statements))
+                ])
+            statements = [CodeBlockItemSyntax(item: .decl(DeclSyntax(guarded)))]
+        }
         var source = SourceFileSyntax(
             statements: statements,
             endOfFileToken: .endOfFileToken())
