@@ -3,8 +3,11 @@
 Status: active. Phase 1 follows Phase 5 of the
 [engine core plan](nucleus-engine-core-plan.md) and Phases 3 and 4 of the
 [Nitro plan](nitro-plan.md), which build the binding layer and its Worklets
-support. Phase 5 follows Phase 7 of the engine core plan, and Phase 8 also
-follows Phase 9 of the [React Native SDK plan](react-native-sdk-plan.md).
+support. Phase 4 also follows Phase 7 of the
+[React Native platform completion plan](react-native-platform-completion-plan.md),
+which brings React Native Gesture Handler. Phase 5 follows Phase 7 of the
+engine core plan, and Phase 8 also follows Phase 9 of the
+[React Native SDK plan](react-native-sdk-plan.md).
 
 ## Invariant
 

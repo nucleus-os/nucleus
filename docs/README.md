@@ -77,8 +77,9 @@ on macOS and Linux, shown by a sample in `nucleus-os/samples`. It follows the
 Linux SDK above.
 
 1. Complete the [React Native platform completion plan](react-native-platform-completion-plan.md):
-   scrolling, faithful text, text editing, and image loading, on the lanes
-   that build React Native.
+   scrolling, faithful text, text editing, image loading, and gestures
+   through React Native Gesture Handler, on the lanes that build React
+   Native.
 2. Complete the [React Native JavaScript thread plan](react-native-javascript-thread-plan.md):
    each runtime on a JavaScript thread of its own, mounting and Reanimated on
    the main actor, and a view that keeps drawing while the debugger pauses.
