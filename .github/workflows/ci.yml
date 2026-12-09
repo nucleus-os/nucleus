@@ -86,8 +86,7 @@ jobs:
           key="$(printf '%s\n' swift-manifest-proof "$GITHUB_SHA" "$PRODUCT_ROLE" | shasum -a 256 | cut -d ' ' -f1)"
           subject="$(tools/collider-go-launcher.sh product publish "$PRODUCT_REPOSITORY" "$key" "manifest=$RUNNER_TEMP/manifest.json")"
           printf 'digest=%s\n' "${subject##*@}" >> "$GITHUB_OUTPUT"
-          export DOCKER_CONFIG="$RUNNER_TEMP/collider-registry"
-          mkdir -m 700 "$DOCKER_CONFIG"
+          mkdir -p -m 700 "$HOME/.docker"
           python3 -I - <<'PY'
           import base64
           import json
@@ -96,11 +95,10 @@ jobs:
 
           credentials = os.environ["COLLIDER_REGISTRY_USER"] + ":" + os.environ["COLLIDER_REGISTRY_TOKEN"]
           token = base64.b64encode(credentials.encode()).decode()
-          path = Path(os.environ["DOCKER_CONFIG"]) / "config.json"
+          path = Path.home() / ".docker" / "config.json"
           with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as config:
               json.dump({"auths": {"ghcr.io": {"auth": token}}}, config)
           PY
-          printf 'DOCKER_CONFIG=%s\n' "$DOCKER_CONFIG" >> "$GITHUB_ENV"
       - name: Attach the attestation
         uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
         with:
