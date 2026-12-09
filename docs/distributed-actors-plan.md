@@ -65,7 +65,6 @@ mechanism its owning document defines.
 | Engine editor channel: viewport frames, input, the scene view, pausing, and developer tools sessions | Shared texture and fence, and the editor channel, Phase 4 of the [projects and editor plan](nucleus-engine-projects-and-editor-plan.md) | The editor and the project runtime are built in the engine repository, which cannot import this repository's `package` actor system, frames and input are per-frame streams, not calls that wait for replies, and developer tools sessions relay Chrome DevTools Protocol messages. |
 | Game clients and servers | A game's own networking, in its native modules | Clients are untrusted, and game networking replicates inputs and state rather than making reliable calls. |
 | Asset forge | Versioned gRPC model-server protocol and HTTP API, in the [asset forge plan](nucleus-engine-asset-forge-plan.md) | Model servers are Python, and the forge and its clients deploy independently. |
-| Collider UI | Collider's JSON observation output, in the [Collider UI plan](collider-ui-plan.md) | That plan has no daemon and no private protocol. |
 | Third-party shells | Wayland protocols, in the [shell-agnostic compositor](shell-agnostic-compositor-architecture.md) | The compositor has no private shell protocol. |
 
 ## Decisions

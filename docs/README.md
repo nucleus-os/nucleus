@@ -313,8 +313,6 @@ deletes them with that code; no phase of theirs executes.
   engine adopts CEF.
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
-- The [Collider UI](collider-ui-plan.md): GitHub Actions presents remote runs
-  on the hosted runners, and Collider's CLI serves local ones.
 - Phases 7 through 9 of the
   [platform reach plan](nucleus-platform-reach-plan.md), console access,
   proof, and shipping on Xbox, Switch 2, and PlayStation 5, wait until a game

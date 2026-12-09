@@ -18,9 +18,7 @@ libghostty-vt's archives as a binary target, so any Nucleus application
 consumes it, the proprietary engine editor included. Its first consumer is
 the game engine's debug console, and it lands with game engine development.
 In the engine editor, terminals are items of the workspace windows of the
-[Nucleus code editor](nucleus-code-editor-plan.md). If the deferred
-[Collider UI](collider-ui-plan.md) resumes, its
-terminal pane is a second consumer.
+[Nucleus code editor](nucleus-code-editor-plan.md).
 
 The terminal grid is the sole authority on where text is drawn. libghostty-vt
 places every grapheme in a cell, and a wide grapheme in the cells it assigns,

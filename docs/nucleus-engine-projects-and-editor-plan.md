@@ -37,11 +37,11 @@ tool and the same files as people: every subcommand reports JSON with
 `--format json`, and the engine release carries an agent skill describing the
 project layout, the tool, and the engine's TypeScript and Swift API.
 
-The editor is a NucleusUI application and a client of the `nucleus` tool, as
-the [Collider UI](collider-ui-plan.md) is of `collider`. It never builds,
-cooks, or exports anything itself, and it never runs project code. A project
-always runs in its project runtime: the engine binary with the project's
-native modules linked in and its JavaScript bundle, which `nucleus` builds.
+The editor is a NucleusUI application and a client of the `nucleus` tool. It
+never builds, cooks, or exports anything itself, and it never runs project
+code. A project always runs in its project runtime: the engine binary with
+the project's native modules linked in and its JavaScript bundle, which
+`nucleus` builds.
 The editor hosts that runtime as a separate process in development mode,
 shows its windows through shared GPU textures, and controls it over the editor
 channel, so the game behaves in the editor exactly as it does when launched,
