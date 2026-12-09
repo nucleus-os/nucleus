@@ -48,9 +48,14 @@ func taskTag(key string) (string, error) {
 	return "sha256-" + key, nil
 }
 
-// Publish pushes ordinary file outputs and a deterministic OCI manifest. The
-// returned manifest digest is the subject the hosted workflow must attest.
-func Publish(ctx context.Context, target oras.Target, key string, outputs map[string]Output) (oci.Descriptor, error) {
+// Publish pushes ordinary file outputs and a deterministic OCI manifest by
+// digest, has prove attach the manifest's proof, and only then tags it, so the
+// task tag never names a manifest without a proof, even when the publisher
+// stops midway. A tag that already names a proven manifest decides the
+// product: the same manifest is done, and another is a divergence. A tag whose
+// manifest is unproven, because its publisher predates this order or its
+// proof no longer verifies, names no product and is replaced.
+func Publish(ctx context.Context, target oras.Target, key string, outputs map[string]Output, proven func(oci.Descriptor) (bool, error), prove func(oci.Descriptor) error) (oci.Descriptor, error) {
 	tag, err := taskTag(key)
 	if err != nil {
 		return oci.Descriptor{}, err
@@ -89,14 +94,29 @@ func Publish(ctx context.Context, target oras.Target, key string, outputs map[st
 	existing, err := target.Resolve(ctx, tag)
 	switch {
 	case err == nil:
-		if existing.Digest != descriptor.Digest {
-			return oci.Descriptor{}, fmt.Errorf("task %s produced %s, already published as %s", key, descriptor.Digest, existing.Digest)
+		decided, err := proven(existing)
+		if err != nil {
+			return oci.Descriptor{}, err
 		}
-		return descriptor, nil
+		if decided {
+			if existing.Digest != descriptor.Digest {
+				return oci.Descriptor{}, fmt.Errorf("task %s produced %s, already published as %s", key, descriptor.Digest, existing.Digest)
+			}
+			return descriptor, nil
+		}
 	case !errors.Is(err, errdef.ErrNotFound):
 		return oci.Descriptor{}, err
 	}
-	return oras.TagBytes(ctx, target, descriptor.MediaType, manifestBytes, tag)
+	if _, err := pushBytes(ctx, target, descriptor.MediaType, manifestBytes); err != nil {
+		return oci.Descriptor{}, err
+	}
+	if err := prove(descriptor); err != nil {
+		return oci.Descriptor{}, err
+	}
+	if err := target.Tag(ctx, descriptor, tag); err != nil {
+		return oci.Descriptor{}, err
+	}
+	return descriptor, nil
 }
 
 func pushBytes(ctx context.Context, target oras.Target, mediaType string, data []byte) (oci.Descriptor, error) {

@@ -135,6 +135,15 @@ func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, 
 // GHCR lists referrers through a tag that it caches, a miss included, so a
 // job that looked for the proof before it was attached can leave the
 // registry answering that there is none for a while.
+// Proven reports whether subject carries a proof every consumer accepts.
+func (signer *Signer) Proven(ctx context.Context, repository *remote.Repository, subject digest.Digest) (bool, error) {
+	_, err := signer.verify.Resolve(ctx, repository, subject.String())
+	if errors.Is(err, ErrUnproven) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (signer *Signer) visible(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) error {
 	err := waitVisible(ctx, signer.propagation, signer.poll, func() error {
 		_, err := signer.verify.Resolve(ctx, repository, subject.String())

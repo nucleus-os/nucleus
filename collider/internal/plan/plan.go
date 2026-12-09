@@ -33,6 +33,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
 // Options configure one resolution.
@@ -875,15 +876,17 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	}
 	if p.Publish {
 		started = time.Now()
-		descriptor, err := product.Publish(ctx, p.Repository, key, published)
-		result.Timing.PublishSeconds = time.Since(started).Seconds()
-		if err != nil {
-			return result, fmt.Errorf("publish: %w", err)
-		}
 		reference := p.Repository.Reference
 		name := reference.Registry + "/" + reference.Repository + ":sha256-" + key
-		if err := p.Signer.Prove(ctx, p.Repository, name, descriptor.Digest); err != nil {
-			return result, err
+		descriptor, err := product.Publish(ctx, p.Repository, key, published,
+			func(manifest oci.Descriptor) (bool, error) {
+				return p.Signer.Proven(ctx, p.Repository, manifest.Digest)
+			},
+			func(manifest oci.Descriptor) error {
+				return p.Signer.Prove(ctx, p.Repository, name, manifest.Digest)
+			})
+		if err != nil {
+			return result, fmt.Errorf("publish: %w", err)
 		}
 		result.Timing.PublishSeconds = time.Since(started).Seconds()
 		result.Subject = descriptor.Digest.String()

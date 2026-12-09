@@ -2,17 +2,45 @@ package product
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	oci "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2"
 	"oras.land/oras-go/v2/content/memory"
+	"oras.land/oras-go/v2/errdef"
 )
+
+// notary is a proof store for tests: it records which manifests were proven,
+// and fails a proof when refuse is set.
+type notary struct {
+	proven map[string]bool
+	refuse bool
+}
+
+func (n *notary) isProven(manifest oci.Descriptor) (bool, error) {
+	return n.proven[manifest.Digest.String()], nil
+}
+
+func (n *notary) prove(manifest oci.Descriptor) error {
+	if n.refuse {
+		return errors.New("signing failed")
+	}
+	n.proven[manifest.Digest.String()] = true
+	return nil
+}
+
+func publish(ctx context.Context, store oras.Target, n *notary, key string, outputs map[string]Output) (oci.Descriptor, error) {
+	return Publish(ctx, store, key, outputs, n.isProven, n.prove)
+}
 
 func TestPublishMaterializeAndRejectDivergence(t *testing.T) {
 	ctx := context.Background()
 	store := memory.New()
+	n := &notary{proven: map[string]bool{}}
 	dir := t.TempDir()
 	input := filepath.Join(dir, "input")
 	if err := os.WriteFile(input, []byte("artifact"), 0600); err != nil {
@@ -20,11 +48,14 @@ func TestPublishMaterializeAndRejectDivergence(t *testing.T) {
 	}
 	key := strings.Repeat("a", 64)
 	outputs := map[string]Output{"bundle": {Path: input, MediaType: "application/zip"}}
-	descriptor, err := Publish(ctx, store, key, outputs)
+	descriptor, err := publish(ctx, store, n, key, outputs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	retry, err := Publish(ctx, store, key, outputs)
+	if !n.proven[descriptor.Digest.String()] {
+		t.Fatal("tagged a manifest without proving it")
+	}
+	retry, err := publish(ctx, store, n, key, outputs)
 	if err != nil || retry.Digest != descriptor.Digest {
 		t.Fatalf("retry changed manifest: %s, %v", retry.Digest, err)
 	}
@@ -42,7 +73,49 @@ func TestPublishMaterializeAndRejectDivergence(t *testing.T) {
 	if err := os.WriteFile(input, []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Publish(ctx, store, key, outputs); err == nil {
+	if _, err := publish(ctx, store, n, key, outputs); err == nil {
 		t.Fatal("accepted a divergent product at an existing task key")
+	}
+}
+
+// A publisher that stops before its proof lands leaves no tag, and a tag
+// naming an unproven manifest is replaced by the next proven publication.
+func TestPublishTagsOnlyProvenManifests(t *testing.T) {
+	ctx := context.Background()
+	store := memory.New()
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input")
+	if err := os.WriteFile(input, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	key := strings.Repeat("b", 64)
+	outputs := map[string]Output{"bundle": {Path: input, MediaType: "application/zip"}}
+	tag := "sha256-" + key
+
+	failing := &notary{proven: map[string]bool{}, refuse: true}
+	if _, err := publish(ctx, store, failing, key, outputs); err == nil {
+		t.Fatal("published although its proof failed")
+	}
+	if _, err := store.Resolve(ctx, tag); !errors.Is(err, errdef.ErrNotFound) {
+		t.Fatalf("a failed proof left the task tag: %v", err)
+	}
+
+	unproven, err := publish(ctx, store, &notary{proven: map[string]bool{}}, key, outputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(input, []byte("second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	n := &notary{proven: map[string]bool{}}
+	replaced, err := publish(ctx, store, n, key, outputs)
+	if err != nil {
+		t.Fatalf("refused to replace an unproven tag: %v", err)
+	}
+	if replaced.Digest == unproven.Digest {
+		t.Fatal("expected a different manifest")
+	}
+	if tagged, err := store.Resolve(ctx, tag); err != nil || tagged.Digest != replaced.Digest {
+		t.Fatalf("tag names %s, %v; want %s", tagged.Digest, err, replaced.Digest)
 	}
 }
