@@ -22,6 +22,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 )
 
 func runCommand() *cobra.Command {
@@ -29,15 +30,18 @@ func runCommand() *cobra.Command {
 	var repositoryName, trustedRoot, valgrindLog string
 	var selection devruntime.Selection
 	launch := devruntime.Launch{Scale: 1, PresentMode: "vsync"}
-	var seconds int
-	var valgrind bool
+	var seconds, profilePort int
+	var valgrind, profile bool
+	var profileName string
 	command := &cobra.Command{
 		Use:   "run [-- COMPOSITOR-ARGUMENTS...]",
 		Short: "Build the development runtime and run a Nucleus session on this seat",
 		Long: "Resolve the Linux development runtime for the selected build, as build " +
 			"does, then start nucleus-session from it on this machine's DRM device, " +
 			"with the compositor as its child. Run it from a free virtual terminal, " +
-			"not inside another Wayland or X11 session.",
+			"not inside another Wayland or X11 session. --profile builds the runtime " +
+			"with Tracy, records the session with Tracy's capture tool, and summarizes " +
+			"the capture under .nucleus/profiles.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if runtime.GOOS != "linux" {
 				return errors.New("collider run starts a DRM session, which only Linux hosts")
@@ -48,6 +52,10 @@ func runCommand() *cobra.Command {
 			if valgrind && selection.Sanitizer != "" {
 				return errors.New("--valgrind and --sanitize cannot be combined")
 			}
+			if profile && valgrind {
+				return errors.New("--profile and --valgrind cannot be combined")
+			}
+			selection.Tracy = profile
 			if seconds < 0 {
 				return errors.New("--seconds must be positive")
 			}
@@ -79,7 +87,12 @@ func runCommand() *cobra.Command {
 			if !slices.ContainsFunc(tasks, func(t task.Task) bool { return t.Name == runtimeTask.Name }) {
 				tasks = append(tasks, runtimeTask)
 			}
-			session, err := plan.Run(cmd.Context(), options, tasks, []string{runtimeTask.Name})
+			selected := []string{runtimeTask.Name}
+			receivers := tracy.Task()
+			if profile {
+				selected = append(selected, receivers.Name)
+			}
+			session, err := plan.Run(cmd.Context(), options, tasks, selected)
 			if session == nil {
 				return err
 			}
@@ -105,11 +118,32 @@ func runCommand() *cobra.Command {
 				launch.Valgrind = valgrindLog
 				fmt.Fprintf(cmd.ErrOrStderr(), "valgrind log: %s\n", valgrindLog)
 			}
-			path, arguments, err := launch.Command(prefix)
+			if !profile {
+				path, arguments, err := launch.Command(prefix)
+				if err != nil {
+					return err
+				}
+				return runSession(cmd.Context(), path, arguments, variables, time.Duration(seconds)*time.Second)
+			}
+			tree, err = session.Fetch(cmd.Context(), receivers.Name, "tree")
 			if err != nil {
 				return err
 			}
-			return runSession(cmd.Context(), path, arguments, variables, time.Duration(seconds)*time.Second)
+			tools, err := materialize(options.Workspace, receivers.Name, tree)
+			if err != nil {
+				return err
+			}
+			if profileName == "" {
+				profileName = time.Now().UTC().Format("20060102T150405Z")
+			}
+			capture := profiling{
+				directory: filepath.Join(options.Workspace, ".nucleus", "profiles", profileName),
+				tools:     tools,
+				port:      profilePort,
+				seconds:   seconds,
+				log:       cmd.ErrOrStderr(),
+			}
+			return capture.run(cmd.Context(), launch, prefix, variables, selection)
 		},
 	}
 	flags := command.Flags()
@@ -124,6 +158,9 @@ func runCommand() *cobra.Command {
 	flags.IntVar(&seconds, "seconds", 0, "End the session after this many seconds, as a success")
 	flags.BoolVar(&valgrind, "valgrind", false, "Run the compositor under Valgrind's memcheck")
 	flags.StringVar(&valgrindLog, "valgrind-log", "", "Valgrind log path (default: under .nucleus/profiles)")
+	flags.BoolVar(&profile, "profile", false, "Build with Tracy and record the session with Tracy's capture tool")
+	flags.StringVar(&profileName, "profile-name", "", "Profile directory name under .nucleus/profiles (default: the start time)")
+	flags.IntVar(&profilePort, "profile-port", 8086, "First TCP port to try for the Tracy client")
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +60,30 @@ func TestSelectionNamesItsVariant(t *testing.T) {
 		if got := selection.Name(); got != want {
 			t.Errorf("%+v: %s, want %s", selection, got, want)
 		}
+	}
+}
+
+func TestSummarizeCountsZonesOverrunsAndPlotPercentiles(t *testing.T) {
+	zones := "name,src_file,src_line,ns_since_start,exec_time_ns,thread\n" +
+		"frame,a.swift,1,0,1000000,1\nframe,a.swift,1,5,5000000,1\n\"compose, damage\",b.swift,2,9,3000000,1\n"
+	plots := "name,a,b,c,d,e,value\n" + "latency,,,,,,4\nlatency,,,,,,1\nlatency,,,,,,3\nlatency,,,,,,2\nlatency,,,,,,nan\n"
+	summary, err := Summarize(strings.NewReader(zones), strings.NewReader(plots))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "compose, damage=1\nframe=2\nlatency.count=4\nlatency.p50=2\nlatency.p90=4\nlatency.p99=4\nlatency.max=4\n" +
+		"compose, damage.over_360hz=1\ncompose, damage.over_500hz=1\nframe.over_240hz=1\nframe.over_360hz=1\nframe.over_500hz=1\n"
+	if got := summary.String(); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	if empty, _ := Summarize(strings.NewReader(""), strings.NewReader("")); !empty.Empty() {
+		t.Fatal("an empty capture summarized as non-empty")
+	}
+}
+
+func TestSessionStatusReadsTheLatestMilestone(t *testing.T) {
+	milestone, role, reason := SessionStatus("milestone=failed\nrole=compositor\nreason=no DRM device\n")
+	if milestone != "failed" || role != "compositor" || reason != "no DRM device" {
+		t.Fatalf("got %q %q %q", milestone, role, reason)
 	}
 }

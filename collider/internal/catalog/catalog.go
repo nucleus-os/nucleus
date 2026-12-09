@@ -19,6 +19,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
 	"github.com/nucleus-os/nucleus/collider/internal/swifttest"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
 )
@@ -106,7 +107,7 @@ func Tasks() []task.Task {
 	}
 	// The default development runtime, so a change that breaks it fails
 	// before anyone runs it; collider run adds the other selections.
-	tasks = append(tasks, devruntime.Task(devruntime.Selection{}, producers.LinuxManifest, linuxPrebuilt.Name, LinuxTools))
+	tasks = append(tasks, devruntime.Task(devruntime.Selection{}, producers.LinuxManifest, linuxPrebuilt.Name, LinuxTools), tracy.Task())
 	// The release gate's stress suites, against optimized code.
 	tasks = append(tasks, swifttest.Task(linuxLane(swifttest.Lane{
 		Name: "test.release-gate.linux-x86_64", Release: true,

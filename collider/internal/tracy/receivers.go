@@ -1,0 +1,166 @@
+// Package tracy builds Tracy's receivers, the capture and CSV export tools
+// collider run --profile records and summarizes a session with.
+package tracy
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+const recipe = identity.Module + "/internal/tracy"
+
+// Gitlink pins the Tracy commit both the client the runtime compiles in and
+// these receivers build from, so their protocols agree.
+const Gitlink = "swift-tracy/third-party/tracy"
+
+// Remote is the upstream of the gitlink.
+const Remote = "https://github.com/nucleus-os/tracy.git"
+
+// dependency is a source archive Tracy's CMake would download through CPM;
+// the build hands CPM the verified, extracted copy instead.
+type dependency struct{ name, url, sha256, directory string }
+
+// The versions Tracy's cmake/vendor.cmake pins at the gitlink's commit.
+// Capstone comes from the distribution.
+var dependencies = []dependency{
+	{"zstd", "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+		"eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3", "zstd-1.5.7"},
+	{"PPQSort", "https://github.com/GabTux/PPQSort/archive/refs/tags/v1.0.6.tar.gz",
+		"12d9c05363fa3d36f4916a78f1c7e237748dfe111ef44b8b7a7ca0f3edad44da", "PPQSort-1.0.6"},
+	{"json", "https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz",
+		"42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa", "json"},
+}
+
+// receivers are Tracy's tool directories and the executables the tree's bin
+// directory holds from them.
+var receivers = []struct{ directory, executable string }{
+	{"capture", Capture},
+	{"csvexport", Export},
+}
+
+// The receivers' paths in the tree.
+const (
+	Capture = "tracy-capture"
+	Export  = "tracy-csvexport"
+)
+
+// Task builds the receivers on the Linux role into a "tree" output.
+func Task() task.Task {
+	const name = "tracy.receivers." + role.Linux
+	arguments := []string{}
+	for _, d := range dependencies {
+		arguments = append(arguments, d.name+"="+d.sha256)
+	}
+	return task.Task{
+		Name:    name,
+		Role:    role.Linux,
+		Recipe:  recipe,
+		Outputs: []string{"tree"},
+		Tools:   []string{"clang-21", "cmake", "libc6-dev", "libcapstone-dev", "libstdc++-15-dev", "ninja-build", "patch", "pkgconf", "xz-utils"},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{Gitlink})
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			if _, err := commit(sources); err != nil {
+				return identity.Inputs{}, err
+			}
+			return identity.Inputs{Arguments: arguments, Sources: sources}, nil
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{Gitlink})
+			if err != nil {
+				return nil, err
+			}
+			pinned, err := commit(sources)
+			if err != nil {
+				return nil, err
+			}
+			repository, err := acquire.GitCommit(ctx, Remote, pinned)
+			if err != nil {
+				return nil, err
+			}
+			source := filepath.Join(directory, "tracy")
+			if err := acquire.Export(ctx, repository, pinned, source); err != nil {
+				return nil, fmt.Errorf("acquire Tracy %s: %w", pinned, err)
+			}
+			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "CC=clang-21", "CXX=clang++-21"}
+			command := func(dir, path string, args ...string) process.Command {
+				return process.Command{Path: path, Args: args, Dir: dir, Env: variables, Isolated: true}
+			}
+			downloads := make([]string, len(dependencies))
+			for i, d := range dependencies {
+				downloads[i] = filepath.Join(directory, filepath.Base(d.url))
+				if err := acquire.Download(ctx, d.url, d.sha256, downloads[i]); err != nil {
+					return nil, err
+				}
+			}
+			var actions []task.Action
+			for _, receiver := range receivers {
+				// Each receiver configures against its own copy of the
+				// dependencies, since CPM patches them in place.
+				vendored := filepath.Join(directory, "vendored-"+receiver.directory)
+				if err := os.Mkdir(vendored, 0755); err != nil {
+					return nil, err
+				}
+				configure := []string{
+					"-S", filepath.Join(source, receiver.directory), "-B", filepath.Join(directory, "build-"+receiver.directory),
+					"-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+					// Portable receivers: no host CPU tuning, no host-found
+					// linker or compiler cache, no Capstone download.
+					"-DNO_ISA_EXTENSIONS=ON", "-DNO_LTO=ON", "-DNO_MOLD_LINKER=ON", "-DNO_CCACHE=ON",
+					"-DDOWNLOAD_CAPSTONE=OFF",
+				}
+				var extracted []string
+				for i, d := range dependencies {
+					step := name + "." + receiver.directory + ".extract-" + d.name
+					actions = append(actions, task.Action{Name: step, Command: command(vendored, "tar", "-xf", downloads[i])})
+					extracted = append(extracted, step)
+					configure = append(configure, "-DCPM_"+d.name+"_SOURCE="+filepath.Join(vendored, d.directory))
+				}
+				configureStep := name + "." + receiver.directory + ".configure"
+				actions = append(actions,
+					task.Action{Name: configureStep, After: extracted, Command: command(directory, "cmake", configure...)},
+					task.Action{Name: name + "." + receiver.directory + ".compile", After: []string{configureStep},
+						Command: command(directory, "cmake", "--build", filepath.Join(directory, "build-"+receiver.directory))},
+				)
+			}
+			if err := env.Execute(ctx, actions); err != nil {
+				return nil, err
+			}
+			stage := filepath.Join(directory, "stage", "bin")
+			if err := os.MkdirAll(stage, 0755); err != nil {
+				return nil, err
+			}
+			for _, receiver := range receivers {
+				data, err := os.ReadFile(filepath.Join(directory, "build-"+receiver.directory, receiver.executable))
+				if err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(stage, receiver.executable), data, 0755); err != nil {
+					return nil, err
+				}
+			}
+			output := filepath.Join(directory, "tree.tar")
+			return map[string]string{"tree": output}, archive.Write(filepath.Dir(stage), output)
+		},
+	}
+}
+
+func commit(sources []identity.Source) (string, error) {
+	for _, source := range sources {
+		if source.Path == Gitlink && source.Mode == "160000" {
+			return source.Object, nil
+		}
+	}
+	return "", fmt.Errorf("%s is not a pinned gitlink", Gitlink)
+}

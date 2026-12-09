@@ -23,6 +23,8 @@ type Launch struct {
 	Diagnostics bool
 	// Valgrind runs the compositor under memcheck, logging to this file.
 	Valgrind string
+	// StatusFile is where the supervisor records its milestones.
+	StatusFile string
 	// Compositor are extra arguments for the compositor.
 	Compositor []string
 }
@@ -39,7 +41,11 @@ func (l Launch) Command(prefix string) (string, []string, error) {
 	if l.Scale <= 0 {
 		return "", nil, errors.New("--scale must be positive")
 	}
-	args := []string{"--output-scale", strconv.FormatFloat(l.Scale, 'f', -1, 64), "--present-mode", l.PresentMode}
+	var args []string
+	if l.StatusFile != "" {
+		args = append(args, "--status-file", l.StatusFile)
+	}
+	args = append(args, "--output-scale", strconv.FormatFloat(l.Scale, 'f', -1, 64), "--present-mode", l.PresentMode)
 	if l.Validation {
 		args = append(args, "--vulkan-validation")
 	}
