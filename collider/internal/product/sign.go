@@ -2,7 +2,9 @@ package product
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	digest "github.com/opencontainers/go-digest"
+	"github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/sign"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -29,6 +32,9 @@ type Signer struct {
 	trusted root.TrustedMaterial
 	job     job
 	verify  *Verifier
+	// propagation bounds how long an attached proof may take to become
+	// visible, polled every poll.
+	propagation, poll time.Duration
 }
 
 // job is the hosted run the provenance describes, from its environment.
@@ -70,7 +76,10 @@ func NewSigner(verifier *Verifier) (*Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Signer{fulcio: fulcio, rekor: rekor, trusted: trusted, job: current, verify: verifier}, nil
+	return &Signer{
+		fulcio: fulcio, rekor: rekor, trusted: trusted, job: current, verify: verifier,
+		propagation: 3 * time.Minute, poll: 5 * time.Second,
+	}, nil
 }
 
 // Prove signs the provenance of the product manifest subject, published in
@@ -104,17 +113,54 @@ func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, 
 	if err != nil {
 		return fmt.Errorf("sign the provenance of %s: %w", name, err)
 	}
-	bundle, err := protojson.Marshal(signed)
+	encoded, err := hex.DecodeString(subject.Encoded())
 	if err != nil {
 		return err
 	}
-	if err := AttachProof(ctx, repository, bundle, []digest.Digest{subject}); err != nil {
-		return err
-	}
-	if _, err := signer.verify.Resolve(ctx, repository, subject.String()); err != nil {
+	// The bundle must be one every consumer accepts before anyone can see it.
+	if err := signer.verify.accepts(&bundle.Bundle{Bundle: signed}, encoded); err != nil {
 		return fmt.Errorf("verify the proof of %s: %w", name, err)
 	}
+	data, err := protojson.Marshal(signed)
+	if err != nil {
+		return err
+	}
+	if err := AttachProof(ctx, repository, data, []digest.Digest{subject}); err != nil {
+		return err
+	}
+	return signer.visible(ctx, repository, name, subject)
+}
+
+// visible waits until the registry serves the attached proof to consumers.
+// GHCR lists referrers through a tag that it caches, a miss included, so a
+// job that looked for the proof before it was attached can leave the
+// registry answering that there is none for a while.
+func (signer *Signer) visible(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) error {
+	err := waitVisible(ctx, signer.propagation, signer.poll, func() error {
+		_, err := signer.verify.Resolve(ctx, repository, subject.String())
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("verify the attached proof of %s: %w", name, err)
+	}
 	return nil
+}
+
+// waitVisible calls resolve until it succeeds, fails with anything but
+// ErrUnproven, or limit passes, every poll.
+func waitVisible(ctx context.Context, limit, poll time.Duration, resolve func() error) error {
+	deadline := time.Now().Add(limit)
+	for {
+		err := resolve()
+		if err == nil || !errors.Is(err, ErrUnproven) || !time.Now().Add(poll).Before(deadline) {
+			return err
+		}
+		select {
+		case <-time.After(poll):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // statement is the in-toto statement of one product's build provenance, in

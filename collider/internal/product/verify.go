@@ -106,20 +106,29 @@ func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote
 			rejected = append(rejected, err)
 			continue
 		}
-		result, err := verifier.sigstore.Verify(&proof, verify.NewPolicy(
-			verify.WithArtifactDigest("sha256", digest),
-			verify.WithCertificateIdentity(verifier.identity),
-		))
-		if err != nil {
+		if err := verifier.accepts(&proof, digest); err != nil {
 			rejected = append(rejected, err)
 			continue
 		}
-		if result.Statement != nil && result.Statement.GetPredicateType() == "https://slsa.dev/provenance/v1" {
-			return nil
-		}
-		rejected = append(rejected, fmt.Errorf("bundle lacks SLSA build provenance"))
+		return nil
 	}
 	return errors.Join(append([]error{fmt.Errorf("referrer has no accepted provenance bundle")}, rejected...)...)
+}
+
+// accepts verifies that proof is protected main's SLSA build provenance of
+// the manifest whose SHA-256 is digest.
+func (verifier *Verifier) accepts(proof *bundle.Bundle, digest []byte) error {
+	result, err := verifier.sigstore.Verify(proof, verify.NewPolicy(
+		verify.WithArtifactDigest("sha256", digest),
+		verify.WithCertificateIdentity(verifier.identity),
+	))
+	if err != nil {
+		return err
+	}
+	if result.Statement == nil || result.Statement.GetPredicateType() != "https://slsa.dev/provenance/v1" {
+		return fmt.Errorf("bundle lacks SLSA build provenance")
+	}
+	return nil
 }
 
 func fetchProofJSON(ctx context.Context, repository content.Fetcher, descriptor oci.Descriptor, output any) error {
