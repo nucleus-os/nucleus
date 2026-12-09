@@ -37,19 +37,21 @@ package final class WindowList {
         items.insert(window, at: insertionIndex(forLevel: window.level))
         byID[window.id] = window
         if window.surfaceObjectId != 0 { bySurfaceObjectId[window.surfaceObjectId] = window }
-        // The callbacks are installed only while this list strongly owns the
-        // window and are cleared on every detach path. An unowned capture
-        // expresses that invariant without allocating a weak-reference side
-        // table for the process-lifetime compositor list.
-        window.onSurfaceObjectIdChange = { [unowned self] w, old in
+        // The callbacks are installed only while this list owns the window and
+        // are cleared on every detach path and in deinit. They capture the list
+        // weakly: released off the main actor, the list's isolated deinit runs
+        // later as a queued job, and a window callback in between would read
+        // an unowned reference to a list already destroyed.
+        window.onSurfaceObjectIdChange = { [weak self] w, old in
+            guard let self else { return }
             if old != 0, self.bySurfaceObjectId[old] === w { self.bySurfaceObjectId[old] = nil }
             if w.surfaceObjectId != 0 { self.bySurfaceObjectId[w.surfaceObjectId] = w }
         }
         // A level change after add must re-sort the window into its new band, or the
         // level-sorted `items` invariant breaks (e.g. an Xwayland _NET_WM_STATE_ABOVE
         // toggle that previously mutated `level` without restacking).
-        window.onLevelChange = { [unowned self] w in
-            _ = self.restackByLevel(id: w.id)
+        window.onLevelChange = { [weak self] w in
+            _ = self?.restackByLevel(id: w.id)
         }
         onChange?(.windowAdded(window.id))
     }

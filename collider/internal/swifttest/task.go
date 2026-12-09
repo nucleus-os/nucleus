@@ -158,8 +158,14 @@ func Task(lane Lane) task.Task {
 			testVariables := variables
 			if lane.Role == role.Linux && lane.Sanitizer == "" {
 				// A crashing test prints the crashed thread's backtrace into its
-				// log; sanitized lanes keep their sanitizer's own report.
-				testVariables = append(slices.Clone(testVariables), "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed")
+				// log; sanitized lanes keep their sanitizer's own report. The
+				// backtracer is named, not looked up, so a toolchain without it
+				// fails here instead of crashing silently.
+				backtracer := filepath.Join(filepath.Dir(filepath.Dir(swift)), "libexec", "swift", "linux", "swift-backtrace-static")
+				if _, err := os.Stat(backtracer); err != nil {
+					return nil, fmt.Errorf("%s: the toolchain has no backtracer: %w", lane.Name, err)
+				}
+				testVariables = append(slices.Clone(testVariables), "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed,swift-backtrace="+backtracer)
 			}
 			if lane.Sanitizer != "" {
 				options, ok := sanitizerOptions[lane.Sanitizer]
