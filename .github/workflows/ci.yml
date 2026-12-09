@@ -123,6 +123,29 @@ jobs:
           tasks: test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.libwayland-current.linux-x86_64 test.wayland-generator.linux-x86_64
           token: ${{ secrets.GITHUB_TOKEN }}
 
+  # Each sanitizer builds its own debug tree, so they run beside the test
+  # lanes rather than after them.
+  sanitize-linux:
+    needs: products-linux
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out the protected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run the sanitizer lanes
+        uses: ./.github/actions/products
+        with:
+          tasks: sanitize.*
+          token: ${{ secrets.GITHUB_TOKEN }}
+
   # The Android host cross-compiles on the Linux role with the runner's NDK.
   android:
     needs: products-linux

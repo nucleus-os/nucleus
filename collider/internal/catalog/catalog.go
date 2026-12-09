@@ -39,7 +39,7 @@ func Tasks() []task.Task {
 		LinuxSkia:     "sdk.skia-bundle.linux",
 		MacOSSkia:     "sdk.skia-framework.macos",
 	}
-	return []task.Task{
+	tasks := []task.Task{
 		swiftmanifest.Task(producers.LinuxManifest, role.Linux),
 		swiftmanifest.Task(producers.MacOSManifest, role.MacOS),
 		linuxPrebuilt,
@@ -103,6 +103,45 @@ func Tasks() []task.Task {
 			Libraries: "wayland.libwayland-current",
 		}, linuxPrebuilt.Name)),
 	}
+	for _, workload := range sanitized {
+		lane := linuxLane(swifttest.Lane{
+			Name:        "sanitize." + workload.sanitizer + "." + workload.name + ".linux-x86_64",
+			Sanitizer:   workload.sanitizer,
+			Executables: workload.executables,
+		}, linuxPrebuilt.Name)
+		if workload.product != "" {
+			lane.Products = []string{workload.product}
+			lane.Selection = task.TestSelection{Filters: []string{workload.suite}}
+		}
+		tasks = append(tasks, swifttest.Task(lane))
+	}
+	return tasks
+}
+
+// sanitized are the workloads each sanitizer runs on Linux: a suite of a
+// test product, or harness executables.
+var sanitized = []struct {
+	sanitizer, name, product, suite string
+	executables                     []string
+}{
+	{sanitizer: "address", name: "wayland-resource-failure", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
+	{sanitizer: "address", name: "core-runtime-graph", product: "NucleusRuntimeGraphTests", suite: "NucleusRuntimeGraphTests"},
+	{sanitizer: "address", name: "core-publication-lifetime", product: "NucleusUITests", suite: "NucleusFoundationPublicationStressTests"},
+	{sanitizer: "address", name: "linux-dbus", product: "NucleusLinuxDBusTests", suite: "DBusConnectionTests"},
+	{sanitizer: "address", name: "linux-accessibility-wire", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
+	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
+	{sanitizer: "address", name: "compositor-seat-open-failure", product: "NucleusCompositorWaylandRuntimeTests", suite: "SeatSessionOwnershipTests"},
+	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "NucleusCompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
+	{sanitizer: "address", name: "shell-transfer-lifetime", product: "NucleusWindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
+	{sanitizer: "undefined", name: "core-boundaries", product: "NucleusRendererVulkanTests", suite: "NucleusVulkanDmaBufTests"},
+	{sanitizer: "undefined", name: "core-pixel-boundaries", product: "NucleusRenderModelTests", suite: "RawPixelBufferTests"},
+	{sanitizer: "undefined", name: "linux-accessibility-numeric-boundaries", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
+	{sanitizer: "undefined", name: "compositor-layout-boundaries", product: "NucleusCompositorWaylandRuntimeTests", suite: "DmabufLayoutValidatorTests"},
+	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "NucleusWindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
+	{sanitizer: "thread", name: "harnesses", executables: []string{
+		"NucleusCoreThreadSanitizerHarness", "NucleusLinuxThreadSanitizerHarness",
+		"NucleusRenderServerThreadSanitizerHarness", "NucleusShellThreadSanitizerHarness",
+	}},
 }
 
 // linuxTools are the Linux role's packages every lane compiles and links

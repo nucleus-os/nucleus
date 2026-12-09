@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
@@ -45,7 +46,27 @@ type Lane struct {
 	Skia string
 	// Tools are Role's declarations the tests need beyond Swift.
 	Tools []string
+	// Sanitizer builds the lane with this SwiftPM sanitizer, "address",
+	// "undefined", or "thread", and runs it under options that stop at the
+	// first report.
+	Sanitizer string
+	// Executables are harness products the lane builds and runs in place of
+	// tests; each must exit zero.
+	Executables []string
 }
+
+// sanitizerOptions are each sanitizer's runtime options.
+var sanitizerOptions = map[string][]string{
+	"address": {
+		"ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1:strict_string_checks=1",
+	},
+	"undefined": {"UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_stacktrace=1"},
+	"thread":    {"TSAN_OPTIONS=halt_on_error=1:abort_on_error=1:history_size=7:second_deadlock_stack=1"},
+}
+
+// lsanSuppressions lists the leaks the address lanes accept, each with its
+// reason.
+const lsanSuppressions = "tools/lsan-suppressions.txt"
 
 // Record is a lane's passing result.
 type Record struct {
@@ -89,8 +110,15 @@ func Task(lane Lane) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
+			arguments := append(products, string(selection))
+			if lane.Sanitizer != "" {
+				arguments = append(arguments, "sanitize="+lane.Sanitizer)
+			}
+			if len(lane.Executables) > 0 {
+				arguments = append(arguments, "run=executables")
+			}
 			return identity.Inputs{
-				Arguments: append(products, string(selection)),
+				Arguments: arguments,
 				Sources:   sources,
 				Consumed:  consumed,
 			}, nil
@@ -117,6 +145,17 @@ func Task(lane Lane) task.Task {
 				variables = append(variables, "PKG_CONFIG_PATH="+filepath.Join(env.Workspace, "swift-sdk", "pkgconfig"))
 			}
 			testVariables := variables
+			if lane.Sanitizer != "" {
+				options, ok := sanitizerOptions[lane.Sanitizer]
+				if !ok {
+					return nil, fmt.Errorf("%s: no sanitizer %q", lane.Name, lane.Sanitizer)
+				}
+				testVariables = append(slices.Clone(testVariables), options...)
+				testVariables = append(testVariables, "NUCLEUS_TEST_SEED=0x4e55434c455553")
+				if lane.Sanitizer == "address" {
+					testVariables = append(testVariables, "LSAN_OPTIONS=exitcode=23:report_objects=1:use_unaligned=0:suppressions="+filepath.Join(env.Workspace, lsanSuppressions))
+				}
+			}
 			if lane.RenderNode {
 				node, err := renderNode()
 				if err != nil {
@@ -136,6 +175,12 @@ func Task(lane Lane) task.Task {
 			}
 			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "test-"+lane.Role)
 			common := []string{"--package-path", env.Workspace, "--scratch-path", scratch}
+			if lane.Sanitizer != "" {
+				// A sanitized build is a different build: its own scratch
+				// keeps it from evicting the plain lanes'.
+				scratch += "-" + lane.Sanitizer
+				common = []string{"--package-path", env.Workspace, "--scratch-path", scratch, "--sanitize=" + lane.Sanitizer}
+			}
 			native := append(skiainclude.Flags(skia), "-Xlinker", "-L"+filepath.Join(skia, "lib"))
 			if lane.Role == role.Linux {
 				// C and C++ targets import <swift/bridging>, which ships in the
@@ -153,7 +198,38 @@ func Task(lane Lane) task.Task {
 			}}
 			selection := lane.selection(env)
 			previous := lane.Name + ".resolve"
-			for _, product := range products {
+			if len(lane.Executables) > 0 {
+				show := exec.CommandContext(ctx, swift, append(append([]string{"build"}, common...), "--show-bin-path")...)
+				show.Dir, show.Env = env.Workspace, variables
+				bin, err := show.Output()
+				if err != nil {
+					return nil, fmt.Errorf("%s: locate the build products: %w", lane.Name, err)
+				}
+				for _, product := range products {
+					step := lane.Name + "." + product
+					build := append([]string{"build"}, common...)
+					build = append(build, "--disable-automatic-resolution", "--product", product)
+					build = append(build, native...)
+					actions = append(actions,
+						task.Action{
+							Name: step + ".build", After: []string{previous}, Exclusive: true,
+							Command: process.Command{Path: swift, Args: build, Dir: env.Workspace, Env: variables, Isolated: lane.Role == role.Linux},
+						},
+						task.Action{
+							Name: step, After: []string{step + ".build"}, Exclusive: true,
+							Command: process.Command{
+								Path: filepath.Join(strings.TrimSpace(string(bin)), product), Dir: env.Workspace,
+								Env: testVariables, Isolated: lane.Role == role.Linux,
+							},
+						})
+					previous = step
+				}
+			}
+			tests := products
+			if len(lane.Executables) > 0 {
+				tests = nil
+			}
+			for _, product := range tests {
 				args := append([]string{"test"}, common...)
 				args = append(args, "--disable-automatic-resolution", "--test-product", product)
 				args = append(args, native...)
@@ -224,7 +300,9 @@ func (lane Lane) resolve(ctx context.Context, env *task.Env) ([]string, swiftpkg
 		return nil, swiftpkg.Closure{}, err
 	}
 	products := slices.Clone(lane.Products)
-	if len(products) == 0 {
+	if len(lane.Executables) > 0 {
+		products = slices.Clone(lane.Executables)
+	} else if len(products) == 0 {
 		if products, err = swiftpkg.TestTargets(bytes.NewReader(data)); err != nil {
 			return nil, swiftpkg.Closure{}, err
 		}
@@ -242,6 +320,9 @@ func (lane Lane) sources(ctx context.Context, env *task.Env, closure swiftpkg.Cl
 		return nil, err
 	}
 	paths = append(append([]string{"Package.swift", "Package.resolved"}, paths...), swiftpkg.LocalPackages...)
+	if lane.Sanitizer == "address" {
+		paths = append(paths, lsanSuppressions)
+	}
 	return identity.GitSources(ctx, env.Workspace, paths)
 }
 
