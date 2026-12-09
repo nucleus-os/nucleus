@@ -334,7 +334,7 @@ let targets: [Target] =
                 "NucleusRenderServerRuntimeTests",
                 "WaylandWireTestC",
             ],
-            sources: ["Support/NucleusRenderServerTestSupport/WaylandRouterTestFixture.swift"],
+            sources: ["Support/NucleusRenderServerTestSupport"],
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault"),
                 .enableExperimentalFeature("Lifetimes"),

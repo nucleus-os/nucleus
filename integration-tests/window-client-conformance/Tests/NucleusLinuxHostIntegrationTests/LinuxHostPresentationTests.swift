@@ -18,7 +18,7 @@ struct LinuxHostPresentationTests {
     /// compositor names as its dma-buf main device, so this runs on the
     /// provisioned render node.
     @Test func gpuDRM_anAppPresentsAScaledToplevelAndExitsOnTermination() throws {
-        guard let variable = getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
         else {
             try Test.cancel(
