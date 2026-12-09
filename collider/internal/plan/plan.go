@@ -43,7 +43,9 @@ type Options struct {
 	// included, and requires each output to match the stored product's.
 	Reproduce bool
 	Explain   bool
-	Log       io.Writer
+	// Test narrows the selected test tasks.
+	Test task.TestSelection
+	Log  io.Writer
 }
 
 // Result records how one task was satisfied.
@@ -141,7 +143,7 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	}
 	p.env = &task.Env{
 		Workspace: options.Workspace, Baseline: baseline, Log: options.Log,
-		Digest: p.digest, Fetch: p.fetch, Execute: p.execute,
+		Digest: p.digest, Fetch: p.fetch, Execute: p.execute, Test: options.Test,
 	}
 	session := &Session{planner: p}
 	for _, t := range catalog {

@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
+	"github.com/nucleus-os/nucleus/collider/internal/swifttest"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
@@ -48,5 +49,24 @@ func Tasks() []task.Task {
 		generated.Check("vulkan.generated-check", "vulkan.generate", role.MacOS, []string{vulkan.Bindings}),
 		wayland.Generate("wayland.generate"),
 		generated.Check("wayland.generated-check", "wayland.generate", role.Linux, wayland.Roots),
+		swifttest.Task(swifttest.Lane{
+			Name: "test.core.macos-arm64", Role: role.MacOS, Products: macOSCoreTests,
+			Manifest: producers.MacOSManifest, Skia: macOSPrebuilt.Name,
+		}),
+		// The suites that need an Apple GPU family, which hosted runners lack.
+		swifttest.Task(swifttest.Lane{
+			Name: "test.apple-gpu.macos-arm64", Role: role.MacOS, Products: appleGPUTests,
+			Manifest: producers.MacOSManifest, Skia: macOSPrebuilt.Name,
+		}),
 	}
 }
+
+var macOSCoreTests = []string{
+	"EngineGPUTests", "EngineShaderTypesTests", "EngineShadersTests",
+	"NucleusAppTests", "NucleusDiagnosticsTests", "NucleusMacHostTests",
+	"NucleusRenderHostTests", "NucleusRenderModelTests", "NucleusRendererTests",
+	"NucleusRuntimeGraphTests", "NucleusSkiaGraphiteTests", "NucleusUIEmbedderTests",
+	"NucleusUITests", "NucleusUmbrellaTests",
+}
+
+var appleGPUTests = []string{"EngineGPUMetalTests", "NucleusRendererMetalTests"}

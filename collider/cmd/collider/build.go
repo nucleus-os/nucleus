@@ -14,17 +14,36 @@ import (
 )
 
 func buildCommand() *cobra.Command {
+	return resolveCommand(false)
+}
+
+// testCommand resolves test tasks like build, narrowed by a test selection
+// that enters only those tasks' keys.
+func testCommand() *cobra.Command {
+	return resolveCommand(true)
+}
+
+func resolveCommand(test bool) *cobra.Command {
 	var options plan.Options
 	var repositoryName, trustedRoot, planPath, subjectsPath string
 	var outputs []string
+	use, short := "build PATTERN...", "Resolve, build, and publish the tasks whose names match"
+	long := "Resolve each matching task and its dependencies in order. A task whose " +
+		"product is verified on the registry is a hit. This host executes a miss " +
+		"of its own role; a foreign miss names the role that produces it. " +
+		"Patterns use shell glob syntax over task names."
+	if test {
+		use, short = "test LANE...", "Run the test lanes whose names match, reusing passing records"
+		long = "Run each test lane whose name, after test., matches a pattern, as " +
+			"build resolves tasks: a lane whose passing record is verified for its " +
+			"sources, products, and selection is a hit and runs no test. Filters " +
+			"and skips use the test tool's syntax and enter only the lanes' keys."
+	}
 	command := &cobra.Command{
-		Use:   "build PATTERN...",
-		Short: "Resolve, build, and publish the tasks whose names match",
-		Long: "Resolve each matching task and its dependencies in order. A task whose " +
-			"product is verified on the registry is a hit. This host executes a miss " +
-			"of its own role; a foreign miss names the role that produces it. " +
-			"Patterns use shell glob syntax over task names.",
-		Args: cobra.MinimumNArgs(1),
+		Use:   use,
+		Short: short,
+		Long:  long,
+		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 			options.Log = cmd.ErrOrStderr()
@@ -43,7 +62,15 @@ func buildCommand() *cobra.Command {
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 				return err
 			}
-			session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(), args)
+			patterns := args
+			if test {
+				// Test tasks live under test.: `collider test core.*`.
+				patterns = make([]string, len(args))
+				for i, pattern := range args {
+					patterns[i] = "test." + pattern
+				}
+			}
+			session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(), patterns)
 			if session == nil {
 				return runErr
 			}
@@ -95,6 +122,10 @@ func buildCommand() *cobra.Command {
 	flags.StringVar(&subjectsPath, "subjects", "", "Write published manifest digests in checksum format for attestation")
 	flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
 	command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish")
+	if test {
+		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")
+		flags.StringArrayVar(&options.Test.Skips, "skip", nil, "Skip the tests matching this filter (repeatable)")
+	}
 	return command
 }
 

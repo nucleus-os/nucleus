@@ -45,6 +45,16 @@ type Env struct {
 	Fetch func(ctx context.Context, task, slot string) (string, error)
 	// Execute runs actions as one recorded run.
 	Execute func(ctx context.Context, actions []Action) error
+	// Test narrows what test tasks run. Only test tasks read it, so it
+	// enters only their keys.
+	Test TestSelection
+}
+
+// TestSelection is the filter a test run applies, in the test tool's own
+// syntax.
+type TestSelection struct {
+	Filters []string `json:"filters,omitempty"`
+	Skips   []string `json:"skips,omitempty"`
 }
 
 // Action is one step of a task's run: a command, or a Go function that writes
