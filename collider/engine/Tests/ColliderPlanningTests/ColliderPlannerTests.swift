@@ -439,6 +439,60 @@ import Testing
     #expect(plan.declaredEntries.isEmpty)
 }
 
+/// A task that names no platform follows its consumers: a download only the
+/// other role's tasks read runs on that role, and one a task here reads runs
+/// here.
+@Test func platformFreeTasksRunWhereTheirConsumersDo() async throws {
+    let download = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.download"),
+        component: ComponentID(rawValue: "fixture"),
+        action: try AnyColliderAction(AnyPlatformAction()))
+    let linuxConsumer = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.linux-build"),
+        component: ComponentID(rawValue: "fixture"),
+        dependencies: [download.id],
+        action: try AnyColliderAction(
+            PlacementIdentityAction(
+                executionPlatform: .linuxX86_64Native, artifactTarget: .linuxX86_64)))
+    func planned(on role: BuildRole, consumers: [TaskDeclaration]) async throws -> [TaskID] {
+        let plan = try await ColliderPlanner().plan(
+            graph: TaskGraph([download] + consumers),
+            selected: ([download] + consumers).map(\.id),
+            rebuildSelected: false,
+            lowerings: [],
+            services: deterministicHashingServices(role: role))
+        return plan.declaredEntries.map(\.task)
+    }
+    #expect(try await planned(on: .macOSARM64, consumers: [linuxConsumer]).isEmpty)
+    #expect(
+        try await planned(on: .linuxX86_64, consumers: [linuxConsumer])
+            == [download.id, linuxConsumer.id])
+    let macOSConsumer = TaskDeclaration(
+        id: TaskID(rawValue: "fixture.macos-build"),
+        component: ComponentID(rawValue: "fixture"),
+        dependencies: [download.id],
+        action: try AnyColliderAction(
+            PlacementIdentityAction(
+                executionPlatform: .macOSARM64Native,
+                artifactTarget: ArtifactTarget(operatingSystem: .macOS, architecture: .arm64))))
+    #expect(
+        try await planned(on: .macOSARM64, consumers: [linuxConsumer, macOSConsumer])
+            == [download.id, macOSConsumer.id])
+}
+
+private struct AnyPlatformAction: ColliderAction {
+    struct Identity: ColliderActionIdentity {
+        func encode(into encoder: inout IdentityEncoder) { encoder.append("any-platform") }
+    }
+
+    static let kind: ActionKind = "fixture.any-platform"
+
+    var identity: Identity { Identity() }
+    var requirements: ActionRequirements { ActionRequirements(executionPlatform: nil) }
+
+    func execute(in _: ActionContext) async throws {}
+}
+
 @Test func taskIdentityIsStableAcrossWorkspaceAndCacheRelocation() async throws {
     func plannedIdentity(
         workspace: FilePath,

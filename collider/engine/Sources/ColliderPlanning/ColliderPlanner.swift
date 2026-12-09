@@ -314,8 +314,27 @@ public struct ColliderPlanner {
                 reachesForeign.insert(task.id)
             }
         }
+        // A task that names no platform runs wherever it is planned, so it
+        // follows its consumers: one only the other role's tasks read -- a
+        // download for that role's build -- runs there, not on both roles.
+        var consumers: [TaskID: [TaskID]] = [:]
+        for task in ordered {
+            for dependency in task.dependencies {
+                consumers[dependency, default: []].append(task.id)
+            }
+        }
+        var otherRolesOnly: Set<TaskID> = []
+        for task in ordered.reversed()
+        where foreign[task.id] == nil && Self.namesNoPlatform(task) {
+            let readers = consumers[task.id] ?? []
+            if !readers.isEmpty,
+                readers.allSatisfy({ foreign[$0] != nil || otherRolesOnly.contains($0) })
+            {
+                otherRolesOnly.insert(task.id)
+            }
+        }
         let roots = ordered.filter {
-            foreign[$0.id] == nil
+            foreign[$0.id] == nil && !otherRolesOnly.contains($0.id)
                 && (otherRoleIdentities == nil
                     ? !reachesForeign.contains($0.id) : reachesForeign.contains($0.id))
         }
@@ -439,6 +458,13 @@ public struct ColliderPlanner {
                 isClean: false,
                 explanation: "output validation failed: \(error)")
         }
+    }
+
+    /// Whether a task runs on any role: an action without an execution
+    /// platform, or no action and no Swift requirements.
+    static func namesNoPlatform(_ task: TaskDeclaration) -> Bool {
+        if let action = task.action { return action.requirements.executionPlatform == nil }
+        return task.swiftProducts.isEmpty && task.swiftTests.isEmpty
     }
 
     /// The other role that executes a task, or nil when this role does. A

@@ -381,29 +381,18 @@ package final class CommandConsole: @unchecked Sendable {
         }
     }
 
-    /// Publish a task's durable output as a collapsible group.
-    ///
-    /// A stage log exists only once a task writes to it, and plenty of tasks do
-    /// real work while saying nothing: publication symlinks, manifest writes,
-    /// retention. Opening a group over a log that was never created promises
-    /// output the reader will not find, and in a recent sweep fourteen of
-    /// twenty-six groups were exactly that. So the group is opened only when
-    /// there is something to put in it.
-    ///
-    /// A failure is the one case where the absence is itself worth reporting:
-    /// a container that died before Collider captured anything leaves no log,
-    /// and saying so is more useful than saying nothing.
+    /// Publish a failed task's stage log as a collapsible group. A task that
+    /// failed before writing one -- a container that died before Collider
+    /// captured anything -- gets a group saying so.
     package func githubTaskLog(
         task: TaskID,
-        path: String,
-        failed: Bool = false
+        path: String
     ) throws {
         guard progressPresentation == .githubActions else { return }
         let data = try? Data(
             contentsOf: URL(fileURLWithPath: path),
             options: .mappedIfSafe)
         guard let data, !data.isEmpty else {
-            guard failed else { return }
             try state.withLock { state in
                 let title = githubCommandMessage(
                     Self.qualifiedName(task, labels: state.taskLabels))

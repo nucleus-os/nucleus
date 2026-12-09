@@ -41,23 +41,25 @@ actor GitHubActionsRunReporter {
             return
         }
 
+        // Only a failed task's log goes into the job log: a successful one
+        // is in the diagnostics artifact, and printing every one made the
+        // job log thousands of lines of passing output.
+        guard let failure else { return }
         let path = await registry.stageLogPath(for: task, in: run).string
-        try? console.githubTaskLog(task: task, path: path, failed: failure != nil)
-        if let failure {
-            let logPath = failure.logPath ?? path
-            try? console.githubFailure(
-                task: task,
-                reason: failure.reason,
-                logPath: logPath,
-                diagnostic: diagnostic(inStageLogAt: logPath))
-            // Each failing test, as the task fails rather than when the run
-            // ends: an annotation is readable while the job still runs, and
-            // a sweep keeps going for many minutes after its first failure.
-            for issue in TestIssue.parse(stageLogAt: logPath).prefix(Self.issuesPerTask) {
-                try? console.githubTestIssue(
-                    task: task, test: issue.test, location: issue.location,
-                    message: issue.message)
-            }
+        try? console.githubTaskLog(task: task, path: path)
+        let logPath = failure.logPath ?? path
+        try? console.githubFailure(
+            task: task,
+            reason: failure.reason,
+            logPath: logPath,
+            diagnostic: diagnostic(inStageLogAt: logPath))
+        // Each failing test, as the task fails rather than when the run
+        // ends: an annotation is readable while the job still runs, and
+        // a sweep keeps going for many minutes after its first failure.
+        for issue in TestIssue.parse(stageLogAt: logPath).prefix(Self.issuesPerTask) {
+            try? console.githubTestIssue(
+                task: task, test: issue.test, location: issue.location,
+                message: issue.message)
         }
     }
 

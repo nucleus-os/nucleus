@@ -68,13 +68,14 @@ fingerprint, and with none fails naming `collider build native-deps`.
 
 ## CI
 
-`ci.yml`'s `native-deps-linux` and `native-deps-macos` jobs run before each
-role's verify jobs. Each runs `collider bootstrap native-deps`, a product fetch
-per fingerprint; only when one misses does it run `collider build native-deps`
-and `collider bootstrap native-deps` again, which build, package, install, and
-publish the missing prebuilts. They are
-jobs of `ci.yml` rather than a workflow of their own because the product store
-accepts only products attested by `ci.yml` on `refs/heads/main`.
+Each of `ci.yml`'s verify jobs runs `collider bootstrap native-deps` before
+verifying, a product fetch per fingerprint whose products verification reads
+anyway; only when one misses does it check out the native sources and run
+`collider build native-deps` and `collider bootstrap native-deps` again, which
+build, package, install, and publish the missing prebuilts. Producing in the
+verify job rather than a job of its own spares every run a job's setup when
+nothing is missing, and it stays in `ci.yml` because the product store accepts
+only products attested by `ci.yml` on `refs/heads/main`.
 
 ## Phase 1: Skia
 
@@ -119,8 +120,9 @@ prebuilt, and its submodule is gone.
 
 Landed: `tools/checkout-pinned-submodules.sh --without-native-sources` leaves
 out `core/third-party/skia`, Hermes, folly, glog, fmt, fast_float, and
-double-conversion, and every CI job checks out that way. A `native-deps` job
-checks them out only in its build step, when a prebuilt is missing. Planning
+double-conversion, listed in `tools/native-source-submodules.txt`, and every CI
+job checks out and runs `collider-setup.sh` that way. A verify job checks them
+out only in its build step, when a prebuilt is missing. Planning
 reads none of them: Skia's DEPS is parsed when its materialization and
 source view run, and the macOS targets take Skia's headers from the prebuilt's
 `include/skia`, not the checkout. `react-native/third-party/react-native`

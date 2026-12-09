@@ -108,16 +108,15 @@ it shows whether the store spared the work.
 ## Jobs
 
 - `admission` admits the revision.
-- `native-deps-linux` and `native-deps-macos` install each role's prebuilt
-  third-party native dependencies with `collider bootstrap native-deps`, a
-  product fetch keyed by each prebuilt's fingerprint rather than the runner
-  image. Only on a miss do they run `collider build native-deps` and then the
-  bootstrap again, which build the missing prebuilts from source, install, and
-  publish them, and only that step checks out the third-party native sources:
-  every job checks out with `tools/checkout-pinned-submodules.sh
-  --without-native-sources`, because fingerprints read only gitlinks. Each
-  role's verify jobs wait for its job and never build third-party native
-  code; the
+- Each verify job first installs its role's prebuilt third-party native
+  dependencies with `collider bootstrap native-deps`, a product fetch keyed by
+  each prebuilt's fingerprint rather than the runner image. Only on a miss does
+  it check out the third-party native sources and run `collider build
+  native-deps` and the bootstrap again, which build the missing prebuilts,
+  install, and publish them before verification reads them. Every job
+  otherwise checks out, and runs `collider-setup.sh`, with
+  `--without-native-sources` (the list is `tools/native-source-submodules.txt`),
+  because fingerprints read only gitlinks; the
   [prebuilt native dependencies plan](prebuilt-native-dependencies-plan.md)
   defines the fingerprint and the producer and consumer split.
 - `verify-linux` and `verify-macos` each verify their role in one job,
