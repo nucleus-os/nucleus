@@ -1,6 +1,7 @@
 # Collider planning latency plan
 
-Status: active.
+Status: superseded by the
+[Collider Go rebuild plan](collider-go-rebuild-plan.md). No phase executes.
 
 ## Invariant
 

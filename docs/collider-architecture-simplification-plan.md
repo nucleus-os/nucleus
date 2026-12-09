@@ -1,7 +1,9 @@
 # Collider Architecture Simplification Plan
 
-Status: active. Phases 1 through 3 are complete; Phases 4 through 9 are
-implemented and await their protected-main gate.
+Status: superseded by the
+[Collider Go rebuild plan](collider-go-rebuild-plan.md). Phases 1 through 3
+are complete; Phases 4 through 9 are implemented, and their behavior is what
+the Go Collider replaces. Phase 10 does not execute.
 
 ## Invariant
 

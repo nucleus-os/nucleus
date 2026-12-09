@@ -209,30 +209,26 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 1. Stage [npm native sources](npm-native-sources-plan.md) so JavaScript-only
    changes leave native builds and their fetched products untouched; Phase 5
    of the hosted CI plan follows it.
-2. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
+2. Complete the [Collider Go rebuild](collider-go-rebuild-plan.md): Collider
+   becomes a Go program that every machine and CI job runs from its checkout
+   through Go's build cache, identifies tasks from Git and declared
+   environments so any machine fetches any role's attested products from
+   GHCR, and drops the self-hosted era's stores, locks, lanes, and records.
+3. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
    build the Linux role natively, identify host work
    and tests by what they read and retire forced tasks, fetch products by task
    identity from GHCR, run protected main as hosted role jobs with Linux and
    Android leaving macOS, retire every self-hosted runner, builder account,
    and machine store, shrink a run's fixed cost, and qualify hardware by hand.
-3. Complete [prebuilt native dependencies](prebuilt-native-dependencies-plan.md):
+4. Complete [prebuilt native dependencies](prebuilt-native-dependencies-plan.md):
    Skia, Hermes, and the React Native C++ core arrive as attested prebuilts
    keyed by declared inputs, and protected main compiles no third-party native
    code.
-4. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
+5. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products.
-5. Complete [Collider architecture simplification](collider-architecture-simplification-plan.md),
-   including build trees keyed by role and collection after every successful
-   graph command in a development store.
-6. Complete [Collider derived declarations](collider-derived-declarations-plan.md):
-   swift-syntax macros derive each action's identity and effects, and each
-   task's edges, from one declaration per property, and recipes build through
-   component scopes.
-7. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
-8. Complete [Collider planning latency](collider-planning-latency-plan.md):
-   the persistent input index that makes warm planning fast with no daemon.
 
 ### Platform completion
 
@@ -282,6 +278,14 @@ deletes them with React Native's code; no phase of theirs executes.
 - [React Native development mode](react-native-development-mode-plan.md)
 - [React Native networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
 - [Nitro](nitro-plan.md)
+
+These plans change the Swift Collider, which the
+[Collider Go rebuild plan](collider-go-rebuild-plan.md) replaces. Its Phase 5
+deletes them with that code; no phase of theirs executes.
+
+- [Collider architecture simplification](collider-architecture-simplification-plan.md)
+- [Collider derived declarations](collider-derived-declarations-plan.md)
+- [Collider planning latency](collider-planning-latency-plan.md)
 
 ## Deferred product plans
 
