@@ -24,6 +24,6 @@ fi
 
 bin="$root/.nucleus/bin/collider-go"
 mkdir -p "$(dirname "$bin")"
-"$go_command" -C "$module" build -mod=readonly -buildvcs=false -p 8 -o "$bin" ./cmd/collider
+GOMAXPROCS="${GOMAXPROCS:-8}" "$go_command" -C "$module" build -mod=readonly -buildvcs=false -p 8 -o "$bin" ./cmd/collider
 export NUCLEUS_WORKSPACE_ROOT="$root"
 exec "$bin" "$@"

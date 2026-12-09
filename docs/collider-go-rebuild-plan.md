@@ -86,6 +86,14 @@ the command starts within 3 seconds there and 15 seconds on a 4-vCPU hosted
 runner with warm caches. A graph with two independent failures reports both,
 and cancellation terminates its child groups and leaves readable run records.
 
+Current evidence. Run 48249873018 exercised the full dependency graph
+on both hosted roles. The first launch after a one-file edit took 1.22 s
+on Linux and 2.09 s on macOS. Cold compiler caches took 33.02 s and
+34.98 s respectively. Warm Linux launches took 180 ms and warm hosted
+macOS launches ranged from 360 to 770 ms. On the M2 Ultra, bounding the
+Go command's runtime to eight threads yielded four warm launches below
+200 ms and one at 402 ms. The warm startup gate remains open.
+
 ## Phase 2 — Prove one SDK dependency chain across both roles
 
 Port the Linux Skia artifact bundle and its consumption by the macOS SDK
@@ -201,6 +209,14 @@ fetch-only or release operation fails with the product and reason.
    and compare them with the explanations. An unchanged consumed output stops
    invalidation. Exercise a dirty edit before and after commit and distinguish
    a filtered passing test from the full suite.
+
+Current evidence. [Run 48249873018](https://github.com/nucleus-os/nucleus/actions/runs/48249873018)
+published and attested both Swift declarations and the Go-produced Linux
+Skia bundle. A fresh read-only macOS job fetched all three, checked the
+role-specific shader declarations, and exported a tagged SDK snapshot
+containing the Linux bundle, the pinned published XCFramework, and the
+generated manifest. The proof's revision-scoped Skia lookup, unchanged
+rerun, and invalidation checks remain open.
 
 ## Phase 3 — Port the catalog and prove local and contributor behavior
 
