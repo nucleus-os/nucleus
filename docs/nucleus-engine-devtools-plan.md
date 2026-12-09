@@ -62,23 +62,20 @@ Each engine's render-thread runtime registers with the host's inspector
 target as a runtime target of its own, so the panels, `js-debug`, and React
 Native DevTools see it beside the React Native runtime.
 
-The React DevTools client implements the frontend side of React DevTools'
-bridge, reached through React Native's Fusebox dispatcher over the
-`Runtime.addBinding` binding. It applies the backend's operation messages,
-which encode the tree as it mounts, updates, and unmounts, into a component
-tree, and inspects an element for its props, hooks, owners, and the source
-annotation of Phase 3 of the projects and editor plan. It speaks the bridge
-protocol of the `react-devtools-core` the SDK pins, 6.1.5, asks the backend
-for its protocol version when it connects, and fails with an error naming
-both versions on a mismatch, so upgrading React DevTools re-runs this phase's
-gate.
+The React DevTools client is the frontend half of React DevTools' bridge,
+whose backend React Native already runs and exposes through its Fusebox
+dispatcher over the `Runtime.addBinding` binding. Following the frontend
+store in React's `react-devtools-shared`, it applies the backend's tree
+operations to a component tree and inspects an element for its props, hooks,
+owners, and the source annotation of Phase 3 of the projects and editor plan.
+It checks the backend's bridge protocol version, 2 since React DevTools 4.22,
+when it connects.
 
 Gate: the editor's hierarchy shows the template project's React tree and
 follows its commits; inspecting an element shows its props and source
 location; the editor's session, `js-debug`, and React Native DevTools attach
 to the same runtime at once and each receives the same `Debugger.paused`
-event; the render-thread runtime appears as a target; a backend reporting
-another bridge protocol version is refused with both versions named.
+event; the render-thread runtime appears as a target.
 
 ## Phase 2 — Show the console and the counters
 
