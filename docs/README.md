@@ -281,7 +281,7 @@ deletes them with React Native's code; no phase of theirs executes.
 - [Nitro](nitro-plan.md)
 
 These plans change the Swift Collider, which the
-[Collider Go rebuild plan](collider-go-rebuild-plan.md) replaces. Its Phase 8
+[Collider Go rebuild plan](collider-go-rebuild-plan.md) replaces. Its Phase 9
 deletes them with that code; no phase of theirs executes.
 
 - [Collider architecture simplification](collider-architecture-simplification-plan.md)

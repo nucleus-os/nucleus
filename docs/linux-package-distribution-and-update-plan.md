@@ -41,7 +41,7 @@ verification.
 
 ## Product and Tool Boundaries
 
-Phase 7 of the [Go Collider rebuild](collider-go-rebuild-plan.md) owns
+Phase 8 of the [Go Collider rebuild](collider-go-rebuild-plan.md) owns
 producing and qualifying the packages: the runtime prefix, payloads, nFPM
 packages, cohorts, lifecycle checks, and product-store retention. This plan
 owns what follows from a qualified cohort: version reservation, final
@@ -83,7 +83,7 @@ explicit host dependency contract, content-addressed generations, and
 host-integration templates. The Swift Collider emitted and qualified the
 x86_64 Debian, RPM, and Arch cohorts (Phase 2). During the Go rebuild, hosted
 CI runs only the Go Collider's checks, so no sweep builds or qualifies the
-packages; Phase 7 of the Go rebuild rebuilds them as Go tasks and restores
+packages; Phase 8 of the Go rebuild rebuilds them as Go tasks and restores
 their lifecycle qualification. Final version-bearing package lifecycle
 qualification and signed repository snapshots remain pending.
 
@@ -284,7 +284,7 @@ incremental. A final retention task runs on every package invocation after quali
 keeps the active and one rollback generation, and prunes only known product and archive objects not referenced by
 those retained cohort manifests; unknown store entries survive.
 
-This phase was achieved by the Swift Collider; Phase 7 of the Go rebuild
+This phase was achieved by the Swift Collider; Phase 8 of the Go rebuild
 gives it Go form, and its product retention gives way to the Go store's
 reachability collection, whose roots include every published release and
 supported rollback cohort.
@@ -525,7 +525,7 @@ and native dependency identities, optimization, and instrumentation selection,
 so uncommitted work cannot be mistaken for a qualified product artifact or
 repository release.
 
-This phase builds on the checkout-private development runtime that Phase 5
+This phase builds on the checkout-private development runtime that Phase 6
 of the [Go Collider rebuild](collider-go-rebuild-plan.md) restores. Generation
 assembly is an ordinary Linux task: it reuses the product key, deterministic
 tree archive, and verification of the products hosted CI publishes, while

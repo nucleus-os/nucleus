@@ -1,6 +1,6 @@
 # Collider Go rebuild plan
 
-Status: active. Phases 1 and 2 are complete. Phase 3 is in progress.
+Status: active. Phases 1 and 2 are complete. Phases 3 and 4 are in progress.
 
 ## Invariant
 
@@ -300,7 +300,7 @@ pinned gitlink and DEPS, and package the pinned CEF distributions. Build
 Wayland and Vulkan generation, the SDK source closure, the XCFramework, the
 Linux artifact bundle, DocC, and release assembly as ordinary tasks. The SDK
 consumer fixtures under `integration-tests/` replace `sdk.check`. The
-JavaScript runtime prebuilts land in Phase 5 with the NitroUI work that
+JavaScript runtime prebuilts land in Phase 6 with the NitroUI work that
 consumes them; the Swift Android SDK is a pinned download the Android lane
 links to its NDK, so it lands with that lane in Phase 4.
 
@@ -393,7 +393,35 @@ keep its key and that edits inside it, or a filter, change it. Lanes:
 
 The hosted gate evidence remains.
 
-## Phase 5 — Build the JavaScript runtime prebuilts and the development tooling
+## Phase 5 — Build and test on developer machines
+
+A developer edits, builds, and tests on their own Mac or Linux machine with
+the same commands CI runs. Its toolchains may differ from the declared role:
+
+- A host that matches `roles.json` executes a miss under its declared key, as
+  CI does. Only these results may be published.
+- A host that differs keys its misses by the facts it observes in place of
+  the declared ones: the selected Xcode, the installed package versions, the
+  Swift toolchain's identity, the NDK revision. It stores those results in
+  the account cache and never publishes them. A task that consumes a local
+  result is local too, and a declared key never resolves to a local result.
+- Fetching is unchanged: a declared key the product store holds is a hit on
+  any host, so an unedited checkout builds nothing.
+
+`collider setup` installs what the host's role declares: on Ubuntu 26.04 the
+packages through apt and the pinned swift.org toolchain through its
+installer, and on macOS it reports the Xcode to select. It changes nothing a
+developer did not ask for. A Linux development host is Debian-based, because
+its observed facts are dpkg's versions; another distribution fails clearly.
+
+**Gate.** On a Mac whose Xcode differs from the declaration, an edit to a
+core source reruns exactly the lanes that compile it under observed keys, an
+unchanged rerun hits locally, `--publish` refuses the local results, and an
+unedited checkout fetches every product. The same holds on an Ubuntu 26.04
+host whose package versions differ. `collider setup` on a fresh Ubuntu 26.04
+host produces a host whose misses run under declared keys.
+
+## Phase 6 — Build the JavaScript runtime prebuilts and the development tooling
 
 Build the native prebuilts the [NitroUI platform plan](nitro-ui-platform-plan.md)
 consumes, for macOS and Linux, as each lands there: Lynx Starlight through
@@ -410,7 +438,7 @@ against it, and rebuilding reproduces its digests. Sanitizer and benchmark
 runs record their results against the products they exercised. The
 development runtime starts against locally built products.
 
-## Phase 6 — Share storage safely and hand off contributor products
+## Phase 7 — Share storage safely and hand off contributor products
 
 Each checkout admits one executing command with `flock`. Downloads, Git
 objects, and products are content-addressed in the account cache under
@@ -436,7 +464,7 @@ reclaimable. A contributor run that changes a Linux SDK payload builds the
 macOS sample against those new bytes with read-only permissions. It leaves the
 product store untouched.
 
-## Phase 7 — Qualify exact packages and preserve their evidence
+## Phase 8 — Qualify exact packages and preserve their evidence
 
 Build the runtime prefix, payloads, cohort assembly, and lifecycle checks.
 [nFPM](https://nfpm.goreleaser.com) builds the Debian, RPM, and Arch packages
@@ -466,7 +494,7 @@ unreferenced product, and an interrupted upload. Re-fetch retained products
 and verify their attestations and qualifications after collection. Compare the
 production dry run with the retained release inventory before enabling it.
 
-## Phase 8 — Replace the Swift Collider
+## Phase 9 — Replace the Swift Collider
 
 Switch the installed shim to Go. Restore the full hosted sweep, cross-role
 consumers, contributor verification, SDK assembly and publication, and
@@ -506,9 +534,9 @@ check and inspect the uploaded bundle for the interrupted run, scrubbed logs,
 and an eligible crash report or an explicit omission. Confirm diagnostics
 also survive a failure before the task graph starts.
 
-## Phase 9 — Use hosted concurrency where it shortens the build
+## Phase 10 — Use hosted concurrency where it shortens the build
 
-Use Phase 8 run records to compare cold, unchanged, and leaf-change sweeps.
+Use Phase 9 run records to compare cold, unchanged, and leaf-change sweeps.
 Measure queue and setup time, CPU, peak memory, compiler-cache transfers,
 attestation work, and time on the critical path. Move portable work off macOS
 where its inputs and consumers permit. Split a role into matrix jobs only
