@@ -107,9 +107,38 @@ jobs:
           push-to-registry: true
           create-storage-record: false
 
+      - name: Build the Linux Skia SDK bundle from the attested prebuilt
+        if: matrix.role == 'linux-x86_64'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          sudo apt-get install -y bubblewrap clang llvm
+          python3 -I tools/fetch-skia-rebuild-input.py             sha256:ca3720c24f256e3c296a857c48bf8621c19466a13c469c98ae488549a79a6f52             "$RUNNER_TEMP/skia"
+          tools/collider-go-launcher.sh build-linux-skia-sdk             "$RUNNER_TEMP/skia" "$RUNNER_TEMP/swift/usr/include" "$RUNNER_TEMP/skia.zip"
+      - name: Publish the Linux Skia SDK bundle
+        if: matrix.role == 'linux-x86_64'
+        id: skia
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          key="$(printf '%s\n' linux-skia-sdk-proof "$GITHUB_SHA" | shasum -a 256 | cut -d ' ' -f1)"
+          subject="$(tools/collider-go-launcher.sh product publish "$PRODUCT_REPOSITORY" "$key" "zip=$RUNNER_TEMP/skia.zip")"
+          printf 'digest=%s\n' "${subject##*@}" >> "$GITHUB_OUTPUT"
+      - name: Attest the Linux Skia SDK bundle
+        if: matrix.role == 'linux-x86_64'
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
+        with:
+          subject-name: ${{ env.PRODUCT_REPOSITORY }}
+          subject-digest: ${{ steps.skia.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
   verify-swift-manifest-products:
     needs: swift-manifest-products
-    runs-on: ubuntu-26.04
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - name: Check out the protected revision
@@ -135,3 +164,10 @@ jobs:
               shaders = next(target for target in manifest["targets"] if target["name"] == "EngineShaders")
               assert bool(shaders["resources"]) == expects_resources, (role, shaders["resources"])
           PY
+
+      - name: Verify and fetch the Linux Skia SDK bundle on macOS
+        shell: bash
+        run: |
+          key="$(printf '%s\n' linux-skia-sdk-proof "$GITHUB_SHA" | shasum -a 256 | cut -d ' ' -f1)"
+          tools/collider-go-launcher.sh product fetch ghcr.io/nucleus-os/products "$key" zip "$RUNNER_TEMP/skia.zip"
+          unzip -tq "$RUNNER_TEMP/skia.zip"
