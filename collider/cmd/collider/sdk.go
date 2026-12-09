@@ -109,3 +109,19 @@ func skiaKeyCommand() *cobra.Command {
 	command.Flags().BoolVar(&explain, "explain-identity", false, "Print canonical task inputs to stderr")
 	return command
 }
+
+func sdkSnapshotCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "export-sdk-snapshot SOURCE_PACKAGE XCFRAMEWORK LINUX_ZIP OUTPUT",
+		Short: "Write a local SDK mirror with the macOS and Linux Skia artifacts",
+		Args:  cobra.ExactArgs(4),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			version, err := sdk.ExportSnapshot(cmd.Context(), args[0], args[1], args[2], args[3])
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
+			return err
+		},
+	}
+}
