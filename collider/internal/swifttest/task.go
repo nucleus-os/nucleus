@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,8 +27,19 @@ const recipe = identity.Module + "/internal/swifttest"
 type Lane struct {
 	Name string
 	Role string
-	// Products are the test products the lane runs.
+	// Products are the test products the lane runs. Empty means every test
+	// target of the role's manifest except Exclude.
 	Products []string
+	Exclude  []string
+	// Selection narrows the lane itself; a run's selection adds to it.
+	Selection task.TestSelection
+	// Libraries names a task whose tree's lib directory the test process
+	// loads before the system's.
+	Libraries string
+	// RenderNode passes the tests a readable and writable DRM render node,
+	// NUCLEUS_TEST_DRM_RENDER_NODE's or the first under /dev/dri. The node is
+	// hardware, not an input: the lane fails without one.
+	RenderNode bool
 	// Manifest is the task that dumps the root package on Role.
 	Manifest string
 	// Skia is Role's Skia prebuilt task.
@@ -52,61 +64,76 @@ func Task(lane Lane) task.Task {
 	return task.Task{
 		Name:    lane.Name,
 		Role:    lane.Role,
-		Needs:   []string{lane.Manifest, lane.Skia},
+		Needs:   lane.needs(),
 		Recipe:  recipe,
 		Outputs: []string{"record"},
 		Tools:   tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := lane.sources(ctx, env)
+			products, closure, err := lane.resolve(ctx, env)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			skia, err := env.Digest(lane.Skia, "tree")
+			sources, err := lane.sources(ctx, env, closure)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			selection, err := json.Marshal(env.Test)
+			consumed := map[string]string{}
+			if consumed["skia"], err = env.Digest(lane.Skia, "tree"); err != nil {
+				return identity.Inputs{}, err
+			}
+			if lane.Libraries != "" {
+				if consumed["libraries"], err = env.Digest(lane.Libraries, "tree"); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			selection, err := json.Marshal(lane.selection(env))
 			if err != nil {
 				return identity.Inputs{}, err
 			}
 			return identity.Inputs{
-				Arguments: append(slices.Clone(lane.Products), string(selection)),
+				Arguments: append(products, string(selection)),
 				Sources:   sources,
-				Consumed:  map[string]string{"skia": skia},
+				Consumed:  consumed,
 			}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			if err := swiftpkg.CheckLocalPackages(ctx, env.Workspace); err != nil {
 				return nil, err
 			}
-			prebuilt, err := env.Fetch(ctx, lane.Skia, "tree")
+			products, _, err := lane.resolve(ctx, env)
 			if err != nil {
 				return nil, err
 			}
-			// A stable path keeps SwiftPM's incremental build valid across runs.
-			digest, err := env.Digest(lane.Skia, "tree")
+			skia, err := unpack(ctx, env, lane.Skia)
 			if err != nil {
 				return nil, err
-			}
-			skia := filepath.Join(env.Workspace, ".nucleus", "skia", strings.TrimPrefix(digest, "sha256:"))
-			if _, err := os.Stat(skia); os.IsNotExist(err) {
-				if err := os.MkdirAll(filepath.Dir(skia), 0755); err != nil {
-					return nil, err
-				}
-				staging := skia + ".partial"
-				if err := os.RemoveAll(staging); err != nil {
-					return nil, err
-				}
-				if err := archive.Extract(prebuilt, staging); err != nil {
-					return nil, err
-				}
-				if err := os.Rename(staging, skia); err != nil {
-					return nil, err
-				}
 			}
 			swift, variables, err := toolchain(lane.Role)
 			if err != nil {
 				return nil, err
+			}
+			if lane.Role == role.Linux {
+				// The compositor's system libraries resolve through the
+				// checkout's pkg-config aggregates.
+				variables = append(variables, "PKG_CONFIG_PATH="+filepath.Join(env.Workspace, "swift-sdk", "pkgconfig"))
+			}
+			testVariables := variables
+			if lane.RenderNode {
+				node, err := renderNode()
+				if err != nil {
+					return nil, err
+				}
+				testVariables = append(slices.Clone(testVariables), "NUCLEUS_TEST_DRM_RENDER_NODE="+node)
+			}
+			if lane.Libraries != "" {
+				libraries, err := unpack(ctx, env, lane.Libraries)
+				if err != nil {
+					return nil, err
+				}
+				// The Swift runtime stays ahead of the system's, as the test
+				// binaries' run paths would place it.
+				runtime := filepath.Join(filepath.Dir(filepath.Dir(swift)), "lib", "swift", "linux")
+				testVariables = append(slices.Clone(testVariables), "LD_LIBRARY_PATH="+filepath.Join(libraries, "lib")+":"+runtime)
 			}
 			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "test-"+lane.Role)
 			common := []string{"--package-path", env.Workspace, "--scratch-path", scratch}
@@ -115,32 +142,37 @@ func Task(lane Lane) task.Task {
 				"-Xcc", "-isystem", "-Xcc", filepath.Join(skia, "include", "skia", "src"),
 				"-Xlinker", "-L" + filepath.Join(skia, "lib"),
 			}
-			command := func(args ...string) process.Command {
-				return process.Command{Path: swift, Args: args, Dir: env.Workspace, Env: variables}
-			}
+			// Resolution reaches the network; building and testing stay offline.
 			actions := []task.Action{{
-				Name:    lane.Name + ".resolve",
-				Command: command(append([]string{"package"}, append(slices.Clone(common), "--only-use-versions-from-resolved-file", "resolve")...)...),
+				Name: lane.Name + ".resolve",
+				Command: process.Command{
+					Path: swift, Dir: env.Workspace, Env: variables,
+					Args: append([]string{"package"}, append(slices.Clone(common), "--only-use-versions-from-resolved-file", "resolve")...),
+				},
 			}}
+			selection := lane.selection(env)
 			previous := lane.Name + ".resolve"
-			for _, product := range lane.Products {
+			for _, product := range products {
 				args := append([]string{"test"}, common...)
 				args = append(args, "--disable-automatic-resolution", "--test-product", product)
 				args = append(args, native...)
-				for _, filter := range env.Test.Filters {
+				for _, filter := range selection.Filters {
 					args = append(args, "--filter", filter)
 				}
-				for _, skip := range env.Test.Skips {
+				for _, skip := range selection.Skips {
 					args = append(args, "--skip", skip)
 				}
 				step := lane.Name + "." + product
-				actions = append(actions, task.Action{Name: step, After: []string{previous}, Exclusive: true, Command: command(args...)})
+				actions = append(actions, task.Action{
+					Name: step, After: []string{previous}, Exclusive: true,
+					Command: process.Command{Path: swift, Args: args, Dir: env.Workspace, Env: testVariables, Isolated: lane.Role == role.Linux},
+				})
 				previous = step
 			}
 			if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
 			}
-			data, err := json.Marshal(Record{Products: lane.Products, Selection: env.Test})
+			data, err := json.Marshal(Record{Products: products, Selection: selection})
 			if err != nil {
 				return nil, err
 			}
@@ -150,21 +182,75 @@ func Task(lane Lane) task.Task {
 	}
 }
 
-// sources are the root manifest, its pins, and the directories of every
-// target the lane's products reach on its role.
-func (lane Lane) sources(ctx context.Context, env *task.Env) ([]identity.Source, error) {
+func (lane Lane) needs() []string {
+	needs := []string{lane.Manifest, lane.Skia}
+	if lane.Libraries != "" {
+		needs = append(needs, lane.Libraries)
+	}
+	return needs
+}
+
+// selection is the lane's own selection with the run's added.
+func (lane Lane) selection(env *task.Env) task.TestSelection {
+	return task.TestSelection{
+		Filters: append(slices.Clone(lane.Selection.Filters), env.Test.Filters...),
+		Skips:   append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
+	}
+}
+
+// resolve returns the lane's test products, in order, and the closure of
+// targets they reach on its role.
+func (lane Lane) resolve(ctx context.Context, env *task.Env) ([]string, swiftpkg.Closure, error) {
 	manifest, err := env.Fetch(ctx, lane.Manifest, "manifest")
 	if err != nil {
-		return nil, err
+		return nil, swiftpkg.Closure{}, err
 	}
 	data, err := os.ReadFile(manifest)
 	if err != nil {
-		return nil, err
+		return nil, swiftpkg.Closure{}, err
 	}
-	closure, err := swiftpkg.TargetClosure(bytes.NewReader(data), platform(lane.Role), lane.Products)
+	products := slices.Clone(lane.Products)
+	if len(products) == 0 {
+		if products, err = swiftpkg.TestTargets(bytes.NewReader(data)); err != nil {
+			return nil, swiftpkg.Closure{}, err
+		}
+		products = slices.DeleteFunc(products, func(name string) bool { return slices.Contains(lane.Exclude, name) })
+	}
+	closure, err := swiftpkg.TargetClosure(bytes.NewReader(data), platform(lane.Role), products)
+	return products, closure, err
+}
+
+// unpack extracts a producer's tree once per digest at a stable path, so
+// SwiftPM's incremental build stays valid across runs.
+func unpack(ctx context.Context, env *task.Env, producer string) (string, error) {
+	digest, err := env.Digest(producer, "tree")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
+	directory := filepath.Join(env.Workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
+	if _, err := os.Stat(directory); err == nil {
+		return directory, nil
+	}
+	tree, err := env.Fetch(ctx, producer, "tree")
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(directory), 0755); err != nil {
+		return "", err
+	}
+	staging := directory + ".partial"
+	if err := os.RemoveAll(staging); err != nil {
+		return "", err
+	}
+	if err := archive.Extract(tree, staging); err != nil {
+		return "", err
+	}
+	return directory, os.Rename(staging, directory)
+}
+
+// sources are the root manifest, its pins, the local packages, and the
+// directories of every target the lane's products reach on its role.
+func (lane Lane) sources(ctx context.Context, env *task.Env, closure swiftpkg.Closure) ([]identity.Source, error) {
 	paths, err := closure.SourcePaths()
 	if err != nil {
 		return nil, err
@@ -197,4 +283,26 @@ func platform(owner string) string {
 		return "macos"
 	}
 	return "linux"
+}
+
+// renderNode is the DRM render node the tests use: the one
+// NUCLEUS_TEST_DRM_RENDER_NODE names, or the first under /dev/dri this
+// process can read and write.
+func renderNode() (string, error) {
+	candidates, _ := filepath.Glob("/dev/dri/renderD*")
+	if explicit := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE"); explicit != "" {
+		candidates = []string{explicit}
+	}
+	slices.Sort(candidates)
+	for _, candidate := range candidates {
+		info, err := os.Stat(candidate)
+		if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			continue
+		}
+		if file, err := os.OpenFile(candidate, os.O_RDWR, 0); err == nil {
+			file.Close()
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("the lane needs a readable and writable DRM render node under /dev/dri; load vkms or set NUCLEUS_TEST_DRM_RENDER_NODE")
 }

@@ -1,0 +1,69 @@
+package wayland
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+// The newest libwayland release. Nucleus compiles against the distribution's
+// libwayland and generates the core protocol from the newest wayland.xml, so
+// the requests and events newer than the distribution's library only run
+// when a newer library is loaded in its place. Nothing ships or links it.
+const (
+	currentVersion = "1.26.0"
+	currentSHA256  = "64176eaa46e4969903e286f8e5ef8331affc17fdf03ac9b58381d2b23162b7a3"
+)
+
+// Current builds the newest libwayland into a prefix whose lib directory a
+// test lane loads before the system's.
+func Current(name string) task.Task {
+	return task.Task{
+		Name:    name,
+		Role:    role.Linux,
+		Recipe:  recipe,
+		Outputs: []string{"tree"},
+		Tools:   []string{"clang-21", "libc6-dev", "libexpat1-dev", "libffi-dev", "meson", "ninja-build", "pkgconf", "xz-utils"},
+		Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
+			return identity.Inputs{Arguments: []string{currentVersion, currentSHA256}}, nil
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			release := "wayland-" + currentVersion
+			download := filepath.Join(directory, release+".tar.xz")
+			url := "https://gitlab.freedesktop.org/wayland/wayland/-/releases/" + currentVersion + "/downloads/" + release + ".tar.xz"
+			if err := acquire.Download(ctx, url, currentSHA256, download); err != nil {
+				return nil, err
+			}
+			build, prefix := filepath.Join(directory, "build"), filepath.Join(directory, "prefix")
+			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "CC=clang-21"}
+			command := func(path string, args ...string) process.Command {
+				return process.Command{Path: path, Args: args, Dir: directory, Env: variables, Isolated: true}
+			}
+			if err := env.Execute(ctx, []task.Action{
+				{Name: name + ".extract", Command: command("tar", "-xJf", download)},
+				{Name: name + ".configure", After: []string{name + ".extract"}, Command: command("meson",
+					"setup", build, release, "--prefix="+prefix, "--libdir=lib", "--buildtype=release",
+					"-Dtests=false", "-Ddocumentation=false", "-Ddtd_validation=false", "-Dscanner=true")},
+				{Name: name + ".compile", After: []string{name + ".configure"}, Command: command("meson", "compile", "-C", build)},
+				{Name: name + ".install", After: []string{name + ".compile"}, Command: command("meson", "install", "-C", build, "--no-rebuild")},
+			}); err != nil {
+				return nil, err
+			}
+			// Only the libraries load in place of the system's.
+			for _, unused := range []string{"bin", "include", "share", filepath.Join("lib", "pkgconfig")} {
+				if err := os.RemoveAll(filepath.Join(prefix, unused)); err != nil {
+					return nil, err
+				}
+			}
+			output := filepath.Join(directory, "tree.tar")
+			return map[string]string{"tree": output}, archive.Write(prefix, output)
+		},
+	}
+}

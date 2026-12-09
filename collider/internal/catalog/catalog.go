@@ -3,6 +3,8 @@
 package catalog
 
 import (
+	"slices"
+
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
@@ -58,7 +60,64 @@ func Tasks() []task.Task {
 			Name: "test.apple-gpu.macos-arm64", Role: role.MacOS, Products: appleGPUTests,
 			Manifest: producers.MacOSManifest, Skia: macOSPrebuilt.Name,
 		}),
+		swifttest.Task(linuxLane(swifttest.Lane{
+			Name: "test.core.linux-x86_64", Exclude: linuxExcludedTests,
+			Selection: task.TestSelection{Skips: []string{"gpu(DRM|Loader|Headless)_"}},
+			Tools:     []string{"at-spi2-core", "dbus-daemon"},
+		}, linuxPrebuilt.Name)),
+		// The Vulkan loader, linked and dispatching without a device.
+		swifttest.Task(linuxLane(swifttest.Lane{
+			Name: "test.gpu-loader.linux-x86_64", Products: []string{"NucleusCompositorRendererLinuxTests"},
+			Selection: task.TestSelection{Filters: []string{"gpuLoader_"}},
+		}, linuxPrebuilt.Name)),
+		// Rendering on Mesa's software Vulkan driver.
+		swifttest.Task(linuxLane(swifttest.Lane{
+			Name: "test.gpu-headless.linux-x86_64", Products: []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
+			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}},
+			Tools:     []string{"mesa-vulkan-drivers"},
+		}, linuxPrebuilt.Name)),
+		// GBM allocation and dma-buf import on a DRM render node; hosted
+		// runners provide vkms's.
+		swifttest.Task(linuxLane(swifttest.Lane{
+			Name: "test.gpu-drm.linux-x86_64", Products: []string{"NucleusCompositorRendererLinuxTests"},
+			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true,
+			Tools: []string{"mesa-vulkan-drivers"},
+		}, linuxPrebuilt.Name)),
+		wayland.Current("wayland.libwayland-current"),
+		// The Wayland loopback suites again against the newest libwayland, so
+		// the messages newer than the distribution's run rather than compile.
+		swifttest.Task(linuxLane(swifttest.Lane{
+			Name: "test.libwayland-current.linux-x86_64", Products: []string{"WaylandLoopbackTests"},
+			Libraries: "wayland.libwayland-current",
+		}, linuxPrebuilt.Name)),
 	}
+}
+
+// linuxTools are the Linux role's packages every lane compiles and links
+// against.
+var linuxTools = []string{
+	"libc6-dev", "libdrm-dev", "libexpat1-dev", "libfontconfig1-dev", "libfreetype-dev",
+	"libgbm-dev", "libinput-dev", "libpam0g-dev", "libseat-dev", "libstdc++-15-dev",
+	"libsystemd-dev", "libudev-dev", "libvulkan-dev", "libwayland-dev", "libxcb-composite0-dev",
+	"libxcb-ewmh-dev", "libxcb-icccm4-dev", "libxcb-res0-dev", "libxcb-xfixes0-dev",
+	"libxcb1-dev", "libxkbcommon-dev", "pkgconf", "zlib1g-dev",
+}
+
+// linuxLane completes a Linux lane with the role's manifest, Skia prebuilt,
+// and system packages.
+func linuxLane(lane swifttest.Lane, skia string) swifttest.Lane {
+	lane.Role = role.Linux
+	lane.Manifest = "swift-manifest.linux-x86_64"
+	lane.Skia = skia
+	lane.Tools = append(slices.Clone(linuxTools), lane.Tools...)
+	return lane
+}
+
+// linuxExcludedTests are the test targets the Linux role does not build: the
+// Apple and Android hosts' and the React Native bridges'.
+var linuxExcludedTests = []string{
+	"EngineGPUMetalTests", "NucleusAndroidHostLifecycleTests", "NucleusMacHostTests",
+	"NucleusReactNativeCxxTests", "NucleusReactRuntimeFabricTests", "NucleusRendererMetalTests",
 }
 
 var macOSCoreTests = []string{

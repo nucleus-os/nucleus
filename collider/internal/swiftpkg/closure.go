@@ -206,3 +206,23 @@ func (closure Closure) SourcePaths() ([]string, error) {
 	slices.Sort(paths)
 	return slices.Compact(paths), nil
 }
+
+// TestTargets lists the manifest's test targets in declaration order.
+func TestTargets(reader io.Reader) ([]string, error) {
+	var manifest struct {
+		Targets []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		} `json:"targets"`
+	}
+	if err := json.NewDecoder(reader).Decode(&manifest); err != nil {
+		return nil, err
+	}
+	var tests []string
+	for _, target := range manifest.Targets {
+		if target.Type == "test" {
+			tests = append(tests, target.Name)
+		}
+	}
+	return tests, nil
+}

@@ -72,6 +72,9 @@ runs:
         sudo apt-get update
         sudo apt-get install -y bubblewrap "${packages[@]}"
         dpkg-query -W "${packages[@]}"
+        # The gpu-drm lane's render node: vkms on the runner's kernel.
+        sudo modprobe vkms
+        sudo chmod a+rw /dev/dri/renderD*
     - name: Rebuild and compare the products
       id: reproduce
       if: inputs.reproduce == 'true'
