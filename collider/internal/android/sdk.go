@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -72,8 +72,16 @@ func (sdk swiftSDK) install(ctx context.Context, env *task.Env, ndk, revision st
 	if err := os.MkdirAll(installs, 0755); err != nil {
 		return "", err
 	}
-	if err := archive.Extract(download, candidate); err != nil {
+	// The bundle links swift/clang to the NDK of the machine that built it;
+	// its setup script below repoints the link at this host's NDK, so the
+	// archive, pinned by digest, extracts as it is rather than through
+	// archive.Extract, which rejects a link that leaves the tree.
+	if err := os.Mkdir(candidate, 0755); err != nil {
 		return "", err
+	}
+	unpack := exec.CommandContext(ctx, "tar", "-xzf", download, "-C", candidate)
+	if output, err := unpack.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("extract the Android Swift SDK: %w: %s", err, output)
 	}
 	setup := filepath.Join(candidate, sdk.bundle(), "swift-android", "scripts", "setup-android-sdk.sh")
 	if err := env.Execute(ctx, []task.Action{{
