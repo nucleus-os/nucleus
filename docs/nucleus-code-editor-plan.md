@@ -13,10 +13,10 @@ the [Nucleus terminal plan](nucleus-terminal-plan.md), whose glyph-run command
 it draws through. Phase 5 hosts terminals once the terminal plan is complete.
 Phases 1 through 6 depend on no engine phase. Phase 7 follows Phase 2 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md),
-Phase 8 its Phases 4 and 6, and Phase 9 its Phase 6, Phase 1 of the
+Phase 8 its Phases 3 and 5, and Phase 9 its Phase 5, Phase 3 of the
 [engine scripting plan](nucleus-engine-scripting-plan.md), and Phase 4 of the
 [React Native development mode plan](react-native-development-mode-plan.md).
-Phase 5 of the projects and editor plan builds on Phase 5 here.
+Phase 4 of the projects and editor plan builds on Phase 5 here.
 
 ## Invariant
 
@@ -30,7 +30,7 @@ editor or fixed upstream, never reimplemented beside it.
 
 The editor serves the languages an engine project is written in. First Swift,
 C++, and C, in a project's `native/` package, and TypeScript, TSX, and
-JavaScript, in its gameplay scripts, React Native UI, and Nitro specs. Then
+JavaScript, in its React Native application and Nitro specs. Then
 Slang for shaders, JSON for `project.json`, `addon.json`, `tsconfig.json`, and
 `package.json`, and Markdown.
 
@@ -351,7 +351,7 @@ workspace.
 A workspace window's content is a tree of `SplitView`s whose leaves are
 `TabView` panes. A tab holds an item: a code editor; a terminal, which is a
 `TerminalView` over a `TerminalSession` of its own started in the workspace
-root; or, from Phase 5 of the projects and editor plan, an engine panel such
+root; or, from Phase 4 of the projects and editor plan, an engine panel such
 as the viewport or the inspector. An item is the tab's model: a code editor
 item holds its multibuffer and its selections, scroll position, and folds as
 anchors, and a terminal item holds its session, so a tab moved to another
@@ -372,8 +372,7 @@ Every editor, terminal, and workspace operation is a command in the
 `CodeEditor`, `Terminal`, `FileTree`, or `Pane` context, with default bindings
 that follow each platform's conventions, and the user keymap file overrides
 them. The palette is a fuzzy-filtered list of the commands the current focus
-can perform, with their bindings, the project's commands from Phase 3 of the
-projects and editor plan among them. Context menus in the workspace hold only
+can perform, with their bindings. Context menus in the workspace hold only
 command items, so anything reachable by a right-click is also in the palette
 and takes a binding. User settings (font, theme, soft wrap, format on save)
 are one JSON file, applied live.
@@ -434,9 +433,9 @@ server executable from the toolchain `nucleus` provisioned for the project:
 sourcekit-lsp prepares targets in a scratch directory of its own in the
 project's state directory, never in the store `nucleus build` writes, because
 its background preparation is a writer `nucleus` does not schedule. ESLint's
-server carries the engine's gameplay determinism lints and React's hooks and
-compiler lints. The JSON server validates `project.json` and `addon.json`
-against schemas `nucleus` publishes and fetches nothing.
+server carries React's hooks and compiler lints. The JSON server validates
+`project.json` and `addon.json` against schemas `nucleus` publishes and fetches
+nothing.
 
 Formatting goes through the same servers: swift-format through sourcekit-lsp
 and clang-format through clangd. Prettier formats TypeScript, TSX, JSON, and
@@ -470,11 +469,12 @@ bar, its log opens as a read-only buffer, and a command restarts it.
 
 Gate: in the template project, each pinned server provides completion, hover,
 definition, references, rename, a code action, diagnostics, and formatting in
-Swift, C++, TypeScript, TSX, and Slang sources; ESLint reports `Math.random`
-in a gameplay script and applies its fix; a Swift call into the native
-package's C++ navigates to the C++ definition; killing each server restarts it
-and its diagnostics return; the frame budget holds while sourcekit-lsp indexes
-and while a 10,000-item completion list filters on each keystroke.
+Swift, C++, TypeScript, TSX, and Slang sources; ESLint reports a missing effect
+dependency in a component and applies its suggested fix; a Swift call into the
+native package's C++ navigates to the C++ definition; killing each server
+restarts it and its diagnostics return; the frame budget holds while
+sourcekit-lsp indexes and while a 10,000-item completion list filters on each
+keystroke.
 
 ## Phase 8 — Build, test, and reload from the editor
 
@@ -487,20 +487,20 @@ and replaces them on the next build. A fix applies like a code action. Each
 `nucleus` run's output opens as a read-only buffer whose paths link to their
 files.
 
-Saving a script or a shader triggers the reload Phase 6 of the projects and
-editor plan provides.
+Saving a source file reaches running builds through Fast Refresh, and saving
+a shader triggers the reload Phase 5 of the projects and editor plan provides.
 
-Swift tests come from sourcekit-lsp's test discovery, and scenario tests from
-`nucleus test --list --format json`. Each test gets a gutter marker that runs
-it through `nucleus test`, and its outcome shows at its declaration and each
-failure at its failing line.
+Swift tests come from sourcekit-lsp's test discovery, and TypeScript and
+capture tests from `nucleus test --list --format json`. Each test gets a gutter
+marker that runs it through `nucleus test`, and its outcome shows at its
+declaration and each failure at its failing line.
 
 Gate: a Swift compile error, a C++ compile error, a Metro bundling error, and a
 shader compile error from `nucleus build` each appear at their source range
-with their message; a Swift test and a scenario test run from their gutter
+with their message; a Swift test and a TypeScript test run from their gutter
 markers and report their outcomes at their declarations; a failing assertion
-shows at its line; saving a gameplay script reaches the launched game on its
-next tick.
+shows at its line; saving a component reaches the launched game through Fast
+Refresh with its state kept.
 
 ## Phase 9 — Debug native and script code
 
@@ -517,10 +517,10 @@ a launched game can both be stopped.
   adapter, under Bun. It attaches over the Chrome DevTools Protocol to the
   runtime's Hermes runtimes through Metro's inspector proxy: the React Native
   runtimes Phase 4 of the React Native development mode plan registers, and
-  the gameplay runtime, which registers as a target of its own with this
-  phase. Breakpoints map to TypeScript sources through the bundle's source
-  maps. A paused gameplay runtime stops the world's tick, and the viewport
-  keeps presenting its last frame.
+  each engine's render-thread runtime, which registers as a target of its own
+  with this phase. Breakpoints map to TypeScript sources through the bundle's
+  source maps. A paused render-thread runtime stops its engine's frame loop,
+  and its views keep presenting their last frame.
 
 The editor provides breakpoints with conditions, hit counts, and log messages;
 exception breakpoints; threads and call stacks; variables expanded on demand;
@@ -528,10 +528,11 @@ watches; stepping and running to a line; and a debug console item evaluating in
 the selected frame. Breakpoints are anchors, persisted per project in its
 state directory, so they survive edits and restarts.
 
-Gate: breakpoints in a native module's Swift system and in a C++ function stop
-the viewport runtime and show locals; a breakpoint in a TypeScript gameplay
-system stops at its TypeScript line with its columns' typed-array views
-inspectable; a breakpoint in a React Native UI handler stops the UI runtime;
+Gate: breakpoints in a project module's Swift frame listener and in a C++
+function stop the viewport runtime and show locals; a breakpoint in a frame
+listener worklet stops the render thread at its TypeScript line with its
+captured values inspectable; a breakpoint in a React Native UI handler stops
+the React Native runtime;
 the viewport runtime and a launched game are debugged at once; the editor
 holds its frame budget while a runtime is paused; killing a paused runtime
 ends its session and leaves the editor running.
@@ -539,12 +540,11 @@ ends its session and leaves the editor running.
 ## Deliberate omissions
 
 - AI completion, edit prediction, and hosting agents in the editor. Agents
-  work in terminal panes and through `nucleus mcp`, and their code changes are
-  reviewed in Phase 6's changes view.
+  work in terminal panes through the `nucleus` tool, and their code changes
+  are reviewed in Phase 6's changes view.
 - Languages beyond those above, and refactorings, analyses, or lint rules that
   no server provides.
-- An extension API for the code editor. Projects' React Native editor
-  extensions add panels and tools, not languages.
+- An extension API for the code editor.
 - Collaboration, remote development, and notebooks.
 - Vim and Emacs emulation.
 - Staging, commit, branch, and history interfaces.

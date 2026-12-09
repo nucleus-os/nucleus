@@ -263,19 +263,20 @@ writes a versioned asset and a new manifest version, refuses `non-commercial`
 sources for production manifests, and records the licence class. A project
 pins the forge assets it uses in its forge lock file by name, version, and
 digest; `nucleus` fetches them on the host and keeps their provenance beside
-them. The `forge` addon exposes the forge's commands through the command
-surface of the [projects and editor plan](nucleus-engine-projects-and-editor-plan.md)
-and adds the candidate gallery as an editor panel. Captures from
+them. `nucleus forge` requests assets, lists candidates with their review
+renders, and pins a published asset into the forge lock file, and the editor
+of the [projects and editor plan](nucleus-engine-projects-and-editor-plan.md)
+shows the candidate gallery as a panel of its own. Captures from
 `nucleus capture asset` in the project's lighting
 ([content authoring](nucleus-engine-content-authoring-plan.md) Phase 2) are
 posted as review renders; once the engine's Vulkan backend lands, the forge
 renders them itself on its GPU host, and the cascade's failure probability
 joins the capture metrics.
 
-Gate: an agent requests a material through the MCP server, inspects the ranked
-candidates' captures in the project's lighting, and proposes the chosen one as
-a pinned forge asset in the agent changes panel; rolling the asset back writes a
-manifest the project pins without regenerating anything.
+Gate: an agent requests a material through `nucleus forge`, inspects the
+ranked candidates' captures in the project's lighting, and pins the chosen
+one, a lock-file change the code editor's changes view shows; rolling the
+asset back writes a manifest the project pins without regenerating anything.
 
 ## Phase 8 — Optimize throughput
 

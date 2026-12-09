@@ -39,10 +39,10 @@ A command is a named operation: a `CommandID`, a dotted name such as
 `text.deleteWordBackward` or `pane.splitRight` that keymap files and palettes
 use; a title; and an optional `Codable` argument. Commands are declared in the
 application's command registry, which is the one list menus, palettes, and
-keymaps read. Commands an application declares while it runs, such as the
-engine editor's project commands, enter the same registry. A responder handles
-a command through a handler it registers, with an optional validation that
-reports whether the command is enabled and checked for that responder.
+keymaps read. Commands an application declares while it runs, such as the menu
+items a React Native application declares, enter the same registry. A responder
+handles a command through a handler it registers, with an optional validation
+that reports whether the command is enabled and checked for that responder.
 Dispatch walks the responder chain from the key window's first responder
 through the window and the scene to the application, which handles commands
 that need no window, such as opening one.

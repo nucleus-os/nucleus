@@ -124,20 +124,21 @@ Linux SDK above.
    here as `NucleusGPU`. Its Phase 4, delivering the engine to licensees,
    lands with projects and editor Phase 2.
 2. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
-   asset, bake, and renderer port,
-   the world runtime, the Vulkan backend with Slang, and physics and audio.
+   asset, bake, and renderer port, the native frame loop, the Vulkan backend
+   with Slang, and physics and audio.
    Phases 1 and 2 of the [platform reach plan](nucleus-platform-reach-plan.md)
    land with its Phases 3 and 4: cooking per export target, and the
    renderer's desktop and mobile tiers.
 3. Complete the [Nitro plan](nitro-plan.md): first-party modules on Nitro,
-   then engine contexts, commands, and the editor proxy.
-4. Complete [engine scripting](nucleus-engine-scripting-plan.md): the
-   deterministic TypeScript gameplay runtime, state-preserving reload,
-   gameplay authored as plain systems or with React through a tick-driven
-   reconciler, React Native UI over the world, and application surfaces such
+   then Nitro in Worklets runtimes.
+4. Complete [engine scripting](nucleus-engine-scripting-plan.md): games as
+   React Native applications over the engine's Nitro objects and
+   `EngineView`, each engine's render thread with its Worklets runtime and
+   frame listeners, Reanimated bindings, physics and audio objects, plain
+   React components, project native modules, and application surfaces such
    as three.js minigames embedded in the world.
 5. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
-   layouts derived from component schemas, TypeScript shader functions
+   layouts derived from schemas, TypeScript shader functions
    translated to Slang, and declarative compute passes, materials, and post
    effects with shader reload.
 6. Complete the
@@ -156,13 +157,13 @@ Linux SDK above.
    build and test diagnostics, and lldb-dap and `js-debug` debugging.
    Its buffer and syntax phases need no UI. Phases 1 through 6 depend on no
    engine phase; Phase 7 follows projects and editor Phase 2, and Phases 8
-   and 9 follow its Phase 6.
+   and 9 follow its Phase 5.
 9. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
-   the `nucleus` project tool on Collider's engine libraries, one generated
-   command surface for the editor, the CLI, MCP, and agent skills, the
-   scenario, time-travel, and capture verification loop, the runtime-hosting
-   editor with agent change review, addons, export, and published tools, with
-   Cutaway and Homo Infinitus as projects.
+   projects as React Native applications, the `nucleus` project tool on
+   Collider's engine libraries, headless runs with captures and tests, an
+   editor that hosts the running application and writes scene edits back to
+   source, addons, export, and published tools, with Cutaway and Homo
+   Infinitus as projects.
 10. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
     whose deferral ends with the engine core and hosted CI plans, then Phase 3
     of the [platform reach plan](nucleus-platform-reach-plan.md): the engine,
@@ -171,8 +172,8 @@ Linux SDK above.
 11. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
     skeletal animation and its control with first-person view models, piloted
     walking machines, driven vehicles, and buoyant aircraft; navigation and
-    crowds; combat queries and abilities; visual effects; a simulated wind
-    field and environment, streamed terrain, cloud, translucent growth, and
+    crowds; combat queries and abilities; visual effects; a wind field and
+    environment, streamed terrain, cloud, translucent growth, and
     thermal view rendering; spatial audio with dialogue; and seeded stage
     generation with sweeps over seeds, proven in a playable generated run.
 12. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
@@ -191,7 +192,7 @@ Linux SDK above.
    reference set, declarative pipelines, GPU scheduling, vision-model and human
    review, and publishing into projects.
    Phases 1 through 6 depend on no engine phase; Phase 7 follows engine core
-   Phase 3, projects and editor Phases 3 and 9, and content authoring Phase 2.
+   Phase 3, projects and editor Phases 2 and 4, and content authoring Phase 2.
 
 ### Developer workflows
 

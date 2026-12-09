@@ -62,11 +62,9 @@ mechanism its owning document defines.
 
 | Boundary | Mechanism | Why distributed actors do not fit |
 |---|---|---|
-| Engine inspector channel: commands and editor remote bindings | Nitro specs and Nitrogen's remote proxy, Phase 4 of the [Nitro plan](nitro-plan.md) | Callers are JavaScript in the editor's Hermes runtime, the `nucleus` CLI, MCP, and the editor palette, which call commands by name from a generated table. A Swift mangled name cannot be listed or called by a stable name, and a `distributed func` beside the spec would declare the same call twice. The editor's own Swift code reaches the runtime through the same generated surface. |
-| Editor viewport frames, input, and camera | Shared texture and fence, and streams on the inspector channel, Phase 5 of the [projects and editor plan](nucleus-engine-projects-and-editor-plan.md) | Per-frame streams, not calls that wait for replies. |
-| Game clients, game servers, and zone servers | The engine's networking plan, when written | Clients are untrusted, and gameplay networking replicates inputs and state rather than making reliable calls. Calls between trusted zone servers are that plan's decision. |
+| Engine editor channel: viewport frames, input, the scene view, and pausing | Shared texture and fence, and the editor channel, Phase 4 of the [projects and editor plan](nucleus-engine-projects-and-editor-plan.md) | The editor and the project runtime are built in the engine repository, which cannot import this repository's `package` actor system, and frames and input are per-frame streams, not calls that wait for replies. |
+| Game clients and servers | A game's own networking, in its native modules | Clients are untrusted, and game networking replicates inputs and state rather than making reliable calls. |
 | Asset forge | Versioned gRPC model-server protocol and HTTP API, in the [asset forge plan](nucleus-engine-asset-forge-plan.md) | Model servers are Python, and the forge and its clients deploy independently. |
-| `nucleus mcp` | Model Context Protocol | An external protocol. |
 | Collider UI | Collider's JSON observation output, in the [Collider UI plan](collider-ui-plan.md) | That plan has no daemon and no private protocol. |
 | Third-party shells | Wayland protocols, in the [shell-agnostic compositor](shell-agnostic-compositor-architecture.md) | The compositor has no private shell protocol. |
 

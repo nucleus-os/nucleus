@@ -9,7 +9,7 @@ Status: active. Phase 1 is next. It follows Phase 6 of the
 [Nitro](https://github.com/margelo/nitro) is the only way native code becomes
 callable from JavaScript in Nucleus: Nucleus's own modules, an application's,
 a React Native library's, and the engine's, in the React Native runtime and
-the gameplay runtime alike. Nucleus builds Nitro from `nucleus-os/nitro`, a
+in Worklets runtimes alike. Nucleus builds Nitro from `nucleus-os/nitro`, a
 fork it owns.
 
 - **The spec is the source of truth.** A native interface is a `.nitro.ts`
@@ -37,16 +37,15 @@ fork it owns.
   React Native's native libraries are moving to it. A Nucleus-only layer
   would leave every library unable to reach Nucleus.
 - **Its core is independent of React Native.** `nitro-core` runs on a bare
-  Hermes runtime, which Nitro's standalone tests already do, so the gameplay
+  Hermes runtime, which Nitro's standalone tests already do, so a Worklets
   runtime installs the same core as the React Native runtime.
-- **A fork Nucleus owns.** Nitro V1 is at `1.0.0-alpha.0`
-  (`d8c0fd3b1`, December 2026) and moving fast, and Nucleus needs changes
-  upstream has not planned: a Linux platform, a NucleusUI view generator,
-  engine contexts and commands, and SwiftPM packaging against the Nucleus
-  SDK. `nucleus-os/nitro` carries those changes as commits on top of the
-  upstream release it adopts, and the repository pins it as the submodule
-  `react-native/third-party/nitro`. Moving to a new upstream release is a
-  phase of the build input currency plan, like any other input.
+- **A fork Nucleus owns.** Nitro V1 is at `1.0.0-alpha.0` (`d8c0fd3b1`,
+  December 2026) and moving fast, and Nucleus needs changes upstream has not
+  planned: a Linux platform, a NucleusUI view generator, and SwiftPM packaging
+  against the Nucleus SDK. `nucleus-os/nitro` carries those changes as commits
+  on top of the upstream release it adopts, and the repository pins it as the
+  submodule `react-native/third-party/nitro`. Moving to a new upstream release
+  is a phase of the build input currency plan, like any other input.
   Platform-neutral fixes, such as Linux portability of the core, are offered
   upstream so that rebasing carries less; the Nucleus platform stays in the
   fork.
@@ -144,21 +143,26 @@ Gate: the React Native runtime and Fabric test suites pass unchanged in
 behaviour, and no Nucleus module outside React Native's core set retains a
 handwritten JSI or TurboModule implementation.
 
-## Phase 4 — Engine contexts, commands, and the editor proxy
+## Phase 4 — Nitro in Worklets runtimes
 
-- **Contexts.** A spec declares the contexts it exists in: game, editor, or
-  both. Nitrogen emits each context's TypeScript declarations, and the
-  gameplay runtime installs Nitro with a dispatcher on the world's simulation
-  executor.
-- **Commands.** A method marked as a command is part of the
-  [command surface](nucleus-engine-projects-and-editor-plan.md).
-- **Editor proxy.** For the editor context Nitrogen also emits a remote
-  proxy: asynchronous methods and streams carried over a message channel,
-  structures serialized, and hybrid objects referenced by remote handles.
-  Synchronous methods have no remote form and are absent from the editor
-  context's declarations.
+- **Installation.** Nitro installs into every Worklets runtime an application
+  creates with react-native-worklets, with that runtime's own dispatcher, so
+  promises and callbacks settle on the runtime that made the call. A runtime
+  created over a queue its creator drains, as an engine's render thread does,
+  dispatches through that queue.
+- **Crossing runtimes.** Nitro registers a serializer for hybrid objects with
+  Worklets' custom serializables, so a hybrid object a worklet captures
+  arrives in the worklet's runtime as the same native object, with no manual
+  boxing.
+- **Synchronous callbacks.** A `Sync` callback created in a Worklets runtime
+  runs synchronously when native code calls it on that runtime's thread, and
+  returns its value.
+- **Teardown.** Destroying a runtime releases the references native code holds
+  into it, and a later call to a callback from that runtime fails with an
+  error that names it.
 
-Gate: a module declared for both contexts is callable from the gameplay and
-React Native runtimes; the remote proxy round-trips every serializable type,
-stream cancellation, and handle release over a loopback channel; and calling
-a synchronous method from editor-context code fails type checking.
+Gate: a hybrid object created in the React Native runtime is captured by a
+worklet, called in a Worklets runtime driven by its creator's queue, and its
+promise settles there; a `Sync` callback from that runtime returns its value
+to native code synchronously; a callback whose runtime was destroyed fails
+with an error, not a crash.

@@ -4,58 +4,57 @@ Status: active.
 
 ## Invariant
 
-A game made with `NucleusEngine` is an engine project: a directory a licensee
-creates, builds, runs, and ships with the engine's released tools and no
-Nucleus checkout. The tools are the engine's closed tier and the runtime its
-source-available tier under the
+A game made with `NucleusEngine` is an engine project: a React Native
+application a licensee creates, builds, runs, and ships with the engine's
+released tools and no Nucleus checkout. The tools are the engine's closed tier
+and the runtime its source-available tier under the
 [engine product boundary plan](nucleus-engine-product-boundary-plan.md). A
 project contains:
 
-- `project.json`: the project's name, entry scene, and export targets;
-- `scripts/`: TypeScript gameplay and React Native UI;
-- `scenes/` and `prefabs/`: scenes and prefabs as text, which the editor writes
-  back byte for byte when nothing changed;
-- `assets/`: source assets;
-- `native/`: an optional Swift package of project modules, depending on
-  `NucleusEngine` through the engine release, `nucleus.engine`;
-- `editor/`: optional React Native editor extensions;
-- `tests/`: scenario tests and their recorded inputs and goldens.
+- `project.json`: the project's name, engine release, addons, and export
+  targets;
+- `src/`: the application's TypeScript: its React components, its React Native
+  UI, and plain TypeScript;
+- `assets/`: source assets, which the build cooks;
+- `native/`: an optional Swift package of the project's Nitro modules in Swift
+  or C++, depending on `NucleusEngine` through the engine release,
+  `nucleus.engine`;
+- `tests/`: TypeScript tests and capture goldens.
 
-An addon has the same layout with `addon.json` in place of `project.json` and
-no entry scene. Projects depend on addons; anything a project may contain, an
-addon may ship.
+Levels and scenes are React components in `src/`, written with the
+[engine scripting plan](nucleus-engine-scripting-plan.md)'s components or its
+objects; there is no scene or prefab format. An addon has the same layout with
+`addon.json` in place of `project.json`. Projects depend on addons; anything a
+project may contain, an addon may ship.
 
 The `nucleus` command-line tool is the complete interface to a project:
-creating, building, running, testing, inspecting, and exporting it. It is built
-on Collider's engine libraries, so project builds are task graphs with
+creating, building, running, testing, and exporting it. It is built on
+Collider's engine libraries, so project builds are task graphs with
 content-addressed caching and discovered inputs, but it is not Collider: it
 runs natively on the developer's host, keeps a project-scoped store, uses no
-containers, and never needs a Nucleus checkout.
-
-Agents and people share one command surface. Every operation on a project or a
-running world (creating and editing entities, applying prefabs, baking,
-running scenarios) is a declared command with typed arguments and results. The
-editor's menus and palette, the `nucleus` subcommands, the `nucleus mcp`
-server, and the generated agent skill are all generated from those
-declarations, including the commands addons declare, so nothing a person can do
-in the editor is unavailable to an agent. Every command is journaled with its
-author, and undo replays the journal's recorded component writes.
+containers, and never needs a Nucleus checkout. Agents work through the same
+tool and the same files as people: every subcommand reports JSON with
+`--format json`, and the engine release carries an agent skill describing the
+project layout, the tool, and the engine's TypeScript and Swift API.
 
 The editor is a NucleusUI application and a client of the `nucleus` tool, as
 the [Collider UI](collider-ui-plan.md) is of `collider`. It never builds,
-cooks, or exports anything itself, and it never runs project code. A project's
-world always runs in its project runtime: the engine binary with the project's
-native modules linked in, which `nucleus` builds. The editor hosts that runtime
-as a separate process, shows its frames through a shared GPU texture, and
-drives it over the inspector channel, so project components, systems, and render
-pipelines behave in the editor exactly as in the game, and a crash in project
-code leaves the editor running.
+cooks, or exports anything itself, and it never runs project code. A project
+always runs in its project runtime: the engine binary with the project's
+native modules linked in and its JavaScript bundle, which `nucleus` builds.
+The editor hosts that runtime as a separate process in development mode,
+shows its windows through shared GPU textures, and controls it over the editor
+channel, so the game behaves in the editor exactly as it does when launched,
+and a crash in project code leaves the editor running. The editor edits
+source: its hierarchy is the running application's React tree, and an edit in
+its inspector or viewport is an edit to the `.tsx` source that Fast Refresh
+applies.
 
 A project builds with the toolchain the engine release pins: the Swift
 toolchain, Bun, and Metro, with the Hermes compiler the SDK carries, which
-bundles scripts under the contract of the
+bundles the application under the contract of the
 [React Native SDK plan](react-native-sdk-plan.md). Exported games run the same
-engine binary as development builds, with the inspector channel and reload
+engine binary as development builds, with the editor channel and Fast Refresh
 disabled.
 
 ## Phase 1 — Make Collider's engine libraries consumable by the project tool
@@ -77,164 +76,131 @@ The engine repository's `tools/nucleus` is the tool's executable. `nucleus new`
 creates a project from a template; `nucleus build` compiles the project's
 native package against the engine release, which Phase 4 of the boundary plan
 delivers with this phase, cooks its assets through the engine's asset APIs,
-compiles its shaders, and bundles its scripts with Metro into Hermes bytecode;
-`nucleus run` builds and launches a development build. `project.json` and the
-scene and prefab formats are `Codable` engine types. The tool provisions the
+compiles its shaders, and bundles its application with Metro into Hermes
+bytecode; `nucleus run` builds and launches a development build connected to
+Metro. `project.json` is a `Codable` engine type. The tool provisions the
 pinned toolchain on first use for its engine version and records what it uses
-in the project's lock file.
+in the project's lock file. The agent skill lands with the tool.
 
 Gate: on a Mac with no Nucleus checkout, `nucleus new` followed by `nucleus run`
-opens a window showing the template scene; an unchanged rebuild reuses every
-task; editing one asset re-cooks only that asset.
+opens a window showing the template project's `EngineView`; an unchanged
+rebuild reuses every task; editing one asset re-cooks only that asset; editing
+a component reaches the running game through Fast Refresh.
 
-## Phase 3 — Generate the command surface
+## Phase 3 — Run headless, capture, and test
 
-Commands are declared in Nitro specs, as Phase 4 of the
-[Nitro plan](nitro-plan.md) provides: a command is a method marked as a
-command, with structure arguments and result and the contexts it runs in. A command changes the world
-only through world commands, so the world journal records its component writes
-and its undo needs no hand-written inverse. `nucleus` generates from the
-project's and its addons' declarations:
-
-- `nucleus` subcommands with JSON input and output;
-- `nucleus mcp`, a Model Context Protocol server over standard input and
-  output that the agent's client launches, exposing every command as a tool;
-- the agent skill, describing the commands, the project layout, and the
-  verification loop;
-- the editor's registration of every command in the command registry of the
-  [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
-  so the editor's menus, palette, and user keymaps reach project commands as
-  they reach its own.
-
-A running development build serves the commands over the inspector channel, a
-Unix socket in the project's state directory readable only by the developer.
-
-Gate: one declared command appears with the same schema as a `nucleus`
-subcommand, an MCP tool, a skill entry, and an editor palette entry; invoking
-it through each changes the world identically; undo restores the prior world
-state exactly.
-
-## Phase 4 — Give agents a verification loop
-
-- `nucleus play --headless --frames <n> --seed <s>` runs a project without a
-  window and writes world-state dumps, frame captures, and Tracy timings with a
-  JSON summary.
-- Scenario tests in `tests/` drive a world deterministically: they advance
-  frames, send input and commands at chosen frames, wait on conditions, and
-  assert on components and events. `nucleus test` runs them headless, faster
-  than real time, in parallel processes, and over seed and parameter sweeps.
-- Time travel and causal queries use the world journal of engine core Phase 5:
-  `nucleus inspect --at-tick <n>` re-simulates to a tick, and `nucleus why
-  <entity>.<component> --tick <n>` reports the systems that wrote the value,
-  the inputs and events they read, and the commands behind them.
+- `nucleus run --headless --frames <n>` runs the application with every window
+  offscreen on a fixed clock: each frame's `FrameInfo` advances by a fixed
+  delta, independent of wall time. It writes frame captures and Tracy timings
+  with a JSON summary.
+- In development builds, the project's Babel configuration annotates each JSX
+  element with its source file, line, and column, and
+  `@nucleus-engine/react` attaches that annotation to the objects a component
+  creates.
 - Captures carry an entity-ID buffer. A pixel query names the entity at a
-  point, captures can be annotated with entity labels and bounds, camera
-  commands frame a capture, and perceptual image diffs attribute their changed
+  point and the source element that created it, captures can be annotated with
+  entity labels and bounds, and perceptual image diffs attribute their changed
   regions to entities.
+- `nucleus test` runs the native package's Swift tests, the project's
+  TypeScript tests under Bun's test runner, and capture tests: a headless run
+  to a frame whose capture is compared against its golden by perceptual
+  difference.
 
-Gate: a headless run with a fixed seed reproduces identical world-state dumps
-and captures; a scenario suite runs in parallel with results identical to a
-serial run; `nucleus why` names the system and input behind a component change
-in the template project; a pixel query on a capture returns the entity drawn
-there.
+Gate: a headless run of the template project reproduces identical captures; a
+pixel query on a capture returns the entity drawn there and the source element
+that created it; a capture test fails on a changed material and names the
+entity whose pixels changed; Swift, TypeScript, and capture tests report
+through one JSON summary.
 
-## Phase 5 — Build the editor shell
+## Phase 4 — Build the editor shell
 
 The editor shell builds on the workspace windows of Phase 5 of the
-[Nucleus code editor plan](nucleus-code-editor-plan.md): the viewport,
-hierarchy, inspector, and asset browser are pane items beside code editors and
-terminals. The editor opens a project, builds its runtime through `nucleus`, and launches
-it in editor mode with no window. The runtime renders the viewport into a
-shared texture (an IOSurface on macOS, a DMA-BUF on Linux) synchronized by a
-shared fence, which the editor shows in an `ExternalImageView`; the editor
-forwards viewport input and camera control over the inspector channel. The
-texture and fence cross processes as platform objects: on Linux as file
-descriptors over the inspector channel's Unix socket, and on macOS as Mach
-ports and XPC objects (`IOSurfaceCreateMachPort`, `MTLSharedEventHandle`),
-which a Unix socket cannot carry, so this phase also establishes a macOS
-channel for them between the editor and the runtime it launches. Gizmos
-render as an editor overlay pass inside the runtime, so they depth-test
-against the scene; 2D annotations draw in NucleusUI from the camera the
-runtime publishes. Beside the viewport sit a hierarchy, an inspector generated
-from component schemas, and an asset browser over the project's cooked
-outputs. Edit mode pauses the world; play mode snapshots it, runs it, and
-restores the snapshot when stopped. A native change rebuilds and relaunches the
-runtime and restores the edit-mode snapshot.
+[Nucleus code editor plan](nucleus-code-editor-plan.md): the viewport, scene
+view, hierarchy, inspector, and asset browser are pane items beside code
+editors and terminals. The editor opens a project, builds its runtime through
+`nucleus`, and launches it in development mode with its windows offscreen.
+Each application window renders into a shared texture (an IOSurface on macOS,
+a DMA-BUF on Linux) synchronized by a shared fence, which the editor shows in
+an `ExternalImageView` as a viewport and to which it forwards input over the
+editor channel. The texture and fence cross processes as platform objects: on
+Linux as file descriptors over the editor channel's Unix socket, and on macOS
+as Mach ports and XPC objects (`IOSurfaceCreateMachPort`,
+`MTLSharedEventHandle`), which a Unix socket cannot carry, so this phase also
+establishes a macOS channel for them between the editor and the runtime it
+launches.
 
-Gate: the editor opens the template project, plays and stops it with the world
-restored exactly, and edits a component value that persists to the scene file;
-a project-registered render pipeline renders in the viewport; killing the
-runtime leaves the editor running and relaunches it with the scene intact.
+A scene view is an editor view onto one of the application's engines: the
+runtime adds a view with an editor camera to that engine, as Phase 2 of the
+scripting plan lets any view, and renders gizmos in it as an overlay pass
+depth-tested against the scene; 2D annotations draw in NucleusUI from the
+camera the runtime publishes. Clicking in the scene view selects the entity
+under the cursor and its source element.
 
-## Phase 6 — Launch and reload builds from the editor
+The hierarchy is the application's React tree, read from the React DevTools
+backend the React Native runtime already runs, through Metro's inspector
+proxy; selecting an element highlights the entities it created. The inspector
+shows the selected element's props, and the asset browser lists the project's
+cooked outputs. Pausing stops every engine's frame loop while its views keep
+their last frame; restarting reloads the bundle. A native change rebuilds and
+relaunches the runtime.
 
-Launch runs the same project runtime as the viewport, built through `nucleus
-run`, as a separate process in its own window, connected to the editor through
-the inspector channel. Script changes reload into the launched game through
-Phase 2 of the [scripting plan](nucleus-engine-scripting-plan.md) and shader
-changes through Phase 5 of the
+Gate: the editor opens the template project and shows its window and a scene
+view of its engine; a model is selected by clicking it and by its hierarchy
+element, and each selection shows the other; pausing stops the game's frame
+listeners and resuming continues them; a project render pass draws in both the
+viewport and the scene view; killing the runtime leaves the editor running and
+relaunches it.
+
+## Phase 5 — Launch and reload builds from the editor
+
+Launch runs the project runtime built through `nucleus run` as a separate
+process in its own windows. Source edits reach the viewport's runtime and
+every launched game through Metro's Fast Refresh, which keeps the state of
+edited components, and shader edits through Phase 5 of the
 [typed shaders plan](nucleus-engine-typed-shaders-plan.md); the editor
-triggers those reloads without restarting the game.
+triggers shader reloads without restarting the game.
 
-Gate: a script edit reaches the launched game on its next tick with its world
-intact, and a crash of the launched game leaves the editor running.
+Gate: a component edit reaches the launched game with its React state intact,
+a shader edit changes its next frame, and a crash of the launched game leaves
+the editor running.
 
-## Phase 7 — Build scene editing
+## Phase 6 — Edit scenes in source
 
-Transform gizmos, selection, prefab instancing and overrides, undo and redo,
-and multi-object editing. Every edit is a change to the text scene format, so
-an edit made by an agent in the file and one made in the editor are the same
-change.
+Gizmos and the inspector edit source. Moving, rotating, or scaling a selected
+object, or changing a prop in the inspector, rewrites that prop's literal at
+the element's annotated location, found in the tree-sitter syntax tree of the
+code editor's buffer for the file. The edit is one transaction in that
+buffer's undo history, and Fast Refresh applies it. A prop whose value is not
+a literal (a variable, an expression, or a spread) is read-only in the
+inspector, which opens its source on request. Dropping an asset onto the scene
+view inserts an element for it into the selected element's component, and
+editing several selected elements changes each one's literal in one
+transaction.
 
-Every edit is a journaled command. While the editor is open, agent commands
-reach the live runtime rather than the files behind it and appear in an agent
-changes panel, grouped with the agent's stated intent, previewable in the
-viewport, and accepted or reverted group by group; with the editor closed, the
-same commands edit the text files.
+Agents edit the same source files, so an agent's edit and an editor edit are
+the same kind of change, and both are reviewed in the code editor's changes
+view.
 
-Gate: an editor session that changes nothing writes no bytes; a scene edited in
-the editor round-trips through an agent's text edit and back without loss; an
-agent command group made while the editor is open appears in the agent changes
-panel and reverts exactly.
+Gate: dragging a model with the gizmo rewrites exactly its position literal,
+and Fast Refresh shows the change without remounting the component; undo in
+the code editor restores both the source and the scene; a non-literal prop is
+read-only; an editor session that changes nothing writes no bytes.
 
-## Phase 8 — Extend the editor from projects
-
-Projects and addons add inspectors, panels, and tools to the editor in React
-Native. Their JavaScript runs in the editor's own Hermes runtime, which reaches
-native code only through generated remote bindings: a call to a native module
-declared for the editor context becomes a typed message over the inspector
-channel, runs in the project runtime, and resolves as a promise; streams arrive
-as async iterators, and cancelling one cancels the Swift task. Only
-`@ScriptValue` values cross the channel; native objects are referenced by
-remote handles whose objects the runtime releases when the editor drops them.
-Remote bindings are asynchronous only, so the generated editor declarations
-omit synchronous bindings and calling one is a type error. When the runtime
-restarts, pending calls reject and extensions show their error state.
-
-Gate: a project-defined inspector edits its component through a native module
-and a project-defined tool runs from the editor's palette; killing the runtime
-mid-call rejects the call and leaves the editor running.
-
-## Phase 9 — Build addons
+## Phase 7 — Build addons
 
 `project.json` lists addons by exact source, a Git URL and revision, and the
 project's lock file records their content digests. `nucleus` resolves and
 fetches addons on the host; resolution is the only network access. An addon's
 native package becomes a Swift package dependency of the generated runtime
-package, its scripts become Metro workspace packages, and its assets cook with
+package, its TypeScript becomes a workspace package, and its assets cook with
 the project's. Nothing loads dynamically: every project builds its own runtime.
 
-An addon contributes through the engine's registries: components, systems,
-script modules and commands, render passes and pipelines, shaders, asset
-importers and generators, prefabs, templates, and editor extensions. `nucleus`
-generates one registration function per project from its lock file, in lock
-order. Every contribution declares where it runs (simulation, client, editor, or
-cook) and the build enforces it: simulation contributions follow the
-determinism rules and enter server builds, client contributions leave headless
-and server builds, and editor and cook contributions never ship in exported
-games. An asset generator's output is committed as a source asset with the
-generator, model, prompt, and seed recorded beside it, so cooking stays
-reproducible.
+An addon contributes Nitro modules and TypeScript, which run in the game;
+assets; and asset importers and generators, which run only while cooking and
+never ship in exported games. Its native modules extend engines through the
+engine's Swift API, as a project's do. An asset generator's output is
+committed as a source asset with the generator, model, prompt, and seed
+recorded beside it, so cooking stays reproducible.
 
 Addons are released independently of the engine, so `addon.json` declares the
 range of `NucleusEngine` versions it supports and resolution refuses an
@@ -243,32 +209,30 @@ only. Updating an addon shows its source diff before the lock file changes. An
 addon carries its own tests and sample project; `nucleus test` in an addon
 generates a host project and runs them headless.
 
-Gate: a project using two addons (one contributing a simulation system, a
-command, and an editor panel; the other a render pass and an asset importer)
-builds, runs, and tests; their command appears in the MCP server and the
-palette; a server export contains the simulation system and neither the render
-pass nor the panel; an addon declaring an incompatible engine range is refused
+Gate: a project using two addons (one contributing a native module with its
+React components, the other an asset importer and a render pass) builds, runs,
+and tests; an exported game contains neither the importer nor anything else
+only cooking uses; an addon declaring an incompatible engine range is refused
 at resolution.
 
-## Phase 10 — Export games
+## Phase 8 — Export games
 
 `nucleus export --target macos-arm64` produces a signed, notarized
 application bundle, and `--target linux-x86_64` produces Linux packages
 through Collider's Linux packaging library, `LinuxPackageAssembly`, which
 moves into `collider-engine` with this phase. Each contains the engine binary,
-the project's and its addons' game modules, the Hermes bytecode bundles, the
+the project's and its addons' native modules, the Hermes bytecode bundle, the
 cooked asset packs, and the third-party notices of everything it links, and
-nothing that development builds, the editor, or cooking alone need. A server
-export contains only simulation contributions and runs headless.
+nothing that development builds, the editor, or cooking alone need.
 
 Gate: an exported game runs on a clean macOS install and on a clean Ubuntu
 26.04 install with no developer tools present.
 
-## Phase 11 — Publish the tool and the editor
+## Phase 9 — Publish the tool and the editor
 
 Each engine release publishes the `nucleus` tool and the editor as signed
 artifacts for macOS and Linux, built by the engine repository's CI from the
-release's revision, packaged by the export of Phase 10 with the third-party
+release's revision, packaged by the export of Phase 8 with the third-party
 notices of everything they contain, and served to licensees from the
 engine registry of the
 [engine product boundary plan](nucleus-engine-product-boundary-plan.md).
@@ -276,7 +240,7 @@ engine registry of the
 Gate: installing the published artifacts on a clean machine creates, runs, and
 exports the template project.
 
-## Phase 12 — Move Cutaway and Homo Infinitus onto projects
+## Phase 10 — Move Cutaway and Homo Infinitus onto projects
 
 The Cutaway sample becomes an engine project in the engine repository's
 `samples/`, built by `nucleus`. Homo Infinitus becomes an engine project in

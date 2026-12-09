@@ -3,13 +3,13 @@
 Status: active. Phase 1 lands with Phase 3 of the
 [engine core plan](nucleus-engine-core-plan.md) and Phase 2 with its Phase 4.
 Phase 3 follows the
-[Windows Vulkan app host plan](windows-vulkan-app-host-plan.md) and Phase 10
+[Windows Vulkan app host plan](windows-vulkan-app-host-plan.md) and Phase 8
 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md).
 Phase 5 follows the [Android render stack plan](android-render-stack-plan.md)
 and the [Android Swift/Java qualification](android-swift-java-qualification.md).
 Phases 7 through 9, the consoles, are deferred until a game built on the engine
-is viable: Homo Infinitus playable as an engine project under Phase 12 of the
+is viable: Homo Infinitus playable as an engine project under Phase 10 of the
 projects and editor plan, with a build that can serve as each console maker's
 concept pitch.
 
@@ -174,7 +174,7 @@ Gate:
 - touch and Apple Pencil input;
 - text input through `UITextInput`;
 - safe areas and keyboard avoidance;
-- the application lifecycle, with rendering and simulation suspended in the
+- the application lifecycle, with rendering and frame loops suspended in the
   background;
 - memory-pressure handling;
 - accessibility through the `AccessibilityTree` adapter for UIKit.
@@ -310,7 +310,7 @@ up four things:
 
 Gate: on each console's dev kit, the template game renders its scene in its
 tier with a React Native heads-up display drawn through Graphite, and passes
-its scenario tests.
+its capture tests.
 
 ## Phase 9 — Ship on consoles
 

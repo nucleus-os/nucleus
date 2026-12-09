@@ -41,8 +41,8 @@ engine frames reach the screen through `ExternalImageView`, whose host supplies
 the device, and the engine never owns a swapchain.
 
 Cooked assets carry no magic and no format version: one engine build produces
-and consumes them, and a build change re-cooks them. Hot simulation and
-render-extraction paths hold no class references in per-entity data.
+and consumes them, and a build change re-cooks them. Hot frame-loop paths hold
+no class references in per-entity data.
 
 The engine requires macOS 27, because its storage types (`UniqueArray`,
 `UniqueBox`, `Ref`, `MutableRef`, `OutputSpan`) carry that availability, and
@@ -153,7 +153,7 @@ the port's renderer phase lists, generic over `GPUDevice` and specialized for
 
 The frame graph is the renderer's extension point. A project's native module
 registers a render pipeline: passes with their declared resources, shaders, and
-reads of the world's render extraction. The engine schedules those passes,
+reads of the scene. The engine schedules those passes,
 derives their barriers, owns every resource they use, and delivers their output
 through the same external-image path as the built-in renderer. A pipeline
 replaces the built-in renderer or adds passes at its named points, and runs
@@ -169,43 +169,41 @@ timing gates hold, run from the Homo Infinitus repository against the local
 SDK export; and the Cutaway sample renders through its own registered classic
 forward pipeline, its frames matching its built-in path's.
 
-## Phase 5 — Build the world runtime
+## Phase 5 — Build the scene and the frame loop
 
-`EngineWorld` provides:
+Each `Engine` owns one render thread, which owns the engine's scene and is the
+only thread that mutates it or submits its GPU work. The scene provides:
 
-- an archetype ECS whose component columns are `UniqueArray`s of
-  `BitwiseCopyable` component values, accessed through `borrow` and `mutate`
-  accessors and `Ref`/`MutableRef`;
-- component schemas registered at runtime, so components declared in Swift and
-  components declared by scripts live in the same storage;
-- a fixed-timestep simulation on its own executor, with commands from other
-  threads applied at the start of a tick;
-- render extraction into an immutable snapshot the render thread consumes;
-- a transform hierarchy, cameras, and an input-action
-  layer, with gamepads from GameController on macOS and evdev on Linux;
-- large-world positions: world positions are double precision in the
-  simulation, and extraction makes them camera-relative single precision, so
-  objects hundreds of kilometres from the origin neither jitter nor drift;
+- entities as integer handles, with their data in an archetype ECS whose
+  component columns are `UniqueArray`s of `BitwiseCopyable` component values,
+  accessed through `borrow` and `mutate` accessors and `Ref`/`MutableRef`; the
+  ECS is internal to the engine, which Swift reaches through the engine's API
+  and JavaScript through the objects of the
+  [engine scripting plan](nucleus-engine-scripting-plan.md);
+- a transform hierarchy, model instances, cameras, and lights;
+- large-world positions: world positions are double precision in the scene,
+  and rendering makes them camera-relative single precision, so objects
+  hundreds of kilometres from the origin neither jitter nor drift;
 - moving reference frames: an entity can be parented to a moving body, such as
   a vehicle or a drifting station, and its movement and physics run in that
   body's frame, so a character walks inside an aircraft that banks;
-- seeded random streams: every system draws from its own stream derived from
-  the world's seed and its identity, so the same seed and input reproduce the
-  same world whatever else is added;
-- a headless mode with no GPU, which a Linux server runs;
-- a world journal: in development builds, every component write records its
-  tick, its writer (a system, a command and its author, or a script), and its
-  previous value, with periodic world snapshots, so any tick can be
-  reconstructed by re-simulating from the nearest snapshot and any value
-  traced to the writes that produced it. Exported games build without it.
+- gamepad input from GameController on macOS and evdev on Linux.
 
-Gate: a recorded input stream replays to identical per-tick world-state hashes
-on macOS arm64 and Linux x86_64; extraction tests verify snapshot
-isolation; the headless world runs on the Linux test lanes; re-simulating to an
-arbitrary tick from the journal reproduces that tick's recorded world-state
-hash; an entity 300 km from the origin moves without jitter; a character walks
-the length of a banking aircraft without sliding; adding a system leaves every
-other system's random draws unchanged.
+Each frame runs fixed stages in order on the render thread: queued jobs,
+controller and binding drains, uploads, frame listeners, native systems
+(animation, physics, cameras), then every render target. A native system may
+fan its work out over the engine's job system, but finishes within its stage.
+An engine renders continuously, paced by its targets' displays, or on demand,
+rendering a frame only when a job, a controller, a binding, or
+`requestFrame()` asks for one. Swift code adds frame listeners, native
+systems, and render passes through the engine's API, the same API the
+scripting plan's objects wrap.
+
+Gate: an on-demand engine whose scene nothing changes renders no frames and
+wakes no thread; a continuously rendering engine performs no heap allocation
+on its render thread in steady state; two render targets show one scene from
+two cameras in the same frame; an entity 300 km from the origin moves without
+jitter; a character walks the length of a banking aircraft without sliding.
 
 ## Phase 6 — Add the Vulkan backend and Slang shaders
 
@@ -243,9 +241,12 @@ runs on the Linux Wayland host.
 
 ## Phase 7 — Integrate physics and audio
 
-Jolt Physics is a root-managed submodule behind `noexcept` C++ entry points and
-steps inside the fixed-timestep simulation. A Swift mixer drives Core Audio on
-macOS and PipeWire on Linux.
+Jolt Physics is a root-managed submodule behind `noexcept` C++ entry points.
+A physics world steps in the frame loop's native-systems stage, by the frame's
+delta in fixed substeps, and moves the entities its bodies are bound to; a
+world created with automatic stepping off steps only when its owner calls it
+to. A Swift mixer drives Core Audio on macOS and PipeWire on Linux.
 
-Gate: physics replays deterministically within one architecture and backend,
-mixer behaviour tests pass, and the user qualifies audio output on hardware.
+Gate: a physics world stepped by the same sequence of deltas replays
+identically within one build and architecture, mixer behaviour tests pass,
+and the user qualifies audio output on hardware.

@@ -1,173 +1,243 @@
 # Nucleus engine scripting plan
 
-Status: active. Phase 1 follows Phases 3 and 4 of the [Nitro plan](nitro-plan.md),
-which builds the binding layer both runtimes use. Phase 5 also follows Phase 9 of the
-[React Native SDK plan](react-native-sdk-plan.md) and the renderer of the
-[engine core plan](nucleus-engine-core-plan.md).
+Status: active. Phase 1 follows Phase 5 of the
+[engine core plan](nucleus-engine-core-plan.md) and Phases 3 and 4 of the
+[Nitro plan](nitro-plan.md), which build the binding layer and its Worklets
+support. Phase 5 follows Phase 7 of the engine core plan, and Phase 8 also
+follows Phase 9 of the [React Native SDK plan](react-native-sdk-plan.md).
 
 ## Invariant
 
-Engine projects write most gameplay logic and environment behaviour in
-TypeScript and the parts that need native speed or platform access in Swift or
-C++. One binding layer connects them, and it is the only way
-first-party native code becomes callable from JavaScript, for gameplay scripts
-and for React Native UI alike.
+A game made with `NucleusEngine` is a React Native application. The engine is
+a set of Nitro hybrid objects and one hybrid view, which the application
+creates, holds, and disposes like any other native module. The engine adds no
+gameplay runtime or framework and exposes no world model: game logic is React,
+plain TypeScript, Swift, or C++, built from what React Native, Nitro,
+Worklets, and Reanimated already provide, and the game decides where its
+state lives.
 
-- **Nitro is the binding layer.** A native interface is a Nitro spec with a
-  `@Nucleus` implementation in Swift or C++, built from the fork the
-  [Nitro plan](nitro-plan.md) owns. Nitrogen generates the JSI glue and the
-  TypeScript declarations from the spec, so the two cannot disagree.
-- **Calls are synchronous JSI calls** with no bridge and no serialization.
-  Native objects pass to JavaScript as objects with methods, not only as
-  singleton modules, and are released when the JavaScript object is collected.
-- **C++ binds directly.** A C++ library is implemented against the C++
-  interface Nitrogen generates for its spec, without a Swift wrapper.
-- **Gameplay runs in its own Hermes runtime** on the world's simulation
-  executor, driven by the fixed tick. React Native UI runs in its own runtime on
-  its own JavaScript thread, as the
-  [runtime architecture](nucleus-runtime-architecture.md) describes. UI reads
-  world state through subscriptions delivered on its JavaScript thread and
-  changes it only by sending commands the world applies at the start of a tick.
-  Both runtimes are built from the same pieces: a runtime owned by one thread,
-  calls from Swift queued to that thread in order, and work for the main actor
-  posted to its queue.
-- **Gameplay is written as plain TypeScript systems or as React components.**
-  Systems are the foundation: a query and an update over typed-array columns.
-  React is an optional authoring layer over the same world, rendered by the
-  engine's own reconciler inside the gameplay runtime. Its components declare
-  entities and their components, a commit becomes world commands applied
-  between systems, and hooks register ordinary systems. A project uses either
-  or both in one bundle. React decides what exists and how it is wired;
-  per-entity, per-tick work stays in systems. The UI and the game remain two
-  React trees in two runtimes that share hooks and command types.
-- **Gameplay is deterministic.** The same gameplay bundle on the same inputs
-  produces the same world on every supported architecture, so an authoritative
-  server and a predicting client run the same code. Gameplay scripts read time
-  and randomness only from the engine, use the engine's deterministic math
-  instead of `Math`'s transcendental functions and `Math.random`, and keep
-  their state in components rather than in closures, which also makes hot
-  reload lossless. React gameplay follows the same rule: it renders and commits
-  synchronously at a fixed point in the tick with no scheduler and no
-  time-slicing, its effects run inside that commit, and it keeps no gameplay
-  state in `useState` or refs, so its tree is a function of world state and
-  props that rollback and prediction re-derive.
+- **Nitro is the only binding layer.** Every engine interface, and every
+  interface a project's or an addon's native code exposes, is a Nitro spec
+  with a `@Nucleus` implementation in Swift or C++. The engine uses Nitro's
+  own hybrid objects, hybrid views, callbacks, promises, `ArrayBuffer`s, and
+  structures, and adds no binding mechanism beside them.
+- **The engine is objects.** `Engine` is a hybrid object an application
+  creates, and an application may create several. Loading a model or creating
+  a camera, a light, a physics world, or a sound source returns an object.
+  Entities are numbers, vectors and quaternions are tuples, a matrix is a
+  16-element tuple, and bulk data such as vertices and instance transforms is
+  an `ArrayBuffer`. `EngineView` is a hybrid view, a NucleusUI view, that
+  presents one camera of one engine; several views can present one engine.
+- **Each engine owns a render thread.** Every scene mutation, GPU submission,
+  and per-frame callback of an engine happens on its render thread. Each
+  method's spec states its thread class:
+  - *render-thread* methods run synchronously and throw when called on any
+    other thread;
+  - *asynchronous* methods, such as loading, are callable from any runtime and
+    return a promise that settles on the caller's runtime;
+  - *controllers* are thread-safe: their setters write a slot or enqueue into
+    a bounded queue, which the render thread drains at the start of a frame;
+  - *immutable* objects are readable from any thread.
 
-Applications and React Native libraries extend the same layer through Phase 7
-of the [React Native SDK plan](react-native-sdk-plan.md).
+  No write is buffered implicitly, and no lock guards the engine.
+- **JavaScript reaches the render thread through Worklets.** On first use the
+  engine creates a Worklets runtime on its render thread, through Worklets'
+  `createWorkletRuntime` with a queue the render thread drains.
+  `runOnRenderThread(engine, worklet)` runs a worklet there and resolves with
+  its result. A hybrid object a worklet captures arrives as the same native
+  object, through Phase 4 of the Nitro plan.
+- **The frame loop is native.** Each frame runs the stages of engine core
+  Phase 5 in order on the render thread: queued jobs, controller and binding
+  drains, uploads, frame listeners, native systems such as animation and
+  physics, then every view. An engine renders continuously or on demand, and
+  on demand it renders only when something requests a frame. A scene that
+  nothing changes runs no JavaScript and renders no frames.
+- **Frame listeners are the only per-frame JavaScript.**
+  `engine.addOnFrameListener(listener)` takes a worklet that receives
+  `FrameInfo` (timestamp, delta, elapsed time, and frame index) and returns
+  whether it needs another frame. It runs on the render thread with
+  render-thread methods available, and the subscription it returns can be
+  removed from any runtime. Native code adds frame listeners through the
+  engine's Swift API, so a hot loop moves into Swift or C++ without changing
+  anything around it.
+- **Reanimated drives engine values.** A binding object takes a Reanimated
+  shared value for a transform or a numeric value. A listener on Reanimated's
+  UI runtime writes each new value into the binding's slot, which the render
+  thread drains at the start of its next frame; the render thread never reads
+  a shared value synchronously. Gesture handlers on the UI runtime write to
+  bindings and controllers the same way.
+- **React is plain React.** `@nucleus-engine/react` is components and hooks
+  written only against the public objects, with no custom reconciler. Props
+  are absolute: a transform prop is the transform, never a delta. A component
+  creates its objects in effects and disposes them in their cleanup, so
+  StrictMode's double mount and Fast Refresh are safe, and each React commit's
+  render-thread work runs as one job. Everything a component does, a game can
+  do with the objects directly.
+- **Ownership is explicit.** Every object that holds native resources has
+  `dispose()`. An engine keeps its objects in a resource graph, so disposing
+  an object disposes what depends on it. An object's state (live, disposing,
+  or destroyed) is shared by its wrappers in every runtime, so a call on a
+  disposed object throws instead of crashing. Destruction runs as a
+  render-thread job. Garbage collection is only the fallback, and each object
+  reports its native size through Nitro's external memory size.
+  `engine.shutdown()` resolves once the render thread has released
+  everything, and a JavaScript reload shuts every engine down.
 
-## Phase 1 — Build the gameplay runtime
+React Native UI is the same application's React tree, so a heads-up display
+reads game state from wherever the game keeps it. Plain TypeScript that should
+stay off the JavaScript thread runs in a Worklets worker runtime. Applications
+and React Native libraries extend the same layer through Phase 7 of the
+React Native SDK plan.
 
-`EngineScript` owns one Hermes runtime per world, created and called only on
-the world's simulation executor. A gameplay bundle registers systems with a
-query and an update function, and components declared in TypeScript with a
-schema of fixed-size numeric fields, which `EngineWorld` registers like Swift
-components. Before a system's update, the runtime copies the queried component
-columns into staging `ArrayBuffer`s it reuses across ticks and passes them as
-typed-array views; after the update it copies the writable columns back. A
-script that keeps a view sees stale values, never freed memory. Systems run in
-a declared order inside the tick, and world commands, spawning, and despawning
-apply between systems.
+The design follows the Nitro-based second version of react-native-filament
+([margelo/react-native-filament#357](https://github.com/margelo/react-native-filament/pull/357)),
+proven on React Native 0.83, Nitro 0.37, Worklets 0.7, and Reanimated 4.2.
+Nucleus pins React Native 0.89, Worklets 0.14, Reanimated 4.8, and its own
+Nitro fork, so each gate re-proves its part on those versions, including the
+failures that work met: a Worklets runtime recreated at a destroyed runtime's
+address, promises in a render-thread runtime that never settle, a callback
+returning `void` that Nitro runs asynchronously, and a worklet's cleanup
+function moved to a runtime that cannot unpack it.
 
-The engine supplies a deterministic math library implemented in JavaScript
-over IEEE double arithmetic, a seeded random generator per world, and the
-tick's fixed time. An ESLint configuration shipped with the engine rejects
-`Math.random`, `Date`, and `Math`'s transcendental functions in gameplay
-sources.
+## Phase 1 — Expose the engine as Nitro objects
 
-Gate: a recorded input stream run through a gameplay bundle replays to identical
-per-tick world-state hashes on macOS arm64 and Linux x86_64; a system updating
-100,000 entities' positions spends no more than one copy in and one copy out per
-column, measured through Tracy; the lint configuration rejects each forbidden
-API.
+`@nucleus-engine/core` publishes the engine's specs, and `NucleusEngine`
+implements them in Swift over the scene and frame loop of engine core Phase 5.
+`Engine` starts the render thread and owns everything made from it: models
+loaded asynchronously from cooked assets, entities and their transforms, model
+instances, cameras, and lights, each method in its thread class. The resource
+graph, the shared object state, render-thread destruction, external memory
+sizes, and `shutdown()` land with them, and the React Native host shuts every
+engine down before a reload.
 
-## Phase 2 — Reload gameplay without losing state
+Gate: on macOS and Linux x86_64, a test application loads a model, places
+instances of it, and disposes them; a render-thread method called from the
+JavaScript thread throws an error naming its thread class; a call on a
+disposed object throws; disposing a model disposes its instances; a thousand
+engines created and shut down in sequence, and a hundred reloads with engines
+live, leave the process's GPU and native memory where they started.
 
-Gameplay bundles are built by the project tool from TypeScript. A reload
-replaces the bundle between ticks: systems and TypeScript component schemas
-re-register, components whose schema is unchanged keep their values, and a
-changed schema migrates by field name, with new fields zeroed.
+## Phase 2 — Present engines in views
 
-Gate: editing a system's update in a running world changes its behaviour on the
-next tick with every entity's components intact, and a schema change migrates
-fields by name.
+`EngineView` is a Nitro hybrid view whose NucleusUI implementation shows one
+camera of one engine through `ExternalImageView`. Several views present one
+engine, each at its own size and scale. An engine renders continuously, paced
+by its views' displays, or on demand, when a job, a controller, a binding, or
+`requestFrame()` asks for a frame.
 
-## Phase 3 — Author gameplay with React
+Gate: two views present one engine from two cameras; an on-demand engine with
+an unchanging scene renders no frames and runs no JavaScript while idle; a
+continuously rendering static scene runs no JavaScript per frame and allocates
+nothing on the render thread in steady state, measured through Tracy.
 
-`@nucleus-engine/react` is a React reconciler driven by the gameplay
-runtime's tick. Rendering and committing are synchronous: a state change
-schedules nothing, and the reconciler renders at one point in the tick, after
-input and before the first system. A host component per entity and per
-TypeScript component turns creation, update, and removal into spawn, write, and
-despawn commands applied before systems run; `useSystem` registers a system
-with a query and an update, `useQuery` reads values as of the last committed
-tick for rendering decisions, and `useTick` runs once per tick inside the
-commit. Effects run inside the commit. The engine's ESLint configuration
-rejects `useState`, `useReducer`, and `useRef` holding gameplay values,
-`setTimeout`, and `requestAnimationFrame` in gameplay sources; React state for
-editor-only tools stays outside gameplay bundles. Reload replaces the bundle as
-in Phase 2 and re-renders the tree from world state.
+## Phase 3 — Run JavaScript on the render thread
 
-Gate: a scene authored in React replays a recorded input stream to identical
-per-tick world-state hashes on macOS arm64 and Linux x86_64, and to the same
-hashes as the equivalent plain-system scene; reloading an edited component
-keeps every entity's components; 10,000 entities declared through React add no
-reconciler work on ticks where their declaring props are unchanged, measured
-through Tracy; the lint configuration rejects each forbidden API.
+The engine binds a Worklets runtime to its render thread on first use. It
+drains the runtime's promise microtasks after each job and after each frame's
+listeners, so `await` in a render-thread worklet progresses. At shutdown it
+returns the runtime to a pool instead of destroying it, because Worklets
+caches values by runtime address. `runOnRenderThread` and frame listeners land
+with it. A frame listener is a Nitro `Sync` callback returning a boolean,
+because Nitro runs a callback returning `void` asynchronously. Removing a
+subscription never moves the worklet's cleanup to another runtime.
 
-## Phase 4 — Connect React Native UI to the world
+Gate: a frame listener moves 10,000 instances every frame within the frame
+budget; a render-thread worklet that awaits an engine promise resumes before
+the next frame; a listener that returns false lets an on-demand engine go
+idle; a thousand engines created and shut down in sequence, each with a
+listener, run without a crash; a hybrid object created on the JavaScript
+thread is called from a frame listener.
 
-A React Native application hosting a world reads it through `useWorldQuery`,
-which subscribes to a query's values as of the last completed tick, and sends
-commands through `useWorldCommands`. Updates arrive on the UI runtime's
-JavaScript thread; the simulation executor never waits for it. These hooks and
-command types are the ones game React uses. Subscriptions are updated once per tick
-from the render-extraction snapshot, and UI never reads live columns. Engine
-projects' native modules, Nitro specs declared for both contexts, are visible
-to both runtimes.
+## Phase 4 — Drive engines from Reanimated and gestures
 
-Gate: a HUD bound to a component updates once per tick without blocking the
-simulation, a command sent from UI applies at the start of the next tick, and
-a project module is callable from both runtimes.
+Transform bindings and value bindings take Reanimated shared values or values
+set from any runtime. Controllers (a camera's target, an animation parameter,
+a body's velocity) take setters from any runtime through bounded queues. A
+gesture handler on Reanimated's UI runtime drives both without involving the
+JavaScript thread.
 
-## Phase 5 — Embed application surfaces in the world
+Gate: a transform driven by a Reanimated spring reaches the screen within one
+vsync of the shared value's update at the 95th percentile; a pan gesture turns
+the camera while the JavaScript thread is blocked; a controller whose queue is
+full rejects the setter with an error instead of blocking its caller.
 
-A React Native runtime renders into the world as a surface: a three.js or React
-Three Fiber minigame on an in-world computer screen, a React Native panel on a
-terminal or tablet, and later a CEF page. The surface's runtime is a
-presentation runtime like the UI's, separate from the gameplay runtime, and
-changes the world only through the commands of Phase 4.
+## Phase 5 — Expose physics and audio
+
+`PhysicsWorld` wraps a Jolt world of engine core Phase 7. Bodies bind to
+entities and move them natively. A world steps itself each frame unless it is
+created with automatic stepping off; then it steps only when the game calls
+`step(dt)`, from a frame listener or from native code. Ray, shape, and sweep
+queries are render-thread methods, and contacts reach contact listeners on the
+render thread. Sound sources, the listener, and buses wrap the mixer, and a
+source can follow an entity.
+
+Gate: 1,000 bodies falling onto a mesh move their entities with no JavaScript
+per frame; a world stepped from a frame listener by fixed deltas replays
+identically within one build and architecture; a sound source attached to a
+moving entity pans and attenuates with it.
+
+## Phase 6 — Compose scenes with React
+
+`@nucleus-engine/react` provides components for engines, views, models,
+cameras, lights, physics bodies, and sound sources, and hooks that return a
+component's objects so game code can use them directly. Props take values,
+shared values, or bindings. Each React commit collects its render-thread work
+into one job.
+
+Gate: a scene composed in React renders the same frame as the same scene built
+from the objects directly; mounted under StrictMode, it ends with each object
+created once and none leaked; changing one prop on 1,000 instances in one
+commit runs one render-thread job; a Fast Refresh edit to one component keeps
+its state and leaves the scene's other objects untouched.
+
+## Phase 7 — Extend engines from project native code
+
+A project's `native/` package declares Nitro specs implemented in Swift or C++
+that take `Engine` and its objects as arguments and use the engine's Swift API
+on the render thread: native frame listeners, systems in the native-systems
+stage, and render passes. A C++ implementation implements its spec's
+generated C++ interface without a Swift wrapper.
+
+Gate: a project module's Swift frame listener updates 100,000 instances within
+the frame budget; a C++ module's object is called from the JavaScript thread
+and from a frame listener; a project render pass draws in a view; a Worklets
+worker runtime runs a TypeScript computation and hands its result to a frame
+listener without blocking the JavaScript thread.
+
+## Phase 8 — Embed application surfaces in the world
+
+A React Native root of the application renders into the world as a surface: a
+three.js or React Three Fiber minigame on an in-world computer screen, a
+React Native panel on a terminal or tablet, and later a CEF page.
 
 - **Shared textures, never waited on.** The surface renders offscreen on its
-  own GPU device -- the Dawn device of Phase 8 of the
-  [React Native SDK plan](react-native-sdk-plan.md) for WebGPU content -- into
-  a small ring of textures whose memory the engine shares: IOSurface on macOS,
-  DMA-BUF or Vulkan external memory on Linux. GPU fences, shared events on
-  Metal and semaphores on Vulkan, order each texture's writes before the
-  engine's reads. Each engine frame samples the newest finished texture and
-  never waits for one, so a slow or failing surface cannot stall or corrupt the
-  world's frame.
-- **Materials sample external textures.** The renderer imports a shared texture
-  as a material input, so a surface is lit, reflected, tone-mapped, and
-  post-processed like any other material in the world. This is the renderer's
-  inbound counterpart of the external-image path engine frames leave through.
-- **Input reaches the surface through the world.** A ray from the player's
-  crosshair, cursor, or hand that hits a surface's mesh becomes a UV coordinate
-  and then a pointer event in the surface's coordinates, so React Three Fiber's
-  raycasting and `onClick` work unchanged. A surface the player is using takes
-  keyboard and controller focus until released.
+  own GPU device (the Dawn device of Phase 8 of the React Native SDK plan for
+  WebGPU content) into a small ring of textures whose memory the engine
+  shares: IOSurface on macOS, DMA-BUF or Vulkan external memory on Linux. GPU
+  fences, shared events on Metal and semaphores on Vulkan, order each
+  texture's writes before the engine's reads. Each engine frame samples the
+  newest finished texture and never waits for one, so a slow or failing
+  surface cannot stall or corrupt the engine's frame.
+- **Materials sample external textures.** The renderer imports a shared
+  texture as a material input, so a surface is lit, reflected, tone-mapped,
+  and post-processed like any other material. This is the renderer's inbound
+  counterpart of the external-image path engine frames leave through.
+- **Input reaches the surface through the scene.** A ray from the player's
+  crosshair, cursor, or hand that hits a surface's mesh becomes a UV
+  coordinate and then a pointer event in the surface's coordinates, so React
+  Three Fiber's raycasting and `onClick` work unchanged. A surface the player
+  is using takes keyboard and controller focus until released.
 - **Lifecycle follows visibility.** A surface starts when it may be seen,
   lowers its rate and resolution with distance, suspends when unseen, and is
   torn down when unloaded.
-- **Outcomes are commands.** A surface reports a result -- a score, a puzzle
-  solved -- through `useWorldCommands`; an authoritative server treats such
-  commands as untrusted input and validates them.
+- **Outcomes are ordinary JavaScript.** The surface is a root of the same
+  application, so it reports a result, such as a score or a solved puzzle, to
+  the game's state directly.
 
 Spatial audio from a surface waits for a Web Audio plan.
 
 Gate: on macOS and Linux x86_64, a React Three Fiber minigame on an in-world
-computer screen is playable from the world with the crosshair and from the
-keyboard, renders lit and post-processed with the world, keeps the world at its
-full frame rate while the minigame renders at its own, suspends when the screen
-is unseen, and sends its score to the world as a command applied on the next
-tick.
-
+computer screen is playable with the crosshair and from the keyboard, renders
+lit and post-processed with the scene, keeps the engine at its full frame rate
+while the minigame renders at its own, suspends when the screen is unseen, and
+reports its score to the game's state.

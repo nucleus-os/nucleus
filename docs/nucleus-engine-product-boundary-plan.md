@@ -26,7 +26,7 @@ The open tier is the platform:
   `NucleusDesktop`, `NucleusFoundation`, `NucleusSessionProtocol`, the render
   core with its Skia and text bridges, and the application hosts;
 - the React Native platform: `NucleusReactRuntime`, the `@nucleus-os` npm
-  packages, and the Nitro fork with its contexts, commands, and editor proxy;
+  packages, and the Nitro fork with its Worklets support;
 - `NucleusTerminal`, the terminal component;
 - `NucleusGPU`, the GPU layer: its math, the `GPUDevice` API, the Metal and
   Vulkan backends, GPU profiling, and the Slang compiler with its build
@@ -39,16 +39,15 @@ The source-available tier is the engine runtime and what projects compile
 against:
 
 - `NucleusEngine`: scene, assets, bake, the renderer and its shaders, the
-  world runtime, physics and audio, the gameplay script runtime, typed
+  frame loop, physics and audio, the engine's Nitro objects and views, typed
   shaders, gameplay foundations, and the content-authoring libraries;
-- the `@nucleus-engine` npm packages: the gameplay reconciler and the script
-  and editor-extension APIs;
-- the project, scene, and prefab formats, command declarations, and the
-  engine's samples and project templates.
+- the `@nucleus-engine` npm packages: the engine's specs and TypeScript
+  declarations, its React components, and the placement library;
+- the project format, and the engine's samples and project templates.
 
 The closed tier is the engine's tools:
 
-- the `nucleus` tool and its MCP server;
+- the `nucleus` tool;
 - the engine editor, including the code editor;
 - the asset forge;
 - the services that license and deliver the engine.
@@ -282,7 +281,7 @@ Worker on Nucleus's own domain, both defined in the engine repository.
   - the Swift source archive with its checksum, the manifest, and the release
     metadata;
   - the npm tarballs;
-  - from Phase 11 of the projects and editor plan on, the signed `nucleus`
+  - from Phase 9 of the projects and editor plan on, the signed `nucleus`
     tool and editor;
   - last, the listings that name them, so no listing names an object that is
     not yet readable.
