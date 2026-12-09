@@ -11,53 +11,52 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// GitCommit makes one commit of a remote available in a shared bare repository
-// and returns that repository. A commit hash names its whole tree, so the
-// fetched objects are their own verification.
-func GitCommit(ctx context.Context, remote, commit string) (string, error) {
+// ExportCommit writes the tree of one commit of a remote to a new
+// directory. The commit is fetched once into its own bare repository in the
+// account cache; a commit hash names its whole tree, so the fetched objects
+// are their own verification.
+func ExportCommit(ctx context.Context, remote, commit, destination string) error {
 	if !commitPattern.MatchString(commit) {
-		return "", fmt.Errorf("invalid pinned commit %q for %s", commit, remote)
+		return fmt.Errorf("invalid pinned commit %q for %s", commit, remote)
 	}
-	account, err := CacheRoot()
+	store, err := cache.Open("git")
 	if err != nil {
-		return "", err
+		return err
 	}
 	name := sha256.Sum256([]byte(remote))
-	repository := filepath.Join(account, "git", hex.EncodeToString(name[:16]))
-	if err := os.MkdirAll(filepath.Dir(repository), 0700); err != nil {
-		return "", err
-	}
-	unlock, err := lock(repository + ".lock")
+	lease, err := store.Use(ctx, hex.EncodeToString(name[:12])+"-"+commit,
+		func(repository string) bool {
+			_, err := git(ctx, repository, "cat-file", "-e", commit+"^{commit}")
+			return err == nil
+		},
+		func(repository string) error {
+			if _, err := git(ctx, "", "init", "--quiet", "--bare", repository); err != nil {
+				return err
+			}
+			if _, err := git(ctx, repository, "fetch", "--quiet", "--depth=1", "--no-tags", remote, commit); err != nil {
+				return fmt.Errorf("fetch %s at %s: %w", remote, commit, err)
+			}
+			if _, err := git(ctx, repository, "cat-file", "-e", commit+"^{commit}"); err != nil {
+				return fmt.Errorf("%s did not provide commit %s", remote, commit)
+			}
+			return nil
+		})
 	if err != nil {
-		return "", err
+		return err
 	}
-	defer unlock()
-	if _, err := os.Stat(filepath.Join(repository, "HEAD")); err != nil {
-		if _, err := git(ctx, "", "init", "--quiet", "--bare", repository); err != nil {
-			return "", err
-		}
-	}
-	if _, err := git(ctx, repository, "cat-file", "-e", commit+"^{commit}"); err == nil {
-		return repository, nil
-	}
-	if _, err := git(ctx, repository, "fetch", "--quiet", "--depth=1", "--no-tags", remote, commit); err != nil {
-		return "", fmt.Errorf("fetch %s at %s: %w", remote, commit, err)
-	}
-	if _, err := git(ctx, repository, "cat-file", "-e", commit+"^{commit}"); err != nil {
-		return "", fmt.Errorf("%s did not provide commit %s", remote, commit)
-	}
-	return repository, nil
+	defer lease.Release()
+	return export(ctx, lease.Path, commit, destination)
 }
 
-// Export writes the tree of a fetched commit to a new directory.
-func Export(ctx context.Context, repository, commit, destination string) error {
+func export(ctx context.Context, repository, commit, destination string) error {
 	if err := os.MkdirAll(destination, 0755); err != nil {
 		return err
 	}

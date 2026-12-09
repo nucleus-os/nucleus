@@ -10,49 +10,50 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
-	"syscall"
+
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
-// CacheRoot is the account cache shared by every checkout of this user.
-func CacheRoot() (string, error) {
-	account, err := os.UserCacheDir()
+// Fetch leases a file pinned by SHA-256 in the account cache's downloads,
+// fetching it on a miss. The caller reads it at the lease's path and
+// releases the lease when done.
+func Fetch(ctx context.Context, url, sum string) (cache.Lease, error) {
+	if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
+		return cache.Lease{}, fmt.Errorf("invalid pinned SHA-256 %q", sum)
+	}
+	store, err := cache.Open("downloads")
 	if err != nil {
-		return "", err
+		return cache.Lease{}, err
 	}
-	if runtime.GOOS == "darwin" {
-		return filepath.Join(account, "Nucleus", "Collider"), nil
-	}
-	return filepath.Join(account, "nucleus", "collider"), nil
+	return store.Use(ctx, sum,
+		func(path string) bool { return verify(path, sum) == nil },
+		func(staging string) error { return fetch(ctx, url, sum, staging) })
 }
 
-// Download acquires a file pinned by SHA-256 through the account cache and
-// stages a verified copy at destination.
+// Download stages a verified copy of a pinned file at destination.
 func Download(ctx context.Context, url, sum, destination string) error {
-	if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
-		return fmt.Errorf("invalid pinned SHA-256 %q", sum)
-	}
-	account, err := CacheRoot()
+	lease, err := Fetch(ctx, url, sum)
 	if err != nil {
 		return err
 	}
-	root := filepath.Join(account, "downloads")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return err
-	}
-	blob := filepath.Join(root, sum)
-	unlock, err := lock(blob + ".lock")
+	defer lease.Release()
+	return copyVerified(lease.Path, sum, destination)
+}
+
+func verify(path, sum string) error {
+	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	if copyVerified(blob, sum, destination) == nil {
-		return nil
-	}
-	if err := fetch(ctx, url, sum, blob); err != nil {
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
 		return err
 	}
-	return copyVerified(blob, sum, destination)
+	if hex.EncodeToString(hash.Sum(nil)) != sum {
+		return fmt.Errorf("%s does not match sha256:%s", path, sum)
+	}
+	return nil
 }
 
 func fetch(ctx context.Context, url, sum, destination string) error {
@@ -95,17 +96,4 @@ func writeVerified(input io.Reader, sum, destination string) error {
 		return fmt.Errorf("download does not match sha256:%s", sum)
 	}
 	return os.Rename(staging.Name(), destination)
-}
-
-// lock holds an exclusive kernel lock on path until the returned function runs.
-func lock(path string) (func(), error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
-		file.Close()
-		return nil, err
-	}
-	return func() { file.Close() }, nil
 }

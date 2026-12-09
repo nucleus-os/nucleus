@@ -85,12 +85,8 @@ func Task() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			repository, err := acquire.GitCommit(ctx, Remote, pinned)
-			if err != nil {
-				return nil, err
-			}
 			source := filepath.Join(directory, "tracy")
-			if err := acquire.Export(ctx, repository, pinned, source); err != nil {
+			if err := acquire.ExportCommit(ctx, Remote, pinned, source); err != nil {
 				return nil, fmt.Errorf("acquire Tracy %s: %w", pinned, err)
 			}
 			variables := []string{"PATH=/usr/bin:/bin", "HOME=" + directory, "CC=clang-21", "CXX=clang++-21"}

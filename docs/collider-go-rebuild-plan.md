@@ -524,6 +524,18 @@ changed role-specific manifest metadata. Imported results stay scoped to that
 run. Trusted publishing and release assembly accept only the protected-main
 evidence required by the [CI architecture](ci-architecture.md).
 
+Current evidence. `internal/cache` is the one account cache store:
+downloads, per-commit Git repositories, product payloads, and installed
+Android Swift SDKs are entries named by content, installed into a staging
+path and renamed into place under an exclusive lease, used under a shared
+one, and reclaimed least recently used first toward one 32 GiB budget after
+every command that fills the cache. Two users that find an entry missing
+release their shared leases before installing, so they cannot deadlock.
+`collider cache usage` lists the entries and `collider cache prune
+[--budget]` reclaims on request. Tests show one install across sixteen
+concurrent users and that pruning skips a leased entry until its release.
+The two-worktree, killed-owner, and contributor-handoff checks remain.
+
 **Gate.** Run two worktrees while one builds and the other cleans or exceeds
 its cache budget, then kill an owner and verify that its unused entries become
 reclaimable. A contributor run that changes a Linux SDK payload builds the

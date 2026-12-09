@@ -1,22 +1,107 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"runtime/debug"
 
 	"github.com/spf13/cobra"
+
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
+
+// fillsCache marks a command that can add to the account cache; after it
+// ends, successfully or not, idle entries are reclaimed toward the budget.
+const fillsCache = "fills-cache"
 
 func main() {
 	root := &cobra.Command{Use: "collider", SilenceUsage: true}
 	root.AddCommand(
 		buildCommand(), testCommand(), planCommand(), generateCommand(), runCommand(), setupCommand(),
-		runsCommand(), logsCommand(), ciCommand(),
+		runsCommand(), logsCommand(), cacheCommand(), ciCommand(),
 	)
+	markFillers(root)
 	if info, ok := debug.ReadBuildInfo(); ok {
 		root.Version = info.GoVersion
 	}
-	if err := root.Execute(); err != nil {
+	executed, err := root.ExecuteC()
+	if executed != nil && executed.Annotations[fillsCache] == "true" {
+		if pruneErr := pruneAccount(cache.Budget); pruneErr != nil {
+			fmt.Fprintf(os.Stderr, "warning: reclaim the account cache: %v\n", pruneErr)
+		}
+	}
+	if err != nil {
 		os.Exit(1)
 	}
+}
+
+// markFillers annotates the commands that fetch or execute.
+func markFillers(command *cobra.Command) {
+	for _, child := range command.Commands() {
+		switch child.Name() {
+		case "build", "test", "generate", "run", "fetch", "materialize-sdk":
+			if child.Annotations == nil {
+				child.Annotations = map[string]string{}
+			}
+			child.Annotations[fillsCache] = "true"
+		}
+		markFillers(child)
+	}
+}
+
+func cacheCommand() *cobra.Command {
+	command := &cobra.Command{Use: "cache", Short: "Inspect and reclaim the account cache"}
+	var budget int64
+	prune := &cobra.Command{
+		Use:   "prune",
+		Short: "Reclaim idle account cache entries, least recently used first, to a byte budget",
+		Long: "Collider reclaims idle entries toward its budget after every command that " +
+			"fills the cache; prune does so on request, to that budget or a smaller one. " +
+			"Entries a running command holds stay.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			stores, err := cache.Account()
+			if err != nil {
+				return err
+			}
+			total, err := cache.Prune(budget, stores...)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "the account cache holds %d bytes\n", total)
+			return nil
+		},
+	}
+	prune.Flags().Int64Var(&budget, "budget", cache.Budget, "Byte budget to reclaim toward")
+	usage := &cobra.Command{
+		Use:   "usage",
+		Short: "Show the account cache's entries, least recently used first",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			stores, err := cache.Account()
+			if err != nil {
+				return err
+			}
+			entries, total, err := cache.Entries(stores...)
+			if err != nil {
+				return err
+			}
+			for _, entry := range entries {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  %12d  %s\n", entry.Used.UTC().Format("2006-01-02T15:04:05Z"), entry.Size, entry.Path)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%d bytes of a %d byte budget\n", total, cache.Budget)
+			return nil
+		},
+	}
+	command.AddCommand(prune, usage)
+	return command
+}
+
+func pruneAccount(budget int64) error {
+	stores, err := cache.Account()
+	if err != nil {
+		return err
+	}
+	_, err = cache.Prune(budget, stores...)
+	return err
 }

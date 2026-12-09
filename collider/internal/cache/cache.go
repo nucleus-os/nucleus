@@ -1,0 +1,276 @@
+// Package cache is the account cache every checkout of this user shares:
+// downloads, Git mirrors, product payloads, and installed SDKs, each entry
+// named by its content. An entry is installed and evicted under an exclusive kernel lock
+// on its lock file and used under a shared one, so reclamation never removes
+// an entry a command is installing or reading, including between its lookup
+// and its use. Idle entries are reclaimed in least-recently-used order
+// toward one byte budget for the whole cache.
+package cache
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Budget is the account cache's byte budget.
+const Budget int64 = 32 << 30
+
+// Sections are the cache's content stores.
+var Sections = []string{"downloads", "git", "products", "swift-android-sdk"}
+
+// lockSuffix names an entry's lock file, which persists so admission and
+// eviction always coordinate on one inode.
+const lockSuffix = ".lock"
+
+// Root is the account cache directory.
+func Root() (string, error) {
+	account, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(account, "Nucleus", "Collider"), nil
+	}
+	return filepath.Join(account, "nucleus", "collider"), nil
+}
+
+// Store is one section of the account cache.
+type Store struct{ root string }
+
+// Open returns the named section of the account cache.
+func Open(section string) (Store, error) {
+	root, err := Root()
+	if err != nil {
+		return Store{}, err
+	}
+	return At(filepath.Join(root, section)), nil
+}
+
+// At returns a store rooted at directory.
+func At(directory string) Store { return Store{root: directory} }
+
+// Lease holds an entry in use; reclamation skips it until Release.
+type Lease struct {
+	// Path is the entry's file or directory.
+	Path string
+	file *os.File
+}
+
+// Release ends the lease.
+func (l Lease) Release() { l.file.Close() }
+
+// Use leases the entry name, installing it first when valid reports it
+// absent or damaged. install receives a staging path beside the entry and
+// fills it; the store renames it into place, so a completed entry appears
+// atomically. Use touches the entry, recording it as recently used.
+func (s Store) Use(ctx context.Context, name string, valid func(path string) bool, install func(staging string) error) (Lease, error) {
+	if name == "" || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
+		return Lease{}, fmt.Errorf("invalid cache entry name %q", name)
+	}
+	if err := os.MkdirAll(s.root, 0700); err != nil {
+		return Lease{}, err
+	}
+	path := filepath.Join(s.root, name)
+	file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return Lease{}, err
+	}
+	for {
+		// A shared lease suffices to use a valid entry.
+		if err := flock(ctx, file, syscall.LOCK_SH); err != nil {
+			file.Close()
+			return Lease{}, err
+		}
+		if valid(path) {
+			now := time.Now()
+			_ = os.Chtimes(path, now, now)
+			return Lease{Path: path, file: file}, nil
+		}
+		// Installing needs the entry to itself. Two users that both found
+		// it invalid would deadlock converting their shared locks, so the
+		// shared lock goes first, and the entry is checked again once held
+		// exclusively: another user may have installed it meanwhile.
+		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_UN); err != nil {
+			file.Close()
+			return Lease{}, err
+		}
+		if err := flock(ctx, file, syscall.LOCK_EX); err != nil {
+			file.Close()
+			return Lease{}, err
+		}
+		if !valid(path) {
+			if err := s.install(path, install); err != nil {
+				file.Close()
+				return Lease{}, err
+			}
+		}
+	}
+}
+
+func (s Store) install(path string, install func(string) error) error {
+	if err := os.RemoveAll(path); err != nil {
+		return err
+	}
+	staging, err := os.MkdirTemp(s.root, ".install-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	entry := filepath.Join(staging, "entry")
+	if err := install(entry); err != nil {
+		return err
+	}
+	return os.Rename(entry, path)
+}
+
+// flock takes how on file, waiting without blocking a signal or the
+// context's cancellation.
+func flock(ctx context.Context, file *os.File, how int) error {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		err := syscall.Flock(int(file.Fd()), how|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// Entry is one cached entry, as prune sees it.
+type Entry struct {
+	Path string
+	Size int64
+	Used time.Time
+}
+
+// Entries lists the stores' entries, least recently used first.
+func Entries(stores ...Store) ([]Entry, int64, error) {
+	var entries []Entry
+	var total int64
+	for _, store := range stores {
+		listing, err := os.ReadDir(store.root)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, item := range listing {
+			name := item.Name()
+			if strings.HasPrefix(name, ".") || strings.HasSuffix(name, lockSuffix) {
+				continue
+			}
+			path := filepath.Join(store.root, name)
+			info, err := os.Lstat(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, 0, err
+			}
+			size, err := diskSize(path)
+			if err != nil {
+				return nil, 0, err
+			}
+			total += size
+			entries = append(entries, Entry{path, size, info.ModTime()})
+		}
+	}
+	slices.SortStableFunc(entries, func(left, right Entry) int { return left.Used.Compare(right.Used) })
+	return entries, total, nil
+}
+
+// Prune reclaims idle entries of the stores, least recently used first,
+// until they fit budget. An entry in use is skipped; a later prune reclaims
+// it once its users finish. It returns the bytes the stores still hold.
+func Prune(budget int64, stores ...Store) (int64, error) {
+	entries, total, err := Entries(stores...)
+	if err != nil {
+		return 0, err
+	}
+	for _, entry := range entries {
+		if total <= budget {
+			break
+		}
+		removed, err := evict(entry)
+		if err != nil {
+			return total, err
+		}
+		if removed {
+			total -= entry.Size
+		}
+	}
+	return total, nil
+}
+
+// Account returns every section of the account cache.
+func Account() ([]Store, error) {
+	root, err := Root()
+	if err != nil {
+		return nil, err
+	}
+	stores := make([]Store, len(Sections))
+	for i, section := range Sections {
+		stores[i] = At(filepath.Join(root, section))
+	}
+	return stores, nil
+}
+
+func evict(entry Entry) (bool, error) {
+	file, err := os.OpenFile(entry.Path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	// A user that touched the entry after listing keeps it.
+	info, err := os.Lstat(entry.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.ModTime().Equal(entry.Used) {
+		return false, nil
+	}
+	return true, os.RemoveAll(entry.Path)
+}
+
+func diskSize(path string) (int64, error) {
+	var size int64
+	err := filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type().IsRegular() {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			size += info.Size()
+		}
+		return nil
+	})
+	return size, err
+}

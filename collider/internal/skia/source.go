@@ -50,11 +50,7 @@ func ParseDEPS(data []byte) ([]Dependency, error) {
 // StageSource writes Skia at commit and the selected DEPS checkouts into a
 // new directory. Every selected path must be pinned by DEPS at that commit.
 func StageSource(ctx context.Context, commit string, selected []string, destination string) error {
-	repository, err := acquire.GitCommit(ctx, Remote, commit)
-	if err != nil {
-		return err
-	}
-	if err := acquire.Export(ctx, repository, commit, destination); err != nil {
+	if err := acquire.ExportCommit(ctx, Remote, commit, destination); err != nil {
 		return err
 	}
 	deps, err := os.ReadFile(filepath.Join(destination, "DEPS"))
@@ -74,11 +70,7 @@ func StageSource(ctx context.Context, commit string, selected []string, destinat
 		if !ok {
 			return fmt.Errorf("Skia %s DEPS does not pin %s", commit, path)
 		}
-		repository, err := acquire.GitCommit(ctx, dependency.Remote, dependency.Commit)
-		if err != nil {
-			return err
-		}
-		if err := acquire.Export(ctx, repository, dependency.Commit, filepath.Join(destination, dependency.Path)); err != nil {
+		if err := acquire.ExportCommit(ctx, dependency.Remote, dependency.Commit, filepath.Join(destination, dependency.Path)); err != nil {
 			return err
 		}
 	}

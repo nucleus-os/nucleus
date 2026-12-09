@@ -78,10 +78,12 @@ func Host(name, manifest, prebuilt string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			sdks, err := sdk.install(ctx, env, ndk, revision)
+			installed, err := sdk.install(ctx, env, ndk, revision)
 			if err != nil {
 				return nil, err
 			}
+			defer installed.Release()
+			sdks := installed.Path
 			skiaTree, err := env.Tree(ctx, prebuilt)
 			if err != nil {
 				return nil, err

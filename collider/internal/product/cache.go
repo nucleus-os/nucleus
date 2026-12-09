@@ -2,35 +2,31 @@ package product
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
-	"time"
 
 	"github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 )
 
 // MaterializeCached stages a verified OCI layer from the account cache. The
 // caller supplies the descriptor from verified product metadata.
 func MaterializeCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination string) error {
-	account, err := acquire.CacheRoot()
+	root, err := cache.Root()
 	if err != nil {
 		return err
 	}
-	root := filepath.Join(account, "products")
-	if err := materializeCached(ctx, source, descriptor, destination, root); err != nil {
-		return err
-	}
-	return prunePayloads(root, payloadCacheBudget)
+	return materializeCached(ctx, source, descriptor, destination, filepath.Join(root, "products"))
 }
 
+// materializeCached stages descriptor's payload at destination through the
+// payload store at root, fetching it from source on a miss or when the
+// cached copy fails verification.
 func materializeCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination, root string) error {
 	if err := descriptor.Digest.Validate(); err != nil {
 		return err
@@ -38,47 +34,14 @@ func materializeCached(ctx context.Context, source content.Fetcher, descriptor o
 	if descriptor.Digest.Algorithm() != digest.SHA256 {
 		return fmt.Errorf("unsupported product layer digest %s", descriptor.Digest)
 	}
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return err
-	}
-	blob := filepath.Join(root, descriptor.Digest.Encoded())
-	lease, err := os.OpenFile(blob+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	lease, err := cache.At(root).Use(ctx, descriptor.Digest.Encoded(),
+		func(blob string) bool { return verifyCachedBlob(blob, descriptor) == nil },
+		func(staging string) error { return Materialize(ctx, source, descriptor, staging) })
 	if err != nil {
 		return err
 	}
-	defer lease.Close()
-	if err := lockBlob(ctx, lease); err != nil {
-		return err
-	}
-	if err := verifyCachedBlob(blob, descriptor); err != nil {
-		if err := Materialize(ctx, source, descriptor, blob); err != nil {
-			return err
-		}
-	}
-	if err := Materialize(ctx, cachedBlob(blob), descriptor, destination); err != nil {
-		return err
-	}
-	now := time.Now()
-	return os.Chtimes(blob, now, now)
-}
-
-func lockBlob(ctx context.Context, lease *os.File) error {
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		err := syscall.Flock(int(lease.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-	}
+	defer lease.Release()
+	return Materialize(ctx, cachedBlob(lease.Path), descriptor, destination)
 }
 
 func verifyCachedBlob(path string, descriptor oci.Descriptor) error {

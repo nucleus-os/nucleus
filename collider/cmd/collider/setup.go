@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
@@ -142,11 +142,11 @@ func requireDebian() error {
 
 // toolchainPrefix is where setup installs the pinned Swift toolchain.
 func toolchainPrefix(baseline role.Baseline) (string, error) {
-	cache, err := acquire.CacheRoot()
+	root, err := cache.Root()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(cache, "toolchains", "swift-"+baseline.SwiftLinux[:16]), nil
+	return filepath.Join(root, "toolchains", "swift-"+baseline.SwiftLinux[:16]), nil
 }
 
 func run(cmd *cobra.Command, directory, name string, args ...string) error {
