@@ -96,7 +96,7 @@ jobs:
       - name: Produce this role's products
         uses: ./.github/actions/products
         with:
-          tasks: sdk.consumer.macos-arm64 sdk.docs vulkan.generated-check
+          tasks: sdk.consumer.macos-arm64 sdk.release vulkan.generated-check
           token: ${{ secrets.GITHUB_TOKEN }}
 
   products-linux-consumer:
@@ -160,7 +160,7 @@ jobs:
           git submodule update --init -- swift-tracy/third-party/tracy
           tools/collider-go-launcher.sh build --fetch-only --explain-identity \
             --plan "$RUNNER_TEMP/plan-${{ matrix.role }}.json" \
-            --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" 'sdk.consumer.*' sdk.docs '*.generated-check'
+            --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" 'sdk.consumer.*' sdk.release '*.generated-check'
           tools/collider-go-launcher.sh sdk materialize "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
           python3 -I - "$RUNNER_TEMP/plan-${{ matrix.role }}.json" <<'PY'
           import json

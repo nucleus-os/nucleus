@@ -6,6 +6,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
+	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
@@ -37,6 +38,7 @@ func Tasks() []task.Task {
 		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, "sdk.export"),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, "sdk.export"),
 		docc.Site("sdk.docs", "sdk.export"),
+		release.Release("sdk.release", "sdk.export", "sdk.docs"),
 		vulkan.Generate("vulkan.generate"),
 		generated.Check("vulkan.generated-check", "vulkan.generate", role.MacOS, []string{vulkan.Bindings}),
 		wayland.Generate("wayland.generate"),
