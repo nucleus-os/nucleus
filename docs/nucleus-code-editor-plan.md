@@ -517,8 +517,9 @@ a launched game can both be stopped.
   adapter, under Bun. It attaches over the Chrome DevTools Protocol to the
   runtime's Hermes runtimes through Metro's inspector proxy: the React Native
   runtimes Phase 4 of the React Native development mode plan registers, and
-  each engine's render-thread runtime, which registers as a target of its own
-  with this phase. Breakpoints map to TypeScript sources through the bundle's
+  each engine's render-thread runtime, which Phase 1 of the
+  [engine developer tools plan](nucleus-engine-devtools-plan.md) registers as
+  a target of its own. Breakpoints map to TypeScript sources through the bundle's
   source maps. A paused render-thread runtime stops its engine's frame loop,
   and its views keep presenting their last frame.
 

@@ -164,23 +164,29 @@ Linux SDK above.
    editor that hosts the running application and writes scene edits back to
    source, addons, export, and published tools, with Cutaway and Homo
    Infinitus as projects.
-10. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
+10. Complete the [engine developer tools](nucleus-engine-devtools-plan.md):
+    native panels over the Chrome DevTools Protocol and React DevTools'
+    bridge, in the editor and as an overlay on development builds: the React
+    tree, a console, frame counters, and one timeline of engine, GPU,
+    JavaScript, and React events. Its Phase 1 lands with projects and editor
+    Phase 4.
+11. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
     whose deferral ends with the engine core and hosted CI plans, then Phase 3
     of the [platform reach plan](nucleus-platform-reach-plan.md): the engine,
     the `nucleus` tool, and the editor on Windows x86_64, with ConPTY
     terminals and Authenticode-signed exports.
-11. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+12. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
     skeletal animation and its control with first-person view models, piloted
     walking machines, driven vehicles, and buoyant aircraft; navigation and
     crowds; combat queries and abilities; visual effects; a wind field and
     environment, streamed terrain, cloud, translucent growth, and
     thermal view rendering; spatial audio with dialogue; and seeded stage
     generation with sweeps over seeds, proven in a playable generated run.
-12. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+13. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
     procedural modeling in TypeScript, look-development captures and metrics,
     spatial queries and rule placement, scene checks, variant contact sheets,
     and art direction.
-13. Phases 4 through 6 of the platform reach plan: iOS and iPadOS through a
+14. Phases 4 through 6 of the platform reach plan: iOS and iPadOS through a
     UIKit host, Android on the mobile tier, and Windows and Linux on arm64. Its
     console phases are deferred (see Deferred product plans).
 

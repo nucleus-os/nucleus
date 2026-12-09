@@ -40,7 +40,8 @@ against:
 
 - `NucleusEngine`: scene, assets, bake, the renderer and its shaders, the
   frame loop, physics and audio, the engine's Nitro objects and views, typed
-  shaders, gameplay foundations, and the content-authoring libraries;
+  shaders, gameplay foundations, the content-authoring libraries, and the
+  developer tools that development builds carry;
 - the `@nucleus-engine` npm packages: the engine's specs and TypeScript
   declarations, its React components, and the placement library;
 - the project format, and the engine's samples and project templates.

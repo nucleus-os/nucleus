@@ -136,9 +136,10 @@ depth-tested against the scene; 2D annotations draw in NucleusUI from the
 camera the runtime publishes. Clicking in the scene view selects the entity
 under the cursor and its source element.
 
-The hierarchy is the application's React tree, read from the React DevTools
-backend the React Native runtime already runs, through Metro's inspector
-proxy; selecting an element highlights the entities it created. The inspector
+The hierarchy is the application's React tree, read through the React
+DevTools client of Phase 1 of the
+[engine developer tools plan](nucleus-engine-devtools-plan.md), which lands
+with this phase; selecting an element highlights the entities it created. The inspector
 shows the selected element's props, and the asset browser lists the project's
 cooked outputs. Pausing stops every engine's frame loop while its views keep
 their last frame; restarting reloads the bundle. A native change rebuilds and
