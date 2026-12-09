@@ -305,3 +305,66 @@ jobs:
               assert linux[task] == macos[task], task
               print(task, linux[task][0], linux[task][2])
           PY
+
+  # A pull request builds the same chain with read-only permissions. A
+  # product it changes travels to the dependent jobs of this run as a
+  # handoff artifact, never through the product store.
+  contributor-linux:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    # A changed product compiles from source.
+    timeout-minutes: 90
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build this role's products for the run
+        uses: ./.github/actions/products
+        with:
+          mode: contributor
+          tasks: swift-manifest.linux-x86_64 sdk.skia-bundle.linux wayland.generated-check cef.linux-x86_64
+          handoff: handoff-linux
+
+  contributor-macos:
+    needs: contributor-linux
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: xcode-27
+    # A changed product compiles from source.
+    timeout-minutes: 90
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build this role's products for the run
+        uses: ./.github/actions/products
+        with:
+          mode: contributor
+          tasks: sdk.consumer.macos-arm64 sdk.release-check.macos-arm64 vulkan.generated-check cef.macos-arm64 test.core.macos-arm64
+          handoff: handoff-macos
+          import-handoffs: handoff-*
+
+  contributor-linux-consumer:
+    needs: contributor-macos
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    # A changed product compiles from source.
+    timeout-minutes: 90
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build this role's products for the run
+        uses: ./.github/actions/products
+        with:
+          mode: contributor
+          tasks: sdk.consumer.linux-x86_64 sdk.release-check.linux-x86_64
+          import-handoffs: handoff-*

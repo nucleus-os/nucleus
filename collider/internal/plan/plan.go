@@ -45,6 +45,9 @@ type Options struct {
 	// DryRun resolves without executing: a miss reports that it would
 	// execute, and its dependents that they wait on it.
 	DryRun bool
+	// Handoff answers misses of tasks another role produces with the
+	// results an earlier job of the same contributor run exported.
+	Handoff *product.Handoff
 	// Test narrows the selected test tasks.
 	Test task.TestSelection
 	Log  io.Writer
@@ -82,6 +85,7 @@ type Timing struct {
 const (
 	StateHit        = "hit"
 	StateCached     = "cached"
+	StateHanded     = "handed off"
 	StatePending    = "would execute"
 	StateWaiting    = "waiting"
 	StateExecuted   = "executed"
@@ -98,6 +102,7 @@ type planner struct {
 	order   []string
 	remote  map[string]product.VerifiedProduct
 	cached  map[string]product.LocalResult
+	handed  map[string]product.HandedResult
 	local   map[string]map[string]string
 	// lookup finds a key's verified product, and observe reads this host's
 	// tool facts.
@@ -116,6 +121,33 @@ func (session Session) Fetch(ctx context.Context, task, slot string) (string, er
 // Close removes the session's local outputs.
 func (session Session) Close() error {
 	return os.RemoveAll(session.planner.work)
+}
+
+// Export writes the results this host produced and did not publish, those
+// keyed by the declared toolchains, to the handoff at directory, for the
+// dependent jobs of the same contributor run.
+func (session Session) Export(ctx context.Context, directory string) error {
+	p := session.planner
+	for _, name := range p.order {
+		result := p.results[name]
+		if result.Role != p.host || result.Local || result.Subject != "" ||
+			(result.State != StateExecuted && result.State != StateCached) {
+			continue
+		}
+		outputs := make(map[string]string, len(result.Outputs))
+		for slot := range result.Outputs {
+			path, err := p.fetch(ctx, name, slot)
+			if err != nil {
+				return err
+			}
+			outputs[slot] = path
+		}
+		if err := product.Export(directory, result.Key, name, outputs); err != nil {
+			return err
+		}
+		fmt.Fprintf(p.Log, "%-30s %s  exported\n", name, result.Key[:12])
+	}
+	return nil
 }
 
 // Results reports every selected task in dependency order, including fetch
@@ -156,6 +188,7 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		results: make(map[string]*Result),
 		remote:  make(map[string]product.VerifiedProduct),
 		cached:  make(map[string]product.LocalResult),
+		handed:  make(map[string]product.HandedResult),
 		local:   make(map[string]map[string]string),
 	}
 	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
@@ -370,6 +403,16 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if expected == nil {
 		result.State = "missing"
 	}
+	// An earlier job of this contributor run produced it.
+	if handed, ok := p.handoffResult(key); ok && t.Role != p.host && expected == nil {
+		for slot, descriptor := range handed.Outputs {
+			result.Outputs[slot] = descriptor.Digest.String()
+		}
+		result.State = StateHanded
+		p.handed[t.Name] = handed
+		p.log(result)
+		return result, nil
+	}
 	if p.Reproduce && expected == nil {
 		return result, fmt.Errorf("product %s is %s; reproduction compares against stored products", key, result.Miss)
 	}
@@ -538,6 +581,23 @@ func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) 
 		p.local[task][slot] = path
 		return path, nil
 	}
+	if handed, ok := p.handed[task]; ok {
+		descriptor, ok := handed.Outputs[slot]
+		if !ok {
+			return "", fmt.Errorf("%s has no output %q", task, slot)
+		}
+		if err := os.MkdirAll(directory, 0700); err != nil {
+			return "", err
+		}
+		if err := p.Handoff.Materialize(ctx, descriptor, path); err != nil {
+			return "", fmt.Errorf("stage handed-off %s output %s: %w", task, slot, err)
+		}
+		if p.local[task] == nil {
+			p.local[task] = make(map[string]string)
+		}
+		p.local[task][slot] = path
+		return path, nil
+	}
 	verified, ok := p.remote[task]
 	if !ok {
 		return "", fmt.Errorf("%s was not resolved", task)
@@ -570,4 +630,11 @@ func fileDigest(path string) (digest.Digest, error) {
 	}
 	defer file.Close()
 	return digest.FromReader(file)
+}
+
+func (p *planner) handoffResult(key string) (product.HandedResult, bool) {
+	if p.Handoff == nil {
+		return product.HandedResult{}, false
+	}
+	return p.Handoff.Result(key)
 }

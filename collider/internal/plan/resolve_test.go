@@ -19,35 +19,7 @@ import (
 // the declared key; a host that differs keys them by its own toolchains, can
 // never publish them, and still reuses them on the next run.
 func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
-	cache := t.TempDir()
-	t.Setenv("HOME", cache)
-	t.Setenv("XDG_CACHE_HOME", cache)
-	root := t.TempDir()
-	write := func(path, body string) {
-		t.Helper()
-		path = filepath.Join(root, path)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("collider/roles.json", `{"linux-x86_64":{"system":"ubuntu","packages":{"clang-21":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
-	write("swift-sdk/toolchain-inputs.json", `{"linuxToolchain":{"sha256":"`+strings.Repeat("a", 64)+`"}}`)
-	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
-	write("collider/internal/recipe/recipe.go", "package recipe\n")
-	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
-		command := exec.Command("git", args...)
-		command.Dir = root
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, output)
-		}
-	}
-	baseline, err := role.Load(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root, baseline := planWorkspace(t)
 	executions := 0
 	recipe := task.Task{
 		Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
@@ -105,5 +77,110 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	}
 	if _, err := resolve(Options{FetchOnly: true}); err == nil || !strings.Contains(err.Error(), "fetch-only") {
 		t.Fatalf("a fetch-only run accepted a local result: %v", err)
+	}
+}
+
+// planWorkspace is a checkout with one recipe package, declared roles, and
+// a fresh account cache.
+func planWorkspace(t *testing.T) (string, role.Baseline) {
+	t.Helper()
+	cache := t.TempDir()
+	t.Setenv("HOME", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	root := t.TempDir()
+	write := func(path, body string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("collider/roles.json", `{"linux-x86_64":{"system":"ubuntu","packages":{"clang-21":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
+	write("swift-sdk/toolchain-inputs.json", `{"linuxToolchain":{"sha256":"`+strings.Repeat("a", 64)+`"}}`)
+	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
+	write("collider/internal/recipe/recipe.go", "package recipe\n")
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
+		command := exec.Command("git", args...)
+		command.Dir = root
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	baseline, err := role.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, baseline
+}
+
+func testPlanner(t *testing.T, root string, baseline role.Baseline, host string, options Options) *planner {
+	t.Helper()
+	options.Workspace, options.Log = root, io.Discard
+	p := &planner{
+		Options: options, host: host, work: t.TempDir(),
+		results: make(map[string]*Result), remote: make(map[string]product.VerifiedProduct),
+		cached: make(map[string]product.LocalResult), handed: make(map[string]product.HandedResult),
+		local: make(map[string]map[string]string),
+		lookup: func(context.Context, string) (product.VerifiedProduct, error) {
+			return product.VerifiedProduct{}, product.ErrMissing
+		},
+		observe: func(_ context.Context, _ task.Task, declared map[string]string) (map[string]string, []string, error) {
+			return declared, nil, nil
+		},
+	}
+	p.env = &task.Env{Workspace: root, Baseline: baseline, Digest: p.digest, Fetch: p.fetch}
+	return p
+}
+
+// A contributor run's Linux job exports what it built, unpublished; the
+// macOS job of the same run resolves those Linux tasks from the handoff,
+// verified against their digests, and without one cannot resolve them.
+func TestHandoffResolvesAnotherRolesUnpublishedResults(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	recipe := task.Task{
+		Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+		Outputs: []string{"out"}, Tools: []string{"clang-21"},
+		Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
+			output := filepath.Join(directory, "out")
+			return map[string]string{"out": output}, os.WriteFile(output, []byte("built on linux"), 0644)
+		},
+	}
+	ctx := context.Background()
+	linux := testPlanner(t, root, baseline, role.Linux, Options{})
+	built, err := linux.resolve(ctx, recipe)
+	if err != nil || built.State != StateExecuted {
+		t.Fatalf("linux: %+v, %v", built, err)
+	}
+	linux.order = []string{recipe.Name}
+	directory := filepath.Join(t.TempDir(), "handoff")
+	if err := (Session{planner: linux}).Export(ctx, directory); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := testPlanner(t, root, baseline, role.MacOS, Options{}).resolve(ctx, recipe); err == nil || !strings.Contains(err.Error(), "its producer runs on") {
+		t.Fatalf("macOS resolved a Linux miss without a handoff: %v", err)
+	}
+	handoff, err := product.OpenHandoff(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	macOS := testPlanner(t, root, baseline, role.MacOS, Options{Handoff: handoff})
+	handed, err := macOS.resolve(ctx, recipe)
+	if err != nil || handed.State != StateHanded || handed.Key != built.Key || handed.Outputs["out"] != built.Outputs["out"] {
+		t.Fatalf("macOS: %+v, %v; want the Linux job's %+v", handed, err, built)
+	}
+	// A handed result counts as resolved for a fetch-only run.
+	if fetched, err := testPlanner(t, root, baseline, role.MacOS, Options{Handoff: handoff, FetchOnly: true}).resolve(ctx, recipe); err != nil || fetched.State != StateHanded {
+		t.Fatalf("fetch-only with a handoff: %+v, %v", fetched, err)
+	}
+	path, err := macOS.fetch(ctx, recipe.Name, "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "built on linux" {
+		t.Fatalf("staged %q", data)
 	}
 }

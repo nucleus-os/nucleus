@@ -534,7 +534,20 @@ release their shared leases before installing, so they cannot deadlock.
 `collider cache usage` lists the entries and `collider cache prune
 [--budget]` reclaims on request. Tests show one install across sixteen
 concurrent users and that pruning skips a leased entry until its release.
-The two-worktree, killed-owner, and contributor-handoff checks remain.
+
+A contributor handoff is a directory of results, each a key's task and output
+descriptors, and the payloads they name. `collider build --export-handoff DIR`
+writes what this host produced under the declared toolchains and did not
+publish; `--handoff DIR` answers another role's miss with the handed result,
+staging each payload only after verifying it against its descriptor. Neither
+combines with `--publish` or `--reproduce`, so handed bytes never reach the
+product store or the account cache. On pull requests, `contributor-linux`,
+`contributor-macos`, and `contributor-linux-consumer` run the protected
+chain with read-only permissions, passing handoffs as one-day artifacts of
+the run. Tests show a macOS planner resolving a Linux job's unpublished
+result from its handoff, fetch-only included, failing without one, and
+refusing an altered payload. The two-worktree and killed-owner checks, and a
+pull request exercising the contributor chain, remain.
 
 **Gate.** Run two worktrees while one builds and the other cleans or exceeds
 its cache budget, then kill an owner and verify that its unused entries become

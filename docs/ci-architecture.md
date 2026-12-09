@@ -54,9 +54,11 @@ identities on every runner and developer machine of a role.
 The `admission` job checks the repository, ref, workflow ref, event, and that
 the revision is a full commit on `main` before any job checks out source or
 runs a repository file. Every other event fails there. Pull requests are
-verified only under the [contributor CI plan](contributor-ci-plan.md), on
-standard runners like protected main, but never with its product-store write
-access or attestation identity.
+verified under the [contributor CI plan](contributor-ci-plan.md), on standard
+runners like protected main, but never with its product-store write access or
+attestation identity: the contributor jobs read the store anonymously and pass
+the products a pull request changes to the dependent jobs of the same run as
+handoff artifacts.
 
 A Markdown-only push starts no run. Every admitted push shares one concurrency
 group and cancels the run in flight; a dispatch keeps a per-revision group.

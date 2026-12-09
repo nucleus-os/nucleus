@@ -61,16 +61,14 @@ Residual risks are accepted and stated:
 
 ## Current State
 
-`.github/workflows/ci.yml` subscribes only to pushes to `main` and dispatches of
-a protected-main revision. `.github/workflows/contributor-verification.yml`
-runs Phase 1's checks on every pull request, and never on `main`, where the
-sweep covers them and needs every macOS runner the account's concurrency
-allows: the `hygiene-linux` job, Collider's two test suites in one
-`collider-macos` job on `xcode-27`, and a `collider-linux` job on
-`ubuntu-26.04` that runs Linux contributor setup and `collider doctor`, the
-Swift formatting and Collider skill checks, both Collider test suites, and
-`collider verify all --dry-run`. Its gate has not
-yet been exercised by a fork. The hosted `xcode-27` and `ubuntu-26.04`
+During the [Go Collider rebuild](collider-go-rebuild-plan.md), the Swift-era
+`contributor-verification` workflow is retired. `.github/workflows/ci.yml`
+runs the Go Collider checks on every pull request, and its
+`contributor-linux`, `contributor-macos`, and `contributor-linux-consumer`
+jobs build the protected product chain with read-only permissions, handing
+the products a pull request changes between them as artifacts of the run.
+The phases below are restated against Go Collider's commands at the cutover;
+no fork has exercised the gate yet. The hosted `xcode-27` and `ubuntu-26.04`
 runners already build the samples against the published SDK, and the hosted
 `hygiene` job checks the React Native workspace and shell scripts.
 

@@ -34,7 +34,7 @@ func planCommand() *cobra.Command { return resolveCommand(modePlan) }
 
 func resolveCommand(mode mode) *cobra.Command {
 	var options plan.Options
-	var repositoryName, trustedRoot, resultsPath, subjectsPath string
+	var repositoryName, trustedRoot, resultsPath, subjectsPath, handoffIn, handoffOut string
 	var outputs []string
 	var asJSON bool
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
@@ -78,6 +78,11 @@ func resolveCommand(mode mode) *cobra.Command {
 		if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 			return err
 		}
+		if handoffIn != "" {
+			if options.Handoff, err = product.OpenHandoff(handoffIn); err != nil {
+				return err
+			}
+		}
 		patterns := args
 		if mode == modeTest {
 			// Test tasks live under test.: `collider test core.*`.
@@ -91,6 +96,11 @@ func resolveCommand(mode mode) *cobra.Command {
 			return runErr
 		}
 		defer session.Close()
+		if runErr == nil && handoffOut != "" {
+			if err := session.Export(cmd.Context(), handoffOut); err != nil {
+				return fmt.Errorf("export the handoff: %w", err)
+			}
+		}
 		if runErr == nil {
 			for slot, path := range requested {
 				name, slot, _ := strings.Cut(slot, ":")
@@ -135,6 +145,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.StringVar(&resultsPath, "results", "", "Write each task's result, with its key's canonical inputs, as JSON")
+	flags.StringVar(&handoffIn, "handoff", "", "Resolve other roles' misses from the results an earlier job of this contributor run exported")
 	if mode == modePlan {
 		flags.BoolVar(&asJSON, "json", false, "Print the results as JSON instead of a table")
 	} else {
@@ -143,7 +154,11 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
 		flags.StringVar(&subjectsPath, "subjects", "", "Write published manifest digests in checksum format for attestation")
 		flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
+		flags.StringVar(&handoffOut, "export-handoff", "", "Export the results this host produced, unpublished, for the dependent jobs of this contributor run")
 		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish")
+		command.MarkFlagsMutuallyExclusive("publish", "export-handoff")
+		command.MarkFlagsMutuallyExclusive("publish", "handoff")
+		command.MarkFlagsMutuallyExclusive("reproduce", "handoff")
 	}
 	if mode != modeBuild {
 		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")

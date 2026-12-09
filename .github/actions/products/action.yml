@@ -4,17 +4,26 @@ description: >-
   installation and execution; otherwise build and publish the misses, sign
   every published manifest once, and attach that proof to each. In reproduce
   mode, rebuild every task this role owns and compare its outputs with the
-  stored products, publishing nothing.
+  stored products, publishing nothing. In contributor mode, read the store
+  anonymously, resolve other roles' changed products from the handoff an
+  earlier job of the run uploaded, and upload what this job built as its own
+  handoff, publishing nothing.
 inputs:
   tasks:
     description: Task-name patterns to resolve
     required: true
+  mode:
+    description: publish, reproduce, or contributor
+    default: publish
   token:
-    description: Registry token with packages write access
-    required: true
-  reproduce:
-    description: Rebuild and compare instead of publishing
-    default: 'false'
+    description: Registry token with packages write access, for publish mode
+    default: ''
+  handoff:
+    description: Name this job's contributor handoff artifact
+    default: ''
+  import-handoffs:
+    description: Contributor handoff artifacts of earlier jobs to resolve from
+    default: ''
 runs:
   using: composite
   steps:
@@ -46,19 +55,33 @@ runs:
         restore-keys: |
           go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
           go-${{ runner.os }}-${{ runner.arch }}-
+    - name: Download earlier jobs' handoffs
+      id: import-handoffs
+      if: inputs.mode == 'contributor' && inputs.import-handoffs != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+      with:
+        pattern: ${{ inputs.import-handoffs }}
+        merge-multiple: true
+        path: ${{ runner.temp }}/handoff-in
     - name: Resolve the products
       id: resolve
       shell: bash
       env:
         TASKS: ${{ inputs.tasks }}
-        REPRODUCE: ${{ inputs.reproduce }}
+        MODE: ${{ inputs.mode }}
+        IMPORTED: ${{ inputs.import-handoffs }}
       run: |
         # The SDK source closure reads Tracy's public headers, and resolving the
         # root package reads its local swift-java packages.
         git submodule update --init -- swift-tracy/third-party/tracy \
           third-party/swift-java third-party/swift-java-jni-core
+        handoff=()
+        if [[ -n "$IMPORTED" ]]; then
+          handoff=(--handoff "$RUNNER_TEMP/handoff-in")
+          printf 'HANDOFF_IN=%s\n' "$RUNNER_TEMP/handoff-in" >> "$GITHUB_ENV"
+        fi
         # shellcheck disable=SC2086
-        if [[ "$REPRODUCE" != true ]] && tools/collider-go-launcher.sh build --fetch-only $TASKS; then
+        if [[ "$MODE" != reproduce ]] && tools/collider-go-launcher.sh build --fetch-only "${handoff[@]}" $TASKS; then
           printf 'hit=true\n' >> "$GITHUB_OUTPUT"
         fi
     - name: Install the declared Linux toolchain
@@ -76,7 +99,7 @@ runs:
         printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
     - name: Rebuild and compare the products
       id: reproduce
-      if: inputs.reproduce == 'true'
+      if: inputs.mode == 'reproduce'
       shell: bash
       env:
         TASKS: ${{ inputs.tasks }}
@@ -85,7 +108,7 @@ runs:
         tools/collider-go-launcher.sh build --reproduce --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build and publish the products
       id: build
-      if: inputs.reproduce != 'true' && steps.resolve.outputs.hit != 'true'
+      if: inputs.mode == 'publish' && steps.resolve.outputs.hit != 'true'
       shell: bash
       env:
         TASKS: ${{ inputs.tasks }}
@@ -119,3 +142,26 @@ runs:
         BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         SUBJECTS: ${{ steps.build.outputs.subjects }}
       run: tools/collider-go-launcher.sh ci attach-proof ghcr.io/nucleus-os/products "$BUNDLE" "$SUBJECTS"
+    - name: Build the contributor's products
+      id: contributor
+      if: inputs.mode == 'contributor'
+      shell: bash
+      env:
+        TASKS: ${{ inputs.tasks }}
+      run: |
+        handoff=()
+        if [[ -n "${HANDOFF_IN:-}" ]]; then
+          handoff=(--handoff "$HANDOFF_IN")
+        fi
+        # shellcheck disable=SC2086
+        tools/collider-go-launcher.sh build "${handoff[@]}" \
+          --export-handoff "$RUNNER_TEMP/handoff-out" --results "$RUNNER_TEMP/results.json" $TASKS
+    - name: Hand this job's products to the rest of the run
+      id: export-handoff
+      if: inputs.mode == 'contributor' && inputs.handoff != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: ${{ inputs.handoff }}
+        path: ${{ runner.temp }}/handoff-out
+        if-no-files-found: ignore
+        retention-days: 1
