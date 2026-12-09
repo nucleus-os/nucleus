@@ -60,6 +60,20 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # One-time migration: the Swift Collider attested the Skia prebuilt only
+      # through GitHub's attestation API. Attach that bundle as its OCI proof.
+      - name: Attach the Skia prebuilt's existing proof
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          subject=ca3720c24f256e3c296a857c48bf8621c19466a13c469c98ae488549a79a6f52
+          gh api "/repos/nucleus-os/nucleus/attestations/sha256:$subject" --jq '.attestations[0].bundle' > "$RUNNER_TEMP/prebuilt-bundle.json"
+          printf '%s  ghcr.io/nucleus-os/products\n' "$subject" > "$RUNNER_TEMP/prebuilt-subject.txt"
+          tools/collider-go-launcher.sh product attach-proof ghcr.io/nucleus-os/products \
+            "$RUNNER_TEMP/prebuilt-bundle.json" "$RUNNER_TEMP/prebuilt-subject.txt"
       - name: Resolve the Linux products
         id: resolve
         shell: bash
