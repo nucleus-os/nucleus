@@ -8,6 +8,7 @@ private let header = """
     // shadow Swift stdlib or other modules; dispatch tables are typed against
     // the raw `PFN_vk*` function-pointer typedefs imported from VulkanC.
 
+    #if os(Linux) || os(Android)
     package import VulkanC
 
     /// Cast a loader-returned void function pointer to a typed PFN. Returns nil
@@ -60,6 +61,9 @@ final class Emitter {
         renderDispatchTables(registry)
 
         out += "}\n"
+        // Vulkan is reached only on Linux and Android, and a build for another
+        // platform that still plans it must neither compile nor link it.
+        out += "#endif\n"
         return out
     }
 

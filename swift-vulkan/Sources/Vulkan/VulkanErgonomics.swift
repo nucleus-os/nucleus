@@ -2,6 +2,7 @@
 // These are generic Swift-Vulkan utilities — not tied to any particular
 // application's instance/device creation contracts.
 
+#if os(Linux) || os(Android)
 package import VulkanC
 
 // MARK: - Base dispatch bootstrap
@@ -281,3 +282,4 @@ extension VK.DeviceDispatch {
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 }
+#endif
