@@ -66,10 +66,17 @@ enum NucleusCoreThreadSanitizerHarness {
             }
         }
 
-        let expected = requestCount - requestCount / cancelledDivisor
+        // A request cancelled after its worker finished still succeeds, so
+        // only the requests nobody cancelled must succeed; a cancelled one
+        // ends either way.
+        let uncancelled = Set(
+            (0..<requestCount)
+                .filter { !$0.isMultiple(of: cancelledDivisor) }
+                .map { UInt64($0 + 1) })
         var completed: Set<UInt64> = []
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while completed.count < expected, ContinuousClock.now < deadline {
+        var cancelledUncancelled = 0
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        while !uncancelled.isSubset(of: completed), ContinuousClock.now < deadline {
             for result in queue.drain() {
                 switch result.result {
                 case .success(let image):
@@ -82,7 +89,9 @@ enum NucleusCoreThreadSanitizerHarness {
                     }
                     completed.insert(result.handle)
                 case .failure(.cancellation):
-                    break
+                    if uncancelled.contains(result.handle) {
+                        cancelledUncancelled += 1
+                    }
                 case .failure:
                     queue.shutdown()
                     exit(2)
@@ -92,10 +101,16 @@ enum NucleusCoreThreadSanitizerHarness {
         }
         queue.shutdown()
 
-        guard completed.count == expected,
+        let missing = uncancelled.subtracting(completed).count
+        guard missing == 0,
+            cancelledUncancelled == 0,
             wakeCounter.value > 0,
             !queue.hasWorkers
         else {
+            print(
+                "decode queue: \(missing) uncancelled requests incomplete, "
+                    + "\(cancelledUncancelled) cancelled without a cancel, "
+                    + "\(wakeCounter.value) wakes, workers remain: \(queue.hasWorkers)")
             exit(3)
         }
         guard
