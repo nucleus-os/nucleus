@@ -1,6 +1,6 @@
 # Nucleus terminal plan
 
-Status: active. Phase 3 follows Phase 2 of the
+Status: active. Phase 3 follows Phase 3 of the
 [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
 whose frame-time report its gate reads.
 

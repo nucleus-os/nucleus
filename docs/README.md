@@ -76,36 +76,39 @@ A React Native application builds against the published SDK and npm packages
 on macOS and Linux, shown by a sample in `nucleus-os/samples`. It follows the
 Linux SDK above.
 
-1. Complete the [React Native platform completion plan](react-native-platform-completion-plan.md):
-   scrolling, faithful text, text editing, image loading, and gestures
-   through React Native Gesture Handler, on the lanes that build React
-   Native.
+1. Complete Phases 1 through 6 of the
+   [React Native platform completion plan](react-native-platform-completion-plan.md):
+   scrolling, faithful text, text editing, and image loading, on the lanes
+   that build React Native.
 2. Complete the [React Native JavaScript thread plan](react-native-javascript-thread-plan.md):
    each runtime on a JavaScript thread of its own, mounting and Reanimated on
    the main actor, and a view that keeps drawing while the debugger pauses.
 3. Complete the [React Native development mode plan](react-native-development-mode-plan.md):
    every development module method, the developer menu, the element
    inspector, and React Native DevTools against the running Hermes runtime.
-4. Complete Phase 1 of the
+4. Complete Phases 1 and 2 of the
    [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md):
    commands dispatched through the responder chain and bound to keys by one
-   keymap, which the macOS menus present.
-5. Complete Phases 7 and 8 of the
+   keymap, which the macOS menus present, and gesture recognizers that
+   NucleusUI's scroll views, drag and drop, and reordering use.
+5. Complete the React Native platform completion plan with Phase 7: React
+   Native Gesture Handler over NucleusUI's gesture recognizers.
+6. Complete Phases 7 and 8 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
    pasteboard, accessibility, and menus, then React Native on macOS.
-6. Phases 3 through 6 of the [React Native SDK plan](react-native-sdk-plan.md):
+7. Phases 3 through 6 of the [React Native SDK plan](react-native-sdk-plan.md):
    the exported native stack and `hermesc`, the bundling plugin, lockstep npm
    publication, and the `react-native-basics` sample.
-7. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
+8. Phases 1 and 2 of the [Nitro plan](nitro-plan.md): the `nucleus-os/nitro`
    fork with its core on macOS and Linux, installed in the React Native
    runtime, and the `@Nucleus` platform with NucleusUI hybrid views.
-8. Phase 7 of the React Native SDK plan: application and library
+9. Phase 7 of the React Native SDK plan: application and library
    modules and views through Nitro, published with the SDK and shown in the
    sample.
-9. Phase 8 of the React Native SDK plan: WebGPU and React Native Skia on one
-   Dawn device per application, so TypeGPU and React Native Skia applications
-   run on Nucleus.
-10. Complete the React Native SDK plan with Phase 9: three.js and React Three
+10. Phase 8 of the React Native SDK plan: WebGPU and React Native Skia on one
+    Dawn device per application, so TypeGPU and React Native Skia applications
+    run on Nucleus.
+11. Complete the React Native SDK plan with Phase 9: three.js and React Three
     Fiber applications with native texture and compressed-asset decoding, React
     Native pointer events, and no Expo modules.
 

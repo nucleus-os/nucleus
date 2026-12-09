@@ -69,7 +69,7 @@ and what is visible. Work proportional to a file's or a project's size
 runs on a background executor over an immutable buffer snapshot, and its
 result is mapped forward through the edits made since. The edit a key event
 makes appears in the first frame presented after it. The frame budget in
-every gate below is the one Phase 2 of the NucleusUI desktop foundations plan
+every gate below is the one Phase 3 of the NucleusUI desktop foundations plan
 defines: the 99th percentile frame time of the window's frame-time report stays
 within the display refresh interval of its screen. Structural gates count
 through NucleusUI's publication metrics and the counters each module exposes.

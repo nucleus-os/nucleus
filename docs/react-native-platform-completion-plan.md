@@ -1,6 +1,6 @@
 # React Native platform completion plan
 
-Status: active. Phases 1 through 3 are complete; Phases 4 through 6 are implemented, awaiting their gates; Phase 7 is next.
+Status: active. Phases 1 through 3 are complete; Phases 4 through 6 are implemented, awaiting their gates; Phase 7 follows Phase 2 of the NucleusUI desktop foundations plan.
 
 ## Invariant
 
@@ -23,8 +23,8 @@ emitters, and every command React dispatches reaches the component it names.
 - Input follows React Native's iOS surface touch handler: one handler at the
   surface root hit-tests the mounted component views and dispatches touch and
   pointer events, and the JavaScript responder decides whether a native
-  scroll may take a gesture. React Native Gesture Handler's gestures resolve
-  against touches and scrolling through that same handler.
+  scroll may take a gesture. React Native Gesture Handler's gestures are
+  NucleusUI gesture recognizers, resolved by NucleusUI's rules.
 
 ## Phase 1 — Apply every view prop
 
@@ -167,23 +167,17 @@ the cache.
 ## Phase 7 — Recognize gestures with React Native Gesture Handler
 
 `react-native-gesture-handler` 3.5.1, which the workspace pins, works on
-Nucleus with its JavaScript unmodified.
+Nucleus with its JavaScript unmodified, over the gesture recognizers of
+Phase 2 of the
+[NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
+as its iOS implementation works over UIKit's.
 
-- **Recognizers in Swift.** Nucleus implements Gesture Handler's handlers and
-  orchestrator in Swift, after the design its Android and web implementations
-  share: each handler is a state machine (undetermined, began, active, ended,
-  failed, cancelled) over pointer events, and the orchestrator resolves
-  simultaneous recognition, require-to-fail and blocking relations, and
-  cancellation among active handlers. Its Apple implementation wraps UIKit
-  gesture recognizers, which neither NucleusUI nor Linux has, so it is not the
-  model. Tap, long press, pan, fling, pinch, rotation, hover, manual, and
-  native-view handlers are implemented once, for macOS, Linux, and later the
-  UIKit host.
-- **Desktop input.** Mouse buttons and touches drive pointer tracking. A
-  trackpad's magnify and rotate gestures drive pinch and rotation, and scroll
-  deltas drive pan where the gesture accepts them, as the web implementation
-  handles wheel events. Velocity comes from the same least-squares tracker
-  the library's implementations use.
+- **Handlers are recognizers.** Tap, long press, pan, fling, pinch,
+  rotation, and hover handlers map onto NucleusUI's recognizers, and manual
+  and native-view handlers are custom recognizers, as on iOS. Gesture
+  Handler's simultaneous, require-to-fail, and blocking relations become
+  recognizer relations, so its gestures and NucleusUI's scroll views,
+  controls, and drag interactions resolve by one set of rules.
 - **Module and components.** `RNGestureHandlerModule` is a TurboModule of the
   React Native runtime beside Reanimated's modules, because the library
   resolves it through `TurboModuleRegistry`. `RNGestureHandlerDetector`,
@@ -195,17 +189,15 @@ Nucleus with its JavaScript unmodified.
   reach worklet callbacks through Reanimated's Fabric event listener,
   synchronously on the main actor where the UI runtime runs, so a gesture
   drives shared values while the JavaScript thread is blocked.
-- **Arbitration.** The surface touch handler of Phase 2 delivers each pointer
-  event to the orchestrator before JavaScript's responder. Each NucleusUI
-  scroll view under a root view takes part in the orchestrator as a
-  native-view handler, so gestures and scrolling resolve by the relations
-  Gesture Handler's components declare, and a gesture that activates cancels
-  the JavaScript touch beneath it.
+- **JavaScript's responder.** A recognizer that begins cancels the JavaScript
+  touch beneath it through the surface touch handler of Phase 2, and a
+  JavaScript responder that blocks native responders keeps recognizers from
+  beginning, as on iOS.
 
-Gate: on macOS and Linux x86_64, tests drive pointer and trackpad events
-through a surface and observe tap, long press, pan, fling, pinch, and rotation
-reaching their worklet callbacks on the UI runtime and moving a Reanimated
-shared value while the JavaScript thread is blocked; simultaneous,
+Gate: on macOS and Linux x86_64, tests drive pointer, touch, and trackpad
+events through a surface and observe tap, long press, pan, fling, pinch, and
+rotation reaching their worklet callbacks on the UI runtime and moving a
+Reanimated shared value while the JavaScript thread is blocked; simultaneous,
 require-to-fail, and blocking relations resolving as Gesture Handler
 documents them; a horizontal pan inside a vertical `ScrollView` taking only
 horizontal drags; a `Pressable` press cancelled when a pan activates;

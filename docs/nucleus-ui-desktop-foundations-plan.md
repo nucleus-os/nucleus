@@ -2,8 +2,12 @@
 
 Status: active. Phase 1 precedes Phase 7 of the
 [macOS Metal app host plan](macos-metal-app-host-plan.md), whose menus present
-its commands. Phases 2 through 4 follow that phase and Phase 2 of the
-[Linux application host plan](linux-app-host-plan.md). The
+its commands. Phase 2 follows Phase 2 of the
+[Linux application host plan](linux-app-host-plan.md), whose touch and
+trackpad gesture events it recognizes, and precedes Phase 7 of the
+[React Native platform completion plan](react-native-platform-completion-plan.md).
+Phases 3 through 5 follow Phase 7 of the macOS plan and Phase 2 of the Linux
+plan. The
 [Nucleus terminal plan](nucleus-terminal-plan.md) and the
 [Nucleus code editor plan](nucleus-code-editor-plan.md) build on this plan.
 
@@ -11,17 +15,20 @@ its commands. Phases 2 through 4 follow that phase and Phase 2 of the
 
 NucleusUI supplies what a multi-window desktop application needs, so the
 engine editor, its terminal, and its code editor build on NucleusUI and add no
-window, focus, key-binding, or container machinery of their own:
+window, focus, key-binding, gesture, or container machinery of their own:
 
 - every operation a person invokes from the keyboard, a menu, or a palette is
   a command dispatched through the responder chain and bound to keys by one
   keymap;
+- gesture recognizers decide which view takes each pointer, touch, and
+  trackpad sequence;
 - one frame-time report measures every frame-budget gate;
 - an application opens and closes windows while it runs, and a second launch
   of an application reaches the process already running;
 - split, tab, and outline views arrange an application's content.
 
-Commands, windows, views, and the frame-time report are public `Nucleus` API:
+Commands, gesture recognizers, windows, views, and the frame-time report are
+public `Nucleus` API:
 each lands with its doc comments, and the SDK skill teaches it in the same
 change. The engine repository's frame-budget gates read the report through the
 published SDK. Every view follows the
@@ -119,7 +126,46 @@ bindings work in both on macOS. A command item's shortcut text changes when a
 user keymap rebinds its command, and a choice menu returns the chosen key and
 registers no command.
 
-## Phase 2 — Report frame time
+## Phase 2 — Recognize gestures
+
+`GestureRecognizer` follows UIKit's `UIGestureRecognizer`, with AppKit's
+buttons and trackpad gestures folded in. A recognizer attaches to a view and
+is a state machine: possible, began, changed, ended, cancelled, or failed,
+and a discrete recognizer such as a tap goes from possible straight to ended.
+For each pointer, touch, scroll, magnify, and rotate sequence, the window
+scene delivers events to the recognizers attached along the hit-test path
+before the hit view, and resolves among them:
+
+- Recognizers are exclusive by default. A delegate allows two to recognize
+  simultaneously, and a recognizer can require another to fail before it
+  begins, so a single tap waits for a double tap to fail.
+- A recognizer that begins cancels the sequence for the view that captured
+  it, unless it opts out, as UIKit's `cancelsTouchesInView` allows. Until
+  then the view tracks its own sequence through `EventHandling`, as a control
+  does.
+- NucleusUI provides tap (with a tap count and a button mask), long press,
+  pan, swipe, pinch, rotation, and hover recognizers. Pinch and rotation take
+  trackpad `magnify` and `rotate` events as well as two touches, and a pan can
+  accept continuous scrolling as panning, as `UIPanGestureRecognizer`'s
+  allowed scroll types do.
+- Applications subclass `GestureRecognizer` for gestures of their own.
+
+`View.shouldTakeCapturedSequence` is deleted with its callers: `ScrollView`
+takes drags through its pan recognizer, and React Native's scroll component
+configures that recognizer's delegate in place of its override. Drag and drop
+starts from a pan or long-press recognizer, and collection reordering from a
+long press.
+
+Gate: tests drive pointer, touch, and trackpad sequences of both hosts' event
+values through a window scene and observe a double tap recognized while the
+single tap requires it to fail; a pinch and a rotation recognized together
+from a trackpad and from two touches; a button's press cancelled when an
+enclosing scroll view's pan begins; a drag in a reorderable list reordering
+after a long press and scrolling otherwise; a hover recognizer following the
+pointer with no button down; and `ScrollView`, drag and drop, and collection
+reordering passing their existing tests on recognizers.
+
+## Phase 3 — Report frame time
 
 Each window records, for every frame it presents:
 
@@ -145,7 +191,7 @@ stalls the main actor for two intervals reports the missed frames and a 99th
 percentile above the interval; a key event's latency runs from its timestamp
 to the presentation of the frame that shows its effect.
 
-## Phase 3 — Open and close windows while running
+## Phase 4 — Open and close windows while running
 
 `WindowGroup` gains an identifier and a value type.
 `WindowGroup(id: "workspace", for: WorkspaceID.self) { id in WorkspaceRoot(id) }`
@@ -182,7 +228,7 @@ returns its scene's resources to their teardown baselines; a second launch
 with a path delivers it to the running process and exits, and under the
 Nucleus compositor the window that opens takes focus.
 
-## Phase 4 — Build split, tab, and outline views
+## Phase 5 — Build split, tab, and outline views
 
 - **`SplitView`** arranges its children along an axis, separated by dividers
   that drag, with minimum sizes and collapsing. The application reads and sets

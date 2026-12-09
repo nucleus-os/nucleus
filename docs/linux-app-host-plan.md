@@ -66,12 +66,22 @@ and lands with Phase 3's DMA-BUF import.
 Status: active.
 
 Seat input from `NucleusWindowClientInput` reaches NucleusUI as the same
-`Event` values the macOS host produces: pointer, scroll, pinch, and keys with
-xkb keymaps and repeat. Text input uses text-input-v3, the clipboard uses
-`NucleusWindowClientPasteboard`, and cursors use cursor-shape-v1.
+`Event` values the macOS host produces: pointer, scroll, and keys with xkb
+keymaps and repeat. Touch from `wl_touch` arrives as touch events, and stylus
+input from the tablet protocol (`zwp_tablet_manager_v2`) as pointer events
+carrying their tool and pressure. Trackpad gestures arrive through
+pointer-gestures: a pinch as `magnify` and `rotate` events with their phases,
+because Wayland's pinch carries scale and rotation together, and a hold as a
+scroll in a new `mayBegin` phase. The macOS host forwards AppKit's `mayBegin`
+in the same phase instead of dropping it, so on both hosts fingers landing on
+a trackpad stop a scroll view's fling. Text input uses text-input-v3, the
+clipboard uses `NucleusWindowClientPasteboard`, and cursors use
+cursor-shape-v1.
 
-Gate: integration tests drive each input path through the headless
-compositor's virtual seat and observe the view tree's responses.
+Gate: integration tests drive each input path (pointer, scroll, keys, touch,
+stylus, pinch, and hold) through the headless compositor's virtual seat and
+observe the view tree's responses, including a hold stopping a fling; the
+macOS translator's tests observe `mayBegin` arriving as that phase.
 
 ## Phase 3 — External images over DMA-BUF
 
