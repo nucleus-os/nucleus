@@ -1144,10 +1144,18 @@ private func drainWaylandMessages(
         #expect(try contains(presentation, opcode: 1))
     }
 
+    /// wl_compositor's destructor request arrived in version 7, which only a
+    /// newer libwayland than the distribution's offers; the
+    /// libwayland-current lane runs this against one.
     @Test
     func generatedDestructorRequestInvalidatesProxyExactlyOnce()
         throws
     {
+        guard WlCompositorServer.maximumVersion >= 7 else {
+            try Test.cancel(
+                "the loaded libwayland offers wl_compositor version \(WlCompositorServer.maximumVersion), below the destructor's 7"
+            )
+        }
         let server = try #require(WaylandDisplay(), "wl_display_create")
         let tracker = GeneratedClientRequestTracker()
         let specification = WlCompositorServer.global(
