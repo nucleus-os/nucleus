@@ -3,13 +3,13 @@
 Status: active. Phase 1 lands with Phase 3 of the
 [engine core plan](nucleus-engine-core-plan.md) and Phase 2 with its Phase 4.
 Phase 3 follows the
-[Windows Vulkan app host plan](windows-vulkan-app-host-plan.md) and Phase 8
+[Windows Vulkan app host plan](windows-vulkan-app-host-plan.md) and Phase 7
 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md).
 Phase 5 follows the [Android render stack plan](android-render-stack-plan.md)
 and the [Android Swift/Java qualification](android-swift-java-qualification.md).
 Phases 7 through 9, the consoles, are deferred until a game built on the engine
-is viable: Homo Infinitus playable as an engine project under Phase 10 of the
+is viable: Homo Infinitus playable as an engine project under Phase 9 of the
 projects and editor plan, with a build that can serve as each console maker's
 concept pitch.
 
@@ -103,7 +103,7 @@ This phase lands with Phase 3 of the engine core plan.
   targets. The ASTC encoder is Arm's `astc-encoder`, which compiles in the
   engine repository like the engine's other third-party sources.
 - Shaders compile per target backend.
-- `nucleus export` packs only its target's cooked assets.
+- An export packs only its target's cooked assets.
 
 Gate:
 
@@ -122,7 +122,7 @@ This phase lands with Phase 4 of the engine core plan.
   it names.
 - A project's registered render pipelines declare the tiers they support, and
   export refuses a target whose tier a pipeline lacks.
-- `nucleus run --tier mobile` runs the mobile tier on a desktop.
+- A development build runs the mobile tier on a desktop.
 - Metal's and Vulkan's GPU counters measure each frame's memory traffic
   against the mobile tier's budget.
 
@@ -149,7 +149,7 @@ API Windows shares with the Xbox GDK, in the standard layout of the
 [game input plan](nucleus-game-input-plan.md), and locks the pointer with
 `ClipCursor` and raw input's relative motion.
 
-**Tools.** The `nucleus` tool and the editor run on Windows:
+**Tools.** The engine's tools and the editor run on Windows:
 
 - `NucleusPTY` drives ConPTY, so terminals work;
 - the code editor runs the language servers and debug adapter of the
@@ -157,7 +157,7 @@ API Windows shares with the Xbox GDK, in the standard layout of the
 - the desktop foundations' single-instance launch reaches the running editor
   through a per-session named pipe.
 
-**Export.** `nucleus export --target windows-x86_64` produces an
+**Export.** Exporting for `windows-x86_64` produces an
 Authenticode-signed application directory, the layout stores such as Steam
 take, and an MSIX package.
 
@@ -195,7 +195,7 @@ already satisfy iOS's no-JIT rule.
 uses `nitro-audio-api`'s upstream iOS audio engine and audio session, and
 controllers come through GameController as on macOS.
 
-**Export.** `nucleus export --target ios-arm64` produces a signed archive for
+**Export.** Exporting for `ios-arm64` produces a signed archive for
 TestFlight and the App Store, for iPhone and iPad alike.
 
 Gate:
@@ -218,7 +218,7 @@ qualification, which complete NucleusUI and NitroUI on Android.
   standard layout;
 - surface loss and recreation across the activity lifecycle.
 
-**Export.** `nucleus export --target android-arm64` produces a signed Android
+**Export.** Exporting for `android-arm64` produces a signed Android
 App Bundle for Google Play and an APK for side-loading.
 
 Gate:
@@ -234,7 +234,7 @@ Gate:
 Windows arm64 and Linux arm64 become build roles. This replaces the exclusions
 in the Windows plan and in Collider's architecture: each role builds natively
 on GitHub-hosted arm64 runners, as its x86_64 counterpart does. On both, the
-tool, the editor, and desktop-tier exports require the same Vulkan features as
+engine's tools, the editor, and desktop-tier exports require the same Vulkan features as
 on x86_64.
 
 Gate: the Windows and Linux gates of this plan and of the projects and editor
@@ -333,7 +333,7 @@ Status: deferred until a game built on the engine is viable.
 
 Each proven console implements it to its maker's certification requirements.
 
-**Export.** `nucleus export` gains each proven console's target, packaged with
+**Export.** Export gains each proven console's target, packaged with
 that console's SDK tools.
 
 **Licensees.** Each studio that ships an engine game on a console holds its

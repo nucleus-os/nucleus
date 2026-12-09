@@ -27,15 +27,9 @@ objects; there is no scene or prefab format. An addon has the same layout with
 `addon.json` in place of `project.json`. Projects depend on addons; anything a
 project may contain, an addon may ship.
 
-The `nucleus` command-line tool is the complete interface to a project:
-creating, building, running, testing, and exporting it. It is built on
-Collider's engine libraries, so project builds are task graphs with
-content-addressed caching and discovered inputs, but it is not Collider: it
-runs natively on the developer's host, keeps a project-scoped store, uses no
-containers, and never needs a Nucleus checkout. Agents work through the same
-tool and the same files as people: every subcommand reports JSON with
-`--format json`, and the engine release carries an agent skill describing the
-project layout, the tool, and the engine's TypeScript and Swift API.
+Agents work with the same files as people, and the engine release carries an
+agent skill describing the project layout and the engine's TypeScript and
+Swift API.
 
 The editor is a NucleusUI application. A project always runs in its project
 runtime: the engine binary with the project's native modules linked in and its
@@ -54,40 +48,25 @@ carries, which bundle the application under the contract of the
 binary as development builds, with the editor channel and Fast Refresh
 disabled.
 
-## Phase 1 — Make Collider's engine libraries consumable by the project tool
+## Phase 1 — Build the project format and its build
 
-The libraries of `collider/engine` that a host-only build needs (task graph,
-planning, content-addressed store, discovered inputs, run records) become the
-products of `collider-engine`, a generated package that protected main
-publishes beside `nucleus-sdk` from the same revision and that the engine
-repository depends on. Anything they assume about the Nucleus checkout or the
-Linux sandbox moves into Collider's own package.
+A project is created from a template. Building it compiles its native package
+against the engine release, which Phase 4 of the boundary plan delivers with
+this phase, cooks its assets through the engine's asset APIs, compiles its
+shaders, and bundles its application with NitroUI's bundler into Hermes
+bytecode and a compiled framework; a development build runs connected to
+NitroUI's dev server. `project.json` is a `Codable` engine type. The build
+provisions the pinned toolchain for its engine version and records what it
+uses in the project's lock file. The agent skill lands with this phase.
 
-Gate: Collider's host test suites pass, and a fixture tool graph that
-resolves the published `collider-engine` and builds on it alone runs, caches,
-and reuses tasks in a temporary store.
+Gate: on a Mac with no Nucleus checkout, a project created from the template
+builds and opens a window showing its `EngineView`; an unchanged rebuild
+reuses every step; editing one asset re-cooks only that asset; editing a
+component reaches the running game through Fast Refresh.
 
-## Phase 2 — Build the project format and the `nucleus` tool
+## Phase 2 — Run headless, capture, and test
 
-The engine repository's `tools/nucleus` is the tool's executable. `nucleus new`
-creates a project from a template; `nucleus build` compiles the project's
-native package against the engine release, which Phase 4 of the boundary plan
-delivers with this phase, cooks its assets through the engine's asset APIs,
-compiles its shaders, and bundles its application with NitroUI's bundler into
-Hermes bytecode and a compiled framework; `nucleus run` builds and launches a
-development build connected to NitroUI's dev server. `project.json` is a
-`Codable` engine type. The tool provisions the pinned toolchain on first use
-for its engine version and records what it uses in the project's lock file. The
-agent skill lands with the tool.
-
-Gate: on a Mac with no Nucleus checkout, `nucleus new` followed by `nucleus run`
-opens a window showing the template project's `EngineView`; an unchanged
-rebuild reuses every task; editing one asset re-cooks only that asset; editing
-a component reaches the running game through Fast Refresh.
-
-## Phase 3 — Run headless, capture, and test
-
-- `nucleus run --headless --frames <n>` runs the application with every window
+- A headless run executes a given number of frames with every window
   offscreen on a fixed clock: each frame's `FrameInfo` advances by a fixed
   delta, independent of wall time. It writes frame captures and Tracy timings
   with a JSON summary.
@@ -99,7 +78,7 @@ a component reaches the running game through Fast Refresh.
   point and the source element that created it, captures can be annotated with
   entity labels and bounds, and perceptual image diffs attribute their changed
   regions to entities.
-- `nucleus test` runs the native package's Swift tests, the project's
+- A project's tests are the native package's Swift tests, the project's
   TypeScript tests under Bun's test runner, and capture tests: a headless run
   to a frame whose capture is compared against its golden by perceptual
   difference.
@@ -110,7 +89,7 @@ that created it; a capture test fails on a changed material and names the
 entity whose pixels changed; Swift, TypeScript, and capture tests report
 through one JSON summary.
 
-## Phase 4 — Build the editor shell
+## Phase 3 — Build the editor shell
 
 The editor shell builds on the workspace windows of Phase 5 of the
 [Nucleus code editor plan](nucleus-code-editor-plan.md): the viewport, scene
@@ -150,7 +129,7 @@ listeners and resuming continues them; a project render pass draws in both the
 viewport and the scene view; killing the runtime leaves the editor running and
 relaunches it.
 
-## Phase 5 — Launch and reload builds from the editor
+## Phase 4 — Launch and reload builds from the editor
 
 Launch runs the project runtime as a separate process in its own
 windows. Source edits reach the viewport's runtime and
@@ -163,7 +142,7 @@ Gate: a component edit reaches the launched game with its React state intact,
 a shader edit changes its next frame, and a crash of the launched game leaves
 the editor running.
 
-## Phase 6 — Edit scenes in source
+## Phase 5 — Edit scenes in source
 
 Gizmos and the inspector edit source. Moving, rotating, or scaling a selected
 object, or changing a prop in the inspector, rewrites that prop's literal at
@@ -185,10 +164,10 @@ and Fast Refresh shows the change without remounting the component; undo in
 the code editor restores both the source and the scene; a non-literal prop is
 read-only; an editor session that changes nothing writes no bytes.
 
-## Phase 7 — Build addons
+## Phase 6 — Build addons
 
 `project.json` lists addons by exact source, a Git URL and revision, and the
-project's lock file records their content digests. `nucleus` resolves and
+project's lock file records their content digests. The build resolves and
 fetches addons on the host; resolution is the only network access. An addon's
 native package becomes a Swift package dependency of the generated runtime
 package, its TypeScript becomes a workspace package, and its assets cook with
@@ -205,8 +184,8 @@ Addons are released independently of the engine, so `addon.json` declares the
 range of `NucleusEngine` versions it supports and resolution refuses an
 incompatible set. Addons build from source, so compatibility is source API
 only. Updating an addon shows its source diff before the lock file changes. An
-addon carries its own tests and sample project; `nucleus test` in an addon
-generates a host project and runs them headless.
+addon carries its own tests and sample project; testing an addon generates a
+host project and runs them headless.
 
 Gate: a project using two addons (one contributing a native module with its
 React components, the other an asset importer and a render pass) builds, runs,
@@ -214,12 +193,10 @@ and tests; an exported game contains neither the importer nor anything else
 only cooking uses; an addon declaring an incompatible engine range is refused
 at resolution.
 
-## Phase 8 — Export games
+## Phase 7 — Export games
 
-`nucleus export --target macos-arm64` produces a signed, notarized
-application bundle, and `--target linux-x86_64` produces Linux packages
-through Collider's Linux packaging library, `LinuxPackageAssembly`, which
-moves into `collider-engine` with this phase. Each contains the engine binary,
+Exporting for `macos-arm64` produces a signed, notarized application bundle,
+and exporting for `linux-x86_64` produces Linux packages. Each contains the engine binary,
 the project's and its addons' native modules, the Hermes bytecode bundle, the
 cooked asset packs, and the third-party notices of everything it links, and
 nothing that development builds, the editor, or cooking alone need. Beside
@@ -234,11 +211,11 @@ Gate: an exported game runs on a clean macOS install and on a clean Ubuntu
 JavaScript error it raises symbolicate against its archive to their source
 lines.
 
-## Phase 9 — Publish the tool and the editor
+## Phase 8 — Publish the engine's tools
 
-Each engine release publishes the `nucleus` tool and the editor as signed
-artifacts for macOS and Linux, built by the engine repository's CI from the
-release's revision, packaged by the export of Phase 8 with the third-party
+Each engine release publishes what a licensee needs to create, build, and
+export projects, and the editor, as signed artifacts for macOS and Linux, built by the engine repository's CI from the
+release's revision, packaged by the export of Phase 7 with the third-party
 notices of everything they contain, and served to licensees from the
 engine registry of the
 [engine product boundary plan](nucleus-engine-product-boundary-plan.md).
@@ -246,11 +223,12 @@ engine registry of the
 Gate: installing the published artifacts on a clean machine creates, runs, and
 exports the template project.
 
-## Phase 10 — Move Cutaway and Homo Infinitus onto projects
+## Phase 9 — Move Cutaway and Homo Infinitus onto projects
 
 The Cutaway sample becomes an engine project in the engine repository's
-`samples/`, built by `nucleus`. Homo Infinitus becomes an engine project in
-its own repository, built with the published tool.
+`samples/`. Homo Infinitus becomes an engine project in its own repository,
+built with the published tools.
 
 Gate: Cutaway's tests pass and it runs when built as a project, and Homo
-Infinitus builds, runs, and exports with the published tool and engine release.
+Infinitus builds, runs, and exports with the published tools and engine
+release.

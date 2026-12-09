@@ -6,10 +6,9 @@ Status: active.
 
 Agents and people build a project's models, materials, and environments
 with the same tools, and judge the results with measurements as well as
-images. Every authoring operation in this plan is a `nucleus` subcommand with
-JSON output or a TypeScript library the project imports, so an agent reaches
-it through the tool and the project's source as a person does, and the
-editor of the
+images. Every authoring operation in this plan reports JSON or is a TypeScript
+library the project imports, so an agent reaches it through its output and the
+project's source as a person does, and the editor of the
 [projects and editor plan](nucleus-engine-projects-and-editor-plan.md) shows
 its results.
 
@@ -28,7 +27,7 @@ its results.
 
 The engine's asset-import contract (engine core Phase 3) is the single
 definition of what an imported asset may contain, and every producer validates
-against it through `nucleus asset validate`.
+against it before import.
 
 ## Phase 1 — Model procedurally in TypeScript
 
@@ -73,7 +72,7 @@ on its support surface.
 
 ## Phase 4 — Check scenes
 
-`nucleus check` runs the project headless and reports findings against
+A scene check runs the project headless and reports findings against
 entities and the source elements that created them: objects floating above or
 sunk into their supports, interpenetration, implausible real-world scale,
 missing collision, lights that saturate exposure, emissive surfaces without
@@ -87,7 +86,7 @@ silent on the clean project.
 
 A variant set is a TypeScript module that exports named alternatives of one
 material, model, or component, the name of the selected one, and the views to
-capture them from. `nucleus variants render` runs the project headless once
+capture them from. Rendering a variant set runs the project headless once
 per alternative, with that alternative selected for the run, and composes a
 contact sheet of the captures with their metrics; choosing one rewrites the
 module's selected name, a source change reviewed like any other.

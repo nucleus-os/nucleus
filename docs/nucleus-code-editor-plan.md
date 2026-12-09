@@ -11,12 +11,12 @@ bring text input to both hosts; the
 whose commands, windows, views, and frame-time report it uses; and Phase 3 of
 the [Nucleus terminal plan](nucleus-terminal-plan.md), whose glyph-run command
 it draws through. Phase 5 hosts terminals once the terminal plan is complete.
-Phases 1 through 6 depend on no engine phase. Phase 7 follows Phase 2 of the
+Phases 1 through 6 depend on no engine phase. Phase 7 follows Phase 1 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md),
-Phase 8 its Phases 3 and 5, and Phase 9 its Phase 5, Phase 3 of the
+Phase 8 its Phases 2 and 4, and Phase 9 its Phase 4, Phase 3 of the
 [engine scripting plan](nucleus-engine-scripting-plan.md), and Phase 7 of the
 [NitroUI platform plan](nitro-ui-platform-plan.md).
-Phase 4 of the projects and editor plan builds on Phase 5 here.
+Phase 3 of the projects and editor plan builds on Phase 5 here.
 
 ## Invariant
 
@@ -75,8 +75,8 @@ within the display refresh interval of its screen. Structural gates count
 through NucleusUI's publication metrics and the counters each module exposes.
 
 **Process boundary.** Language servers, debug adapters, and formatters are
-child processes the workspace owns, started from the toolchain `nucleus`
-provisions for the project and never found on `PATH`; `git` is the system's.
+child processes the workspace owns, started from the toolchain the project's
+build provisions and never found on `PATH`; `git` is the system's.
 A crash in any of them, or in project code one loads, such as an ESLint
 configuration or a Swift macro, leaves the editor running. The editor itself
 still never builds, cooks, or runs project code.
@@ -309,8 +309,8 @@ provisional states.
 ## Phase 4 — Build the workspace
 
 `EditorWorkspace` opens a project or addon directory. Its worktree indexes the
-files under the root, honours `.gitignore`, skips the directories `nucleus`
-writes, and stays current through FSEvents on macOS and inotify on Linux. A
+files under the root, honours `.gitignore`, skips the directories the
+project's build writes, and stays current through FSEvents on macOS and inotify on Linux. A
 file tree shows it in an `OutlineView`, and a fuzzy finder matches paths by
 segment.
 
@@ -351,7 +351,7 @@ workspace.
 A workspace window's content is a tree of `SplitView`s whose leaves are
 `TabView` panes. A tab holds an item: a code editor; a terminal, which is a
 `TerminalView` over a `TerminalSession` of its own started in the workspace
-root; or, from Phase 4 of the projects and editor plan, an engine panel such
+root; or, from Phase 3 of the projects and editor plan, an engine panel such
 as the viewport or the inspector. An item is the tab's model: a code editor
 item holds its multibuffer and its selections, scroll position, and folds as
 anchors, and a terminal item holds its session, so a tab moved to another
@@ -418,8 +418,8 @@ Position encoding is negotiated, and conversion in either encoding runs
 through the rope's summaries. A server that exits restarts with backoff and
 reopens its documents, and its diagnostics clear until it republishes them.
 
-`nucleus toolchain --format json`, which lands with this phase, names each
-server executable from the toolchain `nucleus` provisioned for the project:
+Each server executable comes from the toolchain the project's build
+provisioned:
 
 | Language | Server | From |
 |---|---|---|
@@ -431,11 +431,11 @@ server executable from the toolchain `nucleus` provisioned for the project:
 | JSON | VS Code's JSON language server, under Bun | the engine release |
 
 sourcekit-lsp prepares targets in a scratch directory of its own in the
-project's state directory, never in the store `nucleus build` writes, because
-its background preparation is a writer `nucleus` does not schedule. ESLint's
+project's state directory, never in the store the project's build writes,
+because its background preparation is a writer the build does not schedule. ESLint's
 server carries React's hooks and compiler lints. The JSON server validates
-`project.json` and `addon.json` against schemas `nucleus` publishes and fetches
-nothing.
+`project.json` and `addon.json` against the schemas the engine release
+carries, and fetches nothing.
 
 Formatting goes through the same servers: swift-format through sourcekit-lsp
 and clang-format through clangd. Prettier formats TypeScript, TSX, JSON, and
@@ -478,25 +478,24 @@ keystroke.
 
 ## Phase 8 — Build, test, and reload from the editor
 
-`nucleus build`, `run`, and `test` with `--format json` report diagnostics as
-records with a file, range, severity, message, related locations, and fixes.
-The records come from the Swift and C++ compilers, NitroUI's bundler, the
-shader compiler, and the asset cook, and land in `nucleus` with this phase. The
-editor shows them with the language servers' diagnostics, labelled by source,
-and replaces them on the next build. A fix applies like a code action. Each
-`nucleus` run's output opens as a read-only buffer whose paths link to their
-files.
+Building, running, and testing a project report diagnostics as records with
+a file, range, severity, message, related locations, and fixes. The records
+come from the Swift and C++ compilers, NitroUI's bundler, the shader compiler,
+and the asset cook. The editor shows them with the language servers'
+diagnostics, labelled by source, and replaces them on the next build. A fix
+applies like a code action. Each build's output opens as a read-only buffer
+whose paths link to their files.
 
 Saving a source file reaches running builds through Fast Refresh, and saving
-a shader triggers the reload Phase 5 of the projects and editor plan provides.
+a shader triggers the reload Phase 4 of the projects and editor plan provides.
 
 Swift tests come from sourcekit-lsp's test discovery, and TypeScript and
-capture tests from `nucleus test --list --format json`. Each test gets a gutter
-marker that runs it through `nucleus test`, and its outcome shows at its
-declaration and each failure at its failing line.
+capture tests from the project's test listing. Each test gets a gutter marker
+that runs it, and its outcome shows at its declaration and each failure at its
+failing line.
 
 Gate: a Swift compile error, a C++ compile error, a bundling error, and a
-shader compile error from `nucleus build` each appear at their source range
+shader compile error from a build each appear at their source range
 with their message; a Swift test and a TypeScript test run from their gutter
 markers and report their outcomes at their declarations; a failing assertion
 shows at its line; saving a component reaches the launched game through Fast
@@ -512,7 +511,7 @@ a launched game can both be stopped.
   to a runtime the editor started. Development builds of the runtime carry the
   get-task-allow entitlement on macOS, and on Linux name the editor as their
   tracer through `PR_SET_PTRACER`, so attaching needs no elevated rights under
-  Yama. Both land in `nucleus`'s development builds with this phase.
+  Yama. Both land in the runtime's development builds with this phase.
 - **TypeScript** debugs through `js-debug`, VS Code's JavaScript debug
   adapter, under Bun. It attaches over the Chrome DevTools Protocol to the
   runtime's Hermes runtimes through the inspector of Phase 7 of the NitroUI

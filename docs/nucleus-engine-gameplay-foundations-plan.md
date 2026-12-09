@@ -206,7 +206,7 @@ seeded integer random generator, so a seed builds the same layout on every
 platform. A layout is a plain value that React components render, and its
 navigation mesh bakes from its modules' cooked collision when it loads.
 
-`nucleus generate sweep` runs a generator headless over a range of seeds and
+A seed sweep runs a generator headless over a range of seeds and
 checks each stage: the navigation mesh connects the entrance to every exit,
 placement rules and budgets hold, and checks the project supplies as
 TypeScript functions (for example, that a stage can be crossed with a given

@@ -60,9 +60,9 @@ Swift package is its `nucleus/` project.
   prerequisite beside Swift.
 - **One bundling contract.** TypeScript becomes a release build one way:
   NitroUI's bundler for the `nucleus` platform, then the SDK's `hermesc` for
-  the application's code and `shermes` for the framework. `nucleus build` in
-  the [engine projects plan](nucleus-engine-projects-and-editor-plan.md)
-  drives the same command from its task graph.
+  the application's code and `shermes` for the framework. Projects of the
+  [engine projects plan](nucleus-engine-projects-and-editor-plan.md) bundle
+  through the same command.
 - **Versions match exactly.** The SDK's packages declare `react`, the NitroUI
   packages, Nitro, and Worklets as exact peer dependencies, the versions the
   native build compiles. Ranges would admit combinations the SDK never built.

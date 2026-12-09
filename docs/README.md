@@ -129,7 +129,7 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    copyleft code in what applications link, and the engine split into the
    private `nucleus-os/nucleus-engine` repository, with the GPU layer kept
    here as `NucleusGPU`. Its Phase 4, delivering the engine to licensees,
-   lands with projects and editor Phase 2.
+   lands with projects and editor Phase 1.
 2. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
    asset, bake, and renderer port, the native frame loop, the Vulkan backend
    with Slang, and physics.
@@ -160,11 +160,11 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    each language's own server for Swift, C++, TypeScript, Slang, and JSON,
    build and test diagnostics, and lldb-dap and `js-debug` debugging.
    Its buffer and syntax phases need no UI. Phases 1 through 6 depend on no
-   engine phase; Phase 7 follows projects and editor Phase 2, and Phases 8
-   and 9 follow its Phase 5.
+   engine phase; Phase 7 follows projects and editor Phase 1, and Phases 8
+   and 9 follow its Phase 4.
 8. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
-   projects as NitroUI applications, the `nucleus` project tool on
-   Collider's engine libraries, headless runs with captures and tests, an
+   projects as NitroUI applications built without a Nucleus checkout,
+   headless runs with captures and tests, an
    editor that hosts the running application and writes scene edits back to
    source, addons, export, and published tools, with Cutaway and Homo
    Infinitus as projects.
@@ -173,11 +173,11 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    bridge, in the editor and as an overlay on development builds: the React
    tree, a console, frame counters, and one timeline of engine, GPU,
    JavaScript, and React events. Its Phase 1 lands with projects and editor
-   Phase 4.
+   Phase 3.
 10. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
     whose deferral ends with the engine core and hosted CI plans, then Phase 3
     of the [platform reach plan](nucleus-platform-reach-plan.md): the engine,
-    the `nucleus` tool, and the editor on Windows x86_64, with ConPTY
+    the engine's tools, and the editor on Windows x86_64, with ConPTY
     terminals and Authenticode-signed exports.
 11. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
     skeletal animation and its control with first-person view models, piloted
@@ -202,7 +202,7 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    reference set, declarative pipelines, GPU scheduling, vision-model and human
    review, and publishing into projects.
    Phases 1 through 6 depend on no engine phase; Phase 7 follows engine core
-   Phase 3, projects and editor Phases 2 and 4, and content authoring Phase 2.
+   Phase 3, projects and editor Phases 1 and 3, and content authoring Phase 2.
 
 ### Developer workflows
 

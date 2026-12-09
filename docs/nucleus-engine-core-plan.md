@@ -124,7 +124,7 @@ The Swift port's scene, asset, and bake phase completes as engine modules:
 `EngineBake`. Their third-party sources (meshoptimizer, cgltf, stb,
 mikktspace, bc7enc_rdo) are root-managed submodules behind `noexcept` shims
 taking `__noescape` `std::span` parameters. The asset compiler's import and
-cook steps are library APIs, so both Collider and the project tool run them as
+cook steps are library APIs, so both Collider and project builds run them as
 cached actions.
 
 The importer's accepted input is the engine's asset-import contract: glTF
@@ -132,8 +132,7 @@ binary in metres with +Y up, the core metallic-roughness material with
 emissive strength, one UV set, alpha masks, glTF's tangent-space normal
 convention, punctual lights, and texture sizes by texel density. Anything
 outside it is rejected with the offending element named rather than ignored.
-The project tool exposes the contract as `nucleus asset validate`, which every
-asset producer runs. The cook is per export target, with BC7 textures for the
+Every asset producer validates against the contract before import. The cook is per export target, with BC7 textures for the
 desktop tier and ASTC for the mobile tier, under Phase 1 of the
 [platform reach plan](nucleus-platform-reach-plan.md), which lands with this
 phase.

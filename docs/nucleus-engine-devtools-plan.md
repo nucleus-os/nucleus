@@ -1,6 +1,6 @@
 # Nucleus engine developer tools plan
 
-Status: active. Phase 1 lands with Phase 4 of the
+Status: active. Phase 1 lands with Phase 3 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md),
 whose hierarchy and inspector read the React tree through it. Phases 2
 through 4 follow that phase, and Phase 3 also follows Phase 3 of the
@@ -68,7 +68,7 @@ connects to, as the standalone frontend does, and the editor points the
 backend of the runtime it hosts at it. Following the frontend
 store in React's `react-devtools-shared`, it applies the backend's tree
 operations to a component tree and inspects an element for its props, hooks,
-owners, and the source annotation of Phase 3 of the projects and editor plan.
+owners, and the source annotation of Phase 2 of the projects and editor plan.
 It checks the backend's bridge protocol version, 2 since React DevTools 4.22,
 when it connects.
 

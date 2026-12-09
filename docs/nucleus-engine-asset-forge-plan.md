@@ -127,8 +127,8 @@ candidate lifecycle, recovery after restart, lane registration, dispatch to
 model servers over the gRPC protocol, and the read side of the API: version,
 health, capabilities, lanes, jobs, candidates, and files. Mock model servers
 with configurable duration, memory, and failure modes drive the tests over Unix
-sockets and over mutual TLS. `nucleus forge` in the project tool is the client
-CLI: enroll, submit, status, wait, candidates, and pull.
+sockets and over mutual TLS. `NucleusForgeClient` carries the client
+operations: enroll, submit, status, wait, candidates, and pull.
 
 Gate: on the Linux test lanes, killing the service mid-job recovers the job to
 completion or bounded failure; killing a mock model server mid-inference fails
@@ -141,9 +141,8 @@ refused.
 
 Model server packages gain their manifest, installation with `nucleus-forge
 servers add`, and verification of their locks. The engine repository builds
-`nucleus-forge` for Linux x86_64 with systemd user units, packaged through
-`collider-engine`'s `LinuxPackageAssembly`, and for macOS arm64 with launchd
-agents. `nucleus-forge doctor` reports GPUs by UUID, driver and
+`nucleus-forge` for Linux x86_64 with systemd user units, packaged as Linux
+packages, and for macOS arm64 with launchd agents. `nucleus-forge doctor` reports GPUs by UUID, driver and
 CUDA versions, memory, disk, the firewall state, model server environments,
 models, lanes, enrolled devices, and store integrity. `nucleus-forge envs
 sync` materializes each model server's locked environment and `nucleus-forge models fetch` downloads the weights each
@@ -237,8 +236,8 @@ models.
 
 Review is a pipeline stage the forge dispatches to review lanes, and each
 review records the model and rubric versions, failure probability, score,
-category, tags, defects, and a note. `nucleus forge review serve` runs the
-Mac's review model server, enrolled with the `reviewer` role: the vision-model
+category, tags, defects, and a note. The Mac runs the review model server,
+enrolled with the `reviewer` role: the vision-model
 cascade on MLX, a small decision model over every candidate and a larger model
 over the survivors, reading the failure probability from the model's own token
 probabilities and ranking by rank average, and it reviews each stage's output
@@ -262,18 +261,19 @@ Approving a candidate and publishing it are separate commands: publishing
 writes a versioned asset and a new manifest version, refuses `non-commercial`
 sources for production manifests, and records the licence class. A project
 pins the forge assets it uses in its forge lock file by name, version, and
-digest; `nucleus` fetches them on the host and keeps their provenance beside
-them. `nucleus forge` requests assets, lists candidates with their review
-renders, and pins a published asset into the forge lock file, and the editor
+digest; the project's build fetches them on the host and keeps their
+provenance beside them. The forge client requests assets, lists candidates
+with their review renders, and pins a published asset into the forge lock
+file, and the editor
 of the [projects and editor plan](nucleus-engine-projects-and-editor-plan.md)
-shows the candidate gallery as a panel of its own. Captures from
-`nucleus capture asset` in the project's lighting
+shows the candidate gallery as a panel of its own. Asset captures in the
+project's lighting
 ([content authoring](nucleus-engine-content-authoring-plan.md) Phase 2) are
 posted as review renders; once the engine's Vulkan backend lands, the forge
 renders them itself on its GPU host, and the cascade's failure probability
 joins the capture metrics.
 
-Gate: an agent requests a material through `nucleus forge`, inspects the
+Gate: an agent requests a material through the forge client, inspects the
 ranked candidates' captures in the project's lighting, and pins the chosen
 one, a lock-file change the code editor's changes view shows; rolling the
 asset back writes a manifest the project pins without regenerating anything.

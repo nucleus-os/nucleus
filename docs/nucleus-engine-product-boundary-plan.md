@@ -3,7 +3,7 @@
 Status: active. Phases 1 and 2 have no prerequisite. Phase 3 precedes Phase 3
 of the [engine core plan](nucleus-engine-core-plan.md) and Phase 1 of the
 [Nucleus code editor plan](nucleus-code-editor-plan.md), so no proprietary
-code lands in this repository. Phase 4 lands with Phase 2 of the
+code lands in this repository. Phase 4 lands with Phase 1 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md).
 
 ## Invariant
@@ -16,7 +16,7 @@ licensees, and anything that only runs as a tool is closed.
 
 | Tier | License | Developed in | Delivered as |
 |---|---|---|---|
-| Open | Apache-2.0 | `nucleus-os/nucleus`, public | `nucleus-sdk`, `collider-engine`, the `@nucleus-os` npm packages, Linux packages, and this repository |
+| Open | Apache-2.0 | `nucleus-os/nucleus`, public | `nucleus-sdk`, the `@nucleus-os` npm packages, Linux packages, and this repository |
 | Source-available | Nucleus Engine License | `nucleus-os/nucleus-engine`, private | the `nucleus.engine` Swift package and the `@nucleus-engine` npm packages, from the engine registry, readable with a licensee's token |
 | Closed | Nucleus Engine License | `nucleus-os/nucleus-engine`, private | signed binaries |
 
@@ -33,7 +33,7 @@ The open tier is the platform:
   Vulkan backends, GPU profiling, and the Slang compiler with its build
   plugin;
 - the Linux desktop: compositor, shell, session, and configuration;
-- Collider, whose engine libraries publish as `collider-engine`;
+- Collider;
 - the platform's samples in `nucleus-os/samples` and the SDK's agent skill.
 
 The source-available tier is the engine runtime and what projects compile
@@ -49,7 +49,7 @@ against:
 
 The closed tier is the engine's tools:
 
-- the `nucleus` tool;
+- the tools that create, build, and export projects;
 - the engine editor, including the code editor;
 - the asset forge;
 - the services that license and deliver the engine.
@@ -143,8 +143,8 @@ as designed, it lets a licensee:
   - SwiftPM's registry protocol and npm's package protocol are a handful of
     read endpoints, and the account service that issues tokens is needed
     either way.
-  - `nucleus` writes each project's registry configuration, so licensees
-    configure nothing.
+  - The engine's tools write each project's registry configuration, so
+    licensees configure nothing.
 
 ## Phase 1 — Relicense the open tree
 
@@ -283,8 +283,8 @@ Worker on Nucleus's own domain, both defined in the engine repository.
   - the Swift source archive with its checksum, the manifest, and the release
     metadata;
   - the npm tarballs;
-  - from Phase 9 of the projects and editor plan on, the signed `nucleus`
-    tool and editor;
+  - from Phase 8 of the projects and editor plan on, the signed tools and
+    editor;
   - last, the listings that name them, so no listing names an object that is
     not yet readable.
 
@@ -304,21 +304,21 @@ Worker on Nucleus's own domain, both defined in the engine repository.
 
 **Projects.**
 
-- `nucleus login` signs the machine in with the token, through
-  `swift package-registry login` for SwiftPM and the user's npm configuration
-  for the `@nucleus-engine` scope, which Bun reads.
-- `nucleus` writes each project's registry configuration.
+- Signing in stores the token through `swift package-registry login` for
+  SwiftPM and the user's npm configuration for the `@nucleus-engine` scope,
+  which Bun reads.
+- The engine's tools write each project's registry configuration.
 - A project's `native/` package declares
-  `.package(id: "nucleus.engine", exact:)`, which resolves alike in
-  `nucleus`, SwiftPM, and sourcekit-lsp.
+  `.package(id: "nucleus.engine", exact:)`, which resolves alike in project
+  builds, SwiftPM, and sourcekit-lsp.
 
 Gate:
 
-- On a clean Mac with no Nucleus checkout, `nucleus login` with a licensee's
-  token, then `nucleus new` and `nucleus run`, resolves the engine from the
-  registry and runs the template project.
+- On a clean Mac with no Nucleus checkout, signing in with a licensee's token
+  and creating and running the template project resolves the engine from the
+  registry.
 - Bun installs the `@nucleus-engine` packages from the registry.
 - The release contains no closed-tier target.
 - A request with no token or a revoked token receives no object, and
-  resolution then fails naming `nucleus login`.
+  resolution then fails asking the licensee to sign in.
 - A release whose objects are only partly written appears in no listing.

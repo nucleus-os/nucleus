@@ -14,7 +14,7 @@ TypeScript declares GPU work; the engine executes it.
   from TypeScript or Swift uploads to a GPU buffer with no conversion, and a
   layout mismatch is a type error.
 - **Shader functions are TypeScript** in a typed subset, marked for the GPU and
-  type-checked with the project. The project tool translates them to Slang, and
+  type-checked with the project. The project's build translates them to Slang, and
   the engine's shader pipeline compiles that Slang to SPIR-V and MSL with
   reflection, exactly as it compiles the engine's own shaders. Engine rendering
   has no WebGPU, no WGSL, and no second shader stack; applications reach
@@ -55,7 +55,7 @@ The engine's TypeScript package defines the shader subset: numeric scalars,
 vectors, and matrices; schema structures; fixed-size arrays; control flow
 without closures, recursion, or dynamic allocation; calls to other shader
 functions; and the engine's shader intrinsics. A function opts in with a
-`'use gpu'` directive. `shader-translate`, run by the project tool, type-checks
+`'use gpu'` directive. `shader-translate`, run by the project's build, type-checks
 the subset with the pinned TypeScript compiler and emits Slang with source
 locations that map compiler errors back to the TypeScript lines. The
 translator's front end is evaluated against TypeGPU's build-time function
@@ -92,7 +92,7 @@ backends.
 
 ## Phase 5 — Reload shaders in development builds
 
-The project tool watches shader sources. An edit retranslates and recompiles
+A development build watches shader sources. An edit retranslates and recompiles
 the changed functions, and the engine replaces the affected pipelines between
 frames. A failed compile keeps the previous pipeline and reports the error at
 its TypeScript source location.
