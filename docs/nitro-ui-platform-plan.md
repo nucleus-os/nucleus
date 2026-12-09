@@ -152,11 +152,10 @@ tree solves only its dirty path, timed in the render benchmarks.
 
 ## Phase 2 — Run Nitro and the NitroUI runtime on Nucleus
 
-- **Hermes.** Hermes `static_h` at NitroUI's pin builds from NitroUI's
-  `nitro-hermes` Swift package, which the fork extends to Linux, in two
-  flavors: release, and development with the debugger. It reaches protected
-  main as the `hermes` prebuilt with its two compilers, `hermesc` and
-  `shermes`.
+- **Hermes.** Hermes `static_h` at NitroUI's pin comes from the
+  [Hermes runtime plan](hermes-runtime-plan.md): one Collider product per
+  role and flavor, release and development with the debugger, each with its
+  two compilers, `hermesc` and `shermes`, from the same build.
 - **Nitro.** `nucleus-os/nitro` makes Nitro's Swift and C++ core build on
   Linux: `Darwin` imports become platform conditionals, SimdUTF builds for
   Linux x86_64, and the flags that reach `unsafeFlags` become declarations

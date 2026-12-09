@@ -80,7 +80,10 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    NucleusUI laid out by Lynx Starlight through NitroUI's layout provider
    contract, with its flex, stack, and grid layout views deleted; then the
    `nucleus-os/nitro` fork with the `@Nucleus` platform and per-runtime
-   registries, Hermes `static_h`, and NitroUI's runtime on macOS and Linux.
+   registries, and NitroUI's runtime on macOS and Linux, over Hermes
+   `static_h` from Phases 1 through 4 of the
+   [Hermes runtime plan](hermes-runtime-plan.md): one Collider product per
+   role and flavor, with `Intl` on Linux over ICU.
 2. Phases 1 and 2 of the
    [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md):
    commands dispatched through the responder chain and bound to keys by one

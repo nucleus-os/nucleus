@@ -483,8 +483,8 @@ only by unit tests) and the Ubuntu host checks.
 Build the native prebuilts the [NitroUI platform plan](nitro-ui-platform-plan.md)
 consumes, for macOS and Linux, as each lands there: Lynx Starlight through
 NitroUI's `nitro-ui-layout` and `nitro-ui-layout-starlight` at NitroUI's pin;
-Hermes `static_h` from `nitro-hermes` in its release and development flavors,
-with `hermesc` and `shermes`; and the `react-native-worklets` core. Each is an
+Hermes `static_h`, which the [Hermes runtime plan](hermes-runtime-plan.md)
+builds; and the `react-native-worklets` core. Each is an
 ordinary task whose consumer fixture builds against it. Add sanitizers,
 benchmarks, the release-gate stress test, and the development runtime and
 profiling commands. `collider generate NAME` writes a generator's tree into
