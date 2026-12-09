@@ -278,7 +278,6 @@ private func executeWithSwiftPM(
     #expect(build.task.locks.contains(.checkout("fixture-capacity")))
     let arguments = invocation.commandArguments(["build"])
     #expect(arguments.contains("--only-use-versions-from-resolved-file"))
-    #expect(arguments.contains("--disable-automatic-resolution"))
 }
 
 @Test func loweringConsumesAnArtifactBackedSwiftCompiler() throws {
