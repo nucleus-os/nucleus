@@ -3,6 +3,7 @@
 package catalog
 
 import (
+	"github.com/nucleus-os/nucleus/collider/internal/cef"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
@@ -38,6 +39,8 @@ func Tasks() []task.Task {
 		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, "sdk.export"),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, "sdk.export"),
 		docc.Site("sdk.docs", "sdk.export"),
+		cef.Distribution("cef.linux-x86_64", role.Linux),
+		cef.Distribution("cef.macos-arm64", role.MacOS),
 		release.Release("sdk.release", "sdk.export", "sdk.docs"),
 		vulkan.Generate("vulkan.generate"),
 		generated.Check("vulkan.generated-check", "vulkan.generate", role.MacOS, []string{vulkan.Bindings}),

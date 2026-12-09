@@ -4,6 +4,8 @@ package archive
 import (
 	"archive/tar"
 	"bufio"
+	"bytes"
+	"compress/bzip2"
 	"compress/gzip"
 	"errors"
 	"fmt"
@@ -68,7 +70,8 @@ func Write(root, output string) error {
 	return errors.Join(walkErr, writer.Close(), file.Close())
 }
 
-// Extract restores a tar or gzip-compressed tar into a new directory. Every
+// Extract restores a tar, or a gzip- or bzip2-compressed tar, into a new
+// directory. Every
 // entry and symlink target stays inside the destination.
 func Extract(archive, destination string) error {
 	file, err := os.Open(archive)
@@ -78,13 +81,17 @@ func Extract(archive, destination string) error {
 	defer file.Close()
 	buffered := bufio.NewReader(file)
 	var input io.Reader = buffered
-	if magic, err := buffered.Peek(2); err == nil && magic[0] == 0x1f && magic[1] == 0x8b {
+	magic, _ := buffered.Peek(3)
+	switch {
+	case bytes.HasPrefix(magic, []byte{0x1f, 0x8b}):
 		decompressed, err := gzip.NewReader(buffered)
 		if err != nil {
 			return err
 		}
 		defer decompressed.Close()
 		input = decompressed
+	case bytes.Equal(magic, []byte("BZh")):
+		input = bzip2.NewReader(buffered)
 	}
 	if err := os.Mkdir(destination, 0755); err != nil {
 		return err

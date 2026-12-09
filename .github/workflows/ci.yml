@@ -74,7 +74,7 @@ jobs:
       - name: Produce this role's products
         uses: ./.github/actions/products
         with:
-          tasks: swift-manifest.linux-x86_64 sdk.skia-bundle.linux wayland.generated-check
+          tasks: swift-manifest.linux-x86_64 sdk.skia-bundle.linux wayland.generated-check cef.linux-x86_64
           token: ${{ secrets.GITHUB_TOKEN }}
 
   products-macos:
@@ -96,7 +96,7 @@ jobs:
       - name: Produce this role's products
         uses: ./.github/actions/products
         with:
-          tasks: sdk.consumer.macos-arm64 sdk.release vulkan.generated-check
+          tasks: sdk.consumer.macos-arm64 sdk.release vulkan.generated-check cef.macos-arm64
           token: ${{ secrets.GITHUB_TOKEN }}
 
   products-linux-consumer:
@@ -160,7 +160,7 @@ jobs:
           git submodule update --init -- swift-tracy/third-party/tracy
           tools/collider-go-launcher.sh build --fetch-only --explain-identity \
             --plan "$RUNNER_TEMP/plan-${{ matrix.role }}.json" \
-            --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" 'sdk.consumer.*' sdk.release '*.generated-check'
+            --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" 'sdk.consumer.*' sdk.release '*.generated-check' 'cef.*'
           tools/collider-go-launcher.sh sdk materialize "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
           python3 -I - "$RUNNER_TEMP/plan-${{ matrix.role }}.json" <<'PY'
           import json
