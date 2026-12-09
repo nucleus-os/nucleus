@@ -27,7 +27,10 @@ func MaterializeCached(ctx context.Context, source content.Fetcher, descriptor o
 	if runtime.GOOS == "darwin" {
 		root = filepath.Join(account, "Nucleus", "Collider", "products")
 	}
-	return materializeCached(ctx, source, descriptor, destination, root)
+	if err := materializeCached(ctx, source, descriptor, destination, root); err != nil {
+		return err
+	}
+	return prunePayloads(root, payloadCacheBudget)
 }
 
 func materializeCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination, root string) error {
@@ -54,7 +57,11 @@ func materializeCached(ctx context.Context, source content.Fetcher, descriptor o
 			return err
 		}
 	}
-	return Materialize(ctx, cachedBlob(blob), descriptor, destination)
+	if err := Materialize(ctx, cachedBlob(blob), descriptor, destination); err != nil {
+		return err
+	}
+	now := time.Now()
+	return os.Chtimes(blob, now, now)
 }
 
 func lockBlob(ctx context.Context, lease *os.File) error {

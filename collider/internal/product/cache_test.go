@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
@@ -43,5 +44,36 @@ func TestMaterializeCachedReusesVerifiedPayloadAndRejectsCorruption(t *testing.T
 	}
 	if saved, err := os.ReadFile(out); err != nil || string(saved) != "payload" {
 		t.Fatalf("failed fetch changed the previous output: %q %v", saved, err)
+	}
+}
+
+func TestPrunePreservesLeasedPayload(t *testing.T) {
+	root := t.TempDir()
+	blob := filepath.Join(root, strings.Repeat("a", 64))
+	if err := os.WriteFile(blob, []byte("payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lease, err := os.Create(blob + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if err := lockBlob(context.Background(), lease); err != nil {
+		t.Fatal(err)
+	}
+	if err := prunePayloads(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(blob); err != nil {
+		t.Fatalf("active payload was removed: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := prunePayloads(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(blob); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("idle payload was not collected: %v", err)
 	}
 }
