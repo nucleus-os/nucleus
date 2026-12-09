@@ -2,17 +2,26 @@ package execution
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/term"
-	"strings"
-	"sync"
 )
 
+// Report shows a run on the console. Every action's output goes to its log
+// in the run directory as it arrives; the console shows each action once, when
+// it finishes. On GitHub Actions that is a collapsed group named for the
+// action, its outcome, and its duration, holding the action's output, with an
+// error annotation for a failure. Elsewhere it is one line, followed by the
+// output only when the action failed. The one exception is a foreground
+// action, whose output streams to the console as it arrives.
 type Report struct {
 	Output  io.Writer
 	Summary io.Writer
@@ -21,16 +30,22 @@ type Report struct {
 
 	mu          sync.Mutex
 	terminal    *os.File
-	active      map[string]time.Time
+	started     map[string]time.Time
+	buffered    map[string][]string
 	statusShown bool
 	foreground  string
+	// deferred holds what finished while a foreground action owned the
+	// console, shown once it lets go.
+	deferred []string
+	// stopToken suspends workflow commands while an action's output is
+	// shown, so a child process cannot issue them.
+	stopToken string
 }
 
 func NewReport(output, summary io.Writer, actions bool) *Report {
 	report := &Report{Output: output, Summary: summary, Actions: actions}
 	if terminal, ok := output.(*os.File); ok && !actions && term.IsTerminal(int(terminal.Fd())) {
 		report.terminal = terminal
-		report.active = make(map[string]time.Time)
 	}
 	for _, entry := range os.Environ() {
 		key, value, _ := strings.Cut(entry, "=")
@@ -57,11 +72,10 @@ func (report *Report) scrub(value string) string {
 func (report *Report) start(task string, foreground bool) error {
 	report.mu.Lock()
 	defer report.mu.Unlock()
-	if report.terminal == nil {
-		_, err := fmt.Fprintf(report.writer(), "[%q] running\n", task)
-		return err
+	if report.started == nil {
+		report.started = make(map[string]time.Time)
 	}
-	report.active[task] = time.Now()
+	report.started[task] = time.Now()
 	if foreground {
 		report.foreground = task
 	}
@@ -88,20 +102,20 @@ func (report *Report) drawStatus() error {
 	if err := report.clearStatus(); err != nil {
 		return err
 	}
-	if report.terminal == nil || report.foreground != "" || len(report.active) == 0 {
+	if report.terminal == nil || report.foreground != "" || len(report.started) == 0 {
 		return nil
 	}
 	width, _, err := term.GetSize(int(report.terminal.Fd()))
 	if err != nil || width < 2 {
 		return nil
 	}
-	names := make([]string, 0, len(report.active))
-	for name := range report.active {
+	names := make([]string, 0, len(report.started))
+	for name := range report.started {
 		names = append(names, name)
 	}
 	slices.Sort(names)
 	first := names[0]
-	status := fmt.Sprintf("%d running | %+q (%s)", len(names), first, time.Since(report.active[first]).Round(time.Second))
+	status := fmt.Sprintf("%d running | %+q (%s)", len(names), first, time.Since(report.started[first]).Round(time.Second))
 	// %+q renders the task name as ASCII, so a byte is one terminal column.
 	if len(status) >= width {
 		status = status[:width-1]
@@ -112,47 +126,108 @@ func (report *Report) drawStatus() error {
 }
 
 func (report *Report) line(task, line string) error {
-	report.mu.Lock()
-	defer report.mu.Unlock()
-	if err := report.clearStatus(); err != nil {
-		return err
-	}
-	// Prefix every child line and strip control characters before displaying it.
+	// Strip control characters before showing a child's line.
 	line = strings.Map(func(char rune) rune {
 		if char < 32 && char != '\t' || char == 127 {
 			return -1
 		}
 		return char
 	}, line)
-	if _, err := fmt.Fprintf(report.writer(), "[%q] %s\n", task, line); err != nil {
-		return err
-	}
-	return report.drawStatus()
-}
-
-func (report *Report) finish(event Event) error {
 	report.mu.Lock()
 	defer report.mu.Unlock()
-	delete(report.active, event.Task)
-	if report.foreground == event.Task {
-		report.foreground = ""
-	}
-	if report.foreground != "" {
+	if task != report.foreground {
+		if report.buffered == nil {
+			report.buffered = make(map[string][]string)
+		}
+		report.buffered[task] = append(report.buffered[task], line)
 		return nil
 	}
 	if err := report.clearStatus(); err != nil {
 		return err
 	}
-	if report.Actions && event.State == "failed" {
-		message := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").
-			Replace(event.Task + ": " + event.Error)
-		_, err := fmt.Fprintf(report.writer(), "::group::Failed task %q\n::error::%s\n::endgroup::\n", event.Task, message)
+	_, err := fmt.Fprintln(report.writer(), line)
+	return err
+}
+
+func (report *Report) finish(event Event) error {
+	report.mu.Lock()
+	defer report.mu.Unlock()
+	started, ran := report.started[event.Task]
+	lines := report.buffered[event.Task]
+	delete(report.started, event.Task)
+	delete(report.buffered, event.Task)
+	if report.foreground == event.Task {
+		report.foreground = ""
+	}
+	rendered := report.render(event, started, ran, lines)
+	if report.foreground != "" {
+		report.deferred = append(report.deferred, rendered)
+		return nil
+	}
+	if err := report.clearStatus(); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(report.writer(), "[%q] %s\n", event.Task, event.State); err != nil {
-		return err
+	shown := append(report.deferred, rendered)
+	report.deferred = nil
+	for _, text := range shown {
+		if _, err := io.WriteString(report.writer(), text); err != nil {
+			return err
+		}
 	}
 	return report.drawStatus()
+}
+
+// render is what the console shows for a finished action.
+func (report *Report) render(event Event, started time.Time, ran bool, lines []string) string {
+	heading := event.Task + " " + event.State
+	if ran {
+		heading += " in " + time.Since(started).Round(100*time.Millisecond).String()
+	}
+	if len(event.BlockedBy) > 0 {
+		heading += " by " + strings.Join(event.BlockedBy, ", ")
+	}
+	var text strings.Builder
+	if !report.Actions {
+		text.WriteString(heading + "\n")
+		if event.State == "failed" {
+			for _, line := range lines {
+				text.WriteString("  " + line + "\n")
+			}
+			if event.Error != "" {
+				text.WriteString("  " + event.Error + "\n")
+			}
+		}
+		return text.String()
+	}
+	if report.stopToken == "" {
+		token := make([]byte, 16)
+		_, _ = rand.Read(token)
+		report.stopToken = hex.EncodeToString(token)
+	}
+	text.WriteString("::group::" + escapeCommandData(heading) + "\n")
+	if len(lines) > 0 {
+		text.WriteString("::stop-commands::" + report.stopToken + "\n")
+		for _, line := range lines {
+			text.WriteString(line + "\n")
+		}
+		text.WriteString("::" + report.stopToken + "::\n")
+	}
+	text.WriteString("::endgroup::\n")
+	if event.State == "failed" {
+		text.WriteString("::error title=" + escapeCommandProperty(event.Task) + "::" +
+			escapeCommandData(event.Task+": "+event.Error) + "\n")
+	}
+	return text.String()
+}
+
+// escapeCommandData escapes a workflow command's message.
+func escapeCommandData(value string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(value)
+}
+
+// escapeCommandProperty escapes a workflow command's property value.
+func escapeCommandProperty(value string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(value)
 }
 
 func (report *Report) summarize(summary Summary, runID string) error {
