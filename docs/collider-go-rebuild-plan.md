@@ -299,11 +299,10 @@ task-name commands. Build the Skia prebuilts for Linux and macOS from the
 pinned gitlink and DEPS, and package the pinned CEF distributions. Build
 Wayland and Vulkan generation, the SDK source closure, the XCFramework, the
 Linux artifact bundle, DocC, and release assembly as ordinary tasks. The SDK
-consumer fixtures under `integration-tests/` replace `sdk.check`. Hermes and
-the React Native C++ prebuilts build from the JavaScript workspace's
-`react-native` sources and its codegen, so they land with React Native in
-Phase 5; the Swift Android SDK is a pinned download the Android lane links to
-its NDK, so it lands with that lane in Phase 4.
+consumer fixtures under `integration-tests/` replace `sdk.check`. The
+JavaScript runtime prebuilts land in Phase 5 with the NitroUI work that
+consumes them; the Swift Android SDK is a pinned download the Android lane
+links to its NDK, so it lands with that lane in Phase 4.
 
 In progress. `collider build` resolves task-name patterns through
 `internal/plan` over the catalog in `internal/catalog`. Each task's recipe
@@ -366,18 +365,22 @@ passing test record.
 records a distinct result. An unchanged rerun fetches each record and runs no
 test. A leaf change reruns the lanes that read it and no others.
 
-## Phase 5 — Build React Native and the development tooling
+## Phase 5 — Build the JavaScript runtime prebuilts and the development tooling
 
-Build the React Native work that exists at this phase under the
-[NitroUI platform plan](nitro-ui-platform-plan.md): the JavaScript workspace,
-codegen, the Hermes and React Native C++ prebuilts on each Linux target, and
-the C++ and JavaScript trees. Add sanitizers, benchmarks, the
-release-gate stress test, and the development runtime and profiling commands.
+Build the native prebuilts the [NitroUI platform plan](nitro-ui-platform-plan.md)
+consumes, for macOS and Linux, as each lands there: Lynx Starlight through
+NitroUI's `nitro-ui-layout` and `nitro-ui-layout-starlight` at NitroUI's pin;
+Hermes `static_h` from `nitro-hermes` in its release and development flavors,
+with `hermesc` and `shermes`; and the `react-native-worklets` core. Each is an
+ordinary task whose consumer fixture builds against it. Add sanitizers,
+benchmarks, the release-gate stress test, and the development runtime and
+profiling commands. Nucleus no longer carries React Native, so Collider
+builds no React Native workspace, codegen, or C++ tree.
 
-**Gate.** The React Native lanes pass on their roles and the JavaScript checks
-match the hygiene gate. Sanitizer and benchmark runs record their results
-against the products they exercised. The development runtime starts against
-locally built products.
+**Gate.** On both roles, each runtime prebuilt's consumer builds and runs
+against it, and rebuilding reproduces its digests. Sanitizer and benchmark
+runs record their results against the products they exercised. The
+development runtime starts against locally built products.
 
 ## Phase 6 — Share storage safely and hand off contributor products
 
