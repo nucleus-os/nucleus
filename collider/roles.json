@@ -9,6 +9,6 @@
   },
   "macos-arm64": {
     "system": "macos-26",
-    "xcode": "Xcode 27.3 (27C5035i)"
+    "xcode": "Xcode 27.1 (27A9275)"
   }
 }
