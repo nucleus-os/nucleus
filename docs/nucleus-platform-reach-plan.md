@@ -330,9 +330,20 @@ Each proven console implements it to its maker's certification requirements.
 **Export.** `nucleus export` gains each proven console's target, packaged with
 that console's SDK tools.
 
-**Licensees.** Under each maker's middleware agreement, the console's modules
-reach licensees through the engine registry, only after the account service
-confirms the licensee's approval for that console.
+**Licensees.** Each studio that ships an engine game on a console holds its
+own access from that console's maker:
+
+- its own approved developer account, agreements, and accepted game concept;
+- the console's SDK, installed from the maker's portal under its own license;
+- dev kits;
+- its own certification submission, or its publisher's.
+
+The engine never redistributes any part of a console SDK, and its console
+modules build against the licensee's installed SDK. Under each maker's
+middleware agreement, the modules reach licensees through the engine registry
+only after the account service confirms the licensee's approval for that
+console. A studio without console access ships through a publisher or porting
+studio that holds it, and that partner passes the same check.
 
 Gate: Homo Infinitus passes certification on each proven console, and a
 licensee approved for a console builds and runs the template game on its dev
