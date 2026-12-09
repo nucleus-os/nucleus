@@ -225,17 +225,6 @@ let package = Package(
                 "WaylandColliderRecipe",
             ]),
         .testTarget(
-            name: "ColliderLinuxOperationsTests",
-            dependencies: [
-                .target(
-                    name: "ColliderLinuxOperations",
-                    condition: .when(platforms: [.linux])),
-                "ColliderWorkspaceCommands",
-                .product(name: "ColliderCore", package: "engine"),
-                .product(name: "ColliderPersistence", package: "engine"),
-                .product(name: "ColliderRuntime", package: "engine"),
-            ]),
-        .testTarget(
             name: "CoreColliderRecipeTests",
             dependencies: [
                 .product(name: "ColliderCore", package: "engine"),

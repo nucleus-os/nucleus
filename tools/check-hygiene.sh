@@ -106,7 +106,13 @@ check_swift() {
   if [[ "$(uname -s)" == Darwin ]]; then
     formatter=$(xcrun --find swift-format)
   else
-    formatter=$(command -v swift-format)
+    # The pinned toolchain collider-setup.sh installs; a shell's PATH need
+    # not name it, and another swift-format formats differently.
+    formatter=/opt/swift/usr/bin/swift-format
+    [[ -x "$formatter" ]] || {
+      echo "check-hygiene: $formatter is missing; run ./collider-setup.sh" >&2
+      return 1
+    }
   fi
   if $fix; then
     swift_files | xargs -0 -r "$formatter" format --configuration .swift-format --parallel --in-place

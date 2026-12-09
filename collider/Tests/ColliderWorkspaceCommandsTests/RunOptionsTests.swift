@@ -1,9 +1,7 @@
-#if os(Linux)
 import Foundation
 import Testing
 
 @testable import ColliderWorkspaceCommands
-@testable import ColliderLinuxOperations
 
 @Test
 func plainRunBuildsTheDebugSessionWithoutInstrumentation() throws {
@@ -161,4 +159,3 @@ func runtimeBuildMetadataDistinguishesInstrumentedArtifacts() {
 private func parsedRunOptions(_ arguments: [String]) throws -> RunOptions {
     try RunOptions.parse(arguments).validated()
 }
-#endif

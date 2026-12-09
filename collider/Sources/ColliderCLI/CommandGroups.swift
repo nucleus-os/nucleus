@@ -2,15 +2,9 @@ import ArgumentParser
 import ColliderWorkspaceCommands
 import Foundation
 
-#if os(Linux)
-import ColliderLinuxOperations
-#endif
-
 func colliderCommandSubcommands() -> [ParsableCommand.Type] {
     var commands = WorkspaceCommandSet.rootPrefix
-    #if os(Linux)
-    commands.append(contentsOf: LinuxOperationCommandSet.root)
-    #endif
+    commands.append(Run.self)
     commands.append(Skill.self)
     commands.append(contentsOf: WorkspaceCommandSet.rootSuffix)
     return commands

@@ -1,8 +1,7 @@
-#if os(Linux)
 import Foundation
 import Testing
 
-@testable import ColliderLinuxOperations
+@testable import ColliderCLI
 @testable import ColliderWorkspaceCommands
 
 @Test
@@ -25,4 +24,3 @@ func compositorPassthroughRequiresTheTerminatorAndRemainsOpaque() throws {
         try Run.parse(["--fixture-output", "DP-1"])
     }
 }
-#endif

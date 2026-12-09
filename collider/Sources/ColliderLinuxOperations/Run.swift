@@ -4,126 +4,14 @@ import Foundation
 import Glibc
 import SystemPackage
 
-enum OptimizationMode: String, Equatable, ExpressibleByArgument {
-    case debug
-    case release
-
-    var runtimeOptimization: RuntimeOptimization {
-        switch self {
-        case .debug: .debug
-        case .release: .release
-        }
-    }
-}
-
-enum PresentMode: String, Equatable, ExpressibleByArgument {
-    case vsync
-    case mailboxLatestWins = "mailbox_latest_wins"
-}
-
-struct RunOptions: ParsableArguments {
-    @Option var output: String?
-    @Option var name: String?
-    @Option var host: String?
-    @Option var port: Int?
-    @Option var seconds: Int?
-    @Option var scale: Double?
-    @Option(name: .customLong("present-mode")) var presentMode: PresentMode?
-    @Option(name: .customLong("drm-device")) var drmDevice: String?
-    @Option var wallpaper: String?
-    @Flag(name: .customLong("no-build")) var noBuild = false
-    @Flag(name: .customLong("vk-validation")) var validation = false
-    @Flag(name: .customLong("trace-diagnostics")) var diagnostics = false
-    @Option(name: .customLong("optimize")) var optimization: OptimizationMode?
-    @Flag var tracy = false
-    @Flag var valgrind = false
-    @Option(name: .customLong("sanitize")) var sanitizer: SanitizerKind?
-    @Argument(parsing: .postTerminator) var compositorArguments: [String] = []
-    var xwaylandExecutablePath: String?
-
-    var captureOutput: String { output ?? "profiles" }
-    var captureName: String { name ?? runtimeTimestamp() }
-    var captureHost: String { host ?? "127.0.0.1" }
-    var capturePort: Int { port ?? 8086 }
-    var build: Bool { !noBuild }
-
-    var buildOptions: RuntimeBuildSelection {
-        RuntimeBuildSelection(
-            optimization: effectiveOptimization,
-            tracy: tracy,
-            sanitizer: sanitizer)
-    }
-
-    var effectiveOptimization: RuntimeOptimization {
-        optimization?.runtimeOptimization ?? (tracy ? .release : .debug)
-    }
-
-    func validated() throws -> RunOptions {
-        if !(1...65_535).contains(capturePort) {
-            throw WorkspaceFailure.message("invalid Tracy port")
-        }
-        if let seconds, seconds <= 0 {
-            throw WorkspaceFailure.message("--seconds must be positive")
-        }
-        if let scale, !scale.isFinite || scale <= 0 {
-            throw WorkspaceFailure.message(
-                "--scale must be a positive finite number")
-        }
-        if (output != nil || name != nil) && !tracy && !valgrind {
-            throw WorkspaceFailure.message(
-                "capture options require --tracy (or --valgrind for --output/--name)")
-        }
-        if (host != nil || port != nil) && !tracy {
-            throw WorkspaceFailure.message(
-                "Tracy capture options require --tracy")
-        }
-        if valgrind && tracy {
-            throw WorkspaceFailure.message("--valgrind and --tracy cannot be combined")
-        }
-        if valgrind && sanitizer != nil {
-            throw WorkspaceFailure.message("--valgrind and --sanitize cannot be combined")
-        }
-        return self
-    }
-}
-
-func runtimeTimestamp() -> String {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withYear, .withMonth, .withDay, .withTime]
-    return formatter.string(from: Date())
-}
-
-extension PresentMode {
-    /// The value of the session launcher's `--present-mode` option.
-    var sessionValue: String {
-        switch self {
-        case .vsync: "vsync"
-        case .mailboxLatestWins: "mailbox-latest-wins"
-        }
-    }
-}
-
-extension RunOptions {
-    /// The session launcher's options for this run; the session supervisor
-    /// validates them.
-    var sessionArguments: [String] {
-        var arguments = [
-            "--output-scale", String(scale ?? 1),
-            "--present-mode", (presentMode ?? .vsync).sessionValue,
-        ]
-        if validation { arguments.append("--vulkan-validation") }
-        if diagnostics { arguments += ["--trace-protocol", "--trace-drm-demand"] }
-        if let drmDevice { arguments += ["--drm-device", drmDevice] }
-        if let wallpaper { arguments += ["--wallpaper", wallpaper] }
-        if let xwaylandExecutablePath { arguments += ["--xwayland", xwaylandExecutablePath] }
-        return arguments
-    }
-}
-
-struct RunCommand {
+package struct RunCommand {
     let context: WorkspaceContext
 
-    func run(_ options: RunOptions) async throws {
+    package init(context: WorkspaceContext) {
+        self.context = context
+    }
+
+    package func run(_ options: RunOptions) async throws {
         var options = options
         options.xwaylandExecutablePath = try resolveXwaylandExecutable(
             environment: context.environment)
