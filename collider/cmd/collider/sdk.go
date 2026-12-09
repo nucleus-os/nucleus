@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/execution"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/spf13/cobra"
 )
@@ -61,4 +63,20 @@ func skiaHeadersCommand() *cobra.Command {
 	}
 	command.Flags().StringVar(&clang, "clang", "clang++", "Clang C++ compiler")
 	return command
+}
+
+func skiaProducerCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "build-linux-skia-sdk PREBUILT SWIFT_INCLUDE ZIP",
+		Short: "Build the Linux Skia SwiftPM artifact from an installed prebuilt",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			report := execution.NewReport(cmd.ErrOrStderr(), nil, os.Getenv("GITHUB_ACTIONS") == "true")
+			run, err := sdk.BuildLinuxSkia(cmd.Context(), os.Getenv("NUCLEUS_WORKSPACE_ROOT"), args[0], args[1], args[2], report)
+			if run != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Run:", run)
+			}
+			return err
+		},
+	}
 }
