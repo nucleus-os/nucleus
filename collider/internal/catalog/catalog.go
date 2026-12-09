@@ -11,6 +11,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -138,6 +139,13 @@ func Tasks() []task.Task {
 		}
 		tasks = append(tasks, swifttest.Task(lane))
 	}
+	frameworks, err := framework.Tasks(framework.Foundation)
+	if err != nil {
+		// The declarations are constants, so a layering error is a
+		// programming error the catalog's tests catch.
+		panic(err)
+	}
+	tasks = append(tasks, frameworks...)
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group

@@ -738,7 +738,7 @@ let targets: [Target] =
             path: "core/swift/Tests/NucleusRendererMetalTests"),
         .testTarget(
             name: "NucleusDiagnosticsTests", dependencies: ["NucleusFoundation"],
-            path: "core/swift/Tests/NucleusDiagnosticsTests"),
+            path: "foundation/Tests/NucleusDiagnosticsTests"),
         .testTarget(
             name: "NucleusRenderModelTests",
             dependencies: ["NucleusTypes", "NucleusRenderModel", "NucleusFoundation"],
