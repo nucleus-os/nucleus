@@ -39,3 +39,101 @@ jobs:
           (cd collider/cmd && ../../tools/collider-go-launcher.sh status)
       - name: Measure launcher startup
         run: tools/measure-collider-go-launcher.sh
+
+  swift-manifest-products:
+    if: github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            role: linux-x86_64
+          - runner: xcode-27
+            role: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      PRODUCT_REPOSITORY: ghcr.io/nucleus-os/products
+      PRODUCT_ROLE: ${{ matrix.role }}
+    steps:
+      - name: Check out the protected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Export the Swift declarations
+        shell: bash
+        run: |
+          swift_command=swift
+          if [[ "$PRODUCT_ROLE" == linux-x86_64 ]]; then
+            tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$RUNNER_TEMP/swift"
+            swift_command="$RUNNER_TEMP/swift/usr/bin/swift"
+          fi
+          tools/collider-go-launcher.sh swift-manifest --swift "$swift_command" . > "$RUNNER_TEMP/manifest.json"
+      - name: Publish product
+        id: publish
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          # This proof is revision-scoped until manifest task keys replace it.
+          key="$(printf '%s\n' swift-manifest-proof "$GITHUB_SHA" "$PRODUCT_ROLE" | shasum -a 256 | cut -d ' ' -f1)"
+          subject="$(tools/collider-go-launcher.sh product publish "$PRODUCT_REPOSITORY" "$key" "manifest=$RUNNER_TEMP/manifest.json")"
+          printf 'digest=%s\n' "${subject##*@}" >> "$GITHUB_OUTPUT"
+          export DOCKER_CONFIG="$RUNNER_TEMP/collider-registry"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          python3 -I - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          credentials = os.environ["COLLIDER_REGISTRY_USER"] + ":" + os.environ["COLLIDER_REGISTRY_TOKEN"]
+          token = base64.b64encode(credentials.encode()).decode()
+          path = Path(os.environ["DOCKER_CONFIG"]) / "config.json"
+          with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as config:
+              json.dump({"auths": {"ghcr.io": {"auth": token}}}, config)
+          PY
+          printf 'DOCKER_CONFIG=%s\n' "$DOCKER_CONFIG" >> "$GITHUB_ENV"
+      - name: Attach the attestation
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
+        with:
+          subject-name: ${{ env.PRODUCT_REPOSITORY }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+  verify-swift-manifest-products:
+    needs: swift-manifest-products
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the protected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify and fetch both role products anonymously
+        shell: bash
+        run: |
+          for role in linux-x86_64 macos-arm64; do
+            key="$(printf '%s\n' swift-manifest-proof "$GITHUB_SHA" "$role" | shasum -a 256 | cut -d ' ' -f1)"
+            tools/collider-go-launcher.sh product fetch ghcr.io/nucleus-os/products "$key" manifest "$RUNNER_TEMP/$role.json"
+          done
+          python3 -I - "$RUNNER_TEMP" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          for role, expects_resources in [("linux-x86_64", False), ("macos-arm64", True)]:
+              manifest = json.loads((root / f"{role}.json").read_text())
+              shaders = next(target for target in manifest["targets"] if target["name"] == "EngineShaders")
+              assert bool(shaders["resources"]) == expects_resources, (role, shaders["resources"])
+          PY

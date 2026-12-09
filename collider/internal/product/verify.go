@@ -25,7 +25,13 @@ type Verifier struct {
 }
 
 func NewVerifier(trustedRootPath string) (*Verifier, error) {
-	trusted, err := root.NewTrustedRootFromPath(trustedRootPath)
+	var trusted *root.TrustedRoot
+	var err error
+	if trustedRootPath == "" {
+		trusted, err = root.FetchTrustedRoot()
+	} else {
+		trusted, err = root.NewTrustedRootFromPath(trustedRootPath)
+	}
 	if err != nil {
 		return nil, err
 	}

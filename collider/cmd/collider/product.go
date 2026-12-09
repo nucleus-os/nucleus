@@ -35,10 +35,7 @@ func productCommand() *cobra.Command {
 			return err
 		},
 	}
-	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON")
-	if err := check.MarkFlagRequired("trusted-root"); err != nil {
-		panic(err)
-	}
+	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	group.AddCommand(check, publishProductCommand(), fetchProductCommand())
 	return group
 }
@@ -110,9 +107,6 @@ func fetchProductCommand() *cobra.Command {
 			return product.Materialize(cmd.Context(), repository, output, args[3])
 		},
 	}
-	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON")
-	if err := command.MarkFlagRequired("trusted-root"); err != nil {
-		panic(err)
-	}
+	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command
 }
