@@ -23,7 +23,6 @@ package struct TaskControls: Sendable {
     package var testFilter: String?
     var roleIndex: FilePath?
     var otherRoleIndexes: [FilePath]
-    var partition: RolePartition?
     let identityExplanations: IdentityExplanationCollector
 
     package init(
@@ -35,12 +34,10 @@ package struct TaskControls: Sendable {
         explainIdentity: String? = nil,
         testFilter: String? = nil,
         roleIndex: FilePath? = nil,
-        otherRoleIndexes: [FilePath] = [],
-        partition: RolePartition? = nil
+        otherRoleIndexes: [FilePath] = []
     ) {
         self.roleIndex = roleIndex
         self.otherRoleIndexes = otherRoleIndexes
-        self.partition = partition
         self.dryRun = dryRun
         self.rebuild = rebuild
         self.verbose = verbose
@@ -62,7 +59,6 @@ package struct TaskControls: Sendable {
                 identityObserver: identityExplanations.observer,
                 identityDivergenceObserver: identityExplanations.divergenceObserver)
             options.roleIndexOutput = roleIndex
-            options.partition = partition
             if !otherRoleIndexes.isEmpty {
                 options.otherRoleIdentities = try RoleIndex(
                     merging: otherRoleIndexes.map(RoleIndex.init(contentsOf:))

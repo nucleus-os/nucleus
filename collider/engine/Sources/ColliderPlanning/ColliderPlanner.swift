@@ -58,8 +58,7 @@ public struct ColliderPlanner {
         let (ordered, foreignTasks) = try retainedForThisRole(
             try graph.orderedTasks(selecting: selected),
             context: services.executorContext,
-            otherRoleIdentities: services.otherRoleIdentities,
-            partition: services.partition)
+            otherRoleIdentities: services.otherRoleIdentities)
         let explicitlySelected = Set(selected)
         let identityBuilder = TaskIdentityBuilder()
         let normalization = NormalizationCache()
@@ -296,8 +295,7 @@ public struct ColliderPlanner {
     private func retainedForThisRole(
         _ ordered: [TaskDeclaration],
         context: BuildExecutorContext,
-        otherRoleIdentities: [TaskID: ArtifactDigest]?,
-        partition: RolePartition?
+        otherRoleIdentities: [TaskID: ArtifactDigest]?
     ) throws -> (tasks: [TaskDeclaration], foreign: [TaskID: BuildRole]) {
         var foreign: [TaskID: BuildRole] = [:]
         var dependencies: [TaskID: [TaskID]] = [:]
@@ -333,12 +331,7 @@ public struct ColliderPlanner {
             }
             return needed
         }
-        var needed = closure(of: roots.map(\.id))
-        if let partition, otherRoleIdentities == nil {
-            needed = Self.partitioned(
-                needed, of: ordered, foreign: foreign, partition: partition,
-                closure: closure(of:))
-        }
+        let needed = closure(of: roots.map(\.id))
         return (
             ordered.compactMap {
                 guard needed.contains($0.id) else { return nil }
@@ -346,34 +339,6 @@ public struct ColliderPlanner {
             },
             foreign.filter { needed.contains($0.key) }
         )
-    }
-
-    /// A role's leaves are the tasks nothing else in it consumes, which is
-    /// where its tests are. The dependencies part is everything the leaves
-    /// consume; a shard is its round-robin share of the leaves, in task order,
-    /// with the closure it needs, which it fetches once the dependencies part
-    /// has published it.
-    private static func partitioned(
-        _ needed: Set<TaskID>,
-        of ordered: [TaskDeclaration],
-        foreign: [TaskID: BuildRole],
-        partition: RolePartition,
-        closure: (Set<TaskID>) -> Set<TaskID>
-    ) -> Set<TaskID> {
-        var consumed: Set<TaskID> = []
-        for task in ordered where needed.contains(task.id) && foreign[task.id] == nil {
-            consumed.formUnion(task.executionDependencies)
-        }
-        let leaves = ordered.map(\.id).filter {
-            needed.contains($0) && foreign[$0] == nil && !consumed.contains($0)
-        }.sorted { $0.rawValue < $1.rawValue }
-        switch partition {
-        case .dependencies:
-            return closure(Set(leaves)).subtracting(leaves)
-        case .shard(let index, let count):
-            let share = leaves.enumerated().filter { $0.offset % count == index - 1 }
-            return closure(Set(share.map(\.element)))
-        }
     }
 
     /// What this role's run contains: every task it executes, and every task

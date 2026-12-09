@@ -91,16 +91,13 @@ jobs:
 
           printf 'revision=%s\n' "${revision}" >> "${GITHUB_OUTPUT}"
 
-  # Each build role verifies on hosted runners of its own platform, split so
-  # its work runs in parallel: one job executes the dependencies part (the
-  # native SDKs, sources, and downloads every leaf consumes) and publishes it,
-  # then a matrix of shards each executes its share of the role's leaves and
-  # fetches those products from the task product store by identity. A role
-  # fetches the other role's products the same way. Every job publishes what
-  # it builds to ghcr.io/nucleus-os/products and attests the manifests, which
-  # is what lets every other machine import them, and writes its part of the
-  # role's index for the cross-role stage.
-  verify-linux-dependencies:
+  # Each build role verifies in one job on a hosted runner of its own
+  # platform. It fetches from the task product store, by identity, whatever an
+  # earlier run already built, and publishes what it builds to
+  # ghcr.io/nucleus-os/products with attested manifests, which is what lets
+  # every other machine import them. It writes the role's index for the
+  # cross-role stage.
+  verify-linux:
     needs: [admission, native-deps-linux]
     runs-on: ubuntu-26.04
     timeout-minutes: 360
@@ -117,9 +114,9 @@ jobs:
       NUCLEUS_PRODUCT_PUBLISH: "1"
       NUCLEUS_PRODUCT_STORE_TOKEN: ${{ github.token }}
       GH_TOKEN: ${{ github.token }}
-    strategy: &dependencies-part
+    strategy: &verify-part
       matrix:
-        include: [{partition: dependencies, name: dependencies}]
+        include: [{name: verify}]
     steps:
       - &checkout
         name: Check out the admitted revision
@@ -132,7 +129,7 @@ jobs:
       - &submodules
         name: Check out the pinned submodules
         run: tools/checkout-pinned-submodules.sh
-      - &vkms
+      -
         name: Load vkms for the gpu-drm lane
         run: sudo modprobe vkms
       # ccache's directories and Swift's compilation cache, where Collider's
@@ -163,16 +160,15 @@ jobs:
         id: diagnostics
         run: python3 tools/ci-diagnostics.py begin
       - &verify
-        name: Verify this part of the role
+        name: Verify the role
         env:
           NUCLEUS_PRODUCT_ATTESTATION_SUBJECTS: ${{ runner.temp }}/product-subjects.txt
         run: >-
-          collider verify all --partition "${{ matrix.partition }}"
-          --role-index "${RUNNER_TEMP}/role-index.json"
+          collider verify all --role-index "${RUNNER_TEMP}/role-index.json"
       # The other role fetches this role's products through these identities
       # in the cross-role stage; it never hashes this role's tasks itself.
       - &role-index
-        name: Hand this part's index to the cross-role stage
+        name: Hand the role's index to the cross-role stage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: role-index-${{ runner.os }}-${{ matrix.name }}-${{ github.run_id }}
@@ -222,41 +218,13 @@ jobs:
           retention-days: 14
           compression-level: 6
 
-  verify-linux:
-    needs: [admission, verify-linux-dependencies]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {partition: 1/4, name: shard-1}
-          - {partition: 2/4, name: shard-2}
-          - {partition: 3/4, name: shard-3}
-          - {partition: 4/4, name: shard-4}
-    permissions: *publishing
-    env: *publishing-env
-    steps:
-      - *checkout
-      - *submodules
-      - *vkms
-      - *compiler-cache
-      - *setup
-      - *diagnostics
-      - *verify
-      - *role-index
-      - *subjects
-      - *attest
-      - *collect
-      - *upload-diagnostics
-
-  verify-macos-dependencies:
+  verify-macos:
     needs: [admission, native-deps-macos]
     runs-on: xcode-27
     timeout-minutes: 360
     permissions: *publishing
     env: *publishing-env
-    strategy: *dependencies-part
+    strategy: *verify-part
     steps:
       # macOS jobs build with the newest Xcode the xcode-27 image carries
       # rather than its default. xcode-select makes it the default for every
@@ -275,33 +243,6 @@ jobs:
       - *diagnostics
       - name: Verify protected main provenance
         run: collider check protected-main-source
-      - *verify
-      - *role-index
-      - *subjects
-      - *attest
-      - *collect
-      - *upload-diagnostics
-
-  verify-macos:
-    needs: [admission, verify-macos-dependencies]
-    runs-on: xcode-27
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {partition: 1/2, name: shard-1}
-          - {partition: 2/2, name: shard-2}
-    permissions: *publishing
-    env: *publishing-env
-    steps:
-      - *xcode
-      - *checkout
-      - *submodules
-      - *metal
-      - *compiler-cache
-      - *setup
-      - *diagnostics
       - *verify
       - *role-index
       - *subjects

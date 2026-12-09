@@ -32,8 +32,6 @@ public struct TaskExecutionOptions: Sendable {
     /// The other role's index for this revision. Present, this run is the
     /// cross-role stage; see `TaskPlanningServices.otherRoleIdentities`.
     public var otherRoleIdentities: [TaskID: ArtifactDigest]?
-    /// The part of this role's verification the run executes.
-    public var partition: RolePartition?
     /// Where a successful run writes the index of what this role produced,
     /// for the other role's cross-role stage to fetch by.
     public var roleIndexOutput: FilePath?

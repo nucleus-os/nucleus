@@ -71,17 +71,8 @@ package struct TaskControlOptions: ParsableArguments {
         name: .customLong("other-role-index"),
         help: ArgumentHelp(
             "Run the tasks that consume the other role's products, fetched by its index.",
-            discussion: "Repeat it to pass every index a partitioned role wrote."))
+            discussion: "Repeat it to pass every index the other role's jobs wrote."))
     package var otherRoleIndex: [String] = []
-
-    @Option(
-        name: .customLong("partition"),
-        help: ArgumentHelp(
-            "Run one part of this role: 'dependencies', or shard '<index>/<count>'.",
-            discussion:
-                "The dependencies part runs every task the role's leaves consume; "
-                + "a shard runs its share of the leaves and fetches the rest."))
-    package var partition: String?
 
     package init() {}
 
@@ -95,16 +86,6 @@ package struct TaskControlOptions: ParsableArguments {
         guard !verifyReproduction || !dryRun else {
             throw ValidationError("--verify-reproduction produces, so it cannot be a dry run")
         }
-        if let partition {
-            guard RolePartition(partition) != nil else {
-                throw ValidationError(
-                    "--partition takes 'dependencies' or '<index>/<count>', not '\(partition)'")
-            }
-            guard otherRoleIndex.isEmpty else {
-                throw ValidationError(
-                    "the cross-role stage (--other-role-index) is never partitioned")
-            }
-        }
     }
 
     package var controls: TaskControls {
@@ -116,8 +97,7 @@ package struct TaskControlOptions: ParsableArguments {
             format: outputOptions.format,
             explainIdentity: explainIdentity,
             roleIndex: roleIndex.map { FilePath($0) },
-            otherRoleIndexes: otherRoleIndex.map { FilePath($0) },
-            partition: partition.flatMap(RolePartition.init))
+            otherRoleIndexes: otherRoleIndex.map { FilePath($0) })
     }
 }
 

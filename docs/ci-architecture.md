@@ -117,22 +117,19 @@ it shows whether the store spared the work.
   wait for its job and never build third-party native code; the
   [prebuilt native dependencies plan](prebuilt-native-dependencies-plan.md)
   defines the fingerprint and the producer and consumer split.
-- Each role verifies in parallel parts. `verify-linux-dependencies` and
-  `verify-macos-dependencies` run `collider verify all --partition dependencies`:
-  every task the role's leaves consume, such as the native SDKs, sources, and
-  downloads. The `verify-linux` matrix (four shards) and the `verify-macos`
-  matrix (two shards) then run `--partition <index>/<count>`. Each shard
-  executes its round-robin share of the role's leaves, where the package tests
-  are, and fetches the dependencies part's products from the store. Linux jobs
-  run on the standard `ubuntu-26.04` runner with `vkms` loaded for `gpu-drm`;
-  macOS jobs run on the standard `xcode-27` runner. The Linux dependencies job
-  also runs the Swift formatting and Collider skill checks, with the pinned
-  toolchain's swift-format, which formats as Xcode's of the same Swift release
-  does; the macOS dependencies job runs the protected-main source assertion. Every part attests what it publishes and uploads its part of the
-  role's index.
+- `verify-linux` and `verify-macos` each verify their role in one job,
+  `collider verify all`, fetching from the store whatever an earlier run
+  already built. CI speed comes from that reuse and from the prebuilts, not
+  from splitting a role across runners, which pays setup and fetches once per
+  job and competes for runners. `verify-linux` runs on the standard
+  `ubuntu-26.04` runner with `vkms` loaded for `gpu-drm`, and also runs the
+  Swift formatting and Collider skill checks with the pinned toolchain's
+  swift-format, which formats as Xcode's of the same Swift release does.
+  `verify-macos` runs on the standard `xcode-27` runner and runs the
+  protected-main source assertion. Each attests what it publishes and uploads
+  the role's index.
 - `cross-role-linux` and `cross-role-macos` wait for both roles and run
-  `collider verify all` with one `--other-role-index` for each of the other
-  role's parts: the tasks that consume the other
+  `collider verify all` with the other role's `--other-role-index`: the tasks that consume the other
   role's products, such as the Linux SDK consumer and the macOS SDK release.
 - `sdk-release` waits for both cross-role jobs and assembles the SDK release
   from published products without building anything.
