@@ -27,24 +27,6 @@ package enum ZwpTabletV2Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_tablet_v2(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_v2_name(target, name)
-    }
-    package static func sendId(_ target: UnsafeMutablePointer<wl_resource>, vid: UInt32, pid: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_v2_id(target, vid, pid)
-    }
-    package static func sendPath(_ target: UnsafeMutablePointer<wl_resource>, path: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_v2_path(target, path)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_v2_done(target)
-    }
-    package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_v2_removed(target)
-    }
-    package static func sendBustype(_ target: UnsafeMutablePointer<wl_resource>, bustype: ZwpTabletV2Bustype) {
-        unsafe swift_wayland_server_event_zwp_tablet_v2_bustype(target, bustype.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

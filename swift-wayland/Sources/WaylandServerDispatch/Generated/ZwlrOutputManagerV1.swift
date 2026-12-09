@@ -23,15 +23,6 @@ package enum ZwlrOutputManagerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_output_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendHead(_ target: UnsafeMutablePointer<wl_resource>, head: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwlr_output_manager_v1_head(target, head)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe swift_wayland_server_event_zwlr_output_manager_v1_done(target, serial)
-    }
-    package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_output_manager_v1_finished(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrOutputManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

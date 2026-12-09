@@ -40,6 +40,18 @@ only append events. The build uses Ubuntu's libwayland (`libwayland-dev`,
 `libwayland-bin` for `wayland-scanner`), which generates only the extension
 protocols, because libwayland provides the core interfaces.
 
+Code above this layer never branches on a libwayland version. A global states
+the highest version it implements and registration clamps it; a handler asks
+its bound resource what it supports (`supports<Message>`), and only typed
+resources send events, after checking that the client bound a version that
+carries them. No raw-resource sender exists.
+
+Every version path runs in CI. The default Linux tests run against Ubuntu's
+libwayland; `collider test libwayland-current` runs the loopback tests again
+with the newest release (pinned in `CurrentLibwayland`) loaded in its place,
+and the verification sweep includes it. Moving the vendored `wayland.xml` to a
+new release moves that pin with it.
+
 Generated output is committed and reproduced with:
 
 ```sh

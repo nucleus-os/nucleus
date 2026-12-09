@@ -28,9 +28,6 @@ package enum ExtDataControlOfferV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_data_control_offer_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendOffer(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_ext_data_control_offer_v1_offer(target, mime_type)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtDataControlOfferV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

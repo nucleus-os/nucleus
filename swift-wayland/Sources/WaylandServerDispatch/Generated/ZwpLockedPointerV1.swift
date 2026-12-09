@@ -30,12 +30,6 @@ package enum ZwpLockedPointerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_locked_pointer_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendLocked(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_locked_pointer_v1_locked(target)
-    }
-    package static func sendUnlocked(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_locked_pointer_v1_unlocked(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpLockedPointerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

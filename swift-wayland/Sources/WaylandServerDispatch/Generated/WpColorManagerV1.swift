@@ -43,21 +43,6 @@ package enum WpColorManagerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_color_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendSupportedIntent(_ target: UnsafeMutablePointer<wl_resource>, render_intent: WpColorManagerV1RenderIntent) {
-        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_intent(target, render_intent.rawValue)
-    }
-    package static func sendSupportedFeature(_ target: UnsafeMutablePointer<wl_resource>, feature: WpColorManagerV1Feature) {
-        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_feature(target, feature.rawValue)
-    }
-    package static func sendSupportedTfNamed(_ target: UnsafeMutablePointer<wl_resource>, tf: WpColorManagerV1TransferFunction) {
-        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_tf_named(target, tf.rawValue)
-    }
-    package static func sendSupportedPrimariesNamed(_ target: UnsafeMutablePointer<wl_resource>, primaries: WpColorManagerV1Primaries) {
-        unsafe swift_wayland_server_event_wp_color_manager_v1_supported_primaries_named(target, primaries.rawValue)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wp_color_manager_v1_done(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpColorManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

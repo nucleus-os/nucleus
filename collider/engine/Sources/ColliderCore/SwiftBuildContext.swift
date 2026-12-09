@@ -598,13 +598,19 @@ public struct SwiftTestOptions: Hashable, Sendable {
     public let parallel: Bool
     public let workers: Int?
     public let scope: SwiftTestScope
+    /// Variables the test process runs with, over the invocation's own. Only
+    /// the test run sees them: the build shares its scratch with every other
+    /// lane of the invocation, so a lane that runs its tests against a
+    /// different library leaves what was compiled untouched.
+    public let processEnvironment: [String: String]
 
     public init(
         filters: [String] = [],
         skips: [String] = [],
         parallel: Bool = false,
         workers: Int? = nil,
-        scope: SwiftTestScope = .package
+        scope: SwiftTestScope = .package,
+        processEnvironment: [String: String] = [:]
     ) {
         precondition(workers == nil || workers! > 0)
         self.filters = filters
@@ -612,6 +618,7 @@ public struct SwiftTestOptions: Hashable, Sendable {
         self.parallel = parallel
         self.workers = workers
         self.scope = scope
+        self.processEnvironment = processEnvironment
     }
 
     public func addingFilter(_ filter: String?) -> SwiftTestOptions {
@@ -621,7 +628,8 @@ public struct SwiftTestOptions: Hashable, Sendable {
             skips: skips,
             parallel: parallel,
             workers: workers,
-            scope: scope)
+            scope: scope,
+            processEnvironment: processEnvironment)
     }
 }
 

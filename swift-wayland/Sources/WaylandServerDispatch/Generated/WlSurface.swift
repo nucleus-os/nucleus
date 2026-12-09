@@ -49,18 +49,6 @@ package enum WlSurfaceServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_surface(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_wl_surface_enter(target, output)
-    }
-    package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_wl_surface_leave(target, output)
-    }
-    package static func sendPreferredBufferScale(_ target: UnsafeMutablePointer<wl_resource>, factor: Int32) {
-        unsafe swift_wayland_server_event_wl_surface_preferred_buffer_scale(target, factor)
-    }
-    package static func sendPreferredBufferTransform(_ target: UnsafeMutablePointer<wl_resource>, transform: WlOutputTransform) {
-        unsafe swift_wayland_server_event_wl_surface_preferred_buffer_transform(target, transform.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlSurfaceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

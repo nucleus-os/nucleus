@@ -26,12 +26,6 @@ package enum ZwpKeyboardShortcutsInhibitorV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_keyboard_shortcuts_inhibitor_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendActive(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_keyboard_shortcuts_inhibitor_v1_active(target)
-    }
-    package static func sendInactive(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_keyboard_shortcuts_inhibitor_v1_inactive(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpKeyboardShortcutsInhibitorV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

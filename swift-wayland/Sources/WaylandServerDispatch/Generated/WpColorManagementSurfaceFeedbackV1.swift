@@ -31,12 +31,6 @@ package enum WpColorManagementSurfaceFeedbackV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_color_management_surface_feedback_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendPreferredChanged(_ target: UnsafeMutablePointer<wl_resource>, identity: UInt32) {
-        unsafe swift_wayland_server_event_wp_color_management_surface_feedback_v1_preferred_changed(target, identity)
-    }
-    package static func sendPreferredChanged2(_ target: UnsafeMutablePointer<wl_resource>, identity_hi: UInt32, identity_lo: UInt32) {
-        unsafe swift_wayland_server_event_wp_color_management_surface_feedback_v1_preferred_changed2(target, identity_hi, identity_lo)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpColorManagementSurfaceFeedbackV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

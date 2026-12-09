@@ -33,12 +33,6 @@ package enum WlSeatServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_seat(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendCapabilities(_ target: UnsafeMutablePointer<wl_resource>, capabilities: WlSeatCapability) {
-        unsafe swift_wayland_server_event_wl_seat_capabilities(target, capabilities.rawValue)
-    }
-    package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_wl_seat_name(target, name)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlSeatRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -27,48 +27,6 @@ package enum ZwlrOutputHeadV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_output_head_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_name(target, name)
-    }
-    package static func sendDescription(_ target: UnsafeMutablePointer<wl_resource>, description: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_description(target, description)
-    }
-    package static func sendPhysicalSize(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_physical_size(target, width, height)
-    }
-    package static func sendMode(_ target: UnsafeMutablePointer<wl_resource>, mode: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_mode(target, mode)
-    }
-    package static func sendEnabled(_ target: UnsafeMutablePointer<wl_resource>, enabled: Int32) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_enabled(target, enabled)
-    }
-    package static func sendCurrentMode(_ target: UnsafeMutablePointer<wl_resource>, mode: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_current_mode(target, mode)
-    }
-    package static func sendPosition(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_position(target, x, y)
-    }
-    package static func sendTransform(_ target: UnsafeMutablePointer<wl_resource>, transform: WlOutputTransform) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_transform(target, Int32(bitPattern: transform.rawValue))
-    }
-    package static func sendScale(_ target: UnsafeMutablePointer<wl_resource>, scale: Double) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_scale(target, swift_wayland_fixed_from_double(scale))
-    }
-    package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_finished(target)
-    }
-    package static func sendMake(_ target: UnsafeMutablePointer<wl_resource>, make: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_make(target, make)
-    }
-    package static func sendModel(_ target: UnsafeMutablePointer<wl_resource>, model: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_model(target, model)
-    }
-    package static func sendSerialNumber(_ target: UnsafeMutablePointer<wl_resource>, serial_number: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_serial_number(target, serial_number)
-    }
-    package static func sendAdaptiveSync(_ target: UnsafeMutablePointer<wl_resource>, state: ZwlrOutputHeadV1AdaptiveSyncState) {
-        unsafe swift_wayland_server_event_zwlr_output_head_v1_adaptive_sync(target, state.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrOutputHeadV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -29,63 +29,6 @@ package enum ZwpTabletToolV2Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_tablet_tool_v2(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendType(_ target: UnsafeMutablePointer<wl_resource>, tool_type: ZwpTabletToolV2Type) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_type(target, tool_type.rawValue)
-    }
-    package static func sendHardwareSerial(_ target: UnsafeMutablePointer<wl_resource>, hardware_serial_hi: UInt32, hardware_serial_lo: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_hardware_serial(target, hardware_serial_hi, hardware_serial_lo)
-    }
-    package static func sendHardwareIdWacom(_ target: UnsafeMutablePointer<wl_resource>, hardware_id_hi: UInt32, hardware_id_lo: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_hardware_id_wacom(target, hardware_id_hi, hardware_id_lo)
-    }
-    package static func sendCapability(_ target: UnsafeMutablePointer<wl_resource>, capability: ZwpTabletToolV2Capability) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_capability(target, capability.rawValue)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_done(target)
-    }
-    package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_removed(target)
-    }
-    package static func sendProximityIn(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, tablet: UnsafeMutablePointer<wl_resource>?, surface: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_proximity_in(target, serial, tablet, surface)
-    }
-    package static func sendProximityOut(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_proximity_out(target)
-    }
-    package static func sendDown(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_down(target, serial)
-    }
-    package static func sendUp(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_up(target)
-    }
-    package static func sendMotion(_ target: UnsafeMutablePointer<wl_resource>, x: Double, y: Double) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_motion(target, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
-    }
-    package static func sendPressure(_ target: UnsafeMutablePointer<wl_resource>, pressure: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_pressure(target, pressure)
-    }
-    package static func sendDistance(_ target: UnsafeMutablePointer<wl_resource>, distance: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_distance(target, distance)
-    }
-    package static func sendTilt(_ target: UnsafeMutablePointer<wl_resource>, tilt_x: Double, tilt_y: Double) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_tilt(target, swift_wayland_fixed_from_double(tilt_x), swift_wayland_fixed_from_double(tilt_y))
-    }
-    package static func sendRotation(_ target: UnsafeMutablePointer<wl_resource>, degrees: Double) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_rotation(target, swift_wayland_fixed_from_double(degrees))
-    }
-    package static func sendSlider(_ target: UnsafeMutablePointer<wl_resource>, position: Int32) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_slider(target, position)
-    }
-    package static func sendWheel(_ target: UnsafeMutablePointer<wl_resource>, degrees: Double, clicks: Int32) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_wheel(target, swift_wayland_fixed_from_double(degrees), clicks)
-    }
-    package static func sendButton(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, button: UInt32, state: ZwpTabletToolV2ButtonState) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_button(target, serial, button, state.rawValue)
-    }
-    package static func sendFrame(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_tool_v2_frame(target, time)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletToolV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

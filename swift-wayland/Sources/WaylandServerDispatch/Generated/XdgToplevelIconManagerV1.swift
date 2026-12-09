@@ -30,12 +30,6 @@ package enum XdgToplevelIconManagerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_toplevel_icon_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendIconSize(_ target: UnsafeMutablePointer<wl_resource>, size: Int32) {
-        unsafe swift_wayland_server_event_xdg_toplevel_icon_manager_v1_icon_size(target, size)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_xdg_toplevel_icon_manager_v1_done(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgToplevelIconManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

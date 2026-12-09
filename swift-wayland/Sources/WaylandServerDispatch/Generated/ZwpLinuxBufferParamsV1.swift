@@ -35,12 +35,6 @@ package enum ZwpLinuxBufferParamsV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_linux_buffer_params_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendCreated(_ target: UnsafeMutablePointer<wl_resource>, buffer: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_linux_buffer_params_v1_created(target, buffer)
-    }
-    package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_linux_buffer_params_v1_failed(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpLinuxBufferParamsV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

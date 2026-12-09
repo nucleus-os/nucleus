@@ -39,27 +39,6 @@ package enum ZwpInputMethodV2Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_input_method_v2(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendActivate(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_input_method_v2_activate(target)
-    }
-    package static func sendDeactivate(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_input_method_v2_deactivate(target)
-    }
-    package static func sendSurroundingText(_ target: UnsafeMutablePointer<wl_resource>, text: UnsafePointer<CChar>?, cursor: UInt32, anchor: UInt32) {
-        unsafe swift_wayland_server_event_zwp_input_method_v2_surrounding_text(target, text, cursor, anchor)
-    }
-    package static func sendTextChangeCause(_ target: UnsafeMutablePointer<wl_resource>, cause: ZwpTextInputV3ChangeCause) {
-        unsafe swift_wayland_server_event_zwp_input_method_v2_text_change_cause(target, cause.rawValue)
-    }
-    package static func sendContentType(_ target: UnsafeMutablePointer<wl_resource>, hint: ZwpTextInputV3ContentHint, purpose: ZwpTextInputV3ContentPurpose) {
-        unsafe swift_wayland_server_event_zwp_input_method_v2_content_type(target, hint.rawValue, purpose.rawValue)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_input_method_v2_done(target)
-    }
-    package static func sendUnavailable(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_input_method_v2_unavailable(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpInputMethodV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

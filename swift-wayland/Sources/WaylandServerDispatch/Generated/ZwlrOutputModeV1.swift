@@ -26,18 +26,6 @@ package enum ZwlrOutputModeV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_output_mode_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendSize(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_zwlr_output_mode_v1_size(target, width, height)
-    }
-    package static func sendRefresh(_ target: UnsafeMutablePointer<wl_resource>, refresh: Int32) {
-        unsafe swift_wayland_server_event_zwlr_output_mode_v1_refresh(target, refresh)
-    }
-    package static func sendPreferred(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_output_mode_v1_preferred(target)
-    }
-    package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_output_mode_v1_finished(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrOutputModeV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

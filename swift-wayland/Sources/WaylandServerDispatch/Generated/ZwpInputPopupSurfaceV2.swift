@@ -26,9 +26,6 @@ package enum ZwpInputPopupSurfaceV2Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_input_popup_surface_v2(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendTextInputRectangle(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_zwp_input_popup_surface_v2_text_input_rectangle(target, x, y, width, height)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpInputPopupSurfaceV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

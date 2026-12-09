@@ -27,24 +27,6 @@ package enum WlOutputServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_output(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendGeometry(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, physical_width: Int32, physical_height: Int32, subpixel: WlOutputSubpixel, make: UnsafePointer<CChar>?, model: UnsafePointer<CChar>?, transform: WlOutputTransform) {
-        unsafe swift_wayland_server_event_wl_output_geometry(target, x, y, physical_width, physical_height, Int32(bitPattern: subpixel.rawValue), make, model, Int32(bitPattern: transform.rawValue))
-    }
-    package static func sendMode(_ target: UnsafeMutablePointer<wl_resource>, flags: WlOutputMode, width: Int32, height: Int32, refresh: Int32) {
-        unsafe swift_wayland_server_event_wl_output_mode(target, flags.rawValue, width, height, refresh)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_output_done(target)
-    }
-    package static func sendScale(_ target: UnsafeMutablePointer<wl_resource>, factor: Int32) {
-        unsafe swift_wayland_server_event_wl_output_scale(target, factor)
-    }
-    package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_wl_output_name(target, name)
-    }
-    package static func sendDescription(_ target: UnsafeMutablePointer<wl_resource>, description: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_wl_output_description(target, description)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlOutputRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

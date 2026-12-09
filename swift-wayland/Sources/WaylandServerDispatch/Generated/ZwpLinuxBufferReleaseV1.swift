@@ -16,12 +16,6 @@ package enum ZwpLinuxBufferReleaseV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_linux_buffer_release_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendFencedRelease(_ target: UnsafeMutablePointer<wl_resource>, fence: Int32) {
-        unsafe swift_wayland_server_event_zwp_linux_buffer_release_v1_fenced_release(target, fence)
-    }
-    package static func sendImmediateRelease(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_linux_buffer_release_v1_immediate_release(target)
-    }
 }
 package extension WaylandResourceHandle where Interface == ZwpLinuxBufferReleaseV1Server {
     @discardableResult

@@ -29,15 +29,6 @@ package enum WpColorRepresentationManagerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_color_representation_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendSupportedAlphaMode(_ target: UnsafeMutablePointer<wl_resource>, alpha_mode: WpColorRepresentationSurfaceV1AlphaMode) {
-        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_supported_alpha_mode(target, alpha_mode.rawValue)
-    }
-    package static func sendSupportedCoefficientsAndRanges(_ target: UnsafeMutablePointer<wl_resource>, coefficients: WpColorRepresentationSurfaceV1Coefficients, range: WpColorRepresentationSurfaceV1Range) {
-        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_supported_coefficients_and_ranges(target, coefficients.rawValue, range.rawValue)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wp_color_representation_manager_v1_done(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpColorRepresentationManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

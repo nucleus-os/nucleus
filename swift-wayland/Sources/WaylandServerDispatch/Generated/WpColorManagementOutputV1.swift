@@ -28,9 +28,6 @@ package enum WpColorManagementOutputV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_color_management_output_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendImageDescriptionChanged(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wp_color_management_output_v1_image_description_changed(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpColorManagementOutputV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

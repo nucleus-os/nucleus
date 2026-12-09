@@ -53,18 +53,6 @@ package enum XdgToplevelServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_toplevel(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32, states: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_xdg_toplevel_configure(target, width, height, states)
-    }
-    package static func sendClose(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_xdg_toplevel_close(target)
-    }
-    package static func sendConfigureBounds(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_xdg_toplevel_configure_bounds(target, width, height)
-    }
-    package static func sendWmCapabilities(_ target: UnsafeMutablePointer<wl_resource>, capabilities: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_xdg_toplevel_wm_capabilities(target, capabilities)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgToplevelRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -35,15 +35,6 @@ package enum WlDataOfferServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_data_offer(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendOffer(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_wl_data_offer_offer(target, mime_type)
-    }
-    package static func sendSourceActions(_ target: UnsafeMutablePointer<wl_resource>, source_actions: WlDataDeviceManagerDndAction) {
-        unsafe swift_wayland_server_event_wl_data_offer_source_actions(target, source_actions.rawValue)
-    }
-    package static func sendAction(_ target: UnsafeMutablePointer<wl_resource>, dnd_action: WlDataDeviceManagerDndAction) {
-        unsafe swift_wayland_server_event_wl_data_offer_action(target, dnd_action.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlDataOfferRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

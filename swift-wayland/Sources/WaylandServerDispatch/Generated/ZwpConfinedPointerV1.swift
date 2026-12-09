@@ -28,12 +28,6 @@ package enum ZwpConfinedPointerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_confined_pointer_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendConfined(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_confined_pointer_v1_confined(target)
-    }
-    package static func sendUnconfined(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_confined_pointer_v1_unconfined(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpConfinedPointerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

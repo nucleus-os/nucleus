@@ -31,18 +31,6 @@ package enum ExtDataControlDeviceV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_data_control_device_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendDataOffer(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_data_control_device_v1_data_offer(target, id)
-    }
-    package static func sendSelection(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_data_control_device_v1_selection(target, id)
-    }
-    package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_data_control_device_v1_finished(target)
-    }
-    package static func sendPrimarySelection(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_data_control_device_v1_primary_selection(target, id)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtDataControlDeviceV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -29,24 +29,6 @@ package enum ExtWorkspaceGroupHandleV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_workspace_group_handle_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendCapabilities(_ target: UnsafeMutablePointer<wl_resource>, capabilities: ExtWorkspaceGroupHandleV1GroupCapabilities) {
-        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_capabilities(target, capabilities.rawValue)
-    }
-    package static func sendOutputEnter(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_output_enter(target, output)
-    }
-    package static func sendOutputLeave(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_output_leave(target, output)
-    }
-    package static func sendWorkspaceEnter(_ target: UnsafeMutablePointer<wl_resource>, workspace: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_workspace_enter(target, workspace)
-    }
-    package static func sendWorkspaceLeave(_ target: UnsafeMutablePointer<wl_resource>, workspace: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_workspace_leave(target, workspace)
-    }
-    package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_workspace_group_handle_v1_removed(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtWorkspaceGroupHandleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

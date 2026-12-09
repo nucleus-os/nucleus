@@ -26,15 +26,6 @@ package enum ZwpPointerGesturePinchV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_pointer_gesture_pinch_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendBegin(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, surface: UnsafeMutablePointer<wl_resource>?, fingers: UInt32) {
-        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_begin(target, serial, time, surface, fingers)
-    }
-    package static func sendUpdate(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, dx: Double, dy: Double, scale: Double, rotation: Double) {
-        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_update(target, time, swift_wayland_fixed_from_double(dx), swift_wayland_fixed_from_double(dy), swift_wayland_fixed_from_double(scale), swift_wayland_fixed_from_double(rotation))
-    }
-    package static func sendEnd(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, cancelled: Int32) {
-        unsafe swift_wayland_server_event_zwp_pointer_gesture_pinch_v1_end(target, serial, time, cancelled)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpPointerGesturePinchV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

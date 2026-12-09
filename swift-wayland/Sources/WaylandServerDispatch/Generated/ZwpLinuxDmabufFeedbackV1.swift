@@ -27,27 +27,6 @@ package enum ZwpLinuxDmabufFeedbackV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_linux_dmabuf_feedback_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_done(target)
-    }
-    package static func sendFormatTable(_ target: UnsafeMutablePointer<wl_resource>, fd: Int32, size: UInt32) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_format_table(target, fd, size)
-    }
-    package static func sendMainDevice(_ target: UnsafeMutablePointer<wl_resource>, device: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_main_device(target, device)
-    }
-    package static func sendTrancheDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_done(target)
-    }
-    package static func sendTrancheTargetDevice(_ target: UnsafeMutablePointer<wl_resource>, device: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_target_device(target, device)
-    }
-    package static func sendTrancheFormats(_ target: UnsafeMutablePointer<wl_resource>, indices: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_formats(target, indices)
-    }
-    package static func sendTrancheFlags(_ target: UnsafeMutablePointer<wl_resource>, flags: ZwpLinuxDmabufFeedbackV1TrancheFlags) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_feedback_v1_tranche_flags(target, flags.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpLinuxDmabufFeedbackV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -34,12 +34,6 @@ package enum ExtSessionLockV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_session_lock_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendLocked(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_session_lock_v1_locked(target)
-    }
-    package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_session_lock_v1_finished(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtSessionLockV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -31,15 +31,6 @@ package enum XdgPopupServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_popup(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_xdg_popup_configure(target, x, y, width, height)
-    }
-    package static func sendPopupDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_xdg_popup_popup_done(target)
-    }
-    package static func sendRepositioned(_ target: UnsafeMutablePointer<wl_resource>, token: UInt32) {
-        unsafe swift_wayland_server_event_xdg_popup_repositioned(target, token)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgPopupRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

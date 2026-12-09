@@ -929,31 +929,6 @@ package enum SwiftWaylandGenerator {
                             "    nativeRequestVtable: \(hasRuntimeOwnedVtable ? "nativeRequestVtable" : "nil"))",
                         ]))
 
-                    for e in emitsEvents ? iface.events : [] {
-                        var sp = ["_ target: UnsafeMutablePointer<wl_resource>"]
-                        var ca = ["target"]
-                        for a in e.args {
-                            sp.append(
-                                "\(esc(a.name)): \(swiftParamType(a, in: iface, isEvent: true))")
-                            switch a.type {
-                            case "fixed":
-                                ca.append("swift_wayland_fixed_from_double(\(esc(a.name)))")
-                            case "int" where a.enumName != nil:
-                                ca.append("Int32(bitPattern: \(esc(a.name)).rawValue)")
-                            case "uint" where a.enumName != nil:
-                                ca.append("\(esc(a.name)).rawValue")
-                            // An event new_id is the server-created object's own resource — pass it straight.
-                            default: ca.append(esc(a.name))
-                            }
-                        }
-                        serverMembers.append(
-                            declaration([
-                                "package static func send\(upperCamel(e.name))(\(sp.joined(separator: ", "))) {",
-                                "    unsafe swift_wayland_server_event_\(iface.name)_\(e.name)(\(ca.joined(separator: ", ")))",
-                                "}",
-                            ]))
-                    }
-
                     if dispatchesRequests {
                         serverMembers.append(
                             declaration([

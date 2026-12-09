@@ -17,15 +17,6 @@ package enum WpPresentationFeedbackServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_presentation_feedback(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendSyncOutput(_ target: UnsafeMutablePointer<wl_resource>, output: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_wp_presentation_feedback_sync_output(target, output)
-    }
-    package static func sendPresented(_ target: UnsafeMutablePointer<wl_resource>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32, refresh: UInt32, seq_hi: UInt32, seq_lo: UInt32, flags: WpPresentationFeedbackKind) {
-        unsafe swift_wayland_server_event_wp_presentation_feedback_presented(target, tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags.rawValue)
-    }
-    package static func sendDiscarded(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wp_presentation_feedback_discarded(target)
-    }
 }
 package extension WaylandResourceHandle where Interface == WpPresentationFeedbackServer {
     @discardableResult

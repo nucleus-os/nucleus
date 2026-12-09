@@ -31,9 +31,6 @@ package enum ZxdgToplevelDecorationV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_toplevel_decoration_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, mode: ZxdgToplevelDecorationV1Mode) {
-        unsafe swift_wayland_server_event_zxdg_toplevel_decoration_v1_configure(target, mode.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgToplevelDecorationV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -32,12 +32,6 @@ package enum ZwpLinuxDmabufV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_linux_dmabuf_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendFormat(_ target: UnsafeMutablePointer<wl_resource>, format: UInt32) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_v1_format(target, format)
-    }
-    package static func sendModifier(_ target: UnsafeMutablePointer<wl_resource>, format: UInt32, modifier_hi: UInt32, modifier_lo: UInt32) {
-        unsafe swift_wayland_server_event_zwp_linux_dmabuf_v1_modifier(target, format, modifier_hi, modifier_lo)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpLinuxDmabufV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

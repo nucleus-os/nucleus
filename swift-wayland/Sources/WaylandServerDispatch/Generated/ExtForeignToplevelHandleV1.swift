@@ -26,21 +26,6 @@ package enum ExtForeignToplevelHandleV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_foreign_toplevel_handle_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendClosed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_closed(target)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_done(target)
-    }
-    package static func sendTitle(_ target: UnsafeMutablePointer<wl_resource>, title: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_title(target, title)
-    }
-    package static func sendAppId(_ target: UnsafeMutablePointer<wl_resource>, app_id: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_app_id(target, app_id)
-    }
-    package static func sendIdentifier(_ target: UnsafeMutablePointer<wl_resource>, identifier: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_ext_foreign_toplevel_handle_v1_identifier(target, identifier)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtForeignToplevelHandleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

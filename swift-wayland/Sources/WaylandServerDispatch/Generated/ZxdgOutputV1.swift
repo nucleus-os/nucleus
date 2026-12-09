@@ -26,21 +26,6 @@ package enum ZxdgOutputV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_output_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendLogicalPosition(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32) {
-        unsafe swift_wayland_server_event_zxdg_output_v1_logical_position(target, x, y)
-    }
-    package static func sendLogicalSize(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_zxdg_output_v1_logical_size(target, width, height)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zxdg_output_v1_done(target)
-    }
-    package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zxdg_output_v1_name(target, name)
-    }
-    package static func sendDescription(_ target: UnsafeMutablePointer<wl_resource>, description: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zxdg_output_v1_description(target, description)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgOutputV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

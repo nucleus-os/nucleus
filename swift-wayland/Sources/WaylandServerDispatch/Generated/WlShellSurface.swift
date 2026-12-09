@@ -40,15 +40,6 @@ package enum WlShellSurfaceServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_shell_surface(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendPing(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe swift_wayland_server_event_wl_shell_surface_ping(target, serial)
-    }
-    package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, edges: WlShellSurfaceResize, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_wl_shell_surface_configure(target, edges.rawValue, width, height)
-    }
-    package static func sendPopupDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_shell_surface_popup_done(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlShellSurfaceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -96,6 +96,12 @@ struct TaskIdentityBuilder {
             requirementEncoder.appendOptional(requirement.options.workers) {
                 $0.append(UInt64($1))
             }
+            requirementEncoder.appendSequence(
+                requirement.options.processEnvironment.sorted { $0.key < $1.key }
+            ) {
+                $0.append($1.key)
+                $0.append(canonicalizingPathsIn: $1.value)
+            }
         }
 
         // Source capture suspends and `appendSequence` does not, so every

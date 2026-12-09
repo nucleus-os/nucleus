@@ -29,42 +29,6 @@ package enum WlPointerServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_pointer(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?, surface_x: Double, surface_y: Double) {
-        unsafe swift_wayland_server_event_wl_pointer_enter(target, serial, surface, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
-    }
-    package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_wl_pointer_leave(target, serial, surface)
-    }
-    package static func sendMotion(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, surface_x: Double, surface_y: Double) {
-        unsafe swift_wayland_server_event_wl_pointer_motion(target, time, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
-    }
-    package static func sendButton(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, button: UInt32, state: WlPointerButtonState) {
-        unsafe swift_wayland_server_event_wl_pointer_button(target, serial, time, button, state.rawValue)
-    }
-    package static func sendAxis(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, axis: WlPointerAxis, value: Double) {
-        unsafe swift_wayland_server_event_wl_pointer_axis(target, time, axis.rawValue, swift_wayland_fixed_from_double(value))
-    }
-    package static func sendFrame(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_pointer_frame(target)
-    }
-    package static func sendAxisSource(_ target: UnsafeMutablePointer<wl_resource>, axis_source: WlPointerAxisSource) {
-        unsafe swift_wayland_server_event_wl_pointer_axis_source(target, axis_source.rawValue)
-    }
-    package static func sendAxisStop(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, axis: WlPointerAxis) {
-        unsafe swift_wayland_server_event_wl_pointer_axis_stop(target, time, axis.rawValue)
-    }
-    package static func sendAxisDiscrete(_ target: UnsafeMutablePointer<wl_resource>, axis: WlPointerAxis, discrete: Int32) {
-        unsafe swift_wayland_server_event_wl_pointer_axis_discrete(target, axis.rawValue, discrete)
-    }
-    package static func sendAxisValue120(_ target: UnsafeMutablePointer<wl_resource>, axis: WlPointerAxis, value120: Int32) {
-        unsafe swift_wayland_server_event_wl_pointer_axis_value120(target, axis.rawValue, value120)
-    }
-    package static func sendAxisRelativeDirection(_ target: UnsafeMutablePointer<wl_resource>, axis: WlPointerAxis, direction: WlPointerAxisRelativeDirection) {
-        unsafe swift_wayland_server_event_wl_pointer_axis_relative_direction(target, axis.rawValue, direction.rawValue)
-    }
-    package static func sendWarp(_ target: UnsafeMutablePointer<wl_resource>, surface_x: Double, surface_y: Double) {
-        unsafe swift_wayland_server_event_wl_pointer_warp(target, swift_wayland_fixed_from_double(surface_x), swift_wayland_fixed_from_double(surface_y))
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlPointerRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

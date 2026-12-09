@@ -16,9 +16,6 @@ package enum WlCallbackServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_callback(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>, callback_data: UInt32) {
-        unsafe swift_wayland_server_event_wl_callback_done(target, callback_data)
-    }
 }
 package extension WaylandResourceHandle where Interface == WlCallbackServer {
     @discardableResult

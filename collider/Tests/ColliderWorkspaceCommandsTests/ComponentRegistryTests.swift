@@ -953,6 +953,24 @@ private func fixtureReactNativeNodeModules(
         try selectedTestTasks(in: catalog, selection: "gpu-drm").map(\.rawValue) == [
             "compositor-core.test-gpu-drm"
         ])
+    #expect(
+        try selectedTestTasks(in: catalog, selection: "libwayland-current").map(\.rawValue) == [
+            "linux.x86_64.test-libwayland-current"
+        ])
+    // The loopback tests again, with the newest libwayland loaded in place of
+    // the distribution's and nothing rebuilt for it.
+    let currentLibwayland = try #require(
+        catalog.tasks.first { $0.id.rawValue == "linux.x86_64.test-libwayland-current" })
+    let currentLibwaylandRequirement = try #require(currentLibwayland.swiftTests.first)
+    #expect(currentLibwaylandRequirement.options.filters == ["WaylandLoopbackTests"])
+    #expect(
+        currentLibwaylandRequirement.options.processEnvironment["LD_LIBRARY_PATH"]?
+            .contains("/inputs/wayland/libwayland-\(CurrentLibwayland.version)/prefix/lib:")
+            == true)
+    #expect(currentLibwayland.dependencies.contains(TaskID(rawValue: "linux.libwayland-current")))
+    #expect(
+        currentLibwaylandRequirement.invocation.context
+            == nativeTestRequirement.invocation.context)
     #expect(throws: (any Error).self) {
         try selectedTestTasks(in: catalog, selection: "unknown")
     }
@@ -2473,6 +2491,7 @@ func askingToRebuildThePackagesSelectsThePackages() async throws {
     ]
 
     let sweep = try closure(ComponentRegistry.verificationRequests(selection: "all"))
+    #expect(sweep.contains(TaskID(rawValue: "linux.x86_64.test-libwayland-current")))
     #expect(sweep.contains(TaskID(rawValue: "native-deps.skia.linux-x86_64")))
     #expect(sweep.contains(TaskID(rawValue: "native-deps.react-native.linux-x86_64")))
     #expect(

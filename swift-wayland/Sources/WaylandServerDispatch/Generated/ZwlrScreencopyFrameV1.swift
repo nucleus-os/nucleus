@@ -31,27 +31,6 @@ package enum ZwlrScreencopyFrameV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_screencopy_frame_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendBuffer(_ target: UnsafeMutablePointer<wl_resource>, format: WlShmFormat, width: UInt32, height: UInt32, stride: UInt32) {
-        unsafe swift_wayland_server_event_zwlr_screencopy_frame_v1_buffer(target, format.rawValue, width, height, stride)
-    }
-    package static func sendFlags(_ target: UnsafeMutablePointer<wl_resource>, flags: ZwlrScreencopyFrameV1Flags) {
-        unsafe swift_wayland_server_event_zwlr_screencopy_frame_v1_flags(target, flags.rawValue)
-    }
-    package static func sendReady(_ target: UnsafeMutablePointer<wl_resource>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32) {
-        unsafe swift_wayland_server_event_zwlr_screencopy_frame_v1_ready(target, tv_sec_hi, tv_sec_lo, tv_nsec)
-    }
-    package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_screencopy_frame_v1_failed(target)
-    }
-    package static func sendDamage(_ target: UnsafeMutablePointer<wl_resource>, x: UInt32, y: UInt32, width: UInt32, height: UInt32) {
-        unsafe swift_wayland_server_event_zwlr_screencopy_frame_v1_damage(target, x, y, width, height)
-    }
-    package static func sendLinuxDmabuf(_ target: UnsafeMutablePointer<wl_resource>, format: UInt32, width: UInt32, height: UInt32) {
-        unsafe swift_wayland_server_event_zwlr_screencopy_frame_v1_linux_dmabuf(target, format, width, height)
-    }
-    package static func sendBufferDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_screencopy_frame_v1_buffer_done(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrScreencopyFrameV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

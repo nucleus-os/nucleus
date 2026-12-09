@@ -16,12 +16,6 @@ package enum ZwpInputMethodV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_input_method_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendActivate(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_input_method_v1_activate(target, id)
-    }
-    package static func sendDeactivate(_ target: UnsafeMutablePointer<wl_resource>, context: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_input_method_v1_deactivate(target, context)
-    }
 }
 package extension WaylandResourceHandle where Interface == ZwpInputMethodV1Server {
     @discardableResult

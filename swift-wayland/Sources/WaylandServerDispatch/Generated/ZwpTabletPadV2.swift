@@ -29,30 +29,6 @@ package enum ZwpTabletPadV2Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_tablet_pad_v2(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendGroup(_ target: UnsafeMutablePointer<wl_resource>, pad_group: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_v2_group(target, pad_group)
-    }
-    package static func sendPath(_ target: UnsafeMutablePointer<wl_resource>, path: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_v2_path(target, path)
-    }
-    package static func sendButtons(_ target: UnsafeMutablePointer<wl_resource>, buttons: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_v2_buttons(target, buttons)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_v2_done(target)
-    }
-    package static func sendButton(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, button: UInt32, state: ZwpTabletPadV2ButtonState) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_v2_button(target, time, button, state.rawValue)
-    }
-    package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, tablet: UnsafeMutablePointer<wl_resource>?, surface: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_v2_enter(target, serial, tablet, surface)
-    }
-    package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_v2_leave(target, serial, surface)
-    }
-    package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_v2_removed(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletPadV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

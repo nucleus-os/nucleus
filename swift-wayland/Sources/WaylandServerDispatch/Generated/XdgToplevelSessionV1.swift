@@ -28,9 +28,6 @@ package enum XdgToplevelSessionV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_toplevel_session_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendRestored(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_xdg_toplevel_session_v1_restored(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgToplevelSessionV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

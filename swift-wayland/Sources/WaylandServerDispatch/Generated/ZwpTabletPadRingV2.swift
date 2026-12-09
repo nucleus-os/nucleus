@@ -29,18 +29,6 @@ package enum ZwpTabletPadRingV2Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_tablet_pad_ring_v2(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendSource(_ target: UnsafeMutablePointer<wl_resource>, source: ZwpTabletPadRingV2Source) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_source(target, source.rawValue)
-    }
-    package static func sendAngle(_ target: UnsafeMutablePointer<wl_resource>, degrees: Double) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_angle(target, swift_wayland_fixed_from_double(degrees))
-    }
-    package static func sendStop(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_stop(target)
-    }
-    package static func sendFrame(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_ring_v2_frame(target, time)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletPadRingV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

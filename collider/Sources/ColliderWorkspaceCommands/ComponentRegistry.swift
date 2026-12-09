@@ -474,6 +474,14 @@ package struct ComponentRegistry {
                         entrypoint: LinuxEntrypoints.testGPUHeadless)
                 ]),
             ComponentEntrypointRoute(
+                spelling: "libwayland-current",
+                requestedEntrypoint: .testDefault,
+                destinations: [
+                    ComponentEntrypointReference(
+                        component: linux,
+                        entrypoint: LinuxEntrypoints.testCurrentLibwayland)
+                ]),
+            ComponentEntrypointRoute(
                 spelling: "metal4",
                 requestedEntrypoint: .testDefault,
                 destinations: [
@@ -565,7 +573,7 @@ package struct ComponentRegistry {
             to: runtimeSpellings
                 + [
                     "android", "macos", "cef", "gpu-headless",
-                    "gpu-drm", "loader", "metal4", "sdk",
+                    "gpu-drm", "loader", "metal4", "sdk", "libwayland-current",
                 ])
         expose(.testDefault, to: ["collider"])
         var bootstrapSpellings = [
@@ -720,6 +728,13 @@ package struct ComponentRegistry {
             ComponentEntrypointRequest(
                 entrypoint: .testDefault,
                 selection: "sdk"))
+        // The Wayland loopback tests against the newest libwayland, which
+        // only this lane loads: the messages newer than the distribution's
+        // headers run nowhere else.
+        requests.append(
+            ComponentEntrypointRequest(
+                entrypoint: .testDefault,
+                selection: "libwayland-current"))
         // Packaging belongs to verification rather than after it. Building and
         // testing prove the products compile and behave; packaging is what
         // proves they assemble and qualify into the cohorts actually

@@ -26,12 +26,6 @@ package enum WpDrmLeaseV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_drm_lease_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendLeaseFd(_ target: UnsafeMutablePointer<wl_resource>, leased_fd: Int32) {
-        unsafe swift_wayland_server_event_wp_drm_lease_v1_lease_fd(target, leased_fd)
-    }
-    package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wp_drm_lease_v1_finished(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpDrmLeaseV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

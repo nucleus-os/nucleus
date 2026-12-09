@@ -23,18 +23,6 @@ package enum ExtWorkspaceManagerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_workspace_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendWorkspaceGroup(_ target: UnsafeMutablePointer<wl_resource>, workspace_group: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_workspace_manager_v1_workspace_group(target, workspace_group)
-    }
-    package static func sendWorkspace(_ target: UnsafeMutablePointer<wl_resource>, workspace: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_ext_workspace_manager_v1_workspace(target, workspace)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_workspace_manager_v1_done(target)
-    }
-    package static func sendFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_workspace_manager_v1_finished(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtWorkspaceManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -35,24 +35,6 @@ package enum ExtWorkspaceHandleV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_workspace_handle_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendId(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_ext_workspace_handle_v1_id(target, id)
-    }
-    package static func sendName(_ target: UnsafeMutablePointer<wl_resource>, name: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_ext_workspace_handle_v1_name(target, name)
-    }
-    package static func sendCoordinates(_ target: UnsafeMutablePointer<wl_resource>, coordinates: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_ext_workspace_handle_v1_coordinates(target, coordinates)
-    }
-    package static func sendState(_ target: UnsafeMutablePointer<wl_resource>, state: ExtWorkspaceHandleV1State) {
-        unsafe swift_wayland_server_event_ext_workspace_handle_v1_state(target, state.rawValue)
-    }
-    package static func sendCapabilities(_ target: UnsafeMutablePointer<wl_resource>, capabilities: ExtWorkspaceHandleV1WorkspaceCapabilities) {
-        unsafe swift_wayland_server_event_ext_workspace_handle_v1_capabilities(target, capabilities.rawValue)
-    }
-    package static func sendRemoved(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_workspace_handle_v1_removed(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtWorkspaceHandleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

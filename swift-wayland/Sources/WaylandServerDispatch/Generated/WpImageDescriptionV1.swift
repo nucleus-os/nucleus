@@ -29,15 +29,6 @@ package enum WpImageDescriptionV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_image_description_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>, cause: WpImageDescriptionV1Cause, msg: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_wp_image_description_v1_failed(target, cause.rawValue, msg)
-    }
-    package static func sendReady(_ target: UnsafeMutablePointer<wl_resource>, identity: UInt32) {
-        unsafe swift_wayland_server_event_wp_image_description_v1_ready(target, identity)
-    }
-    package static func sendReady2(_ target: UnsafeMutablePointer<wl_resource>, identity_hi: UInt32, identity_lo: UInt32) {
-        unsafe swift_wayland_server_event_wp_image_description_v1_ready2(target, identity_hi, identity_lo)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpImageDescriptionV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

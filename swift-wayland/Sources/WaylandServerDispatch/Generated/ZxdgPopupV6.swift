@@ -29,12 +29,6 @@ package enum ZxdgPopupV6Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_popup_v6(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_zxdg_popup_v6_configure(target, x, y, width, height)
-    }
-    package static func sendPopupDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zxdg_popup_v6_popup_done(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgPopupV6Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

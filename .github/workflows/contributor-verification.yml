@@ -135,6 +135,21 @@ jobs:
       - name: Fetch submodules over HTTPS
         run: >-
           git config --global url.https://github.com/.insteadOf 'git@github.com:'
+      # Collider's executable, keyed by its sources as in protected main's
+      # verification, so a contribution that leaves Collider alone builds
+      # nothing to plan.
+      - name: Restore the Collider executable
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: |
+            ~/.local/state/nucleus/collider/build/collider-cli/*/debug/collider
+            ~/.config/nucleus/collider/launcher
+          key: >-
+            collider-executable-${{ runner.os }}-${{ hashFiles(
+              'collider/Package.swift', 'collider/Package.resolved', 'collider/Sources/**',
+              'collider/engine/Package.swift', 'collider/engine/Package.resolved',
+              'collider/engine/Sources/**', 'tools/collider-launcher.sh', 'tools/host-env.sh',
+              'swift-sdk/toolchain-inputs.json') }}
       - name: Set up the build role
         run: ./collider-setup.sh
       - name: Put the Collider launcher on PATH

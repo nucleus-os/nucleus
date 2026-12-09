@@ -28,12 +28,6 @@ package enum ZwpPrimarySelectionDeviceV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_primary_selection_device_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendDataOffer(_ target: UnsafeMutablePointer<wl_resource>, offer: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_primary_selection_device_v1_data_offer(target, offer)
-    }
-    package static func sendSelection(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_primary_selection_device_v1_selection(target, id)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpPrimarySelectionDeviceV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

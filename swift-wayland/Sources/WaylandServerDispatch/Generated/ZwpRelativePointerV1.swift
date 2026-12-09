@@ -26,9 +26,6 @@ package enum ZwpRelativePointerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_relative_pointer_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendRelativeMotion(_ target: UnsafeMutablePointer<wl_resource>, utime_hi: UInt32, utime_lo: UInt32, dx: Double, dy: Double, dx_unaccel: Double, dy_unaccel: Double) {
-        unsafe swift_wayland_server_event_zwp_relative_pointer_v1_relative_motion(target, utime_hi, utime_lo, swift_wayland_fixed_from_double(dx), swift_wayland_fixed_from_double(dy), swift_wayland_fixed_from_double(dx_unaccel), swift_wayland_fixed_from_double(dy_unaccel))
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpRelativePointerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -26,27 +26,6 @@ package enum ZwpTabletPadGroupV2Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_tablet_pad_group_v2(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendButtons(_ target: UnsafeMutablePointer<wl_resource>, buttons: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_buttons(target, buttons)
-    }
-    package static func sendRing(_ target: UnsafeMutablePointer<wl_resource>, ring: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_ring(target, ring)
-    }
-    package static func sendStrip(_ target: UnsafeMutablePointer<wl_resource>, strip: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_strip(target, strip)
-    }
-    package static func sendModes(_ target: UnsafeMutablePointer<wl_resource>, modes: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_modes(target, modes)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_done(target)
-    }
-    package static func sendModeSwitch(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, serial: UInt32, mode: UInt32) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_mode_switch(target, time, serial, mode)
-    }
-    package static func sendDial(_ target: UnsafeMutablePointer<wl_resource>, dial: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_zwp_tablet_pad_group_v2_dial(target, dial)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpTabletPadGroupV2Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

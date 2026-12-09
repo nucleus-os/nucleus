@@ -52,24 +52,6 @@ package enum ZwpInputMethodContextV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_input_method_context_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendSurroundingText(_ target: UnsafeMutablePointer<wl_resource>, text: UnsafePointer<CChar>?, cursor: UInt32, anchor: UInt32) {
-        unsafe swift_wayland_server_event_zwp_input_method_context_v1_surrounding_text(target, text, cursor, anchor)
-    }
-    package static func sendReset(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_input_method_context_v1_reset(target)
-    }
-    package static func sendContentType(_ target: UnsafeMutablePointer<wl_resource>, hint: UInt32, purpose: UInt32) {
-        unsafe swift_wayland_server_event_zwp_input_method_context_v1_content_type(target, hint, purpose)
-    }
-    package static func sendInvokeAction(_ target: UnsafeMutablePointer<wl_resource>, button: UInt32, index: UInt32) {
-        unsafe swift_wayland_server_event_zwp_input_method_context_v1_invoke_action(target, button, index)
-    }
-    package static func sendCommitState(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe swift_wayland_server_event_zwp_input_method_context_v1_commit_state(target, serial)
-    }
-    package static func sendPreferredLanguage(_ target: UnsafeMutablePointer<wl_resource>, language: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_zwp_input_method_context_v1_preferred_language(target, language)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpInputMethodContextV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

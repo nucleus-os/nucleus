@@ -29,9 +29,6 @@ package enum ExtBackgroundEffectManagerV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_background_effect_manager_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendCapabilities(_ target: UnsafeMutablePointer<wl_resource>, flags: ExtBackgroundEffectManagerV1Capability) {
-        unsafe swift_wayland_server_event_ext_background_effect_manager_v1_capabilities(target, flags.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtBackgroundEffectManagerV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

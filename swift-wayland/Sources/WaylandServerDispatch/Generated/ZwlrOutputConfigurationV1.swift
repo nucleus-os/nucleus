@@ -35,15 +35,6 @@ package enum ZwlrOutputConfigurationV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_output_configuration_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendSucceeded(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_output_configuration_v1_succeeded(target)
-    }
-    package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_output_configuration_v1_failed(target)
-    }
-    package static func sendCancelled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_output_configuration_v1_cancelled(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrOutputConfigurationV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

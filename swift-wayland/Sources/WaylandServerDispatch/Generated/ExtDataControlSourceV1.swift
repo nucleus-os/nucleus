@@ -29,12 +29,6 @@ package enum ExtDataControlSourceV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_data_control_source_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendSend(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?, fd: Int32) {
-        unsafe swift_wayland_server_event_ext_data_control_source_v1_send(target, mime_type, fd)
-    }
-    package static func sendCancelled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_data_control_source_v1_cancelled(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtDataControlSourceV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

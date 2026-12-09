@@ -29,18 +29,6 @@ package enum ExtImageCopyCaptureCursorSessionV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_image_copy_capture_cursor_session_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_enter(target)
-    }
-    package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_leave(target)
-    }
-    package static func sendPosition(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_position(target, x, y)
-    }
-    package static func sendHotspot(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_cursor_session_v1_hotspot(target, x, y)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtImageCopyCaptureCursorSessionV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

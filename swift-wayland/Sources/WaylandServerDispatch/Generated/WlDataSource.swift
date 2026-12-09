@@ -31,24 +31,6 @@ package enum WlDataSourceServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_data_source(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendTarget(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?) {
-        unsafe swift_wayland_server_event_wl_data_source_target(target, mime_type)
-    }
-    package static func sendSend(_ target: UnsafeMutablePointer<wl_resource>, mime_type: UnsafePointer<CChar>?, fd: Int32) {
-        unsafe swift_wayland_server_event_wl_data_source_send(target, mime_type, fd)
-    }
-    package static func sendCancelled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_data_source_cancelled(target)
-    }
-    package static func sendDndDropPerformed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_data_source_dnd_drop_performed(target)
-    }
-    package static func sendDndFinished(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_data_source_dnd_finished(target)
-    }
-    package static func sendAction(_ target: UnsafeMutablePointer<wl_resource>, dnd_action: WlDataDeviceManagerDndAction) {
-        unsafe swift_wayland_server_event_wl_data_source_action(target, dnd_action.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlDataSourceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

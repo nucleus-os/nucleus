@@ -26,9 +26,6 @@ package enum ZwpInputTimestampsV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_input_timestamps_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendTimestamp(_ target: UnsafeMutablePointer<wl_resource>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32) {
-        unsafe swift_wayland_server_event_zwp_input_timestamps_v1_timestamp(target, tv_sec_hi, tv_sec_lo, tv_nsec)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpInputTimestampsV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

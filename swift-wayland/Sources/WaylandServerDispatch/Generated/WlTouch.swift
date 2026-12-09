@@ -26,27 +26,6 @@ package enum WlTouchServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_touch(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendDown(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, surface: UnsafeMutablePointer<wl_resource>?, id: Int32, x: Double, y: Double) {
-        unsafe swift_wayland_server_event_wl_touch_down(target, serial, time, surface, id, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
-    }
-    package static func sendUp(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, id: Int32) {
-        unsafe swift_wayland_server_event_wl_touch_up(target, serial, time, id)
-    }
-    package static func sendMotion(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, id: Int32, x: Double, y: Double) {
-        unsafe swift_wayland_server_event_wl_touch_motion(target, time, id, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
-    }
-    package static func sendFrame(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_touch_frame(target)
-    }
-    package static func sendCancel(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_touch_cancel(target)
-    }
-    package static func sendShape(_ target: UnsafeMutablePointer<wl_resource>, id: Int32, major: Double, minor: Double) {
-        unsafe swift_wayland_server_event_wl_touch_shape(target, id, swift_wayland_fixed_from_double(major), swift_wayland_fixed_from_double(minor))
-    }
-    package static func sendOrientation(_ target: UnsafeMutablePointer<wl_resource>, id: Int32, orientation: Double) {
-        unsafe swift_wayland_server_event_wl_touch_orientation(target, id, swift_wayland_fixed_from_double(orientation))
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlTouchRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

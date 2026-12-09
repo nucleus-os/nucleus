@@ -3,6 +3,7 @@ import LinuxPackageContracts
 import LinuxHostColliderRecipe
 import ShellColliderRecipe
 import SystemPackage
+import WaylandColliderRecipe
 
 package enum LinuxEntrypoints {
     package static let packageRuntime = ComponentEntrypointID(
@@ -11,6 +12,8 @@ package enum LinuxEntrypoints {
         rawValue: "artifact.runtime")
     package static let testGPUHeadless = ComponentEntrypointID(
         rawValue: "test.gpu-headless")
+    package static let testCurrentLibwayland = ComponentEntrypointID(
+        rawValue: "test.libwayland-current")
 }
 
 package enum LinuxTaskIDs {
@@ -31,6 +34,10 @@ package enum LinuxTaskIDs {
 
     package static func testGPUHeadless(_ architecture: PlatformArchitecture) -> TaskID {
         TaskID(rawValue: "linux.\(architecture.rawValue).test-gpu-headless")
+    }
+
+    package static func testCurrentLibwayland(_ architecture: PlatformArchitecture) -> TaskID {
+        TaskID(rawValue: "linux.\(architecture.rawValue).test-libwayland-current")
     }
 
     package static func runtimeArtifact(
@@ -209,6 +216,12 @@ public enum LinuxColliderRecipe {
         var testRoots: Set<TaskID> = []
         var loaderRoots: Set<TaskID> = []
         var headlessRoots: Set<TaskID> = []
+        var currentLibwaylandRoots: Set<TaskID> = []
+        let currentLibwayland = try CurrentLibwayland(
+            cacheRoot: context.cacheRoot,
+            environment: context.environment,
+            builder: native.builder)
+        tasks += currentLibwayland.tasks
         var runtimeArtifactTasks: Set<TaskID> = []
         var packageTasks: Set<TaskID> = []
         let packageSourceSnapshot = try packageSourceSnapshotTask(
@@ -221,9 +234,11 @@ public enum LinuxColliderRecipe {
                 root: context.repositoryRoot,
                 environment: context.environment,
                 swiftPM: try context.swiftPM(.linux(architecture, configuration: .release)),
-                targetArtifacts: try native.artifacts(for: target))
+                targetArtifacts: try native.artifacts(for: target),
+                currentLibwayland: currentLibwayland)
             buildRoots.insert(LinuxTaskIDs.build(architecture))
             testRoots.insert(LinuxTaskIDs.test(architecture))
+            currentLibwaylandRoots.insert(LinuxTaskIDs.testCurrentLibwayland(architecture))
             loaderRoots.insert(LinuxTaskIDs.testLoader(architecture))
             headlessRoots.insert(LinuxTaskIDs.testGPUHeadless(architecture))
             guard let lane = runtimeArtifact.lanes[architecture] else {
@@ -312,6 +327,15 @@ public enum LinuxColliderRecipe {
             packageTasks.insert(qualification.task.id)
         }
         var storage: [StorageDeclaration] = []
+        storage.append(
+            StorageDeclaration(
+                id: "linux-libwayland-current",
+                owner: descriptor.id,
+                producers: Set(currentLibwayland.tasks.map { .task($0.id) }),
+                storageClass: .cache,
+                root: currentLibwayland.root,
+                safetyRoot: currentLibwayland.root.removingLastComponent(),
+                retentionPolicy: .singleWorkingSet))
         storage.append(
             StorageDeclaration(
                 id: "linux-package-source-snapshot",
@@ -510,6 +534,9 @@ public enum LinuxColliderRecipe {
                 ComponentEntrypoint(
                     id: LinuxEntrypoints.testGPUHeadless,
                     roots: headlessRoots),
+                ComponentEntrypoint(
+                    id: LinuxEntrypoints.testCurrentLibwayland,
+                    roots: currentLibwaylandRoots),
                 ComponentEntrypoint(
                     id: ComponentEntrypointID(rawValue: "test.loader"),
                     roots: loaderRoots),
@@ -1086,7 +1113,8 @@ public enum LinuxColliderRecipe {
         root: FilePath,
         environment: [String: String],
         swiftPM: SwiftPMInvocation,
-        targetArtifacts: ArtifactReferenceSet
+        targetArtifacts: ArtifactReferenceSet,
+        currentLibwayland: CurrentLibwayland
     ) throws -> [TaskDeclaration] {
         let buildID = LinuxTaskIDs.build(architecture)
         let buildRequirement = swiftPM.product(
@@ -1133,6 +1161,31 @@ public enum LinuxColliderRecipe {
             environment: environment,
             compilationArtifacts: targetArtifacts,
             options: SwiftTestOptions(filters: ["gpuHeadless_"]))
+        // The Wayland loopback tests again, loading the newest libwayland in
+        // place of the distribution's, so the messages newer than its headers
+        // run rather than only compile.
+        let currentLibwaylandRequirement = swiftPM.testProduct(
+            package: "nucleus",
+            testProduct: "NucleusLinuxPlatformPackageTests",
+            packageRoot: root,
+            environment: environment,
+            compilationArtifacts: targetArtifacts,
+            options: SwiftTestOptions(
+                filters: ["WaylandLoopbackTests"],
+                processEnvironment: [
+                    "LD_LIBRARY_PATH":
+                        "\(currentLibwayland.libraryDirectory.string):/opt/swift/usr/lib/swift/linux"
+                ]))
+        var currentLibwaylandBuilder = TaskBuilder(
+            id: LinuxTaskIDs.testCurrentLibwayland(architecture),
+            component: ComponentID(rawValue: "linux"))
+        currentLibwaylandBuilder.consume(targetArtifacts)
+        currentLibwaylandBuilder.consume(currentLibwayland.prefix)
+        let currentLibwaylandTest = currentLibwaylandBuilder.build(
+            swiftTests: [currentLibwaylandRequirement],
+            inputs: sharedInputs,
+            postconditions: [currentLibwaylandRequirement.invocation.postcondition],
+            locks: [linuxSwiftPMExecutionLock])
         var testBuilder = TaskBuilder(
             id: LinuxTaskIDs.test(architecture),
             component: ComponentID(rawValue: "linux"))
@@ -1145,6 +1198,7 @@ public enum LinuxColliderRecipe {
         return [
             build,
             test,
+            currentLibwaylandTest,
             laneTestTask(
                 id: LinuxTaskIDs.testLoader(architecture),
                 requirement: loaderRequirement,

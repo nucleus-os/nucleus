@@ -31,24 +31,6 @@ package enum WlDataDeviceServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_data_device(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendDataOffer(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_wl_data_device_data_offer(target, id)
-    }
-    package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?, x: Double, y: Double, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_wl_data_device_enter(target, serial, surface, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y), id)
-    }
-    package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_data_device_leave(target)
-    }
-    package static func sendMotion(_ target: UnsafeMutablePointer<wl_resource>, time: UInt32, x: Double, y: Double) {
-        unsafe swift_wayland_server_event_wl_data_device_motion(target, time, swift_wayland_fixed_from_double(x), swift_wayland_fixed_from_double(y))
-    }
-    package static func sendDrop(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_wl_data_device_drop(target)
-    }
-    package static func sendSelection(_ target: UnsafeMutablePointer<wl_resource>, id: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_wl_data_device_selection(target, id)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlDataDeviceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

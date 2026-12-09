@@ -29,24 +29,6 @@ package enum ExtImageCopyCaptureSessionV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_image_copy_capture_session_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendBufferSize(_ target: UnsafeMutablePointer<wl_resource>, width: UInt32, height: UInt32) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_buffer_size(target, width, height)
-    }
-    package static func sendShmFormat(_ target: UnsafeMutablePointer<wl_resource>, format: WlShmFormat) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_shm_format(target, format.rawValue)
-    }
-    package static func sendDmabufDevice(_ target: UnsafeMutablePointer<wl_resource>, device: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_dmabuf_device(target, device)
-    }
-    package static func sendDmabufFormat(_ target: UnsafeMutablePointer<wl_resource>, format: UInt32, modifiers: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_dmabuf_format(target, format, modifiers)
-    }
-    package static func sendDone(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_done(target)
-    }
-    package static func sendStopped(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_session_v1_stopped(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtImageCopyCaptureSessionV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

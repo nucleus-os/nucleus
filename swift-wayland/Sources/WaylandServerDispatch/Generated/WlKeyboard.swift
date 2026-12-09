@@ -27,24 +27,6 @@ package enum WlKeyboardServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_keyboard(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendKeymap(_ target: UnsafeMutablePointer<wl_resource>, format: WlKeyboardKeymapFormat, fd: Int32, size: UInt32) {
-        unsafe swift_wayland_server_event_wl_keyboard_keymap(target, format.rawValue, fd, size)
-    }
-    package static func sendEnter(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?, keys: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_wl_keyboard_enter(target, serial, surface, keys)
-    }
-    package static func sendLeave(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, surface: UnsafeMutablePointer<wl_resource>?) {
-        unsafe swift_wayland_server_event_wl_keyboard_leave(target, serial, surface)
-    }
-    package static func sendKey(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, time: UInt32, key: UInt32, state: WlKeyboardKeyState) {
-        unsafe swift_wayland_server_event_wl_keyboard_key(target, serial, time, key, state.rawValue)
-    }
-    package static func sendModifiers(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32, mods_depressed: UInt32, mods_latched: UInt32, mods_locked: UInt32, group: UInt32) {
-        unsafe swift_wayland_server_event_wl_keyboard_modifiers(target, serial, mods_depressed, mods_latched, mods_locked, group)
-    }
-    package static func sendRepeatInfo(_ target: UnsafeMutablePointer<wl_resource>, rate: Int32, delay: Int32) {
-        unsafe swift_wayland_server_event_wl_keyboard_repeat_info(target, rate, delay)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlKeyboardRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

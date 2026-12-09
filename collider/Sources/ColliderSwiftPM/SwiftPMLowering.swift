@@ -455,7 +455,8 @@ public struct SwiftPMLowering: TaskPlanLowering {
                     arguments: operation.commandArguments
                         + (results.map { ["--xunit-output", $0.string] } ?? []),
                     workingDirectory: invocation.context.packageRoot,
-                    environment: hostEnvironment.merging(testProcessEnvironment) { $1 }),
+                    environment: hostEnvironment.merging(testProcessEnvironment) { $1 }
+                        .merging(operation.processEnvironment) { $1 }),
                 testResults: results)
         }
         let binPathQuery = SwiftPMProcess(
@@ -584,6 +585,11 @@ private enum SwiftPMOperation: Hashable, Sendable {
     }
 
     var identityArguments: [String] { commandArguments }
+
+    /// What a test operation adds to its process's environment.
+    var processEnvironment: [String: String] {
+        if case .test(let options, _) = self { options.processEnvironment } else { [:] }
+    }
 
     var stageName: String {
         switch self {

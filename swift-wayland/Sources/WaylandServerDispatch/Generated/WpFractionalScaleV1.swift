@@ -26,9 +26,6 @@ package enum WpFractionalScaleV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wp_fractional_scale_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendPreferredScale(_ target: UnsafeMutablePointer<wl_resource>, scale: UInt32) {
-        unsafe swift_wayland_server_event_wp_fractional_scale_v1_preferred_scale(target, scale)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WpFractionalScaleV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

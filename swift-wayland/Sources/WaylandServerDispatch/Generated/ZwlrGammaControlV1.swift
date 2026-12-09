@@ -29,12 +29,6 @@ package enum ZwlrGammaControlV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwlr_gamma_control_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendGammaSize(_ target: UnsafeMutablePointer<wl_resource>, size: UInt32) {
-        unsafe swift_wayland_server_event_zwlr_gamma_control_v1_gamma_size(target, size)
-    }
-    package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwlr_gamma_control_v1_failed(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwlrGammaControlV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

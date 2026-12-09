@@ -35,9 +35,6 @@ package enum XdgSurfaceServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_xdg_surface(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, serial: UInt32) {
-        unsafe swift_wayland_server_event_xdg_surface_configure(target, serial)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any XdgSurfaceRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

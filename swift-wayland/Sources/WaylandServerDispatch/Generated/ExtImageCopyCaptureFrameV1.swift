@@ -33,21 +33,6 @@ package enum ExtImageCopyCaptureFrameV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_image_copy_capture_frame_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendTransform(_ target: UnsafeMutablePointer<wl_resource>, transform: WlOutputTransform) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_transform(target, transform.rawValue)
-    }
-    package static func sendDamage(_ target: UnsafeMutablePointer<wl_resource>, x: Int32, y: Int32, width: Int32, height: Int32) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_damage(target, x, y, width, height)
-    }
-    package static func sendPresentationTime(_ target: UnsafeMutablePointer<wl_resource>, tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_presentation_time(target, tv_sec_hi, tv_sec_lo, tv_nsec)
-    }
-    package static func sendReady(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_ready(target)
-    }
-    package static func sendFailed(_ target: UnsafeMutablePointer<wl_resource>, reason: ExtImageCopyCaptureFrameV1FailureReason) {
-        unsafe swift_wayland_server_event_ext_image_copy_capture_frame_v1_failed(target, reason.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtImageCopyCaptureFrameV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

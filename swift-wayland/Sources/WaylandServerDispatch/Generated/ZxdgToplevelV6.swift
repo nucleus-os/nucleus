@@ -52,12 +52,6 @@ package enum ZxdgToplevelV6Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zxdg_toplevel_v6(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendConfigure(_ target: UnsafeMutablePointer<wl_resource>, width: Int32, height: Int32, states: UnsafeMutablePointer<wl_array>?) {
-        unsafe swift_wayland_server_event_zxdg_toplevel_v6_configure(target, width, height, states)
-    }
-    package static func sendClose(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zxdg_toplevel_v6_close(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZxdgToplevelV6Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

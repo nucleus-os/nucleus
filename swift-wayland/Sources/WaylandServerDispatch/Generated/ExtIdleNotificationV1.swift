@@ -26,12 +26,6 @@ package enum ExtIdleNotificationV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_ext_idle_notification_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendIdled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_idle_notification_v1_idled(target)
-    }
-    package static func sendResumed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_ext_idle_notification_v1_resumed(target)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ExtIdleNotificationV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

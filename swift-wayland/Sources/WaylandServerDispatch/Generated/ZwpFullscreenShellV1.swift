@@ -31,9 +31,6 @@ package enum ZwpFullscreenShellV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_fullscreen_shell_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendCapability(_ target: UnsafeMutablePointer<wl_resource>, capability: ZwpFullscreenShellV1Capability) {
-        unsafe swift_wayland_server_event_zwp_fullscreen_shell_v1_capability(target, capability.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any ZwpFullscreenShellV1Requests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

@@ -130,6 +130,7 @@ let package = Package(
                 "LinuxPackageContracts",
                 "LinuxHostColliderRecipe",
                 "ShellColliderRecipe",
+                "WaylandColliderRecipe",
             ]),
         .target(
             name: "LinuxPackageAssembly",

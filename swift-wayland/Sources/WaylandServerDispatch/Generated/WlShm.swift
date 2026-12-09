@@ -29,9 +29,6 @@ package enum WlShmServer: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_wl_shm(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendFormat(_ target: UnsafeMutablePointer<wl_resource>, format: WlShmFormat) {
-        unsafe swift_wayland_server_event_wl_shm_format(target, format.rawValue)
-    }
     @MainActor private static func handler(_ res: UnsafeMutablePointer<wl_resource>) -> any WlShmRequests? {
         guard let ud = unsafe wl_resource_get_user_data(res) else {
             return nil

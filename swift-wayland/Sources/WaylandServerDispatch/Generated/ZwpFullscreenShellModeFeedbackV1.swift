@@ -16,15 +16,6 @@ package enum ZwpFullscreenShellModeFeedbackV1Server: WaylandServerInterface {
     package nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
         nativeInterface: swift_wayland_iface_zwp_fullscreen_shell_mode_feedback_v1(),
         nativeRequestVtable: nativeRequestVtable)
-    package static func sendModeSuccessful(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_mode_successful(target)
-    }
-    package static func sendModeFailed(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_mode_failed(target)
-    }
-    package static func sendPresentCancelled(_ target: UnsafeMutablePointer<wl_resource>) {
-        unsafe swift_wayland_server_event_zwp_fullscreen_shell_mode_feedback_v1_present_cancelled(target)
-    }
 }
 package extension WaylandResourceHandle where Interface == ZwpFullscreenShellModeFeedbackV1Server {
     @discardableResult
