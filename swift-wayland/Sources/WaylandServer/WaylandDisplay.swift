@@ -125,6 +125,9 @@ import WaylandServerC
         while let client = managedClients.last {
             client.destroy()
         }
+        // wl_display_destroy leaves the remaining clients, the adopted
+        // ones, allocated; libwayland destroys them only on request.
+        unsafe wl_display_destroy_clients(display)
         unsafe wl_display_set_global_filter(display, nil, nil)
         globalFilter = nil
         unsafe wl_display_destroy(display)

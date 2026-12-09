@@ -204,7 +204,7 @@ func Task(lane Lane) task.Task {
 				first, _, _ := strings.Cut(string(reported), "\n")
 				testVariables = append(slices.Clone(testVariables), "NUCLEUS_BENCHMARK_SWIFT_VERSION="+strings.TrimSpace(first))
 			}
-			native := swiftbuild.NativeFlags(lane.Role, swift, skia)
+			native := append(swiftbuild.NativeFlags(lane.Role, swift, skia), swiftbuild.SanitizerFlags(lane.Sanitizer)...)
 			// Resolution reaches the network; building and testing stay offline.
 			actions := []task.Action{{
 				Name: lane.Name + ".resolve",

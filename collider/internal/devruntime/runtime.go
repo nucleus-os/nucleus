@@ -159,9 +159,7 @@ func Task(s Selection, manifest, skia string, tools []string) task.Task {
 			if s.Tracy {
 				flags = append(flags, "-Xcc", "-DTRACY_ENABLE", "-Xcxx", "-DTRACY_ENABLE")
 			}
-			if s.Sanitizer == "undefined" {
-				flags = append(flags, "-Xlinker", "-lubsan")
-			}
+			flags = append(flags, swiftbuild.SanitizerFlags(s.Sanitizer)...)
 			actions := []task.Action{{
 				Name: s.Name() + ".resolve",
 				Command: process.Command{
