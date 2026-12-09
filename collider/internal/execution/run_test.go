@@ -16,7 +16,7 @@ func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
 		{Task: graph.Task{Name: "compile"}, Command: process.Command{Path: "/usr/bin/false"}},
 		{Task: graph.Task{Name: "link", Dependencies: []string{"compile"}}},
 		{Task: graph.Task{Name: "check"}, Command: process.Command{Path: "/usr/bin/printf", Args: []string{"checked"}}},
-	})
+	}, nil)
 	if err == nil {
 		t.Fatal("expected a failed run")
 	}

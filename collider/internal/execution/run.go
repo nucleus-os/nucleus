@@ -30,7 +30,10 @@ type Event struct {
 	At        time.Time `json:"at"`
 }
 
-func Run(ctx context.Context, workspace string, actions []Action) (string, error) {
+func Run(ctx context.Context, workspace string, actions []Action, report *Report) (string, error) {
+	if report == nil {
+		report = NewReport(nil, nil, false)
+	}
 	tasks := make([]graph.Task, 0, len(actions))
 	commands := make(map[string]process.Command, len(actions))
 	logNames := make(map[string]string, len(actions))
@@ -115,8 +118,9 @@ func Run(ctx context.Context, workspace string, actions []Action) (string, error
 		if err != nil {
 			return err
 		}
-		err = runner.Run(ctx, commands[task.Name], log)
-		return errors.Join(err, log.Close())
+		output := &taskOutput{report: report, log: log, task: task.Name}
+		err = runner.Run(ctx, commands[task.Name], output)
+		return errors.Join(err, output.flush(false), log.Close())
 	}, func(result graph.Result) {
 		event := Event{Task: result.Name, State: "passed", At: time.Now().UTC()}
 		switch {
@@ -124,14 +128,14 @@ func Run(ctx context.Context, workspace string, actions []Action) (string, error
 			event.State = "cancelled"
 		case result.Err != nil:
 			event.State = "failed"
-			event.Error = result.Err.Error()
+			event.Error = report.scrub(result.Err.Error())
 		case len(result.BlockedBy) > 0:
 			event.State = "blocked"
 			event.BlockedBy = result.BlockedBy
 		}
 		results = append(results, event)
 		if recordErr == nil {
-			recordErr = encoder.Encode(event)
+			recordErr = errors.Join(encoder.Encode(event), report.finish(event))
 			if recordErr != nil {
 				cancel()
 			}
@@ -148,7 +152,7 @@ func Run(ctx context.Context, workspace string, actions []Action) (string, error
 		summary.State = "failed"
 	}
 	summaryErr := writeJSON(filepath.Join(dir, "summary.json"), summary)
-	return dir, errors.Join(runErr, recordErr, summaryErr, maintainRuns(runs))
+	return dir, errors.Join(runErr, recordErr, summaryErr, report.summarize(summary, filepath.Base(dir)), maintainRuns(runs))
 }
 
 func writeJSON(path string, value any) error {
