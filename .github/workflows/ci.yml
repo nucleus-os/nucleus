@@ -31,6 +31,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # The check job keeps its own cache: its race-instrumented test builds
+      # would otherwise lose the shared key to the faster chain jobs.
       - name: Restore the Go toolchain, modules, and build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
@@ -40,10 +42,10 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/Library/Caches/go-build
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-${{ hashFiles('collider/cmd/**/*.go', 'collider/internal/**/*.go') }}
+          key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-${{ hashFiles('collider/cmd/**/*.go', 'collider/internal/**/*.go') }}
           restore-keys: |
-            go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
-            go-${{ runner.os }}-${{ runner.arch }}-
+            go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
+            go-check-${{ runner.os }}-${{ runner.arch }}-
       - name: Check the Go module and launcher
         run: |
           tools/collider-go-launcher.sh --go-tool vet ./...
