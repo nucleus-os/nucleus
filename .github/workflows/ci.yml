@@ -48,7 +48,8 @@ jobs:
             go-check-${{ runner.os }}-${{ runner.arch }}-
       - name: Check the Go module and launcher
         run: |
-          tools/collider-go-launcher.sh --go-tool vet ./...
+          # Formatting, module tidiness, and vet, as the pre-push hook runs them.
+          tools/check-hygiene.sh go
           tools/collider-go-launcher.sh --go-tool test -race ./...
           # Setup reports this runner against its role from a subdirectory.
           (cd collider/cmd && ../../tools/collider-go-launcher.sh setup)

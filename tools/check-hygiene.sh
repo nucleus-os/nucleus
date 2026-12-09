@@ -1,16 +1,18 @@
 #!/bin/bash
-# Repository hygiene: Swift formatting, the Collider skill generated from
-# Collider's command grammar, the React Native workspace's formatting, lint, and
+# Repository hygiene: Swift formatting, Go Collider's formatting, module
+# tidiness, and vet, the Collider skill generated from Collider's command grammar, the React Native workspace's formatting, lint, and
 # type check, and shell script lint. Protected-main CI runs the same checks over
 # the whole tree; the pre-push hook in tools/git-hooks runs them over what a
 # push sends.
 #
-# Usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|skills|react-native|shell]...
-#   --fix      rewrite Swift and React Native sources into their formatted shape
-#              and regenerate the Collider skill, instead of reporting them.
+# Usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|react-native|shell]...
+#   --fix      rewrite Swift, Go, and React Native sources into their formatted
+#              shape, tidy the Go module, and regenerate the Collider skill,
+#              instead of reporting them.
 #   --changes  check what <base>..<head> adds or changes, as <head> holds it,
-#              rather than the working tree. Swift and shell files are read from
-#              <head>. The skills and React Native sections build from the
+#              rather than the working tree. Swift, Go, and shell files are read
+#              from <head>. Go's module and vet checks, and the skills and React
+#              Native sections, build from the
 #              working tree, so they run only when the range changes their
 #              inputs and the working tree holds <head>'s version of those
 #              inputs; otherwise they say what they skipped.
@@ -24,7 +26,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo "usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|skills|react-native|shell]..." >&2
+  echo "usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|react-native|shell]..." >&2
   exit 2
 }
 
@@ -39,15 +41,16 @@ while [[ $# -gt 0 ]]; do
       changes=$2
       shift
       ;;
-    swift | skills | react-native | shell) sections+=("$1") ;;
+    swift | go | skills | react-native | shell) sections+=("$1") ;;
     *) usage ;;
   esac
   shift
 done
 if $fix && [[ -n $changes ]]; then usage; fi
-[[ ${#sections[@]} -eq 0 ]] && sections=(swift skills react-native shell)
+[[ ${#sections[@]} -eq 0 ]] && sections=(swift go skills react-native shell)
 
 shell_pathspecs=('*.sh' 'tools/git-hooks/*')
+go_inputs=(collider/go.mod collider/go.sum collider/cmd collider/internal)
 skills_inputs=(collider .agents/skills/collider)
 react_native_inputs=(react-native)
 
@@ -71,7 +74,7 @@ if [[ -n $changes ]]; then
   trap 'rm -rf "$scratch"' EXIT
   tree="$scratch/tree"
   GIT_INDEX_FILE="$scratch/index" git read-tree "$head"
-  { printf '.swift-format\0'; files '*.swift' "${shell_pathspecs[@]}"; } |
+  { printf '.swift-format\0'; files '*.swift' '*.go' "${shell_pathspecs[@]}"; } |
     GIT_INDEX_FILE="$scratch/index" git checkout-index -z --stdin --prefix="$tree/"
 fi
 
@@ -122,6 +125,39 @@ check_swift() {
   fi
 }
 
+# Go Collider's pinned toolchain, which the launcher installs.
+go_root() {
+  tools/collider-go-launcher.sh --go-tool env GOROOT
+}
+
+check_go_format() {
+  local gofmt
+  gofmt="$(go_root)/bin/gofmt"
+  if $fix; then
+    files '*.go' | xargs -0 -r "$gofmt" -w
+  else
+    local unformatted
+    unformatted=$(files '*.go' | (cd "$tree" && xargs -0 -r "$gofmt" -l))
+    [[ -z $unformatted ]] && return 0
+    printf 'not gofmt-formatted:\n%s\n' "$unformatted" >&2
+    return 1
+  fi
+}
+
+check_go_module() {
+  local go
+  go="$(go_root)/bin/go"
+  if $fix; then
+    (cd collider && "$go" mod tidy)
+  else
+    (cd collider && "$go" mod tidy -diff) || {
+      echo "check-hygiene: collider/go.mod is not tidy; run tools/check-hygiene.sh --fix go" >&2
+      return 1
+    }
+  fi
+  tools/collider-go-launcher.sh --go-tool vet ./...
+}
+
 # The Collider skill documents Collider's command grammar, so it is generated
 # from that grammar rather than written. The upstream-backed skills are checked
 # by `collider skill verify` against their sources, which needs the network.
@@ -154,6 +190,12 @@ for section in "${sections[@]}"; do
   echo "== $section"
   case "$section" in
     swift) check_swift || failed+=(swift) ;;
+    go)
+      check_go_format || failed+=(go)
+      if runs_on_working_tree go "${go_inputs[@]}"; then
+        check_go_module || failed+=(go)
+      fi
+      ;;
     skills)
       if runs_on_working_tree skills "${skills_inputs[@]}"; then
         check_skills || failed+=(skills)
