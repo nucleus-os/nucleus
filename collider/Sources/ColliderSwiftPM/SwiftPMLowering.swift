@@ -216,6 +216,9 @@ public struct SwiftPMLowering: TaskPlanLowering {
                             ".collider.lock")),
                 ],
                 assessmentPolicy: .incremental,
+                // The checkouts land in this machine's scratch and SwiftPM's
+                // cache; the marker alone, fetched elsewhere, would claim them.
+                isStorable: false,
                 durationEstimationMode: invocation.context.configuration.rawValue,
                 action: try AnyColliderAction(
                     SwiftPMDependencyMaterializationAction(

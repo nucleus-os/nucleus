@@ -218,6 +218,11 @@ public struct TaskDeclaration: Hashable, Sendable {
     public let locks: [TaskLock]
     public let assessmentPolicy: TaskAssessmentPolicy
     public let recordsActiveArtifact: Bool
+    /// Whether the product store may hold this task's outputs. A task whose
+    /// effect lies in local state its outputs only mark -- a dependency
+    /// resolution whose checkouts live in a scratch -- is never a product: a
+    /// fetched marker would claim state the machine does not have.
+    public let isStorable: Bool
     public let durationEstimationMode: String?
     public let action: AnyColliderAction?
 
@@ -236,6 +241,7 @@ public struct TaskDeclaration: Hashable, Sendable {
         locks: [TaskLock] = [],
         assessmentPolicy: TaskAssessmentPolicy = .incremental,
         recordsActiveArtifact: Bool = false,
+        isStorable: Bool = true,
         durationEstimationMode: String? = nil,
         action: AnyColliderAction? = nil
     ) {
@@ -259,6 +265,7 @@ public struct TaskDeclaration: Hashable, Sendable {
         self.locks = locks
         self.assessmentPolicy = assessmentPolicy
         self.recordsActiveArtifact = recordsActiveArtifact
+        self.isStorable = isStorable
         self.durationEstimationMode = durationEstimationMode
         self.action = action
     }
@@ -293,6 +300,7 @@ public struct TaskDeclaration: Hashable, Sendable {
             locks: locks,
             assessmentPolicy: assessmentPolicy,
             recordsActiveArtifact: recordsActiveArtifact,
+            isStorable: isStorable,
             durationEstimationMode: durationEstimationMode,
             action: action)
     }
@@ -308,6 +316,7 @@ public struct TaskDeclaration: Hashable, Sendable {
             postconditions: postconditions,
             assessmentPolicy: assessmentPolicy,
             recordsActiveArtifact: recordsActiveArtifact,
+            isStorable: isStorable,
             durationEstimationMode: durationEstimationMode,
             action: action)
     }
@@ -328,6 +337,7 @@ public struct TaskDeclaration: Hashable, Sendable {
             locks: locks + additionalLocks.filter { !locks.contains($0) },
             assessmentPolicy: assessmentPolicy,
             recordsActiveArtifact: recordsActiveArtifact,
+            isStorable: isStorable,
             durationEstimationMode: durationEstimationMode,
             action: action)
     }

@@ -205,6 +205,7 @@ public struct TaskBuilder: Sendable {
         locks: [TaskLock] = [],
         assessmentPolicy: TaskAssessmentPolicy = .incremental,
         recordsActiveArtifact: Bool = false,
+        isStorable: Bool = true,
         durationEstimationMode: String? = nil,
         action: AnyColliderAction? = nil
     ) -> TaskDeclaration {
@@ -225,6 +226,7 @@ public struct TaskBuilder: Sendable {
             locks: locks,
             assessmentPolicy: assessmentPolicy,
             recordsActiveArtifact: recordsActiveArtifact,
+            isStorable: isStorable,
             durationEstimationMode: durationEstimationMode,
             action: action)
     }

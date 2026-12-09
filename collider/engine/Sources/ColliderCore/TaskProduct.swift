@@ -75,11 +75,11 @@ extension TaskDeclaration {
     }
 
     /// Whether this task's outputs can be a product: a task that runs every
-    /// time names state no identity captures, and a task whose outputs lie
+    /// time names state no identity captures, a task whose outputs lie
     /// outside every placement root writes somewhere another machine cannot
-    /// reproduce.
+    /// reproduce, and an unstorable one's outputs only mark local state.
     public func isProductEligible(placement: IdentityPathMap) -> Bool {
-        assessmentPolicy != .always
+        isStorable && assessmentPolicy != .always
             && !productPaths.isEmpty
             && productPaths.allSatisfy { placement.placement(of: $0.path) != nil }
     }
