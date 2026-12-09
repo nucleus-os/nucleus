@@ -22,13 +22,17 @@ func TestRecipeFilesFollowModuleImportsOnly(t *testing.T) {
 	write("internal/recipe/recipe.go", `package recipe
 import (
 	"fmt"
+	"`+Module+`/internal/acquire"
 	"`+Module+`/internal/helper"
 )
+var _ = acquire.Fetch
 var _ = fmt.Sprint(helper.Value)`)
 	write("internal/recipe/recipe_test.go", `package recipe
 import "`+Module+`/internal/console"`)
 	write("internal/helper/helper.go", "package helper\nconst Value = 1\n")
 	write("internal/console/console.go", "package console\n")
+	// Delivering pinned inputs is not part of a recipe's identity.
+	write("internal/acquire/acquire.go", "package acquire\nimport _ \"example.com/transport\"\n")
 
 	files, external, err := recipeFiles(root, Module+"/internal/recipe")
 	if err != nil {
