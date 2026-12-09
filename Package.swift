@@ -110,15 +110,24 @@ let skiaLinuxArchives = [
     "webp_sse41", "expat", "zlib", "wuffs", "dng_sdk", "piex",
 ]
 
+/// A GNU linker archive group, which resolves the archives' references to one
+/// another in any order. Every flag passes through `-Xlinker`: swiftc moves
+/// plain `-l` options ahead of all `-Xlinker` options, which would leave the
+/// group empty and link each archive once, in order.
+func linuxArchiveGroup(_ archives: [String]) -> [String] {
+    (["--start-group"] + archives.map { "-l\($0)" } + ["--end-group"]).flatMap { ["-Xlinker", $0] }
+}
+
+/// Skia's Linux link, which the Skia bridge carries for every product that
+/// reaches it.
 let skiaLinuxLinkerSettings: [LinkerSetting] = [
     .unsafeFlags(
-        ["-Xlinker", "--start-group"] + skiaLinuxArchives.map { "-l\($0)" }
-            + ["-Xlinker", "--end-group", "-ldl", "-lpthread", "-lm"]
+        linuxArchiveGroup(skiaLinuxArchives)
+            + ["-ldl", "-lpthread", "-lm"]
             + [
                 "-Xlinker",
                 "--exclude-libs=" + skiaLinuxArchives.map { "lib\($0).a" }.joined(separator: ":"),
-            ]
-            + ["-Xlinker", "-z", "-Xlinker", "relro", "-Xlinker", "-z", "-Xlinker", "now"],
+            ],
         .when(platforms: [.linux]))
 ]
 
@@ -142,16 +151,15 @@ let reactNativeHostCxxSettings: [CXXSetting] = [
 
 let reactNativeRuntimeLinkerSettings: [LinkerSetting] = [
     .unsafeFlags(
-        [
-            "-Xlinker", "--start-group", "-lhermes_lean_combined", "-lreact_native",
-            "-lworklets", "-lreanimated",
-            "-lreact_cxx_platform", "-lyogacore", "-lfolly_runtime", "-lglog", "-lfmt",
-            "-ldouble-conversion", "-Xlinker", "--end-group", "-latomic", "-lpthread", "-ldl",
-            "-lm", "-Xlinker", "--start-group", "-lskia", "-lskshaper", "-lskparagraph",
-            "-lskunicode_core", "-lskunicode_icu", "-lsvg", "-lskcms", "-lskresources",
-            "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg", "-ljpeg12", "-ljpeg16",
-            "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs", "-ldng_sdk", "-lpiex",
-            "-Xlinker", "--end-group", "-ldl",
+        linuxArchiveGroup([
+            "hermes_lean_combined", "react_native", "worklets", "reanimated",
+            "react_cxx_platform", "yogacore", "folly_runtime", "glog", "fmt",
+            "double-conversion",
+        ]) + [
+            "-latomic", "-lpthread", "-ldl",
+            "-lm",
+        ] + linuxArchiveGroup(skiaLinuxArchives) + [
+            "-ldl",
             "-lpthread", "-lm",
         ], .when(platforms: [.linux, .android]))
 ]
@@ -583,7 +591,11 @@ let targets: [Target] =
                 .target(name: "NucleusDmaBuf", condition: .when(platforms: [.linux])),
             ],
             path: "core/swift/Sources/Nucleus",
-            linkerSettings: skiaLinuxLinkerSettings),
+            linkerSettings: [
+                .unsafeFlags(
+                    ["-Xlinker", "-z", "-Xlinker", "relro", "-Xlinker", "-z", "-Xlinker", "now"],
+                    .when(platforms: [.linux]))
+            ]),
         .target(
             name: "NucleusAndroidHostLifecycle", dependencies: ["NucleusSynchronization"],
             path: "core/swift/Sources/NucleusAndroidHostLifecycle"),
@@ -638,17 +650,7 @@ let targets: [Target] =
             linkerSettings: [
                 // Skia's archives, so every product that reaches the bridge
                 // links them: an application, a test bundle, or a harness.
-                .unsafeFlags(
-                    [
-                        "-Xlinker", "--start-group", "-lskia", "-lskshaper", "-lskparagraph",
-                        "-lskunicode_core",
-                        "-lskunicode_icu", "-lsvg", "-lskcms", "-lskresources", "-lfreetype2",
-                        "-lharfbuzz",
-                        "-licu", "-lpng", "-ljpeg", "-ljpeg12", "-ljpeg16", "-lwebp",
-                        "-lwebp_sse41",
-                        "-lexpat",
-                        "-lzlib", "-lwuffs", "-ldng_sdk", "-lpiex", "-Xlinker", "--end-group",
-                    ], .when(platforms: [.linux, .android])),
+                .unsafeFlags(linuxArchiveGroup(skiaLinuxArchives), .when(platforms: [.android])),
                 .unsafeFlags(
                     ["-lvulkan", "-landroid", "-llog", "-lz", "-ldl", "-lm"],
                     .when(platforms: [.android])),
@@ -658,7 +660,7 @@ let targets: [Target] =
                 .linkedLibrary("fontconfig", .when(platforms: [.linux])),
                 .linkedLibrary("freetype", .when(platforms: [.linux])),
                 .linkedLibrary("z", .when(platforms: [.linux])),
-            ] + skiaAppleLinkerSettings),
+            ] + skiaLinuxLinkerSettings + skiaAppleLinkerSettings),
         .target(
             name: "NucleusTextRenderingBridge",
             dependencies: ["NucleusTextBackendNative", "NucleusSkiaGraphiteBridge"],
@@ -666,23 +668,7 @@ let targets: [Target] =
             cxxSettings: skiaCxxSettings),
         .testTarget(
             name: "NucleusSkiaGraphiteTests", dependencies: ["NucleusSkiaGraphiteBridge"],
-            path: "core/swift/Tests/NucleusSkiaGraphiteTests",
-            linkerSettings: [
-                .unsafeFlags(
-                    [
-                        "-Xlinker", "--start-group", "-lskia",
-                        "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu",
-                        "-lsvg",
-                        "-lskcms",
-                        "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                        "-ljpeg12",
-                        "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
-                        "-ldng_sdk",
-                        "-lpiex",
-                        "-Xlinker", "--end-group", "-ldl",
-                        "-lpthread", "-lm",
-                    ], .when(platforms: [.linux, .android]))
-            ]),
+            path: "core/swift/Tests/NucleusSkiaGraphiteTests"),
         .target(
             name: "NucleusBlockingSynchronizationC",
             path: "core/swift/Sources/NucleusBlockingSynchronizationC"),
@@ -780,46 +766,14 @@ let targets: [Target] =
                 "NucleusSynchronization",
                 "NucleusAppHostProtocols", "NucleusTypes", "NucleusRenderer", "NucleusFoundation",
             ],
-            path: "core/swift/Tests/NucleusRendererTests",
-            linkerSettings: [
-                .unsafeFlags(
-                    [
-                        "-Xlinker", "--start-group", "-lskia",
-                        "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu",
-                        "-lsvg",
-                        "-lskcms",
-                        "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                        "-ljpeg12",
-                        "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
-                        "-ldng_sdk",
-                        "-lpiex",
-                        "-Xlinker", "--end-group", "-ldl",
-                        "-lpthread", "-lm",
-                    ], .when(platforms: [.linux, .android]))
-            ]),
+            path: "core/swift/Tests/NucleusRendererTests"),
         .testTarget(
             name: "NucleusRendererVulkanTests",
             dependencies: [
                 "NucleusSynchronization", "NucleusRenderer", "NucleusRendererVulkan", "Vulkan",
                 "VulkanC",
             ],
-            path: "core/swift/Tests/NucleusRendererVulkanTests",
-            linkerSettings: [
-                .unsafeFlags(
-                    [
-                        "-Xlinker", "--start-group", "-lskia",
-                        "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu",
-                        "-lsvg",
-                        "-lskcms",
-                        "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                        "-ljpeg12",
-                        "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
-                        "-ldng_sdk",
-                        "-lpiex",
-                        "-Xlinker", "--end-group", "-ldl",
-                        "-lpthread", "-lm",
-                    ], .when(platforms: [.linux, .android]))
-            ]),
+            path: "core/swift/Tests/NucleusRendererVulkanTests"),
         .target(
             name: "NucleusRendererMetalTestSupport",
             dependencies: [
@@ -890,23 +844,7 @@ let targets: [Target] =
                 "NucleusRendererTestSupport", "NucleusResourceTestSupport",
                 "NucleusTextRenderingTestSupport", "NucleusUITestSupport",
                 "NucleusFoundation",
-            ], path: "core/swift/Tests/NucleusUITests",
-            linkerSettings: [
-                .unsafeFlags(
-                    [
-                        "-Xlinker", "--start-group", "-lskia",
-                        "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu",
-                        "-lsvg",
-                        "-lskcms",
-                        "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                        "-ljpeg12",
-                        "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
-                        "-ldng_sdk",
-                        "-lpiex",
-                        "-Xlinker", "--end-group", "-ldl",
-                        "-lpthread", "-lm",
-                    ], .when(platforms: [.linux, .android]))
-            ]),
+            ], path: "core/swift/Tests/NucleusUITests"),
         .executableTarget(
             name: "NucleusHeadlessBenchmarks",
             dependencies: [
@@ -929,23 +867,7 @@ let targets: [Target] =
                 "NucleusAppHostProtocols", "NucleusRenderModel", "NucleusRenderer",
                 "NucleusFoundation",
             ],
-            path: "core/swift/SanitizerHarnesses/NucleusCoreThreadSanitizerHarness",
-            linkerSettings: [
-                .unsafeFlags(
-                    [
-                        "-Xlinker", "--start-group", "-lskia",
-                        "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu",
-                        "-lsvg",
-                        "-lskcms",
-                        "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                        "-ljpeg12",
-                        "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
-                        "-ldng_sdk",
-                        "-lpiex",
-                        "-Xlinker", "--end-group", "-ldl",
-                        "-lpthread", "-lm",
-                    ], .when(platforms: [.linux, .android]))
-            ]),
+            path: "core/swift/SanitizerHarnesses/NucleusCoreThreadSanitizerHarness"),
         .target(
             name: "NucleusDesktop",
             dependencies: [
@@ -1239,9 +1161,10 @@ let targets: [Target] =
             path: "react-native/swift/Tests/NucleusReactNativeCxxTests",
             linkerSettings: [
                 .unsafeFlags(
-                    [
-                        "-Xlinker", "--start-group", "-lhermes_lean_combined", "-lfolly_runtime",
-                        "-lglog", "-lfmt", "-ldouble-conversion", "-Xlinker", "--end-group",
+                    linuxArchiveGroup([
+                        "hermes_lean_combined", "folly_runtime", "glog", "fmt",
+                        "double-conversion",
+                    ]) + [
                         "-licu",
                         "-lpthread", "-ldl", "-lm",
                     ], .when(platforms: [.linux, .android]))

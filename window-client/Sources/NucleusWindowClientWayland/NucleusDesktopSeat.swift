@@ -571,8 +571,10 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
 // these boxes for the proxies' lifetime.
 @MainActor
 final class WindowClientPointerListener: WlPointerEvents {
-    // Unowned: the seat owns this box, so it cannot outlive the seat.
-    private unowned let seat: NucleusDesktopSeat
+    // Weak: the seat's deinit is isolated to the main actor, so a seat
+    // released elsewhere is dead before that deinit releases its proxies, and
+    // an event dispatched in between finds no seat to deliver to.
+    private weak var seat: NucleusDesktopSeat?
 
     init(seat: NucleusDesktopSeat) {
         self.seat = seat
@@ -583,6 +585,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         surface: WaylandBorrowedProxy<WlSurfaceClient>,
         surface_x: Double, surface_y: Double
     ) {
+        guard let seat else { return }
         seat.notePointerSurface(surface.identity)
         seat.notePointerEnterSerial(serial)
         seat.notePointerPosition(x: surface_x, y: surface_y)
@@ -598,6 +601,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         _ proxy: WaylandBorrowedProxy<WlPointerClient>, serial: UInt32,
         surface: WaylandBorrowedProxy<WlSurfaceClient>
     ) {
+        guard let seat else { return }
         var event = seat.makeEvent(.pointerLeave)
         event.surfaceID = seat.surfaceID(surface.identity)
         seat.emit(event)
@@ -609,6 +613,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         _ proxy: WaylandBorrowedProxy<WlPointerClient>, time: UInt32, surface_x: Double,
         surface_y: Double
     ) {
+        guard let seat else { return }
         seat.notePointerPosition(x: surface_x, y: surface_y)
         var event = seat.makeEvent(.pointerMotion)
         event.surfaceID = seat.surfaceID(seat.currentPointerSurface)
@@ -633,6 +638,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         _ proxy: WaylandBorrowedProxy<WlPointerClient>, surface_x: Double,
         surface_y: Double
     ) {
+        guard let seat else { return }
         seat.notePointerPosition(x: surface_x, y: surface_y)
     }
 
@@ -640,6 +646,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         _ proxy: WaylandBorrowedProxy<WlPointerClient>, serial: UInt32,
         time: UInt32, button: UInt32, state: WlPointerButtonState
     ) {
+        guard let seat else { return }
         let pressed = state == .pressed
         seat.notePointerButton(button, pressed: pressed)
         if pressed {
@@ -661,6 +668,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         _ proxy: WaylandBorrowedProxy<WlPointerClient>, time: UInt32,
         axis: WlPointerAxis, value: Double
     ) {
+        guard let seat else { return }
         var event = seat.makeEvent(.pointerAxis)
         event.surfaceID = seat.surfaceID(seat.currentPointerSurface)
         event.location = Point(
@@ -685,6 +693,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         _ proxy: WaylandBorrowedProxy<WlPointerClient>,
         axis_source: WlPointerAxisSource
     ) {
+        guard let seat else { return }
         // A finger or continuous source scrolls smoothly; a wheel is detented.
         seat.noteAxisSource(axis_source.rawValue)
     }
@@ -696,6 +705,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         _ proxy: WaylandBorrowedProxy<WlPointerClient>, time: UInt32,
         axis: WlPointerAxis
     ) {
+        guard let seat else { return }
         var event = seat.makeEvent(.pointerAxis)
         event.surfaceID = seat.surfaceID(seat.currentPointerSurface)
         event.location = Point(
@@ -719,6 +729,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         _ proxy: WaylandBorrowedProxy<WlPointerClient>,
         axis: WlPointerAxis, value120: Int32
     ) {
+        guard let seat else { return }
         let detents = Double(value120) / 120
         if axis == .verticalScroll {
             seat.pendingAxisDetents.y = detents
@@ -735,7 +746,8 @@ final class WindowClientPointerListener: WlPointerEvents {
 
 @MainActor
 final class WindowClientKeyboardListener: WlKeyboardEvents {
-    private unowned let seat: NucleusDesktopSeat
+    // Weak, as in `WindowClientPointerListener`.
+    private weak var seat: NucleusDesktopSeat?
 
     init(seat: NucleusDesktopSeat) {
         self.seat = seat
@@ -747,6 +759,7 @@ final class WindowClientKeyboardListener: WlKeyboardEvents {
         fd: consuming WaylandClientOwnedFileDescriptor,
         size: UInt32
     ) {
+        guard let seat else { return }
         let descriptor = fd.take()
         seat.applyKeymap(
             format: format, fd: descriptor, size: size)
@@ -757,6 +770,7 @@ final class WindowClientKeyboardListener: WlKeyboardEvents {
         surface: WaylandBorrowedProxy<WlSurfaceClient>,
         keys: WaylandClientArrayView
     ) {
+        guard let seat else { return }
         seat.noteKeyboardSurface(surface.identity)
         var event = seat.makeEvent(.keyboardEnter)
         event.surfaceID = seat.surfaceID(seat.currentKeyboardSurface)
@@ -767,6 +781,7 @@ final class WindowClientKeyboardListener: WlKeyboardEvents {
         _ proxy: WaylandBorrowedProxy<WlKeyboardClient>, serial: UInt32,
         surface: WaylandBorrowedProxy<WlSurfaceClient>
     ) {
+        guard let seat else { return }
         var event = seat.makeEvent(.keyboardLeave)
         event.surfaceID = seat.surfaceID(surface.identity)
         seat.emit(event)
@@ -779,6 +794,7 @@ final class WindowClientKeyboardListener: WlKeyboardEvents {
         _ proxy: WaylandBorrowedProxy<WlKeyboardClient>, serial: UInt32,
         time: UInt32, key: UInt32, state: WlKeyboardKeyState
     ) {
+        guard let seat else { return }
         seat.handleKey(
             keycode: key,
             pressed: state == .pressed)
@@ -788,12 +804,14 @@ final class WindowClientKeyboardListener: WlKeyboardEvents {
         _ proxy: WaylandBorrowedProxy<WlKeyboardClient>, serial: UInt32, mods_depressed: UInt32,
         mods_latched: UInt32, mods_locked: UInt32, group: UInt32
     ) {
+        guard let seat else { return }
         seat.updateModifiers(
             depressed: mods_depressed, latched: mods_latched,
             locked: mods_locked, group: group)
     }
 
     func repeatInfo(_ proxy: WaylandBorrowedProxy<WlKeyboardClient>, rate: Int32, delay: Int32) {
+        guard let seat else { return }
         seat.noteRepeatInfo(rate: rate, delay: delay)
     }
 }

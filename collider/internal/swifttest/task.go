@@ -156,6 +156,11 @@ func Task(lane Lane) task.Task {
 				return nil, err
 			}
 			testVariables := variables
+			if lane.Role == role.Linux && lane.Sanitizer == "" {
+				// A crashing test prints the crashed thread's backtrace into its
+				// log; sanitized lanes keep their sanitizer's own report.
+				testVariables = append(slices.Clone(testVariables), "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed")
+			}
 			if lane.Sanitizer != "" {
 				options, ok := sanitizerOptions[lane.Sanitizer]
 				if !ok {

@@ -529,7 +529,10 @@ import WaylandProtocolTypes
 /// Separate listener owner, matching the seat's pointer/keyboard boxes.
 @MainActor
 final class NucleusDesktopTextInputListener: ZwpTextInputV3Events {
-    private unowned let owner: NucleusDesktopTextInput
+    // Weak: the text input's deinit is isolated to the main actor, so one
+    // released elsewhere is dead before that deinit destroys its proxy, and an
+    // event dispatched in between finds no owner to deliver to.
+    private weak var owner: NucleusDesktopTextInput?
 
     init(owner: NucleusDesktopTextInput) {
         self.owner = owner
@@ -539,6 +542,7 @@ final class NucleusDesktopTextInputListener: ZwpTextInputV3Events {
         _ proxy: WaylandBorrowedProxy<ZwpTextInputV3Client>,
         surface: WaylandBorrowedProxy<WlSurfaceClient>
     ) {
+        guard let owner else { return }
         owner.handleEnter(surfaceID: surface.identity)
     }
 
@@ -546,6 +550,7 @@ final class NucleusDesktopTextInputListener: ZwpTextInputV3Events {
         _ proxy: WaylandBorrowedProxy<ZwpTextInputV3Client>,
         surface: WaylandBorrowedProxy<WlSurfaceClient>
     ) {
+        guard let owner else { return }
         owner.handleLeave(surfaceID: surface.identity)
     }
 
@@ -553,6 +558,7 @@ final class NucleusDesktopTextInputListener: ZwpTextInputV3Events {
         _ proxy: WaylandBorrowedProxy<ZwpTextInputV3Client>, text: String?,
         cursor_begin: Int32, cursor_end: Int32
     ) {
+        guard let owner else { return }
         owner.handlePreedit(
             text: text, cursorBegin: cursor_begin, cursorEnd: cursor_end)
     }
@@ -560,6 +566,7 @@ final class NucleusDesktopTextInputListener: ZwpTextInputV3Events {
     func commitString(
         _ proxy: WaylandBorrowedProxy<ZwpTextInputV3Client>, text: String?
     ) {
+        guard let owner else { return }
         owner.handleCommitString(text)
     }
 
@@ -567,12 +574,14 @@ final class NucleusDesktopTextInputListener: ZwpTextInputV3Events {
         _ proxy: WaylandBorrowedProxy<ZwpTextInputV3Client>, before_length: UInt32,
         after_length: UInt32
     ) {
+        guard let owner else { return }
         owner.handleDeleteSurrounding(
             before: before_length,
             after: after_length)
     }
 
     func done(_ proxy: WaylandBorrowedProxy<ZwpTextInputV3Client>, serial: UInt32) {
+        guard let owner else { return }
         owner.handleDone(serial: serial)
     }
 
@@ -581,12 +590,14 @@ final class NucleusDesktopTextInputListener: ZwpTextInputV3Events {
         action: ZwpTextInputV3Action,
         serial: UInt32
     ) {
+        guard let owner else { return }
         owner.handleAction(action.rawValue)
     }
     func language(
         _ proxy: WaylandBorrowedProxy<ZwpTextInputV3Client>,
         language: String
     ) {
+        guard let owner else { return }
         owner.handleLanguage(language)
     }
     func preeditHint(
@@ -594,6 +605,7 @@ final class NucleusDesktopTextInputListener: ZwpTextInputV3Events {
         start: UInt32, end: UInt32,
         hint: ZwpTextInputV3PreeditHint
     ) {
+        guard let owner else { return }
         owner.handlePreeditHint(
             start: start, end: end, hint: hint.rawValue)
     }
