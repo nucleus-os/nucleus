@@ -41,19 +41,26 @@ verification.
 
 ## Product and Tool Boundaries
 
+Phase 7 of the [Go Collider rebuild](collider-go-rebuild-plan.md) owns
+producing and qualifying the packages: the runtime prefix, payloads, nFPM
+packages, cohorts, lifecycle checks, and product-store retention. This plan
+owns what follows from a qualified cohort: version reservation, final
+versioned packages, signing, repository snapshots, publication, and the
+update lifecycle.
+
 The Linux x86_64 [build role](collider-architecture.md#build-roles) builds the
 Linux runtime and its package cohort on hosted runners and publishes them to
-the product store. Signing and publication run on hosted runners in protected
+the product store as attested products. Signing and publication run on hosted runners in protected
 environments under the [hosted CI plan](hosted-ci-plan.md); no owned machine
 signs or publishes. No build role models a Linux installation prefix as a
 product deployment.
 
 The boundaries are:
 
-- `collider build` produces immutable architecture artifacts;
+- `collider build` produces immutable products: architecture artifacts, native
+  packages, cohorts, and repository snapshots are ordinary tasks;
 - `collider run` builds or reuses a checkout-private development generation on
   the developer's Linux machine, from its own checkout;
-- `collider package` produces native packages and repository snapshots;
 - protected release automation signs a validated cohort, publishes its package
   objects to the active immutable backend, then publishes its repository
   metadata;
@@ -69,26 +76,16 @@ plan's package-manager boundary.
 
 Collider has no product installation surface. `collider run` publishes or
 reuses the requested checkout-private development generation directly; its
-active generation lives below `.nucleus/runtime/development-runtime`. The shell
-recipe and runtime assembler describe runtime publication rather than
-installation.
+active generation lives below `.nucleus/runtime/development-runtime`.
 
-The Linux ABI contract provides the common relocatable runtime
-payload, explicit host dependency contract, content-addressed generations, and
-host-integration templates. The root `collider package linux-runtime` operation,
-typed Debian, RPM, and Arch adapters, native archive assemblers, and
-product-artifact envelopes are implemented and qualified for x86_64. The root SwiftPM closure resolves Swift System through one
-pinned `nucleus-os` source identity. Every package and family cohort publishes
-through the local product store, isolated APT/RPM/pacman roots exercise the full
-install/upgrade/downgrade/remove lifecycle, and unchanged invocations reuse the
-published cohorts. Package storage retains the active and one rollback cohort
-and prunes product-store objects by exact retained-manifest
-reachability. The Debian, RPM, and Arch qualifiers now consume
-only exact stored artifact/provenance coordinates, validate the real archive
-bytes, and execute synthetic lifecycle fixtures without source or producer
-publication mounts. Local run `2026-09-11T16-12-48.453Z-40899` accepted this
-boundary. Final version-bearing package lifecycle qualification and signed
-repository snapshots remain pending.
+The Linux ABI contract provides the common relocatable runtime payload,
+explicit host dependency contract, content-addressed generations, and
+host-integration templates. The Swift Collider emitted and qualified the
+x86_64 Debian, RPM, and Arch cohorts (Phase 2). During the Go rebuild, hosted
+CI runs only the Go Collider's checks, so no sweep builds or qualifies the
+packages; Phase 7 of the Go rebuild rebuilds them as Go tasks and restores
+their lifecycle qualification. Final version-bearing package lifecycle
+qualification and signed repository snapshots remain pending.
 
 Immutable releases are enabled for `nucleus-os/nucleus`. Existing runtime
 publications fit below GitHub's per-asset limit. Final native package assembly
@@ -217,7 +214,8 @@ packages.nucleus-os.org/arch/nightly/x86_64/
 | Signed APT, RPM, and pacman snapshots and nightly state objects | Repository-metadata R2 bucket | Repository-metadata publisher only |
 | Package objects before object-store cutover | Immutable GitHub Releases | GitHub release-object publisher only |
 | Package objects from the cutover cohort onward | Package-object R2 bucket | R2 package-object publisher only |
-| Build intermediates and compiler caches | Local Collider storage | Owning build identity only |
+| Products, including packages and cohorts | GHCR product store, retained by reachability | Protected producer jobs only |
+| Build intermediates and compiler caches | Account cache under Collider leases | Owning build only |
 
 The release signer receives only the constrained signing subkey and has no
 network publication credential. The release-object publisher receives GitHub
@@ -286,6 +284,11 @@ incremental. A final retention task runs on every package invocation after quali
 keeps the active and one rollback generation, and prunes only known product and archive objects not referenced by
 those retained cohort manifests; unknown store entries survive.
 
+This phase was achieved by the Swift Collider; Phase 7 of the Go rebuild
+gives it Go form, and its product retention gives way to the Go store's
+reachability collection, whose roots include every published release and
+supported rollback cohort.
+
 Gate evidence, recorded while arm64 was still a target: the corrected native
 package, lifecycle, and retention graph succeeded in run `2026-08-16T17-27-41.466Z-39675` without an RPM
 strip attempt; unchanged run `2026-08-16T17-45-01.664Z-43818` reused every
@@ -296,11 +299,11 @@ architecture with zero interrupted candidates.
 
 ## Phase 3: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
-Status: deferred until Nucleus is distributed to Linux users. The native packages are built and pass their
-lifecycle qualification on every protected-main sweep, so this phase resumes
-from the state recorded here. Until then nobody installs Nucleus from a
-repository, and signing, version authority, and repository assembly protect no
-one.
+Status: deferred until Nucleus is distributed to Linux users, after Phase 7
+of the [Go Collider rebuild](collider-go-rebuild-plan.md) restores native
+package production and lifecycle qualification. Until then nobody installs
+Nucleus from a repository, and signing, version authority, and repository
+assembly protect no one.
 
 Under the [hosted CI plan](hosted-ci-plan.md) no owned machine holds an
 authority, so when this phase resumes the reservation ledger becomes a
@@ -332,8 +335,9 @@ set. Produce:
 - RPM `repodata` plus package and metadata signatures;
 - pacman database, files database, package signatures, and database signature;
 - enrollment packages, public key material, checksums, and provenance; and
-- a machine-readable release index tying every file to the source, toolchain,
-  architecture artifact, package cohort, and nightly publication state.
+- a machine-readable release index tying every file to the source revision,
+  the product keys and manifest digests of the architecture artifact and
+  package cohort, their attestations, and nightly publication state.
 
 Repository assembly accepts the persisted version reservation, explicit signing
 identities, and an immutable package set. It performs no upload and no source or
@@ -361,18 +365,10 @@ independently repeated assembly over the same reservation, package set, and
 signing inputs produces the same release index and repository contents; and
 finalization performs no compilation, network access, or publication.
 
-Reproduction at signing admission, carried from the retired
-placement-independent build plan: qualification and delivery verify a cohort
-by rebuilding it rather than by trusting the run that produced it. The package
-entrypoint names the cohort and its publication as rebuild roots; a deliberate
-rebuild reassembles at the existing artifact identity from qualified payload
-inputs, at the declared output slots, without compiling source, and
-product-store publication compares the complete manifest, archive digest, and
-every file digest with the retained product. Deliberate reassembly already
-reproduced the forty-eight retained cohorts with unchanged archive digests.
-Signing admission requires reproduction evidence naming the exact admitted
-cohort, and a cohort whose rebuild diverges or carries no evidence cannot
-reach signing or publication.
+Signing admission requires reproduction evidence: a `collider build
+--reproduce` record naming the exact admitted cohort's product key, in which
+every output digest matched the stored product. A cohort whose rebuild
+diverges or carries no such record cannot reach signing or publication.
 
 ## Phase 4: Remove Collider Product Installation
 
@@ -529,12 +525,12 @@ and native dependency identities, optimization, and instrumentation selection,
 so uncommitted work cannot be mistaken for a qualified product artifact or
 repository release.
 
-Development generation assembly belongs to the platform-neutral Linux artifact
-graph, not `ColliderLinuxOperations`. It reuses the portable product-artifact
-identity, file-tree digest, executable metadata, and local validation primitives
-of the product artifacts the [hosted CI plan](hosted-ci-plan.md) publishes,
-while remaining a distinct unsigned artifact type
-with no qualification or publication authority. The task graph rebuilds only
+This phase builds on the checkout-private development runtime that Phase 5
+of the [Go Collider rebuild](collider-go-rebuild-plan.md) restores. Generation
+assembly is an ordinary Linux task: it reuses the product key, deterministic
+tree archive, and verification of the products hosted CI publishes, while
+remaining a distinct unsigned artifact with no qualification or publication
+authority. The task graph rebuilds only
 invalidated inputs: a compositor edit does not rebuild an unchanged native
 dependency. This path invokes no CI job, release signer,
 native package assembly, repository publication, or package-manager refresh.
