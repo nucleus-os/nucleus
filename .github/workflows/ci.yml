@@ -66,7 +66,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Export the Swift declarations
+      - name: Resolve or export the Swift declarations
+        id: manifest
         shell: bash
         run: |
           swift_command=swift
@@ -74,18 +75,36 @@ jobs:
             tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$RUNNER_TEMP/swift"
             swift_command="$RUNNER_TEMP/swift/usr/bin/swift"
           fi
-          tools/collider-go-launcher.sh swift-manifest --swift "$swift_command" . > "$RUNNER_TEMP/manifest.json"
+          if [[ "$PRODUCT_ROLE" == linux-x86_64 ]]; then
+            toolchain="$(python3 -I -c 'import json; print(json.load(open("swift-sdk/toolchain-inputs.json"))["linuxToolchain"]["sha256"])')"
+          else
+            toolchain="$(xcodebuild -version)"
+          fi
+          key="$(tools/collider-go-launcher.sh swift-manifest-key --toolchain "$toolchain" "$PRODUCT_ROLE" .)"
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+          if tools/collider-go-launcher.sh product inspect "$PRODUCT_REPOSITORY" "$key"; then
+            printf 'hit=true\n' >> "$GITHUB_OUTPUT"
+          else
+            tools/collider-go-launcher.sh swift-manifest --swift "$swift_command" . > "$RUNNER_TEMP/manifest.json"
+          fi
       - name: Publish product
+        if: steps.manifest.outputs.hit != 'true'
         id: publish
+        env:
+          MANIFEST_KEY: ${{ steps.manifest.outputs.key }}
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          subject="$(tools/collider-go-launcher.sh product publish "$PRODUCT_REPOSITORY" "$MANIFEST_KEY" "manifest=$RUNNER_TEMP/manifest.json")"
+          printf 'digest=%s\n' "${subject##*@}" >> "$GITHUB_OUTPUT"
+      - name: Configure registry credentials for attestation
+        if: steps.manifest.outputs.hit != 'true' || matrix.role == 'linux-x86_64'
         env:
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          # This proof is revision-scoped until manifest task keys replace it.
-          key="$(printf '%s\n' swift-manifest-proof "$GITHUB_SHA" "$PRODUCT_ROLE" | shasum -a 256 | cut -d ' ' -f1)"
-          subject="$(tools/collider-go-launcher.sh product publish "$PRODUCT_REPOSITORY" "$key" "manifest=$RUNNER_TEMP/manifest.json")"
-          printf 'digest=%s\n' "${subject##*@}" >> "$GITHUB_OUTPUT"
           mkdir -p -m 700 "$HOME/.docker"
           python3 -I - <<'PY'
           import base64
@@ -100,6 +119,7 @@ jobs:
               json.dump({"auths": {"ghcr.io": {"auth": token}}}, config)
           PY
       - name: Attach the attestation
+        if: steps.manifest.outputs.hit != 'true'
         uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
         with:
           subject-name: ${{ env.PRODUCT_REPOSITORY }}
@@ -154,7 +174,12 @@ jobs:
         shell: bash
         run: |
           for role in linux-x86_64 macos-arm64; do
-            key="$(printf '%s\n' swift-manifest-proof "$GITHUB_SHA" "$role" | shasum -a 256 | cut -d ' ' -f1)"
+            if [[ "$role" == linux-x86_64 ]]; then
+              toolchain="$(python3 -I -c 'import json; print(json.load(open("swift-sdk/toolchain-inputs.json"))["linuxToolchain"]["sha256"])')"
+            else
+              toolchain="$(xcodebuild -version)"
+            fi
+            key="$(tools/collider-go-launcher.sh swift-manifest-key --toolchain "$toolchain" "$role" .)"
             tools/collider-go-launcher.sh product fetch ghcr.io/nucleus-os/products "$key" manifest "$RUNNER_TEMP/$role.json"
           done
           python3 -I - "$RUNNER_TEMP" <<'PY'
