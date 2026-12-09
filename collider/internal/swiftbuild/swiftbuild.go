@@ -58,18 +58,12 @@ func NativeFlags(owner, swift, skia string) []string {
 	return flags
 }
 
-// SanitizerFlags make every link of a sanitized build carry its runtime.
-// SwiftPM's --sanitize instruments the sources but leaves some links, the
-// test runners among them, without the runtime, so swiftc links it
-// explicitly; UBSan's handlers come from the toolchain's libubsan, which
-// swiftc does not link for -sanitize=undefined.
+// SanitizerFlags are the link flags a sanitized build needs beyond
+// SwiftPM's --sanitize: UBSan's handlers come from the toolchain's
+// libubsan, which swiftc does not link for -sanitize=undefined.
 func SanitizerFlags(sanitizer string) []string {
-	if sanitizer == "" {
-		return nil
-	}
-	flags := []string{"-Xswiftc", "-sanitize=" + sanitizer}
 	if sanitizer == "undefined" {
-		flags = append(flags, "-Xlinker", "-lubsan")
+		return []string{"-Xlinker", "-lubsan"}
 	}
-	return flags
+	return nil
 }

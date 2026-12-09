@@ -575,8 +575,8 @@ let targets: [Target] =
                         "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
                         "-ldng_sdk",
                         "-lpiex", "-Xlinker", "--end-group", "-ldl", "-lpthread", "-lm", "-Xlinker",
-                        "--exclude-libs=ALL", "-Xlinker",
-                        "--no-undefined", "-Xlinker", "-z", "-Xlinker", "relro", "-Xlinker", "-z",
+                        "--exclude-libs=ALL", "-Xlinker", "-z", "-Xlinker", "relro", "-Xlinker",
+                        "-z",
                         "-Xlinker",
                         "now",
                     ], .when(platforms: [.linux]))
