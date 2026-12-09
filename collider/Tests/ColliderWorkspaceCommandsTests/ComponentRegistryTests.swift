@@ -646,15 +646,15 @@ private func fixtureReactNativePrebuilt(_ target: NativeLinuxTarget) throws -> A
 private let fixtureReactNativeExports = FilePath(
     "/cache/native-builds/react-native-linux-x86_64")
 
-private func fixtureReactNativeNodeModules(
+private func fixtureReactNativeWorkspace(
     root: FilePath
 ) throws -> ArtifactReference {
     var producer = TaskBuilder(
         id: TaskID(rawValue: "rn.javascript-dependencies"),
         component: ComponentID(rawValue: "rn"))
     return try producer.output(
-        "node-modules",
-        path: root.appending("node_modules"),
+        "workspace",
+        path: root,
         validation: .nonEmptyDirectory)
 }
 
@@ -755,6 +755,12 @@ private func fixtureReactNativeNodeModules(
         environment: ["PATH": "/usr/bin"]
     ).task
     let action = try #require(task.action)
+    // The product is the whole workspace bun ran in, so a product restored
+    // from the store carries the manifests code generation reads, not only
+    // `node_modules`.
+    #expect(
+        task.outputs.map(\.path)
+            == [ReactNativeColliderRecipe.javaScriptWorkspace(cacheRoot: cacheRoot)])
     // Portable: each role installs its own.
     #expect(action.requirements.executionPlatform == nil)
     #expect(action.requirements.artifactTarget == nil)
@@ -1852,7 +1858,7 @@ private func artifactInput(
         cacheRoot: FilePath("/cache"),
         environment: environment
     ).active
-    let dependencies = try fixtureReactNativeNodeModules(root: root)
+    let dependencies = try fixtureReactNativeWorkspace(root: root)
     let codegen = try ReactNativeColliderRecipe.generateReactNativeCode(
         root: root,
         cacheRoot: FilePath("/cache"),
@@ -1943,7 +1949,7 @@ private func artifactInput(
         environment: environment,
         target: NativeLinuxTarget(architecture: .x86_64),
         flavor: .release,
-        dependencies: fixtureReactNativeNodeModules(root: root),
+        dependencies: fixtureReactNativeWorkspace(root: root),
         skia: fixtureSkiaBuild(NativeLinuxTarget(architecture: .x86_64)),
         builder: builder
     ).task
@@ -2045,7 +2051,7 @@ private func artifactInput(
         cacheRoot: FilePath("/cache"),
         environment: environment
     ).active
-    let dependencies = try fixtureReactNativeNodeModules(root: root)
+    let dependencies = try fixtureReactNativeWorkspace(root: root)
     let codegen = try ReactNativeColliderRecipe.generateReactNativeCode(
         root: root,
         cacheRoot: FilePath("/cache"),

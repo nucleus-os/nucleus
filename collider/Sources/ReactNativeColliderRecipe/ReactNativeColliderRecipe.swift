@@ -17,7 +17,10 @@ package struct BoostArtifacts: Sendable {
 
 package struct JavaScriptDependencyArtifacts: Sendable {
     package let task: TaskDeclaration
-    package let nodeModules: ArtifactReference
+    /// The whole materialized workspace: the staged manifests, lockfile and
+    /// patches as well as `node_modules`. Code generation and the test tree
+    /// read the manifests, so a product restored from the store carries them.
+    package let workspace: ArtifactReference
 }
 
 package struct ReactNativeCodegenArtifacts: Sendable {
@@ -158,7 +161,7 @@ public enum ReactNativeColliderRecipe {
         let codegen = try generateReactNativeCode(
             root: root,
             cacheRoot: context.cacheRoot,
-            dependencies: javascript.nodeModules,
+            dependencies: javascript.workspace,
             environment: context.environment)
         let boost = try provisionBoost(
             root: root,
@@ -167,7 +170,7 @@ public enum ReactNativeColliderRecipe {
         let testTree = try assembleJavaScriptTestTree(
             root: root,
             cacheRoot: context.cacheRoot,
-            dependencies: javascript.nodeModules)
+            dependencies: javascript.workspace)
         var tasks = [javascript.task, codegen.task, testTree.task] + boost.tasks
         var bootstrapRoots: Set<TaskID> = []
         var nativeSDKs: [NativeLinuxTarget: ArtifactReferenceSet] = [:]
@@ -190,7 +193,7 @@ public enum ReactNativeColliderRecipe {
                     environment: context.environment,
                     target: target,
                     flavor: flavor,
-                    dependencies: javascript.nodeModules,
+                    dependencies: javascript.workspace,
                     skia: skia.build,
                     builder: native.builder)
                 hermes[flavor] = build
@@ -201,7 +204,7 @@ public enum ReactNativeColliderRecipe {
                 exportRoot: exportRoot,
                 environment: context.environment,
                 target: target,
-                dependencies: javascript.nodeModules,
+                dependencies: javascript.workspace,
                 builder: native.builder)
             var cxx: [ReactNativeNativeFlavor: CxxRuntimeArtifacts] = [:]
             for flavor in ReactNativeNativeFlavor.allCases {
@@ -212,7 +215,7 @@ public enum ReactNativeColliderRecipe {
                     environment: context.environment,
                     target: target,
                     flavor: flavor,
-                    dependencies: javascript.nodeModules,
+                    dependencies: javascript.workspace,
                     codegen: codegen.output,
                     boost: boost.active,
                     hermes: hermes[flavor]!,
@@ -244,7 +247,7 @@ public enum ReactNativeColliderRecipe {
                 codegen: codegen.output,
                 sdkRoot: native.nativeSDK(for: target),
                 target: target,
-                dependencies: javascript.nodeModules,
+                dependencies: javascript.workspace,
                 boost: boost.active,
                 prebuilt: prebuilt.tree)
             tasks += ReactNativeNativeFlavor.allCases.flatMap { [hermes[$0]!.task, cxx[$0]!.task] }
@@ -411,13 +414,12 @@ public enum ReactNativeColliderRecipe {
         // The materialized JavaScript workspace, in declared storage rather
         // than in the checkout it is derived from.
         let workspace = javaScriptWorkspace(cacheRoot: cacheRoot)
-        let active = workspace.appending("node_modules")
         var task = TaskBuilder(
             id: TaskID(rawValue: "rn.javascript-dependencies"),
             component: ComponentID(rawValue: "rn"))
-        let nodeModules: ArtifactReference = try task.output(
-            "node-modules",
-            path: active,
+        let installed: ArtifactReference = try task.output(
+            "workspace",
+            path: workspace,
             validation: .nonEmptyDirectory)
         let cache = cacheRoot.appending("bun/linux-multiarch")
         let declaration = task.build(
@@ -439,7 +441,7 @@ public enum ReactNativeColliderRecipe {
                         environment: environment)))
         return JavaScriptDependencyArtifacts(
             task: declaration,
-            nodeModules: nodeModules)
+            workspace: installed)
     }
 
     package static func generateReactNativeCode(
