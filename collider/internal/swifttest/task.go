@@ -11,9 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -104,7 +102,7 @@ func Task(lane Lane) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			skia, err := unpack(ctx, env, lane.Skia)
+			skia, err := env.Tree(ctx, lane.Skia)
 			if err != nil {
 				return nil, err
 			}
@@ -126,7 +124,7 @@ func Task(lane Lane) task.Task {
 				testVariables = append(slices.Clone(testVariables), "NUCLEUS_TEST_DRM_RENDER_NODE="+node)
 			}
 			if lane.Libraries != "" {
-				libraries, err := unpack(ctx, env, lane.Libraries)
+				libraries, err := env.Tree(ctx, lane.Libraries)
 				if err != nil {
 					return nil, err
 				}
@@ -218,34 +216,6 @@ func (lane Lane) resolve(ctx context.Context, env *task.Env) ([]string, swiftpkg
 	}
 	closure, err := swiftpkg.TargetClosure(bytes.NewReader(data), platform(lane.Role), products)
 	return products, closure, err
-}
-
-// unpack extracts a producer's tree once per digest at a stable path, so
-// SwiftPM's incremental build stays valid across runs.
-func unpack(ctx context.Context, env *task.Env, producer string) (string, error) {
-	digest, err := env.Digest(producer, "tree")
-	if err != nil {
-		return "", err
-	}
-	directory := filepath.Join(env.Workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
-	if _, err := os.Stat(directory); err == nil {
-		return directory, nil
-	}
-	tree, err := env.Fetch(ctx, producer, "tree")
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(directory), 0755); err != nil {
-		return "", err
-	}
-	staging := directory + ".partial"
-	if err := os.RemoveAll(staging); err != nil {
-		return "", err
-	}
-	if err := archive.Extract(tree, staging); err != nil {
-		return "", err
-	}
-	return directory, os.Rename(staging, directory)
 }
 
 // sources are the root manifest, its pins, the local packages, and the

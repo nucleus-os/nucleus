@@ -5,7 +5,11 @@ package task
 import (
 	"context"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -48,6 +52,34 @@ type Env struct {
 	// Test narrows what test tasks run. Only test tasks read it, so it
 	// enters only their keys.
 	Test TestSelection
+}
+
+// Tree extracts a producer's "tree" output once per digest at a stable path
+// in the checkout, so incremental builds that read it stay valid across runs.
+func (env *Env) Tree(ctx context.Context, producer string) (string, error) {
+	digest, err := env.Digest(producer, "tree")
+	if err != nil {
+		return "", err
+	}
+	directory := filepath.Join(env.Workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
+	if _, err := os.Stat(directory); err == nil {
+		return directory, nil
+	}
+	tree, err := env.Fetch(ctx, producer, "tree")
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(directory), 0755); err != nil {
+		return "", err
+	}
+	staging := directory + ".partial"
+	if err := os.RemoveAll(staging); err != nil {
+		return "", err
+	}
+	if err := archive.Extract(tree, staging); err != nil {
+		return "", err
+	}
+	return directory, os.Rename(staging, directory)
 }
 
 // TestSelection is the filter a test run applies, in the test tool's own

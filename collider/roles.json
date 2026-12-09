@@ -1,6 +1,7 @@
 {
   "linux-x86_64": {
     "system": "ubuntu-26.04",
+    "androidNDK": "30.0.16248370",
     "packages": {
       "at-spi2-core": "2.60.4",
       "clang-21": "1:21.1.8-6ubuntu1",

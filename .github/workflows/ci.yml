@@ -123,6 +123,29 @@ jobs:
           tasks: test.core.linux-x86_64 test.gpu-loader.linux-x86_64 test.gpu-headless.linux-x86_64 test.gpu-drm.linux-x86_64 test.libwayland-current.linux-x86_64
           token: ${{ secrets.GITHUB_TOKEN }}
 
+  # The Android host cross-compiles on the Linux role with the runner's NDK.
+  android:
+    needs: products-linux
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    runs-on: ubuntu-26.04
+    # A miss compiles Skia for Android and the host library from source.
+    timeout-minutes: 90
+    steps:
+      - name: Check out the protected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Produce the Android host
+        uses: ./.github/actions/products
+        with:
+          tasks: android.project
+          token: ${{ secrets.GITHUB_TOKEN }}
+
   products-linux-consumer:
     needs: products-macos
     permissions:
@@ -148,7 +171,7 @@ jobs:
   # Fresh read-only jobs on both roles derive every key from the checkout's
   # declarations, with no other-role toolchain, and fetch the verified chain.
   products-verify:
-    needs: [products-linux-consumer, tests-linux]
+    needs: [products-linux-consumer, tests-linux, android]
     strategy:
       fail-fast: false
       matrix:
@@ -185,7 +208,7 @@ jobs:
           tools/collider-go-launcher.sh build --fetch-only --explain-identity \
             --plan "$RUNNER_TEMP/plan-${{ matrix.role }}.json" \
             --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" 'sdk.consumer.*' 'sdk.release-check.*' '*.generated-check' 'cef.*' \
-            'test.core.*' 'test.gpu-*' 'test.libwayland-current.*'
+            'test.core.*' 'test.gpu-*' 'test.libwayland-current.*' android.project
           tools/collider-go-launcher.sh sdk materialize "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
           python3 -I - "$RUNNER_TEMP/plan-${{ matrix.role }}.json" <<'PY'
           import json

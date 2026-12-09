@@ -15,23 +15,33 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 // Platform is one Skia prebuilt configuration. GN and Ninja fail on a missing
 // input, so Dependencies is complete when the build succeeds offline.
 type Platform struct {
-	Name         string
+	Name string
+	// Role is the build role that compiles the platform.
+	Role         string
 	Dependencies []string
 	Archives     []string
 	GN, Ninja    acquire.Tool
-	// Arguments receives the real source and build directories, which the
-	// compiler maps out of its outputs.
-	Arguments func(source, build string) []string
+	// Arguments receives the real directories, which the compiler maps out
+	// of its outputs.
+	Arguments func(Directories) []string
 	// Tools are the role declarations the compile reads.
 	Tools []string
 	// Isolated commands run in a network namespace. Linux hosts provide one.
 	Isolated bool
+}
+
+// Directories are the paths a build reads that differ between hosts.
+type Directories struct {
+	Source, Build string
+	// NDK is the Android NDK's root, for platforms that declare it.
+	NDK string
 }
 
 // Linux compiler executables; their packages are part of the Linux key.
@@ -45,6 +55,7 @@ const (
 // fontconfig.
 var Linux = Platform{
 	Name: "linux-x86_64",
+	Role: role.Linux,
 	Dependencies: []string{
 		"third_party/externals/dng_sdk", "third_party/externals/expat",
 		"third_party/externals/freetype", "third_party/externals/harfbuzz",
@@ -58,8 +69,8 @@ var Linux = Platform{
 	Ninja:    LinuxNinja,
 	// The compiler, the archiver, and the system headers Skia includes.
 	Tools: []string{"clang-21", "libc6-dev", "libfontconfig1-dev", "libstdc++-15-dev", "llvm-21"},
-	Arguments: func(source, build string) []string {
-		mapping := prefixMap(source, build)
+	Arguments: func(directories Directories) []string {
+		mapping := prefixMap(directories)
 		return append([]string{
 			`target_os="linux"`, `target_cpu="x64"`,
 			fmt.Sprintf(`cc="%s"`, LinuxClang), fmt.Sprintf(`cxx="%s"`, LinuxClangxx), fmt.Sprintf(`ar="%s"`, LinuxAr),
@@ -78,6 +89,7 @@ var Linux = Platform{
 // selected Xcode supplies the compiler and SDK.
 var MacOS = Platform{
 	Name: "macos-arm64",
+	Role: role.MacOS,
 	Dependencies: []string{
 		"third_party/externals/dng_sdk", "third_party/externals/expat",
 		"third_party/externals/harfbuzz", "third_party/externals/icu",
@@ -89,8 +101,8 @@ var MacOS = Platform{
 	GN:       MacOSGN,
 	Ninja:    MacOSNinja,
 	Tools:    []string{"xcode"},
-	Arguments: func(source, build string) []string {
-		mapping := prefixMap(source, build)
+	Arguments: func(directories Directories) []string {
+		mapping := prefixMap(directories)
 		return append([]string{
 			`target_os="mac"`, `target_cpu="arm64"`, `cc="clang"`, `cxx="clang++"`,
 			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
@@ -100,6 +112,42 @@ var MacOS = Platform{
 		}, sharedGNArguments...)
 	},
 }
+
+// Android renders through Vulkan and rasterizes glyphs with FreeType. The
+// Linux role compiles it with the declared NDK's own Clang, for the oldest
+// API level the Android host supports.
+var Android = Platform{
+	Name: "android-arm64",
+	Role: role.Linux,
+	Dependencies: []string{
+		"third_party/externals/dng_sdk", "third_party/externals/expat",
+		"third_party/externals/freetype", "third_party/externals/harfbuzz",
+		"third_party/externals/icu", "third_party/externals/libjpeg-turbo",
+		"third_party/externals/libpng", "third_party/externals/libwebp",
+		"third_party/externals/piex", "third_party/externals/vulkanmemoryallocator",
+		"third_party/externals/wuffs", "third_party/externals/zlib",
+	},
+	Archives: append([]string{"libfreetype2.a"}, commonArchives...),
+	GN:       LinuxGN,
+	Ninja:    LinuxNinja,
+	Tools:    []string{role.AndroidNDKTool},
+	Arguments: func(directories Directories) []string {
+		mapping := prefixMap(directories)
+		return append([]string{
+			`target_os="android"`, `target_cpu="arm64"`,
+			fmt.Sprintf(`ndk="%s"`, directories.NDK), "ndk_api=" + AndroidAPI,
+			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
+			`extra_cflags=[` + mapping + `]`,
+			`extra_cflags_cc=[` + mapping + `]`,
+			"skia_use_vulkan=true", "skia_use_freetype=true",
+		}, sharedGNArguments...)
+	},
+	Isolated: true,
+}
+
+// AndroidAPI is the oldest Android API level Nucleus runs on, the Android
+// host's minSdk.
+const AndroidAPI = "24"
 
 // NinjaTargets are the Skia libraries Nucleus links.
 var NinjaTargets = []string{"skia", "skshaper", "skparagraph", "skunicode", "svg"}
@@ -115,14 +163,18 @@ var commonArchives = []string{
 // KeyArguments are the platform's build arguments as its task key records
 // them, with placeholders for the mapped directories.
 func (platform Platform) KeyArguments() []string {
-	arguments := append(platform.Arguments(KeySource, KeyBuild), "--")
+	arguments := append(platform.Arguments(Directories{Source: KeySource, Build: KeyBuild, NDK: KeyNDK}), "--")
 	arguments = append(append(arguments, NinjaTargets...), "--")
 	arguments = append(append(arguments, platform.Dependencies...), "--")
 	return append(arguments, platform.Archives...)
 }
 
-func prefixMap(source, build string) string {
-	return fmt.Sprintf(`"-ffile-prefix-map=%s=.","-ffile-prefix-map=%s=out"`, source, build)
+func prefixMap(directories Directories) string {
+	mapping := fmt.Sprintf(`"-ffile-prefix-map=%s=.","-ffile-prefix-map=%s=out"`, directories.Source, directories.Build)
+	if directories.NDK != "" {
+		mapping += fmt.Sprintf(`,"-ffile-prefix-map=%s=ndk"`, directories.NDK)
+	}
+	return mapping
 }
 
 // HeaderSubtrees are the Skia source subtrees consumers compile against. DEPS
@@ -132,12 +184,13 @@ var HeaderSubtrees = []string{"include", "modules", "src", "third_party"}
 
 var headerExtensions = []string{".def", ".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".ipp", ".tcc"}
 
-// KeySource and KeyBuild stand for the source and build directories in a
-// task key. The compiler maps both out of its outputs, so their real paths
-// cannot change the archives.
+// KeySource, KeyBuild, and KeyNDK stand for the host's directories in a task
+// key. The compiler maps each out of its outputs, so their real paths cannot
+// change the archives; the NDK's revision enters the key as a declared tool.
 const (
 	KeySource = "<source>"
 	KeyBuild  = "<build>"
+	KeyNDK    = "<ndk>"
 )
 
 var sharedGNArguments = []string{
@@ -165,7 +218,7 @@ const recipe = identity.Module + "/internal/skia"
 func Prebuilt(platform Platform) task.Task {
 	return task.Task{
 		Name:    "skia.prebuilt." + platform.Name,
-		Role:    platform.Name,
+		Role:    platform.Role,
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
 		Tools:   platform.Tools,
@@ -203,7 +256,13 @@ func Prebuilt(platform Platform) task.Task {
 			if err := platform.Ninja.Install(ctx, ninja); err != nil {
 				return nil, fmt.Errorf("acquire Ninja: %w", err)
 			}
-			build := filepath.Join(directory, "out")
+			directories := Directories{Source: source, Build: filepath.Join(directory, "out")}
+			if slices.Contains(platform.Tools, role.AndroidNDKTool) {
+				if directories.NDK, err = env.Baseline.AndroidNDK(); err != nil {
+					return nil, err
+				}
+			}
+			build := directories.Build
 			if err := os.MkdirAll(build, 0755); err != nil {
 				return nil, err
 			}
@@ -221,7 +280,7 @@ func Prebuilt(platform Platform) task.Task {
 			err = env.Execute(ctx, []task.Action{
 				{
 					Name:    name + ".gn",
-					Command: command(gn, "gen", build, "--args="+strings.Join(platform.Arguments(source, build), " ")),
+					Command: command(gn, "gen", build, "--args="+strings.Join(platform.Arguments(directories), " ")),
 				},
 				{
 					Name:      name + ".ninja",

@@ -72,6 +72,8 @@ runs:
         sudo apt-get update
         sudo apt-get install -y bubblewrap "${packages[@]}"
         dpkg-query -W "${packages[@]}"
+        # Gradle runs on the Java the Android project pins.
+        printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
         # The gpu-drm lane's render node: vkms on the runner's kernel.
         sudo modprobe vkms
         sudo chmod a+rw /dev/dri/renderD*

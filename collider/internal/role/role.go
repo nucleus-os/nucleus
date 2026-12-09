@@ -20,11 +20,18 @@ const (
 	MacOS = "macos-arm64"
 )
 
+// AndroidNDKTool names the Linux role's declared Android NDK in a task's
+// tools.
+const AndroidNDKTool = "android-ndk"
+
 // Baseline holds the declared tool facts of both roles.
 type Baseline struct {
 	Linux struct {
 		System   string            `json:"system"`
 		Packages map[string]string `json:"packages"`
+		// AndroidNDK is the NDK revision Android tasks compile with. Hosts
+		// provide it at ANDROID_NDK_LATEST_HOME, as hosted runners do.
+		AndroidNDK string `json:"androidNDK"`
 	} `json:"linux-x86_64"`
 	MacOS struct {
 		System string `json:"system"`
@@ -102,6 +109,29 @@ func (baseline Baseline) Package(name string) (string, error) {
 		return "", fmt.Errorf("the linux-x86_64 baseline does not declare package %s", name)
 	}
 	return name + "=" + version, nil
+}
+
+// AndroidNDK returns the root of this host's Android NDK: the one
+// ANDROID_NDK_LATEST_HOME names, which must be the declared revision.
+func (baseline Baseline) AndroidNDK() (string, error) {
+	root := os.Getenv("ANDROID_NDK_LATEST_HOME")
+	if root == "" {
+		return "", fmt.Errorf("ANDROID_NDK_LATEST_HOME must name an Android NDK %s", baseline.Linux.AndroidNDK)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "source.properties"))
+	if err != nil {
+		return "", fmt.Errorf("read the Android NDK at ANDROID_NDK_LATEST_HOME: %w", err)
+	}
+	for line := range strings.Lines(string(data)) {
+		key, value, ok := strings.Cut(line, "=")
+		if ok && strings.TrimSpace(key) == "Pkg.Revision" {
+			if revision := strings.TrimSpace(value); revision != baseline.Linux.AndroidNDK {
+				return "", fmt.Errorf("the Android NDK at %s is %s, collider/roles.json declares %s", root, revision, baseline.Linux.AndroidNDK)
+			}
+			return root, nil
+		}
+	}
+	return "", fmt.Errorf("%s/source.properties records no Pkg.Revision", root)
 }
 
 // Swift returns the declared Swift toolchain identity of a role.

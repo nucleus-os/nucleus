@@ -5,6 +5,7 @@ package catalog
 import (
 	"slices"
 
+	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
@@ -25,6 +26,7 @@ import (
 func Tasks() []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
+	androidPrebuilt := skia.Prebuilt(skia.Android)
 	producers := sdk.Producers{
 		LinuxManifest: "swift-manifest.linux-x86_64",
 		MacOSManifest: "swift-manifest.macos-arm64",
@@ -42,6 +44,9 @@ func Tasks() []task.Task {
 		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, "sdk.export"),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, "sdk.export"),
 		docc.Site("sdk.docs", "sdk.export"),
+		androidPrebuilt,
+		android.Host("android.host", producers.LinuxManifest, androidPrebuilt.Name),
+		android.Project("android.project", "android.host"),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
 		release.Release("sdk.release", "sdk.export", "sdk.docs"),

@@ -254,6 +254,11 @@ func (p *planner) inputs(ctx context.Context, t task.Task) (identity.Inputs, err
 			tools[name], err = baseline.Swift(t.Role)
 		case name == "xcode" && t.Role == role.MacOS:
 			tools[name] = baseline.MacOS.Xcode
+		case name == role.AndroidNDKTool && t.Role == role.Linux:
+			tools[name] = baseline.Linux.AndroidNDK
+			if tools[name] == "" {
+				err = fmt.Errorf("the linux-x86_64 baseline declares no Android NDK")
+			}
 		case t.Role == role.Linux:
 			tools[name], err = baseline.Package(name)
 		default:
@@ -282,6 +287,10 @@ func (p *planner) check(ctx context.Context, t task.Task) error {
 		switch {
 		case name == "xcode", name == "swift" && t.Role == role.MacOS:
 			xcode = true
+		case name == role.AndroidNDKTool:
+			if _, err := p.env.Baseline.AndroidNDK(); err != nil {
+				return err
+			}
 		case t.Role == role.Linux && name != "swift":
 			packages = append(packages, name)
 		}
