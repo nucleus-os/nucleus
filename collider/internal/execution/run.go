@@ -1,0 +1,157 @@
+// Package execution connects task scheduling, process ownership, and run evidence.
+package execution
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/graph"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+)
+
+type Action struct {
+	Task    graph.Task
+	Command process.Command
+}
+
+type Event struct {
+	Task      string    `json:"task"`
+	State     string    `json:"state"`
+	Error     string    `json:"error,omitempty"`
+	BlockedBy []string  `json:"blockedBy,omitempty"`
+	At        time.Time `json:"at"`
+}
+
+func Run(ctx context.Context, workspace string, actions []Action) (string, error) {
+	tasks := make([]graph.Task, 0, len(actions))
+	commands := make(map[string]process.Command, len(actions))
+	logNames := make(map[string]string, len(actions))
+	for i, action := range actions {
+		tasks = append(tasks, action.Task)
+		commands[action.Task.Name] = action.Command
+		logNames[action.Task.Name] = fmt.Sprintf("task-%04d.log", i+1)
+	}
+	schedule, err := graph.New(tasks)
+	if err != nil {
+		return "", err
+	}
+
+	state := filepath.Join(workspace, ".nucleus")
+	if err := os.MkdirAll(filepath.Join(state, "runs"), 0700); err != nil {
+		return "", err
+	}
+	lock, err := os.OpenFile(filepath.Join(state, "collider.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return "", fmt.Errorf("admit checkout execution: %w", err)
+	}
+	dir, err := os.MkdirTemp(filepath.Join(state, "runs"), time.Now().UTC().Format("20060102T150405.000Z-"))
+	if err != nil {
+		return "", err
+	}
+
+	// Persist only graph metadata. The command environment can contain secrets.
+	plan := struct {
+		Tasks []graph.Task      `json:"tasks"`
+		Logs  map[string]string `json:"logs"`
+	}{Tasks: tasks, Logs: logNames}
+	if err := writeJSON(filepath.Join(dir, "plan.json"), plan); err != nil {
+		return dir, err
+	}
+	events, err := os.OpenFile(filepath.Join(dir, "events.jsonl"), os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return dir, err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	escalate := make(chan struct{})
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	stopSignals := make(chan struct{})
+	defer close(stopSignals)
+	go func() {
+		select {
+		case <-signals:
+			cancel()
+		case <-stopSignals:
+			return
+		}
+		select {
+		case <-signals:
+			close(escalate)
+		case <-stopSignals:
+		}
+	}()
+
+	runner := process.Runner{Escalate: escalate}
+	encoder := json.NewEncoder(events)
+	var recordErr error
+	var results []Event
+	runErr := schedule.Run(ctx, runtime.GOMAXPROCS(0), func(ctx context.Context, task graph.Task) error {
+		log, err := os.OpenFile(filepath.Join(dir, logNames[task.Name]), os.O_CREATE|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		err = runner.Run(ctx, commands[task.Name], log)
+		return errors.Join(err, log.Close())
+	}, func(result graph.Result) {
+		event := Event{Task: result.Name, State: "passed", At: time.Now().UTC()}
+		switch {
+		case result.Cancelled:
+			event.State = "cancelled"
+		case result.Err != nil:
+			event.State = "failed"
+			event.Error = result.Err.Error()
+		case len(result.BlockedBy) > 0:
+			event.State = "blocked"
+			event.BlockedBy = result.BlockedBy
+		}
+		results = append(results, event)
+		if recordErr == nil {
+			recordErr = encoder.Encode(event)
+			if recordErr != nil {
+				cancel()
+			}
+		}
+	})
+	recordErr = errors.Join(recordErr, events.Close())
+	summary := struct {
+		State   string  `json:"state"`
+		Results []Event `json:"results"`
+	}{State: "passed", Results: results}
+	switch {
+	case recordErr != nil:
+		summary.State = "failed"
+	case ctx.Err() != nil:
+		summary.State = "cancelled"
+	case runErr != nil:
+		summary.State = "failed"
+	}
+	summaryErr := writeJSON(filepath.Join(dir, "summary.json"), summary)
+	return dir, errors.Join(runErr, recordErr, summaryErr)
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	staging := path + ".tmp"
+	if err := os.WriteFile(staging, append(data, '\n'), 0600); err != nil {
+		return err
+	}
+	return os.Rename(staging, path)
+}
