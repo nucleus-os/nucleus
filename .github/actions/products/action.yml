@@ -21,6 +21,7 @@ runs:
     # The image carries several Xcodes; select the one collider/roles.json
     # declares for the macOS role.
     - name: Select the declared Xcode
+      id: select-xcode
       if: runner.os == 'macOS'
       shell: bash
       run: |
@@ -32,6 +33,7 @@ runs:
         printf 'DEVELOPER_DIR=%s\n' "$developer" >> "$GITHUB_ENV"
         DEVELOPER_DIR="$developer" xcodebuild -version
     - name: Restore the Go toolchain, modules, and build cache
+      id: go-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: |
@@ -58,6 +60,7 @@ runs:
           printf 'hit=true\n' >> "$GITHUB_OUTPUT"
         fi
     - name: Install the declared Linux toolchain
+      id: install-toolchain
       if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
       shell: bash
       run: |
@@ -68,6 +71,7 @@ runs:
         sudo apt-get install -y bubblewrap "${packages[@]}"
         dpkg-query -W "${packages[@]}"
     - name: Rebuild and compare the products
+      id: reproduce
       if: inputs.reproduce == 'true'
       shell: bash
       env:
@@ -102,6 +106,7 @@ runs:
         subject-checksums: ${{ steps.build.outputs.subjects }}
         show-summary: false
     - name: Attach and verify the proofs
+      id: attach-proofs
       if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
       shell: bash
       env:
