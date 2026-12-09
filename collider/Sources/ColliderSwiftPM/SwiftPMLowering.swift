@@ -425,22 +425,23 @@ public struct SwiftPMLowering: TaskPlanLowering {
         operations: [SwiftPMOperation],
         recordsTestResults: Bool = false
     ) throws -> AnyColliderAction {
-        // A test process that crashes prints the crashed thread's backtrace
-        // to the stage log, so a trap names where it happened. Only test
-        // processes get it: enabled for every process, the runtime warns in
-        // each privileged system tool that refuses it.
-        let backtrace = "enable=yes,interactive=no,color=no,threads=crashed"
+        // On Linux a test process that crashes prints the crashed thread's
+        // backtrace to the stage log, so a trap names where it happened;
+        // nothing else records it there. `swift test` passes its environment
+        // to every tool it starts, and on macOS each of Xcode's tools refuses
+        // the setting with a warning per process, while the system already
+        // writes a crash report that CI's diagnostics collect. The path is
+        // named outright: the test binaries' runtime does not sit beside the
+        // toolchain's libexec, where the runtime looks.
         let testProcessEnvironment: [String: String] =
-            !recordsTestResults
-            ? [:]
-            : invocation.context.execution.platform.operatingSystem == .linux
-                // Named outright: the test binaries' runtime does not sit
-                // beside the toolchain's libexec, where the runtime looks.
-                ? [
-                    "SWIFT_BACKTRACE": backtrace
-                        + ",swift-backtrace=/opt/swift/usr/libexec/swift/linux/swift-backtrace"
-                ]
-                : ["SWIFT_BACKTRACE": backtrace]
+            recordsTestResults
+                && invocation.context.execution.platform.operatingSystem == .linux
+            ? [
+                "SWIFT_BACKTRACE":
+                    "enable=yes,interactive=no,color=no,threads=crashed,"
+                    + "swift-backtrace=/opt/swift/usr/libexec/swift/linux/swift-backtrace"
+            ]
+            : [:]
         let hostEnvironment = environment.merging(invocation.context.execution.environment) {
             $1
         }

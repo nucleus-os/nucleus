@@ -489,10 +489,11 @@ Delete from the repository:
 - the orphan reclamation on admission;
 - `SWIFT_BACKTRACE=enable=no` in `tools/host-env.sh`. It existed because a
   process run across the user switch is privileged, where the Swift runtime
-  refuses to backtrace. With the switch gone, Collider runs every process it
-  starts with `SWIFT_BACKTRACE=enable=yes,interactive=no`, so a crash in any
-  build tool or test prints the crashed thread's backtrace and never waits for
-  input, and Linux test processes stop setting it on their own.
+  refuses to backtrace. With the switch gone, only Linux test processes set
+  `SWIFT_BACKTRACE`, so a crash prints the crashed thread's backtrace to the
+  stage log. macOS sets nothing: `swift test` passes its environment to every
+  Xcode tool, each of which refuses the setting with a warning, and the system's
+  crash report, which CI's diagnostics collect, already holds the backtrace.
 
 Collider runs in-process in the invoking account against that account's own
 store on every machine: per-user roots on macOS and XDG base directories on
