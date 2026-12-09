@@ -39,6 +39,14 @@ interface, never its implementation.
   compiles the framework against those modules. SwiftPM remains where
   others consume Nucleus: the published SDK's package and third-party
   packages.
+- **The SDK ships binaries where SwiftPM can consume them.** On Apple
+  platforms each public framework ships as an XCFramework carrying its
+  `.swiftinterface`, a remote `binaryTarget` in the SDK's package, so an
+  application compiles none of Nucleus and links the binaries CI released.
+  Only public interfaces ship; `package` interfaces and first-party
+  frameworks stay out of the SDK, as Apple's private frameworks stay out of
+  its public SDK. Where SwiftPM cannot consume a binary Swift module, as on
+  Linux, the platform's slice ships the frameworks' sources.
 - **Compilation caching.** Every compile is an explicit-module build with
   `-cache-compile-job` over a content-addressed store in the account cache,
   so a framework that does recompile recompiles only the jobs whose exact
@@ -165,3 +173,21 @@ Gate: the development runtime starts a session from installed frameworks,
 every system test passes in every configuration, and the root package holds
 no Nucleus target. The hosted CI build-tree cache retires, because no job
 compiles a framework it did not change.
+
+## Phase 7 — Ship the SDK's frameworks as binaries
+
+The macOS SDK slice carries `Nucleus`, `NucleusDesktop`, `NucleusEngine`,
+`NucleusFoundation`, and the frameworks their public interfaces import, each
+as an XCFramework of its release build with its `.swiftinterface` and debug
+symbols. Each XCFramework uploads as a release asset under its checksum, as
+the slice's Skia binary does, and the release join writes a remote
+`binaryTarget` for each in the macOS section of the SDK's manifest. The Linux
+slice keeps shipping sources, built from the same framework declarations. The
+SDK skill and the samples' documentation describe the binary SDK.
+
+Gate: a sample in `nucleus-os/samples` builds and runs against the released
+SDK on macOS with no Nucleus source compiled, under the declared Xcode and the
+newest Xcode the runner image carries; the Linux consumer fixture builds the
+same release from sources; and the release check confirms that every shipped
+interface passes `-verify-emitted-module-interface` and imports no framework
+the SDK does not ship.

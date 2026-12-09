@@ -220,8 +220,9 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 2. Complete the [Nucleus frameworks plan](nucleus-frameworks-plan.md): Nucleus's
    Swift becomes layered frameworks that Collider builds as products against
    each other's interfaces, so a change compiles only the frameworks it
-   touches on every machine. The NitroUI SDK track follows it, starting with
-   the Linux SDK.
+   touches on every machine, and the macOS SDK ships them as binary
+   XCFrameworks. The NitroUI SDK track follows it, starting with the Linux
+   SDK.
 3. Complete the [hosted CI plan](hosted-ci-plan.md): delete the owned
    machine's builder state and qualify hardware by hand.
 4. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
