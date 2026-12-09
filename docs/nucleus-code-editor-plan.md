@@ -540,8 +540,8 @@ ends its session and leaves the editor running.
 ## Deliberate omissions
 
 - AI completion, edit prediction, and hosting agents in the editor. Agents
-  work in terminal panes through the `nucleus` tool, and their code changes
-  are reviewed in Phase 6's changes view.
+  work in terminal panes, and their code changes are reviewed in Phase 6's
+  changes view.
 - Languages beyond those above, and refactorings, analyses, or lint rules that
   no server provides.
 - An extension API for the code editor.

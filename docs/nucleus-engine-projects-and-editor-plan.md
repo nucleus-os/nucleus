@@ -37,16 +37,13 @@ tool and the same files as people: every subcommand reports JSON with
 `--format json`, and the engine release carries an agent skill describing the
 project layout, the tool, and the engine's TypeScript and Swift API.
 
-The editor is a NucleusUI application and a client of the `nucleus` tool. It
-never builds, cooks, or exports anything itself, and it never runs project
-code. A project always runs in its project runtime: the engine binary with
-the project's native modules linked in and its JavaScript bundle, which
-`nucleus` builds.
-The editor hosts that runtime as a separate process in development mode,
-shows its windows through shared GPU textures, and controls it over the editor
-channel, so the game behaves in the editor exactly as it does when launched,
-and a crash in project code leaves the editor running. The editor edits
-source: its hierarchy is the running application's React tree, and an edit in
+The editor is a NucleusUI application. A project always runs in its project
+runtime: the engine binary with the project's native modules linked in and its
+JavaScript bundle. The editor hosts that runtime as a separate process in
+development mode, shows its windows through shared GPU textures, and controls
+it over the editor channel, so the game behaves in the editor exactly as it
+does when launched, and a crash in project code leaves the editor running. The
+editor edits source: its hierarchy is the running application's React tree, and an edit in
 its inspector or viewport is an edit to the `.tsx` source that Fast Refresh
 applies.
 
@@ -118,8 +115,8 @@ through one JSON summary.
 The editor shell builds on the workspace windows of Phase 5 of the
 [Nucleus code editor plan](nucleus-code-editor-plan.md): the viewport, scene
 view, hierarchy, inspector, and asset browser are pane items beside code
-editors and terminals. The editor opens a project, builds its runtime through
-`nucleus`, and launches it in development mode with its windows offscreen.
+editors and terminals. The editor opens a project, builds its runtime, and
+launches it in development mode with its windows offscreen.
 Each application window renders into a shared texture (an IOSurface on macOS,
 a DMA-BUF on Linux) synchronized by a shared fence, which the editor shows in
 an `ExternalImageView` as a viewport and to which it forwards input over the
@@ -155,8 +152,8 @@ relaunches it.
 
 ## Phase 5 — Launch and reload builds from the editor
 
-Launch runs the project runtime built through `nucleus run` as a separate
-process in its own windows. Source edits reach the viewport's runtime and
+Launch runs the project runtime as a separate process in its own
+windows. Source edits reach the viewport's runtime and
 every launched game through NitroUI's Fast Refresh, which keeps the state of
 edited components, and shader edits through Phase 5 of the
 [typed shaders plan](nucleus-engine-typed-shaders-plan.md); the editor
