@@ -99,7 +99,27 @@ let skiaAppleLinkerSettings: [LinkerSetting] = [
     .linkedFramework("CoreText", .when(platforms: [.macOS])),
     .linkedFramework("ApplicationServices", .when(platforms: [.macOS])),
     .linkedFramework("AppKit", .when(platforms: [.macOS])),
-    .linkedFramework("OpenGL", .when(platforms: [.macOS])),
+]
+
+// Skia's static archives on Linux, linked as one group. Their symbols stay
+// hidden in whatever links them, named one by one so that a sanitized link
+// still exports its sanitizer runtime to the test libraries that call it.
+let skiaLinuxArchives = [
+    "skia", "skshaper", "skparagraph", "skunicode_core", "skunicode_icu", "svg", "skcms",
+    "skresources", "freetype2", "harfbuzz", "icu", "png", "jpeg", "jpeg12", "jpeg16", "webp",
+    "webp_sse41", "expat", "zlib", "wuffs", "dng_sdk", "piex",
+]
+
+let skiaLinuxLinkerSettings: [LinkerSetting] = [
+    .unsafeFlags(
+        ["-Xlinker", "--start-group"] + skiaLinuxArchives.map { "-l\($0)" }
+            + ["-Xlinker", "--end-group", "-ldl", "-lpthread", "-lm"]
+            + [
+                "-Xlinker",
+                "--exclude-libs=" + skiaLinuxArchives.map { "lib\($0).a" }.joined(separator: ":"),
+            ]
+            + ["-Xlinker", "-z", "-Xlinker", "relro", "-Xlinker", "-z", "-Xlinker", "now"],
+        .when(platforms: [.linux]))
 ]
 
 let reactNativeBridgeCxxSettings: [CXXSetting] = [
@@ -563,24 +583,7 @@ let targets: [Target] =
                 .target(name: "NucleusDmaBuf", condition: .when(platforms: [.linux])),
             ],
             path: "core/swift/Sources/Nucleus",
-            linkerSettings: [
-                .unsafeFlags(
-                    [
-                        "-Xlinker", "--start-group", "-lskia",
-                        "-lskshaper", "-lskparagraph", "-lskunicode_core", "-lskunicode_icu",
-                        "-lsvg",
-                        "-lskcms",
-                        "-lskresources", "-lfreetype2", "-lharfbuzz", "-licu", "-lpng", "-ljpeg",
-                        "-ljpeg12",
-                        "-ljpeg16", "-lwebp", "-lwebp_sse41", "-lexpat", "-lzlib", "-lwuffs",
-                        "-ldng_sdk",
-                        "-lpiex", "-Xlinker", "--end-group", "-ldl", "-lpthread", "-lm", "-Xlinker",
-                        "--exclude-libs=ALL", "-Xlinker", "-z", "-Xlinker", "relro", "-Xlinker",
-                        "-z",
-                        "-Xlinker",
-                        "now",
-                    ], .when(platforms: [.linux]))
-            ]),
+            linkerSettings: skiaLinuxLinkerSettings),
         .target(
             name: "NucleusAndroidHostLifecycle", dependencies: ["NucleusSynchronization"],
             path: "core/swift/Sources/NucleusAndroidHostLifecycle"),
