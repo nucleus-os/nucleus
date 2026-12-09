@@ -56,9 +56,10 @@ the revision is a full commit on `main` before any job checks out source or
 runs a repository file. Every other event fails there. Pull requests are
 verified under the [contributor CI plan](contributor-ci-plan.md), on standard
 runners like protected main, but never with its product-store write access or
-attestation identity: the contributor jobs read the store anonymously and pass
-the products a pull request changes to the dependent jobs of the same run as
-handoff artifacts.
+attestation identity: the same planned jobs start at once, read the store
+anonymously, and exchange the products a pull request changes, and its
+failures, as artifacts of the same run, which every job awaits as protected
+main's jobs await the store.
 
 A Markdown-only push starts no run. Every admitted push shares one concurrency
 group and cancels the run in flight; a dispatch keeps a per-revision group.

@@ -12,6 +12,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/runstore"
 )
 
 // A mode is one of the commands that resolve tasks.
@@ -34,7 +35,8 @@ func planCommand() *cobra.Command { return resolveCommand(modePlan) }
 
 func resolveCommand(mode mode) *cobra.Command {
 	var options plan.Options
-	var repositoryName, trustedRoot, resultsPath, handoffIn, handoffOut, expectPath string
+	var repositoryName, trustedRoot, resultsPath, expectPath string
+	var shareWithRun bool
 	var outputs []string
 	var asJSON bool
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
@@ -83,6 +85,11 @@ func resolveCommand(mode mode) *cobra.Command {
 				return err
 			}
 		}
+		if shareWithRun {
+			if options.Run, err = runstore.FromEnvironment(); err != nil {
+				return err
+			}
+		}
 		if options.Await > 0 && os.Getenv("GITHUB_RUN_ID") != "" {
 			options.Attempt = os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT")
 		}
@@ -93,11 +100,6 @@ func resolveCommand(mode mode) *cobra.Command {
 			}
 			if err := json.Unmarshal(data, &options.Expect); err != nil {
 				return fmt.Errorf("read %s: %w", expectPath, err)
-			}
-		}
-		if handoffIn != "" {
-			if options.Handoff, err = product.OpenHandoff(handoffIn); err != nil {
-				return err
 			}
 		}
 		patterns := args
@@ -113,11 +115,6 @@ func resolveCommand(mode mode) *cobra.Command {
 			return runErr
 		}
 		defer session.Close()
-		if runErr == nil && handoffOut != "" {
-			if err := session.Export(cmd.Context(), handoffOut); err != nil {
-				return fmt.Errorf("export the handoff: %w", err)
-			}
-		}
 		if runErr == nil {
 			for slot, path := range requested {
 				name, slot, _ := strings.Cut(slot, ":")
@@ -152,7 +149,6 @@ func resolveCommand(mode mode) *cobra.Command {
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.StringVar(&resultsPath, "results", "", "Write each task's result, with its key's canonical inputs, as JSON")
 	flags.StringVar(&expectPath, "expect-keys", "", "Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them")
-	flags.StringVar(&handoffIn, "handoff", "", "Resolve other roles' misses from the results an earlier job of this contributor run exported")
 	if mode == modePlan {
 		flags.BoolVar(&asJSON, "json", false, "Print the results as JSON instead of a table")
 	} else {
@@ -160,12 +156,9 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.BoolVar(&options.Reproduce, "reproduce", false, "Re-execute this host's selected tasks and require their outputs to match the stored products")
 		flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
 		flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
-		flags.StringVar(&handoffOut, "export-handoff", "", "Export the results this host produced, unpublished, for the dependent jobs of this contributor run")
-		flags.DurationVar(&options.Await, "await", 0, "Execute only the named tasks of this role, and wait up to this long for every other task's product to be published by the job that names it")
-		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish")
-		command.MarkFlagsMutuallyExclusive("publish", "export-handoff")
-		command.MarkFlagsMutuallyExclusive("publish", "handoff")
-		command.MarkFlagsMutuallyExclusive("reproduce", "handoff")
+		flags.BoolVar(&shareWithRun, "share-with-run", false, "Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts")
+		flags.DurationVar(&options.Await, "await", 0, "Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it")
+		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish", "share-with-run")
 	}
 	if mode != modeBuild {
 		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")

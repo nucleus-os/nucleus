@@ -241,7 +241,7 @@ source file and line.
 
 ## Phase 3 — Export the React Native native stack
 
-`sdk.export` carries `NucleusReactRuntime` and its closure on both platforms.
+The SDK export carries `NucleusReactRuntime` and its closure on both platforms.
 
 - **Archives.** Hermes, ReactCommon, the React C++ platform, yoga, folly,
   glog, fmt, double-conversion, worklets, and Reanimated merge into

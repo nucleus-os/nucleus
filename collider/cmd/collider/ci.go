@@ -10,11 +10,10 @@ import (
 	"oras.land/oras-go/v2/registry/remote/auth"
 
 	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 )
 
-// ciCommand groups the plumbing hosted CI runs: the run's job plan, product
-// verification, inspection, and transfer, and SDK snapshots.
+// ciCommand groups the plumbing hosted CI runs: the run's job plan and
+// product verification, inspection, and transfer.
 func ciCommand() *cobra.Command {
 	var trustedRoot string
 	group := &cobra.Command{Use: "ci", Short: "Product and SDK plumbing for hosted CI"}
@@ -40,7 +39,7 @@ func ciCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, jobsCommand(), fetchProductCommand(), inspectProductCommand(), materializeSDKCommand())
+	group.AddCommand(check, jobsCommand(), fetchProductCommand(), inspectProductCommand())
 	return group
 }
 
@@ -118,20 +117,4 @@ func productRepository(name string, write bool) (*remote.Repository, error) {
 		}),
 	}
 	return repository, nil
-}
-
-func materializeSDKCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "materialize-sdk SNAPSHOT DIRECTORY",
-		Short: "Write an exported SDK snapshot as a tagged local SwiftPM repository",
-		Args:  cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			version, err := sdkrepo.Materialize(cmd.Context(), args[0], args[1])
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
-			return err
-		},
-	}
 }

@@ -2,8 +2,9 @@
 
 Status: complete. Phase 14 is superseded by the
 [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md),
-which owns the Chromium, CEF, and core Skia moves. The Swift 6.4.4 floor moved
-to Phase 8 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
+which owns the Chromium, CEF, and core Skia moves. The SDK no longer needs a
+Swift 6.4.4 floor: the [Swift SDK distribution plan](swift-sdk-distribution-plan.md)
+gives each platform a manifest section with its conditions already applied.
 
 ## Invariant
 

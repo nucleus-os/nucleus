@@ -27,9 +27,9 @@ const (
 
 // Record is the passing result of a fixture run.
 type Record struct {
-	Fixture  string   `json:"fixture"`
-	Snapshot string   `json:"snapshot"`
-	Ran      []string `json:"ran"`
+	Fixture string   `json:"fixture"`
+	Package string   `json:"package"`
+	Ran     []string `json:"ran"`
 }
 
 // LinuxPackages are the development packages the SDK's README tells a Linux
@@ -40,11 +40,11 @@ var LinuxPackages = []string{
 	"libwayland-dev", "libxkbcommon-dev", "mesa-vulkan-drivers", "zlib1g-dev",
 }
 
-// Consumer resolves the SDK snapshot that export produces as the published
-// package, builds the consumer fixture against it with the role's plain
+// Consumer resolves the platform's SDK slice as the published package,
+// builds the consumer fixture against it with the role's plain
 // swift build, and runs the engine client. On Linux, dependency resolution
 // reaches the network and the build and run are offline.
-func Consumer(name, owner, export string) task.Task {
+func Consumer(name, owner, slice string) task.Task {
 	tools := []string{"swift"}
 	if owner == role.Linux {
 		tools = append(tools, LinuxPackages...)
@@ -52,25 +52,25 @@ func Consumer(name, owner, export string) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    owner,
-		Needs:   []string{export},
+		Needs:   []string{slice},
 		Recipe:  recipe,
 		Outputs: []string{"record"},
 		Tools:   tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			snapshot, err := env.Digest(export, "snapshot")
+			pkg, err := env.Digest(slice, "package")
 			if err != nil {
 				return identity.Inputs{}, err
 			}
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{consumer})
-			return identity.Inputs{Sources: sources, Consumed: map[string]string{"snapshot": snapshot}}, err
+			return identity.Inputs{Sources: sources, Consumed: map[string]string{"package": pkg}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			snapshot, err := env.Fetch(ctx, export, "snapshot")
+			pkg, err := env.Fetch(ctx, slice, "package")
 			if err != nil {
 				return nil, err
 			}
 			repository := filepath.Join(directory, "sdk")
-			if _, err := sdkrepo.Materialize(ctx, snapshot, repository); err != nil {
+			if _, err := sdkrepo.Materialize(ctx, pkg, repository); err != nil {
 				return nil, err
 			}
 			work := filepath.Join(directory, "consumer")
@@ -112,11 +112,11 @@ func Consumer(name, owner, export string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			digest, err := env.Digest(export, "snapshot")
+			digest, err := env.Digest(slice, "package")
 			if err != nil {
 				return nil, err
 			}
-			record, err := json.Marshal(Record{Fixture: consumer, Snapshot: digest, Ran: []string{"EngineConsumer"}})
+			record, err := json.Marshal(Record{Fixture: consumer, Package: digest, Ran: []string{"EngineConsumer"}})
 			if err != nil {
 				return nil, fmt.Errorf("encode the fixture record: %w", err)
 			}

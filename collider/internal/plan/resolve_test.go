@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -125,53 +126,87 @@ func testPlanner(t *testing.T, root string, baseline role.Baseline, host string,
 	return p
 }
 
-// A contributor run's Linux job exports what it built, unpublished; the
-// macOS job of the same run resolves those Linux tasks from the handoff,
-// verified against their digests, and without one cannot resolve them.
-func TestHandoffResolvesAnotherRolesUnpublishedResults(t *testing.T) {
+// memoryRun is a run's artifacts in memory.
+type memoryRun struct {
+	mu    sync.Mutex
+	files map[string][]byte
+}
+
+func (run *memoryRun) Put(_ context.Context, name, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if _, ok := run.files[name]; !ok {
+		run.files[name] = data
+	}
+	return nil
+}
+
+func (run *memoryRun) Get(_ context.Context, name, destination string) (bool, error) {
+	run.mu.Lock()
+	data, ok := run.files[name]
+	run.mu.Unlock()
+	if !ok {
+		return false, nil
+	}
+	return true, os.WriteFile(destination, data, 0644)
+}
+
+// The jobs of a run that cannot publish exchange results as run artifacts:
+// the macOS job awaits the Linux job's unpublished result and resolves it,
+// verified, and stops with the reason when the Linux job failed instead.
+func TestRunArtifactsCarryUnpublishedResultsBetweenJobs(t *testing.T) {
 	root, baseline := planWorkspace(t)
-	recipe := task.Task{
-		Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
-		Outputs: []string{"out"}, Tools: []string{"clang-21"},
-		Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
-			output := filepath.Join(directory, "out")
-			return map[string]string{"out": output}, os.WriteFile(output, []byte("built on linux"), 0644)
-		},
+	recipe := func(fail bool) task.Task {
+		return task.Task{
+			Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+			Outputs: []string{"out"}, Tools: []string{"clang-21"},
+			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
+				return identity.Inputs{Arguments: []string{fmt.Sprint(fail)}}, nil
+			},
+			Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
+				if fail {
+					return nil, fmt.Errorf("the compiler crashed")
+				}
+				output := filepath.Join(directory, "out")
+				return map[string]string{"out": output}, os.WriteFile(output, []byte("built on linux"), 0644)
+			},
+		}
 	}
 	ctx := context.Background()
-	linux := testPlanner(t, root, baseline, role.Linux, Options{})
-	built, err := linux.resolve(ctx, recipe)
+	run := &memoryRun{files: map[string][]byte{}}
+	linux := testPlanner(t, root, baseline, role.Linux, Options{Run: run})
+	built, err := linux.resolve(ctx, recipe(false))
 	if err != nil || built.State != StateExecuted {
 		t.Fatalf("linux: %+v, %v", built, err)
 	}
-	linux.order = []string{recipe.Name}
-	directory := filepath.Join(t.TempDir(), "handoff")
-	if err := (Session{planner: linux}).Export(ctx, directory); err != nil {
-		t.Fatal(err)
+	if _, err := testPlanner(t, root, baseline, role.MacOS, Options{}).resolve(ctx, recipe(false)); err == nil || !strings.Contains(err.Error(), "its producer runs on") {
+		t.Fatalf("macOS resolved a Linux miss without the run's artifacts: %v", err)
 	}
-
-	if _, err := testPlanner(t, root, baseline, role.MacOS, Options{}).resolve(ctx, recipe); err == nil || !strings.Contains(err.Error(), "its producer runs on") {
-		t.Fatalf("macOS resolved a Linux miss without a handoff: %v", err)
-	}
-	handoff, err := product.OpenHandoff(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	macOS := testPlanner(t, root, baseline, role.MacOS, Options{Handoff: handoff})
-	handed, err := macOS.resolve(ctx, recipe)
+	macOS := testPlanner(t, root, baseline, role.MacOS, Options{Run: run, Await: time.Second})
+	handed, err := macOS.resolve(ctx, recipe(false))
 	if err != nil || handed.State != StateHanded || handed.Key != built.Key || handed.Outputs["out"] != built.Outputs["out"] {
 		t.Fatalf("macOS: %+v, %v; want the Linux job's %+v", handed, err, built)
 	}
-	// A handed result counts as resolved for a fetch-only run.
-	if fetched, err := testPlanner(t, root, baseline, role.MacOS, Options{Handoff: handoff, FetchOnly: true}).resolve(ctx, recipe); err != nil || fetched.State != StateHanded {
-		t.Fatalf("fetch-only with a handoff: %+v, %v", fetched, err)
-	}
-	path, err := macOS.fetch(ctx, recipe.Name, "out")
+	path, err := macOS.fetch(ctx, "recipe", "out")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "built on linux" {
 		t.Fatalf("staged %q", data)
+	}
+
+	failing := testPlanner(t, root, baseline, role.Linux, Options{Run: run})
+	failing.tasks["recipe"] = recipe(true)
+	if err := failing.resolveReady(ctx, recipe(true)); err == nil {
+		t.Fatal("the failing build succeeded")
+	}
+	waiting := testPlanner(t, root, baseline, role.MacOS, Options{Run: run, Await: time.Minute})
+	if _, err := waiting.resolve(ctx, recipe(true)); err == nil || !strings.Contains(err.Error(), "the compiler crashed") {
+		t.Fatalf("want the Linux job's failure, got %v", err)
 	}
 }
 

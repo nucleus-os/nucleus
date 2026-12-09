@@ -102,11 +102,12 @@ Gate: the measurements and the resulting lane assignment are recorded here.
 
 ## Phase 3: Run the Role Jobs on Pull Requests
 
-`contributor-linux`, `contributor-macos`, and `contributor-linux-consumer` run
-protected main's product chain with read-only permissions. They read the
-product store anonymously, and a product the pull request changes travels to
-the dependent jobs of the same run as a handoff artifact (`collider build
---export-handoff` and `--handoff`), never through the store. The test lanes
+A pull request runs the jobs `collider ci jobs` plans for its revision, the
+same jobs protected main runs, all at once. They read the product store
+anonymously and publish nothing: with `collider build --share-with-run`, each
+job stores what it builds, and each failure, as an artifact of the run, and
+awaits the other jobs' products there, so a product the pull request changes
+never reaches the store. The test lanes
 join them: the Linux lanes, `gpu-headless` on lavapipe, and Android on the
 Linux role, and the macOS core lanes, excluding what Phase 2 declared
 post-merge and `gpu-drm`, which runs on hardware. Compiler caches persist
@@ -118,18 +119,17 @@ Gate:
 - A pull request that changes NucleusUI runs the macOS lanes.
 - One that changes the compositor runs the Linux lanes.
 - One that changes the Android library builds Android on the Linux role.
-- One that changes a Linux SDK payload builds the macOS consumer against
-  those bytes, handed off within the run.
+- One that changes the Linux SDK slice builds the Linux consumer against
+  those bytes, and the release joins them, shared within the run.
 - Each fetches every product of its merge base that it did not change.
 - A pull request's cache writes are invisible to every other pull request.
 
 ## Phase 4: Check the Samples Against the Pull Request's SDK
 
 The samples compile only against a complete SDK distribution, so they wait for
-the role jobs that produce one. The macOS job builds the pull request's SDK
-release. A pull request cannot write the product store, so the Linux job hands
-the Linux products the release consumes to the macOS job as Phase 3's
-handoff. A following job on a fresh `xcode-27` runner assembles that release into a local
+the release join, which awaits both platforms' slices through the run's
+artifacts as Phase 3 describes. A following job on a fresh `xcode-27` runner
+assembles that release into a local
 `nucleus-sdk` repository:
 
 - Its manifest names the binary artifacts by path.

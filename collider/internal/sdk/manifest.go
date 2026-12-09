@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 )
 
@@ -179,9 +178,10 @@ func quotedList(values []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// RenderManifest emits the local SDK package manifest from the two verified
-// role declarations. Each role selects the targets and settings it evaluates.
-func RenderManifest(macOS, linux, resolved io.Reader, output io.Writer) error {
+// Section renders one platform's part of the SDK manifest: the packages
+// and targets its SwiftPM evaluates, from that role's verified declarations,
+// with binary as the native binary target.
+func Section(declarations, resolved io.Reader, platform, binary string) (string, error) {
 	type resolvedPin struct {
 		Identity string `json:"identity"`
 		Location string `json:"location"`
@@ -194,55 +194,61 @@ func RenderManifest(macOS, linux, resolved io.Reader, output io.Writer) error {
 		Pins []resolvedPin `json:"pins"`
 	}
 	if err := json.NewDecoder(resolved).Decode(&pins); err != nil {
-		return err
+		return "", err
 	}
+	closure, err := swiftpkg.ResolveClosure(declarations, platform, sdkProducts)
+	if err != nil {
+		return "", err
+	}
+	targets, err := renderTargets(closure, platform)
+	if err != nil {
+		return "", err
+	}
+	targets = append(targets, binary)
+	var dependencies []string
+	for _, name := range closure.Packages {
+		index := slices.IndexFunc(pins.Pins, func(pin resolvedPin) bool { return pin.Identity == name })
+		if index < 0 {
+			return "", fmt.Errorf("SDK package %s has no resolved pin", name)
+		}
+		pin := pins.Pins[index]
+		kind, value := "from", pin.State.Version
+		if value == "" {
+			kind, value = "revision", pin.State.Revision
+		}
+		dependencies = append(dependencies, ".package(url: "+strconv.Quote(pin.Location)+", "+kind+": "+strconv.Quote(value)+")")
+	}
+	return fmt.Sprintf("let sdkDependencies: [Package.Dependency] = [%s]\nlet sdkTargets: [Target] = [\n    %s\n]\n",
+		strings.Join(dependencies, ", "), strings.Join(targets, ",\n    ")), nil
+}
+
+// A Part is one platform's section of a manifest, under its os() condition.
+type Part struct {
+	OS      string
+	Section string
+}
+
+// Manifest joins platform sections into the SDK package manifest: each
+// platform evaluates only its own section, so it reads only its own targets
+// and downloads only its own binary.
+func Manifest(parts []Part) string {
 	var manifest strings.Builder
 	manifest.WriteString("// swift-tools-version: 6.4\nimport PackageDescription\n")
-	for _, role := range []struct {
-		platform string
-		input    io.Reader
-		binary   string
-	}{
-		{"macos", macOS, `.binaryTarget(name: "NucleusSkia", path: "` + sdklayout.SkiaXCFramework + `")`},
-		{"linux", linux, `.binaryTarget(name: "NucleusSkiaLinux", path: "` + sdklayout.LinuxSkiaBundle + `")`},
-	} {
-		closure, err := swiftpkg.ResolveClosure(role.input, role.platform, sdkProducts)
-		if err != nil {
-			return err
+	var supported []string
+	for index, part := range parts {
+		keyword := "#elseif"
+		if index == 0 {
+			keyword = "#if"
 		}
-		targets, err := renderTargets(closure, role.platform)
-		if err != nil {
-			return err
-		}
-		targets = append(targets, role.binary)
-		var dependencies []string
-		for _, name := range closure.Packages {
-			index := slices.IndexFunc(pins.Pins, func(pin resolvedPin) bool { return pin.Identity == name })
-			if index < 0 {
-				return fmt.Errorf("SDK package %s has no resolved pin", name)
-			}
-			pin := pins.Pins[index]
-			kind, value := "from", pin.State.Version
-			if value == "" {
-				kind, value = "revision", pin.State.Revision
-			}
-			dependencies = append(dependencies, ".package(url: "+strconv.Quote(pin.Location)+", "+kind+": "+strconv.Quote(value)+")")
-		}
-		if role.platform == "macos" {
-			manifest.WriteString("#if os(macOS)\n")
-		} else {
-			manifest.WriteString("#elseif os(Linux)\n")
-		}
-		fmt.Fprintf(&manifest, "let sdkDependencies: [Package.Dependency] = [%s]\n", strings.Join(dependencies, ", "))
-		fmt.Fprintf(&manifest, "let sdkTargets: [Target] = [\n    %s\n]\n", strings.Join(targets, ",\n    "))
+		fmt.Fprintf(&manifest, "%s os(%s)\n%s", keyword, part.OS, part.Section)
+		supported = append(supported, part.OS)
 	}
-	manifest.WriteString("#else\n#error(\"The Nucleus SDK supports macOS and Linux\")\n#endif\n")
+	fmt.Fprintf(&manifest, "#else\n#error(%s)\n#endif\n", strconv.Quote("This Nucleus SDK supports "+strings.Join(supported, " and ")))
 	var products []string
 	for _, name := range sdkProducts {
 		quoted := strconv.Quote(name)
 		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")
 	}
 	fmt.Fprintf(&manifest, "let package = Package(name: \"NucleusSDK\", platforms: [.macOS(\"27\")], products: [%s], dependencies: sdkDependencies, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n", strings.Join(products, ", "))
-	_, err := io.WriteString(output, manifest.String())
-	return err
+	return manifest.String()
 }

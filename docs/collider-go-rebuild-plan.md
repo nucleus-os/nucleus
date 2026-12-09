@@ -329,15 +329,18 @@ identity is its package's module import closure. The Linux Skia prebuilt
 builds from the gitlink and its twelve DEPS checkouts with pinned GN and
 Ninja under `bwrap`: [run 48258331805](https://github.com/nucleus-os/nucleus/actions/runs/48258331805)
 compiled it in 9 minutes on a hosted runner, and the Linux artifact bundle
-and macOS SDK export consumed it. The macOS prebuilt builds the same way, and
+consumed it. The macOS prebuilt builds the same way, and
 `sdk.skia-framework.macos` assembles the XCFramework from it as a
 deterministic tar, which retires the released XCFramework download. System
 header packages declare their upstream version as a compatibility baseline,
 so a security revision of glibc's headers does not invalidate products;
-compilers declare their exact Debian revision. `sdk.consumer.macos-arm64` resolves the
-exported snapshot as the published package, builds
-`integration-tests/sdk-consumer` against it, and runs the engine client; it
-replaces `sdk.check`. `sdk.consumer.linux-x86_64` does the same with the
+compilers declare their exact Debian revision. Each platform's SDK is a portable slice
+task, `sdk.slice.macos` and `sdk.slice.linux`: the source closure that
+platform's SwiftPM reaches, its manifest section with every condition already
+applied, and its native binary, in local form for tests and as a checksummed
+release asset for the release. `sdk.consumer.macos-arm64` resolves its slice
+as the published package, builds `integration-tests/sdk-consumer` against
+it, and runs the engine client; it replaces `sdk.check`. `sdk.consumer.linux-x86_64` does the same with the
 swift.org toolchain and the development packages the SDK README names,
 resolving with network access and building and running offline. One
 composite action produces each role's products, and the Linux job installs
@@ -348,16 +351,18 @@ A generator's output is a deterministic tar of checkout-relative paths, and
 those files: `vulkan.generate` reproduces the committed bindings byte for
 byte on macOS, and `wayland.generate` builds SwiftWaylandGen and runs
 Ubuntu's `wayland-scanner` on Linux. `sdk.docs` builds the DocC site from the
-snapshot as a consumer resolves it; DocC sorts its JSON keys only when
+macOS slice as a consumer resolves it; DocC sorts its JSON keys only when
 pretty-printing, so the build sets `DOCC_JSON_PRETTYPRINT`, and the two
 cross-archive link indexes DocC numbers in hash order are left out. Two
-local builds produce one site digest. `sdk.release` assembles the release
-tree: the package with the XCFramework as a checksummed binary-target
-download, the XCFramework as a deterministic zip whose checksum SwiftPM
-computes identically, the gzipped site, and a release record. Each role's
-`sdk.release-check` evaluates the release manifest with its own SwiftPM and
-requires every declared path; the Linux check also rejects anything neither
-role declares. `cef.<role>` packages the pinned distribution: on Linux it
+local builds produce one site digest. `sdk.release`, a portable task, joins
+the slices: one manifest of `#if os()` sections, so each platform evaluates
+only its own targets and downloads only its own binary; the joined sources,
+where a path two slices carry must hold the same bytes; each binary as a
+deterministic zip under its own checksum-named release tag, whose checksum
+SwiftPM computes identically; the gzipped site; and a release record. Each
+role's `sdk.release-check` evaluates its own slice in release form with its
+own SwiftPM, requires every declared path, and rejects anything its section
+does not declare, so neither role waits on the other's. `cef.<role>` packages the pinned distribution: on Linux it
 reads libcef.so's needed libraries with `debug/elf` against the declared
 host libraries and links a consumer with lld, and on macOS a consumer links
 and runs from an application bundle; two macOS packages produce one digest.
@@ -543,18 +548,16 @@ remove; a test kills an owner process holding one entry and installing
 another, and the next prune reclaims both while the next user installs
 afresh.
 
-A contributor handoff is a directory of results, each a key's task and output
-descriptors, and the payloads they name. `collider build --export-handoff DIR`
-writes what this host produced under the declared toolchains and did not
-publish; `--handoff DIR` answers another role's miss with the handed result,
-staging each payload only after verifying it against its descriptor. Neither
-combines with `--publish` or `--reproduce`, so handed bytes never reach the
-product store or the account cache. On pull requests, `contributor-linux`,
-`contributor-macos`, and `contributor-linux-consumer` run the protected
-chain with read-only permissions, passing handoffs as one-day artifacts of
-the run. Tests show a macOS planner resolving a Linux job's unpublished
-result from its handoff, fetch-only included, failing without one, and
-refusing an altered payload. Two worktrees sharing one account cache on a real
+A run that cannot publish shares instead: `collider build --share-with-run`
+stores each result this job executed under the declared toolchains, and
+each failure, as an artifact of the GitHub Actions run, through the results
+service the artifact actions use while the run is in progress. Awaiting jobs
+poll the run's artifacts beside the store and stage each shared payload only
+after verifying it against its descriptor. Sharing never combines with
+`--publish` or `--reproduce`, so shared bytes never reach the product store
+or the account cache. Tests show a macOS planner resolving a Linux job's
+unpublished result from the run, failing without it, stopping with the Linux
+job's reason when it failed, and refusing an altered payload. Two worktrees sharing one account cache on a real
 build, and a pull request exercising the contributor chain, remain.
 
 **Gate.** Run two worktrees while one builds and the other cleans or exceeds
@@ -665,18 +668,24 @@ in turn. The concurrent layout lands with these changes:
   job's OIDC identity and logged in Rekor, attached as the manifest's
   referrer and verified before the task completes. No workflow step signs.
 - The workflow names no task. `collider ci jobs` plans every hosted task in
-  one job and divides them among jobs by role, build group (a test
+  one job and divides them among jobs by role and build group (a test
   configuration, a sanitizer, the Android toolchain, the development
-  runtime), and the role changes on each task's longest dependency path, so
-  each job builds one tree and every task falls in exactly one job. A task
-  that needs hardware no hosted runner has names it and stays out. Only the
-  jobs with work run, so an unchanged push ends after the planning job.
+  runtime), so each job builds one tree and every task falls in exactly one
+  job. A portable task, which reads no role's tools, belongs to the job of
+  its first need that has a role, and the others await it. A task that needs
+  hardware no hosted runner has names it and stays out. Only the jobs with
+  work run, so an unchanged push ends after the planning job.
+- No role assembles another's products: each platform's SDK slice, consumer
+  test, and release check depend only on its own role's prebuilts, and the
+  release join is the one task that reads both, so no job needs a role change
+  in its dependency chain.
 - On protected main every planned job starts at once with `--await`: it
   executes the tasks it names and waits for every other product, which the
   job naming it publishes. A job that cannot produce a named task records the
   failure for the run attempt in the product store, and the jobs awaiting it
   stop with that reason. A pull request, which cannot publish, runs the same
-  jobs in waves, passing changed products forward as handoff artifacts.
+  jobs at once and exchanges products and failures through the run's
+  artifacts.
 - Every job must derive the keys the planning job derived, so a disagreement
   between roles fails at the task it concerns. That replaces the separate
   read-only verification and comparison jobs; the Reproduce workflow still

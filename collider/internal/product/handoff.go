@@ -6,24 +6,91 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 )
 
-// A handoff carries the results one job of a contributor run produced to
-// the dependent jobs of the same run and revision, which may not read them
-// from the product store: they were never published. It is a directory of
-// results, each a key's task and output descriptors, and the payloads they
-// name, which an importer verifies against those descriptors. Its trust is
-// the run's, so a handoff never reaches the account cache or the store.
+// A handoff holds the results other jobs of a run that cannot publish
+// produced, which this job may not read from the product store: they were
+// never published. It is a directory of results, each a key's task and
+// output descriptors, and the payloads they name, which an importer verifies
+// against those descriptors. Each result arrives as one archive Pack writes.
+// Its trust is the run's, so a handoff never reaches the account cache or
+// the store.
 type Handoff struct {
 	directory string
+	mu        sync.Mutex
 	results   map[string]HandedResult
+}
+
+// NewHandoff opens an empty handoff at directory.
+func NewHandoff(directory string) *Handoff {
+	return &Handoff{directory: directory, results: map[string]HandedResult{}}
+}
+
+// Pack writes key's outputs, by slot, as one handoff archive at path.
+func Pack(key, task string, outputs map[string]string, path string) error {
+	staging, err := os.MkdirTemp(filepath.Dir(path), ".handoff-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	if err := export(staging, key, task, outputs); err != nil {
+		return err
+	}
+	return archive.Write(staging, path)
+}
+
+// Add unpacks the archive Pack wrote for key into the handoff.
+func (h *Handoff) Add(key, path string) error {
+	if err := validKey(key); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(h.directory, "blobs"), 0755); err != nil {
+		return err
+	}
+	staging, err := os.MkdirTemp(h.directory, ".add-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	unpacked := filepath.Join(staging, "result")
+	if err := archive.Extract(path, unpacked); err != nil {
+		return fmt.Errorf("unpack the handed result %s: %w", key, err)
+	}
+	staging = unpacked
+	entries, err := os.ReadDir(filepath.Join(staging, "results"))
+	if err != nil || len(entries) != 1 || entries[0].Name() != key+".json" {
+		return fmt.Errorf("the handed archive for %s does not hold exactly its result", key)
+	}
+	data, err := os.ReadFile(filepath.Join(staging, "results", key+".json"))
+	if err != nil {
+		return err
+	}
+	var handed HandedResult
+	if err := json.Unmarshal(data, &handed); err != nil {
+		return fmt.Errorf("handoff result %s: %w", key, err)
+	}
+	for slot, descriptor := range handed.Outputs {
+		if err := descriptor.Digest.Validate(); err != nil || descriptor.Digest.Algorithm() != digest.SHA256 {
+			return fmt.Errorf("handoff result %s output %s has no SHA-256 digest", key, slot)
+		}
+		blob := descriptor.Digest.Encoded()
+		if err := os.Rename(filepath.Join(staging, "blobs", blob), filepath.Join(h.directory, "blobs", blob)); err != nil {
+			return fmt.Errorf("handoff result %s output %s: %w", key, slot, err)
+		}
+	}
+	h.mu.Lock()
+	h.results[key] = handed
+	h.mu.Unlock()
+	return nil
 }
 
 // HandedResult is one exported task result.
@@ -32,8 +99,8 @@ type HandedResult struct {
 	Outputs map[string]oci.Descriptor `json:"outputs"`
 }
 
-// Export adds key's outputs, by slot, to the handoff at directory.
-func Export(directory, key, task string, outputs map[string]string) error {
+// export adds key's outputs, by slot, to the handoff at directory.
+func export(directory, key, task string, outputs map[string]string) error {
 	if err := validKey(key); err != nil {
 		return err
 	}
@@ -79,41 +146,10 @@ func copyBlob(path, blobs string) (oci.Descriptor, error) {
 	return descriptor, os.Rename(staging.Name(), filepath.Join(blobs, descriptor.Digest.Encoded()))
 }
 
-// OpenHandoff reads the handoff at directory.
-func OpenHandoff(directory string) (*Handoff, error) {
-	handoff := &Handoff{directory: directory, results: map[string]HandedResult{}}
-	entries, err := os.ReadDir(filepath.Join(directory, "results"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return handoff, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		key, ok := strings.CutSuffix(entry.Name(), ".json")
-		if !ok || validKey(key) != nil {
-			return nil, fmt.Errorf("handoff entry %s is not a result", entry.Name())
-		}
-		data, err := os.ReadFile(filepath.Join(directory, "results", entry.Name()))
-		if err != nil {
-			return nil, err
-		}
-		var handed HandedResult
-		if err := json.Unmarshal(data, &handed); err != nil {
-			return nil, fmt.Errorf("handoff result %s: %w", key, err)
-		}
-		for slot, descriptor := range handed.Outputs {
-			if err := descriptor.Digest.Validate(); err != nil || descriptor.Digest.Algorithm() != digest.SHA256 {
-				return nil, fmt.Errorf("handoff result %s output %s has no SHA-256 digest", key, slot)
-			}
-		}
-		handoff.results[key] = handed
-	}
-	return handoff, nil
-}
-
 // Result returns key's handed result.
 func (h *Handoff) Result(key string) (HandedResult, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	result, ok := h.results[key]
 	return result, ok
 }

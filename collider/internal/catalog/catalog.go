@@ -35,31 +35,28 @@ func Tasks() []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
 	androidPrebuilt := skia.Prebuilt(skia.Android)
-	producers := sdk.Producers{
-		LinuxManifest: "swift-manifest.linux-x86_64",
-		MacOSManifest: "swift-manifest.macos-arm64",
-		LinuxSkia:     "sdk.skia-bundle.linux",
-		MacOSSkia:     "sdk.skia-framework.macos",
-	}
+	macOSSlice := release.Slice{Task: "sdk.slice.macos", Platform: sdk.MacOS}
+	linuxSlice := release.Slice{Task: "sdk.slice.linux", Platform: sdk.Linux}
 	tasks := []task.Task{
-		swiftmanifest.Task(producers.LinuxManifest, role.Linux),
-		swiftmanifest.Task(producers.MacOSManifest, role.MacOS),
+		swiftmanifest.Task(sdk.Linux.Declarations, role.Linux),
+		swiftmanifest.Task(sdk.MacOS.Declarations, role.MacOS),
 		linuxPrebuilt,
 		macOSPrebuilt,
-		skiasdk.LinuxBundle(producers.LinuxSkia, linuxPrebuilt.Name),
-		skiasdk.MacOSFramework(producers.MacOSSkia, macOSPrebuilt.Name),
-		sdk.Export("sdk.export", producers),
-		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, "sdk.export"),
-		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, "sdk.export"),
-		docc.Site("sdk.docs", "sdk.export"),
+		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name),
+		skiasdk.MacOSFramework(sdk.MacOS.Binary, macOSPrebuilt.Name),
+		sdk.Slice(macOSSlice.Task, sdk.MacOS),
+		sdk.Slice(linuxSlice.Task, sdk.Linux),
+		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task),
+		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
+		docc.Site("sdk.docs", macOSSlice.Task),
 		androidPrebuilt,
-		android.Host("android.host", producers.LinuxManifest, androidPrebuilt.Name),
+		android.Host("android.host", sdk.Linux.Declarations, androidPrebuilt.Name),
 		android.Project("android.project", "android.host"),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
-		release.Release("sdk.release", "sdk.export", "sdk.docs"),
-		release.Check("sdk.release-check.macos-arm64", role.MacOS, "sdk.release", ""),
-		release.Check("sdk.release-check.linux-x86_64", role.Linux, "sdk.release", "sdk.release-check.macos-arm64"),
+		release.Release("sdk.release", []release.Slice{macOSSlice, linuxSlice}, "sdk.docs"),
+		release.Check("sdk.release-check.macos-arm64", role.MacOS, macOSSlice),
+		release.Check("sdk.release-check.linux-x86_64", role.Linux, linuxSlice),
 		vulkan.Generate("vulkan.generate"),
 		Generators[0].Check(),
 		wayland.Generate("wayland.generate"),
@@ -67,12 +64,12 @@ func Tasks() []task.Task {
 		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
 		swifttest.Task(swifttest.Lane{
 			Name: "test.core.macos-arm64", Role: role.MacOS, Products: macOSCoreTests,
-			Manifest: producers.MacOSManifest, Skia: macOSPrebuilt.Name,
+			Manifest: sdk.MacOS.Declarations, Skia: macOSPrebuilt.Name,
 		}),
 		// The suites that need an Apple GPU family, which hosted runners lack.
 		swifttest.Task(swifttest.Lane{
 			Name: "test.apple-gpu.macos-arm64", Role: role.MacOS, Products: appleGPUTests,
-			Manifest: producers.MacOSManifest, Skia: macOSPrebuilt.Name, Hardware: "an Apple GPU family",
+			Manifest: sdk.MacOS.Declarations, Skia: macOSPrebuilt.Name, Hardware: "an Apple GPU family",
 		}),
 		swifttest.Task(linuxLane(swifttest.Lane{
 			Name: "test.core.linux-x86_64", Exclude: linuxExcludedTests,
@@ -107,7 +104,7 @@ func Tasks() []task.Task {
 	}
 	// The default development runtime, so a change that breaks it fails
 	// before anyone runs it; collider run adds the other selections.
-	tasks = append(tasks, devruntime.Task(devruntime.Selection{}, producers.LinuxManifest, linuxPrebuilt.Name, LinuxTools), tracy.Task())
+	tasks = append(tasks, devruntime.Task(devruntime.Selection{}, sdk.Linux.Declarations, linuxPrebuilt.Name, LinuxTools), tracy.Task())
 	// The release gate's stress suites, against optimized code.
 	tasks = append(tasks, swifttest.Task(linuxLane(swifttest.Lane{
 		Name: "test.release-gate.linux-x86_64", Release: true,

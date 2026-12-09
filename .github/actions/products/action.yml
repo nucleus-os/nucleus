@@ -5,16 +5,15 @@ description: >-
   owns, publishing and proving each as it finishes, and await every other
   task's product from the job that names it. In reproduce
   mode, rebuild every task this role owns and compare its outputs with the
-  stored products, publishing nothing. In contributor mode, read the store
-  anonymously, resolve other roles' changed products from the handoff an
-  earlier job of the run uploaded, and upload what this job built as its own
-  handoff, publishing nothing.
+  stored products, publishing nothing. In share mode, read the store
+  anonymously and publish nothing: share what this job builds, and what
+  fails, with the run's other jobs as run artifacts, and await theirs.
 inputs:
   tasks:
     description: Task-name patterns to resolve
     required: true
   mode:
-    description: publish, reproduce, or contributor
+    description: publish, reproduce, or share
     default: publish
   token:
     description: Registry token with packages write access, for publish mode
@@ -23,14 +22,8 @@ inputs:
     description: The run's planned keys, which this job must derive alike
     default: ''
   await:
-    description: How long publish mode waits for products other jobs publish
+    description: How long a job waits for products other jobs publish or share
     default: 100m
-  handoff:
-    description: Name this job's contributor handoff artifact
-    default: ''
-  import-handoffs:
-    description: Contributor handoff artifacts of earlier jobs to resolve from
-    default: ''
 runs:
   using: composite
   steps:
@@ -62,21 +55,12 @@ runs:
         restore-keys: |
           go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
           go-${{ runner.os }}-${{ runner.arch }}-
-    - name: Download earlier jobs' handoffs
-      id: import-handoffs
-      if: inputs.mode == 'contributor' && inputs.import-handoffs != ''
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-      with:
-        pattern: ${{ inputs.import-handoffs }}
-        merge-multiple: true
-        path: ${{ runner.temp }}/handoff-in
     - name: Resolve the products
       id: resolve
       shell: bash
       env:
         TASKS: ${{ inputs.tasks }}
         MODE: ${{ inputs.mode }}
-        IMPORTED: ${{ inputs.import-handoffs }}
         KEYS: ${{ inputs.keys }}
       run: |
         # The SDK source closure reads Tracy's public headers, and resolving the
@@ -87,18 +71,13 @@ runs:
           printf '%s' "$KEYS" > "$RUNNER_TEMP/keys.json"
           printf 'COLLIDER_EXPECT_KEYS=%s\n' "$RUNNER_TEMP/keys.json" >> "$GITHUB_ENV"
         fi
-        handoff=()
-        if [[ -n "$IMPORTED" ]]; then
-          handoff=(--handoff "$RUNNER_TEMP/handoff-in")
-          printf 'HANDOFF_IN=%s\n' "$RUNNER_TEMP/handoff-in" >> "$GITHUB_ENV"
-        fi
         # Only a task this host must execute needs the toolchain: plan says
         # whether any does, without fetching or failing on a miss.
         if [[ "$MODE" != reproduce ]]; then
           # shellcheck disable=SC2086
-          tools/collider-go-launcher.sh plan --json "${handoff[@]}" \
+          tools/collider-go-launcher.sh plan --json \
             ${KEYS:+--expect-keys "$RUNNER_TEMP/keys.json"} $TASKS > "$RUNNER_TEMP/plan.json"
-          if jq -e 'all(.[]; .state == "hit" or .state == "cached" or .state == "handed off")' "$RUNNER_TEMP/plan.json" > /dev/null; then
+          if jq -e 'all(.[]; .state == "hit" or .state == "cached")' "$RUNNER_TEMP/plan.json" > /dev/null; then
             printf 'hit=true\n' >> "$GITHUB_OUTPUT"
           fi
         fi
@@ -137,30 +116,21 @@ runs:
         # shellcheck disable=SC2086
         tools/collider-go-launcher.sh build --publish --await "$AWAIT" \
           ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
-    - name: Build the contributor's products
-      id: contributor
-      if: inputs.mode == 'contributor'
+    - name: Expose the run's artifacts
+      id: run-store
+      if: inputs.mode == 'share' && steps.resolve.outputs.hit != 'true'
+      uses: ./.github/actions/run-store
+    - name: Build the products and share them with the run
+      id: share
+      if: inputs.mode == 'share' && steps.resolve.outputs.hit != 'true'
       shell: bash
       env:
         TASKS: ${{ inputs.tasks }}
+        AWAIT: ${{ inputs.await }}
       run: |
-        handoff=()
-        if [[ -n "${HANDOFF_IN:-}" ]]; then
-          handoff=(--handoff "$HANDOFF_IN")
-        fi
         # shellcheck disable=SC2086
-        tools/collider-go-launcher.sh build "${handoff[@]}" \
-          ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} \
-          --export-handoff "$RUNNER_TEMP/handoff-out" --results "$RUNNER_TEMP/results.json" $TASKS
-    - name: Hand this job's products to the rest of the run
-      id: export-handoff
-      if: inputs.mode == 'contributor' && inputs.handoff != ''
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-      with:
-        name: ${{ inputs.handoff }}
-        path: ${{ runner.temp }}/handoff-out
-        if-no-files-found: ignore
-        retention-days: 1
+        tools/collider-go-launcher.sh build --share-with-run --await "$AWAIT" \
+          ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
     # Every action's complete log, beyond the end of a long success the
     # console shows.
     - name: Keep the run's logs

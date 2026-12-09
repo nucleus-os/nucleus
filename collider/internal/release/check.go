@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -20,41 +21,52 @@ import (
 // and agent skill a consumer reads.
 var documentation = []string{".claude-plugin", "Package.swift", "README.md", "skills"}
 
-// Check evaluates the release manifest with owner's SwiftPM and records the
-// paths its targets declare there, each of which the package must carry.
-// Given the record of the other role's check, it also requires the package
-// to carry nothing beyond what either role declares.
-func Check(name, owner, release, other string) task.Task {
-	needs := []string{release}
-	if other != "" {
-		needs = append(needs, other)
-	}
+// Check evaluates a platform's slice with owner's SwiftPM as the release
+// declares it, its binary a download, and records the paths its targets
+// declare: the slice must carry each of them and nothing beyond them and
+// its documentation.
+func Check(name, owner string, slice Slice) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    owner,
-		Needs:   needs,
+		Needs:   []string{slice.Task},
 		Recipe:  recipe,
 		Outputs: []string{"targets"},
 		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
-			if consumed["release"], err = env.Digest(release, "release"); err != nil || other == "" {
-				return identity.Inputs{Consumed: consumed}, err
+			for _, slot := range []string{"package", "section"} {
+				if consumed[slot], err = env.Digest(slice.Task, slot); err != nil {
+					return identity.Inputs{}, err
+				}
 			}
-			consumed["other"], err = env.Digest(other, "targets")
-			return identity.Inputs{Consumed: consumed}, err
+			return identity.Inputs{Consumed: consumed}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			tree, err := env.Fetch(ctx, release, "release")
+			tree, err := env.Fetch(ctx, slice.Task, "package")
 			if err != nil {
 				return nil, err
 			}
-			unpacked := filepath.Join(directory, "release")
-			if err := archive.Extract(tree, unpacked); err != nil {
+			pkg := filepath.Join(directory, PackageDirectory)
+			if err := archive.Extract(tree, pkg); err != nil {
 				return nil, err
 			}
-			pkg := filepath.Join(unpacked, PackageDirectory)
+			section, err := env.Fetch(ctx, slice.Task, "section")
+			if err != nil {
+				return nil, err
+			}
+			text, err := os.ReadFile(section)
+			if err != nil {
+				return nil, err
+			}
+			manifest := sdk.Manifest([]sdk.Part{{OS: slice.Platform.OS, Section: string(text)}})
+			if err := os.WriteFile(filepath.Join(pkg, "Package.swift"), []byte(manifest), 0644); err != nil {
+				return nil, err
+			}
+			if err := os.RemoveAll(filepath.Join(pkg, slice.Platform.Bundle)); err != nil {
+				return nil, err
+			}
 			declared, err := declaredPaths(ctx, owner, pkg, directory)
 			if err != nil {
 				return nil, err
@@ -64,22 +76,8 @@ func Check(name, owner, release, other string) task.Task {
 					return nil, fmt.Errorf("the %s manifest declares %s, which the release does not carry", owner, path)
 				}
 			}
-			if other != "" {
-				record, err := env.Fetch(ctx, other, "targets")
-				if err != nil {
-					return nil, err
-				}
-				var theirs []string
-				data, err := os.ReadFile(record)
-				if err == nil {
-					err = json.Unmarshal(data, &theirs)
-				}
-				if err != nil {
-					return nil, err
-				}
-				if err := carriesOnly(pkg, append(slices.Clone(declared), theirs...)); err != nil {
-					return nil, err
-				}
+			if err := carriesOnly(pkg, declared); err != nil {
+				return nil, err
 			}
 			output := filepath.Join(directory, "targets.json")
 			data, err := json.Marshal(declared)
@@ -164,7 +162,7 @@ func carriesOnly(pkg string, declared []string) error {
 		}
 	}
 	if len(undeclared) > 0 {
-		return fmt.Errorf("the release carries %s, which no role's manifest declares", strings.Join(undeclared, ", "))
+		return fmt.Errorf("the slice carries %s, which its manifest does not declare", strings.Join(undeclared, ", "))
 	}
 	return nil
 }

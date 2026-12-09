@@ -47,9 +47,10 @@ type Options struct {
 	// DryRun resolves without executing: a miss reports that it would
 	// execute, and its dependents that they wait on it.
 	DryRun bool
-	// Handoff answers misses of tasks another role produces with the
-	// results an earlier job of the same contributor run exported.
-	Handoff *product.Handoff
+	// Run shares this job's executed results, and its failures, with the
+	// other jobs of a run that cannot publish, and answers their misses with
+	// what those jobs share. It is the run's artifacts.
+	Run RunStore
 	// Await, when positive, divides the work between hosted jobs that run at
 	// once: this run executes only the tasks its patterns name for its own
 	// role, and waits up to Await for every other task's product to appear
@@ -121,6 +122,8 @@ type planner struct {
 	order  []string
 	named  map[string]bool
 	report *execution.Report
+	// handoff holds what the run's other jobs shared, with Run.
+	handoff *product.Handoff
 
 	// mu guards the maps below and the session; tasks resolve concurrently.
 	mu      sync.Mutex
@@ -148,36 +151,15 @@ func (session Session) Fetch(ctx context.Context, task, slot string) (string, er
 	return session.planner.fetch(ctx, task, slot)
 }
 
+// RunStore keeps files under names for the jobs of one run.
+type RunStore interface {
+	Put(ctx context.Context, name, path string) error
+	Get(ctx context.Context, name, destination string) (bool, error)
+}
+
 // Close removes the session's local outputs.
 func (session Session) Close() error {
 	return os.RemoveAll(session.planner.work)
-}
-
-// Export writes the results this host produced and did not publish, those
-// keyed by the declared toolchains, to the handoff at directory, for the
-// dependent jobs of the same contributor run.
-func (session Session) Export(ctx context.Context, directory string) error {
-	p := session.planner
-	for _, name := range p.order {
-		result := p.results[name]
-		if result.Role != p.host || result.Local || result.Subject != "" ||
-			(result.State != StateExecuted && result.State != StateCached) {
-			continue
-		}
-		outputs := make(map[string]string, len(result.Outputs))
-		for slot := range result.Outputs {
-			path, err := p.fetch(ctx, name, slot)
-			if err != nil {
-				return err
-			}
-			outputs[slot] = path
-		}
-		if err := product.Export(directory, result.Key, name, outputs); err != nil {
-			return err
-		}
-		fmt.Fprintf(p.Log, "%-30s %s  exported\n", name, result.Key[:12])
-	}
-	return nil
 }
 
 // Results reports every selected task in dependency order, including fetch
@@ -342,6 +324,9 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 		fetching: make(map[string]*sync.Mutex),
 		poll:     20 * time.Second,
 	}
+	if options.Run != nil {
+		p.handoff = product.NewHandoff(filepath.Join(work, "handoff"))
+	}
 	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
 		return options.Verifier.Lookup(ctx, options.Repository, key)
 	}
@@ -429,8 +414,18 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	}
 	if err != nil {
 		result.State, result.Error = StateFailed, err.Error()
-		if p.Publish && p.Attempt != "" && result.Key != "" && !p.awaited(t) {
-			if markErr := product.MarkFailed(ctx, p.Repository, p.Attempt, result.Key, t.Name+": "+err.Error()); markErr != nil {
+		if result.Key != "" && !result.Local && !p.awaited(t) {
+			var markErr error
+			switch {
+			case p.Run != nil:
+				reason := filepath.Join(p.work, t.Name+".failure")
+				if markErr = os.WriteFile(reason, []byte(t.Name+": "+err.Error()), 0644); markErr == nil {
+					markErr = p.Run.Put(ctx, p.failureName(result.Key), reason)
+				}
+			case p.Publish && p.Attempt != "":
+				markErr = product.MarkFailed(ctx, p.Repository, p.Attempt, result.Key, t.Name+": "+err.Error())
+			}
+			if markErr != nil {
 				err = errors.Join(err, fmt.Errorf("record the failure for awaiting jobs: %w", markErr))
 			}
 		}
@@ -438,10 +433,15 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	return err
 }
 
-// awaited reports whether another job produces a task this run needs.
+// awaited reports whether another job produces a task this run needs: one
+// it does not name, or names for another role.
 func (p *planner) awaited(t task.Task) bool {
-	return p.Await > 0 && (!p.named[t.Name] || t.Role != p.host)
+	return p.Await > 0 && (!p.named[t.Name] || !p.runsHere(t.Role))
 }
+
+// runsHere reports whether this host executes a miss of a task of role: its
+// own role's, or a portable task's, which needs no role's tools.
+func (p *planner) runsHere(role string) bool { return role == "" || role == p.host }
 
 // await looks a key up until its product appears, for at most Await.
 func (p *planner) await(ctx context.Context, t task.Task, key string) (product.VerifiedProduct, error) {
@@ -452,7 +452,19 @@ func (p *planner) await(ctx context.Context, t task.Task, key string) (product.V
 		if err == nil || !(errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)) {
 			return verified, err
 		}
-		if p.Attempt != "" {
+		if p.Run != nil {
+			found, reason, sharedErr := p.shared(ctx, key)
+			if found {
+				// The handoff now holds it: resolve reports it handed.
+				return verified, product.ErrMissing
+			}
+			if errors.Is(sharedErr, errSharedFailure) {
+				return verified, fmt.Errorf("the job producing it failed: %s", reason)
+			}
+			if sharedErr != nil {
+				return verified, sharedErr
+			}
+		} else if p.Attempt != "" {
 			reason, failed, failedErr := product.Failed(ctx, p.Repository, p.Attempt, key)
 			if failedErr != nil {
 				return verified, failedErr
@@ -493,6 +505,11 @@ func (p *planner) inputs(ctx context.Context, t task.Task) (identity.Inputs, err
 		tools["system"] = baseline.Linux.System
 	case role.MacOS:
 		tools["system"] = baseline.MacOS.System
+	case "":
+		// A portable task is Go over its inputs: it reads no system.
+		if len(t.Tools) > 0 {
+			return inputs, fmt.Errorf("a task without a role reads no tools, but declares %v", t.Tools)
+		}
 	default:
 		return inputs, fmt.Errorf("unsupported role %q", t.Role)
 	}
@@ -584,7 +601,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		for slot, output := range verified.Outputs {
 			result.Outputs[slot] = output.Digest.String()
 		}
-		if !p.Reproduce || t.Role != p.host {
+		if !p.Reproduce || !p.runsHere(t.Role) {
 			result.State = StateHit
 			p.mu.Lock()
 			p.remote[t.Name] = verified
@@ -604,7 +621,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		result.State = "missing"
 	}
 	// An earlier job of this contributor run produced it.
-	if handed, ok := p.handoffResult(key); ok && t.Role != p.host && expected == nil {
+	if handed, ok := p.handoffResult(key); ok && expected == nil {
 		for slot, descriptor := range handed.Outputs {
 			result.Outputs[slot] = descriptor.Digest.String()
 		}
@@ -621,7 +638,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if p.FetchOnly {
 		return result, fmt.Errorf("product %s is %s; this run is fetch-only", key, result.Miss)
 	}
-	if t.Role != p.host || p.awaited(t) {
+	if !p.runsHere(t.Role) || p.awaited(t) {
 		if p.DryRun {
 			result.State = StatePending
 			result.Miss += " here; " + t.Role + " produces it"
@@ -742,6 +759,13 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		result.Timing.PublishSeconds = time.Since(started).Seconds()
 		result.Subject = descriptor.Digest.String()
 	}
+	if p.Run != nil && !result.Local {
+		started = time.Now()
+		if err := p.share(ctx, t, key, outputs); err != nil {
+			return result, fmt.Errorf("share with the run: %w", err)
+		}
+		result.Timing.PublishSeconds = time.Since(started).Seconds()
+	}
 	p.log(result)
 	return result, nil
 }
@@ -831,7 +855,7 @@ func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) 
 			return "", fmt.Errorf("%s has no output %q", task, slot)
 		}
 		return stage(func() error {
-			if err := p.Handoff.Materialize(ctx, descriptor, path); err != nil {
+			if err := p.handoff.Materialize(ctx, descriptor, path); err != nil {
 				return fmt.Errorf("stage handed-off %s output %s: %w", task, slot, err)
 			}
 			return nil
@@ -866,8 +890,54 @@ func fileDigest(path string) (digest.Digest, error) {
 }
 
 func (p *planner) handoffResult(key string) (product.HandedResult, bool) {
-	if p.Handoff == nil {
+	if p.handoff == nil {
 		return product.HandedResult{}, false
 	}
-	return p.Handoff.Result(key)
+	return p.handoff.Result(key)
 }
+
+// share hands an executed result to the run's other jobs.
+func (p *planner) share(ctx context.Context, t task.Task, key string, outputs map[string]string) error {
+	packed := filepath.Join(p.work, t.Name+".handoff.tar")
+	if err := product.Pack(key, t.Name, outputs, packed); err != nil {
+		return err
+	}
+	defer os.Remove(packed)
+	return p.Run.Put(ctx, "product-"+key, packed)
+}
+
+// failureName is the run artifact recording that this attempt could not
+// produce key; a retried attempt waits afresh.
+func (p *planner) failureName(key string) string {
+	if p.Attempt == "" {
+		return "failed-" + key
+	}
+	return "failed-" + p.Attempt + "-" + key
+}
+
+// shared fetches what another job of the run shared for key: its result, or
+// why it failed.
+func (p *planner) shared(ctx context.Context, key string) (bool, string, error) {
+	packed := filepath.Join(p.work, key+".handoff.tar")
+	defer os.Remove(packed)
+	found, err := p.Run.Get(ctx, "product-"+key, packed)
+	if err != nil || found {
+		if found {
+			err = p.handoff.Add(key, packed)
+		}
+		return found, "", err
+	}
+	reason := filepath.Join(p.work, key+".failure")
+	defer os.Remove(reason)
+	failed, err := p.Run.Get(ctx, p.failureName(key), reason)
+	if err != nil || !failed {
+		return false, "", err
+	}
+	data, err := os.ReadFile(reason)
+	if err != nil {
+		return false, "", err
+	}
+	return false, string(data), errSharedFailure
+}
+
+var errSharedFailure = errors.New("the job producing it failed")

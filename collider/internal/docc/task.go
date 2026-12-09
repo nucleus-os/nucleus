@@ -1,5 +1,5 @@
-// Package docc builds the SDK's API documentation site from the exported
-// snapshot, as a consumer of the published package sees it.
+// Package docc builds the SDK's API documentation site from the macOS
+// slice of the SDK, as a consumer of the published package sees it.
 package docc
 
 import (
@@ -38,20 +38,20 @@ const hostingBasePath = "nucleus-sdk/" + VersionPlaceholder
 // Site builds the documentation of every module the SDK's products reach
 // through @_exported imports on macOS, merges it under one landing page, and
 // writes the static site as a deterministic tar.
-func Site(name, export string) task.Task {
+func Site(name, slice string) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    role.MacOS,
-		Needs:   []string{export},
+		Needs:   []string{slice},
 		Recipe:  recipe,
 		Outputs: []string{"site"},
 		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			snapshot, err := env.Digest(export, "snapshot")
-			return identity.Inputs{Arguments: []string{sdkURL, hostingBasePath}, Consumed: map[string]string{"snapshot": snapshot}}, err
+			pkg, err := env.Digest(slice, "package")
+			return identity.Inputs{Arguments: []string{sdkURL, hostingBasePath}, Consumed: map[string]string{"package": pkg}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			snapshot, err := env.Fetch(ctx, export, "snapshot")
+			snapshot, err := env.Fetch(ctx, slice, "package")
 			if err != nil {
 				return nil, err
 			}

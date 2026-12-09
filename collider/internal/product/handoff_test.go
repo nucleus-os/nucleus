@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// A packed result added to another job's handoff resolves there, verified
+// against its descriptors.
 func TestHandoffCarriesVerifiedResultsAndRejectsAlteredPayloads(t *testing.T) {
 	ctx := context.Background()
 	work := t.TempDir()
@@ -15,17 +17,18 @@ func TestHandoffCarriesVerifiedResultsAndRejectsAlteredPayloads(t *testing.T) {
 	if err := os.WriteFile(output, []byte("prebuilt"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	directory := filepath.Join(work, "handoff")
 	key := strings.Repeat("ab", 32)
-	if err := Export(directory, key, "skia.prebuilt.linux-x86_64", map[string]string{"tree": output}); err != nil {
+	packed := filepath.Join(work, "packed.tar")
+	if err := Pack(key, "skia.prebuilt.linux-x86_64", map[string]string{"tree": output}, packed); err != nil {
 		t.Fatal(err)
 	}
-	handoff, err := OpenHandoff(directory)
-	if err != nil {
-		t.Fatal(err)
+	directory := filepath.Join(work, "handoff")
+	handoff := NewHandoff(directory)
+	if err := handoff.Add(strings.Repeat("cd", 32), packed); err == nil {
+		t.Fatal("added an archive under another key")
 	}
-	if _, ok := handoff.Result(strings.Repeat("cd", 32)); ok {
-		t.Fatal("found a key nobody exported")
+	if err := handoff.Add(key, packed); err != nil {
+		t.Fatal(err)
 	}
 	handed, ok := handoff.Result(key)
 	if !ok || handed.Task != "skia.prebuilt.linux-x86_64" {

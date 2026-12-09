@@ -19,15 +19,14 @@ import (
 // task, which each job must derive alike.
 func jobsCommand() *cobra.Command {
 	var trustedRoot string
-	var waves int
 	var githubOutput bool
 	command := &cobra.Command{
 		Use:   "jobs",
 		Short: "Divide the hosted tasks with work among a run's jobs",
 		Long: "Plan every task hosted CI runs without executing, and print the jobs that " +
-			"have work, each with its runner, its tasks, and its wave, with the key of " +
-			"every task this host derived. With --github-output, write them as the step " +
-			"outputs jobs, wave-1 to wave-N, and keys.",
+			"have work, each with its runner and its tasks, with the key of every task " +
+			"this host derived. With --github-output, write them as the step outputs " +
+			"jobs and keys.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			options := plan.Options{Workspace: os.Getenv("NUCLEUS_WORKSPACE_ROOT"), Log: cmd.ErrOrStderr(), DryRun: true}
@@ -71,50 +70,30 @@ func jobsCommand() *cobra.Command {
 				return fmt.Errorf("open GITHUB_OUTPUT: %w", err)
 			}
 			defer file.Close()
-			return writeOutputs(file, jobs, keys, waves)
+			return writeOutputs(file, jobs, keys)
 		},
 	}
 	flags := command.Flags()
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.IntVar(&waves, "waves", 3, "The waves the workflow runs jobs in when they cannot await")
 	flags.BoolVar(&githubOutput, "github-output", false, "Write the plan as this step's outputs")
 	return command
 }
 
 // writeOutputs writes each output as one line of JSON.
-func writeOutputs(output io.Writer, jobs []cijobs.Job, keys map[string]string, waves int) error {
-	byWave := make([][]cijobs.Job, waves)
-	for _, job := range jobs {
-		if job.Wave > waves {
-			return fmt.Errorf("%s runs in wave %d, after the workflow's %d", job.Name, job.Wave, waves)
-		}
-		byWave[job.Wave-1] = append(byWave[job.Wave-1], job)
-	}
-	var text strings.Builder
-	line := func(name string, value any) error {
-		data, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(&text, "%s=%s\n", name, data)
-		return nil
-	}
+func writeOutputs(output io.Writer, jobs []cijobs.Job, keys map[string]string) error {
 	if jobs == nil {
 		jobs = []cijobs.Job{}
 	}
-	if err := line("jobs", jobs); err != nil {
-		return err
-	}
-	for index, wave := range byWave {
-		if wave == nil {
-			wave = []cijobs.Job{}
-		}
-		if err := line(fmt.Sprintf("wave-%d", index+1), wave); err != nil {
+	var text strings.Builder
+	for _, value := range []struct {
+		name  string
+		value any
+	}{{"jobs", jobs}, {"keys", keys}} {
+		data, err := json.Marshal(value.value)
+		if err != nil {
 			return err
 		}
-	}
-	if err := line("keys", keys); err != nil {
-		return err
+		fmt.Fprintf(&text, "%s=%s\n", value.name, data)
 	}
 	_, err := io.WriteString(output, text.String())
 	return err

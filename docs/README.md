@@ -258,9 +258,7 @@ deferred Linux product delivery:
 
 ## Completed architecture consolidation
 
-- The [build input currency plan](build-input-currency-plan.md) is complete;
-  its remaining Swift 6.4.4 floor is Phase 8 of the
-  [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
+- The [build input currency plan](build-input-currency-plan.md) is complete.
 
 ## Superseded plans
 

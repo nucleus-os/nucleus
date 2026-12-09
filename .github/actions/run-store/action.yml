@@ -1,0 +1,9 @@
+name: Expose the run's artifact store
+description: >-
+  Give the job's later steps the runtime token and results service URL the
+  runner passes only to JavaScript actions, so Collider stores and reads
+  this run's artifacts while the run is in progress. The token's scope is
+  this run's artifacts and caches.
+runs:
+  using: node24
+  main: index.js

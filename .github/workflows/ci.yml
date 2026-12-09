@@ -55,16 +55,13 @@ jobs:
           (cd collider/cmd && ../../tools/collider-go-launcher.sh setup)
 
   # One job plans the run: every task hosted CI runs falls in exactly one job,
-  # by role, build group, and role changes, and only the jobs with work run.
+  # by role and build group, and only the jobs with work run.
   # It also derives every key, which each job must derive alike.
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
-      wave-1: ${{ steps.plan.outputs.wave-1 }}
-      wave-2: ${{ steps.plan.outputs.wave-2 }}
-      wave-3: ${{ steps.plan.outputs.wave-3 }}
       keys: ${{ steps.plan.outputs.keys }}
     steps:
       - name: Check out the revision
@@ -91,34 +88,38 @@ jobs:
             third-party/swift-java third-party/swift-java-jni-core
           tools/collider-go-launcher.sh ci jobs --github-output
 
-  # Protected main runs every job at once: each executes the tasks it names
-  # and awaits every other task's product, which the job naming that task
-  # publishes with its proof. A job that fails a task records it, so the jobs
-  # awaiting it stop.
+  # Every job of the run starts at once: each executes the tasks it names and
+  # awaits every other task's product. Protected main publishes each product
+  # with its proof as it finishes, and records a failure in the product
+  # store; any other run publishes nothing, and shares what it builds and
+  # what fails with its other jobs as this run's artifacts.
   build:
     needs: plan
-    if: github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' && needs.plan.outputs.jobs != '[]'
+    if: needs.plan.outputs.jobs != '[]'
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    # A pull request from a fork receives a read-only token whatever this
+    # requests; only protected main's mode publishes.
     permissions:
       contents: read
       packages: write
       id-token: write
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
+    env:
+      PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
     steps:
-      - name: Check out the protected revision
+      - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - &gradle
-        # Gradle resolves the Android Gradle plugin and its dependencies from
-        # Maven Central, which rate-limits a runner that fetches them cold.
-        name: Restore Gradle's distributions and dependency cache
+      # Gradle resolves the Android Gradle plugin and its dependencies from
+      # Maven Central, which rate-limits a runner that fetches them cold.
+      - name: Restore Gradle's distributions and dependency cache
         if: contains(matrix.tasks, 'android.project')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
@@ -131,83 +132,7 @@ jobs:
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
+          mode: ${{ env.PROTECTED == 'true' && 'publish' || 'share' }}
           tasks: ${{ matrix.tasks }}
           keys: ${{ needs.plan.outputs.keys }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  # A pull request reads the store anonymously and publishes nothing, so its
-  # jobs cannot await each other: they run in waves, and a product a job
-  # changes reaches the later waves as a handoff artifact of this run.
-  contribute-1:
-    needs: plan
-    if: github.event_name == 'pull_request' && needs.plan.outputs.wave-1 != '[]'
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.wave-1) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
-    steps:
-      - name: Check out the pull request
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - *gradle
-      - name: Build this job's tasks for the run
-        uses: ./.github/actions/products
-        with:
-          mode: contributor
-          tasks: ${{ matrix.tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
-          handoff: handoff-${{ matrix.name }}
-
-  contribute-2:
-    needs: [plan, contribute-1]
-    if: github.event_name == 'pull_request' && needs.plan.outputs.wave-2 != '[]' && !cancelled() && !contains(needs.*.result, 'failure')
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.wave-2) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
-    steps:
-      - name: Check out the pull request
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - *gradle
-      - name: Build this job's tasks for the run
-        uses: ./.github/actions/products
-        with:
-          mode: contributor
-          tasks: ${{ matrix.tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
-          handoff: handoff-${{ matrix.name }}
-          import-handoffs: handoff-*
-
-  contribute-3:
-    needs: [plan, contribute-2]
-    if: github.event_name == 'pull_request' && needs.plan.outputs.wave-3 != '[]' && !cancelled() && !contains(needs.*.result, 'failure')
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.wave-3) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
-    steps:
-      - name: Check out the pull request
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - *gradle
-      - name: Build this job's tasks for the run
-        uses: ./.github/actions/products
-        with:
-          mode: contributor
-          tasks: ${{ matrix.tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
-          handoff: handoff-${{ matrix.name }}
-          import-handoffs: handoff-*
+          token: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}

@@ -1,7 +1,7 @@
 # Swift SDK distribution plan
 
-Status: active. Phase 6 completes with the next published version, Phase 7
-is in progress, and Phase 8 is deferred.
+Status: active. Phase 6 completes with the next published version, and
+Phase 7 is in progress.
 
 ## Invariant
 
@@ -282,21 +282,20 @@ Status: active. Phase 1 of the [Linux application host plan](linux-app-host-plan
 which it follows, is complete.
 
 The published package builds on Linux with the official swift.org Swift 6.4
-toolchain and plain `swift build`, from the same manifest and repository as
-macOS.
+toolchain and plain `swift build`, from the same package identity and
+repository as macOS.
 
-- **Manifest.** The generated `Package.swift` carries each dependency's and
-  setting's platform conditions from the root manifest, so one manifest serves
-  both platforms. Every edge into a target states that target's whole platform
-  set, the platforms some path from a product reaches it on, rather than only
-  the edge's own condition: swift-build's SwiftPM backend before 6.4.4 flattens
-  a product's transitive dependencies and keeps only the condition of the edge
-  that first reaches each one (swiftlang/swift-package-manager `d06a0ccca`), so
-  a single condition above the Linux host would let macOS build every Linux
-  target beneath it. The closure fails if an edge's own condition disagrees
-  with its dependency's platforms where its owner builds. Phase 8 makes Swift
-  6.4.4 the floor and returns the closure to carrying each condition as
-  written. The
+- **Slices.** Each platform's SDK is a slice its own role produces and tests
+  without the other: `sdk.slice.macos` and `sdk.slice.linux` each hold the
+  source closure that platform's SwiftPM reaches, its manifest section, and
+  its native binary. The section is that platform's resolved closure with
+  every condition already applied, so it names only the targets the platform
+  builds. A consumer test and a release check read only their own slice.
+- **Manifest.** `sdk.release` joins the slices: one `Package.swift` whose
+  `#if os(macOS)` and `#elseif os(Linux)` sections are the slices' sections,
+  so each platform evaluates only its own targets and downloads only its own
+  binary, and the joined sources, where a path two slices carry must hold the
+  same bytes. The
   root manifest states its Linux system libraries as module-map `link`
   declarations and typed `.linkedLibrary` settings rather than private
   pkg-config files, and its experimental features as
@@ -314,16 +313,17 @@ macOS.
   compiles the bridges against the directories their headers were found in.
   The tree carries the toolchain's `<swift/bridging>` as well, at its
   toolchain-relative path, because a stock Linux toolchain's clang does not
-  search the toolchain's own `usr/include`. It ships
-  zipped beside the XCFramework in one Skia release named by both archives'
-  checksums.
+  search the toolchain's own `usr/include`. Each binary ships zipped as its
+  own release asset, under a tag named by its own checksum, and the manifest
+  declares it as a remote binary target, so the package repository holds only
+  sources.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
   with `NucleusLinuxHost` as the default host. `NucleusEngine` on Linux
   carries engine math, GPU, and profiling; its Vulkan backend joins with
   Phase 6 of the [engine core plan](nucleus-engine-core-plan.md).
 - **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
-  on the host against the exported snapshot, then builds it offline in the
-  Linux role's sandbox with the host's toolchain and runs the engine client.
+  on the host against the Linux slice, then builds it offline in the Linux
+  role's sandbox with the host's toolchain and runs the engine client.
 - **Samples.** After each publication, `check-samples-linux` builds every
   sample that declares Linux support directly on GitHub-hosted Ubuntu 26.04
   x86_64 runners, with the pinned official toolchain
@@ -331,25 +331,5 @@ macOS.
   `platforms` file limits where it builds; `cutaway` is macOS-only until its
   renderer runs on the engine's Vulkan backend.
 
-Gate: the consumer builds on Linux against the export, and after the next
+Gate: the consumer builds on Linux against its slice, and after the next
 publication the Linux samples check passes against the published tag.
-
-## Phase 8 — Make Swift 6.4.4 the floor
-
-Status: deferred until the `ubuntu-26.04` and `xcode-27` runner images carry
-Swift 6.4.4.
-
-Swift 6.4.4 carries swiftlang/swift-package-manager `d06a0ccca`, so the
-swift-build backend applies every condition on the path to a product's
-transitive dependency. When both runner images carry it:
-
-- the generated SDK manifest declares `swift-tools-version: 6.4.4`, so an older
-  toolchain fails with SwiftPM's minimum-version error instead of building
-  Linux targets on macOS;
-- `SDKSourceClosure` carries each dependency's condition as the root manifest
-  writes it, and its per-edge condition pass, the invariant it enforces, and
-  the Phase 7 paragraph describing them are deleted.
-
-Gate: protected-main verification passes; the macOS sample check builds no
-Linux target against the regenerated SDK; the Linux consumer and Linux sample
-checks pass.

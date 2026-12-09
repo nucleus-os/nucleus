@@ -19,30 +19,22 @@ import (
 
 const tracyCheckout = "swift-tracy/third-party/tracy"
 
-// SourcePackage is the SDK source closure of both roles. Its key inputs and
-// its staged files come from the same Git sources.
+// SourcePackage is the SDK source closure of one platform. Its key inputs
+// and its staged files come from the same Git sources.
 type SourcePackage struct {
 	workspace string
-	Manifest  []byte
 	// Sources are the effective inputs. Staged maps each copied source to its
 	// package paths; nested target directories copy a file into each target.
 	Sources []identity.Source
 	Staged  map[string][]string
 }
 
-// ResolveSourcePackage selects the SDK sources from both roles' Swift
-// declarations and renders the package manifest.
-func ResolveSourcePackage(ctx context.Context, workspace string, macOSManifest, linuxManifest []byte) (SourcePackage, error) {
-	pins, err := os.ReadFile(filepath.Join(workspace, "Package.resolved"))
-	if err != nil {
-		return SourcePackage{}, err
-	}
+// ResolveSourcePackage selects the SDK sources platform's SwiftPM reaches
+// from the products, given that role's Swift declarations.
+func ResolveSourcePackage(ctx context.Context, workspace, platform string, declarations []byte) (SourcePackage, error) {
 	targets := make(map[string]string)
-	for _, role := range []struct {
-		platform string
-		manifest []byte
-	}{{"macos", macOSManifest}, {"linux", linuxManifest}} {
-		closure, err := swiftpkg.ResolveClosure(bytes.NewReader(role.manifest), role.platform, sdkProducts)
+	{
+		closure, err := swiftpkg.ResolveClosure(bytes.NewReader(declarations), platform, sdkProducts)
 		if err != nil {
 			return SourcePackage{}, err
 		}
@@ -62,11 +54,6 @@ func ResolveSourcePackage(ctx context.Context, workspace string, macOSManifest, 
 			targets[name] = filepath.ToSlash(filepath.Clean(target.Path))
 		}
 	}
-	var manifest bytes.Buffer
-	if err := RenderManifest(bytes.NewReader(macOSManifest), bytes.NewReader(linuxManifest), bytes.NewReader(pins), &manifest); err != nil {
-		return SourcePackage{}, err
-	}
-
 	selected := []string{"sdk-package"}
 	for _, name := range slices.Sorted(maps.Keys(targets)) {
 		selected = append(selected, targets[name])
@@ -105,11 +92,11 @@ func ResolveSourcePackage(ctx context.Context, workspace string, macOSManifest, 
 	if _, ok := staged["sdk-package/Package.swift"]; ok {
 		return SourcePackage{}, fmt.Errorf("sdk-package must not carry Package.swift; the SDK manifest is generated")
 	}
-	return SourcePackage{workspace: workspace, Manifest: manifest.Bytes(), Sources: sources, Staged: staged}, nil
+	return SourcePackage{workspace: workspace, Sources: sources, Staged: staged}, nil
 }
 
-// Stage copies exactly the keyed sources and the rendered manifest.
-func (source SourcePackage) Stage(output string) error {
+// Stage copies exactly the keyed sources and the manifest.
+func (source SourcePackage) Stage(output string, manifest []byte) error {
 	stage, err := os.MkdirTemp(filepath.Dir(output), ".sdk-sources-*")
 	if err != nil {
 		return err
@@ -122,7 +109,7 @@ func (source SourcePackage) Stage(output string) error {
 			}
 		}
 	}
-	if err := os.WriteFile(filepath.Join(stage, "Package.swift"), source.Manifest, 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(stage, "Package.swift"), manifest, 0644); err != nil {
 		return err
 	}
 	return os.Rename(stage, output)

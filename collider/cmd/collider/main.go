@@ -39,7 +39,7 @@ func main() {
 func markFillers(command *cobra.Command) {
 	for _, child := range command.Commands() {
 		switch child.Name() {
-		case "build", "test", "generate", "run", "fetch", "materialize-sdk":
+		case "build", "test", "generate", "run", "fetch":
 			if child.Annotations == nil {
 				child.Annotations = map[string]string{}
 			}
