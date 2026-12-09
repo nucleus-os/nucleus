@@ -1,361 +1,341 @@
-# Collider Go Rebuild Plan
+# Collider Go rebuild plan
 
 Status: active. No phase has started.
 
 ## Invariant
 
-Collider is a Go program that orchestrates Nucleus's builds, tests, and
-releases on GitHub-hosted runners and on developers' Macs and Linux machines.
-It changes as often as the repository does, so changing it costs nothing to
-deploy: the `collider` command builds itself through Go's content-addressed
-build cache, which answers in a fraction of a second when nothing changed and
-in seconds when something did, on every machine and in every CI job. No
-fingerprint, cached executable, or setup step stands between an edit to
-Collider and its next run.
+Each checkout runs the Collider it contains. SwiftPM, xcodebuild, CMake, GN,
+Ninja, Bun, and the distribution packagers own their build graphs and
+incremental state. Collider owns the boundaries between them. It decides
+which tool to invoke, which verified bytes to give it, and what evidence
+establishes that the requested build or check succeeded.
 
-Collider orchestrates; tools build. SwiftPM, xcodebuild, CMake, Ninja, GN,
-Bun, and the distribution packagers keep their own graphs and incremental
-state. A Collider task is a coarse boundary around one of them.
+A fresh Mac can fetch the Linux products its SDK needs. A fresh Linux runner
+can fetch the macOS products its checks need. Changing a leaf rebuilds the
+work that reads it. Invalidation stops at an output whose consumed bytes
+stay the same. A developer can ask Collider to explain each decision.
 
-A task is identified by the content of the paths it declares it reads, taken
-from Git, and by declared environment facts: the role, the operating system
-release, and the pinned toolchains. Collider never measures the host to
-identify a task. Any machine can therefore compute the identity of any task of
-either role and fetch its product. Host facts are checked by `collider doctor`
-and recorded beside results, not hashed.
+GitHub Actions schedules work across machines. Collider schedules work
+within one machine. Protected main publishes reusable products to GHCR.
+Contributor jobs can exchange their own outputs within one workflow run.
+Publication consumes the exact products that passed verification.
 
-Remote state is GitHub's. Products and test results live in GHCR as OCI
-artifacts whose attestations are attached as OCI referrers and verified in
-process. Run evidence is a workflow artifact, and compiler state is the
-Actions cache. Machines share nothing else. Local state is one run directory
-per checkout and one per-account cache held under one size bound.
+## Why rebuild
 
-GitHub Actions schedules work across machines; Collider schedules it within
-one.
+The Swift implementation measured 50,310 source lines and 21,888 test lines
+when this work was planned. Across five protected-main runs, setup took
+198–332 seconds per verify job before any Nucleus work began. On the M2 Ultra
+a cold build took 25 seconds, and a change to the core interface took 12
+seconds for the executable and 34 seconds for the test build. These are
+baselines for the Go launcher and the hosted workflow. The setup measurements
+come from runs 48222798514, 48225726040, 48233138184, 48237474068, and
+48240516741. Measure the checkout, toolchain, module download, and Collider
+build separately so the comparison shows which costs the rewrite removes.
 
-## Why
+Go gives the checkout a compiler cache shared across invocations. Hosted
+runners remove the need for machine admission, build workers, and a
+machine-wide generation store. The rebuild retains the parts that establish
+correctness across machines: input identity, verified products, qualification
+of exact bytes, and evidence that survives a failed job.
 
-Collider is 50,310 lines of Swift source and 21,888 lines of tests. It changed
-in 129 commits over the two weeks before this plan, and a CI run of any of
-those revisions builds the Collider executable from scratch in every job.
-"Set up Collider" took 198–332 seconds per verify job across runs 48222798514,
-48225726040, 48233138184, 48237474068, and 48240516741, before any Nucleus
-work began. Locally on the M2 Ultra, a one-file edit rebuilds in about 3
-seconds. An interface change to `ColliderCore` takes 12 seconds for the
-executable and 34 seconds for the test build, and a cold build takes 25
-seconds. Every new clone, worktree, and Xcode update pays the cold build.
+## Phase 1 — Run the real launcher and executor
 
-Much of the engine served the self-hosted era, and hosted runners leave it
-without a purpose:
+Create one Go module at `collider/`. The shim finds the checkout from any
+subdirectory, selects the exact Go version recorded in the module with
+`GOTOOLCHAIN=goX.Y.Z`, and runs
+`go -C "$root/collider" build -o "$checkout_bin" ./cmd/collider` before
+executing the result. The binary path belongs to that checkout. Go decides
+whether compilation or linking is necessary. Setup bootstraps the pinned
+toolchain by checksum on hosts without Go and provisions each role's existing
+prerequisites. CI restores the Go module and build caches by host OS,
+architecture, and toolchain, with dependency-compatible restore keys.
 
-- a local envelope, provenance, qualification, and trust-domain store parallel
-  to the GHCR product store;
-- nine storage classes with retention planning and generation stores;
-- nested kernel locks with holder records written for a root-owned machine
-  lease;
-- scheduler lanes, critical-path priority, and duration estimates tuned for
-  one large machine;
-- run retention partitioned by source authority;
-- a protected-main source assertion that `actions/checkout` already
-  guarantees;
-- a diagnostics collector that selects runs from a shared store;
-- catalog stages and discovered inputs serving one caller;
-- the launcher's own source fingerprint.
+Build the executor around ordinary Go recipes and a validated DAG. Cobra
+owns the command tree. Use the Go standard library for process and filesystem
+operations, with the Unix and PTY packages for platform-specific operations.
+Give each tool invocation its working directory, declared environment, inputs,
+outputs, and cancellation path. Bound simultaneous work, give saturating
+commands exclusive CPU admission, and serialize writers to the same mutable
+tool scratch. On task failure, finish independent branches and report all
+failures and blocked dependents. An interrupt cancels the run, signals child
+process groups, and escalates on a second interrupt. Preserve terminal
+ownership for interactive children and the one-hour silence bound.
 
-The GHCR store, which is the part that matters, has its own defects:
+A run writes its plan, task events, logs, and summary to
+`.nucleus/runs/<run>/`. Keep active runs, the latest 20 completed runs, and
+the latest failure. Record interrupted runs after process death. Implement
+`status`, `runs`, `logs`, and `doctor` first. Preserve the TTY, append-only,
+machine-output, and Actions reporting contracts, including credential
+scrubbing, safe workflow annotations, and per-task failure groups.
 
-- nothing prunes GHCR;
-- verification shells out to `gh`, which setup does not install, so a machine
-  without it silently builds everything;
-- verifications run one at a time.
+Exercise the Go launcher directly in the rebuild checks until the Phase 5
+cutover. Swift continues to serve ordinary invocations during the port. Run
+Go tests on both roles as soon as the module exists.
 
-Go builds and type-checks this kind of program in seconds, and the Ubuntu
-26.04 and macOS 26 runner images carry Go 1.25 through 1.27.
-`golang.org/x/sys/unix` and `github.com/creack/pty` provide what
-`ColliderPlatformC` implements in C: `flock`, `clonefile`, `renamex_np`,
-`renameat2`, process groups, terminal size, and pseudo-terminals.
+**Gate.** Launch from nested directories in two worktrees with different
+Collider sources and confirm each executes its own code. Time the actual
+launcher with the production OCI and Sigstore dependency graph linked. Record
+cold setup, warm startup, and startup after a one-file edit separately. Warm
+`collider status` completes in under 200 ms on the M2 Ultra. After the edit
+the command starts within 3 seconds there and 15 seconds on a 4-vCPU hosted
+runner with warm caches. A graph with two independent failures reports both,
+and cancellation terminates its child groups and leaves readable run records.
 
-## What Collider Does
+## Phase 2 — Prove one SDK dependency chain across both roles
 
-The rebuilt Collider performs exactly this work.
+Port the Linux Skia artifact bundle and its consumption by the macOS SDK
+snapshot (`sdk.export`). Use the real SDK source closure and XCFramework
+input. During this phase the existing build may supply immutable prerequisites
+at their declared boundaries. The Go path owns production of the Linux bundle,
+consumption on macOS, and the reuse decision for both. Establish the following
+rules on this chain before porting the component catalog.
 
-- **Commands.** `setup`, `doctor`, `bootstrap`, `build`, `test`, `verify`,
-  `generate` and `adopt`, `package sdk`, `package linux-runtime`, `run`
-  (Linux), `check` (sanitizers), `benchmark`, `status`, `runs`, `logs`,
-  `clean`, and `skill`. The grammar keeps today's selectors and lanes, so
-  documents and muscle memory carry over.
-- **Components.** Each one drives its tools:
-  - prebuilt native dependencies (Skia, Hermes, the React Native C++ core),
-    fetched by fingerprint and built only on a miss;
-  - the Skia DEPS checkout and builds;
-  - the macOS native SDK and its test bundles;
-  - SDK packaging (XCFramework, Linux artifact bundle, source closure, DocC,
-    release bundle, consumer fixtures);
-  - the Linux build and test lanes, the release gate, and the compositor DRM
-    tests;
-  - CEF distributions;
-  - Wayland and Vulkan generation and verification;
-  - the Swift Android SDK and the Android library;
-  - the Linux runtime, its distribution packages, and their lifecycle
-    qualification;
-  - the development runtime and profiling tools behind `collider run`;
-  - sanitizers and benchmarks.
-- **Reuse across machines.** A task whose identity has an attested product or
-  passing result is not run again, on CI or on a developer machine.
-- **Offline Linux actions.** Every Linux command without declared network
-  access runs in its own network namespace.
-- **Reporting.** A live terminal view, durable per-task logs, a failure
-  summary, and GitHub Actions groups, annotations, and a step summary.
+### Derive task keys from effective inputs
 
-## Decisions and Their Costs
+A task key hashes a canonical, ordered encoding of its name, action semantics,
+arguments, declared role and tool inputs, effective source inputs, and the
+named output digests it reads. Filters, exclusions, and execution options that
+change a test's coverage enter its key. Ordering dependencies only determine
+when a task can run. Use source-relative paths and map build paths out of
+compiler outputs.
 
-- **Go, with few dependencies.** The dependencies are:
-  - `oras.land/oras-go/v2` for OCI;
-  - `github.com/sigstore/sigstore-go` for attestation bundles;
-  - `golang.org/x/sys`, `golang.org/x/term`, and `golang.org/x/sync`;
-  - `github.com/creack/pty`;
-  - `github.com/spf13/cobra` for the command tree the skill is generated from.
+- **Recipe changes.** Derive command arguments and output declarations from
+  the same values that drive execution. Include the source digests of the
+  action implementation and the shared helpers that shape its outputs or
+  verdict. Group those files by responsibility so a console edit leaves
+  package keys alone. Carry forward the explicit recipe revision where an
+  existing native-prebuilt fingerprint requires it. Expose the individual
+  inputs and consumed digests through `--explain-identity`.
+- **Git inputs.** Use Git tree entries for a clean checkout. Overlay
+  additions, deletions, file modes, symlinks, and effective working-tree bytes
+  for dirty paths, including new files selected by the recipe. An edit has
+  the same key before and after commit. Native
+  prebuilt lookup reads pinned gitlinks with the native sources absent.
+  A local build that consumes modified submodule bytes accounts for them.
+- **Role and tool inputs.** Keep the role baseline in the checkout. Declare
+  the OS, architecture, Xcode or Swift toolchain, NDK, and native package
+  inputs at the granularity the task reads. A compatibility baseline, such as
+  a prebuilt's supported Linux ABI, is an explicit recipe decision. Pin a
+  concrete build or package version where it can change output compatibility
+  or the meaning of a check. Setup and doctor check the declarations. Check
+  them before executing a miss or publishing a result. Record observed host
+  facts with the run. A foreign reader uses the producer role's declarations
+  even when its own installed toolchain differs.
+- **Swift manifests.** The root manifest selects shader resources with
+  `#if os(macOS)` and pkg-config declarations with `#if os(Linux)`. Evaluate
+  manifests on the owning role with its Swift toolchain and declared
+  environment. Export the normalized target, product, resource, and
+  dependency declarations as a small ordinary product. Its lookup key uses
+  the role, toolchain, evaluator semantics, and the contents of the workspace
+  manifest set. Define that set by the workspace's package roots and local
+  dependency directories, enumerable from Git on either host. Adding a local
+  package changes the set. Treat a manifest read outside the declared set as
+  an error naming the missing input. Each Swift task
+  consumes its own target closure, relevant source and resource bytes, and
+  applicable resolved pins. An unrelated change can refresh the manifest
+  product without invalidating every Swift task.
 
-  Go's types are weaker than Swift's: it has no enums with payloads, it has
-  nil, and nothing forces a caller to handle an error. The design keeps data
-  flat (a task is a struct of names, paths, and arguments), and hygiene runs
-  `gofmt`, `go vet`, and `go test`. The repository gains a third language
-  beside Swift and TypeScript.
-- **Recipes are Go code.** As today, build definitions are ordinary code with
-  no build language or rule ecosystem. A recipe declares tasks: a name, a
-  role, the paths it reads, the arguments that shape it, whether it needs the
-  network, whether it saturates the machine, its outputs, and a function that
-  runs it.
-- **Identity comes from declarations.** A task's digest is SHA-256 over:
-  - its name and declared arguments;
-  - the Git object IDs of its declared input paths;
-  - the digests of the products it consumes;
-  - its declared environment: role, OS release, the toolchains pinned in
-    `swift-sdk/toolchain-inputs.json`, the selected Xcode, and the package
-    names in `tools/linux-packages.txt`.
+### Resolve products before finalizing consumer keys
 
-  How the digest is computed:
-  - **Clean checkouts.** CI's are clean, so `git ls-tree` answers in
-    milliseconds.
-  - **Dirty development trees.** These add `git status --porcelain=v2 -z` and
-    `git hash-object` for the changed paths only.
-  - **Swift tasks.** Their inputs are the target closure, read from one
-    `swift package dump-package` per manifest set and cached by the manifests'
-    digest, plus `Package.resolved`.
+A producer key locates a result at
+`ghcr.io/nucleus-os/products:sha256-<task-key>`. Its verified config names
+the task key and the content digests of its output slots. Resolve producer
+metadata in dependency order, then form each consumer key from the slots
+it reads. Fetch payload layers only when a command or requested output needs
+them. This lets a fresh host plan with actual output digests without
+downloading every intermediate. A missing foreign product identifies the
+required producer and role. The owning role produces it.
 
-  The cost is that an Ubuntu package update on the runner image no longer
-  invalidates products. Ubuntu's stable-release updates keep ABI, and moving
-  the baseline is an explicit edit to a declaration. In return, a Mac computes
-  Linux identities and fetches Linux products directly. Role indexes, their
-  artifacts, and the `linux-host.environment` task are deleted.
-- **Tools own local incrementality.** There are two kinds of task:
-  - **Build-tree tasks** (`swift build` into a local scratch, Ninja builds)
-    always invoke their tool, which is incremental. CI skips such a task only
-    when every task that consumes it is already satisfied.
-  - **Result tasks** (tests, checks, packaging, prebuilts, downloads, SDK
-    artifacts) are skipped when their identity has a passing result locally or
-    an attested one in GHCR. `--force` reruns them.
-- **One remote store.** `ghcr.io/nucleus-os/products:sha256-<digest>` holds one
-  OCI manifest per task: output layers plus a result record as the config.
-  - **Attestation.** Protected-main CI alone publishes, and attests with
-    `actions/attest` and `push-to-registry`, so the attestation is an OCI
-    referrer of the manifest.
-  - **Verification.** Collider fetches the referrer with the manifest and
-    verifies it with sigstore-go against the Sigstore public-good trust root,
-    checking the repository, `.github/workflows/ci.yml`, and `refs/heads/main`.
-    Verification needs no `gh` and no GitHub API call, so the `GITHUB_TOKEN`
-    limit of 1,000 requests an hour never applies, and verifications run in
-    parallel.
-  - **Pruning.** A scheduled workflow deletes versions older than 30 days
-    unless the newest green protected-main run's tasks named them.
-- **Local state is two directories.**
-  - **The run directory.** `.nucleus/runs/<run>/` in the checkout holds
-    `events.jsonl`, one log per task, and `summary.json`. The newest 20 runs
-    and the newest failed run are kept.
-  - **The per-account cache.** `~/Library/Caches/Nucleus/Collider` on macOS,
-    `$XDG_CACHE_HOME/nucleus/collider` on Linux. It holds content-addressed
-    `downloads/` and `products/`, and tool scratch directories keyed by
-    checkout, role, and configuration. After each command that executes
-    tasks, the least recently used entries over one size bound are deleted.
-    `collider clean` empties it.
-- **One lock.** A command that executes tasks holds `flock` on the checkout's
-  `.nucleus/collider.lock`. Stores write through atomic renames, so checkouts
-  share them without locking. Inspection commands take no lock.
-- **Execution.**
-  - **Scheduling.** One process runs one goroutine per running task under
-    `errgroup`, limited to the machine's CPU count. A task declared to
-    saturate the machine runs alone. There are no lanes, priorities, or
-    duration estimates.
-  - **Children and cancellation.** Children run in their own process group.
-    The first interrupt cancels the run and signals each group with `SIGTERM`;
-    the second sends `SIGKILL`. A task silent for an hour is killed with its
-    group.
-  - **Failures.** A failed task blocks only its dependents, and the run
-    reports every failure, as the
-    [complete failure reporting plan](collider-complete-failure-reporting-plan.md)
-    requires.
-- **Offline Linux actions.** Every command without declared network access
-  runs under `bwrap --dev-bind / / --unshare-net`. Only acquisition tasks
-  declare the network: downloads, `swift package resolve`, `bun install`, and
-  the Skia DEPS fetch. macOS has no enforcement; the Linux job guards the
-  shared store.
-- **Reporting.**
-  - **Terminal.** A TTY gets a bounded live region of running tasks; other
-    output is append-only.
-  - **GitHub Actions** (`GITHUB_ACTIONS=true`). Each task's output streams
-    with its task prefix, a failed task's log follows in one group, and
-    compiler and test failures become `::error` annotations with file and
-    line. The markdown summary goes to `GITHUB_STEP_SUMMARY`.
-  - **Machine output.** Only inspection commands have it, through `--json`.
-    Run records stay JSONL, so the deferred [Collider UI](collider-ui-plan.md)
-    reads them.
-- **CI runs the source.** No job builds or caches a Collider executable. Each
-  job runs `collider` from the checkout with the Go that the `toolchain` line
-  in `go.mod` pins. An image's own Go fetches that exact toolchain when it
-  differs, and a job whose image carries no Go installs it from go.dev by
-  checksum. Each job restores `GOCACHE` from the Actions cache, keyed by
-  `go.sum` with a prefix restore key, which reuses every unchanged package.
-  `collider setup` replaces the Ubuntu-package half of `collider-setup.sh`. On
-  a developer machine, `collider-setup.sh` installs the pinned Go when it is
-  absent, installs the shim, and runs `collider setup`.
-- **Collider's own tests are `go test ./...`.** They run in the hygiene job
-  and at the start of the macOS job, which covers macOS-only code. They are
-  not tasks in the graph.
-- **Linux packaging stays verified.** The packages are plain tasks: payload,
-  family adapters, cohort, and lifecycle qualification, producing products
-  and results in the one store. The attestation is their provenance.
-  `ProductArtifactEnvelope`, qualification records, trust domains, and
-  generation stores are not carried.
-- **The skill is generated from the command tree.** A Go test compares the
-  checked-in skill with what `collider skill generate` writes.
+SwiftPM and Ninja keep mutable build trees local. A build tree runs its tool
+when a requested result needs work. Reusable boundaries export immutable
+products or a passing test record. Validate declared outputs on a hit and
+materialize requested files even when the producing action was skipped.
+Represent checks of live hardware or external state explicitly in the plan.
 
-## Phase 1: The Go Core and the Development Loop
+### Publish and verify on GHCR
 
-Create the Go module at `collider/`, with `go` and `toolchain` lines and
-`cmd/collider`, and the launcher the shim switches to in Phase 5:
-`go build -o <cache>/bin/collider ./collider/cmd/collider` followed by `exec`.
-`collider-setup.sh` installs the pinned Go when it is absent. Build:
+Use ORAS for registry operations and sigstore-go for verification. The
+admitted protected-main workflow pushes a manifest, attests the fully
+qualified repository and manifest digest, and attaches the bundle as an OCI
+referrer. The existing workflow supplies a batch of checksums. Registry
+publication with the pinned attestation action takes one OCI subject per
+invocation. Exercise a real producer for multiple subjects and measure the
+signing and upload cost before adopting the publication mechanism for the
+whole graph. Use the number of new products in a representative sweep to
+check that the measured signing cost fits the hosted workflow. If batching
+is needed, prove that each manifest can independently discover and verify
+its own signed subject before expanding the port.
 
-- the task graph;
-- the executor: process groups, cancellation, the silence bound, and running
-  past failures;
-- the console: terminal, append-only, and GitHub Actions modes;
-- the run directory and its retention;
-- `status`, `runs`, `logs`, and `doctor`.
+Readers resolve a tag once, then read by digest. Check the signature, trust
+root, provenance predicate, repository, workflow, ref, and exact manifest
+subject. Verify the config's task key, layer digests, and restored outputs.
+Verification runs in process with bounded concurrency and requires no
+`gh` executable. An interrupted upload stays unusable until the proof is
+available. Retrying publication is safe. Two successful builds under one
+task key that disagree on an output digest surface a reproducibility
+failure. Record misses, verification failures, and registry errors distinctly.
+Reject an unverified import. An owning role can rebuild it locally. A
+fetch-only or release operation fails with the product and reason.
 
-Until Phase 5, the Go program runs only as `go run ./collider/cmd/collider`
-from the checkout. Nothing in CI or the shim invokes it. A recipe change
-during the port lands in the Swift Collider and is ported with its component.
+**Gate.** Use fresh hosted macOS and Linux jobs with disjoint local stores.
 
-Gate: `go test ./...` passes on macOS and Linux. With Collider unchanged,
-`collider status` returns in under 200 milliseconds on the M2 Ultra. After a
-one-file change to Collider, the next command starts within 3 seconds there
-and within 15 seconds on a 4-vCPU hosted runner.
+1. Publish at least two real Go-produced manifests under the protected-main
+   workflow identity. From a fresh read-only job, resolve both by task key,
+   discover their referrers, verify them, and consume the Linux bundle in the
+   SDK. Record bytes transferred and time spent signing, looking up,
+   verifying, and materializing. A bundle for another manifest, workflow,
+   or ref fails verification. An interrupted publish can be completed and
+   verified on retry.
+2. Compare both hosts' keys and output-slot digests for the **whole selected
+   chain**, including the role-dependent Swift declarations. Repeat with no
+   other-role index and no foreign toolchain. Confirm Linux excludes the Metal
+   shaders and macOS includes them. An unchanged rerun fetches the expected
+   results and executes neither the producer nor the SDK export.
+3. Change a consumed leaf, an archive helper, a test-verdict helper, and a
+   console-only file independently. Name the expected misses before each run
+   and compare them with the explanations. An unchanged consumed output stops
+   invalidation. Exercise a dirty edit before and after commit and distinguish
+   a filtered passing test from the full suite.
 
-## Phase 2: Identity and the Product Store
+## Phase 3 — Port the catalog and prove local and contributor behavior
 
-Build:
+Port components in dependency order using the Phase 2 contracts. Cover Skia
+DEPS and native prebuilts (Skia, Hermes, React Native C++), CEF, Wayland and
+Vulkan generation, the Swift Android SDK and Android library, Linux build and
+test lanes including DRM, macOS native SDK and tests, the SDK source closure,
+XCFramework, Linux artifact bundle, DocC, release assembly and consumer
+fixtures. Include sanitizers, benchmarks, and the development runtime and
+profiling commands. Port the React Native work that exists at this phase under
+the [NitroUI platform plan](nitro-ui-platform-plan.md). Reconcile recipe
+changes made during the port against the live Swift catalog.
 
-- Git-derived input digests;
-- the declared environment;
-- Swift target closures from `dump-package`;
-- the local stores and their size bound;
-- digest-verified resumable downloads;
-- the GHCR client, with sigstore-go verification of referrer bundles;
-- the `bwrap` network namespace.
+Keep acquisition separate. Downloads resume and verify pinned digests. Bun,
+SwiftPM, and Skia resolve or fetch pinned dependencies before offline builds.
+Every Linux build command without declared network access runs under
+`bwrap --dev-bind / / --unshare-net`. Distribution image jobs receive their
+inputs from host acquisition. Preserve the native-prebuilt path that needs
+only gitlinks and skips the native source checkout on a hit.
 
-Tests use an in-process OCI registry. The new identity scheme shares nothing
-with the Swift Collider's, so every product republishes once after Phase 5.
+Each checkout admits one executing command with `flock`. Downloads and
+products are content-addressed in the account cache under
+`~/Library/Caches/Nucleus/Collider` on macOS and the XDG cache directory's
+`nucleus/collider` on Linux. Tool scratch belongs to
+a checkout, role, and configuration. Publish completed entries atomically.
+Hold a kernel-backed shared lease while an entry is being installed or used.
+Reclamation requires exclusive ownership of that entry, including the
+transition from lookup to use. After execution, reclaim idle entries in LRU
+order toward one byte budget. Retry deferred reclamation after active users
+finish. Component clean and account cache prune respect the same ownership.
+Inspection can run during a build.
 
-Gate: on one revision, a Linux task's identity computed on the M2 Ultra
-equals the identity the Linux machine computes. Collider verifies an existing
-protected-main attestation for an existing GHCR manifest in process, with no
-`gh` installed.
+Contributor jobs read protected-main products anonymously. For a changed
+foreign product, hand its manifest, digests, and payload to the dependent job
+as an artifact of the **same contributor run and revision**. This also carries
+changed role-specific manifest metadata. Imported results stay scoped to that
+run. Trusted publishing and release assembly accept only the protected-main
+evidence required by the [CI architecture](ci-architecture.md).
 
-## Phase 3: The Components
+**Gate.** Compare Go and Swift on the same revision on both roles. Check
+selected tasks, lane and filter coverage, generated files, SDK release file
+lists and content digests, and builds of real consumer fixtures. Identify
+allowed build metadata differences field by field. Run two worktrees while
+one builds and the other cleans or exceeds its cache budget, then kill an
+owner and verify that its unused entries become reclaimable. A contributor
+run that changes a Linux SDK payload builds the macOS sample against those
+new bytes with read-only permissions. It leaves the product store untouched.
 
-Port every component listed in What Collider Does except Linux packaging, as
-each exists when this phase runs. The React Native recipe follows the
-[NitroUI platform plan](nitro-ui-platform-plan.md): only what that plan still
-builds is ported. `collider verify --role macos` and `--role linux` run on
-developer machines.
+## Phase 4 — Qualify exact packages and preserve their evidence
 
-Gate: on one revision, the Go Collider's `verify` passes the same tasks on the
-M2 Ultra and on a Linux machine as the Swift Collider's. The two tools' SDK
-release bundles have the same file list and the same content digests,
-excluding recorded build metadata.
+Port the runtime prefix, payloads, Debian, RPM and Arch adapters, cohort
+assembly, packaging helpers, and lifecycle checks. A cohort names the
+immutable package digests. Each qualification is an ordinary result task
+whose inputs identify the exact candidate cohort, previous cohort for an
+upgrade or downgrade, distribution image, architecture, capabilities, and
+test procedure. Its result records what passed. Release assembly verifies
+that the required results cover the exact bytes it will distribute. Physical
+GPU, DRM, and benchmark evidence stays tied to the tested products and the
+actual hardware under the [hosted CI plan](hosted-ci-plan.md).
 
-## Phase 4: Linux Packaging and Qualification
+Prune GHCR by reachability. Retain the products referenced by protected-main
+revisions in the last 90 days, the latest green sweep, published releases,
+and supported rollback cohorts. Record those roots durably as immutable
+manifest digests, including hits reused from previous runs. Follow them to
+the required products, layers, qualification results, and attestation
+referrers. Protect in-flight publications. A missing or incomplete root
+inventory stops deletion. The scheduled collector reports the proposed
+deletions before its first destructive run.
 
-Port the runtime prefix, the payloads, the Debian, RPM, and Arch adapters, the
-cohort, and lifecycle qualification as plain tasks. The three helper
-executables become packages of the one Go module.
+**Gate.** On each distribution, install, upgrade, downgrade, remove, and
+reinstall the exact cohort. Reject evidence for another package digest,
+baseline, or distribution. Exercise collection on an isolated registry
+containing an old release, a rollback cohort, a shared dependency, an
+unreferenced product, and an interrupted upload. Re-fetch retained products
+and verify their attestations and qualifications after collection. Compare the
+production dry run with the retained release inventory before enabling it.
 
-Gate: the package cohort builds and its install, upgrade, downgrade, removal,
-and reinstall qualification passes on a Linux machine.
+## Phase 5 — Replace the Swift Collider
 
-## Phase 5: Cut Over
+Switch the installed shim, role jobs, cross-role consumers, contributor
+verification, SDK assembly, and hygiene to the Go module. Use the existing
+protected-main admission and publication boundaries. Remove the role-index
+handoff once **every** cross-role consumer resolves its verified inputs on a
+fresh host. New task keys get products through ordinary execution on the
+owning role. Budget for the first cold sweep.
 
-1. **Workflows.**
-   - The role jobs, the cross-role SDK job, and contributor verification run
-     the Go Collider.
-   - The Collider executable cache, its save step, and the setup build are
-     deleted. `GOCACHE` is restored from the Actions cache.
-   - `.nucleus/runs` uploads with `if: always()`.
-   - Products are attested with `push-to-registry`.
-   - A scheduled workflow prunes GHCR.
-   - Hygiene runs `gofmt`, `go vet`, and `go test ./...`.
-   - The allowed-actions list gains only what these steps use.
-2. **Deletions.**
-   - The Swift Collider: `collider/Package.swift`, `collider/Package.resolved`,
-     `collider/Sources`, `collider/Tests`, `collider/engine`, and
-     `collider/linux-host`.
-   - `tools/collider-launcher.sh`; the shim runs the Go launcher.
-   - `tools/ci-diagnostics.py` and its test.
-   - The broken package-list step of `hosted-runner-probe.yml`.
-   - The Collider entries in Swift formatting.
-   - The three plans this one supersedes, with every reference to them.
-3. **Guides.** `CLAUDE.md` replaces the rule that runs both `swift test`
-   packages with `go test ./...` in `collider/`. The Collider skill is
-   regenerated.
-4. **Documents.**
-   - [Collider architecture](collider-architecture.md) is rewritten for the Go
-     tool and absorbs [Collider build storage](collider-build-storage-architecture.md),
-     which is deleted.
-   - The [CI architecture](ci-architecture.md) follows the new workflows.
+Preserve the supported CLI selectors, lanes, dry run, task and graph
+inspection, identity explanations, rebuild and reproduction checks, run and
+log inspection, and component clean. Generate the Collider skill from the
+Cobra tree and verify it in Go tests. Update callers and the command reference
+together for deliberate grammar changes. Run `gofmt`, `go vet ./...`, and
+`go test ./...` from the module, covering platform-specific code on each
+role. Remove the two Swift Collider packages, obsolete host helpers, launcher
+fingerprint and executable cache, and their hygiene rules. Update the root
+agent guide and setup instructions.
 
-Gate: a protected-main run passes on the Go Collider. A protected-main run of
-an unchanged revision completes in under five minutes from admission, which is
-the gate of Phase 8 of the [hosted CI plan](hosted-ci-plan.md).
+Simplify diagnostic selection to the current checkout and attempt. Keep a
+collector runnable after the Collider process dies. It scrubs and bounds
+run records, captures eligible macOS crash reports, reports omissions, and
+uploads independently of the job outcome under the existing
+[diagnostic artifact contract](ci-diagnostic-artifacts-contract.md). Replace
+the current collector only when the replacement passes those tests.
 
-## Phase 6: Spread Work Across Hosted Runners
+Update the [Collider architecture](collider-architecture.md), absorb its
+[storage contract](collider-build-storage-architecture.md), and align the CI,
+hosted, contributor, and Linux distribution documents with the verified
+behavior. Remove the superseded [Swift architecture simplification](collider-architecture-simplification-plan.md),
+[derived declarations](collider-derived-declarations-plan.md), and
+[planning latency](collider-planning-latency-plan.md) plans and their references.
 
-The free plan runs 20 concurrent jobs, five of them macOS. A macOS runner has
-three M1 cores and 7 GB; a Linux runner has four vCPUs and 16 GB. Measure each
-role job's critical path from its run records, then do three things:
+**Gate.** A full protected-main sweep passes from cold Go product state.
+A second sweep on fresh runners at the same revision completes in under five
+minutes from admission and reports each fetch, execution, and explicit
+always-run reason. A third sweep with one changed leaf executes the predicted
+tasks and demonstrates where invalidation stops. Release assembly consumes
+the verified artifacts without rebuilding. Kill Collider mid-task in a hosted
+check and inspect the uploaded bundle for the interrupted run, scrubbed logs,
+and an eligible crash report or an explicit omission. Confirm diagnostics
+also survive a failure before the task graph starts.
 
-- **Shard.** Split independent subgraphs into matrix jobs that
-  `collider ci matrix` emits. Each shard runs `collider verify --shard` and
-  exchanges products through GHCR.
-- **Keep macOS to macOS.** The macOS job keeps only work that must run on
-  macOS.
-- **Bound the compiler caches.** Only protected-main runs save them, one entry
-  per role, and the previous entry is deleted after each save so the
-  repository stays inside the free 10 GB.
+## Phase 6 — Use hosted concurrency where it shortens the build
 
-Gate: the wall-clock time of a full protected-main run is recorded against
-Phase 5's baseline. A shard that does not shorten the critical path is merged
-back.
+Use Phase 5 run records to compare cold, unchanged, and leaf-change sweeps.
+Measure queue and setup time, CPU, peak memory, compiler-cache transfers,
+attestation work, and time on the critical path. Move portable work off macOS
+where its inputs and consumers permit. Split a role into matrix jobs only
+where independent work saves more elapsed time than the extra setup and
+product transfers cost. Generate shard selection from the same task graph.
+Keep compiler-cache writes within the repository budget and restrict shared
+cache writes to protected main.
 
-## Plans This Replaces
+**Gate.** Record before-and-after timings for the same workloads, with
+equivalent runner and cache conditions. Keep the simplest job layout that
+improves the measured critical path and still meets the unchanged and
+changed-input gates. A single job per role is a complete outcome when it
+wins that comparison.
 
-- [Collider architecture simplification](collider-architecture-simplification-plan.md),
-  [Collider derived declarations](collider-derived-declarations-plan.md), and
-  [Collider planning latency](collider-planning-latency-plan.md) are
-  superseded. Their remaining work changes the Swift Collider that Phase 5
-  deletes.
-- The [hosted CI](hosted-ci-plan.md), [contributor CI](contributor-ci-plan.md),
-  [prebuilt native dependencies](prebuilt-native-dependencies-plan.md), and
-  [complete failure reporting](collider-complete-failure-reporting-plan.md)
-  plans stay active. Their gates run on whichever Collider is current. Their
-  behavior is a requirement of this plan, not a phase of it.
+The [native prebuilt](prebuilt-native-dependencies-plan.md),
+[complete failure reporting](collider-complete-failure-reporting-plan.md),
+[contributor CI](contributor-ci-plan.md), and
+[Linux distribution](linux-package-distribution-and-update-plan.md) plans
+retain ownership of their product and qualification gates. Recheck the
+remaining phases against each completed phase's evidence before proceeding.

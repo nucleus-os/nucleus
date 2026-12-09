@@ -211,9 +211,10 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    of the hosted CI plan follows it.
 2. Complete the [Collider Go rebuild](collider-go-rebuild-plan.md): Collider
    becomes a Go program that every machine and CI job runs from its checkout
-   through Go's build cache, identifies tasks from Git and declared
-   environments so any machine fetches any role's attested products from
-   GHCR, and drops the self-hosted era's stores, locks, lanes, and records.
+   through Go's build cache. Prove verified reuse from a Linux SDK producer
+   to its macOS consumer before porting the catalog. Gate cutover on exact
+   package qualification, crash evidence, and measured unchanged and
+   changed-input sweeps.
 3. Complete the [hosted CI plan](hosted-ci-plan.md): probe the hosted runners,
    build the Linux role natively, identify host work
    and tests by what they read and retire forced tasks, fetch products by task
