@@ -459,6 +459,27 @@ jobs:
       - name: Check React Native and shell hygiene
         run: tools/check-hygiene.sh react-native shell
 
+  collider-go:
+    needs: admission
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out the admitted revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.admission.outputs.revision }}
+          persist-credentials: false
+      - name: Check the Go module and launcher
+        run: |
+          tools/collider-go-launcher.sh --go-tool vet ./...
+          tools/collider-go-launcher.sh --go-tool test -race ./...
+          tools/collider-go-launcher.sh doctor
+          (cd collider/cmd && ../../tools/collider-go-launcher.sh status)
+
   # Publishes the verified SDK to nucleus-os/nucleus-sdk. The verifying jobs
   # never hold the publication credential, and the credential is a GitHub App token minted per run, scoped
   # to that one repository's contents, and available only through the

@@ -1,6 +1,6 @@
 # Collider Go rebuild plan
 
-Status: active. No phase has started.
+Status: active. Phase 1 is in progress.
 
 ## Invariant
 
