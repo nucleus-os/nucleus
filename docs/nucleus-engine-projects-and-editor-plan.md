@@ -38,7 +38,10 @@ Agents work with the same files as people, and the engine release carries an
 agent skill describing the project layout and the engine's TypeScript and
 Swift API.
 
-The editor is a NucleusUI application. A project always runs in its project
+The editor is a NitroUI application on NucleusUI, as the
+[code editor plan](nucleus-code-editor-plan.md) defines: React components for
+its windows and panels, and native views for code, terminals, and the
+viewport. A project always runs in its project
 runtime: the engine binary with the project's native modules linked in and its
 JavaScript bundle. The editor hosts that runtime as a separate process in
 development mode, shows its windows through shared GPU textures, and controls
@@ -102,11 +105,12 @@ through one JSON summary.
 The editor shell builds on the workspace windows of Phase 5 of the
 [Nucleus code editor plan](nucleus-code-editor-plan.md): the viewport, scene
 view, hierarchy, inspector, and asset browser are pane items beside code
-editors and terminals. The editor opens a project, builds its runtime, and
+editors and terminals. The hierarchy, inspector, and asset browser are React
+components; the viewport and scene view are native views. The editor opens a project, builds its runtime, and
 launches it in development mode with its windows offscreen.
 Each application window renders into a shared texture (an IOSurface on macOS,
 a DMA-BUF on Linux) synchronized by a shared fence, which the editor shows in
-an `ExternalImageView` as a viewport and to which it forwards input over the
+an `ExternalImageView`, hosted as a native view, as a viewport and to which it forwards input over the
 editor channel. The texture and fence cross processes as platform objects: on
 Linux as file descriptors over the editor channel's Unix socket, and on macOS
 as Mach ports and XPC objects (`IOSurfaceCreateMachPort`,

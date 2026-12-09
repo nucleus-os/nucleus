@@ -158,9 +158,11 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    fonts, and a minimap, tree-sitter syntax, project search, workspace
    windows of code editors and terminals, version control,
    each language's own server for Swift, C++, TypeScript, Slang, and JSON,
-   build and test diagnostics, and lldb-dap and `js-debug` debugging.
-   Its buffer and syntax phases need no UI. Phases 1 through 6 depend on no
-   engine phase; Phase 7 follows projects and editor Phase 1, and Phases 8
+   build and test diagnostics, and lldb-dap and `js-debug` debugging, in a
+   NitroUI application whose text, terminals, and viewport are native views.
+   Its buffer and syntax phases need no UI; its workspace windows follow
+   Phases 5 through 9 of the NitroUI platform plan. Phases 1 through 6 depend
+   on no engine phase; Phase 7 follows projects and editor Phase 1, and Phases 8
    and 9 follow its Phase 4.
 8. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
    projects as NitroUI applications built without a Nucleus checkout,

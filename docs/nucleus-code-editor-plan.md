@@ -10,7 +10,10 @@ bring text input to both hosts; the
 [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md),
 whose commands, windows, views, and frame-time report it uses; and Phase 3 of
 the [Nucleus terminal plan](nucleus-terminal-plan.md), whose glyph-run command
-it draws through. Phase 5 hosts terminals once the terminal plan is complete.
+it draws through. Phase 5 follows Phases 5 through 9 of the
+[NitroUI platform plan](nitro-ui-platform-plan.md), which bring NitroUI's
+desktop pointer, keys, focus, menus, windows, and accessibility, and hosts
+terminals once the terminal plan is complete.
 Phases 1 through 6 depend on no engine phase. Phase 7 follows Phase 1 of the
 [engine projects and editor plan](nucleus-engine-projects-and-editor-plan.md),
 Phase 8 its Phases 2 and 4, and Phase 9 its Phase 4, Phase 3 of the
@@ -33,6 +36,17 @@ C++, and C, in a project's `native/` package, and TypeScript, TSX, and
 JavaScript, in its NitroUI application and Nitro specs. Then
 Slang for shaders, JSON for `package.json` and `tsconfig.json`, and Markdown.
 
+**A NitroUI application over native text.** The editor application is a
+NitroUI application on NucleusUI. Its windows, panes, tabs, file tree,
+finder, palette, settings, and the engine editor's panels are React
+components. The code editor surface, the terminal, and the engine viewport
+are NucleusUI views that NitroUI hosts as native views, because their input
+must never wait on JavaScript: a keystroke, an input-method composition, a
+terminal's input, and the viewport's input are handled on the native side,
+and the frame budget below holds while the JavaScript thread is busy. The
+editor is developed with NitroUI's dev server and Fast Refresh, and ships as
+Hermes bytecode, as exported games do.
+
 The component is part of the engine's closed tier under the
 [engine product boundary plan](nucleus-engine-product-boundary-plan.md):
 targets of the engine repository's root package, compiled with the engine's
@@ -46,13 +60,14 @@ none of it, and no exported game links it:
 - `CodeSyntax`: tree-sitter, syntax maps, and language definitions with their
   queries;
 - `CodeEditorView`: the NucleusUI view, its display map, layout, drawing, and
-  input;
+  input, which NitroUI hosts as the `CodeEditor` native view;
 - `LanguageClient`: the Language Server Protocol client;
 - `DebugAdapterClient`: the Debug Adapter Protocol client;
 - `EditorWorkspace`: workspaces, with their worktree, buffer store, search,
-  version control, server and debug-session registries, and the windows,
-  panes, and tabs that hold code editors, terminals, and the engine editor's
-  panels.
+  version control, and server and debug-session registries, exposed to the
+  editor's React application as Nitro modules; the windows, panes, and tabs
+  that hold code editors, terminals, and the engine editor's panels are that
+  application's components.
 
 **Instances.** A workspace is one open project or addon directory. It owns one
 buffer per file, shared by every view of that file in every window, and one
@@ -95,8 +110,14 @@ still never builds, cooks, or runs project code.
   need a rope, line layout cached per display line, and a display map, so the
   code editor's types serve only source.
 - **No web editor.** Monaco or VS Code inside CEF would put a second text
-  stack, a JavaScript UI, and Chromium's memory and input latency into the
-  engine editor, sharing no drawing or input-method path with `TerminalView`.
+  stack and Chromium's memory and input latency into the engine editor,
+  sharing no drawing or input-method path with `TerminalView`.
+- **React composes; native views type.** The editor's shell is React because
+  it is layout and state, which Fast Refresh changes in place, and because it
+  makes the editor NitroUI's largest desktop application, exercising the
+  platform's pointer, keys, focus, menus, windows, lists, and accessibility
+  under real load. Text, terminals, and the viewport stay native, where input
+  latency and frame time are decided.
 - **Each language's own server.** sourcekit-lsp, clangd, TypeScript's native
   server, ESLint's server, slangd, and VS Code's JSON server are each built
   for their language. Phase 7 maps them.
@@ -309,9 +330,9 @@ provisional states.
 
 `EditorWorkspace` opens a project or addon directory. Its worktree indexes the
 files under the root, honours `.gitignore`, skips the directories the
-project's build writes, and stays current through FSEvents on macOS and inotify on Linux. A
-file tree shows it in an `OutlineView`, and a fuzzy finder matches paths by
-segment.
+project's build writes, and stays current through FSEvents on macOS and
+inotify on Linux. A file tree component lists it, and a fuzzy finder matches
+paths by segment, both reading the worktree through its Nitro module.
 
 The buffer store holds one buffer per canonical path. A file changed on disk
 reloads into its buffer through Phase 1's line diff when the buffer has no
@@ -339,19 +360,21 @@ buffer shows the disk version for resolution.
 
 ## Phase 5 — Build workspace windows
 
-The editor application, the engine repository's executable target
+The editor application, the engine repository's NitroUI application
 `tools/editor`, is a single-instance application under Phase 3 of the
 foundations plan: one process per login session holds every window, and
 launching it with a project opens or raises that project's window in the
-running process. Its workspace windows form a `WindowGroup` whose value names a
+running process. Each workspace window is a NitroUI window whose value names a
 window and its workspace, so a command opens another window over the same
 workspace.
 
-A workspace window's content is a tree of `SplitView`s whose leaves are
-`TabView` panes. A tab holds an item: a code editor; a terminal, which is a
-`TerminalView` over a `TerminalSession` of its own started in the workspace
-root; or, from Phase 3 of the projects and editor plan, an engine panel such
-as the viewport or the inspector. An item is the tab's model: a code editor
+A workspace window's content is a React tree of split views whose leaves are
+tabbed panes, over NucleusUI's `SplitView` and `TabView`. A tab holds an
+item: a code editor, the `CodeEditor` native view; a terminal, the
+`TerminalView` native view over a `TerminalSession` of its own started in the
+workspace root; or, from Phase 3 of the projects and editor plan, an engine
+panel such as the viewport, a native view, or the inspector, a React
+component. An item is the tab's model: a code editor
 item holds its multibuffer and its selections, scroll position, and folds as
 anchors, and a terminal item holds its session, so a tab moved to another
 window builds its view there and keeps its state. A window holds any number of
@@ -378,7 +401,8 @@ are one JSON file, applied live.
 
 Gate: in two windows over one project, each holding code editors and
 terminals, an edit in one window appears in the other window's view of that
-file in the same frame; a code editor tab dragged between windows keeps its
+file in the same frame; with the JavaScript thread held busy, typing in a code
+editor and a terminal still meets the frame budget; a code editor tab dragged between windows keeps its
 selections, scroll position, and folds, and a dragged terminal keeps its
 process; closing one window leaves the other's servers and terminals running;
 a reopened project restores its layout; a compiler error path printed in a
