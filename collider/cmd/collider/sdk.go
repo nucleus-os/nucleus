@@ -48,3 +48,17 @@ func skiaArchiveCommand() *cobra.Command {
 	command.Flags().StringVar(&tool, "ar", "llvm-ar", "Archive tool with MRI support")
 	return command
 }
+
+func skiaHeadersCommand() *cobra.Command {
+	var clang string
+	command := &cobra.Command{
+		Use:   "linux-skia-headers SKIA_HEADERS SWIFT_INCLUDE OUTPUT BRIDGE...",
+		Short: "Export the Skia and Swift headers read by the SDK bridges",
+		Args:  cobra.MinimumNArgs(4),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return sdk.DiscoverSkiaHeaders(cmd.Context(), clang, args[0], args[1], args[2], args[3:], cmd.ErrOrStderr())
+		},
+	}
+	command.Flags().StringVar(&clang, "clang", "clang++", "Clang C++ compiler")
+	return command
+}

@@ -13,7 +13,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -52,7 +51,7 @@ func AssembleLinuxSkia(headers string, libraries map[string]string, destination 
 	}
 	headerPaths := make([]string, 0, len(skiaHeaderRoots))
 	for _, root := range skiaHeaderRoots {
-		info, err := os.Stat(filepath.Join(headers, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(root, "include"), "/"))))
+		info, err := os.Stat(filepath.Join(headers, skiaHeaderRelative(root)))
 		switch {
 		case err == nil && info.IsDir():
 			headerPaths = append(headerPaths, root)
