@@ -566,8 +566,9 @@ inputs, so a changed package recompiles only the jobs whose inputs changed. Like
 ccache, it makes a rebuild faster and never decides whether a task is current;
 task identity still does.
 
-Status: implemented on stock toolchains for every target except C++-interop
-Swift targets; protected main's run is the gate.
+Status: implemented on stock toolchains; Swift caching is off on macOS until
+the CI image's Xcode carries Swift 6.4.4 (C++ interop, below); protected main's
+run is the gate.
 
 Mechanism. swift-build reads its feature flags and user defaults from the
 process environment, and SwiftPM hosts swift-build in process, so Collider's
@@ -583,17 +584,18 @@ storage, and CI persists it through the Actions cache beside the ccache
 directories, keyed by role part and toolchain. No SwiftPM or swift-build fork
 is involved.
 
-C++ interop. swift-build builds a Swift target whose flags carry
-`-cxx-interoperability-mode=default` with implicit modules, and therefore
-uncached, unless the build setting `_SWIFT_EXPLICIT_MODULES_ALLOW_CXX_INTEROP`
-is set (`swiftExplicitModuleBuildEnabled`, rdar://122829880). Nothing a stock
-SwiftPM accepts sets a build setting, so those targets, most of the runtime,
-compile uncached. The gate is a default, not a known caching defect: the
-toolchains cache explicit C++-interop compiles correctly (the probe below), and
-swift-build briefly documented the setting as public in May 2025 before
-reverting that. Closing the gap is an upstream change: a swift-build feature
-flag allowing explicit modules with C++ interop, beside the three above, which
-the same environment then sets.
+C++ interop. Xcode 27's swift-build builds C++-interop Swift targets with
+explicit modules too, so they are cached like the rest. Before Swift 6.4.4
+(swiftlang/swift `ac55e1cc48`, "Avoid spurious `libcxxshim.modulemap will be
+ignored` warnings"), a cached C++-interop compile adds the libcxxshim module map
+to its own Clang invocation and then warns that a cached compile ignores module
+maps (`module_map_ignored`). The warning has no diagnostic group, and every
+Nucleus and Collider target treats warnings as errors, so on Xcode 27.1 and
+27.2 (Swift 6.4.2) those compiles fail. macOS therefore leaves
+`EnableSwiftExplicitModulesByDefault` and `EnableSwiftCachingByDefault` unset;
+Clang caching stays on. Both return when the CI image's Xcode carries Swift
+6.4.4. Linux's swift.org 6.4.3 toolchain has no such failure and keeps Swift
+caching.
 
 The opening probe passed on both roles' toolchains. Xcode 27's toolchain and
 swift.org 6.4.3's Ubuntu 26.04 toolchain both declare `compilation-caching` in

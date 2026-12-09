@@ -375,12 +375,18 @@ package struct WorkspaceContext: Sendable {
         // explicit modules, which caching requires, Swift and Clang job
         // caching, and the store the jobs are cached in. Like ccache, the
         // store makes a rebuild faster and never decides whether a task is
-        // current. swift-build still builds C++-interop Swift targets with
-        // implicit modules, and so uncached, unless the build setting
-        // `_SWIFT_EXPLICIT_MODULES_ALLOW_CXX_INTEROP` is set, which nothing
-        // a stock SwiftPM accepts can do.
+        // current.
+        //
+        // macOS leaves Swift caching off until its Xcode carries Swift 6.4.4.
+        // Before swiftlang/swift ac55e1cc48, a cached C++-interop compile adds
+        // the libcxxshim module map itself, then warns that a cached compile
+        // ignores it (`module_map_ignored`, which has no diagnostic group),
+        // and warnings are errors here. Xcode 27.2 carries Swift 6.4.2; turn
+        // these back on for macOS when the CI image's Xcode carries 6.4.4.
+        #if !os(macOS)
         environment["EnableSwiftExplicitModulesByDefault"] = "YES"
         environment["EnableSwiftCachingByDefault"] = "YES"
+        #endif
         // swift-build caches Clang jobs through the CAS object-file backend,
         // which writes only Mach-O; elsewhere ccache caches C and C++.
         #if os(macOS)
