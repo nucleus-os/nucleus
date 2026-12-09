@@ -1,8 +1,10 @@
 package cache
 
 import (
+	"bufio"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -95,5 +97,65 @@ func TestUseReinstallsAnEntryThatFailsValidation(t *testing.T) {
 	defer lease.Release()
 	if data, _ := os.ReadFile(lease.Path); string(data) != "second" {
 		t.Fatalf("got %q", data)
+	}
+}
+
+// TestMain lets the test binary stand in for a Collider process that holds
+// an entry, or dies installing one.
+func TestMain(m *testing.M) {
+	if root := os.Getenv("CACHE_TEST_OWNER"); root != "" {
+		store := At(root)
+		ctx := context.Background()
+		if _, err := store.Use(ctx, "held", exists, write("0123456789")); err != nil {
+			os.Exit(2)
+		}
+		_, _ = store.Use(ctx, "partial", exists, func(staging string) error {
+			if err := os.WriteFile(staging, []byte("half"), 0600); err != nil {
+				return err
+			}
+			os.Stdout.WriteString("ready\n")
+			select {}
+		})
+		os.Exit(3)
+	}
+	os.Exit(m.Run())
+}
+
+// A killed owner's leases end with it: the entry it used and the staging it
+// was installing become reclaimable, and the next user installs afresh.
+func TestAKilledOwnersEntriesBecomeReclaimable(t *testing.T) {
+	root := t.TempDir()
+	store := At(root)
+	owner := exec.Command(os.Args[0], "-test.run=^$")
+	owner.Env = append(os.Environ(), "CACHE_TEST_OWNER="+root)
+	stdout, err := owner.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Process.Kill()
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("owner: %q, %v", line, err)
+	}
+	staging := stagingPath(filepath.Join(root, "partial"))
+	if total, err := Prune(0, store); err != nil || total != 10 || !exists(staging) {
+		t.Fatalf("while the owner lives: total %d, %v; staging %t", total, err, exists(staging))
+	}
+	if err := owner.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = owner.Wait()
+	if total, err := Prune(0, store); err != nil || total != 0 || exists(staging) || exists(filepath.Join(root, "held")) {
+		t.Fatalf("after the owner died: total %d, %v; staging %t", total, err, exists(staging))
+	}
+	lease, err := store.Use(context.Background(), "partial", exists, write("whole"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Release()
+	if data, _ := os.ReadFile(lease.Path); string(data) != "whole" {
+		t.Fatalf("reinstalled %q", data)
 	}
 }

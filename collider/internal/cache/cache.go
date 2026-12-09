@@ -29,7 +29,10 @@ var Sections = []string{"downloads", "git", "products", "swift-android-sdk"}
 
 // lockSuffix names an entry's lock file, which persists so admission and
 // eviction always coordinate on one inode.
-const lockSuffix = ".lock"
+const (
+	lockSuffix    = ".lock"
+	stagingSuffix = ".install"
+)
 
 // Root is the account cache directory.
 func Root() (string, error) {
@@ -116,12 +119,18 @@ func (s Store) Use(ctx context.Context, name string, valid func(path string) boo
 	}
 }
 
+// install stages an entry beside it and renames it into place. The caller
+// holds the entry exclusively, so its staging path is its own; an installer
+// that died left it behind, and the next installer or prune removes it.
 func (s Store) install(path string, install func(string) error) error {
 	if err := os.RemoveAll(path); err != nil {
 		return err
 	}
-	staging, err := os.MkdirTemp(s.root, ".install-")
-	if err != nil {
+	staging := stagingPath(path)
+	if err := os.RemoveAll(staging); err != nil {
+		return err
+	}
+	if err := os.Mkdir(staging, 0700); err != nil {
 		return err
 	}
 	defer os.RemoveAll(staging)
@@ -194,10 +203,20 @@ func Entries(stores ...Store) ([]Entry, int64, error) {
 	return entries, total, nil
 }
 
+func stagingPath(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+stagingSuffix)
+}
+
 // Prune reclaims idle entries of the stores, least recently used first,
-// until they fit budget. An entry in use is skipped; a later prune reclaims
-// it once its users finish. It returns the bytes the stores still hold.
+// until they fit budget, and the staging an installer that died left behind.
+// An entry in use is skipped; a later prune reclaims it once its users
+// finish. It returns the bytes the stores still hold.
 func Prune(budget int64, stores ...Store) (int64, error) {
+	for _, store := range stores {
+		if err := store.reclaimStaging(); err != nil {
+			return 0, err
+		}
+	}
 	entries, total, err := Entries(stores...)
 	if err != nil {
 		return 0, err
@@ -273,4 +292,37 @@ func diskSize(path string) (int64, error) {
 		return nil
 	})
 	return size, err
+}
+
+// reclaimStaging removes the staging of every entry no installer holds.
+func (s Store) reclaimStaging() error {
+	listing, err := os.ReadDir(s.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, item := range listing {
+		name, ok := strings.CutSuffix(item.Name(), stagingSuffix)
+		if !ok || !strings.HasPrefix(name, ".") {
+			continue
+		}
+		path := filepath.Join(s.root, strings.TrimPrefix(name, "."))
+		file, err := os.OpenFile(path+lockSuffix, os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return err
+		}
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			err = os.RemoveAll(stagingPath(path))
+		} else if errors.Is(err, syscall.EWOULDBLOCK) {
+			err = nil
+		}
+		file.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
