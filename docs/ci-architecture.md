@@ -46,9 +46,8 @@ through the run's artifacts, which never reach the store.
 
 - `collider` tests Collider and its launcher on both roles with the race
   detector, and reports each runner against its role.
-- `hygiene` runs `tools/check-hygiene.sh` over the whole tree on Linux, whose
-  image Swift is the pinned release, so its swift-format formats as every
-  developer's does.
+- `hygiene` runs `tools/check-hygiene.sh` over the whole tree on Linux with
+  the pinned Swift, so its swift-format formats as every developer's does.
 - `plan` runs `collider ci jobs`: it derives every key without building and
   divides the tasks that are not hits among jobs by role and build group, so
   every task falls in exactly one job and only jobs with work run. An
