@@ -408,11 +408,12 @@ the same commands CI runs. Its toolchains may differ from the declared role:
 - Fetching is unchanged: a declared key the product store holds is a hit on
   any host, so an unedited checkout builds nothing.
 
-`collider setup` installs what the host's role declares: on Ubuntu 26.04 the
-packages through apt and the pinned swift.org toolchain through its
-installer, and on macOS it reports the Xcode to select. It changes nothing a
-developer did not ask for. A Linux development host is Debian-based, because
-its observed facts are dpkg's versions; another distribution fails clearly.
+`collider setup` compares the host with its role's declarations and names
+the commands that close each difference; `collider setup --install` runs
+them on Linux, installing the packages through apt and the pinned swift.org
+toolchain through its installer. On macOS it names the Xcode to select. A
+Linux development host is Debian-based, because its observed facts are
+dpkg's versions; another distribution fails clearly.
 
 **Gate.** On a Mac whose Xcode differs from the declaration, an edit to a
 core source reruns exactly the lanes that compile it under observed keys, an

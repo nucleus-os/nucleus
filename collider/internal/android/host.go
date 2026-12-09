@@ -69,7 +69,7 @@ func Host(name, manifest, prebuilt string) task.Task {
 			if err := swiftpkg.CheckLocalPackages(ctx, env.Workspace); err != nil {
 				return nil, err
 			}
-			ndk, err := env.Baseline.AndroidNDK()
+			ndk, _, err := env.Baseline.AndroidNDK()
 			if err != nil {
 				return nil, err
 			}

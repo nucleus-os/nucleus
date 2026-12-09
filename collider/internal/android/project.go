@@ -44,7 +44,7 @@ func Project(name, host string) task.Task {
 			return identity.Inputs{Sources: sources, Consumed: map[string]string{"host": digest}}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			ndk, err := env.Baseline.AndroidNDK()
+			ndk, _, err := env.Baseline.AndroidNDK()
 			if err != nil {
 				return nil, err
 			}

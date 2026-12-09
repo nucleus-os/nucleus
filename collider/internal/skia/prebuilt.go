@@ -258,7 +258,7 @@ func Prebuilt(platform Platform) task.Task {
 			}
 			directories := Directories{Source: source, Build: filepath.Join(directory, "out")}
 			if slices.Contains(platform.Tools, role.AndroidNDKTool) {
-				if directories.NDK, err = env.Baseline.AndroidNDK(); err != nil {
+				if directories.NDK, _, err = env.Baseline.AndroidNDK(); err != nil {
 					return nil, err
 				}
 			}

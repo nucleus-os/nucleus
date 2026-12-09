@@ -7,12 +7,14 @@ package role
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -112,34 +114,39 @@ func (baseline Baseline) Package(name string) (string, error) {
 	return name + "=" + version, nil
 }
 
-// AndroidNDK returns the root of this host's Android NDK of the declared
-// revision: ANDROID_NDK_LATEST_HOME's, as hosted runners provide it, or the
-// SDK manager's installation under ANDROID_HOME or ANDROID_SDK_ROOT.
-func (baseline Baseline) AndroidNDK() (string, error) {
+// AndroidNDK returns the root and revision of this host's Android NDK,
+// preferring the declared revision: ANDROID_NDK_LATEST_HOME's, as hosted
+// runners provide it, then the SDK manager's under ANDROID_HOME or
+// ANDROID_SDK_ROOT. Without the declared revision it returns the first NDK
+// it finds, whose revision then keys the host's own results.
+func (baseline Baseline) AndroidNDK() (root, revision string, err error) {
 	declared := baseline.Linux.AndroidNDK
-	var candidates, rejected []string
+	var candidates []string
 	if root := os.Getenv("ANDROID_NDK_LATEST_HOME"); root != "" {
 		candidates = append(candidates, root)
 	}
 	for _, sdk := range []string{"ANDROID_HOME", "ANDROID_SDK_ROOT"} {
 		if root := os.Getenv(sdk); root != "" {
 			candidates = append(candidates, filepath.Join(root, "ndk", declared))
+			// Lexical order puts the newest of one major last.
+			installed, _ := filepath.Glob(filepath.Join(root, "ndk", "*"))
+			slices.Reverse(installed)
+			candidates = append(candidates, installed...)
 		}
 	}
-	for _, root := range candidates {
-		revision, err := ndkRevision(root)
-		if err == nil && revision == declared {
-			return root, nil
+	var found [][2]string
+	for _, candidate := range candidates {
+		if revision, err := ndkRevision(candidate); err == nil {
+			if revision == declared {
+				return candidate, revision, nil
+			}
+			found = append(found, [2]string{candidate, revision})
 		}
-		if err == nil {
-			err = fmt.Errorf("revision %s", revision)
-		}
-		rejected = append(rejected, fmt.Sprintf("%s: %v", root, err))
 	}
-	if len(rejected) == 0 {
-		return "", fmt.Errorf("no Android NDK %s: set ANDROID_NDK_LATEST_HOME to it, or ANDROID_HOME to an SDK that installs it", declared)
+	if len(found) == 0 {
+		return "", "", fmt.Errorf("no Android NDK: set ANDROID_NDK_LATEST_HOME to NDK %s, or ANDROID_HOME to an SDK that installs it", declared)
 	}
-	return "", fmt.Errorf("no Android NDK %s:\n  %s", declared, strings.Join(rejected, "\n  "))
+	return found[0][0], found[0][1], nil
 }
 
 func ndkRevision(root string) (string, error) {
@@ -159,26 +166,29 @@ func ndkRevision(root string) (string, error) {
 // records the SHA-256 of the archive it verified and installed.
 const SwiftToolchainReceipt = "swift-toolchain.sha256"
 
-// LinuxSwift returns the swift executable on PATH after requiring its
-// installation to be the declared toolchain archive.
-func (baseline Baseline) LinuxSwift() (string, error) {
+// LinuxSwift returns the swift executable on PATH and its identity in the
+// form Swift(Linux) declares: the installed archive's SHA-256 from the
+// installer's receipt, or, for a toolchain installed otherwise, its version.
+func LinuxSwift(ctx context.Context) (path, identity string, err error) {
 	swift, err := exec.LookPath("swift")
 	if err != nil {
-		return "", fmt.Errorf("no swift on PATH: install the pinned toolchain with tools/install-swift-toolchain-linux.sh")
+		return "", "", fmt.Errorf("no swift on PATH: install the pinned toolchain with tools/install-swift-toolchain-linux.sh")
 	}
-	if resolved, err := filepath.EvalSymlinks(swift); err == nil {
-		swift = resolved
+	resolved := swift
+	if target, err := filepath.EvalSymlinks(swift); err == nil {
+		resolved = target
 	}
 	// The installer's prefix holds usr/bin/swift.
-	prefix := filepath.Dir(filepath.Dir(filepath.Dir(swift)))
-	data, err := os.ReadFile(filepath.Join(prefix, SwiftToolchainReceipt))
+	prefix := filepath.Dir(filepath.Dir(filepath.Dir(resolved)))
+	if data, err := os.ReadFile(filepath.Join(prefix, SwiftToolchainReceipt)); err == nil {
+		return swift, "swift.org " + strings.TrimSpace(string(data)), nil
+	}
+	version, err := exec.CommandContext(ctx, swift, "--version").Output()
 	if err != nil {
-		return "", fmt.Errorf("%s was not installed by tools/install-swift-toolchain-linux.sh, so it cannot be the declared toolchain: %w", swift, err)
+		return "", "", fmt.Errorf("read %s's version: %w", swift, err)
 	}
-	if installed := strings.TrimSpace(string(data)); installed != baseline.SwiftLinux {
-		return "", fmt.Errorf("%s is toolchain archive %s, swift-sdk/toolchain-inputs.json pins %s", swift, installed, baseline.SwiftLinux)
-	}
-	return swift, nil
+	line, _, _ := strings.Cut(strings.TrimSpace(string(version)), "\n")
+	return swift, "unpinned " + line, nil
 }
 
 // Swift returns the declared Swift toolchain identity of a role.

@@ -58,8 +58,13 @@ type Result struct {
 	Blocked []string          `json:"blocked,omitempty"`
 	Outputs map[string]string `json:"outputs"`
 	Subject string            `json:"subject,omitempty"`
-	Inputs  json.RawMessage   `json:"inputs,omitempty"`
-	Timing  Timing            `json:"timing"`
+	// Local marks a result keyed by this host's own toolchains, which differ
+	// from the declared ones; Differences lists how. A local result is never
+	// published.
+	Local       bool            `json:"local,omitempty"`
+	Differences []string        `json:"differences,omitempty"`
+	Inputs      json.RawMessage `json:"inputs,omitempty"`
+	Timing      Timing          `json:"timing"`
 }
 
 // Timing separates lookup, execution, publication, and fetch costs.
@@ -73,6 +78,7 @@ type Timing struct {
 
 const (
 	StateHit        = "hit"
+	StateCached     = "cached"
 	StateExecuted   = "executed"
 	StateReproduced = "reproduced"
 )
@@ -86,7 +92,12 @@ type planner struct {
 	results map[string]*Result
 	order   []string
 	remote  map[string]product.VerifiedProduct
+	cached  map[string]product.LocalResult
 	local   map[string]map[string]string
+	// lookup finds a key's verified product, and observe reads this host's
+	// tool facts.
+	lookup  func(ctx context.Context, key string) (product.VerifiedProduct, error)
+	observe func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error)
 }
 
 // Session holds the local outputs of one resolution until Close.
@@ -139,7 +150,14 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		tasks:   make(map[string]task.Task),
 		results: make(map[string]*Result),
 		remote:  make(map[string]product.VerifiedProduct),
+		cached:  make(map[string]product.LocalResult),
 		local:   make(map[string]map[string]string),
+	}
+	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
+		return options.Verifier.Lookup(ctx, options.Repository, key)
+	}
+	p.observe = func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error) {
+		return observe(ctx, baseline, t, declared)
 	}
 	p.env = &task.Env{
 		Workspace: options.Workspace, Baseline: baseline, Log: options.Log,
@@ -279,29 +297,6 @@ func (p *planner) inputs(ctx context.Context, t task.Task) (identity.Inputs, err
 	return inputs, nil
 }
 
-// check compares the declarations a miss reads with this host.
-func (p *planner) check(ctx context.Context, t task.Task) error {
-	var packages []string
-	xcode := false
-	for _, name := range t.Tools {
-		switch {
-		case name == "xcode", name == "swift" && t.Role == role.MacOS:
-			xcode = true
-		case name == role.AndroidNDKTool:
-			if _, err := p.env.Baseline.AndroidNDK(); err != nil {
-				return err
-			}
-		case name == "swift" && t.Role == role.Linux:
-			if _, err := p.env.Baseline.LinuxSwift(); err != nil {
-				return err
-			}
-		case t.Role == role.Linux:
-			packages = append(packages, name)
-		}
-	}
-	return checkHost(ctx, p.env.Baseline, packages, xcode)
-}
-
 func (p *planner) execute(ctx context.Context, actions []task.Action) error {
 	converted := make([]execution.Action, 0, len(actions))
 	for _, action := range actions {
@@ -335,7 +330,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	}
 
 	started := time.Now()
-	verified, err := p.Verifier.Lookup(ctx, p.Repository, key)
+	verified, err := p.lookup(ctx, key)
 	result.Timing.LookupSeconds = time.Since(started).Seconds()
 	var expected map[string]string
 	switch {
@@ -369,8 +364,39 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if t.Role != p.host {
 		return result, fmt.Errorf("product %s is %s; its producer runs on %s", key, result.Miss, t.Role)
 	}
-	if err := p.check(ctx, t); err != nil {
+	observed, differences, err := p.observe(ctx, t, inputs.Tools)
+	if err != nil {
 		return result, err
+	}
+	if len(differences) > 0 {
+		if p.Publish || expected != nil {
+			return result, fmt.Errorf("this host differs from collider/roles.json, so its results cannot be published or compared:\n  %s", strings.Join(differences, "\n  "))
+		}
+		// The host's own toolchains key its result, so it can never stand
+		// for the declared one.
+		inputs.Tools = observed
+		if key, encoded, err = inputs.Key(); err != nil {
+			return result, err
+		}
+		result.Key, result.Local, result.Differences = key, true, differences
+		if p.Explain {
+			result.Inputs = encoded
+		}
+	}
+	if !p.Publish && expected == nil {
+		saved, found, err := product.LoadLocal(ctx, key)
+		if err != nil {
+			return result, err
+		}
+		if found {
+			for slot, descriptor := range saved {
+				result.Outputs[slot] = descriptor.Digest.String()
+			}
+			result.State = StateCached
+			p.cached[t.Name] = saved
+			p.log(result)
+			return result, nil
+		}
 	}
 	directory := filepath.Join(p.work, t.Name)
 	if err := os.MkdirAll(directory, 0700); err != nil {
@@ -423,6 +449,9 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		return result, nil
 	}
 	result.State = StateExecuted
+	if _, err := product.SaveLocal(ctx, key, outputs); err != nil {
+		return result, fmt.Errorf("keep the result: %w", err)
+	}
 	if p.Publish {
 		started = time.Now()
 		descriptor, err := product.Publish(ctx, p.Repository, key, published)
@@ -438,6 +467,9 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 
 func (p *planner) log(result *Result) {
 	detail := result.State
+	if result.Local {
+		detail += " under this host's toolchains"
+	}
 	if result.Miss != "" {
 		detail += " after " + result.Miss + " lookup"
 	}
@@ -464,6 +496,25 @@ func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) 
 	if path, ok := p.local[task][slot]; ok {
 		return path, nil
 	}
+	directory := filepath.Join(p.work, task)
+	path := filepath.Join(directory, slot)
+	if saved, ok := p.cached[task]; ok {
+		descriptor, ok := saved[slot]
+		if !ok {
+			return "", fmt.Errorf("%s has no output %q", task, slot)
+		}
+		if err := os.MkdirAll(directory, 0700); err != nil {
+			return "", err
+		}
+		if err := product.MaterializeLocal(ctx, descriptor, path); err != nil {
+			return "", fmt.Errorf("stage %s output %s: %w", task, slot, err)
+		}
+		if p.local[task] == nil {
+			p.local[task] = make(map[string]string)
+		}
+		p.local[task][slot] = path
+		return path, nil
+	}
 	verified, ok := p.remote[task]
 	if !ok {
 		return "", fmt.Errorf("%s was not resolved", task)
@@ -472,11 +523,9 @@ func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) 
 	if !ok {
 		return "", fmt.Errorf("%s has no output %q", task, slot)
 	}
-	directory := filepath.Join(p.work, task)
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return "", err
 	}
-	path := filepath.Join(directory, slot)
 	started := time.Now()
 	if err := product.MaterializeCached(ctx, p.Repository, descriptor, path); err != nil {
 		return "", fmt.Errorf("fetch %s output %s: %w", task, slot, err)

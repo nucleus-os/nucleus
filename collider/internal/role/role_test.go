@@ -1,6 +1,7 @@
 package role
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,58 +18,58 @@ func writeFile(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
-func TestAndroidNDKFindsTheDeclaredRevision(t *testing.T) {
+func TestAndroidNDKPrefersTheDeclaredRevision(t *testing.T) {
 	var baseline Baseline
 	baseline.Linux.AndroidNDK = "30.0.16248370"
 	ndk := func(root, revision string) {
 		writeFile(t, filepath.Join(root, "source.properties"), "Pkg.Desc = Android NDK\nPkg.Revision = "+revision+"\n", 0644)
 	}
+	expect := func(root, revision string) {
+		t.Helper()
+		if found, observed, err := baseline.AndroidNDK(); err != nil || found != root || observed != revision {
+			t.Fatalf("AndroidNDK() = %q, %q, %v; want %q, %q", found, observed, err, root, revision)
+		}
+	}
 	latest, sdk := t.TempDir(), t.TempDir()
 	t.Setenv("ANDROID_SDK_ROOT", "")
+	t.Setenv("ANDROID_HOME", "")
+	t.Setenv("ANDROID_NDK_LATEST_HOME", "")
+	if _, _, err := baseline.AndroidNDK(); err == nil {
+		t.Fatal("a host with no NDK reported one")
+	}
 
 	t.Setenv("ANDROID_NDK_LATEST_HOME", latest)
-	t.Setenv("ANDROID_HOME", "")
 	ndk(latest, "30.0.16248370")
-	if found, err := baseline.AndroidNDK(); err != nil || found != latest {
-		t.Fatalf("AndroidNDK() = %q, %v; want ANDROID_NDK_LATEST_HOME's %q", found, err, latest)
-	}
+	expect(latest, "30.0.16248370")
 
-	// Another revision there gives way to the SDK manager's installation.
+	// Without the declared revision there, the SDK manager's is preferred;
+	// without it anywhere, the first NDK found is reported as it is.
 	ndk(latest, "29.0.14206865")
-	if _, err := baseline.AndroidNDK(); err == nil || !strings.Contains(err.Error(), "29.0.14206865") {
-		t.Fatalf("a different NDK revision was accepted: %v", err)
-	}
+	expect(latest, "29.0.14206865")
 	t.Setenv("ANDROID_HOME", sdk)
 	installed := filepath.Join(sdk, "ndk", "30.0.16248370")
 	ndk(installed, "30.0.16248370")
-	if found, err := baseline.AndroidNDK(); err != nil || found != installed {
-		t.Fatalf("AndroidNDK() = %q, %v; want the SDK's %q", found, err, installed)
-	}
-
-	t.Setenv("ANDROID_NDK_LATEST_HOME", "")
-	t.Setenv("ANDROID_HOME", "")
-	if _, err := baseline.AndroidNDK(); err == nil {
-		t.Fatal("a host with no NDK was accepted")
-	}
+	expect(installed, "30.0.16248370")
 }
 
-func TestLinuxSwiftRequiresTheDeclaredArchive(t *testing.T) {
-	baseline := Baseline{SwiftLinux: strings.Repeat("a", 64)}
+func TestLinuxSwiftReportsTheInstalledArchive(t *testing.T) {
 	prefix, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(prefix, "usr", "bin", "swift"), "#!/bin/sh\n", 0755)
-	t.Setenv("PATH", filepath.Join(prefix, "usr", "bin"))
-	if _, err := baseline.LinuxSwift(); err == nil {
-		t.Fatal("a toolchain without the installer's receipt was accepted")
-	}
-	writeFile(t, filepath.Join(prefix, SwiftToolchainReceipt), strings.Repeat("b", 64)+"\n", 0644)
-	if _, err := baseline.LinuxSwift(); err == nil {
-		t.Fatal("another toolchain archive was accepted")
+	swift := filepath.Join(prefix, "usr", "bin", "swift")
+	writeFile(t, swift, "#!/bin/sh\necho 'Swift version 6.4.3 (swift-6.4.3-RELEASE)'\necho 'Target: x86_64-unknown-linux-gnu'\n", 0755)
+	t.Setenv("PATH", filepath.Dir(swift))
+	ctx := context.Background()
+	if found, identity, err := LinuxSwift(ctx); err != nil || found != swift || identity != "unpinned Swift version 6.4.3 (swift-6.4.3-RELEASE)" {
+		t.Fatalf("LinuxSwift() = %q, %q, %v for a toolchain without the installer's receipt", found, identity, err)
 	}
 	writeFile(t, filepath.Join(prefix, SwiftToolchainReceipt), strings.Repeat("a", 64)+"\n", 0644)
-	if swift, err := baseline.LinuxSwift(); err != nil || swift != filepath.Join(prefix, "usr", "bin", "swift") {
-		t.Fatalf("LinuxSwift() = %q, %v", swift, err)
+	if _, identity, err := LinuxSwift(ctx); err != nil || identity != "swift.org "+strings.Repeat("a", 64) {
+		t.Fatalf("LinuxSwift() identity = %q, %v; want the receipt's archive", identity, err)
+	}
+	baseline := Baseline{SwiftLinux: strings.Repeat("a", 64)}
+	if declared, _ := baseline.Swift(Linux); declared != "swift.org "+strings.Repeat("a", 64) {
+		t.Fatalf("the declared identity %q has another form than the observed one", declared)
 	}
 }
