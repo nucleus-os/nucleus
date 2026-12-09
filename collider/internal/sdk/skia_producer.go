@@ -22,7 +22,8 @@ var skiaSDKBridges = []string{
 
 // BuildLinuxSkia runs the three offline actions that turn the installed Skia
 // prebuilt into the Linux SDK artifact. Acquisition runs before this recipe.
-func BuildLinuxSkia(ctx context.Context, workspace, prebuilt, swiftInclude, zip string, report *execution.Report) (string, error) {
+// Clang and ar name the declared compiler and archiver executables.
+func BuildLinuxSkia(ctx context.Context, workspace, prebuilt, swiftInclude, clang, ar, zip string, report *execution.Report) (string, error) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		return "", fmt.Errorf("the Linux Skia SDK producer requires Linux x86_64")
 	}
@@ -66,14 +67,14 @@ func BuildLinuxSkia(ctx context.Context, workspace, prebuilt, swiftInclude, zip 
 	headers := filepath.Join(stage, "headers")
 	archive := filepath.Join(stage, "libNucleusSkia.a")
 	bridgeArgs := []string{
-		"linux-skia-headers", filepath.Join(prebuilt, "include", "skia"), swiftInclude, headers,
+		"linux-skia-headers", "--clang", clang, filepath.Join(prebuilt, "include", "skia"), swiftInclude, headers,
 	}
 	for _, bridge := range skiaSDKBridges {
 		bridgeArgs = append(bridgeArgs, filepath.Join(workspace, bridge))
 	}
 	return execution.Run(ctx, workspace, []execution.Action{
 		{Task: graph.Task{Name: "sdk.skia-headers.linux"}, Command: offline(bridgeArgs...)},
-		{Task: graph.Task{Name: "sdk.skia-library.linux"}, Command: offline("linux-skia-archive", filepath.Join(prebuilt, "lib"), archive)},
+		{Task: graph.Task{Name: "sdk.skia-library.linux"}, Command: offline("linux-skia-archive", "--ar", ar, filepath.Join(prebuilt, "lib"), archive)},
 		{
 			Task: graph.Task{
 				Name:         "sdk.skia-bundle.linux",

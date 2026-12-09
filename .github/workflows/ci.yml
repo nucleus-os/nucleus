@@ -40,13 +40,124 @@ jobs:
       - name: Measure launcher startup
         run: tools/measure-collider-go-launcher.sh
 
-  swift-manifest-products:
+  # Protected main produces the SDK chain on its owning roles. A hit skips
+  # toolchain installation and execution; one signing proves every product a
+  # job publishes.
+  sdk-chain-linux:
     if: github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main'
     permissions:
       contents: read
       packages: write
       attestations: write
       id-token: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      TASKS: swift-manifest.linux-x86_64 sdk.skia-bundle.linux
+    steps:
+      - name: Check out the protected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Resolve the Linux products
+        id: resolve
+        shell: bash
+        run: |
+          # shellcheck disable=SC2086
+          if tools/collider-go-launcher.sh sdk-chain --fetch-only $TASKS; then
+            printf 'hit=true\n' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the declared Linux toolchain
+        if: steps.resolve.outputs.hit != 'true'
+        shell: bash
+        run: |
+          tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$RUNNER_TEMP/swift"
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap clang-21 llvm-21 libfontconfig1-dev
+          dpkg-query -W clang-21 llvm-21 libfontconfig1-dev
+      - name: Build and publish the Linux products
+        if: steps.resolve.outputs.hit != 'true'
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          # shellcheck disable=SC2086
+          tools/collider-go-launcher.sh sdk-chain --publish --swift "$RUNNER_TEMP/swift/usr/bin/swift" \
+            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" $TASKS
+          cat "$RUNNER_TEMP/subjects.txt"
+          if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
+            printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
+          fi
+        id: build
+      - name: Sign the published products
+        if: steps.build.outputs.subjects != ''
+        id: attest
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
+        with:
+          subject-checksums: ${{ steps.build.outputs.subjects }}
+          show-summary: false
+      - name: Attach and verify the proofs
+        if: steps.build.outputs.subjects != ''
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          SUBJECTS: ${{ steps.build.outputs.subjects }}
+        shell: bash
+        run: tools/collider-go-launcher.sh product attach-proof ghcr.io/nucleus-os/products "$BUNDLE" "$SUBJECTS"
+
+  sdk-chain-macos:
+    needs: sdk-chain-linux
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Check out the protected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build and publish the macOS products
+        id: build
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          git submodule update --init -- swift-tracy/third-party/tracy
+          tools/collider-go-launcher.sh sdk-chain --publish \
+            --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" sdk.check
+          cat "$RUNNER_TEMP/subjects.txt"
+          if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
+            printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign the published products
+        if: steps.build.outputs.subjects != ''
+        id: attest
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
+        with:
+          subject-checksums: ${{ steps.build.outputs.subjects }}
+          show-summary: false
+      - name: Attach and verify the proofs
+        if: steps.build.outputs.subjects != ''
+        env:
+          COLLIDER_REGISTRY_USER: ${{ github.actor }}
+          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          SUBJECTS: ${{ steps.build.outputs.subjects }}
+        shell: bash
+        run: tools/collider-go-launcher.sh product attach-proof ghcr.io/nucleus-os/products "$BUNDLE" "$SUBJECTS"
+
+  # Fresh read-only jobs on both roles derive every key from the checkout's
+  # declarations, with no other-role toolchain, and fetch the verified chain.
+  sdk-chain-verify:
+    needs: sdk-chain-macos
     strategy:
       fail-fast: false
       matrix:
@@ -56,113 +167,6 @@ jobs:
           - runner: xcode-27
             role: macos-arm64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    env:
-      PRODUCT_REPOSITORY: ghcr.io/nucleus-os/products
-      PRODUCT_ROLE: ${{ matrix.role }}
-    steps:
-      - name: Check out the protected revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Resolve or export the Swift declarations
-        id: manifest
-        shell: bash
-        run: |
-          swift_command=swift
-          if [[ "$PRODUCT_ROLE" == linux-x86_64 ]]; then
-            tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$RUNNER_TEMP/swift"
-            swift_command="$RUNNER_TEMP/swift/usr/bin/swift"
-          fi
-          if [[ "$PRODUCT_ROLE" == linux-x86_64 ]]; then
-            toolchain="$(python3 -I -c 'import json; print(json.load(open("swift-sdk/toolchain-inputs.json"))["linuxToolchain"]["sha256"])')"
-          else
-            toolchain="$(xcodebuild -version)"
-          fi
-          key="$(tools/collider-go-launcher.sh swift-manifest-key --toolchain "$toolchain" "$PRODUCT_ROLE" .)"
-          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
-          if tools/collider-go-launcher.sh product inspect "$PRODUCT_REPOSITORY" "$key"; then
-            printf 'hit=true\n' >> "$GITHUB_OUTPUT"
-          else
-            tools/collider-go-launcher.sh swift-manifest --swift "$swift_command" . > "$RUNNER_TEMP/manifest.json"
-          fi
-      - name: Publish product
-        if: steps.manifest.outputs.hit != 'true'
-        id: publish
-        env:
-          MANIFEST_KEY: ${{ steps.manifest.outputs.key }}
-          COLLIDER_REGISTRY_USER: ${{ github.actor }}
-          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          subject="$(tools/collider-go-launcher.sh product publish "$PRODUCT_REPOSITORY" "$MANIFEST_KEY" "manifest=$RUNNER_TEMP/manifest.json")"
-          printf 'digest=%s\n' "${subject##*@}" >> "$GITHUB_OUTPUT"
-      - name: Configure registry credentials for attestation
-        if: steps.manifest.outputs.hit != 'true' || matrix.role == 'linux-x86_64'
-        env:
-          COLLIDER_REGISTRY_USER: ${{ github.actor }}
-          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          mkdir -p -m 700 "$HOME/.docker"
-          python3 -I - <<'PY'
-          import base64
-          import json
-          import os
-          from pathlib import Path
-
-          credentials = os.environ["COLLIDER_REGISTRY_USER"] + ":" + os.environ["COLLIDER_REGISTRY_TOKEN"]
-          token = base64.b64encode(credentials.encode()).decode()
-          path = Path.home() / ".docker" / "config.json"
-          with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as config:
-              json.dump({"auths": {"ghcr.io": {"auth": token}}}, config)
-          PY
-      - name: Attach the attestation
-        if: steps.manifest.outputs.hit != 'true'
-        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
-        with:
-          subject-name: ${{ env.PRODUCT_REPOSITORY }}
-          subject-digest: ${{ steps.publish.outputs.digest }}
-          push-to-registry: true
-          create-storage-record: false
-
-      - name: Build the Linux Skia SDK bundle from the attested prebuilt
-        if: matrix.role == 'linux-x86_64'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap clang llvm libfontconfig1-dev
-          python3 -I tools/fetch-skia-rebuild-input.py \
-            sha256:ca3720c24f256e3c296a857c48bf8621c19466a13c469c98ae488549a79a6f52 \
-            "$RUNNER_TEMP/skia"
-          tools/collider-go-launcher.sh build-linux-skia-sdk \
-            "$RUNNER_TEMP/skia" "$RUNNER_TEMP/swift/usr/include" "$RUNNER_TEMP/skia.zip"
-      - name: Publish the Linux Skia SDK bundle
-        if: matrix.role == 'linux-x86_64'
-        id: skia
-        env:
-          COLLIDER_REGISTRY_USER: ${{ github.actor }}
-          COLLIDER_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          key="$(printf '%s\n' linux-skia-sdk-proof "$GITHUB_SHA" | shasum -a 256 | cut -d ' ' -f1)"
-          subject="$(tools/collider-go-launcher.sh product publish "$PRODUCT_REPOSITORY" "$key" "zip=$RUNNER_TEMP/skia.zip")"
-          printf 'digest=%s\n' "${subject##*@}" >> "$GITHUB_OUTPUT"
-      - name: Attest the Linux Skia SDK bundle
-        if: matrix.role == 'linux-x86_64'
-        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
-        with:
-          subject-name: ${{ env.PRODUCT_REPOSITORY }}
-          subject-digest: ${{ steps.skia.outputs.digest }}
-          push-to-registry: true
-          create-storage-record: false
-
-  verify-swift-manifest-products:
-    needs: swift-manifest-products
-    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - name: Check out the protected revision
@@ -170,16 +174,23 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verify and fetch both role products anonymously
+      - name: Fetch and materialize the verified SDK chain
         shell: bash
         run: |
+          git submodule update --init -- swift-tracy/third-party/tracy
+          tools/collider-go-launcher.sh sdk-chain --fetch-only --explain-identity \
+            --plan "$RUNNER_TEMP/plan-${{ matrix.role }}.json" --snapshot "$RUNNER_TEMP/sdk" sdk.check
+          python3 -I - "$RUNNER_TEMP/plan-${{ matrix.role }}.json" <<'PY'
+          import json
+          import sys
+
+          for result in json.load(open(sys.argv[1])):
+              print(result["task"], result["key"], result["state"], result["outputs"], result["timing"])
+              assert result["state"] == "hit", result
+          PY
           for role in linux-x86_64 macos-arm64; do
-            if [[ "$role" == linux-x86_64 ]]; then
-              toolchain="$(python3 -I -c 'import json; print(json.load(open("swift-sdk/toolchain-inputs.json"))["linuxToolchain"]["sha256"])')"
-            else
-              toolchain="$(xcodebuild -version)"
-            fi
-            key="$(tools/collider-go-launcher.sh swift-manifest-key --toolchain "$toolchain" "$role" .)"
+            key="$(python3 -I -c 'import json, sys; print(next(r["key"] for r in json.load(open(sys.argv[1])) if r["task"] == "swift-manifest." + sys.argv[2]))' \
+              "$RUNNER_TEMP/plan-${{ matrix.role }}.json" "$role")"
             tools/collider-go-launcher.sh product fetch ghcr.io/nucleus-os/products "$key" manifest "$RUNNER_TEMP/$role.json"
           done
           python3 -I - "$RUNNER_TEMP" <<'PY'
@@ -193,26 +204,40 @@ jobs:
               shaders = next(target for target in manifest["targets"] if target["name"] == "EngineShaders")
               assert bool(shaders["resources"]) == expects_resources, (role, shaders["resources"])
           PY
+          version="$(cat "$RUNNER_TEMP/sdk/version")"
+          for entry in NucleusSkiaLinux.artifactbundle/info.json NucleusSkia.xcframework/Info.plist Package.swift; do
+            git --git-dir "$RUNNER_TEMP/sdk/nucleus-sdk.git" cat-file -e "$version:$entry"
+          done
+      - name: Keep the resolved plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sdk-chain-${{ matrix.role }}
+          path: ${{ runner.temp }}/plan-${{ matrix.role }}.json
 
-      - name: Verify and fetch the Linux Skia SDK bundle on macOS
+  sdk-chain-compare:
+    needs: sdk-chain-verify
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Collect both roles' plans
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: sdk-chain-*
+          merge-multiple: true
+          path: plans
+      - name: Compare keys, inputs, and output digests
         shell: bash
         run: |
-          key="$(printf '%s\n' linux-skia-sdk-proof "$GITHUB_SHA" | shasum -a 256 | cut -d ' ' -f1)"
-          tools/collider-go-launcher.sh product fetch ghcr.io/nucleus-os/products "$key" zip "$RUNNER_TEMP/skia.zip"
-          unzip -tq "$RUNNER_TEMP/skia.zip"
-      - name: Assemble the SDK snapshot from the verified role artifacts
-        shell: bash
-        run: |
-          git submodule update --init -- swift-tracy/third-party/tracy
-          framework_url=https://github.com/nucleus-os/nucleus-sdk/releases/download/nucleus-skia-7b0fdaf9885fa01f/NucleusSkia.xcframework.zip
-          curl --fail --silent --show-error --location "$framework_url" --output "$RUNNER_TEMP/framework.zip"
-          printf '%s  %s\n' db068d520947809c9c5de55b435c6a800a33264f716325bc3fe6e5ebd5b73ace "$RUNNER_TEMP/framework.zip" | shasum -a 256 -c
-          unzip -q "$RUNNER_TEMP/framework.zip" -d "$RUNNER_TEMP"
-          tools/collider-go-launcher.sh prepare-sdk-sources \
-            "$RUNNER_TEMP/macos-arm64.json" "$RUNNER_TEMP/linux-x86_64.json" "$RUNNER_TEMP/sdk-sources"
-          version="$(tools/collider-go-launcher.sh export-sdk-snapshot \
-            "$RUNNER_TEMP/sdk-sources" "$RUNNER_TEMP/NucleusSkia.xcframework" \
-            "$RUNNER_TEMP/skia.zip" "$RUNNER_TEMP/sdk-snapshot")"
-          git --git-dir "$RUNNER_TEMP/sdk-snapshot/nucleus-sdk.git" cat-file -e "$version:NucleusSkiaLinux.artifactbundle/info.json"
-          git --git-dir "$RUNNER_TEMP/sdk-snapshot/nucleus-sdk.git" cat-file -e "$version:NucleusSkia.xcframework/Info.plist"
-          git --git-dir "$RUNNER_TEMP/sdk-snapshot/nucleus-sdk.git" cat-file -e "$version:Package.swift"
+          python3 -I - plans/plan-linux-x86_64.json plans/plan-macos-arm64.json <<'PY'
+          import json
+          import sys
+
+          def load(path):
+              return {r["task"]: (r["key"], r["inputs"], r["outputs"]) for r in json.load(open(path))}
+
+          linux, macos = load(sys.argv[1]), load(sys.argv[2])
+          assert linux.keys() == macos.keys(), (linux.keys(), macos.keys())
+          for task in linux:
+              assert linux[task] == macos[task], task
+              print(task, linux[task][0], linux[task][2])
+          PY

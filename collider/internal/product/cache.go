@@ -19,18 +19,27 @@ import (
 // MaterializeCached stages a verified OCI layer from the account cache. The
 // caller supplies the descriptor from verified product metadata.
 func MaterializeCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination string) error {
-	account, err := os.UserCacheDir()
+	account, err := CacheRoot()
 	if err != nil {
 		return err
 	}
-	root := filepath.Join(account, "nucleus", "collider", "products")
-	if runtime.GOOS == "darwin" {
-		root = filepath.Join(account, "Nucleus", "Collider", "products")
-	}
+	root := filepath.Join(account, "products")
 	if err := materializeCached(ctx, source, descriptor, destination, root); err != nil {
 		return err
 	}
 	return prunePayloads(root, payloadCacheBudget)
+}
+
+// CacheRoot is the account cache shared by every checkout of this user.
+func CacheRoot() (string, error) {
+	account, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(account, "Nucleus", "Collider"), nil
+	}
+	return filepath.Join(account, "nucleus", "collider"), nil
 }
 
 func materializeCached(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination, root string) error {

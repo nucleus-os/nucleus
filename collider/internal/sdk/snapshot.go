@@ -11,20 +11,54 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 )
 
-// ExportSnapshot publishes a prepared SDK source package and both native Skia
-// artifacts as one versioned local SwiftPM repository.
-func ExportSnapshot(ctx context.Context, source, framework, linuxZIP, output string) (string, error) {
+// ExportSnapshot writes a prepared SDK source package and both native Skia
+// artifacts as one deterministic tar. The tar is the reusable product.
+// MaterializeSnapshot turns it into the versioned local SwiftPM repository.
+func ExportSnapshot(ctx context.Context, source, framework, linuxZIP, output string) error {
+	output, err := filepath.Abs(output)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(source, "Package.swift")); err != nil {
+		return fmt.Errorf("read prepared SDK manifest: %w", err)
+	}
+	if _, err := os.Stat(filepath.Join(framework, "Info.plist")); err != nil {
+		return fmt.Errorf("read Skia XCFramework metadata: %w", err)
+	}
+	staging, err := os.MkdirTemp(filepath.Dir(output), ".sdk-snapshot-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	packageTree := filepath.Join(staging, "package")
+	if err := os.CopyFS(packageTree, os.DirFS(source)); err != nil {
+		return fmt.Errorf("copy SDK sources: %w", err)
+	}
+	// Apple frameworks can use relative version and header symlinks.
+	copyFramework := exec.CommandContext(ctx, "cp", "-RP", framework, filepath.Join(packageTree, "NucleusSkia.xcframework"))
+	if output, err := copyFramework.CombinedOutput(); err != nil {
+		return fmt.Errorf("copy SDK XCFramework: %w: %s", err, output)
+	}
+	if err := extractLinuxSkiaZIP(linuxZIP, packageTree); err != nil {
+		return err
+	}
+	snapshotTar := filepath.Join(staging, "snapshot.tar")
+	if err := archive.Write(packageTree, snapshotTar); err != nil {
+		return err
+	}
+	return os.Rename(snapshotTar, output)
+}
+
+// MaterializeSnapshot extracts an exported snapshot tar into a bare Git
+// repository tagged with the version derived from its tree.
+func MaterializeSnapshot(ctx context.Context, snapshotTar, output string) (string, error) {
 	output, err := filepath.Abs(output)
 	if err != nil {
 		return "", err
-	}
-	if _, err := os.Stat(filepath.Join(source, "Package.swift")); err != nil {
-		return "", fmt.Errorf("read prepared SDK manifest: %w", err)
-	}
-	if _, err := os.Stat(filepath.Join(framework, "Info.plist")); err != nil {
-		return "", fmt.Errorf("read Skia XCFramework metadata: %w", err)
 	}
 	staging, err := os.MkdirTemp(filepath.Dir(output), ".sdk-snapshot-*")
 	if err != nil {
@@ -33,15 +67,7 @@ func ExportSnapshot(ctx context.Context, source, framework, linuxZIP, output str
 	defer os.RemoveAll(staging)
 	packageTree := filepath.Join(staging, "package")
 	repository := filepath.Join(staging, "nucleus-sdk.git")
-	if err := os.CopyFS(packageTree, os.DirFS(source)); err != nil {
-		return "", fmt.Errorf("copy SDK sources: %w", err)
-	}
-	// Apple frameworks can use relative version and header symlinks.
-	copyFramework := exec.CommandContext(ctx, "cp", "-RP", framework, filepath.Join(packageTree, "NucleusSkia.xcframework"))
-	if output, err := copyFramework.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("copy SDK XCFramework: %w: %s", err, output)
-	}
-	if err := extractLinuxSkiaZIP(linuxZIP, packageTree); err != nil {
+	if err := archive.Extract(snapshotTar, packageTree); err != nil {
 		return "", err
 	}
 	if _, err := snapshotGit(ctx, "init", "--quiet", "--bare", "--initial-branch=main", repository); err != nil {
@@ -76,6 +102,9 @@ func ExportSnapshot(ctx context.Context, source, framework, linuxZIP, output str
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(staging, "version"), []byte(version+"\n"), 0644); err != nil {
+		return "", err
+	}
+	if err := os.RemoveAll(output); err != nil {
 		return "", err
 	}
 	return version, os.Rename(staging, output)

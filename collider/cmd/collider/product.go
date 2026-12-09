@@ -6,10 +6,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/product"
+	digest "github.com/opencontainers/go-digest"
 	"github.com/spf13/cobra"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
+
+	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
 func productCommand() *cobra.Command {
@@ -37,7 +39,7 @@ func productCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, publishProductCommand(), fetchProductCommand(), inspectProductCommand())
+	group.AddCommand(check, publishProductCommand(), fetchProductCommand(), inspectProductCommand(), attachProofCommand())
 	return group
 }
 
@@ -47,19 +49,9 @@ func publishProductCommand() *cobra.Command {
 		Short: "Publish file outputs and print the immutable attestation subject",
 		Args:  cobra.MinimumNArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, err := remote.NewRepository(args[0])
+			repository, err := productRepository(args[0], true)
 			if err != nil {
 				return err
-			}
-			username, password := os.Getenv("COLLIDER_REGISTRY_USER"), os.Getenv("COLLIDER_REGISTRY_TOKEN")
-			if username == "" || password == "" {
-				return fmt.Errorf("publishing requires registry credentials")
-			}
-			repository.Client = &auth.Client{
-				Cache: auth.NewCache(),
-				Credential: auth.StaticCredential(repository.Reference.Registry, auth.Credential{
-					Username: username, Password: password,
-				}),
 			}
 			outputs := make(map[string]product.Output)
 			for _, arg := range args[2:] {
@@ -136,4 +128,68 @@ func inspectProductCommand() *cobra.Command {
 	}
 	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command
+}
+
+// productRepository opens a product repository, anonymously unless the command
+// writes to it.
+func productRepository(name string, write bool) (*remote.Repository, error) {
+	repository, err := remote.NewRepository(name)
+	if err != nil || !write {
+		return repository, err
+	}
+	username, password := os.Getenv("COLLIDER_REGISTRY_USER"), os.Getenv("COLLIDER_REGISTRY_TOKEN")
+	if username == "" || password == "" {
+		return nil, fmt.Errorf("publishing requires registry credentials")
+	}
+	repository.Client = &auth.Client{
+		Cache: auth.NewCache(),
+		Credential: auth.StaticCredential(repository.Reference.Registry, auth.Credential{
+			Username: username, Password: password,
+		}),
+	}
+	return repository, nil
+}
+
+func attachProofCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "attach-proof REPOSITORY BUNDLE SUBJECTS",
+		Short: "Attach one Sigstore bundle to every product subject it covers",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			repository, err := productRepository(args[0], true)
+			if err != nil {
+				return err
+			}
+			bundle, err := os.ReadFile(args[1])
+			if err != nil {
+				return err
+			}
+			listing, err := os.ReadFile(args[2])
+			if err != nil {
+				return err
+			}
+			var subjects []digest.Digest
+			for _, line := range strings.Split(strings.TrimSpace(string(listing)), "\n") {
+				if fields := strings.Fields(line); len(fields) == 2 {
+					subjects = append(subjects, digest.NewDigestFromEncoded(digest.SHA256, fields[0]))
+				} else if line != "" {
+					return fmt.Errorf("invalid subject line %q", line)
+				}
+			}
+			if err := product.AttachProof(cmd.Context(), repository, bundle, subjects); err != nil {
+				return err
+			}
+			verifier, err := product.NewVerifier("")
+			if err != nil {
+				return err
+			}
+			for _, subject := range subjects {
+				if _, err := verifier.Resolve(cmd.Context(), repository, subject.String()); err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "verified", subject)
+			}
+			return nil
+		},
+	}
 }

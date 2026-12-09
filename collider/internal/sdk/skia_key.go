@@ -4,23 +4,18 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/opencontainers/go-digest"
 )
 
 // LinuxSkiaKey names the bundle by its real source inputs and the digest of the
-// prebuilt it consumes. A foreign consumer uses the same declared tool facts.
-func LinuxSkiaKey(ctx context.Context, workspace, prebuilt, swift, clang, ar, goToolchain string) (string, []byte, error) {
+// prebuilt it consumes. Tools carries the linux-x86_64 role's declarations, so
+// a foreign consumer derives the same key.
+func LinuxSkiaKey(ctx context.Context, workspace, prebuilt string, tools map[string]string) (identity.Inputs, error) {
 	sum := digest.Digest(prebuilt)
 	if err := sum.Validate(); err != nil || sum.Algorithm() != digest.SHA256 {
-		return "", nil, fmt.Errorf("the Skia prebuilt must have a SHA-256 digest")
-	}
-	for _, tool := range []string{swift, clang, ar, goToolchain} {
-		if strings.TrimSpace(tool) == "" {
-			return "", nil, fmt.Errorf("declare the Swift, Clang, archive, and Go toolchain identities")
-		}
+		return identity.Inputs{}, fmt.Errorf("the Skia prebuilt must have a SHA-256 digest")
 	}
 	paths := []string{
 		"collider/internal/sdk/linux_skia.go",
@@ -35,16 +30,15 @@ func LinuxSkiaKey(ctx context.Context, workspace, prebuilt, swift, clang, ar, go
 	}
 	sources, err := identity.GitSources(ctx, workspace, paths)
 	if err != nil {
-		return "", nil, err
+		return identity.Inputs{}, err
 	}
-	inputs := identity.Inputs{
+	return identity.Inputs{
 		Task:      "sdk.skia-bundle.linux",
 		Role:      "linux-x86_64",
 		Arguments: []string{linuxSkiaTriple},
 		Outputs:   []string{"zip"},
 		Sources:   sources,
-		Tools:     map[string]string{"swift": swift, "clang++": clang, "llvm-ar": ar, "go": goToolchain},
+		Tools:     tools,
 		Consumed:  map[string]string{"prebuilt": prebuilt},
-	}
-	return inputs.Key()
+	}, nil
 }

@@ -13,11 +13,20 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/verify"
 	"oras.land/oras-go/v2/content"
+	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry"
 	"oras.land/oras-go/v2/registry/remote"
 )
 
 const maxProofBytes = 8 << 20
+
+var (
+	// ErrMissing reports that no product is published under a task key.
+	ErrMissing = errors.New("product missing")
+	// ErrUnproven reports a published product without an accepted proof, such
+	// as an interrupted publication. Its owning role can rebuild and republish it.
+	ErrUnproven = errors.New("product unproven")
+)
 
 type Verifier struct {
 	sigstore *verify.Verifier
@@ -53,6 +62,9 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 // exact manifest digest before making its descriptor available to the caller.
 func (verifier *Verifier) Resolve(ctx context.Context, repository *remote.Repository, reference string) (oci.Descriptor, error) {
 	subject, err := repository.Resolve(ctx, reference)
+	if errors.Is(err, errdef.ErrNotFound) {
+		return oci.Descriptor{}, fmt.Errorf("resolve product %s: %w", reference, ErrMissing)
+	}
 	if err != nil {
 		return oci.Descriptor{}, fmt.Errorf("resolve product %s: %w", reference, err)
 	}
@@ -72,7 +84,7 @@ func (verifier *Verifier) Resolve(ctx context.Context, repository *remote.Reposi
 		}
 		return subject, nil
 	}
-	return oci.Descriptor{}, errors.Join(append([]error{fmt.Errorf("no verified provenance for %s", subject.Digest)}, rejected...)...)
+	return oci.Descriptor{}, errors.Join(append([]error{fmt.Errorf("%w: no verified provenance for %s", ErrUnproven, subject.Digest)}, rejected...)...)
 }
 
 func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote.Repository, subject, referrer oci.Descriptor) error {
