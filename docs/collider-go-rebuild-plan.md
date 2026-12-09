@@ -365,6 +365,26 @@ passing test record.
 records a distinct result. An unchanged rerun fetches each record and runs no
 test. A leaf change reruns the lanes that read it and no others.
 
+**Current state.** `internal/swifttest` declares a lane: test products, or
+every test target of the role's manifest but an exclusion list; a fixed test
+selection; producer libraries loaded first; and a DRM render node. A lane's
+key covers the sources of exactly the targets its products reach on its role,
+with their header search paths, the root manifest and pins, the local
+swift-java packages, the role's Skia prebuilt, and the selection.
+`collider test LANE` resolves `test.LANE` tasks, and `--filter` and `--skip`
+enter only test keys; a unit test proves that edits outside a lane's closure
+keep its key and that edits inside it, or a filter, change it. Lanes:
+
+- `test.core.macos-arm64` (fourteen suites) and `test.apple-gpu.macos-arm64`
+  (the Metal suites, run by hand) pass locally against the Go Skia prebuilt.
+- `test.core.linux-x86_64`, `test.gpu-loader`, `test.gpu-headless`
+  (lavapipe), `test.gpu-drm` (vkms on hosted runners), and
+  `test.libwayland-current` (a Go-built libwayland 1.26 loaded first) run in
+  CI's Linux test job, with the packages they build against declared in
+  `roles.json`.
+
+The Android lane and the hosted gate evidence remain.
+
 ## Phase 5 — Build the JavaScript runtime prebuilts and the development tooling
 
 Build the native prebuilts the [NitroUI platform plan](nitro-ui-platform-plan.md)
