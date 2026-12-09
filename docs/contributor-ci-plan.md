@@ -1,9 +1,8 @@
 # Contributor CI Plan
 
-Status: active. Phase 1 runs the Go Collider checks on every pull request;
-its fork gate, and the full hygiene sweep that returns with the
-[Go Collider rebuild](collider-go-rebuild-plan.md)'s cutover, remain. Phase 3's
-product chain is in `ci.yml`, and Phases 2 through 4 follow the cutover.
+Status: active. Phase 1 runs every check on every pull request; its fork
+gate remains. Phase 3's product chain is in `ci.yml`, and Phases 2 through 4
+follow the [Collider Go rebuild](collider-go-rebuild-plan.md)'s cutover.
 
 ## Invariant
 
@@ -62,22 +61,18 @@ Residual risks are accepted and stated:
 
 ## Current State
 
-During the [Go Collider rebuild](collider-go-rebuild-plan.md), the Swift-era
-`contributor-verification` workflow is retired. `.github/workflows/ci.yml`
-runs the Go Collider checks on every pull request, and its
-`contributor-linux`, `contributor-macos`, and `contributor-linux-consumer`
-jobs build the protected product chain with read-only permissions, handing
-the products a pull request changes between them as artifacts of the run.
-No fork has exercised the gate yet. The hosted `xcode-27` and `ubuntu-26.04`
-runners already build the samples against the published SDK, and the hosted
-`hygiene` job checks the React Native workspace and shell scripts.
+`.github/workflows/ci.yml` runs every job on every pull request: the
+`collider` and `hygiene` checks, and the jobs `collider ci jobs` plans, with
+read-only permissions. The planned jobs start at once and exchange the
+products a pull request changes, and its failures, as artifacts of the run.
+No fork has exercised the gate yet.
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
-`ci.yml`'s `collider-go` job runs on every pull request, on `ubuntu-26.04` and
-`xcode-27`: `tools/check-hygiene.sh go`, the Go tests under the race detector,
-and `collider setup` against each role. At the cutover, a Linux job runs every
-hygiene section over the whole tree, as the pre-push hook does over a push.
+`ci.yml`'s `collider` job runs on every pull request, on `ubuntu-26.04` and
+`xcode-27`: Collider's tests under the race detector and `collider setup`
+against each role. The `hygiene` job runs every hygiene section over the
+whole tree, as the pre-push hook does over a push.
 
 GitHub's approval for first-time contributors is enabled.
 

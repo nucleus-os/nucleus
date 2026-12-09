@@ -1,6 +1,6 @@
 # Sanitizer lanes plan
 
-Status: active. Phase 1 is complete in the Go Collider. Phases 2 and 3 gate
+Status: active. Phase 1 is complete. Phases 2 and 3 gate
 on `sanitize-linux`, the protected-main job that runs every `sanitize.*`
 task.
 
@@ -15,14 +15,14 @@ toolchain.
 
 ## Phase 1 — Use the runner toolchain's sanitizer runtimes
 
-Achieved: the Go Collider builds every sanitizer lane natively on the Linux
+Achieved: Collider builds every sanitizer lane natively on the Linux
 role with the pinned swift.org toolchain, with no target Swift SDK.
 
 The sanitizer selections compile with the Linux role's host Swift toolchain,
 whose Clang resource directory carries the compiler-rt sanitizer runtimes
 (`libclang_rt.asan`, `ubsan_standalone`, `tsan`, with their `.syms` and
-preinit objects) of that exact compiler. The host-environment record already
-names that toolchain's version, so a toolchain update re-executes every
+preinit objects) of that exact compiler. Each lane's key names that
+toolchain's declared version, so a toolchain update re-executes every
 sanitizer lane.
 
 Gate: on the Linux role, a sanitized test product for each sanitizer compiles,

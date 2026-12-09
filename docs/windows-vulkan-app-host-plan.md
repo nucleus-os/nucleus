@@ -75,7 +75,7 @@ artifact, and they are not used.
 
 ## Phase 1 — Add the Windows build role
 
-Go Collider builds, runs, and tests on Windows:
+Collider builds, runs, and tests on Windows:
 
 - **Role.** `collider/roles.json` declares `windows-x86_64`: the swift.org
   Windows toolchain installer's version and SHA-256, the Visual Studio Build
@@ -98,7 +98,7 @@ Go Collider builds, runs, and tests on Windows:
 - **Setup.** `collider setup` reports what differs from the role, and
   `--install` installs the pinned Swift toolchain after verifying its
   installer and the Build Tools workload through the Visual Studio installer.
-- **Launcher.** `tools/collider-go-launcher.ps1` does what the shell launcher
+- **Launcher.** `tools/collider.ps1` does what the shell launcher
   does: verifies the pinned Go, builds Collider into its cache, and runs it.
   The `collider` command resolves to it on Windows.
 - **CI.** `cijobs` gains the Windows runner label, so the role's jobs appear
@@ -108,7 +108,7 @@ Go Collider builds, runs, and tests on Windows:
   `.when(platforms: [.windows])`, and Windows-only C targets compile to nothing
   elsewhere, as the Linux-only targets do.
 
-Gate: the `collider-go` check passes on a GitHub-hosted Windows runner; a
+Gate: the `collider` check passes on a GitHub-hosted Windows runner; a
 fixture package with a C++ target over the MSVC STL, Swift/C++
 interoperability in both directions, and a Swift macro in its graph builds in
 the AppContainer, cannot reach the network there, and its tests pass with

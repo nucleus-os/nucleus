@@ -41,7 +41,7 @@ verification.
 
 ## Product and Tool Boundaries
 
-Phase 9 of the [Go Collider rebuild](collider-go-rebuild-plan.md) owns
+Phase 9 of the [Collider Go rebuild](collider-go-rebuild-plan.md) owns
 producing and qualifying the packages: the runtime prefix, payloads, nFPM
 packages, cohorts, lifecycle checks, and product-store retention. This plan
 owns what follows from a qualified cohort: version reservation, final
@@ -68,8 +68,8 @@ The boundaries are:
 - installing or removing an optional native package activates or deactivates
   its capability declaration as part of the package-manager transaction.
 
-`collider-setup.sh` remains the one-time developer-tool bootstrap. Its Collider
-launcher installation is not Nucleus product installation and is outside this
+`collider setup --install` remains the one-time developer-tool bootstrap. Its
+`collider` command installation is not Nucleus product installation and is outside this
 plan's package-manager boundary.
 
 ## Current State
@@ -80,11 +80,10 @@ active generation lives below `.nucleus/runtime/development-runtime`.
 
 The Linux ABI contract provides the common relocatable runtime payload,
 explicit host dependency contract, content-addressed generations, and
-host-integration templates. The Swift Collider emitted and qualified the
-x86_64 Debian, RPM, and Arch cohorts (Phase 2). During the Go rebuild, hosted
-CI runs only the Go Collider's checks, so no sweep builds or qualifies the
-packages; Phase 9 of the Go rebuild rebuilds them as Go tasks and restores
-their lifecycle qualification. Final version-bearing package lifecycle
+host-integration templates. The former Swift Collider emitted and qualified
+the x86_64 Debian, RPM, and Arch cohorts (Phase 2). No sweep builds or
+qualifies the packages now; Phase 9 of the Go rebuild rebuilds them as
+Collider tasks and restores their lifecycle qualification. Final version-bearing package lifecycle
 qualification and signed repository snapshots remain pending.
 
 Immutable releases are enabled for `nucleus-os/nucleus`. Existing runtime
@@ -300,7 +299,7 @@ architecture with zero interrupted candidates.
 ## Phase 3: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
 Status: deferred until Nucleus is distributed to Linux users, after Phase 7
-of the [Go Collider rebuild](collider-go-rebuild-plan.md) restores native
+of the [Collider Go rebuild](collider-go-rebuild-plan.md) restores native
 package production and lifecycle qualification. Until then nobody installs
 Nucleus from a repository, and signing, version authority, and repository
 assembly protect no one.
@@ -512,7 +511,7 @@ distribution-specific Nucleus code or build outputs.
 
 ## Phase 9: Run Development Generations Beside the Installed Session
 
-Status: deferred until the [Go Collider rebuild](collider-go-rebuild-plan.md)'s
+Status: deferred until the [Collider Go rebuild](collider-go-rebuild-plan.md)'s
 cutover; its `collider run` already builds the Linux runtime on the Linux
 role.
 
@@ -527,7 +526,7 @@ so uncommitted work cannot be mistaken for a qualified product artifact or
 repository release.
 
 This phase builds on the checkout-private development runtime that Phase 6
-of the [Go Collider rebuild](collider-go-rebuild-plan.md) restores. Generation
+of the [Collider Go rebuild](collider-go-rebuild-plan.md) restores. Generation
 assembly is an ordinary Linux task: it reuses the product key, deterministic
 tree archive, and verification of the products hosted CI publishes, while
 remaining a distinct unsigned artifact with no qualification or publication

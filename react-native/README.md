@@ -22,9 +22,7 @@ input, not a JavaScript dependency workspace.
 Provision and verify from the repository root:
 
 ```sh
-collider bootstrap rn
-collider build rn
-collider test rn
+collider build android.project
 ```
 
 The first-party runtime is part of the root manifest, not a standalone package. `NucleusReactRuntime` is the supported external Swift product; bridge modules remain implementation details unless a documented external consumer requires them.

@@ -121,7 +121,7 @@ hierarchy exists.
   packages, Lynx Starlight at NitroUI's pin, build from source for macOS and
   Linux, and Starlight reaches protected main as a prebuilt task, keyed and
   published like Skia's, under Phase 6 of the
-  [Go Collider rebuild](collider-go-rebuild-plan.md).
+  [Collider Go rebuild](collider-go-rebuild-plan.md).
 - **Nodes.** Every NucleusUI `View` owns one Starlight node through the
   provider contract. Its layout style sets the node's: display, direction,
   wrap, justification, alignment, gaps, grid tracks and placement, position

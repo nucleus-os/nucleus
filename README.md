@@ -15,7 +15,7 @@ All first-party runtime code belongs to the single SwiftPM package rooted at `Pa
 
 The compositor links no React runtime. The shell is an ordinary Wayland client and communicates with compositor policy through typed session channels.
 
-The separate `collider/` package provides the checkout build, test, install, and run tool. Its `collider/engine/` package owns the reusable execution kernel. Collider consumes the runtime package only through `NucleusSessionProtocol`.
+`collider/` is Collider, the Go program that builds, tests, and runs the checkout and shares its products through an attested product store; [its architecture](docs/collider-architecture.md) describes it.
 
 Every Swift target enables C++ interoperability. Swift/C++ seams carry opaque handles and scalars, and throwing C++ entry points are contained behind `noexcept` bridges.
 
@@ -27,52 +27,39 @@ SourceKit-LSP, DocC, or another host toolchain, and it compiles no Swift
 runtime: every platform uses its stock Swift toolchain and that toolchain's own
 C++ standard library.
 
-macOS development and Collider use the selected Xcode 27 compiler and
-developer tools. Linux builds natively on an Ubuntu 26.04 or newer x86_64 host
-with swift.org's Swift 6.4 and the declared Ubuntu packages in
-`tools/linux-packages.txt`, and links against Ubuntu 26.04's packages. There is no cross-building, builder
-image, or Linux container. Android uses the official Android Swift SDK
-artifact. CI runs entirely on GitHub-hosted runners under the
-[hosted CI plan](docs/hosted-ci-plan.md), which also deletes the remaining
-target Swift SDK assembly (`collider build swift-sdk`).
+macOS development uses the Xcode `collider/roles.json` declares. Linux builds
+natively on an Ubuntu 26.04 or newer x86_64 host with swift.org's Swift 6.4
+and the Ubuntu packages `collider/roles.json` declares, and links against
+Ubuntu 26.04's packages. There is no cross-building, builder image, or Linux
+container. Android uses the official Android Swift SDK artifact. CI runs
+entirely on GitHub-hosted runners, as the
+[CI architecture](docs/ci-architecture.md) defines.
 
 ## Setup and verification
 
-Clone with submodules, then install Collider once. On macOS setup validates
-Xcode; on Linux it requires Ubuntu 26.04 or newer on x86_64, installs the
-packages in `tools/linux-packages.txt`, and installs swift.org's Swift 6.4
-where the host has none:
+Clone with submodules, then set up Collider once. Setup compares the machine
+with its build role in `collider/roles.json`: on macOS the declared Xcode; on
+Linux, Ubuntu 26.04 or newer on x86_64 with the declared packages and
+swift.org's pinned Swift, which `--install` installs:
 
 ```sh
 git clone --recurse-submodules git@github.com:nucleus-os/nucleus.git
 cd nucleus
-./collider-setup.sh
+tools/collider setup --install
 ```
 
-Setup does not build workspace artifacts. Thereafter the installed `collider`
-command is the only supported entrypoint. It derives the host environment and
-uses SwiftPM to refresh its executable whenever the active checkout's
-Git/toolchain source fingerprint changes, so no shell environment script or
-manual Collider rebuild is required. Run it from any directory inside the
-clone; each command materializes its own prerequisite graph:
+Setup also installs the `collider` command, which runs the Collider of the
+checkout it is invoked in, so it works from any directory inside any clone.
+Every command fetches the products protected CI already published and builds
+only what is missing:
 
 ```sh
-collider doctor
-collider bootstrap
-collider build
-collider test
+collider plan 'test.*'
+collider build 'sdk.*'
+collider test 'core.*'
 ```
 
-Focused workflows include:
-
-```sh
-collider bootstrap core
-collider bootstrap rn
-collider build android
-collider package linux-runtime
-```
-
-`collider run` builds, installs, and starts the complete DRM-owning session. Run it only from a free virtual terminal or display-manager session; it is not a nested desktop application.
+`collider run` builds and starts the complete DRM-owning session. Run it only from a free virtual terminal or display-manager session; it is not a nested desktop application.
 
 Architecture and active execution plans are indexed in [docs/README.md](docs/README.md).
 

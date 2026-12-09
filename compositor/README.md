@@ -9,18 +9,16 @@ The shell is an ordinary out-of-process Wayland client. Desktop-global policy re
 Build and test through Collider from the repository root:
 
 ```sh
-collider doctor runtime
-collider bootstrap compositor
-collider build compositor
-collider test compositor
-collider install session
+collider setup
+collider build runtime.debug.linux-x86_64
+collider test 'core.linux-*' 'gpu-*'
 ```
 
 Hardware-facing execution uses the complete session from a free virtual terminal or display-manager session:
 
 ```sh
 collider run
-collider run --tracy --seconds 20
+collider run --profile --seconds 20
 collider run --vk-validation
 ```
 

@@ -97,11 +97,11 @@ Linux ABI dependencies use checked-in system-library module maps and semantic
 archives retain explicit native-SDK search paths and link groups; target
 toolchain primitives remain toolchain concerns rather than pkg-config packages.
 
-Supported workflows invoke the installed `collider` command without sourcing
-`tools/host-env.sh`. A fresh clone builds Collider with Xcode, publishes target
-SDKs, provisions native SDK artifacts, and then builds and tests the root graph
-through the ordinary setup, doctor, bootstrap, build, and test commands. There
-is no parallel manifest-portability workflow or compatibility layer.
+Supported workflows invoke the `collider` command. A fresh clone runs
+`tools/collider setup --install`, then builds and tests the root graph through
+`collider build` and `collider test`, fetching the native prebuilts protected
+CI published. There is no parallel manifest-portability workflow or
+compatibility layer.
 
 ## SourceKit-LSP Result
 

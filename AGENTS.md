@@ -13,7 +13,7 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 - `react-native/`: the React Native platform, Hermes, and Fabric; a Bun workspace.
 - `compositor/`, `shell/`, `session/`, `config/`, `platform-linux/`: the Linux desktop.
 - `engine/`: the real-time 3D engine (`NucleusEngine`).
-- `collider/`, `collider/engine/`: the build tool, two Swift packages.
+- `collider/`: Collider, the build tool, a Go module; `tools/collider` runs it.
 - `swift-sdk/`: the pinned Swift toolchain and the Linux host's build inputs.
 - `integration-tests/`: fixtures that consume Nucleus as a third party would.
 - `sdk-package/`: what the published `nucleus-sdk` package carries at its
@@ -55,27 +55,25 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 - Commit and push on the current branch, `main` included; branch only when
   asked. Rebase unpublished commits onto an advanced upstream.
 - Build and test only through the `collider` command; the `collider` skill
-  documents it. The exception is Collider's own host code: run
-  `swift test --package-path collider` and
-  `swift test --package-path collider/engine`, both, before claiming those
-  tests pass. Never invoke the built Collider executable or `tools/host-env.sh`
+  documents it. On a fresh clone, `tools/collider setup --install` installs
+  the command. The exception is Collider's own Go code: run
+  `tools/collider --go-tool test ./...` from `collider/` before claiming its
+  tests pass. Never invoke the built executable under `.nucleus/bin`
   directly. Each host builds its own role (macOS, or Linux x86_64 with
   Android) and fetches the other role's tasks from CI's attested product
   store; [CI architecture](docs/ci-architecture.md) defines both.
-- During the [Go rebuild](docs/collider-go-rebuild-plan.md), hosted CI runs
-  only Go Collider checks on macOS and Linux. The full Nucleus sweep and SDK
-  publication resume with the Go cutover. Check the hosted result for each
-  pushed source revision and distinguish it from the full gate. A Markdown-only
-  push starts no run.
+- Hosted CI plans each pushed revision and runs only the role jobs with work.
+  Check the hosted result for each pushed source revision. A Markdown-only
+  push starts no run. SDK publication is paused until Phase 7 of the
+  [Nucleus frameworks plan](docs/nucleus-frameworks-plan.md).
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
-  hook runs `tools/check-hygiene.sh --changes` over what the push sends; the full CI sweep
-  runs the same checks over the whole tree (Swift formatting; Go Collider's
-  `gofmt`, `go mod tidy`, and `go vet`; the Collider
-  skill against Collider's command grammar, the React Native workspace's
-  Prettier, ESLint, and `tsc`, and `shellcheck`). `--fix` rewrites what is
-  mechanical, regenerating the skill. Never bypass the hook with
-  `--no-verify` to push a failure. Keep repository-wide reformatting out of
-  functional changes.
+  hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI's
+  hygiene job runs the same checks over the whole tree (Swift formatting;
+  Collider's `gofmt`, `go mod tidy`, and `go vet`; the Collider skill against
+  Collider's command tree; the React Native workspace's Prettier, ESLint, and
+  `tsc`; and `shellcheck`). `--fix` rewrites what is mechanical, regenerating
+  the skill. Never bypass the hook with `--no-verify` to push a failure. Keep
+  repository-wide reformatting out of functional changes.
 - Test behavior and runtime contracts, never source shape or whether a
   declaration exists.
 - Containers never reach external networks: acquisition runs on the host first.

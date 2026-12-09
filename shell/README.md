@@ -7,10 +7,8 @@ The shell owns bars, lock-screen UI, notifications, application discovery, Linux
 Build, test, and install from the repository root:
 
 ```sh
-collider bootstrap shell
-collider build shell
-collider test shell
-collider install session
+collider build runtime.debug.linux-x86_64
+collider test 'core.linux-*'
 ```
 
 At runtime the supervisor launches `NucleusShell` with the session's ordinary `WAYLAND_DISPLAY` and typed capability descriptors. The shell creates one native surface set per output and renders only when state, input, animation, service data, or a presentation deadline demands a frame.

@@ -1,7 +1,7 @@
 # Hosted CI Plan
 
 Status: active. Phase 1 is complete. The
-[Go Collider rebuild](collider-go-rebuild-plan.md) supersedes Phases 2 through
+[Collider Go rebuild](collider-go-rebuild-plan.md) supersedes Phases 2 through
 6: protected main already runs as hosted role jobs that publish attested
 products to GHCR, and that plan's gates carry these phases' gates. Phase 7
 leaves only the owned machine's builder state to delete. Phase 8 lands as the
@@ -142,24 +142,21 @@ nothing to recover.
 
 ## Current State
 
-The [Go Collider rebuild](collider-go-rebuild-plan.md) carries this plan's
-build and store model. `.github/workflows/ci.yml` runs protected main as
-hosted role jobs: `products-linux`, `products-macos`, and
-`products-linux-consumer` produce the SDK chain on their owning roles;
-`tests-linux`, `sanitize-linux`, and `android` run beside the macOS producer;
-and fresh read-only `products-verify` jobs on both roles fetch the whole
-verified chain and `products-compare` checks that both roles derived the same
-keys and digests. Every product is an OCI artifact in
+The [Collider Go rebuild](collider-go-rebuild-plan.md) carries this plan's
+build and store model. `.github/workflows/ci.yml` plans each run with
+`collider ci jobs` and runs only the role jobs with work, all at once, each
+awaiting the others' products; [CI architecture](ci-architecture.md) defines
+them. Every product is an OCI artifact in
 `ghcr.io/nucleus-os/products`, tagged with its task key, attested by `ci.yml`
 on `refs/heads/main`, and verified offline before use. No repository runner
 is registered.
 
-What the Swift Collider's phases 2 through 6 specified is replaced, not
-ported: the Linux role builds in bubblewrap with the declared packages;
+What this plan's phases 2 through 6 specified for the former Swift Collider
+is replaced, not ported: the Linux role builds in bubblewrap with the declared packages;
 host Swift work and tests are keyed by the sources they compile; nothing is
 forced to run every time; products are fetched by key; Android and every
 Linux task left the macOS role; and the container backend, the target Swift
-SDK, and the native-builder image are gone from the Go Collider. Their gates
+SDK, and the native-builder image are gone. Their gates
 are the rebuild's Phases 3 through 5 and its cutover. The owned M2 still holds
 the `nucleus-builder` account and the `/Library/Nucleus/Builder`,
 `/Library/Nucleus/Collider`, and `/Library/Nucleus/GitHubActionsRunner`
@@ -233,7 +230,7 @@ Assignments from these facts:
 
 ## Phases 2 through 6: superseded
 
-The [Go Collider rebuild](collider-go-rebuild-plan.md) delivers native Linux
+The [Collider Go rebuild](collider-go-rebuild-plan.md) delivers native Linux
 builds, identity for host Swift work and tests, the retirement of forced
 tasks, product fetch by task identity, and hosted protected-main role jobs.
 Its phase gates replace these phases' gates.

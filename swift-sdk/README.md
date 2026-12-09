@@ -4,7 +4,7 @@ Nucleus builds with the official Swift toolchain of one release and carries no
 fork of the compiler, SwiftPM, or SwiftBuild.
 
 - `toolchain-inputs.json` pins that release: the swift.org Linux toolchain
-  archive `collider-setup.sh` installs at `/opt/swift`, swift.org's Android
+  archive `collider setup --install` installs in the account cache, swift.org's Android
   Swift SDK, and the Android NDK major the Linux role links against. macOS
   uses the selected Xcode's toolchain of the same release.
 - `linux-builder-toolset.json` is the SwiftPM toolset every Linux build passes,

@@ -14,7 +14,7 @@ This document is a current architecture reference, not an implementation diary.
   targets; the [Linux x86_64 build host plan](collider-architecture.md)
   retires the Linux arm64 build.
 - The root `Package.swift` owns every first-party runtime target.
-- Collider is a separate build-tool package with a reusable engine at `collider/engine/`.
+- Collider, the build tool, is a separate Go module in `collider/`.
 - Runtime processes exchange typed capabilities and narrow protocols, not ambient global state or unvalidated dictionaries.
 - GPU resources stay GPU-resident through rendering, cross-process presentation, Android integration, capture, and scanout whenever the platform contract permits it.
 - One owner exists for each lifecycle, file descriptor, GPU object, process, session coordinate, and persisted artifact.

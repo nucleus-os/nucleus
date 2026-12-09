@@ -11,10 +11,8 @@ publishes only the finished render SDK into that host artifact root. Provision
 and verify it from the repository root:
 
 ```sh
-collider bootstrap core
-collider build core
-collider test core
-collider build android-native
+collider test 'core.*'
+collider build android.host
 ```
 
 Important directories:

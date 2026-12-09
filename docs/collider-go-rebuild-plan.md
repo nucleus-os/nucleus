@@ -4,7 +4,10 @@ Status: active. Phases 1 and 2 are complete. Phases 3 through 7 are
 implemented and await their gates: the Reproduce workflow for Phase 3,
 passing hosted lanes for Phases 4 and 6, an Ubuntu developer machine for
 Phase 5, and two worktrees on one cache and a contributor run for Phase 7.
-Phase 8, the cutover, is in progress; SDK publication moves to the
+Phase 8, the cutover, is in progress: the Swift Collider is removed, the Go
+program is Collider, the skills are generated, CI runs whole-tree hygiene,
+and the documents describe Collider; `collider diagnostics collect` and the
+sweep gates remain. SDK publication moves to the
 [Nucleus frameworks plan](nucleus-frameworks-plan.md)'s Phase 7.
 
 ## Invariant
@@ -613,12 +616,12 @@ and uploads independently of the job outcome under the
 [diagnostic artifact contract](ci-diagnostic-artifacts-contract.md).
 
 Update the [Collider architecture](collider-architecture.md), absorb its
-[storage contract](collider-build-storage-architecture.md), and align the CI,
+storage contract, and align the CI,
 hosted, contributor, and Linux distribution documents with the verified
-behavior. Remove the superseded [Swift architecture simplification](collider-architecture-simplification-plan.md),
-[derived declarations](collider-derived-declarations-plan.md),
-[planning latency](collider-planning-latency-plan.md), and
-[prebuilt native dependencies](prebuilt-native-dependencies-plan.md) plans and
+behavior. Remove the superseded Swift architecture simplification,
+derived declarations,
+planning latency, and
+prebuilt native dependencies plans and
 their references.
 
 **Gate.** No Swift Collider source remains, and no document, workflow, or

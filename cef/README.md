@@ -6,8 +6,7 @@ and the [CEF qualification plan](../docs/cef-qualification-plan.md) states the
 contract and what remains to qualify.
 
 ```sh
-collider bootstrap cef   # acquire every pinned archive
-collider build cef       # package and validate every target
+collider build 'cef.*'   # acquire, package, and validate every target
 ```
 
 `collider build cef` publishes one directory per target under Collider's

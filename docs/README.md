@@ -24,7 +24,6 @@ Architecture and contract documents describe the current system. An implementati
 - [Render benchmarking](render-benchmarking.md)
 - [DRM color debugging](drm-color-debugging.md)
 - [Accessibility](accessibility-architecture.md)
-- [Collider build storage](collider-build-storage-architecture.md)
 - [NucleusStorage volume](nucleus-storage-volume.md)
 - [Swift Wayland architecture](swift-wayland-architecture.md)
 
@@ -284,14 +283,6 @@ deletes them with React Native's code; no phase of theirs executes.
 - [React Native networking, WebSocket, and Blob modules](rn-networking-and-websocket-plan.md)
 - [Nitro](nitro-plan.md)
 
-These plans change the Swift Collider, which the
-[Collider Go rebuild plan](collider-go-rebuild-plan.md) replaces. Its Phase 8
-deletes them with that code; no phase of theirs executes.
-
-- [Prebuilt native dependencies](prebuilt-native-dependencies-plan.md)
-- [Collider architecture simplification](collider-architecture-simplification-plan.md)
-- [Collider derived declarations](collider-derived-declarations-plan.md)
-- [Collider planning latency](collider-planning-latency-plan.md)
 
 ## Deferred product plans
 

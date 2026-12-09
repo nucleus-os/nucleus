@@ -1,7 +1,7 @@
 # Collider complete failure reporting plan
 
-Status: active. Phase 1 is complete in the Go Collider. Phase 2 lands with
-the [Go Collider rebuild](collider-go-rebuild-plan.md)'s cutover. Phase 3
+Status: active. Phase 1 is complete. Phase 2 lands with
+the [Collider Go rebuild](collider-go-rebuild-plan.md)'s cutover. Phase 3
 waits on an upstream SwiftPM change.
 
 ## Invariant
@@ -24,7 +24,6 @@ Achieved: `internal/plan` resolves the selection in dependency order. A task
 whose resolution fails is recorded `failed`; each task that needs a failed or
 blocked task is recorded `blocked`, naming the tasks it waited on; every
 independent task still resolves; and the run returns every failure joined.
-The Swift Collider's scheduler kept the same invariant and records old runs.
 Evidence: `TestAFailureBlocksOnlyItsDependents` runs two failing tasks, a
 dependent and a transitive dependent of one, and an independent task; both
 failures are reported, both dependents are blocked, and the independent task
