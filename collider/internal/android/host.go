@@ -91,7 +91,8 @@ func Host(name, manifest, prebuilt string) task.Task {
 				return nil, err
 			}
 			toolchain := filepath.Dir(filepath.Dir(swift))
-			variables := []string{"HOME=" + os.Getenv("HOME"), "PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin"}
+			// swift-build finds the NDK only through ANDROID_NDK_ROOT.
+			variables := []string{"HOME=" + os.Getenv("HOME"), "PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "ANDROID_NDK_ROOT=" + ndk}
 			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "android-arm64")
 			common := []string{
 				"--package-path", env.Workspace, "--scratch-path", scratch, "-c", "release",
