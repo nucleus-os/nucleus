@@ -56,16 +56,26 @@ func Run(ctx context.Context, workspace string, actions []Action) (string, error
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return "", fmt.Errorf("admit checkout execution: %w", err)
 	}
-	dir, err := os.MkdirTemp(filepath.Join(state, "runs"), time.Now().UTC().Format("20060102T150405.000Z-"))
+	runs := filepath.Join(state, "runs")
+	if err := maintainRuns(runs); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(runs, time.Now().UTC().Format("20060102T150405.000Z-"))
 	if err != nil {
 		return "", err
 	}
 
+	lease, err := os.OpenFile(filepath.Join(dir, "lease"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return dir, err
+	}
+	defer lease.Close()
+	if err := syscall.Flock(int(lease.Fd()), syscall.LOCK_EX); err != nil {
+		return dir, err
+	}
+
 	// Persist only graph metadata. The command environment can contain secrets.
-	plan := struct {
-		Tasks []graph.Task      `json:"tasks"`
-		Logs  map[string]string `json:"logs"`
-	}{Tasks: tasks, Logs: logNames}
+	plan := Plan{Tasks: tasks, Logs: logNames}
 	if err := writeJSON(filepath.Join(dir, "plan.json"), plan); err != nil {
 		return dir, err
 	}
@@ -128,10 +138,7 @@ func Run(ctx context.Context, workspace string, actions []Action) (string, error
 		}
 	})
 	recordErr = errors.Join(recordErr, events.Close())
-	summary := struct {
-		State   string  `json:"state"`
-		Results []Event `json:"results"`
-	}{State: "passed", Results: results}
+	summary := Summary{State: "passed", Results: results}
 	switch {
 	case recordErr != nil:
 		summary.State = "failed"
@@ -141,7 +148,7 @@ func Run(ctx context.Context, workspace string, actions []Action) (string, error
 		summary.State = "failed"
 	}
 	summaryErr := writeJSON(filepath.Join(dir, "summary.json"), summary)
-	return dir, errors.Join(runErr, recordErr, summaryErr)
+	return dir, errors.Join(runErr, recordErr, summaryErr, maintainRuns(runs))
 }
 
 func writeJSON(path string, value any) error {
