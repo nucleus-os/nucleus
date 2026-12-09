@@ -14,8 +14,20 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct LinuxHostPresentationTests {
-    @Test func gpuHeadless_anAppPresentsAScaledToplevelAndExitsOnTermination() throws {
-        let fixture = try #require(WaylandRouterTestFixture())
+    /// The window client presents only through a GPU whose DRM node the
+    /// compositor names as its dma-buf main device, so this runs on the
+    /// provisioned render node.
+    @Test func gpuDRM_anAppPresentsAScaledToplevelAndExitsOnTermination() throws {
+        guard let variable = getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+            case let node = unsafe String(cString: variable), !node.isEmpty
+        else {
+            try Test.cancel(
+                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+            )
+        }
+        let service = try #require(
+            RenderNodeRenderService(renderNode: node), "cannot open the render node \(node)")
+        let fixture = try #require(WaylandRouterTestFixture(renderService: service))
         let runtime = fixture.runtime
         // One 1920x1080 logical output at 1.5x, so the window renders at a
         // fractional scale.

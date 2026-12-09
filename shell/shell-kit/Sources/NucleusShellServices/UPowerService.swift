@@ -129,18 +129,16 @@ package final class UPowerService {
                 // No UPower on this machine. Report absence once and stop
                 // pretending there is a battery.
                 isAvailable = false
-                if reading != nil || !hasReportedAbsence {
-                    hasReportedAbsence = true
-                    reading = BatteryReading(isPresent: false)
-                    onChange?(BatteryReading(isPresent: false))
+                let absent = BatteryReading(isPresent: false)
+                if reading != absent {
+                    reading = absent
+                    onChange?(absent)
                 }
             }
             // Any other failure leaves the last good reading in place: a
             // transient bus error should not blank a widget that was working.
         }
     }
-
-    private var hasReportedAbsence = false
 
     private func read() throws(DBusError) -> BatteryReading {
         let isPresent = try connection.propertyBool(

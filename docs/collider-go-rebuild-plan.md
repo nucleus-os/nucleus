@@ -399,7 +399,9 @@ keep its key and that edits inside it, or a filter, change it. Lanes:
   against declared in `roles.json`. Each Linux step builds SwiftPM's
   `<product>-test-runner` target first, since `--test-product` builds only
   the test product under swift-build. `test.gpu-drm` needs a GPU's
-  render node and runs on hardware: on hosted runners `vkms` offers only a
+  render node and runs on hardware, as does the Linux host's presentation
+  test, since the window client presents only through the GPU the
+  compositor names as its dma-buf main device: on hosted runners `vkms` offers only a
   display node, which lavapipe cannot serve.
 - In hosted CI, `test.core.macos-arm64` passes on Xcode 27.2 once every
   Linux-only target compiles to nothing off its platforms, and

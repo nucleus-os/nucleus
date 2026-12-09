@@ -1,4 +1,4 @@
-import NucleusCompositorServer
+package import NucleusCompositorServer
 package import NucleusCompositorWaylandRuntime
 import NucleusCompositorWindowManager
 import NucleusCompositorWindowScene
@@ -14,9 +14,15 @@ package final class WaylandRouterTestFixture {
     /// The runtime as the render server drives it, outputs included.
     package let wayland: WaylandRuntime
     package let runtime: WaylandRouterRuntime
+    /// The server holds its render service weakly; the fixture keeps it alive.
+    private let renderService: (any CompositorRenderService)?
 
-    package init?() {
+    /// - Parameter renderService: What the server renders through. Without
+    ///   one it advertises no dma-buf main device, so only clients that
+    ///   present without a GPU can attach.
+    package init?(renderService: (any CompositorRenderService)? = nil) {
         let server = NucleusCompositorServer()
+        server.renderService = renderService
         let windowManager = WindowManager(server: server)
         let wayland = WaylandRuntime(server: server, windowManager: windowManager)
         let sink = InMemoryCommitSink()
@@ -27,5 +33,6 @@ package final class WaylandRouterTestFixture {
         self.windowManager = windowManager
         self.wayland = wayland
         self.runtime = runtime
+        self.renderService = renderService
     }
 }

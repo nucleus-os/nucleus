@@ -319,6 +319,7 @@ let targets: [Target] =
                 "NucleusAppHostBundle", "NucleusLayers", "NucleusRenderHost", "NucleusRenderModel",
                 "NucleusRenderer", "NucleusSkiaGraphiteBridge", "NucleusTextBackend",
                 "NucleusTextRenderingBridge", "NucleusUI", "NucleusUIEmbedder",
+                .target(name: "NucleusCompositorDrmC", condition: .when(platforms: [.linux])),
             ], path: "compositor/compositor-core/Tests",
             exclude: [
                 "NucleusCompositorPolicyTests",
