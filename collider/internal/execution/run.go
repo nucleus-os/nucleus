@@ -38,7 +38,9 @@ func Run(ctx context.Context, workspace string, actions []Action, report *Report
 	commands := make(map[string]process.Command, len(actions))
 	logNames := make(map[string]string, len(actions))
 	for i, action := range actions {
-		tasks = append(tasks, action.Task)
+		task := action.Task
+		task.Exclusive = task.Exclusive || action.Command.Interactive
+		tasks = append(tasks, task)
 		commands[action.Task.Name] = action.Command
 		logNames[action.Task.Name] = fmt.Sprintf("task-%04d.log", i+1)
 	}

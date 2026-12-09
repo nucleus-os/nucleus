@@ -1,4 +1,4 @@
-// Package process runs noninteractive Collider actions in owned process groups.
+// Package process runs Collider actions in owned process groups.
 package process
 
 import (
@@ -14,10 +14,11 @@ import (
 )
 
 type Command struct {
-	Path string
-	Args []string
-	Dir  string
-	Env  []string
+	Path        string
+	Args        []string
+	Dir         string
+	Env         []string
+	Interactive bool
 }
 
 type Runner struct {
@@ -27,7 +28,7 @@ type Runner struct {
 	Grace    time.Duration
 }
 
-func (runner Runner) Run(ctx context.Context, command Command, output io.Writer) error {
+func (runner Runner) Run(ctx context.Context, command Command, output io.Writer) (runErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -46,6 +47,18 @@ func (runner Runner) Run(ctx context.Context, command Command, output io.Writer)
 	cmd.Stdout = stream
 	cmd.Stderr = stream
 	cmd.WaitDelay = runner.Grace
+	var terminal *os.File
+	if command.Interactive {
+		var err error
+		terminal, err = attachTerminal(cmd)
+		if err != nil {
+			return err
+		}
+		defer terminal.Close()
+		defer func() {
+			runErr = errors.Join(runErr, restoreTerminal(terminal))
+		}()
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -54,6 +67,11 @@ func (runner Runner) Run(ctx context.Context, command Command, output io.Writer)
 	go func() { done <- cmd.Wait() }()
 	silence := time.NewTimer(runner.Silence)
 	defer silence.Stop()
+	silenceDeadline := silence.C
+	if terminal != nil {
+		// A foreground command can legitimately wait for user input.
+		silenceDeadline = nil
+	}
 	for {
 		select {
 		case err := <-done:
@@ -63,7 +81,7 @@ func (runner Runner) Run(ctx context.Context, command Command, output io.Writer)
 			return err
 		case <-ctx.Done():
 			return runner.stop(cmd.Process, done, ctx.Err())
-		case <-silence.C:
+		case <-silenceDeadline:
 			remaining := runner.Silence - stream.idle()
 			if remaining <= 0 {
 				return runner.stop(cmd.Process, done, fmt.Errorf("command silent for %s", runner.Silence))
