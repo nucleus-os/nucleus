@@ -163,6 +163,17 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # Gradle resolves the Android Gradle plugin and its dependencies from
+      # Maven Central, which rate-limits a runner that fetches them cold.
+      - name: Restore Gradle's distributions and dependency cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('core/android/**/*.gradle.kts', 'core/android/gradle/**') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Produce the Android host
         uses: ./.github/actions/products
         with:
