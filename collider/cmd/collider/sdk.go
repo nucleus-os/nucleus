@@ -34,3 +34,17 @@ func skiaBundleCommand() *cobra.Command {
 		},
 	}
 }
+
+func skiaArchiveCommand() *cobra.Command {
+	var tool string
+	command := &cobra.Command{
+		Use:   "linux-skia-archive ARCHIVE_DIRECTORY OUTPUT",
+		Short: "Merge the Linux Skia prebuilt static archives",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return sdk.MergeLinuxSkia(cmd.Context(), tool, args[0], args[1], cmd.ErrOrStderr())
+		},
+	}
+	command.Flags().StringVar(&tool, "ar", "llvm-ar", "Archive tool with MRI support")
+	return command
+}
