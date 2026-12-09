@@ -37,3 +37,5 @@ jobs:
           tools/collider-go-launcher.sh --go-tool test -race ./...
           tools/collider-go-launcher.sh doctor
           (cd collider/cmd && ../../tools/collider-go-launcher.sh status)
+      - name: Measure launcher startup
+        run: tools/measure-collider-go-launcher.sh
