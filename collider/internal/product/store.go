@@ -30,6 +30,11 @@ type Metadata struct {
 	Outputs map[string]oci.Descriptor `json:"outputs"`
 }
 
+type VerifiedProduct struct {
+	Manifest oci.Descriptor `json:"manifest"`
+	Metadata
+}
+
 type Output struct {
 	Path      string
 	MediaType string
@@ -130,16 +135,20 @@ func pushFile(ctx context.Context, target oras.Target, output Output) (oci.Descr
 }
 
 // Lookup verifies a product without fetching its output layers.
-func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Repository, key string) (Metadata, error) {
+func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Repository, key string) (VerifiedProduct, error) {
 	tag, err := taskTag(key)
 	if err != nil {
-		return Metadata{}, err
+		return VerifiedProduct{}, err
 	}
 	descriptor, err := verifier.Resolve(ctx, repository, tag)
 	if err != nil {
-		return Metadata{}, err
+		return VerifiedProduct{}, err
 	}
-	return readMetadata(ctx, repository, descriptor, key)
+	metadata, err := readMetadata(ctx, repository, descriptor, key)
+	if err != nil {
+		return VerifiedProduct{}, err
+	}
+	return VerifiedProduct{Manifest: descriptor, Metadata: metadata}, nil
 }
 
 func readMetadata(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, key string) (Metadata, error) {
@@ -160,6 +169,9 @@ func readMetadata(ctx context.Context, source content.Fetcher, descriptor oci.De
 	for name, output := range metadata.Outputs {
 		if err := output.Digest.Validate(); err != nil {
 			return Metadata{}, fmt.Errorf("output %q: %w", name, err)
+		}
+		if output.Digest.Algorithm() != digest.SHA256 || output.Size < 0 || output.MediaType == "" {
+			return Metadata{}, fmt.Errorf("output %q has invalid layer metadata", name)
 		}
 		if !slices.ContainsFunc(manifest.Layers, func(layer oci.Descriptor) bool {
 			return layer.Digest == output.Digest && layer.Size == output.Size && layer.MediaType == output.MediaType

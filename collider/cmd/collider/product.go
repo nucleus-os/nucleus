@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -36,7 +37,7 @@ func productCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, publishProductCommand(), fetchProductCommand())
+	group.AddCommand(check, publishProductCommand(), fetchProductCommand(), inspectProductCommand())
 	return group
 }
 
@@ -105,6 +106,32 @@ func fetchProductCommand() *cobra.Command {
 				return fmt.Errorf("product %s has no output %q", args[1], args[2])
 			}
 			return product.Materialize(cmd.Context(), repository, output, args[3])
+		},
+	}
+	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
+	return command
+}
+
+func inspectProductCommand() *cobra.Command {
+	var trustedRoot string
+	command := &cobra.Command{
+		Use:   "inspect REPOSITORY KEY",
+		Short: "Print verified output digests without downloading their payloads",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			repository, err := remote.NewRepository(args[0])
+			if err != nil {
+				return err
+			}
+			verifier, err := product.NewVerifier(trustedRoot)
+			if err != nil {
+				return err
+			}
+			verified, err := verifier.Lookup(cmd.Context(), repository, args[1])
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(verified)
 		},
 	}
 	command.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
