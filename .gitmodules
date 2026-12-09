@@ -3,11 +3,11 @@
 	url = https://skia.googlesource.com/skia.git
 [submodule "third-party/swift-java"]
 	path = third-party/swift-java
-	url = git@github.com:nucleus-os/swift-java.git
+	url = https://github.com/nucleus-os/swift-java.git
 	branch = nucleus-pr927
 [submodule "third-party/swift-java-jni-core"]
 	path = third-party/swift-java-jni-core
-	url = git@github.com:nucleus-os/swift-java-jni-core.git
+	url = https://github.com/nucleus-os/swift-java-jni-core.git
 	branch = nucleus-pr25
 [submodule "react-native/third-party/hermes"]
 	path = react-native/third-party/hermes
