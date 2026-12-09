@@ -7,6 +7,7 @@
       "clang-21": "1:21.1.8-6ubuntu1",
       "cmake": "4.2.3",
       "dbus-daemon": "1.16.2",
+      "libaudit-dev": "1:4.1.2",
       "libc6-dev": "2.43",
       "libcapstone-dev": "5.0.7",
       "libdrm-dev": "2.4.134",
