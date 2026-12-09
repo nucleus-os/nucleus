@@ -216,17 +216,20 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    through Go's build cache, and it carries the hosted role jobs, the product
    store, and Skia's prebuilts. Gate cutover on crash evidence and measured
    unchanged and changed-input sweeps; Linux packages return as Go tasks
-   after it. The NitroUI SDK track follows the cutover, starting with the
-   Linux SDK.
-2. Complete the [hosted CI plan](hosted-ci-plan.md): delete the owned
-   machine's builder state, cache Swift compilation by content, and qualify
-   hardware by hand.
-3. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
+   after it.
+2. Complete the [Nucleus frameworks plan](nucleus-frameworks-plan.md): Nucleus's
+   Swift becomes layered frameworks that Collider builds as products against
+   each other's interfaces, so a change compiles only the frameworks it
+   touches on every machine. The NitroUI SDK track follows it, starting with
+   the Linux SDK.
+3. Complete the [hosted CI plan](hosted-ci-plan.md): delete the owned
+   machine's builder state and qualify hardware by hand.
+4. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products
    and handing its own between its jobs.
-4. Stage [npm native sources](npm-native-sources-plan.md) once NitroUI's
+5. Stage [npm native sources](npm-native-sources-plan.md) once NitroUI's
    Phase 10 leaves the workspace's native sources to NitroUI's packages.
-5. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
 

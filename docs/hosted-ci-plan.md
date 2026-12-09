@@ -5,8 +5,9 @@ Status: active. Phase 1 is complete. The
 6: protected main already runs as hosted role jobs that publish attested
 products to GHCR, and that plan's gates carry these phases' gates. Phase 7
 leaves only the owned machine's builder state to delete. Phase 8 lands as the
-rebuild's unchanged-sweep gate. Phases 9 and 10 follow the rebuild's
-cutover.
+rebuild's unchanged-sweep gate. Phase 9 follows the rebuild's cutover. The
+[Nucleus frameworks plan](nucleus-frameworks-plan.md) supersedes Phase 10:
+its explicit-module compiles carry compilation caching.
 
 ## Invariant
 
@@ -277,59 +278,6 @@ products, which completes the Linux gate of
 [external GPU content](macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content). On the M2, `collider test 'apple-gpu.*'` passes against main's macOS
 products.
 Both records name the products' digests.
-
-## Phase 10: Cache Swift Compilation by Content
-
-A task whose identity changed rebuilds from scratch, and ccache recovers that
-cost only for C and C++. Swift compilation caching recovers it for Swift: each
-compile job is stored in a content-addressed store (CAS) keyed by its exact
-inputs, so a changed package recompiles only the jobs whose inputs changed. Like
-ccache, it makes a rebuild faster and never decides whether a task is current;
-task identity still does.
-
-Status: the Swift Collider implemented this; the Go Collider does not yet.
-It lands after the rebuild's cutover, in `internal/swiftbuild`'s build
-environment, which every SwiftPM task already shares.
-
-Mechanism. swift-build reads its feature flags and user defaults from the
-process environment, and SwiftPM hosts swift-build in process, so the task
-environment turns caching on for every SwiftPM build:
-`EnableSwiftExplicitModulesByDefault`, `EnableSwiftCachingByDefault`, and
-`EnableClangCachingByDefault` set to `YES` (Clang's only on macOS: its cached
-compiles go through the CAS object-file backend, which writes only Mach-O),
-`CompilationCachingCASPath` naming a CAS directory in the account cache, and
-`CompilationCachingDiskSizeLimit` bounding it, which swift-build enforces. The
-path and limit stay out of every task key, and CI persists the directory
-through the Actions cache, keyed by role and toolchain. No SwiftPM or
-swift-build fork is involved.
-
-C++ interop. Before Swift 6.4.4 (swiftlang/swift `ac55e1cc48`, "Avoid spurious
-`libcxxshim.modulemap will be ignored` warnings"), a cached C++-interop compile
-adds the libcxxshim module map to its own Clang invocation and then warns that a
-cached compile ignores module maps (`module_map_ignored`). The warning has no
-diagnostic group, and every Nucleus target treats warnings as errors, so on
-Xcode 27.2 (Swift 6.4.2) those compiles fail. macOS therefore leaves Swift
-caching off until the declared Xcode carries Swift 6.4.4; Clang caching stays
-on. Linux's swift.org 6.4.3 toolchain has no such failure.
-
-The opening probe passed on both roles' toolchains. Xcode 27's toolchain and
-swift.org 6.4.3's Ubuntu 26.04 toolchain both declare `compilation-caching` in
-`share/swift/features.json`. A Swift file importing a C++ module (`std::vector`)
-under `-cxx-interoperability-mode=default`, built by the driver with
-`-explicit-module-build -cache-compile-job` and the built-in CAS, missed on the
-first build and hit on the second from an empty build directory at the same
-path, on macOS arm64 and on swift.org 6.4.3 x86_64 Linux. The cache key
-includes the module cache and output paths, so builds keep stable paths, as
-Collider's placement already does.
-
-Evidence from the Swift Collider: its own two package test tasks, rebuilt
-from empty build trees with a warm cache, took 33.9 s and 17.6 s against 2 min
-2 s and 1 min 17 s cold, test execution included.
-
-Gate: on each role in CI, a part whose Swift package tasks re-execute with a
-restored cache compiles its non-C++-interop targets from the cache, as counted
-from the build log; a clean store produces identical products with and without
-the cache.
 
 ## Explicit Non-Goals
 
