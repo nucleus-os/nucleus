@@ -139,8 +139,9 @@ jobs:
       # verification, so a contribution that leaves Collider alone builds
       # nothing to plan.
       - name: Restore the Collider executable
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
-        with:
+        id: collider-executable
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with: &collider-executable-cache
           path: |
             ~/.local/state/nucleus/collider/build/collider-cli/*/debug/collider
             ~/.config/nucleus/collider/launcher
@@ -152,6 +153,12 @@ jobs:
               'swift-sdk/toolchain-inputs.json') }}
       - name: Set up the build role
         run: ./collider-setup.sh --without-native-sources
+      # Saved as soon as setup has built it, so a later failing step still
+      # leaves the executable for the next run.
+      - name: Save the Collider executable
+        if: steps.collider-executable.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with: *collider-executable-cache
       - name: Put the Collider launcher on PATH
         run: echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
       - name: Check the build role
