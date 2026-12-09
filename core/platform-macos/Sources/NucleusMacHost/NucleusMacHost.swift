@@ -22,7 +22,7 @@ package import NucleusRenderer
 package import NucleusRendererMetal
 import NucleusTextBackend
 package import NucleusUI
-import Synchronization
+internal import NucleusSynchronization
 
 @MainActor
 package final class NucleusMacHost: PlatformAppHost {
@@ -336,7 +336,7 @@ final class MacRenderWakeSink: AsyncRenderWakeSink {
         weak var host: NucleusMacHost?
     }
 
-    private let target = Mutex(Target())
+    private let target = Lock(Target())
 
     func attach(_ host: NucleusMacHost) {
         target.withLock { $0.host = host }

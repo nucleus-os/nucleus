@@ -1,6 +1,6 @@
 import Glibc
 import NucleusRenderer
-import Synchronization
+internal import NucleusSynchronization
 import Testing
 import Vulkan
 import VulkanC
@@ -21,7 +21,7 @@ private enum FakeDmaBufImporter {
         var events: [String] = []
     }
 
-    static let state = Mutex(State())
+    static let state = Lock(State())
     /// These sentinel handles and callbacks form a test-only Vulkan driver
     /// boundary. Callbacks obey Vulkan's output-pointer contracts, and a
     /// successful memory import consumes the supplied descriptor exactly once.

@@ -1,7 +1,7 @@
 import Foundation
 import Glibc
 import NucleusSkiaGraphiteBridge
-import Synchronization
+internal import NucleusSynchronization
 import Testing
 import Vulkan
 import VulkanC
@@ -18,7 +18,7 @@ private let requiredVulkanGraphiteGate = VulkanGraphiteTestGate()
 
 private final class VulkanGraphiteTestGate: Sendable {
     /// The gate carries no state; it serializes the lifetimes themselves.
-    private let mutex = Mutex<Void>(())
+    private let mutex = Lock<Void>(())
 
     func withLock<Result>(_ body: () throws -> Result) rethrows -> Result {
         try mutex.withLock { _ in try body() }

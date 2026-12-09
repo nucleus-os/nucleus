@@ -3,7 +3,7 @@ import Dispatch
 import Glibc
 import NucleusLinuxPrimitives
 import NucleusLinuxReactorC
-import Synchronization
+internal import NucleusSynchronization
 import SystemPackage
 
 private func reactorMonotonicNowNanoseconds() -> UInt64 {
@@ -270,7 +270,7 @@ private final class ReactorWaitSignal: Sendable {
         var immediateResumes: UInt64
     }
 
-    private let state = Mutex(State())
+    private let state = Lock(State())
 
     private func install(
         _ continuation: consuming Continuation<UInt64?, Never>
@@ -364,7 +364,7 @@ private final class ReactorShutdownSignal: Sendable {
         var continuations: [CheckedContinuation<Void, Never>] = []
     }
 
-    private let state = Mutex(State())
+    private let state = Lock(State())
 
     func wait() async {
         await withCheckedContinuation { continuation in
@@ -425,7 +425,7 @@ private final class ReactorControlSignal: Sendable {
     }
 
     private let fileDescriptor: Int32
-    private let state = Mutex(State())
+    private let state = Lock(State())
 
     init(fileDescriptor: Int32) {
         self.fileDescriptor = fileDescriptor

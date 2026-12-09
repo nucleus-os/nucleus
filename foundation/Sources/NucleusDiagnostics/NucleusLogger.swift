@@ -1,4 +1,4 @@
-import Synchronization
+internal import NucleusSynchronization
 
 #if canImport(Glibc)
 import Glibc
@@ -20,7 +20,7 @@ public enum NucleusLogLevel: String, Sendable {
 /// The descriptor is borrowed. Its owner must keep it open until another
 /// descriptor is installed or `resetToStandardError()` is called.
 public enum NucleusLogging {
-    private static let destination = Mutex<Int32>(2)
+    private static let destination = Lock<Int32>(2)
 
     public static func redirect(toFileDescriptor descriptor: Int32) {
         precondition(descriptor >= 0, "log destination must be a valid file descriptor")

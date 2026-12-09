@@ -174,7 +174,8 @@ let engineTargets: [Target] = [
         name: "EngineMath", path: "engine/Sources/EngineMath",
         swiftSettings: engineSwiftSettings),
     .target(
-        name: "EngineGPU", dependencies: ["EngineMath"], path: "engine/Sources/EngineGPU",
+        name: "EngineGPU", dependencies: ["NucleusSynchronization", "EngineMath"],
+        path: "engine/Sources/EngineGPU",
         swiftSettings: engineSwiftSettings),
     .target(
         name: "EngineGPUMetal",
@@ -191,7 +192,7 @@ let engineTargets: [Target] = [
         exclude: engineShaderExclusions, resources: engineShaderResources,
         swiftSettings: engineSwiftSettings),
     .target(
-        name: "EngineProfile", dependencies: ["TracyBridge"],
+        name: "EngineProfile", dependencies: ["NucleusSynchronization", "TracyBridge"],
         path: "engine/Sources/EngineProfile", swiftSettings: engineSwiftSettings),
     .executableTarget(
         name: "EngineProfileSmoke", dependencies: ["EngineProfile"],
@@ -291,6 +292,7 @@ let targets: [Target] =
         .target(
             name: "NucleusCompositorWaylandRuntime",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusFoundation", "WaylandServerC", "WaylandServer", "WaylandServerDispatch",
                 "WaylandProtocolTypes", "WaylandProtocolsC",
                 "NucleusCompositorXcbC", "NucleusCompositorInputC", "NucleusCompositorServer",
@@ -366,6 +368,7 @@ let targets: [Target] =
         .target(
             name: "NucleusRenderServerRuntime",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusAppHostProtocols", "NucleusFoundation", "Nucleus", "NucleusApp",
                 "NucleusAppHostBundle", "NucleusLayers",
                 "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
@@ -410,6 +413,7 @@ let targets: [Target] =
         .testTarget(
             name: "NucleusCompositorRendererLinuxTests",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusAppHostProtocols", "NucleusCompositorRendererLinux", "Nucleus",
                 "NucleusApp",
                 "NucleusAppHostBundle",
@@ -578,10 +582,11 @@ let targets: [Target] =
                     ], .when(platforms: [.linux]))
             ]),
         .target(
-            name: "NucleusAndroidHostLifecycle",
+            name: "NucleusAndroidHostLifecycle", dependencies: ["NucleusSynchronization"],
             path: "core/swift/Sources/NucleusAndroidHostLifecycle"),
         .target(
-            name: "NucleusLayers", dependencies: ["NucleusTypes", "NucleusFoundation"],
+            name: "NucleusLayers",
+            dependencies: ["NucleusSynchronization", "NucleusTypes", "NucleusFoundation"],
             path: "core/swift/Sources/NucleusLayers"),
         .target(
             name: "NucleusTextBackendNative", path: "core/render-cxx/skia",
@@ -610,11 +615,13 @@ let targets: [Target] =
             name: "NucleusApp", dependencies: ["NucleusUI", "NucleusLayers", "NucleusFoundation"],
             path: "core/swift/Sources/NucleusApp"),
         .target(
-            name: "NucleusRenderModel", dependencies: ["NucleusTypes", "NucleusFoundation"],
+            name: "NucleusRenderModel",
+            dependencies: ["NucleusSynchronization", "NucleusTypes", "NucleusFoundation"],
             path: "core/swift/Sources/NucleusRenderModel"),
         .target(
             name: "NucleusAppHostBundle",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusTypes", "NucleusLayers", "NucleusRenderModel", "NucleusFoundation",
             ],
             path: "core/swift/Sources/NucleusAppHostBundle",
@@ -695,7 +702,8 @@ let targets: [Target] =
                 "NucleusLayers", "NucleusUI", "NucleusFoundation",
             ], path: "core/swift/Tests/NucleusRuntimeGraphTests"),
         .testTarget(
-            name: "NucleusAndroidHostLifecycleTests", dependencies: ["NucleusAndroidHostLifecycle"],
+            name: "NucleusAndroidHostLifecycleTests",
+            dependencies: ["NucleusSynchronization", "NucleusAndroidHostLifecycle"],
             path: "core/swift/Tests/NucleusAndroidHostLifecycleTests"),
         .target(
             name: "NucleusRenderer",
@@ -741,6 +749,7 @@ let targets: [Target] =
         .target(
             name: "NucleusMacHost",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusApp", "NucleusAppHostBundle", "NucleusAppHostProtocols",
                 "NucleusFoundation",
                 "NucleusLayers", "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
@@ -765,6 +774,7 @@ let targets: [Target] =
         .testTarget(
             name: "NucleusRendererTests",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusAppHostProtocols", "NucleusTypes", "NucleusRenderer", "NucleusFoundation",
             ],
             path: "core/swift/Tests/NucleusRendererTests",
@@ -786,7 +796,10 @@ let targets: [Target] =
             ]),
         .testTarget(
             name: "NucleusRendererVulkanTests",
-            dependencies: ["NucleusRenderer", "NucleusRendererVulkan", "Vulkan", "VulkanC"],
+            dependencies: [
+                "NucleusSynchronization", "NucleusRenderer", "NucleusRendererVulkan", "Vulkan",
+                "VulkanC",
+            ],
             path: "core/swift/Tests/NucleusRendererVulkanTests",
             linkerSettings: [
                 .unsafeFlags(
@@ -866,6 +879,7 @@ let targets: [Target] =
         .testTarget(
             name: "NucleusUITests",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusTypes", "NucleusUI", "NucleusUIEmbedder", "NucleusLayers", "NucleusDmaBuf",
                 "NucleusTextBackend",
                 "NucleusSkiaGraphiteBridge", "NucleusRenderHost", "NucleusRenderModel",
@@ -908,6 +922,7 @@ let targets: [Target] =
         .executableTarget(
             name: "NucleusCoreThreadSanitizerHarness",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusAppHostProtocols", "NucleusRenderModel", "NucleusRenderer",
                 "NucleusFoundation",
             ],
@@ -943,7 +958,10 @@ let targets: [Target] =
             name: "NucleusTypesTests", dependencies: ["NucleusAppHostProtocols", "NucleusTypes"],
             path: "foundation/Tests/NucleusTypesTests"),
         .target(
-            name: "NucleusDiagnostics", path: "foundation/Sources/NucleusDiagnostics"),
+            name: "NucleusSynchronization", path: "foundation/Sources/NucleusSynchronization"),
+        .target(
+            name: "NucleusDiagnostics", dependencies: ["NucleusSynchronization"],
+            path: "foundation/Sources/NucleusDiagnostics"),
         .target(
             name: "NucleusAppHostProtocols", dependencies: ["NucleusTypes"],
             path: "foundation/Sources/NucleusAppHostProtocols"),
@@ -1062,6 +1080,7 @@ let targets: [Target] =
         .target(
             name: "NucleusLinuxReactor",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusLinuxPrimitives", "NucleusLinuxReactorC",
                 .product(name: "SystemPackage", package: "swift-system"),
             ], path: "platform-linux/Sources/NucleusLinuxReactor",
@@ -1107,7 +1126,8 @@ let targets: [Target] =
             name: "NucleusLinuxDBusTests", dependencies: ["NucleusLinuxDBus"],
             path: "platform-linux/Tests/NucleusLinuxDBusTests"),
         .testTarget(
-            name: "NucleusThemeAssetIOTests", dependencies: ["NucleusThemeAssetIO"],
+            name: "NucleusThemeAssetIOTests",
+            dependencies: ["NucleusSynchronization", "NucleusThemeAssetIO"],
             path: "platform-linux/Tests/NucleusThemeAssetIOTests"),
         .target(
             name: "NucleusLinuxAccessibility",
@@ -1169,6 +1189,7 @@ let targets: [Target] =
         .testTarget(
             name: "NucleusLinuxEnvironmentTests",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusLinuxEnvironment", "Nucleus", "NucleusApp", "NucleusAppHostBundle",
                 "NucleusLayers",
                 "NucleusRenderHost", "NucleusRenderModel", "NucleusRenderer",
@@ -1345,6 +1366,7 @@ let targets: [Target] =
         .target(
             name: "NucleusShellServices",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusFoundation", "NucleusLinuxPrimitives", "NucleusLinuxPrimitivesC",
                 "NucleusLinuxReactor", "NucleusLinuxReactorC", "NucleusLinuxDBus",
                 "NucleusLinuxSessionC",
@@ -1598,6 +1620,7 @@ let targets: [Target] =
         .target(
             name: "NucleusWindowClientHost",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusAppHostBundle", "NucleusAppHostProtocols", "NucleusDiagnostics",
                 "NucleusLinuxReactor", "NucleusRenderModel", "NucleusTextBackend", "NucleusUI",
                 "NucleusWindowClientContracts", "NucleusWindowClientProcessC",
@@ -1629,6 +1652,7 @@ let targets: [Target] =
         .target(
             name: "NucleusAndroidCore",
             dependencies: [
+                "NucleusSynchronization",
                 "NucleusAppHostProtocols", "NucleusAndroidHostLifecycle", "NucleusAndroidC",
                 "Vulkan",
                 "VulkanC", "Nucleus",

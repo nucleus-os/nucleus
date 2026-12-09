@@ -10,7 +10,7 @@
 
 import Dispatch
 import Glibc
-import Synchronization
+internal import NucleusSynchronization
 import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
@@ -26,7 +26,7 @@ private struct GammaRamp: Sendable {
 /// create an unbounded number of blocked workers.
 private enum GammaRampReader {
     private static let maximumReads = 4
-    private static let readsInFlight = Mutex(0)
+    private static let readsInFlight = Lock(0)
     private static let queue = DispatchQueue(
         label: "org.nucleus.gamma-ramp-reader",
         qos: .userInitiated,

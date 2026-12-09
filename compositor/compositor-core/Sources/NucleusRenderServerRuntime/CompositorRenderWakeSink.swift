@@ -1,7 +1,7 @@
 import Glibc
 package import NucleusAppHostProtocols
 import NucleusCompositorSignalC
-import Synchronization
+internal import NucleusSynchronization
 
 /// Thread-safe eventfd wake owned by the compositor reactor.
 package final class CompositorRenderWakeSink: AsyncRenderWakeSink {
@@ -21,7 +21,7 @@ package final class CompositorRenderWakeSink: AsyncRenderWakeSink {
         var signalsDroppedAfterClose: UInt64 = 0
     }
 
-    private let state: Mutex<State>
+    private let state: Lock<State>
 
     package var fileDescriptor: Int32 {
         state.withLock { $0.fileDescriptor }
@@ -30,7 +30,7 @@ package final class CompositorRenderWakeSink: AsyncRenderWakeSink {
     package init?() {
         let fd = nucleus_compositor_create_render_wake_fd()
         guard fd >= 0 else { return nil }
-        state = Mutex(State(fileDescriptor: fd))
+        state = Lock(State(fileDescriptor: fd))
     }
 
     deinit {

@@ -1,12 +1,12 @@
 import Dispatch
-import Synchronization
+internal import NucleusSynchronization
 import Testing
 
 @testable import NucleusThemeAssetIO
 
 @Suite struct BoundedThemeAssetIOTests {
     @Test func coalescesDuplicatesAndCachesCompletedValues() async {
-        let calls = Mutex(0)
+        let calls = Lock(0)
         let service = BoundedThemeAssetIO<Int, Int>(
             label: "theme-io-test",
             maximumCompletedEntries: 4
@@ -38,7 +38,7 @@ import Testing
     }
 
     @Test func aCacheHitMovesTheEntryToTheEvictionTail() async {
-        let calls = Mutex<[Int: Int]>([:])
+        let calls = Lock<[Int: Int]>([:])
         let service = BoundedThemeAssetIO<Int, Int>(
             label: "theme-io-touch-test",
             maximumCompletedEntries: 2

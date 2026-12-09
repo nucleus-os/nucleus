@@ -1,5 +1,5 @@
 import Dispatch
-import Synchronization
+internal import NucleusSynchronization
 import Testing
 
 @testable import NucleusAndroidHostLifecycle
@@ -49,9 +49,9 @@ struct HostLifecycleTests {
     }
 
     @Test func ownerThreadGuardRejectsWithoutRunningMutation() async {
-        let currentID = Mutex<Int64>(41)
-        let violations = Mutex(0)
-        let mutations = Mutex(0)
+        let currentID = Lock<Int64>(41)
+        let violations = Lock(0)
+        let mutations = Lock(0)
         let guardrail = OwnerThreadGuard(
             currentID: { currentID.withLock { $0 } },
             reportViolation: { _ in violations.withLock { $0 += 1 } })

@@ -2,7 +2,7 @@ internal import NucleusAndroidC
 internal import NucleusAppHostProtocols
 internal import NucleusRenderModel
 internal import NucleusRenderer
-import Synchronization
+internal import NucleusSynchronization
 
 // The Android renderer: lifecycle bookkeeping over the shared render stack. Each
 // live-surface frame drives the `@MainActor` `AndroidRenderEngine` (the `RenderCore`
@@ -17,7 +17,7 @@ import Synchronization
 /// surface is live. The renderer wake records demand across the pthread boundary;
 /// the next callback consumes it before rendering.
 private final class AndroidRenderWakeSink: AsyncRenderWakeSink, Sendable {
-    private let pending = Mutex(false)
+    private let pending = Lock(false)
 
     nonisolated func signalRenderWork() {
         pending.withLock { $0 = true }

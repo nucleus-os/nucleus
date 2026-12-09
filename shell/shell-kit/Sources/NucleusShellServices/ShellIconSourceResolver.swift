@@ -1,6 +1,6 @@
 import NucleusThemeAssetIO
 package import NucleusUI
-import Synchronization
+internal import NucleusSynchronization
 
 /// Bounded icon lookup whose filesystem work runs only on ThemeAssetIO workers.
 package final class ShellIconSourceResolver: Sendable {
@@ -16,7 +16,7 @@ package final class ShellIconSourceResolver: Sendable {
     }
 
     private let io: BoundedThemeAssetIO<Key, Resolution>
-    private let generation = Mutex<UInt64>(0)
+    private let generation = Lock<UInt64>(0)
 
     package init(themeName: String = "hicolor", roots: [String]? = nil) {
         let capturedRoots = roots ?? IconThemeResolver.defaultRoots()

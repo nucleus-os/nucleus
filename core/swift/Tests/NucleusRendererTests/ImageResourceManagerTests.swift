@@ -7,7 +7,7 @@ import Darwin
 internal import NucleusAppHostProtocols
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-import Synchronization
+internal import NucleusSynchronization
 import Testing
 
 @testable import NucleusRenderer
@@ -159,7 +159,7 @@ import Testing
     }
 
     @Test func corruptSourceFailsOnceAcrossRepeatedDraws() {
-        let decodeCount = Mutex(0)
+        let decodeCount = Lock(0)
         let queue = ImageDecodeQueue(
             wakeSink: TestWakeSink(),
             decodeOperation: { _ in
@@ -204,7 +204,7 @@ import Testing
     }
 
     @Test func explicitRetryCanTransitionFailureToReady() {
-        let decodeCount = Mutex(0)
+        let decodeCount = Lock(0)
         let valid = rawSource()
         let queue = ImageDecodeQueue(
             wakeSink: TestWakeSink(),
@@ -321,8 +321,8 @@ import Testing
     }
 
     @Test func uploadWorkIsBoundedAndReadyDrawDoesNotDecode() {
-        let decodeCount = Mutex(0)
-        let uploadCount = Mutex(0)
+        let decodeCount = Lock(0)
+        let uploadCount = Lock(0)
         let queue = ImageDecodeQueue(
             wakeSink: TestWakeSink(),
             workerCount: 2,

@@ -1,6 +1,6 @@
 public import NucleusAppHostProtocols
 import NucleusTypes
-import Synchronization
+internal import NucleusSynchronization
 
 /// Runtime registry of the host-protocol references that NucleusLayers
 /// reaches for at call sites (paint/image registration, lifecycle ops,
@@ -106,7 +106,7 @@ public final class LayerResourceLifetime: Sendable {
 /// real `RenderServer`. Tests opt in by calling
 /// `LayerRuntimeHost.inMemory()` in their setup.
 private final class InMemoryIdentityAllocator: Sendable {
-    private let identifiers = Mutex((nextHandle: UInt64(1), nextContextID: UInt32(2)))
+    private let identifiers = Lock((nextHandle: UInt64(1), nextContextID: UInt32(2)))
 
     func nextHandleValue() -> UInt64 {
         identifiers.withLock {

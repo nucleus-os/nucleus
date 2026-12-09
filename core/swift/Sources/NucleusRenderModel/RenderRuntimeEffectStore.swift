@@ -11,7 +11,7 @@
 // every frame, while the program does not. Caching the compiled program behind
 // a handle is the whole point of this store.
 
-import Synchronization
+internal import NucleusSynchronization
 
 /// A registered SkSL program source.
 package struct RuntimeEffectSource: Equatable, Sendable {
@@ -38,7 +38,7 @@ package final class RuntimeEffectStore: Sendable {
         var evictedHandles: [UInt64] = []
     }
 
-    private let state = Mutex(State())
+    private let state = Lock(State())
 
     package init() {}
 

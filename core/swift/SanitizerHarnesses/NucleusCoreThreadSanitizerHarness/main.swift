@@ -3,10 +3,10 @@ import Glibc
 internal import NucleusAppHostProtocols
 import NucleusRenderModel
 package import NucleusRenderer
-import Synchronization
+internal import NucleusSynchronization
 
 private final class WakeCounter: AsyncRenderWakeSink, Sendable {
-    private let count = Mutex(0)
+    private let count = Lock(0)
 
     nonisolated func signalRenderWork() {
         count.withLock { $0 += 1 }
@@ -22,7 +22,7 @@ private struct SendableQueue: @unchecked Sendable {
 @main
 enum NucleusCoreThreadSanitizerHarness {
     static func main() {
-        let mutexControl = Mutex(0)
+        let mutexControl = Lock(0)
         DispatchQueue.concurrentPerform(iterations: 1_024) { _ in
             mutexControl.withLock { $0 += 1 }
         }

@@ -2,7 +2,7 @@
 // (paint/image/snapshot/implicit-action registrars + lifecycles) write and the
 // renderer reads at frame time. Each runtime graph owns exactly one instance.
 //
-import Synchronization
+internal import NucleusSynchronization
 
 package struct ResourceHostIdentity: RawRepresentable, Hashable, Sendable {
     package let rawValue: UInt64
@@ -14,10 +14,10 @@ package struct ResourceHostIdentity: RawRepresentable, Hashable, Sendable {
 }
 
 package final class SwiftResourceHost: Sendable {
-    private static let identitySequence = Mutex(UInt64(1))
+    private static let identitySequence = Lock(UInt64(1))
 
     package let identity: ResourceHostIdentity
-    private let live = Mutex(true)
+    private let live = Lock(true)
     /// Shell-authored paint command lists (refcounted), rasterized at frame time.
     package let paintContents = PaintContentStore()
 
@@ -36,7 +36,7 @@ package final class SwiftResourceHost: Sendable {
     /// Resident implicit-action templates (the layers curve set). The host
     /// installs them as one immutable snapshot so readers never observe a
     /// partially replaced role table.
-    private let implicitActionStorage = Mutex(ImplicitActionTable())
+    private let implicitActionStorage = Lock(ImplicitActionTable())
 
     package var implicitActions: ImplicitActionTable {
         implicitActionStorage.withLock { $0 }

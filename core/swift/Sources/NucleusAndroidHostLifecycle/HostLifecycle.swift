@@ -1,4 +1,4 @@
-import Synchronization
+internal import NucleusSynchronization
 
 private final class WeakHost<Host: AnyObject>: @unchecked Sendable {
     weak var value: Host?
@@ -14,7 +14,7 @@ private struct WeakHostRegistryState<Host: AnyObject>: @unchecked Sendable {
 }
 
 package final class WeakHostRegistry<Host: AnyObject>: Sendable {
-    private let state = Mutex(WeakHostRegistryState<Host>())
+    private let state = Lock(WeakHostRegistryState<Host>())
 
     package init() {}
 

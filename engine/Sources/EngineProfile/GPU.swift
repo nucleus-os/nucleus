@@ -1,7 +1,7 @@
 // GPU zones from a backend's timestamps: backend-agnostic (ticks and a frequency, no GPU API
 // types), so Metal and a future Vulkan backend show up alike.
 
-internal import Synchronization
+internal import NucleusSynchronization
 internal import TracyBridge
 
 /// One GPU timestamp: the end of the section `label` (or the frame's start), in GPU ticks.
@@ -51,7 +51,7 @@ public struct GPUProfiler: ~Copyable {
     }
 
     /// Tracy numbers GPU contexts 0…254 for the whole process.
-    private static let contexts = Mutex<UInt8>(0)
+    private static let contexts = Lock<UInt8>(0)
 
     private static func newContext(name: String, now: Int64, period: Float) -> UInt8? {
         let context: UInt8? = contexts.withLock { next in

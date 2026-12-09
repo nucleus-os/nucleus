@@ -2,7 +2,7 @@ import Dispatch
 import Foundation
 internal import NucleusAppHostProtocols
 import NucleusRenderModel
-import Synchronization
+internal import NucleusSynchronization
 import Testing
 
 @testable import NucleusRenderer
@@ -13,7 +13,7 @@ import Glibc
 
 @Suite struct ImageDecodeQueueTests {
     private final class TestWakeSink: AsyncRenderWakeSink, Sendable {
-        private let count = Mutex(0)
+        private let count = Lock(0)
 
         nonisolated func signalRenderWork() {
             count.withLock { $0 += 1 }

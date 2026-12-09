@@ -7,7 +7,7 @@
 
 import NucleusAppHostProtocols
 import NucleusTypes
-import Synchronization
+internal import NucleusSynchronization
 
 #if canImport(Glibc)
 import Glibc
@@ -35,7 +35,7 @@ final class SwiftContextIDAllocator: ContextIDAllocator {
         var nextReserved: UInt32 = 2
     }
 
-    private let state = Mutex(State())
+    private let state = Lock(State())
 
     private func isWellKnown(_ id: UInt32) -> Bool {
         id == 0

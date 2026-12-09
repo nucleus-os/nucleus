@@ -2,7 +2,7 @@ import Foundation
 import NucleusAppHostProtocols
 import NucleusLayers
 import NucleusUITestSupport
-import Synchronization
+internal import NucleusSynchronization
 import Testing
 
 @testable import NucleusUI
@@ -12,7 +12,7 @@ import Testing
 struct ImageRequestPipelineTests {
     @MainActor
     private final class RecordingLifecycle: ImageLifecycle, @unchecked Sendable {
-        private nonisolated let releases = Mutex<[UInt64]>([])
+        private nonisolated let releases = Lock<[UInt64]>([])
 
         nonisolated func retain(resourceHostHandle: UInt64, handle: UInt64) {}
 
@@ -90,13 +90,13 @@ struct ImageRequestPipelineTests {
     }
 
     private final class FetchCount: Sendable {
-        private let count = Mutex(0)
+        private let count = Lock(0)
         func increment() { count.withLock { $0 += 1 } }
         var value: Int { count.withLock { $0 } }
     }
 
     private final class HeaderLog: Sendable {
-        private let log = Mutex<[[RemoteImageRequest.Header]]>([])
+        private let log = Lock<[[RemoteImageRequest.Header]]>([])
         func append(_ headers: [RemoteImageRequest.Header]) { log.withLock { $0.append(headers) } }
         var value: [[RemoteImageRequest.Header]] { log.withLock { $0 } }
     }

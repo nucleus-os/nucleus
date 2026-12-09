@@ -1,6 +1,6 @@
 import NucleusLinuxDBus
 import NucleusUI
-import Synchronization
+internal import NucleusSynchronization
 import Testing
 
 @testable import NucleusLinuxEnvironment
@@ -8,7 +8,7 @@ import Testing
 @MainActor
 @Suite struct PortalEnvironmentAdapterTests {
     private final class Clock: Sendable {
-        private let storage: Mutex<UInt64>
+        private let storage: Lock<UInt64>
 
         var now: UInt64 {
             get { storage.withLock { $0 } }
@@ -16,7 +16,7 @@ import Testing
         }
 
         init(now: UInt64) {
-            storage = Mutex(now)
+            storage = Lock(now)
         }
     }
 

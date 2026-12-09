@@ -6,7 +6,7 @@
 // `TextureHandle` (canonically `composition_plan.TextureHandle`) is defined here
 // as its first Swift consumer.
 
-import Synchronization
+internal import NucleusSynchronization
 
 /// Opaque render-resource texture handle. Mirrors `composition_plan.TextureHandle`
 /// (`enum(u64)`).
@@ -53,7 +53,7 @@ package final class SnapshotService: Sendable {
         var backdropCaptureBlocks: UInt64 = 0
     }
 
-    private let state = Mutex(State())
+    private let state = Lock(State())
 
     /// Capture attempts blocked because the layer was a backdrop. Mirrors
     /// `backdrop_capture_blocks`.

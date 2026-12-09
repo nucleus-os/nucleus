@@ -7,6 +7,7 @@
 // forget or to repeat.
 
 internal import Synchronization
+internal import NucleusSynchronization
 
 /// One retired resource and the frame after whose completion it may be released.
 public struct RetiredResource: BitwiseCopyable, Sendable {
@@ -22,7 +23,7 @@ public final class Retirement: Sendable {
     /// The frame being recorded, or the last one submitted between frames: any frame that can
     /// still use a resource dropped now.
     private let currentFrame = Atomic<UInt64>(0)
-    private let pending = Mutex<UniqueArray<RetiredResource>>(UniqueArray())
+    private let pending = Lock<UniqueArray<RetiredResource>>(UniqueArray())
 
     public init() {}
 

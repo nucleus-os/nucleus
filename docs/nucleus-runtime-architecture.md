@@ -293,13 +293,16 @@ headers.
 Chromium and CEF are the exception inside their own boundary: CEF links its
 private libc++ and exposes only a C ABI.
 
-#### Known issue: ThreadSanitizer and `Mutex` on Linux
+#### Locks
 
-The stock Linux runtime implements `Synchronization.Mutex` with futexes and
-does not annotate them for ThreadSanitizer, so TSan reports races on state a
-`Mutex` protects. Nucleus carries no runtime patch for this. A TSan report
-whose racing accesses are both inside `Mutex.withLock` is this issue, not a
-defect; the annotation is upstream work.
+Nucleus guards shared state with `NucleusSynchronization.Lock`, never
+`Synchronization.Mutex`. On Linux, `Mutex` acquires a contended lock in the
+standard library's uninstrumented slow path (`_lockSlow` is not emitted into
+client code), so ThreadSanitizer cannot see the acquire and reports every
+contended section as a race. `Lock` is `pthread_mutex_t` on Linux and Android
+and `os_unfair_lock` on Apple platforms, both of which the sanitizer
+intercepts, so a race it reports under a `Lock` is real. Its `withLock` has
+`Mutex`'s shape. `Atomic` and the rest of `Synchronization` remain in use.
 
 ### Linux ABI contract
 

@@ -8,7 +8,7 @@
 // Refcounted: registered at 1, evicted at 0.
 
 package import NucleusTypes
-import Synchronization
+internal import NucleusSynchronization
 
 // MARK: - Store
 
@@ -56,7 +56,7 @@ package final class PaintContentStore: Sendable {
         var nextHandle: UInt64 = 1
     }
 
-    private let state = Mutex(State())
+    private let state = Lock(State())
 
     package init() {}
 

@@ -7,7 +7,7 @@
 // (when a paint `.image` command references the handle). Registration therefore
 // works in a headless bring-up where no Graphite recorder exists.
 
-import Synchronization
+internal import NucleusSynchronization
 
 /// Where an image's bytes come from.
 package enum ImageContent: Equatable, Sendable {
@@ -105,7 +105,7 @@ package final class ImageStore: Sendable {
         var mutations: [ImageStoreMutation] = []
     }
 
-    private let state = Mutex(State())
+    private let state = Lock(State())
 
     package init() {}
 
