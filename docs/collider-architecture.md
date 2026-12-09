@@ -411,11 +411,16 @@ snapshots and one terminal summary. Inspection commands disable progress, and
 JSON reports remain pure stdout values.
 
 GitHub Actions is a separate consumer selected only by
-`GITHUB_ACTIONS=true`. It emits each executed task's already-durable stage log
-as one atomic collapsible group, neutralizes workflow-command injection, emits
-one error annotation with the task, reason, and stage-log path for each failed
-task, and appends one markdown run summary to `GITHUB_STEP_SUMMARY` when that
-path exists. Unrecognized non-terminal environments retain the plain
+`GITHUB_ACTIONS=true`. It streams every line of every task's output as it
+arrives, each prefixed with its task, and its progress lines give task counts
+and each running task's elapsed time, never a percentage, since tasks differ in
+cost by orders of magnitude. A failed task's stage log follows as one
+collapsible group, with an error annotation naming the task, reason, and
+stage-log path, and one per failing test, written as the task fails so they
+read while the job runs. Workflow-command injection is neutralized, and one
+markdown run summary goes to `GITHUB_STEP_SUMMARY` when that path exists. A
+command's captured standard output is its result, kept by the action, and
+reaches neither the logs nor the console. Unrecognized non-terminal environments retain the plain
 append-only bytes. Artifact upload remains workflow policy; Collider only
 exports the run directory and logs.
 

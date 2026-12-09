@@ -767,7 +767,8 @@ public actor ColliderRuntime {
                                         limit: captureLimit,
                                         stream: .standardOutput,
                                         sink: sink,
-                                        silence: silence))
+                                        silence: silence,
+                                        logs: captureLimit == nil))
                             }
                             group.addTask {
                                 StreamResult(
@@ -1081,7 +1082,8 @@ private func collect(
     limit: Int?,
     stream: TaskOutputStream,
     sink: CommandOutputSink,
-    silence: OutputSilence?
+    silence: OutputSilence?,
+    logs: Bool = true
 ) async throws -> [UInt8] {
     var captured: [UInt8] = []
     var exceededLimit = false
@@ -1095,7 +1097,10 @@ private func collect(
             }
             exceededLimit = exceededLimit || bytes.count > remaining
         }
-        try await sink.write(bytes, stream: stream)
+        // Captured standard output is the command's result -- a manifest, a
+        // version string -- which the action keeps; the log and the console
+        // carry what the command says, not the data it returns.
+        if logs { try await sink.write(bytes, stream: stream) }
     }
     if let limit, exceededLimit {
         throw RuntimeFailure.outputLimitExceeded(limit)

@@ -372,9 +372,9 @@ private func snapshot(
 
 /// GitHub Actions renders an append-only log, so every repaint is a permanent
 /// line. A running task producing output is therefore not a progress transition
-/// there: its complete output already arrives inside the collapsible group
-/// written when it finishes, so resampling it at the top level only duplicates
-/// it where nothing can fold it away. Only starting and finishing may emit, and
+/// there: every line of it already streams into the log as it arrives, so
+/// resampling it in a progress line only repeats it. Only starting and
+/// finishing may emit, and
 /// a quiet stretch is reported by the liveness line instead.
 @Test func githubReporterEmitsTaskTransitionsRatherThanTaskOutput() async {
     let capture = ProgressCapture()
@@ -414,7 +414,7 @@ private func snapshot(
     // current state rather than a stale transition being replayed.
     await reporter.pulse(at: start.addingTimeInterval(21))
     #expect(capture.text != afterStart)
-    #expect(capture.text.hasSuffix("fixture.build [linuxBuild]  link\n"))
+    #expect(capture.text.contains("fixture.build [linuxBuild]  link "))
 
     // Finishing the task is a transition, so it does reach the log.
     let liveness = capture.text

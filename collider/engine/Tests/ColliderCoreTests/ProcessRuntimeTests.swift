@@ -86,7 +86,9 @@ import Testing
     #expect(Array(result.standardOutput.utf8) == payload)
 }
 
-@Test func streamedOutputIsTeeedIntoRunAndStageLogs() async throws {
+/// A command's captured standard output is its result, which the caller
+/// keeps; the run and stage logs carry what it says on standard error.
+@Test func capturedOutputIsReturnedAndOnlyDiagnosticsAreLogged() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
         "collider-stream-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -110,7 +112,7 @@ import Testing
             "runs/\(run.id.rawValue)/stages/fixture-output.log"),
         encoding: .utf8)
     for log in [runLog, stageLog] {
-        #expect(log.contains("stdout-value"))
+        #expect(!log.contains("stdout-value"))
         #expect(log.contains("stderr-value"))
     }
 }

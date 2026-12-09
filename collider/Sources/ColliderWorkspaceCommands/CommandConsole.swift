@@ -302,11 +302,20 @@ package final class CommandConsole: @unchecked Sendable {
                 state.taskOutputTails[task] = tail
             }
             switch result.presentation {
-            case .verbose:
-                if progressPresentation != .githubActions {
-                    refreshSnapshotLines(&state)
-                    try writeTaskOutputLines(result.lines, state: &state)
+            case .verbose where progressPresentation == .githubActions,
+                .default where progressPresentation == .githubActions:
+                // A CI log is read in GitHub's viewer, live or afterwards, and
+                // nothing repaints there: every task's output streams as it
+                // arrives, each line naming its task, since tasks interleave.
+                for (task, line) in result.lines {
+                    let name = task.map { Self.displayName($0, labels: state.taskLabels) }
+                    let text = name.map { "[\($0)] \(line)" } ?? line
+                    try standardError(
+                        Data(((text.hasPrefix("::") ? " " : "") + text + "\n").utf8))
                 }
+            case .verbose:
+                refreshSnapshotLines(&state)
+                try writeTaskOutputLines(result.lines, state: &state)
             case .default:
                 try refreshSnapshotProgress(&state)
             case .quiet, .raw:
@@ -562,10 +571,12 @@ package final class CommandConsole: @unchecked Sendable {
         } else {
             switch presentationKind {
             case .taskGraph:
-                let percent = Int((snapshot.completionFraction * 100).rounded(.down))
+                // Counts, not a percentage: tasks differ in cost by orders of
+                // magnitude, so a share of their count says nothing about the
+                // time left.
                 lines = [
                     "\(snapshot.phase.rawValue)  \(snapshot.completedTaskCount)/"
-                        + "\(snapshot.totalTaskCount)  \(percent)%  "
+                        + "\(snapshot.totalTaskCount) tasks  "
                         + formatDuration(snapshot.elapsedNanoseconds)
                 ]
             case .phase:
@@ -590,7 +601,13 @@ package final class CommandConsole: @unchecked Sendable {
                         "download \(Self.renderBytes(received))"
                     }
                 }
-            let detail = latestTaskOutput[row.task] ?? eventDetail
+            // In a CI log the task's output already streams above, so its row
+            // says how long it has run instead of repeating a line of it.
+            let detail =
+                progressPresentation == .githubActions
+                ? Self.runningTime(since: row.startedAt).map { "\(eventDetail) \($0)" }
+                    ?? eventDetail
+                : latestTaskOutput[row.task] ?? eventDetail
             let name = Self.displayName(row.task, labels: taskLabels)
             return "\(name) [\(row.lane.rawValue)]  \(detail)"
         }
@@ -598,6 +615,17 @@ package final class CommandConsole: @unchecked Sendable {
             lines.append("+\(snapshot.residualActiveRowCount) more active")
         }
         return lines
+    }
+
+    private static func runningTime(since timestamp: String) -> String? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard
+            let start = formatter.date(from: timestamp)
+                ?? ISO8601DateFormatter().date(from: timestamp)
+        else { return nil }
+        let seconds = max(0, Date().timeIntervalSince(start))
+        return formatDuration(UInt64(seconds * 1_000_000_000))
     }
 
     private func consumeTaskOutput(

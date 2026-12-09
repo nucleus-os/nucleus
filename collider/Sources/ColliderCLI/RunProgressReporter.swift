@@ -182,11 +182,9 @@ actor RunProgressReporter {
     }
 
     /// GitHub Actions renders an append-only log, so a repaint there is a new
-    /// permanent line. Task output must not drive emissions in that sink: the
-    /// completed output of every task already reaches the log in full, inside
-    /// the collapsible group `GitHubActionsRunReporter` writes when the task
-    /// finishes, so sampling it again at the top level only duplicates it where
-    /// nothing can fold it away.
+    /// permanent line. Task output must not drive emissions in that sink: every
+    /// line of it already streams into the log as it arrives, so sampling it
+    /// again in a progress line only repeats it.
     private func semanticState(_ snapshot: RunProgressSnapshot) -> RunProgressSemanticState {
         RunProgressSemanticState(
             snapshot,

@@ -205,6 +205,37 @@ private struct FixtureReport: Codable, Equatable {
     #expect(standardError.text.contains("visible after image preparation"))
 }
 
+/// In a CI log every task's output streams as it arrives, each line naming
+/// its task, and a line that looks like a workflow command is not one.
+@Test func githubActionsStreamsTaskOutputLiveNamingTheTask() throws {
+    let standardError = ConsoleCapture()
+    let console = CommandConsole(
+        progress: .always,
+        environment: ["GITHUB_ACTIONS": "true"],
+        standardOutput: { _ in },
+        standardError: standardError.write)
+    let task = TaskID(rawValue: "fixture.compile")
+
+    try console.taskOutput(
+        .chunk(
+            task: task, stream: .standardError,
+            bytes: Array("compiling one\npart".utf8), presentation: .default))
+    #expect(standardError.text == "[fixture.compile] compiling one\n")
+    try console.taskOutput(
+        .chunk(
+            task: task, stream: .standardError,
+            bytes: Array("ial\n::error::spoofed\n".utf8), presentation: .default))
+    try console.taskOutput(
+        .chunk(
+            task: task, stream: .standardError,
+            bytes: Array("hidden\n".utf8), presentation: .quiet))
+
+    #expect(standardError.text.contains("[fixture.compile] partial\n"))
+    #expect(standardError.text.contains("[fixture.compile] ::error::spoofed\n"))
+    #expect(!standardError.text.contains("\n::error::"))
+    #expect(!standardError.text.contains("hidden"))
+}
+
 /// The two halves of a workflow command are escaped by different rules, and a
 /// task named by a digest exercises both: `:` ends a property list, so it is
 /// escaped in `title=`, and means nothing in a message, so it is not.
