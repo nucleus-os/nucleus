@@ -12,11 +12,14 @@ import (
 	"oras.land/oras-go/v2/registry/remote/auth"
 
 	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
 )
 
-func productCommand() *cobra.Command {
+// ciCommand groups the plumbing hosted CI runs between its jobs: proof
+// attachment, product inspection and transfer, and SDK snapshots.
+func ciCommand() *cobra.Command {
 	var trustedRoot string
-	group := &cobra.Command{Use: "product", Short: "Inspect registry products"}
+	group := &cobra.Command{Use: "ci", Short: "Product and SDK plumbing for hosted CI"}
 	check := &cobra.Command{
 		Use:   "verify REPOSITORY REFERENCE",
 		Short: "Verify a product's protected-main provenance",
@@ -39,39 +42,8 @@ func productCommand() *cobra.Command {
 		},
 	}
 	check.Flags().StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	group.AddCommand(check, publishProductCommand(), fetchProductCommand(), inspectProductCommand(), attachProofCommand())
+	group.AddCommand(check, fetchProductCommand(), inspectProductCommand(), attachProofCommand(), materializeSDKCommand())
 	return group
-}
-
-func publishProductCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "publish REPOSITORY KEY SLOT=FILE...",
-		Short: "Publish file outputs and print the immutable attestation subject",
-		Args:  cobra.MinimumNArgs(3),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, err := productRepository(args[0], true)
-			if err != nil {
-				return err
-			}
-			outputs := make(map[string]product.Output)
-			for _, arg := range args[2:] {
-				slot, file, ok := strings.Cut(arg, "=")
-				if !ok || slot == "" || file == "" {
-					return fmt.Errorf("expected SLOT=FILE, got %q", arg)
-				}
-				if _, exists := outputs[slot]; exists {
-					return fmt.Errorf("duplicate output slot %q", slot)
-				}
-				outputs[slot] = product.Output{Path: file, MediaType: "application/octet-stream"}
-			}
-			descriptor, err := product.Publish(cmd.Context(), repository, args[1], outputs)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s@%s\n", args[0], descriptor.Digest)
-			return err
-		},
-	}
 }
 
 func fetchProductCommand() *cobra.Command {
@@ -190,6 +162,22 @@ func attachProofCommand() *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), "verified", subject)
 			}
 			return nil
+		},
+	}
+}
+
+func materializeSDKCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "materialize-sdk SNAPSHOT DIRECTORY",
+		Short: "Write an exported SDK snapshot as a tagged local SwiftPM repository",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			version, err := sdkrepo.Materialize(cmd.Context(), args[0], args[1])
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
+			return err
 		},
 	}
 }

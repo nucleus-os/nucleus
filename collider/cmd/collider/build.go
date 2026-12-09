@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
@@ -13,120 +14,169 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
-func buildCommand() *cobra.Command {
-	return resolveCommand(false)
-}
+// A mode is one of the commands that resolve tasks.
+type mode int
+
+const (
+	modeBuild mode = iota
+	modeTest
+	modePlan
+)
+
+func buildCommand() *cobra.Command { return resolveCommand(modeBuild) }
 
 // testCommand resolves test tasks like build, narrowed by a test selection
 // that enters only those tasks' keys.
-func testCommand() *cobra.Command {
-	return resolveCommand(true)
-}
+func testCommand() *cobra.Command { return resolveCommand(modeTest) }
 
-func resolveCommand(test bool) *cobra.Command {
+// planCommand shows what build would do without executing anything.
+func planCommand() *cobra.Command { return resolveCommand(modePlan) }
+
+func resolveCommand(mode mode) *cobra.Command {
 	var options plan.Options
-	var repositoryName, trustedRoot, planPath, subjectsPath string
+	var repositoryName, trustedRoot, resultsPath, subjectsPath string
 	var outputs []string
-	use, short := "build PATTERN...", "Resolve, build, and publish the tasks whose names match"
-	long := "Resolve each matching task and its dependencies in order. A task whose " +
-		"product is verified on the registry is a hit. This host executes a miss " +
-		"of its own role; a foreign miss names the role that produces it. " +
-		"Patterns use shell glob syntax over task names."
-	if test {
-		use, short = "test LANE...", "Run the test lanes whose names match, reusing passing records"
-		long = "Run each test lane whose name, after test., matches a pattern, as " +
-			"build resolves tasks: a lane whose passing record is verified for its " +
-			"sources, products, and selection is a hit and runs no test. Filters " +
-			"and skips use the test tool's syntax and enter only the lanes' keys."
+	var asJSON bool
+	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
+	switch mode {
+	case modeBuild:
+		command.Use, command.Short = "build PATTERN...", "Fetch, reuse, or build the tasks whose names match"
+		command.Long = "Resolve each matching task and its dependencies in order. A task whose " +
+			"product is verified on the registry is a hit, and one this account built " +
+			"before is reused. This host executes any other miss of its own role, under " +
+			"the declared key when it matches collider/roles.json and under a local key " +
+			"of its own toolchains otherwise. Patterns use shell glob syntax over task names."
+	case modeTest:
+		command.Use, command.Short = "test LANE...", "Run the test lanes whose names match, reusing passing records"
+		command.Long = "Run each test lane whose name, after test., matches a pattern, as " +
+			"build resolves tasks: a lane whose passing record exists for its sources, " +
+			"products, and selection runs no test. Filters and skips use the test tool's " +
+			"syntax and enter only the lanes' keys."
+	case modePlan:
+		command.Use, command.Short = "plan PATTERN...", "Show what build would fetch, reuse, and execute, and why"
+		command.Long = "Resolve like build without executing. Each task reports its key, " +
+			"whether it is a hit, a reused local result, or would execute, and the " +
+			"facts in which this host differs from its declared role. A task that " +
+			"reads a pending task's outputs waits on it, since its key is not known yet."
 	}
-	command := &cobra.Command{
-		Use:   use,
-		Short: short,
-		Long:  long,
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
-			options.Log = cmd.ErrOrStderr()
-			requested := make(map[string]string, len(outputs))
-			for _, output := range outputs {
-				slot, path, ok := strings.Cut(output, "=")
-				if !ok || !strings.Contains(slot, ":") || path == "" {
-					return fmt.Errorf("expected --output TASK:SLOT=PATH, got %q", output)
-				}
-				requested[slot] = path
+	command.RunE = func(cmd *cobra.Command, args []string) error {
+		options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+		options.Log = cmd.ErrOrStderr()
+		options.DryRun = mode == modePlan
+		requested := make(map[string]string, len(outputs))
+		for _, output := range outputs {
+			slot, path, ok := strings.Cut(output, "=")
+			if !ok || !strings.Contains(slot, ":") || path == "" {
+				return fmt.Errorf("expected --output TASK:SLOT=PATH, got %q", output)
 			}
-			var err error
-			if options.Repository, err = productRepository(repositoryName, options.Publish); err != nil {
-				return err
+			requested[slot] = path
+		}
+		var err error
+		if options.Repository, err = productRepository(repositoryName, options.Publish); err != nil {
+			return err
+		}
+		if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
+			return err
+		}
+		patterns := args
+		if mode == modeTest {
+			// Test tasks live under test.: `collider test core.*`.
+			patterns = make([]string, len(args))
+			for i, pattern := range args {
+				patterns[i] = "test." + pattern
 			}
-			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
-				return err
-			}
-			patterns := args
-			if test {
-				// Test tasks live under test.: `collider test core.*`.
-				patterns = make([]string, len(args))
-				for i, pattern := range args {
-					patterns[i] = "test." + pattern
-				}
-			}
-			session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(), patterns)
-			if session == nil {
-				return runErr
-			}
-			defer session.Close()
-			if runErr == nil {
-				for slot, path := range requested {
-					name, slot, _ := strings.Cut(slot, ":")
-					local, err := session.Fetch(cmd.Context(), name, slot)
-					if err != nil {
-						return err
-					}
-					if err := copyFile(local, path); err != nil {
-						return err
-					}
-				}
-			}
-			results := session.Results()
-			if planPath != "" {
-				data, err := json.MarshalIndent(results, "", "  ")
+		}
+		session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(), patterns)
+		if session == nil {
+			return runErr
+		}
+		defer session.Close()
+		if runErr == nil {
+			for slot, path := range requested {
+				name, slot, _ := strings.Cut(slot, ":")
+				local, err := session.Fetch(cmd.Context(), name, slot)
 				if err != nil {
 					return err
 				}
-				if err := os.WriteFile(planPath, append(data, '\n'), 0644); err != nil {
+				if err := copyFile(local, path); err != nil {
 					return err
 				}
 			}
-			if subjectsPath != "" {
-				var lines strings.Builder
-				for _, result := range results {
-					if result.Subject != "" {
-						fmt.Fprintf(&lines, "%s  %s:sha256-%s\n", strings.TrimPrefix(result.Subject, "sha256:"), repositoryName, result.Key)
-					}
-				}
-				if err := os.WriteFile(subjectsPath, []byte(lines.String()), 0644); err != nil {
-					return err
+		}
+		results := session.Results()
+		if mode == modePlan {
+			if err := report(cmd, results, asJSON); err != nil {
+				return err
+			}
+		}
+		if resultsPath != "" {
+			data, err := json.MarshalIndent(results, "", "  ")
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(resultsPath, append(data, '\n'), 0644); err != nil {
+				return err
+			}
+		}
+		if subjectsPath != "" {
+			var lines strings.Builder
+			for _, result := range results {
+				if result.Subject != "" {
+					fmt.Fprintf(&lines, "%s  %s:sha256-%s\n", strings.TrimPrefix(result.Subject, "sha256:"), repositoryName, result.Key)
 				}
 			}
-			return runErr
-		},
+			if err := os.WriteFile(subjectsPath, []byte(lines.String()), 0644); err != nil {
+				return err
+			}
+		}
+		return runErr
 	}
 	flags := command.Flags()
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
-	flags.BoolVar(&options.FetchOnly, "fetch-only", false, "Fail instead of executing a miss")
-	flags.BoolVar(&options.Reproduce, "reproduce", false, "Re-execute this host's selected tasks and require their outputs to match the stored products")
-	flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
-	flags.BoolVar(&options.Explain, "explain-identity", false, "Record each task's canonical inputs in the plan")
-	flags.StringVar(&planPath, "plan", "", "Write the resolved plan as JSON")
-	flags.StringVar(&subjectsPath, "subjects", "", "Write published manifest digests in checksum format for attestation")
-	flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
-	command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish")
-	if test {
+	flags.StringVar(&resultsPath, "results", "", "Write each task's result, with its key's canonical inputs, as JSON")
+	if mode == modePlan {
+		flags.BoolVar(&asJSON, "json", false, "Print the results as JSON instead of a table")
+	} else {
+		flags.BoolVar(&options.FetchOnly, "fetch-only", false, "Fail instead of executing a miss")
+		flags.BoolVar(&options.Reproduce, "reproduce", false, "Re-execute this host's selected tasks and require their outputs to match the stored products")
+		flags.BoolVar(&options.Publish, "publish", false, "Publish executed results with the registry credentials")
+		flags.StringVar(&subjectsPath, "subjects", "", "Write published manifest digests in checksum format for attestation")
+		flags.StringArrayVar(&outputs, "output", nil, "Copy a resolved output to a path (TASK:SLOT=PATH)")
+		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish")
+	}
+	if mode != modeBuild {
 		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")
 		flags.StringArrayVar(&options.Test.Skips, "skip", nil, "Skip the tests matching this filter (repeatable)")
 	}
 	return command
+}
+
+// report prints a plan's results.
+func report(cmd *cobra.Command, results []plan.Result, asJSON bool) error {
+	if asJSON {
+		encoder := json.NewEncoder(cmd.OutOrStdout())
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(results)
+	}
+	table := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+	fmt.Fprintln(table, "TASK\tKEY\tSTATE\tWHY")
+	for _, result := range results {
+		key := result.Key
+		if len(key) > 12 {
+			key = key[:12]
+		}
+		var why []string
+		if result.Miss != "" {
+			why = append(why, result.Miss)
+		}
+		if len(result.Blocked) > 0 {
+			why = append(why, "needs "+strings.Join(result.Blocked, ", "))
+		}
+		why = append(why, result.Differences...)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", result.Task, key, result.State, strings.Join(why, "; "))
+	}
+	return table.Flush()
 }
 
 func copyFile(from, to string) error {

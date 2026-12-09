@@ -42,7 +42,9 @@ type Options struct {
 	// Reproduce re-executes every selected task this host owns, hits
 	// included, and requires each output to match the stored product's.
 	Reproduce bool
-	Explain   bool
+	// DryRun resolves without executing: a miss reports that it would
+	// execute, and its dependents that they wait on it.
+	DryRun bool
 	// Test narrows the selected test tasks.
 	Test task.TestSelection
 	Log  io.Writer
@@ -61,10 +63,11 @@ type Result struct {
 	// Local marks a result keyed by this host's own toolchains, which differ
 	// from the declared ones; Differences lists how. A local result is never
 	// published.
-	Local       bool            `json:"local,omitempty"`
-	Differences []string        `json:"differences,omitempty"`
-	Inputs      json.RawMessage `json:"inputs,omitempty"`
-	Timing      Timing          `json:"timing"`
+	Local       bool     `json:"local,omitempty"`
+	Differences []string `json:"differences,omitempty"`
+	// Inputs are the canonical inputs the key hashes.
+	Inputs json.RawMessage `json:"inputs,omitempty"`
+	Timing Timing          `json:"timing"`
 }
 
 // Timing separates lookup, execution, publication, and fetch costs.
@@ -79,6 +82,8 @@ type Timing struct {
 const (
 	StateHit        = "hit"
 	StateCached     = "cached"
+	StatePending    = "would execute"
+	StateWaiting    = "waiting"
 	StateExecuted   = "executed"
 	StateReproduced = "reproduced"
 )
@@ -210,12 +215,12 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	// dependents; independent tasks still resolve so one run reports every
 	// failure.
 	var failures []error
-	failed := make(map[string]bool)
+	failed, pending := make(map[string]bool), make(map[string]bool)
 	for _, t := range catalog {
 		if !selected[t.Name] {
 			continue
 		}
-		var blocked []string
+		var blocked, waiting []string
 		for _, need := range t.Needs {
 			if _, resolved := p.results[need]; !resolved {
 				return session, fmt.Errorf("%s needs %s, which the catalog lists after it", t.Name, need)
@@ -223,14 +228,26 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 			if failed[need] {
 				blocked = append(blocked, need)
 			}
+			if pending[need] {
+				waiting = append(waiting, need)
+			}
 		}
 		p.order = append(p.order, t.Name)
+		if len(blocked) == 0 && len(waiting) > 0 {
+			// Its key reads outputs no run has produced yet.
+			pending[t.Name] = true
+			p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateWaiting, Blocked: waiting}
+			continue
+		}
 		if len(blocked) > 0 {
 			failed[t.Name] = true
 			p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: "blocked", Blocked: blocked}
 			continue
 		}
 		result, err := p.resolve(ctx, t)
+		if result != nil && result.State == StatePending {
+			pending[t.Name] = true
+		}
 		if result == nil {
 			p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: "failed"}
 		}
@@ -325,9 +342,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	}
 	result := &Result{Task: t.Name, Role: t.Role, Key: key, Outputs: make(map[string]string)}
 	p.results[t.Name] = result
-	if p.Explain {
-		result.Inputs = encoded
-	}
+	result.Inputs = encoded
 
 	started := time.Now()
 	verified, err := p.lookup(ctx, key)
@@ -362,6 +377,12 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		return result, fmt.Errorf("product %s is %s; this run is fetch-only", key, result.Miss)
 	}
 	if t.Role != p.host {
+		if p.DryRun {
+			result.State = StatePending
+			result.Miss += " here; " + t.Role + " produces it"
+			p.log(result)
+			return result, nil
+		}
 		return result, fmt.Errorf("product %s is %s; its producer runs on %s", key, result.Miss, t.Role)
 	}
 	observed, differences, err := p.observe(ctx, t, inputs.Tools)
@@ -378,10 +399,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		if key, encoded, err = inputs.Key(); err != nil {
 			return result, err
 		}
-		result.Key, result.Local, result.Differences = key, true, differences
-		if p.Explain {
-			result.Inputs = encoded
-		}
+		result.Key, result.Local, result.Differences, result.Inputs = key, true, differences, encoded
 	}
 	if !p.Publish && expected == nil {
 		saved, found, err := product.LoadLocal(ctx, key)
@@ -397,6 +415,11 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 			p.log(result)
 			return result, nil
 		}
+	}
+	if p.DryRun {
+		result.State = StatePending
+		p.log(result)
+		return result, nil
 	}
 	directory := filepath.Join(p.work, t.Name)
 	if err := os.MkdirAll(directory, 0700); err != nil {

@@ -122,8 +122,8 @@ compiler outputs.
   bytes of the module packages its recipe imports, directly or transitively.
   Package boundaries are responsibility boundaries: recipe packages never
   import console or reporting code, so a console edit leaves every key alone.
-  Expose the individual inputs and consumed digests through
-  `--explain-identity`.
+  `collider plan --results` exposes the individual inputs and consumed
+  digests.
 - **Git inputs.** Use Git tree entries for a clean checkout. Overlay
   additions, deletions, file modes, symlinks, and effective working-tree bytes
   for dirty paths, including new files selected by the recipe. An edit has
@@ -222,7 +222,7 @@ forms each key from the role baseline in `collider/roles.json` and the
 verified output digests the task reads. It fetches hits, executes a miss of
 its own role, and names the producing role for a foreign miss. The export is a
 deterministic tar staged from exactly the keyed Git sources. Each protected
-job signs once with `subject-checksums`, and `collider product attach-proof`
+job signs once with `subject-checksums`, and `collider ci attach-proof`
 attaches that bundle to every subject as a referrer. The verifier reads it in
 process.
 
@@ -275,12 +275,28 @@ outputs and checks.
   effects. Domain packages (`skia`, `swiftpm`, `cef`, `android`, `fixture`,
   and so on) export task constructors and own their recipes. The general
   planner in `internal/plan` resolves, executes, and publishes any selection.
-- **Task-name selection.** The command surface is
-  `collider build|test|check <pattern>…` over task names, such as `skia.*` or
-  `test.linux.*`, plus `explain`, `status`, `runs`, `logs`, `doctor`,
-  `product`, `clean`, and `cache prune`. A lane is a naming convention, not a
-  separate model. Cobra owns the tree, and the Collider skill is generated
-  from it.
+- **Task-name selection.** Commands select tasks by glob patterns over
+  their names, such as `skia.*` or `test.gpu-*`; a lane is a naming
+  convention, not a separate model. The command surface is small and owes
+  nothing to the Swift grammar:
+  - `build PATTERN…` fetches, reuses, or executes; CI adds `--publish`,
+    `--fetch-only`, and `--reproduce`.
+  - `test LANE… [--filter] [--skip]` resolves test lanes the same way.
+  - `plan PATTERN…` resolves without executing and reports each task's key,
+    state, and why: a hit, a reused local result, or what it would execute
+    and where this host differs from its role. `--results` on any of these
+    writes each result with its key's canonical inputs.
+  - `generate NAME` writes a generator's tree into the checkout.
+  - `setup [--install]` compares this host with its role and closes the gaps.
+  - `run APP` is the development runtime.
+  - `runs` and `logs RUN TASK` read run records.
+  - `ci …` holds the plumbing hosted CI runs between jobs: proof
+    attachment, product verification, inspection, and fetch, and SDK
+    snapshot materialization.
+
+  The account cache reclaims itself toward its budget, so there is no
+  `clean`; `cache prune` overrides the budget by hand. Cobra owns the tree,
+  and the Collider skill is generated from it.
 - **Go where bytes must be deterministic.** Archives, zips, downloads, and
   file staging use the standard library. External tools run only where they
   own a build graph: SwiftPM, xcodebuild, GN and Ninja, Bun, and Git.
@@ -452,8 +468,8 @@ configuration. Publish completed entries atomically. Hold a kernel-backed
 shared lease while an entry is being installed or used. Reclamation requires
 exclusive ownership of that entry, including the transition from lookup to
 use. After execution, reclaim idle entries in LRU order toward one byte
-budget, and retry deferred reclamation after active users finish. `clean` and
-`cache prune` respect the same ownership. Inspection can run during a build.
+budget, and retry deferred reclamation after active users finish. `cache
+prune` respects the same ownership. Inspection can run during a build.
 
 Contributor jobs read protected-main products anonymously. For a changed
 foreign product, hand its manifest, digests, and payload to the dependent job
@@ -479,9 +495,9 @@ publication boundaries. Every cross-role consumer resolves its verified inputs
 on a fresh host. New task keys get products through ordinary execution on the
 owning role. Budget for the first cold sweep.
 
-Complete the command surface with dry run, graph inspection, and rebuild and
-reproduction checks. Verify the generated Collider skill in Go tests, and
-update every caller and document that names the Swift grammar. Run `gofmt`, `go vet ./...`, and
+Add `cache prune`, the last command of the surface above. Generate the
+Collider skill from the Cobra tree, verify it in Go tests, and update every
+caller and document that names the Swift grammar. Run `gofmt`, `go vet ./...`, and
 `go test ./...` from the module, covering platform-specific code on each
 role. Remove the two Swift Collider packages, obsolete host helpers, launcher
 fingerprint and executable cache, and their hygiene rules. Update the root

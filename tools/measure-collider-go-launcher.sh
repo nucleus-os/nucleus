@@ -17,15 +17,15 @@ echo "Toolchain selection and module acquisition (existing account module cache)
 
 export GOCACHE="$checkout/build-cache"
 echo "Cold compiler cache"
-/usr/bin/time -p "$launcher" status
+/usr/bin/time -p "$launcher" --version
 echo "Warm launcher (three trials)"
 for attempt in 1 2 3; do
   echo "Trial $attempt"
-  /usr/bin/time -p "$launcher" status
+  /usr/bin/time -p "$launcher" --version
 done
 
 # Change an observable string so the last call must execute the edited code.
 sed 's/Show the current workspace/Show the measured workspace/' collider/main.go > collider/main.go.new
 mv collider/main.go.new collider/main.go
 echo "First launcher call after a one-file edit"
-/usr/bin/time -p "$launcher" status --help
+/usr/bin/time -p "$launcher" --help

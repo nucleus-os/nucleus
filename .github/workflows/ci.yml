@@ -50,8 +50,8 @@ jobs:
         run: |
           tools/collider-go-launcher.sh --go-tool vet ./...
           tools/collider-go-launcher.sh --go-tool test -race ./...
-          tools/collider-go-launcher.sh doctor
-          (cd collider/cmd && ../../tools/collider-go-launcher.sh status)
+          # Setup reports this runner against its role from a subdirectory.
+          (cd collider/cmd && ../../tools/collider-go-launcher.sh setup)
 
   # Protected main produces products on their owning roles, in the order the
   # cross-role dependencies require.
@@ -205,12 +205,12 @@ jobs:
         shell: bash
         run: |
           git submodule update --init -- swift-tracy/third-party/tracy
-          tools/collider-go-launcher.sh build --fetch-only --explain-identity \
-            --plan "$RUNNER_TEMP/plan-${{ matrix.role }}.json" \
+          tools/collider-go-launcher.sh build --fetch-only \
+            --results "$RUNNER_TEMP/results-${{ matrix.role }}.json" \
             --output "sdk.export:snapshot=$RUNNER_TEMP/snapshot.tar" 'sdk.consumer.*' 'sdk.release-check.*' '*.generated-check' 'cef.*' \
             'test.core.*' 'test.gpu-*' 'test.libwayland-current.*' 'test.wayland-generator.*' android.project
-          tools/collider-go-launcher.sh sdk materialize "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
-          python3 -I - "$RUNNER_TEMP/plan-${{ matrix.role }}.json" <<'PY'
+          tools/collider-go-launcher.sh ci materialize-sdk "$RUNNER_TEMP/snapshot.tar" "$RUNNER_TEMP/sdk"
+          python3 -I - "$RUNNER_TEMP/results-${{ matrix.role }}.json" <<'PY'
           import json
           import sys
 
@@ -220,8 +220,8 @@ jobs:
           PY
           for role in linux-x86_64 macos-arm64; do
             key="$(python3 -I -c 'import json, sys; print(next(r["key"] for r in json.load(open(sys.argv[1])) if r["task"] == "swift-manifest." + sys.argv[2]))' \
-              "$RUNNER_TEMP/plan-${{ matrix.role }}.json" "$role")"
-            tools/collider-go-launcher.sh product fetch ghcr.io/nucleus-os/products "$key" manifest "$RUNNER_TEMP/$role.json"
+              "$RUNNER_TEMP/results-${{ matrix.role }}.json" "$role")"
+            tools/collider-go-launcher.sh ci fetch ghcr.io/nucleus-os/products "$key" manifest "$RUNNER_TEMP/$role.json"
           done
           python3 -I - "$RUNNER_TEMP" <<'PY'
           import json
@@ -238,27 +238,27 @@ jobs:
           for entry in NucleusSkiaLinux.artifactbundle/info.json NucleusSkia.xcframework/Info.plist Package.swift; do
             git --git-dir "$RUNNER_TEMP/sdk/nucleus-sdk.git" cat-file -e "$version:$entry"
           done
-      - name: Keep the resolved plan
+      - name: Keep the resolved results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: plan-${{ matrix.role }}
-          path: ${{ runner.temp }}/plan-${{ matrix.role }}.json
+          name: results-${{ matrix.role }}
+          path: ${{ runner.temp }}/results-${{ matrix.role }}.json
 
   products-compare:
     needs: products-verify
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Collect both roles' plans
+      - name: Collect both roles' results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: plan-*
+          pattern: results-*
           merge-multiple: true
-          path: plans
+          path: results
       - name: Compare keys, inputs, and output digests
         shell: bash
         run: |
-          python3 -I - plans/plan-linux-x86_64.json plans/plan-macos-arm64.json <<'PY'
+          python3 -I - results/results-linux-x86_64.json results/results-macos-arm64.json <<'PY'
           import json
           import sys
 

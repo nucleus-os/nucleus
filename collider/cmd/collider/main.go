@@ -1,9 +1,7 @@
 package main
 
 import (
-	"fmt"
 	"os"
-	"runtime"
 	"runtime/debug"
 
 	"github.com/spf13/cobra"
@@ -12,23 +10,8 @@ import (
 func main() {
 	root := &cobra.Command{Use: "collider", SilenceUsage: true}
 	root.AddCommand(
-		runsCommand(), logsCommand(), productCommand(), buildCommand(), testCommand(), setupCommand(), sdkCommand(),
-		&cobra.Command{
-			Use:   "status",
-			Short: "Show the current workspace",
-			Args:  cobra.NoArgs,
-			Run: func(cmd *cobra.Command, args []string) {
-				fmt.Fprintln(cmd.OutOrStdout(), os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
-			},
-		},
-		&cobra.Command{
-			Use:   "doctor",
-			Short: "Show the Go launcher toolchain and host",
-			Args:  cobra.NoArgs,
-			Run: func(cmd *cobra.Command, args []string) {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s %s/%s\n", runtime.Version(), runtime.GOOS, runtime.GOARCH)
-			},
-		},
+		buildCommand(), testCommand(), planCommand(), setupCommand(),
+		runsCommand(), logsCommand(), ciCommand(),
 	)
 	if info, ok := debug.ReadBuildInfo(); ok {
 		root.Version = info.GoVersion

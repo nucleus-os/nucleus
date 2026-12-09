@@ -85,7 +85,7 @@ runs:
         TASKS: ${{ inputs.tasks }}
       run: |
         # shellcheck disable=SC2086
-        tools/collider-go-launcher.sh build --reproduce --plan "$RUNNER_TEMP/plan.json" $TASKS
+        tools/collider-go-launcher.sh build --reproduce --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build and publish the products
       id: build
       if: inputs.reproduce != 'true' && steps.resolve.outputs.hit != 'true'
@@ -99,7 +99,7 @@ runs:
         status=0
         # shellcheck disable=SC2086
         tools/collider-go-launcher.sh build --publish \
-          --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" $TASKS || status=$?
+          --results "$RUNNER_TEMP/results.json" --subjects "$RUNNER_TEMP/subjects.txt" $TASKS || status=$?
         if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
           cat "$RUNNER_TEMP/subjects.txt"
           printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
@@ -121,4 +121,4 @@ runs:
         COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
         BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         SUBJECTS: ${{ steps.build.outputs.subjects }}
-      run: tools/collider-go-launcher.sh product attach-proof ghcr.io/nucleus-os/products "$BUNDLE" "$SUBJECTS"
+      run: tools/collider-go-launcher.sh ci attach-proof ghcr.io/nucleus-os/products "$BUNDLE" "$SUBJECTS"
