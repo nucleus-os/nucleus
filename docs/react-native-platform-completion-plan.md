@@ -1,6 +1,6 @@
 # React Native platform completion plan
 
-Status: active. Phases 1 through 3 are complete; Phases 4 through 6 are implemented, awaiting their gates; Phase 7 follows Phase 2 of the NucleusUI desktop foundations plan.
+Status: active. Phases 1 through 3 are complete; Phases 4 through 6 are implemented, awaiting their gates; Phase 7 follows Phase 2 of the NucleusUI desktop foundations plan, and Phase 8 follows its Phase 1.
 
 ## Invariant
 
@@ -203,3 +203,24 @@ documents them; a horizontal pan inside a vertical `ScrollView` taking only
 horizontal drags; a `Pressable` press cancelled when a pan activates;
 `Swipeable` opening and closing a row; and a trackpad pinch arriving as a
 pinch gesture with its scale.
+
+## Phase 8 — Deliver keys and focus to views
+
+React Native's `View` key and focus props work on Nucleus, so an application,
+or a game, reads the keyboard outside a text input.
+
+- **Focus.** A view with `focusable` or a `tabIndex` joins NucleusUI's focus
+  traversal, takes focus from a click and from Tab, and emits `onFocus` and
+  `onBlur`.
+- **Keys.** A key the keymap of Phase 1 of the
+  [NucleusUI desktop foundations plan](nucleus-ui-desktop-foundations-plan.md)
+  does not bind reaches the focused view as `onKeyDown` and `onKeyUp`, after
+  `onKeyDownCapture` and `onKeyUpCapture` on its ancestors, then bubbles. Each
+  event carries `key`, the layout-independent `code`, and the modifier flags,
+  as React Native's `KeyEvent` defines them.
+
+Gate: a test focuses a `focusable` view by Tab and by click and observes
+`onFocus`; observes a key press in an ancestor's `onKeyDownCapture` before the
+target's `onKeyDown`, then `onKeyUp`; observes `code` `KeyW` for the key in
+that position on a French layout; observes a key the keymap binds never
+reaching the view; and observes `onBlur` when focus moves away.

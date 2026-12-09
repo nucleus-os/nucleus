@@ -91,8 +91,9 @@ Linux SDK above.
    commands dispatched through the responder chain and bound to keys by one
    keymap, which the macOS menus present, and gesture recognizers that
    NucleusUI's scroll views, drag and drop, and reordering use.
-5. Complete the React Native platform completion plan with Phase 7: React
-   Native Gesture Handler over NucleusUI's gesture recognizers.
+5. Complete the React Native platform completion plan with Phases 7 and 8:
+   React Native Gesture Handler over NucleusUI's gesture recognizers, and key
+   events and focus on views.
 6. Complete Phases 7 and 8 of the
    [macOS Metal app host plan](macos-metal-app-host-plan.md): text input,
    pasteboard, accessibility, and menus, then React Native on macOS.
@@ -108,9 +109,11 @@ Linux SDK above.
 10. Phase 8 of the React Native SDK plan: WebGPU and React Native Skia on one
     Dawn device per application, so TypeGPU and React Native Skia applications
     run on Nucleus.
-11. Complete the React Native SDK plan with Phase 9: three.js and React Three
-    Fiber applications with native texture and compressed-asset decoding, React
+11. Phase 9 of the React Native SDK plan: three.js and React Three Fiber
+    applications with native texture and compressed-asset decoding, React
     Native pointer events, and no Expo modules.
+12. Complete the React Native SDK plan with Phase 10: `react-native-mmkv` on
+    Nucleus through a `nucleus-os` fork that adds its Nucleus platform.
 
 ### Upstream convergence
 
@@ -148,12 +151,16 @@ Linux SDK above.
 6. Complete the
    [NucleusUI desktop foundations](nucleus-ui-desktop-foundations-plan.md):
    the frame-time report every frame budget reads, windows opened and closed
-   while running with single-instance launch, and split, tab, and outline
-   views.
-7. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
+   while running with single-instance launch and fullscreen, and split, tab,
+   and outline views.
+7. Complete [Nucleus game input](nucleus-game-input-plan.md): controllers in
+   the standard gamepad layout with rumble and directional focus, pointer
+   lock with relative motion, and their `@nucleus-os` modules, read from any
+   thread so a frame listener polls them.
+8. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
    libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`
    with programming ligatures, for the game engine's debug console.
-8. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
+9. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
    buffer, a display map drawn in retained bands with ligatures, proportional
    fonts, and a minimap, tree-sitter syntax, project search, workspace
    windows of code editors and terminals, version control,
@@ -162,35 +169,35 @@ Linux SDK above.
    Its buffer and syntax phases need no UI. Phases 1 through 6 depend on no
    engine phase; Phase 7 follows projects and editor Phase 2, and Phases 8
    and 9 follow its Phase 5.
-9. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
-   projects as React Native applications, the `nucleus` project tool on
-   Collider's engine libraries, headless runs with captures and tests, an
-   editor that hosts the running application and writes scene edits back to
-   source, addons, export, and published tools, with Cutaway and Homo
-   Infinitus as projects.
-10. Complete the [engine developer tools](nucleus-engine-devtools-plan.md):
+10. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
+    projects as React Native applications, the `nucleus` project tool on
+    Collider's engine libraries, headless runs with captures and tests, an
+    editor that hosts the running application and writes scene edits back to
+    source, addons, export, and published tools, with Cutaway and Homo
+    Infinitus as projects.
+11. Complete the [engine developer tools](nucleus-engine-devtools-plan.md):
     native panels over the Chrome DevTools Protocol and React DevTools'
     bridge, in the editor and as an overlay on development builds: the React
     tree, a console, frame counters, and one timeline of engine, GPU,
     JavaScript, and React events. Its Phase 1 lands with projects and editor
     Phase 4.
-11. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
+12. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
     whose deferral ends with the engine core and hosted CI plans, then Phase 3
     of the [platform reach plan](nucleus-platform-reach-plan.md): the engine,
     the `nucleus` tool, and the editor on Windows x86_64, with ConPTY
     terminals and Authenticode-signed exports.
-12. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
+13. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
     skeletal animation and its control with first-person view models, piloted
     walking machines, driven vehicles, and buoyant aircraft; navigation and
     crowds; combat queries and abilities; visual effects; a wind field and
     environment, streamed terrain, cloud, translucent growth, and
     thermal view rendering; spatial audio with dialogue; and seeded stage
     generation with sweeps over seeds, proven in a playable generated run.
-13. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
+14. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
     procedural modeling in TypeScript, look-development captures and metrics,
     spatial queries and rule placement, scene checks, variant contact sheets,
     and art direction.
-14. Phases 4 through 6 of the platform reach plan: iOS and iPadOS through a
+15. Phases 4 through 6 of the platform reach plan: iOS and iPadOS through a
     UIKit host, Android on the mobile tier, and Windows and Linux on arm64. Its
     console phases are deferred (see Deferred product plans).
 

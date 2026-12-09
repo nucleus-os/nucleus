@@ -7,9 +7,10 @@ the [Linux application host plan](linux-app-host-plan.md), and Phase 7 of the
 [Swift SDK distribution plan](swift-sdk-distribution-plan.md). Phases 3 through 6 publish the runtime and the sample
 without application native code. Phase 7, application native modules and
 views, follows Phases 1 and 2 of the [Nitro plan](nitro-plan.md), whose
-Nucleus platform it publishes. Phase 8, WebGPU and React Native Skia, and
-Phase 9, three.js and React Three Fiber applications, follow it in order; the
-plan is complete only with all three.
+Nucleus platform it publishes. Phase 8, WebGPU and React Native Skia,
+Phase 9, three.js and React Three Fiber applications, and Phase 10,
+`react-native-mmkv`, follow it in order; the plan is complete only with all
+four.
 
 ## Invariant
 
@@ -454,3 +455,28 @@ on its meshes and orbit, pan, and zoom from a trackpad, a mouse, and touch, and
 reloads its scene code through Fast Refresh; the application contains no Expo
 module.
 
+## Phase 10 — Store data with react-native-mmkv
+
+`react-native-mmkv` 4.3.2, a Nitro library, runs on Nucleus, so applications
+and games store data with it. Nucleus prescribes no save format or location
+beyond the library's default directory.
+
+- **Nucleus platform.** Upstream implements the library's
+  `MMKVPlatformContext` spec only for iOS and Android.
+  `nucleus-os/react-native-mmkv` carries a Nucleus platform as commits on the
+  upstream release it adopts: a `@Nucleus` Swift implementation of that spec,
+  the SwiftPM package Nitrogen generates, and MMKV's C++ core built from
+  source for macOS and Linux. `MMKVFactory`, which upstream already
+  implements in C++ for every platform, is unchanged. The fork publishes as
+  `@nucleus-os/react-native-mmkv` at the upstream version, which an
+  application aliases as `react-native-mmkv`, as it aliases Nitro.
+- **Directory.** `getBaseDirectory` returns `mmkv` under the application's
+  support directory for its identifier: `~/Library/Application Support` on
+  macOS and `$XDG_DATA_HOME` on Linux. `getAppGroupDirectory` returns none. An
+  instance created with its own path stores there.
+
+Gate: on macOS and Linux x86_64, the consumer fixture installs the fork under
+the upstream name; stores and reads strings, numbers, booleans, and
+`ArrayBuffer`s; observes a value-change listener; reads its values back after
+the application restarts; and uses an encrypted instance and an instance at
+its own path.

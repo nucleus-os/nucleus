@@ -142,8 +142,12 @@ React Native, and MSIX packaging to Windows x86_64.
 
 - the Vulkan backend, with the editor viewport's shared texture and fence
   crossing processes as Win32 handles;
-- audio through WASAPI;
-- gamepads through GameInput, the input API Windows shares with the Xbox GDK.
+- audio through WASAPI.
+
+**Input.** The Windows host reports controllers through GameInput, the input
+API Windows shares with the Xbox GDK, in the standard layout of the
+[game input plan](nucleus-game-input-plan.md), and locks the pointer with
+`ClipCursor` and raw input's relative motion.
 
 **Tools.** The `nucleus` tool and the editor run on Windows:
 
@@ -187,8 +191,8 @@ slices, and its products build for iOS. React Native runs on the Nucleus
 React host, whose Hermes bytecode already satisfies iOS's no-JIT rule.
 
 **Engine.** The engine runs the mobile tier on the shared Metal backend, with
-audio through Core Audio and an `AVAudioSession`, and touch and gamepads
-through the input-action layer.
+audio through Core Audio and an `AVAudioSession`. Controllers come through
+GameController as on macOS.
 
 **Export.** `nucleus export --target ios-arm64` produces a signed archive for
 TestFlight and the App Store, for iPhone and iPad alike.
@@ -209,7 +213,8 @@ qualification, which complete NucleusUI and React Native on Android.
 **Engine.** The engine runs the mobile tier on the Vulkan backend, with:
 
 - audio through AAudio;
-- touch and gamepads through `GameActivity`;
+- touch, and controllers through `GameActivity` in the game input plan's
+  standard layout;
 - surface loss and recreation across the activity lifecycle.
 
 **Export.** `nucleus export --target android-arm64` produces a signed Android

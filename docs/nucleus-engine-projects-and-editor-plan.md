@@ -224,10 +224,17 @@ through Collider's Linux packaging library, `LinuxPackageAssembly`, which
 moves into `collider-engine` with this phase. Each contains the engine binary,
 the project's and its addons' native modules, the Hermes bytecode bundle, the
 cooked asset packs, and the third-party notices of everything it links, and
-nothing that development builds, the editor, or cooking alone need.
+nothing that development builds, the editor, or cooking alone need. Beside
+each export, a symbols archive keyed by the export's build identifiers holds
+its debug symbols (dSYM bundles on macOS, separate DWARF files on Linux) and
+the source map of its Hermes bytecode, so a crash or a JavaScript error from
+a player's machine symbolicates to source lines; reporting crashes is the
+game's choice.
 
 Gate: an exported game runs on a clean macOS install and on a clean Ubuntu
-26.04 install with no developer tools present.
+26.04 install with no developer tools present, and a native crash and a
+JavaScript error it raises symbolicate against its archive to their source
+lines.
 
 ## Phase 9 — Publish the tool and the editor
 

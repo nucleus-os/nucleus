@@ -175,7 +175,9 @@ Transform bindings and value bindings take Reanimated shared values or values
 set from any runtime. Controllers (a camera's target, an animation parameter,
 a body's velocity) take setters from any runtime through bounded queues. A
 gesture handler on Reanimated's UI runtime drives both without involving the
-JavaScript thread.
+JavaScript thread, and a frame listener drives them from controllers and the
+locked pointer, which the [game input plan](nucleus-game-input-plan.md)'s
+objects let it poll on the render thread.
 
 Gate: a transform driven by a Reanimated spring reaches the screen within one
 vsync of the shared value's update at the 95th percentile; a pan gesture turns

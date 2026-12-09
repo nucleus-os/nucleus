@@ -210,7 +210,9 @@ disconnects the scene and releases its contexts. Whether closing the last
 window ends the application is the application's choice; the default is to
 keep running on macOS and to quit on Linux. An application reads and sets a
 window's size on both hosts and its position on macOS. Wayland gives clients
-no position, so on Linux the compositor places windows.
+no position, so on Linux the compositor places windows. A window enters and
+leaves fullscreen, and the application observes the change: AppKit's
+fullscreen space on macOS, and `xdg_toplevel.set_fullscreen` on Linux.
 
 An application runs as one process per login session under its reverse-DNS
 identifier. On macOS, LaunchServices delivers a second launch's URLs and
@@ -223,7 +225,8 @@ focus. NucleusApp delivers both platforms' requests through one open handler.
 
 Gate: on both hosts, an application opens, closes, and reopens windows for
 values while running, and opening an open value's window raises it; a
-deferred close keeps its window until its handler completes it; closing a window
+deferred close keeps its window until its handler completes it; a window
+enters and leaves fullscreen and reports each change; closing a window
 returns its scene's resources to their teardown baselines; a second launch
 with a path delivers it to the running process and exits, and under the
 Nucleus compositor the window that opens takes focus.

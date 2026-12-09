@@ -186,8 +186,7 @@ only thread that mutates it or submits its GPU work. The scene provides:
   hundreds of kilometres from the origin neither jitter nor drift;
 - moving reference frames: an entity can be parented to a moving body, such as
   a vehicle or a drifting station, and its movement and physics run in that
-  body's frame, so a character walks inside an aircraft that banks;
-- gamepad input from GameController on macOS and evdev on Linux.
+  body's frame, so a character walks inside an aircraft that banks.
 
 Each frame runs fixed stages in order on the render thread: queued jobs,
 controller and binding drains, uploads, frame listeners, native systems
