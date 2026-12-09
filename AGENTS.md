@@ -69,7 +69,8 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   push starts no run.
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; the full CI sweep
-  runs the same checks over the whole tree (Swift formatting, the Collider
+  runs the same checks over the whole tree (Swift formatting; Go Collider's
+  `gofmt`, `go mod tidy`, and `go vet`; the Collider
   skill against Collider's command grammar, the React Native workspace's
   Prettier, ESLint, and `tsc`, and `shellcheck`). `--fix` rewrites what is
   mechanical, regenerating the skill. Never bypass the hook with
