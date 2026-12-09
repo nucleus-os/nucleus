@@ -104,7 +104,7 @@ func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote
 	return errors.Join(append([]error{fmt.Errorf("referrer has no accepted provenance bundle")}, rejected...)...)
 }
 
-func fetchProofJSON(ctx context.Context, repository *remote.Repository, descriptor oci.Descriptor, output any) error {
+func fetchProofJSON(ctx context.Context, repository content.Fetcher, descriptor oci.Descriptor, output any) error {
 	if descriptor.Size < 0 || descriptor.Size > maxProofBytes {
 		return fmt.Errorf("proof object %s exceeds size limit", descriptor.Digest)
 	}

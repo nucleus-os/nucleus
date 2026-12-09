@@ -1,0 +1,192 @@
+package product
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	digest "github.com/opencontainers/go-digest"
+	oci "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2"
+	"oras.land/oras-go/v2/content"
+	"oras.land/oras-go/v2/errdef"
+	"oras.land/oras-go/v2/registry/remote"
+)
+
+const (
+	productType = "application/vnd.nucleus.task-product"
+	configType  = "application/vnd.nucleus.task-product.config.v1+json"
+)
+
+type Metadata struct {
+	TaskKey string                    `json:"taskKey"`
+	Outputs map[string]oci.Descriptor `json:"outputs"`
+}
+
+type Output struct {
+	Path      string
+	MediaType string
+}
+
+func taskTag(key string) (string, error) {
+	decoded, err := hex.DecodeString(key)
+	if err != nil || len(decoded) != 32 || key != strings.ToLower(key) {
+		return "", fmt.Errorf("invalid SHA-256 task key %q", key)
+	}
+	return "sha256-" + key, nil
+}
+
+// Publish pushes ordinary file outputs and a deterministic OCI manifest. The
+// returned manifest digest is the subject the hosted workflow must attest.
+func Publish(ctx context.Context, target oras.Target, key string, outputs map[string]Output) (oci.Descriptor, error) {
+	tag, err := taskTag(key)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	metadata := Metadata{TaskKey: key, Outputs: make(map[string]oci.Descriptor, len(outputs))}
+	names := make([]string, 0, len(outputs))
+	for name := range outputs {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	layers := make([]oci.Descriptor, 0, len(names))
+	for _, name := range names {
+		output := outputs[name]
+		descriptor, err := pushFile(ctx, target, output)
+		if err != nil {
+			return oci.Descriptor{}, fmt.Errorf("push output %q: %w", name, err)
+		}
+		metadata.Outputs[name] = descriptor
+		layers = append(layers, descriptor)
+	}
+	configBytes, err := json.Marshal(metadata)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	config, err := pushBytes(ctx, target, configType, configBytes)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	manifest := oci.Manifest{MediaType: oci.MediaTypeImageManifest, ArtifactType: productType, Config: config, Layers: layers}
+	manifest.SchemaVersion = 2
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	descriptor := content.NewDescriptorFromBytes(oci.MediaTypeImageManifest, manifestBytes)
+	existing, err := target.Resolve(ctx, tag)
+	switch {
+	case err == nil:
+		if existing.Digest != descriptor.Digest {
+			return oci.Descriptor{}, fmt.Errorf("task %s produced %s, already published as %s", key, descriptor.Digest, existing.Digest)
+		}
+		return descriptor, nil
+	case !errors.Is(err, errdef.ErrNotFound):
+		return oci.Descriptor{}, err
+	}
+	return oras.TagBytes(ctx, target, descriptor.MediaType, manifestBytes, tag)
+}
+
+func pushBytes(ctx context.Context, target oras.Target, mediaType string, data []byte) (oci.Descriptor, error) {
+	descriptor, err := oras.PushBytes(ctx, target, mediaType, data)
+	if errors.Is(err, errdef.ErrAlreadyExists) {
+		return content.NewDescriptorFromBytes(mediaType, data), nil
+	}
+	return descriptor, err
+}
+
+func pushFile(ctx context.Context, target oras.Target, output Output) (oci.Descriptor, error) {
+	file, err := os.Open(output.Path)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	if !info.Mode().IsRegular() || output.MediaType == "" {
+		return oci.Descriptor{}, fmt.Errorf("expected a regular file with a media type")
+	}
+	sum, err := digest.FromReader(file)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	descriptor := oci.Descriptor{MediaType: output.MediaType, Digest: sum, Size: info.Size()}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return oci.Descriptor{}, err
+	}
+	if err := target.Push(ctx, descriptor, file); err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
+		return oci.Descriptor{}, err
+	}
+	return descriptor, nil
+}
+
+// Lookup verifies a product without fetching its output layers.
+func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Repository, key string) (Metadata, error) {
+	tag, err := taskTag(key)
+	if err != nil {
+		return Metadata{}, err
+	}
+	descriptor, err := verifier.Resolve(ctx, repository, tag)
+	if err != nil {
+		return Metadata{}, err
+	}
+	return readMetadata(ctx, repository, descriptor, key)
+}
+
+func readMetadata(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, key string) (Metadata, error) {
+	var manifest oci.Manifest
+	if err := fetchProofJSON(ctx, source, descriptor, &manifest); err != nil {
+		return Metadata{}, err
+	}
+	if manifest.SchemaVersion != 2 || manifest.ArtifactType != productType || manifest.Config.MediaType != configType {
+		return Metadata{}, fmt.Errorf("unexpected task product format")
+	}
+	var metadata Metadata
+	if err := fetchProofJSON(ctx, source, manifest.Config, &metadata); err != nil {
+		return Metadata{}, err
+	}
+	if metadata.TaskKey != key {
+		return Metadata{}, fmt.Errorf("product names task %s, expected %s", metadata.TaskKey, key)
+	}
+	for name, output := range metadata.Outputs {
+		if err := output.Digest.Validate(); err != nil {
+			return Metadata{}, fmt.Errorf("output %q: %w", name, err)
+		}
+		if !slices.ContainsFunc(manifest.Layers, func(layer oci.Descriptor) bool {
+			return layer.Digest == output.Digest && layer.Size == output.Size && layer.MediaType == output.MediaType
+		}) {
+			return Metadata{}, fmt.Errorf("output %q is absent from manifest layers", name)
+		}
+	}
+	return metadata, nil
+}
+
+// Materialize verifies the complete output before replacing the destination.
+func Materialize(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, destination string) error {
+	reader, err := source.Fetch(ctx, descriptor)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	staging, err := os.CreateTemp(filepath.Dir(destination), ".collider-product-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staging.Name())
+	verified := content.NewVerifyReader(reader, descriptor)
+	_, copyErr := io.Copy(staging, verified)
+	closeErr := staging.Close()
+	if err := errors.Join(copyErr, closeErr, verified.Verify()); err != nil {
+		return err
+	}
+	return os.Rename(staging.Name(), destination)
+}
