@@ -17,7 +17,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
+	"github.com/nucleus-os/nucleus/collider/internal/swiftbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -147,14 +147,9 @@ func Task(lane Lane) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			swift, variables, err := toolchain(lane.Role)
+			swift, variables, err := swiftbuild.Toolchain(lane.Role, env.Workspace)
 			if err != nil {
 				return nil, err
-			}
-			if lane.Role == role.Linux {
-				// The compositor's system libraries resolve through the
-				// checkout's pkg-config aggregates.
-				variables = append(variables, "PKG_CONFIG_PATH="+filepath.Join(env.Workspace, "swift-sdk", "pkgconfig"))
 			}
 			testVariables := variables
 			if lane.Sanitizer != "" {
@@ -209,13 +204,7 @@ func Task(lane Lane) task.Task {
 				first, _, _ := strings.Cut(string(reported), "\n")
 				testVariables = append(slices.Clone(testVariables), "NUCLEUS_BENCHMARK_SWIFT_VERSION="+strings.TrimSpace(first))
 			}
-			native := append(skiainclude.Flags(skia), "-Xlinker", "-L"+filepath.Join(skia, "lib"))
-			if lane.Role == role.Linux {
-				// C and C++ targets import <swift/bridging>, which ships in the
-				// toolchain rather than on the system include path.
-				include := filepath.Join(filepath.Dir(filepath.Dir(swift)), "include")
-				native = append(native, "-Xcc", "-I"+include, "-Xcxx", "-I"+include)
-			}
+			native := swiftbuild.NativeFlags(lane.Role, swift, skia)
 			// Resolution reaches the network; building and testing stay offline.
 			actions := []task.Action{{
 				Name: lane.Name + ".resolve",
@@ -363,7 +352,7 @@ func (lane Lane) resolve(ctx context.Context, env *task.Env) ([]string, swiftpkg
 		}
 		products = slices.DeleteFunc(products, func(name string) bool { return slices.Contains(lane.Exclude, name) })
 	}
-	closure, err := swiftpkg.TargetClosure(bytes.NewReader(data), platform(lane.Role), products)
+	closure, err := swiftpkg.TargetClosure(bytes.NewReader(data), swiftbuild.Platform(lane.Role), products)
 	return products, closure, err
 }
 
@@ -379,32 +368,6 @@ func (lane Lane) sources(ctx context.Context, env *task.Env, closure swiftpkg.Cl
 		paths = append(paths, lsanSuppressions)
 	}
 	return identity.GitSources(ctx, env.Workspace, paths)
-}
-
-func toolchain(owner string) (string, []string, error) {
-	variables := []string{"HOME=" + os.Getenv("HOME")}
-	if temporary, ok := os.LookupEnv("TMPDIR"); ok {
-		variables = append(variables, "TMPDIR="+temporary)
-	}
-	if owner == role.MacOS {
-		if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
-			variables = append(variables, "DEVELOPER_DIR="+developer)
-		}
-		return "/usr/bin/swift", append(variables, "PATH=/usr/bin:/bin"), nil
-	}
-	swift, err := exec.LookPath("swift")
-	if err != nil {
-		return "", nil, err
-	}
-	return swift, append(variables, "PATH="+filepath.Dir(swift)+":/usr/bin:/bin"), nil
-}
-
-// platform is the SwiftPM platform condition name of a role.
-func platform(owner string) string {
-	if owner == role.MacOS {
-		return "macos"
-	}
-	return "linux"
 }
 
 // renderNode is the DRM render node the tests allocate on: the one

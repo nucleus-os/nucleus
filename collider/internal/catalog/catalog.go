@@ -7,6 +7,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
+	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/docc"
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
@@ -103,6 +104,9 @@ func Tasks() []task.Task {
 			Libraries: "wayland.libwayland-current",
 		}, linuxPrebuilt.Name)),
 	}
+	// The default development runtime, so a change that breaks it fails
+	// before anyone runs it; collider run adds the other selections.
+	tasks = append(tasks, devruntime.Task(devruntime.Selection{}, producers.LinuxManifest, linuxPrebuilt.Name, LinuxTools))
 	// The release gate's stress suites, against optimized code.
 	tasks = append(tasks, swifttest.Task(linuxLane(swifttest.Lane{
 		Name: "test.release-gate.linux-x86_64", Release: true,
@@ -161,9 +165,9 @@ var sanitized = []struct {
 	}},
 }
 
-// linuxTools are the Linux role's packages every lane compiles and links
-// against.
-var linuxTools = []string{
+// LinuxTools are the Linux role's packages every Linux build of the root
+// package compiles and links against.
+var LinuxTools = []string{
 	"libc6-dev", "libdrm-dev", "libexpat1-dev", "libfontconfig1-dev", "libfreetype-dev",
 	"libgbm-dev", "libinput-dev", "libpam0g-dev", "libseat-dev", "libstdc++-15-dev",
 	"libsystemd-dev", "libudev-dev", "libvulkan-dev", "libwayland-dev", "libxcb-composite0-dev",
@@ -177,7 +181,7 @@ func linuxLane(lane swifttest.Lane, skia string) swifttest.Lane {
 	lane.Role = role.Linux
 	lane.Manifest = "swift-manifest.linux-x86_64"
 	lane.Skia = skia
-	lane.Tools = append(slices.Clone(linuxTools), lane.Tools...)
+	lane.Tools = append(slices.Clone(LinuxTools), lane.Tools...)
 	return lane
 }
 

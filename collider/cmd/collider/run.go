@@ -1,0 +1,184 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+func runCommand() *cobra.Command {
+	var options plan.Options
+	var repositoryName, trustedRoot, valgrindLog string
+	var selection devruntime.Selection
+	launch := devruntime.Launch{Scale: 1, PresentMode: "vsync"}
+	var seconds int
+	var valgrind bool
+	command := &cobra.Command{
+		Use:   "run [-- COMPOSITOR-ARGUMENTS...]",
+		Short: "Build the development runtime and run a Nucleus session on this seat",
+		Long: "Resolve the Linux development runtime for the selected build, as build " +
+			"does, then start nucleus-session from it on this machine's DRM device, " +
+			"with the compositor as its child. Run it from a free virtual terminal, " +
+			"not inside another Wayland or X11 session.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if runtime.GOOS != "linux" {
+				return errors.New("collider run starts a DRM session, which only Linux hosts")
+			}
+			if os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("DISPLAY") != "" {
+				return errors.New("cannot start the DRM compositor inside an existing Wayland or X11 session; switch to a free virtual terminal")
+			}
+			if valgrind && selection.Sanitizer != "" {
+				return errors.New("--valgrind and --sanitize cannot be combined")
+			}
+			if seconds < 0 {
+				return errors.New("--seconds must be positive")
+			}
+			xwayland, err := exec.LookPath("Xwayland")
+			if err != nil {
+				return errors.New("Xwayland is required on PATH")
+			}
+			launch.Xwayland, launch.Compositor = xwayland, args
+			variables := devruntime.SanitizerOptions(selection.Sanitizer)
+			if launch.Validation {
+				home, _ := os.UserHomeDir()
+				layer, err := devruntime.ValidationLayer(os.Getenv, home)
+				if err != nil {
+					return err
+				}
+				variables = append(variables, "VK_LAYER_PATH="+strings.Join(append([]string{layer}, filepath.SplitList(os.Getenv("VK_LAYER_PATH"))...), ":"))
+			}
+
+			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			options.Log = cmd.ErrOrStderr()
+			if options.Repository, err = productRepository(repositoryName, false); err != nil {
+				return err
+			}
+			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
+				return err
+			}
+			runtimeTask := devruntime.Task(selection, "swift-manifest.linux-x86_64", "skia.prebuilt.linux-x86_64", catalog.LinuxTools)
+			tasks := catalog.Tasks()
+			if !slices.ContainsFunc(tasks, func(t task.Task) bool { return t.Name == runtimeTask.Name }) {
+				tasks = append(tasks, runtimeTask)
+			}
+			session, err := plan.Run(cmd.Context(), options, tasks, []string{runtimeTask.Name})
+			if session == nil {
+				return err
+			}
+			defer session.Close()
+			if err != nil {
+				return err
+			}
+			tree, err := session.Fetch(cmd.Context(), runtimeTask.Name, "runtime")
+			if err != nil {
+				return err
+			}
+			prefix, err := materialize(options.Workspace, runtimeTask.Name, tree)
+			if err != nil {
+				return err
+			}
+			if valgrind {
+				if valgrindLog == "" {
+					valgrindLog = filepath.Join(options.Workspace, ".nucleus", "profiles", time.Now().UTC().Format("20060102T150405Z"), "valgrind.log")
+				}
+				if err := os.MkdirAll(filepath.Dir(valgrindLog), 0755); err != nil {
+					return err
+				}
+				launch.Valgrind = valgrindLog
+				fmt.Fprintf(cmd.ErrOrStderr(), "valgrind log: %s\n", valgrindLog)
+			}
+			path, arguments, err := launch.Command(prefix)
+			if err != nil {
+				return err
+			}
+			return runSession(cmd.Context(), path, arguments, variables, time.Duration(seconds)*time.Second)
+		},
+	}
+	flags := command.Flags()
+	flags.BoolVar(&selection.Release, "release", false, "Build the runtime optimized")
+	flags.StringVar(&selection.Sanitizer, "sanitize", "", "Build the runtime with a SwiftPM sanitizer: address, undefined, or thread")
+	flags.Float64Var(&launch.Scale, "scale", 1, "Output scale")
+	flags.StringVar(&launch.PresentMode, "present-mode", "vsync", "Present mode: "+strings.Join(devruntime.PresentModes, " or "))
+	flags.StringVar(&launch.DRMDevice, "drm-device", "", "DRM device to drive (default: the session's choice)")
+	flags.StringVar(&launch.Wallpaper, "wallpaper", "", "Wallpaper image")
+	flags.BoolVar(&launch.Validation, "vk-validation", false, "Enable the Vulkan validation layer")
+	flags.BoolVar(&launch.Diagnostics, "trace-diagnostics", false, "Trace the compositor's protocol and DRM demand")
+	flags.IntVar(&seconds, "seconds", 0, "End the session after this many seconds, as a success")
+	flags.BoolVar(&valgrind, "valgrind", false, "Run the compositor under Valgrind's memcheck")
+	flags.StringVar(&valgrindLog, "valgrind-log", "", "Valgrind log path (default: under .nucleus/profiles)")
+	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
+	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
+	return command
+}
+
+// materialize places the runtime tree at a stable per-variant prefix,
+// replacing what a previous run left.
+func materialize(workspace, name, tree string) (string, error) {
+	root := filepath.Join(workspace, ".nucleus", "runtime")
+	if err := os.MkdirAll(root, 0755); err != nil {
+		return "", err
+	}
+	staging, err := os.MkdirTemp(root, "."+name+"-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(staging)
+	if err := archive.Extract(tree, filepath.Join(staging, "prefix")); err != nil {
+		return "", err
+	}
+	prefix := filepath.Join(root, name)
+	if err := os.RemoveAll(prefix); err != nil {
+		return "", err
+	}
+	return prefix, os.Rename(filepath.Join(staging, "prefix"), prefix)
+}
+
+// runSession runs the launcher on this terminal. The terminal's interrupt
+// reaches the session's own process group; Collider waits for it to end. A
+// --seconds deadline ends it with SIGTERM and counts as success.
+func runSession(ctx context.Context, path string, args, variables []string, limit time.Duration) error {
+	signal.Ignore(os.Interrupt)
+	defer signal.Reset(os.Interrupt)
+	launcher := exec.Command(path, args...)
+	launcher.Stdin, launcher.Stdout, launcher.Stderr = os.Stdin, os.Stdout, os.Stderr
+	launcher.Env = append(os.Environ(), variables...)
+	if err := launcher.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- launcher.Wait() }()
+	var deadline <-chan time.Time
+	if limit > 0 {
+		deadline = time.After(limit)
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		_ = launcher.Process.Signal(syscall.SIGTERM)
+		<-done
+		return ctx.Err()
+	case <-deadline:
+		_ = launcher.Process.Signal(syscall.SIGTERM)
+		<-done
+		return nil
+	}
+}
