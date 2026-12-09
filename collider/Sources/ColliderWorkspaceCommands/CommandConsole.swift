@@ -360,13 +360,6 @@ package final class CommandConsole: @unchecked Sendable {
             case .githubActions:
                 let text = safeTerminalText(summary.text) + "\n"
                 try standardError(Data(text.utf8))
-                for test in summary.failedTestCases {
-                    let title = githubCommandProperty("Test \(test.qualifiedName)")
-                    let message = githubCommandMessage(
-                        "failed in \(safeTerminalText(test.task))")
-                    try standardError(
-                        Data("::error title=\(title)::\(message)\n".utf8))
-                }
                 if !state.githubSummaryWritten, let githubStepSummaryPath {
                     try appendGitHubSummary(summary, to: githubStepSummaryPath)
                     state.githubSummaryWritten = true
@@ -467,6 +460,26 @@ package final class CommandConsole: @unchecked Sendable {
                     "\(safeTerminalText(reason)) (stage log: \(safeTerminalText(logPath)))")
                 try standardError(Data("::error title=\(title)::\(message)\n".utf8))
             }
+        }
+    }
+
+    /// Annotate one failing test of a failed task, as the task fails.
+    ///
+    /// Swift Testing names the file without its directory, so the location
+    /// is part of the message rather than a file annotation.
+    package func githubTestIssue(
+        task: TaskID,
+        test: String,
+        location: String,
+        message: String
+    ) throws {
+        guard progressPresentation == .githubActions else { return }
+        try state.withLock { state in
+            let title = githubCommandProperty("Test \(test)")
+            let body = githubCommandMessage(
+                "\(safeTerminalText(location)): \(safeTerminalText(message)) (in "
+                    + Self.qualifiedName(task, labels: state.taskLabels) + ")")
+            try standardError(Data("::error title=\(title)::\(body)\n".utf8))
         }
     }
 

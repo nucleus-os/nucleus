@@ -135,6 +135,15 @@ jobs:
       # ccache's directories and Swift's compilation cache, where Collider's
       # store keeps them on each platform. They make a rebuild faster and
       # never decide whether a task is current.
+      # The compilers the caches were filled by. A cache from another Xcode
+      # holds that Xcode's module maps, which the next one rejects, so the
+      # key names the compiler and not only the pinned Linux toolchain.
+      - &toolchain-identity
+        name: Identify the compilers
+        id: toolchain
+        run: >-
+          echo "id=$({ xcrun swift --version 2>/dev/null || true; xcrun clang --version 2>/dev/null || true; }
+          | shasum -a 256 | cut -c1-16)" >> "${GITHUB_OUTPUT}"
       - &compiler-cache
         name: Restore the compiler caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
@@ -143,8 +152,8 @@ jobs:
             ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/host-ccache
             ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/workspaces/*-ccache-*
             ${{ runner.os == 'macOS' && '~/Library/Caches/Nucleus/Collider' || '~/.cache/nucleus' }}/swift-compilation-cache
-          key: compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
-          restore-keys: compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-
+          key: compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ steps.toolchain.outputs.id }}-${{ github.sha }}
+          restore-keys: compiler-caches-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ steps.toolchain.outputs.id }}-
       # Collider's executable and the launcher's record of the sources it was
       # built from, keyed by those sources. On a hit the launcher's fingerprint
       # matches and setup builds nothing; any change to Collider, the launcher
@@ -257,6 +266,7 @@ jobs:
       - &metal
         name: Install the Metal compiler
         run: xcrun --find metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - *toolchain-identity
       - *compiler-cache
       - *collider-executable
       - *setup
@@ -290,6 +300,7 @@ jobs:
     steps:
       - *checkout
       - *submodules
+      - *toolchain-identity
       - *compiler-cache
       - *collider-executable
       - *setup
@@ -324,6 +335,7 @@ jobs:
       - *checkout
       - *submodules
       - *metal
+      - *toolchain-identity
       - *compiler-cache
       - *collider-executable
       - *setup
@@ -351,6 +363,7 @@ jobs:
     steps:
       - *checkout
       - *submodules
+      - *toolchain-identity
       - *compiler-cache
       - *collider-executable
       - *setup
@@ -385,6 +398,7 @@ jobs:
       - *checkout
       - *submodules
       - *metal
+      - *toolchain-identity
       - *compiler-cache
       - *collider-executable
       - *setup

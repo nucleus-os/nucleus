@@ -50,8 +50,20 @@ actor GitHubActionsRunReporter {
                 reason: failure.reason,
                 logPath: logPath,
                 diagnostic: diagnostic(inStageLogAt: logPath))
+            // Each failing test, as the task fails rather than when the run
+            // ends: an annotation is readable while the job still runs, and
+            // a sweep keeps going for many minutes after its first failure.
+            for issue in TestIssue.parse(stageLogAt: logPath).prefix(Self.issuesPerTask) {
+                try? console.githubTestIssue(
+                    task: task, test: issue.test, location: issue.location,
+                    message: issue.message)
+            }
         }
     }
+
+    /// GitHub keeps ten error annotations per step, so one task's failures
+    /// must not crowd out the next task's.
+    static let issuesPerTask = 3
 
     /// Locate the source line a failing stage log blames, if it names one that
     /// resolves inside the checkout.
