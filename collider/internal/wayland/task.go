@@ -172,8 +172,9 @@ func guardLinux(path string) error {
 	if err != nil {
 		return err
 	}
-	guarded := "#if defined(__linux__)  // A Linux-only target compiles to nothing elsewhere.\n" +
-		string(source) + "#endif  // defined(__linux__)\n"
+	// Clang defines __linux__ for Android too, which must not compile it.
+	guarded := "#if defined(__linux__) && !defined(__ANDROID__)  // A Linux-only target compiles to nothing elsewhere.\n" +
+		string(source) + "#endif  // defined(__linux__) && !defined(__ANDROID__)\n"
 	return os.WriteFile(path, []byte(guarded), 0644)
 }
 

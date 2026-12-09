@@ -1,4 +1,4 @@
-#if defined(__linux__)  // A Linux-only target compiles to nothing elsewhere.
+#if defined(__linux__) && !defined(__ANDROID__)  // A Linux-only target compiles to nothing elsewhere.
 #ifndef NUCLEUS_LINUX_PRIMITIVES_C_H
 #define NUCLEUS_LINUX_PRIMITIVES_C_H
 
@@ -30,4 +30,4 @@ static inline int nucleus_linux_memfd_is_immutable(int descriptor) {
 }
 
 #endif
-#endif  // defined(__linux__)
+#endif  // defined(__linux__) && !defined(__ANDROID__)

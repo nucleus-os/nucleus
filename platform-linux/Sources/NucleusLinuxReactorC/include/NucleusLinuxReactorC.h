@@ -1,4 +1,4 @@
-#if defined(__linux__)  // A Linux-only target compiles to nothing elsewhere.
+#if defined(__linux__) && !defined(__ANDROID__)  // A Linux-only target compiles to nothing elsewhere.
 #ifndef NUCLEUS_LINUX_REACTOR_C_H
 #define NUCLEUS_LINUX_REACTOR_C_H
 
@@ -30,4 +30,4 @@ int nucleus_linux_run_main_queue(void);
 #endif
 
 #endif
-#endif  // defined(__linux__)
+#endif  // defined(__linux__) && !defined(__ANDROID__)
