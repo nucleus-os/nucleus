@@ -1,0 +1,98 @@
+name: Produce role products
+description: >-
+  Resolve the selected tasks on this runner's role. A full hit skips toolchain
+  installation and execution; otherwise build and publish the misses, sign
+  every published manifest once, and attach that proof to each.
+inputs:
+  tasks:
+    description: Task-name patterns to resolve
+    required: true
+  token:
+    description: Registry token with packages write access
+    required: true
+runs:
+  using: composite
+  steps:
+    # The image carries several Xcodes; select the one collider/roles.json
+    # declares for the macOS role.
+    - name: Select the declared Xcode
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        developer=/Applications/Xcode_27.2.app/Contents/Developer
+        if [[ ! -d "$developer" ]]; then
+          echo "::error::Xcode 27.2 is not installed; available: $(echo /Applications/Xcode*.app)"
+          exit 1
+        fi
+        printf 'DEVELOPER_DIR=%s\n' "$developer" >> "$GITHUB_ENV"
+        DEVELOPER_DIR="$developer" xcodebuild -version
+    - name: Restore the Go toolchain, modules, and build cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: |
+          ~/.cache/nucleus/collider/toolchains
+          ~/Library/Caches/Nucleus/Collider/toolchains
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/Library/Caches/go-build
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-${{ hashFiles('collider/cmd/**/*.go', 'collider/internal/**/*.go') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}-
+          go-${{ runner.os }}-${{ runner.arch }}-
+    - name: Resolve the products
+      id: resolve
+      shell: bash
+      env:
+        TASKS: ${{ inputs.tasks }}
+      run: |
+        # The SDK source closure reads Tracy's public headers.
+        git submodule update --init -- swift-tracy/third-party/tracy
+        # shellcheck disable=SC2086
+        if tools/collider-go-launcher.sh build --fetch-only $TASKS; then
+          printf 'hit=true\n' >> "$GITHUB_OUTPUT"
+        fi
+    - name: Install the declared Linux toolchain
+      if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
+      shell: bash
+      run: |
+        tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$RUNNER_TEMP/swift"
+        printf '%s\n' "$RUNNER_TEMP/swift/usr/bin" >> "$GITHUB_PATH"
+        mapfile -t packages < <(python3 -I -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["linux-x86_64"]["packages"]))' collider/roles.json)
+        sudo apt-get update
+        sudo apt-get install -y bubblewrap "${packages[@]}"
+        dpkg-query -W "${packages[@]}"
+    - name: Build and publish the products
+      id: build
+      if: steps.resolve.outputs.hit != 'true'
+      shell: bash
+      env:
+        TASKS: ${{ inputs.tasks }}
+        COLLIDER_REGISTRY_USER: ${{ github.actor }}
+        COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
+      run: |
+        # Sign whatever was published, even when another task failed.
+        status=0
+        # shellcheck disable=SC2086
+        tools/collider-go-launcher.sh build --publish \
+          --plan "$RUNNER_TEMP/plan.json" --subjects "$RUNNER_TEMP/subjects.txt" $TASKS || status=$?
+        if [[ -s "$RUNNER_TEMP/subjects.txt" ]]; then
+          cat "$RUNNER_TEMP/subjects.txt"
+          printf 'subjects=%s\n' "$RUNNER_TEMP/subjects.txt" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$status"
+    - name: Sign the published products
+      id: attest
+      if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
+      uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
+      with:
+        subject-checksums: ${{ steps.build.outputs.subjects }}
+        show-summary: false
+    - name: Attach and verify the proofs
+      if: ${{ !cancelled() && steps.build.outputs.subjects != '' }}
+      shell: bash
+      env:
+        COLLIDER_REGISTRY_USER: ${{ github.actor }}
+        COLLIDER_REGISTRY_TOKEN: ${{ inputs.token }}
+        BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        SUBJECTS: ${{ steps.build.outputs.subjects }}
+      run: tools/collider-go-launcher.sh product attach-proof ghcr.io/nucleus-os/products "$BUNDLE" "$SUBJECTS"

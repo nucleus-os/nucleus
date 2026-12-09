@@ -316,7 +316,11 @@ so a security revision of glibc's headers does not invalidate products;
 compilers declare their exact Debian revision. `sdk.consumer.macos-arm64` resolves the
 exported snapshot as the published package, builds
 `integration-tests/sdk-consumer` against it, and runs the engine client; it
-replaces `sdk.check`.
+replaces `sdk.check`. `sdk.consumer.linux-x86_64` does the same with the
+swift.org toolchain and the development packages the SDK README names,
+resolving with network access and building and running offline. One
+composite action produces each role's products, and the Linux job installs
+the packages `collider/roles.json` declares.
 
 **Gate.** On both roles, the fixtures build and run against the assembled SDK,
 and the release carries exactly the files its manifest declares. Generated

@@ -30,6 +30,7 @@ func Tasks() []task.Task {
 		skiasdk.LinuxBundle(producers.LinuxSkia, linuxPrebuilt.Name),
 		skiasdk.MacOSFramework(producers.MacOSSkia, macOSPrebuilt.Name),
 		sdk.Export("sdk.export", producers),
-		fixture.MacOSConsumer("sdk.consumer.macos-arm64", "sdk.export"),
+		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, "sdk.export"),
+		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, "sdk.export"),
 	}
 }

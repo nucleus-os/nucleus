@@ -176,6 +176,8 @@ func matches(declared, observed string) bool {
 	if strings.Contains(declared, "-") {
 		return declared == observed
 	}
-	upstream, _, _ := strings.Cut(observed, "-")
-	return upstream == declared
+	if revision := strings.LastIndex(observed, "-"); revision >= 0 {
+		observed = observed[:revision]
+	}
+	return observed == declared
 }
