@@ -131,19 +131,20 @@ import Testing
                             keyPath: .transformScaleX, fromValue: 1, toValue: 2, duration: 1.0,
                             timingFunction: .linear))))
             #expect(
-                store.snapshot().get(1)?.presentation.override_?.transform != nil,
+                approx(store.snapshot().get(1)?.composedTransform().m[0] ?? -1, 1),
                 "transform-seeded")
             store.evaluateAnimations(atPresentationNs: ns(0.5))
             // Halfway: scaleX ~1.5 → matrix m[0] ~1.5 (column-major sx at index 0).
-            let m = store.snapshot().get(1)?.presentation.override_?.transform?.m
+            let m = store.snapshot().get(1)?.composedTransform().m
             #expect(m != nil && approx(m![0], 1.5), "transform-mid-scale")
             store.evaluateAnimations(atPresentationNs: ns(1.0))
             #expect(!store.hasActiveAnimations, "transform-done")
             // Transform components never commit to the model; on completion the
-            // override transform collapses away.
+            // layer draws with its model transform again.
             #expect(
-                store.snapshot().get(1)?.presentation.override_?.transform == nil,
+                store.snapshot().get(1)?.composedTransform() == M44.identity,
                 "transform-cleared")
+            #expect(store.snapshot().get(1)?.presentation.override_ == nil, "transform-collapsed")
         }
 
         // --- velocity-preserving retarget keeps one slot ---
@@ -171,6 +172,69 @@ import Testing
                 return false
             }
             #expect(sawReplace, "retarget-replaced-event")
+        }
+
+        // --- a transform animation replaces the model transform it animates to ---
+        do {
+            let store = seededStore()
+            var t = Transaction(contextId: ctx)
+            var update = LayerPropertyUpdate(nodeId: 1)
+            update.transform = M44.scale(1, 0.5, 1)
+            t.propertyUpdates.append(update)
+            store.ingest(t)
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 6), layerId: 1,
+                    animation: .basicTransform(
+                        BasicTransformAnimation(
+                            fromValue: M44.identity, toValue: M44.scale(1, 0.5, 1),
+                            duration: 1.0, timingFunction: .linear))))
+            store.evaluateAnimations(atPresentationNs: ns(0))
+            #expect(
+                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 1),
+                "transform-starts-at-from")
+            store.evaluateAnimations(atPresentationNs: ns(0.5))
+            #expect(
+                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 0.75),
+                "transform-mid")
+            store.evaluateAnimations(atPresentationNs: ns(1.0))
+            #expect(
+                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 0.5),
+                "transform-lands-on-model")
+        }
+
+        // --- an effect component composes on a running transform and leaves it ---
+        do {
+            let store = seededStore()
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 7), layerId: 1,
+                    animation: .basicTransform(
+                        BasicTransformAnimation(
+                            fromValue: M44.scale(1, 2, 1), toValue: M44.scale(1, 4, 1),
+                            duration: 2.0, timingFunction: .linear))))
+            store.addAnimation(
+                layerId: 1,
+                AnimationRecord(
+                    id: AnimationID(raw: 8), layerId: 1,
+                    animation: .basic(
+                        BasicAnimation(
+                            keyPath: .transformScaleY, fromValue: 0.5, toValue: 0.5,
+                            duration: 1.0, timingFunction: .linear))))
+            store.evaluateAnimations(atPresentationNs: ns(0))
+            store.evaluateAnimations(atPresentationNs: ns(0.5))
+            #expect(
+                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 2.5 * 0.5),
+                "component-composes")
+            #expect(
+                approx(store.snapshot().get(1)?.effectiveTransform().m[5] ?? -1, 2.5),
+                "component-leaves-property")
+            store.evaluateAnimations(atPresentationNs: ns(1.5))
+            #expect(
+                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 3.5),
+                "transform-survives-component-end")
         }
 
         // --- implicit-action table populate + clear ---

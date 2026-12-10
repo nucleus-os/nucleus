@@ -5,6 +5,13 @@ import NucleusRenderer
 /// Pixel bounds in an output capture.
 struct ContentBox {
     var x, y, width, height: Double
+
+    func union(_ other: ContentBox) -> ContentBox {
+        let left = min(x, other.x), top = min(y, other.y)
+        let right = max(x + width, other.x + other.width)
+        let bottom = max(y + height, other.y + other.height)
+        return ContentBox(x: left, y: top, width: right - left, height: bottom - top)
+    }
 }
 
 /// A window's content rect as one refresh showed it: where its presented
@@ -15,6 +22,9 @@ struct ShownFrame: CustomStringConvertible {
     /// When the refresh presented, from the start of the path.
     var at: UInt64 = 0
     var content: ContentBox?
+    /// Where the capture shows a feature the client draws along the bottom
+    /// edge of its buffer, when the test asks.
+    var marker: ContentBox?
     var stray = 0
 
     init(x: Double, y: Double, width: Double, height: Double) {
@@ -26,15 +36,45 @@ struct ShownFrame: CustomStringConvertible {
         let shows = content.map {
             "\(Int($0.x)),\(Int($0.y)) \(Int($0.width))x\(Int($0.height))"
         }
-        return "\(at / 1_000_000)ms frame \(rect) content \(shows ?? "none") stray \(stray)"
+        let marked = marker.map {
+            " marker \(Int($0.x)),\(Int($0.y)) \(Int($0.width))x\(Int($0.height))"
+        }
+        return
+            "\(at / 1_000_000)ms frame \(rect) content \(shows ?? "none")\(marked ?? "") stray \(stray)"
+    }
+
+    /// Whether the marker spans the content rect's bottom edge: the client's
+    /// whole buffer, bottom edge included, fills the rect, scaled with it
+    /// rather than cropped by it.
+    var markerSpansBottomEdge: Bool {
+        guard let marker else { return false }
+        return abs(marker.x - x) <= 3 && abs(marker.width - width) <= 4
+            && abs(marker.y + marker.height - (y + height)) <= 3
+    }
+
+    /// Whether the marker, in a frame that shows one, spans the bottom edge.
+    /// A crossfade between two buffers drawn at different scales blends
+    /// their markers into neither color for a few refreshes; a buffer
+    /// cropped or drawn at its own size shows its marker away from the edge.
+    /// A marker narrower than half the rect is a fleck of that blend, not the
+    /// feature.
+    var markerAtBottomEdgeWhereShown: Bool {
+        guard let marker, marker.width >= width / 2 else { return true }
+        return markerSpansBottomEdge
     }
 
     /// Whether the capture's content fills the content rect, within the
     /// rounded, filtered edge, with nothing outside it.
-    var contentFillsRect: Bool {
+    var contentFillsRect: Bool { contentFillsRect(exceptBottom: 0) }
+
+    /// Whether the content fills the rect down to a band along its bottom
+    /// edge at most `band` tall, with nothing outside the rect: the band a
+    /// crossfade blends the client's bottom-edge feature in.
+    func contentFillsRect(exceptBottom band: Double) -> Bool {
         guard let content else { return false }
+        let missing = y + height - (content.y + content.height)
         return abs(content.x - x) <= 3 && abs(content.y - y) <= 3
-            && abs(content.width - width) <= 4 && abs(content.height - height) <= 4
+            && abs(content.width - width) <= 4 && missing >= -4 && missing <= band + 4
             && stray == 0
     }
 }

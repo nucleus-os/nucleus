@@ -1,19 +1,18 @@
 //
 // The leaf math the geometry walk needs: the
-// local-composition matrix (position/anchor/transform/presentation around a
-// pivot) and the model→effective bounds clip/backdrop rescale.
+// local-composition matrix (position, anchor, and transform around a pivot)
+// and the model→effective bounds clip/backdrop rescale.
 
 internal import NucleusRenderModel
 
 enum ComposeHelpers {
-    /// Local composition matrix with presentation transform applied around a
-    /// pivot origin (anchor in 0..1 normalized coords, scaled by bounds).
-    /// Mirrors `localCompositionMatrix`.
+    /// Local composition matrix: `transform` applied around the anchor pivot
+    /// (anchor in 0..1 normalized coords, scaled by bounds), then translated
+    /// to `position`. Mirrors `localCompositionMatrix`.
     static func localCompositionMatrix(
         position: Point2D,
         anchorPoint: Point2D,
         transform: M44,
-        presentationTransform: M44?,
         width: Float,
         height: Float
     ) -> M44 {
@@ -21,11 +20,8 @@ enum ComposeHelpers {
         let oy = anchorPoint.y * height
         let pivot = M44.translate(ox, oy, 0)
         let unpivot = M44.translate(-ox, -oy, 0)
-        let presentation = presentationTransform ?? M44.identity
-
         return M44.translate(position.x, position.y, 0)
             .concat(pivot)
-            .concat(presentation)
             .concat(transform)
             .concat(unpivot)
     }

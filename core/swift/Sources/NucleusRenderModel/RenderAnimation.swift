@@ -1131,13 +1131,7 @@ extension Layer {
             .transformTranslationX, .transformTranslationY, .transformTranslationZ:
             break
         }
-        if ov.transform == nil && ov.opacity == nil && ov.position == nil && ov.bounds == nil
-            && ov.anchorPoint == nil && ov.scrollOffset == nil && ov.cornerRadiusUniform == nil
-        {
-            presentation.override_ = nil
-        } else {
-            presentation.override_ = ov
-        }
+        presentation.override_ = ov.isEmpty ? nil : ov
     }
 
     /// Rebuild the combined transform override from the transform-component
@@ -1191,23 +1185,15 @@ extension Layer {
         }
 
         var ov = presentation.override_ ?? PresentationOverride()
-        if hasTransform {
-            ov.transform = M44.translate(tx, ty, tz)
+        ov.componentTransform =
+            hasTransform
+            ? M44.translate(tx, ty, tz)
                 .concat(M44.rotateX(rx))
                 .concat(M44.rotateY(ry))
                 .concat(M44.rotateZ(rz))
                 .concat(M44.scale(sx, sy, sz))
-            presentation.override_ = ov
-            return
-        }
-        ov.transform = nil
-        if ov.opacity == nil && ov.position == nil && ov.bounds == nil && ov.anchorPoint == nil
-            && ov.scrollOffset == nil && ov.cornerRadiusUniform == nil
-        {
-            presentation.override_ = nil
-        } else {
-            presentation.override_ = ov
-        }
+            : nil
+        presentation.override_ = ov.isEmpty ? nil : ov
     }
 }
 

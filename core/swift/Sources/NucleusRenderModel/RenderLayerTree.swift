@@ -114,6 +114,12 @@ package struct Layer: Sendable {
         EffectiveLayer.transform(model: model.properties, presentation: presentation)
     }
 
+    /// The transform the layer draws with: `effectiveTransform()` under the
+    /// compositor-effect components.
+    package func composedTransform() -> M44 {
+        EffectiveLayer.composedTransform(model: model.properties, presentation: presentation)
+    }
+
     package func effectiveBounds() -> Bounds {
         EffectiveLayer.bounds(model: model.properties, presentation: presentation)
     }

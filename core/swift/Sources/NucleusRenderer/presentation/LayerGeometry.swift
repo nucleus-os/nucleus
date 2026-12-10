@@ -46,8 +46,7 @@ func layerLocalMatrix(_ layer: Layer) -> M44 {
     return ComposeHelpers.localCompositionMatrix(
         position: layer.effectivePosition(),
         anchorPoint: layer.effectiveAnchorPoint(),
-        transform: layer.model.properties.transform,
-        presentationTransform: layer.presentation.override_?.transform,
+        transform: layer.composedTransform(),
         width: bounds.w,
         height: bounds.h)
 }

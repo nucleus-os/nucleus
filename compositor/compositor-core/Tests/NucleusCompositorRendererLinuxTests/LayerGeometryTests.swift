@@ -39,14 +39,14 @@ import Testing
         // anchor cancels for identity transform.
         let m = ComposeHelpers.localCompositionMatrix(
             position: Point2D(x: 10, y: 20), anchorPoint: Point2D(x: 0.5, y: 0.5),
-            transform: M44.identity, presentationTransform: nil, width: 100, height: 50)
+            transform: M44.identity, width: 100, height: 50)
         #expect(
             Self.approx(m.mapPoint(0, 0).x, 10) && Self.approx(m.mapPoint(0, 0).y, 20),
             "compose-anchor-cancels")
         // scaling about the center keeps the center fixed (relative to pivot).
         let s = ComposeHelpers.localCompositionMatrix(
             position: Point2D(x: 0, y: 0), anchorPoint: Point2D(x: 0.5, y: 0.5),
-            transform: M44.scale(2, 2, 1), presentationTransform: nil, width: 100, height: 50)
+            transform: M44.scale(2, 2, 1), width: 100, height: 50)
         #expect(
             Self.approx(s.mapPoint(50, 25).x, 50) && Self.approx(s.mapPoint(50, 25).y, 25),
             "compose-scale-center-fixed")

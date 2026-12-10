@@ -148,7 +148,15 @@ package struct ModelState: Equatable, Sendable {
 /// time. Each `nil` field falls through to the model. Mirrors
 /// `PresentationOverride`.
 package struct PresentationOverride: Equatable, Sendable {
+    /// The presented value of the layer's `transform` property while a
+    /// `.transform` animation runs. It replaces the model's transform.
     package var transform: M44?
+    /// The compositor-effect transform the component animations
+    /// (`.transformScaleX` and the other translation, rotation, and scale
+    /// components) compose, applied on top of the presented `transform`. An
+    /// effect scales whatever transform the layer presents, so it never
+    /// replaces it.
+    package var componentTransform: M44?
     package var opacity: Float?
     package var position: Point2D?
     package var bounds: Bounds?
@@ -160,6 +168,7 @@ package struct PresentationOverride: Equatable, Sendable {
 
     package init(
         transform: M44? = nil,
+        componentTransform: M44? = nil,
         opacity: Float? = nil,
         position: Point2D? = nil,
         bounds: Bounds? = nil,
@@ -168,6 +177,7 @@ package struct PresentationOverride: Equatable, Sendable {
         cornerRadiusUniform: Float? = nil
     ) {
         self.transform = transform
+        self.componentTransform = componentTransform
         self.opacity = opacity
         self.position = position
         self.bounds = bounds
@@ -175,6 +185,9 @@ package struct PresentationOverride: Equatable, Sendable {
         self.scrollOffset = scrollOffset
         self.cornerRadiusUniform = cornerRadiusUniform
     }
+
+    /// Whether every field falls through to the model.
+    package var isEmpty: Bool { self == PresentationOverride() }
 }
 
 /// Whether this layer has a renderable backing yet. Mirrors
@@ -284,9 +297,21 @@ package struct PresentationState: Equatable, Sendable {
 /// the presentation override (set by an in-flight animation) before falling
 /// back to the model.
 package enum EffectiveLayer: Sendable {
+    /// The presented value of the `transform` property, without the effect
+    /// components composed on top of it.
     package static func transform(model: ModelProperties, presentation: PresentationState) -> M44 {
         if let ov = presentation.override_, let t = ov.transform { return t }
         return model.transform
+    }
+
+    /// The transform the layer draws with: the effect components composed on
+    /// the presented `transform`.
+    package static func composedTransform(
+        model: ModelProperties, presentation: PresentationState
+    ) -> M44 {
+        let base = transform(model: model, presentation: presentation)
+        guard let components = presentation.override_?.componentTransform else { return base }
+        return components.concat(base)
     }
 
     package static func bounds(model: ModelProperties, presentation: PresentationState) -> Bounds {

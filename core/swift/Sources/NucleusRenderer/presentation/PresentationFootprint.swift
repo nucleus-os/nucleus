@@ -118,7 +118,6 @@ func stableLayerModelLogicalRect(_ parentMatrix: M44, _ layer: Layer) -> Logical
             position: layer.model.properties.position,
             anchorPoint: layer.model.properties.anchorPoint,
             transform: layer.model.properties.transform,
-            presentationTransform: nil,
             width: bounds.w, height: bounds.h))
     let mapped = modelMatrix.mapRect(0, 0, bounds.w, bounds.h)
     return LogicalRect(

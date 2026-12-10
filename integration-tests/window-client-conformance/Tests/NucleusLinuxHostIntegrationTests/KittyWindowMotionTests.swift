@@ -23,9 +23,15 @@ struct KittyWindowMotionTests {
     private static let tileAction: UInt8 = 6
     /// kitty's one color, #E09030, as the capture's BGRA bytes hold it.
     private static let color: [UInt8] = [0x30, 0x90, 0xE0]
+    /// The color of kitty's tab bar along its buffer's bottom edge, #30E090,
+    /// as the capture holds it.
+    private static let tabBarColor: [UInt8] = [0x90, 0xE0, 0x30]
+    /// The tallest band the tab bar's crossfade blends: its 18 points at the
+    /// largest scale a tile here eases it by, a little over two.
+    private static let blendBand: Double = 40
 
     private enum Tile: UInt32 {
-        case left = 1, right = 2, topLeft = 5, topRight = 6
+        case left = 1, right = 2, top = 3, bottom = 4, topLeft = 5, topRight = 6
     }
 
     /// A fixture with one 1920×1080 output and kitty's window, shown and
@@ -39,7 +45,9 @@ struct KittyWindowMotionTests {
         var author: WindowSceneAuthor { fixture.desktop.sceneAuthor }
     }
 
-    private func scene() throws -> Scene {
+    /// - Parameter opacity: kitty's `background_opacity`; below 1, kitty
+    ///   presents a translucent buffer and asks for blur behind it.
+    private func scene(opacity: Double = 1) throws -> Scene {
         guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
         else {
@@ -57,6 +65,7 @@ struct KittyWindowMotionTests {
                 ]))
         let home = try temporaryDirectory()
         let color = "#E09030"
+        let tabBar = "#30E090"
         let kitty = try SpawnedClient(
             fixture: fixture, path: Self.kitty,
             arguments: [
@@ -66,6 +75,14 @@ struct KittyWindowMotionTests {
                 "-o", "cursor=\(color)", "-o", "cursor_text_color=\(color)",
                 "-o", "window_padding_width=0", "-o", "confirm_os_window_close=0",
                 "-o", "update_check_interval=0",
+                "-o", "tab_bar_edge=bottom", "-o", "tab_bar_min_tabs=1",
+                "-o", "tab_bar_margin_height=0 0", "-o", "tab_bar_background=\(tabBar)",
+                "-o", "tab_bar_margin_color=\(tabBar)",
+                "-o", "active_tab_background=\(tabBar)", "-o", "active_tab_foreground=\(tabBar)",
+                "-o", "inactive_tab_background=\(tabBar)",
+                "-o", "inactive_tab_foreground=\(tabBar)",
+                "-o", "background_opacity=\(opacity)",
+                "-o", "background_blur=\(opacity < 1 ? 1 : 0)",
                 "sh", "-c", "exec sleep 600",
             ],
             environment: [
@@ -116,7 +133,11 @@ struct KittyWindowMotionTests {
 
     /// The content rect the window showed at each refresh from `tile` until
     /// its motion rested, with where the capture shows kitty's color.
-    private func presentedPath(_ scene: Scene, _ tile: Tile) throws -> [ShownFrame] {
+    private func presentedPath(
+        _ scene: Scene, _ tile: Tile, translucent: Bool
+    ) throws -> [ShownFrame] {
+        let isContent = Self.matching(Self.color, translucent: translucent)
+        let isTabBar = Self.matching(Self.tabBarColor, translucent: translucent)
         let start = monotonicNanoseconds()
         scene.fixture.desktop.wayland.executeDeferredAction(
             kind: Self.tileAction, value: tile.rawValue)
@@ -132,8 +153,13 @@ struct KittyWindowMotionTests {
                     width: shown.width - insets.horizontal,
                     height: shown.height - insets.vertical)
                 let capture = try #require(scene.fixture.capture(outputID: Self.outputID))
-                (frame.content, frame.stray) = contentPixels(
-                    capture, within: frame, isContent: Self.isKitty)
+                let (content, contentStray) = contentPixels(
+                    capture, within: frame, isContent: isContent)
+                let (tabBar, tabBarStray) = contentPixels(
+                    capture, within: frame, isContent: isTabBar)
+                frame.content = tabBar.map { content?.union($0) ?? $0 } ?? content
+                frame.marker = tabBar
+                frame.stray = contentStray + tabBarStray
                 frame.at = monotonicNanoseconds() - start
                 path.append(frame)
                 // A resize can wait on kitty past its timeout, and kitty's
@@ -164,27 +190,35 @@ struct KittyWindowMotionTests {
         return zip(span, span.dropFirst()).map { $1.at - $0.at }.max() ?? 0
     }
 
-    private static func isKitty(_ blue: UInt8, _ green: UInt8, _ red: UInt8) -> Bool {
-        abs(Int(blue) - Int(color[0])) <= 8 && abs(Int(green) - Int(color[1])) <= 8
-            && abs(Int(red) - Int(color[2])) <= 8
+    /// Whether a pixel shows `color`, given as blue, green, red bytes: exactly
+    /// for an opaque kitty, or at an opacity from 0.55 to 1 over the output's
+    /// black for a translucent one, alone or with the snapshot of its old
+    /// content dissolving over it.
+    private static func matching(
+        _ color: [UInt8], translucent: Bool
+    ) -> (UInt8, UInt8, UInt8) -> Bool {
+        let (b, g, r) = (Double(color[0]), Double(color[1]), Double(color[2]))
+        let brightest = max(b, g, r)
+        return { blue, green, red in
+            let (pb, pg, pr) = (Double(blue), Double(green), Double(red))
+            let alpha = translucent ? max(pb, pg, pr) / brightest : 1
+            guard alpha >= 0.55, alpha <= 1.04 else { return false }
+            return abs(pb - alpha * b) <= 8 && abs(pg - alpha * g) <= 8
+                && abs(pr - alpha * r) <= 8
+        }
     }
 
-    /// Tiles that resize and move kitty's window: once the window starts
-    /// moving it presents at every refresh until it arrives, never stopping
-    /// to jump ahead later, and kitty's content fills the window's content
-    /// rect at every refresh, with no stale copy of it anywhere else.
-    @Test func gpuDRM_kittyTilesThatResizeEaseWithItsContentInPlace() throws {
-        let scene = try scene()
-        defer {
-            scene.kitty.terminate()
-            _ = scene.kitty.finish()
-        }
-        for tile in [Tile.left, .topRight, .left, .right] {
+    /// Run `tiles` and hold each path to the motion contract.
+    private func expectTiles(_ scene: Scene, _ tiles: [Tile], translucent: Bool) throws {
+        for tile in tiles {
             let before = scene.window.frame
-            let path = try presentedPath(scene, tile)
+            let path = try presentedPath(scene, tile, translucent: translucent)
             let after = scene.window.frame
             let described = path.map(\.description).joined(separator: "\n")
-            let filled = path.allSatisfy(\.contentFillsRect)
+            let filled = path.allSatisfy { $0.contentFillsRect(exceptBottom: Self.blendBand) }
+            let scaled =
+                path.allSatisfy(\.markerAtBottomEdgeWhereShown)
+                && path.last?.markerSpansBottomEdge == true
             let gap = longestGapWhileMoving(path)
             #expect(
                 gap < 90_000_000,
@@ -192,7 +226,38 @@ struct KittyWindowMotionTests {
             )
             #expect(
                 filled, "\(tile) from \(before) to \(after) left the content rect:\n\(described)")
+            #expect(
+                scaled,
+                "\(tile) from \(before) to \(after) cropped kitty's buffer instead of scaling it:\n\(described)"
+            )
         }
+    }
+
+    /// Tiles that resize and move kitty's window: once the window starts
+    /// moving it presents at every refresh until it arrives, never stopping
+    /// to jump ahead later, and kitty's content fills the window's content
+    /// rect at every refresh, scaled with it, with no stale copy of it
+    /// anywhere else. kitty's tab bar along its bottom edge shows where its
+    /// buffer's edge is.
+    @Test func gpuDRM_kittyTilesThatResizeEaseWithItsContentInPlace() throws {
+        let scene = try scene()
+        defer {
+            scene.kitty.terminate()
+            _ = scene.kitty.finish()
+        }
+        try expectTiles(scene, [.left, .topRight, .left, .right], translucent: false)
+    }
+
+    /// A translucent kitty with blur behind it, tiled between halves that
+    /// change both its size and its position: its content moves and scales
+    /// with the window's frame like an opaque window's.
+    @Test func gpuDRM_translucentKittyTilesWithItsContentInPlace() throws {
+        let scene = try scene(opacity: 0.7)
+        defer {
+            scene.kitty.terminate()
+            _ = scene.kitty.finish()
+        }
+        try expectTiles(scene, [.top, .left, .bottom, .right], translucent: true)
     }
 }
 #endif
