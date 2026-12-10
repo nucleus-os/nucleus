@@ -1,7 +1,9 @@
 # Nucleus frameworks plan
 
-Status: active. Phases 1 through 4 are implemented and pass on macOS; their
-Linux gates run in hosted CI, and Phase 4's on a Linux host. React Native left the repository ahead of this
+Status: active. Phases 1 through 5 are implemented and pass on both roles,
+apart from Phase 2's development session on Linux, which starts only from a
+seat ([Ubuntu developer machine checks](ubuntu-developer-machine-checks.md));
+Phase 6 is next. React Native left the repository ahead of this
 plan, so no React Native target is declared. The NitroUI track follows this
 plan.
 
@@ -228,6 +230,13 @@ integration, compositor Wayland runtime, and
 `sanitize.undefined.shell-wire-boundaries` lanes pass, and ten consecutive
 pasteboard runs pass.
 
+On the same machine, a comment inside a function body of
+`WaylandClientDispatch`'s generated `XdgToplevel.swift` recompiled only
+`WaylandClientDispatch` when `NucleusWindowClientHost` was built. A new
+`package` method in the same file also recompiled the frameworks that import
+it on the way to the host: `WaylandClient`, `NucleusWindowClientWayland`,
+`NucleusWindowClientRender`, and `NucleusWindowClientHost`.
+
 ## Phase 3 — Draw the public boundary
 
 Collider declares the public frameworks and verifies each one's interface on
@@ -269,7 +278,13 @@ Achieved on macOS: SourceKit-LSP, once the workspace is trusted, prepares
 against its dependencies' binary modules, completes, and resolves `Control`
 and `Color`; after the first background index, find-references on
 `NucleusTypes.SpringCurve` returns its uses in `NucleusUI` and `NucleusTypes`.
-Linux is a [developer machine check](ubuntu-developer-machine-checks.md).
+Achieved on Linux, an Ubuntu 26.10 developer machine with swift.org's
+SourceKit-LSP 6.4.3: through `collider lsp`, hover on `LinuxHostReactor` in
+`NucleusWindowClientHost` shows its declaration and documentation from
+`NucleusLinuxReactor`, go-to-definition opens its declaration there, a type
+error appears as a diagnostic after the edit, and after the first background
+index find-references returns its 51 uses in all nine files that name it,
+across four frameworks and the shell.
 
 ## Phase 5 — Share each toolchain's module cache
 
@@ -282,8 +297,10 @@ hold.
 
 Gate: after an edit, a framework's recompile takes measurably less time
 than with an empty module cache, on both roles; on macOS, `NucleusTypes`
-went from 3.5 s to 2.85 s and `NucleusRenderer` from 14.9 s to 11.7 s. The
-Linux measurement is a [developer machine check](ubuntu-developer-machine-checks.md).
+went from 3.5 s to 2.85 s and `NucleusRenderer` from 14.9 s to 11.7 s. On
+Linux, an Ubuntu 26.10 developer machine with Swift 6.4.3, `NucleusTypes`
+went from 2.7 s to 2.5 s and `NucleusRenderer` from 12.1 s to 10.3 s, the
+same in each of three runs.
 
 ## Phase 6 — Set the ABI and performance policy
 
