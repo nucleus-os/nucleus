@@ -86,12 +86,16 @@ that applications, engine users, and third-party developers build against.
     declarations.
   - Games and plugins build against the binary `NucleusEngine`, so an engine
     update does not rebuild them.
-- **Compilation caching.** Every compile is an explicit-module build with
-  `-cache-compile-job` over a content-addressed store in the account cache,
-  so a framework that does recompile recompiles only the jobs whose exact
-  inputs changed. The store speeds a rebuild and never decides currency;
-  task keys do. Before Swift 6.4.4 a cached C++-interop compile warns that
-  it ignores the `libcxxshim` module map, which warnings-as-errors fails.
+- **A shared module cache.** Every compile shares its toolchain's module
+  cache in the account cache: the Clang modules and the Swift modules built
+  from SDK interfaces that it imports. A framework that recompiles after an
+  edit rebuilds none of them. The cache speeds a compile and never decides
+  currency; task keys do, and the compiler validates each cached module
+  against the headers and interfaces it was built from. An explicit-module
+  build over a content-addressed store was measured and rejected: its
+  dependency scan costs more on every compile than it saves after an edit,
+  and its one gain, replaying identical inputs, is what framework products
+  already give.
 - **Editors through Collider.** `collider bsp` serves the Build Server
   Protocol to SourceKit-LSP: each module is a build target whose sources and
   compiler arguments come from the declaration Collider builds from.
@@ -245,18 +249,18 @@ Achieved on macOS: SourceKit-LSP, once the workspace is trusted, prepares
 against its dependencies' binary modules, completes, and resolves `Control`
 and `Color`. Linux remains to be exercised on a Linux host.
 
-## Phase 5 — Cache compilation where the compiler supports it
+## Phase 5 — Share each toolchain's module cache
 
-Every compile is an explicit-module build with `-cache-compile-job` over a
-content-addressed store in the account cache, wherever the compiler is
-Swift 6.4.3 or later on Linux, or Swift 6.4.4 or later on macOS: the Linux
-role, and a macOS host on a newer Xcode than the declared one. A macOS host
-on the declared Xcode, whose Swift 6.4.3 cannot cache a C++-interop compile
-under warnings-as-errors, compiles without the store until Phase 7.
+Every Swift compile, of a framework or an executable, uses its toolchain's
+module cache in the account cache, one entry per compiler, leased for the
+compile so reclamation never removes it under one. Editors keep their own
+caches, since SourceKit-LSP holds a cache for its whole session. The account
+cache sizes entries by allocated blocks, so sparse files count what they
+hold.
 
-Gate: rebuilding a framework after an edit to one source file runs only the
-compile jobs whose inputs changed, on a Linux host and on a macOS host with
-Swift 6.4.4.
+Gate: after an edit, a framework's recompile takes measurably less time
+than with an empty module cache, on both roles; on macOS, `NucleusTypes`
+went from 3.5 s to 2.85 s and `NucleusRenderer` from 14.9 s to 11.7 s.
 
 ## Phase 6 — Set the ABI and performance policy
 
@@ -273,7 +277,7 @@ Swift 6.4.4.
   longer `@inlinable`. Every remaining `@frozen` and public `@inlinable`
   declaration is listed in this plan with its reason.
 - **Package optimization in the shipping build.** The SDK's shipping
-  build, which Phase 8 produces, adds `-allow-non-resilient-access` and
+  build, which Phase 7 produces, adds `-allow-non-resilient-access` and
   `-package-cmo`, and its compiles key on the binary modules they import.
   The release configuration that tests, editors, and CI build in does not:
   its keys consume interfaces, so a body-only edit rebuilds only its
@@ -297,7 +301,7 @@ Swift 6.4.4.
   declared library, which library evolution keeps ABI-compatible. A
   framework whose interface does not compile under this host's compiler
   builds locally as before, and the plan names the framework and the
-  failure. The same path is what Phase 8's binary SDK gives clients on a
+  failure. The same path is what Phase 7's binary SDK gives clients on a
   newer Xcode, so this host exercises it on every build.
 - **Local edits under a newer compiler.** On macOS, a framework the
   developer edits has no declared product, so it builds from source with
@@ -318,14 +322,7 @@ no framework compile below it, only interface builds; and on that host a
 body-only edit to a framework rebuilds that framework alone, while an
 interface edit rebuilds the frameworks that import it.
 
-## Phase 7 — Cache compilation on the declared macOS toolchain
-
-Once the declared Xcode carries Swift 6.4.4, every macOS host caches its
-compiles as Phase 5 does, and the exception for the declared Xcode goes.
-
-Gate: Phase 5's gate passes on a macOS host on the declared Xcode.
-
-## Phase 8 — Ship the SDK's frameworks as binaries and publish it
+## Phase 7 — Ship the SDK's frameworks as binaries and publish it
 
 The macOS SDK slice carries the public frameworks, each as an XCFramework of
 its release build with its public `.swiftinterface` and debug symbols, and

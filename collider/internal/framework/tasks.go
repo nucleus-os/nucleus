@@ -515,10 +515,15 @@ func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolch
 		return nil, err
 	}
 	binary := filepath.Join(modules, module.Name+".swiftmodule")
+	shared, release, err := moduleCache(ctx, chain)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	args := []string{
 		"-c", "-wmo", "-parse-as-library", "-module-name", module.Name,
 		"-emit-module-path", binary,
-		"-module-cache-path", filepath.Join(directory, "module-cache"),
+		"-module-cache-path", shared,
 		"-o", filepath.Join(objects, module.Name+".o"),
 	}
 	if module.Package == "" {
@@ -1034,7 +1039,12 @@ func (build Build) product(module Module) task.Task {
 				args = append(cflags, build.sanitizerLink(false)...)
 			} else {
 				args = append([]string{"-module-name", strings.ReplaceAll(module.Name, "-", "_")}, chain.swiftTarget...)
-				args = append(args, "-module-cache-path", filepath.Join(directory, "module-cache"))
+				shared, release, err := moduleCache(ctx, chain)
+				if err != nil {
+					return nil, err
+				}
+				defer release()
+				args = append(args, "-module-cache-path", shared)
 				args = append(args, build.swiftFlags(module, chain, env.Workspace)...)
 				importer, err := build.clangImporter(ctx, chain, env, dependencies, skia)
 				if err != nil {

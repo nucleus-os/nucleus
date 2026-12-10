@@ -1,6 +1,6 @@
 // Package cache is the account cache every checkout of this user shares:
-// downloads, Git mirrors, product payloads, and installed SDKs, each entry
-// named by its content. An entry is installed and evicted under an exclusive kernel lock
+// downloads, Git mirrors, each toolchain's module cache, product payloads,
+// and installed SDKs, each entry named by its content. An entry is installed and evicted under an exclusive kernel lock
 // on its lock file and used under a shared one, so reclamation never removes
 // an entry a command is installing or reading, including between its lookup
 // and its use. Idle entries are reclaimed in least-recently-used order
@@ -25,7 +25,7 @@ import (
 const Budget int64 = 32 << 30
 
 // Sections are the cache's content stores.
-var Sections = []string{"downloads", "git", "products", "swift-android-sdk"}
+var Sections = []string{"downloads", "git", "module-cache", "products", "swift-android-sdk"}
 
 // lockSuffix names an entry's lock file, which persists so admission and
 // eviction always coordinate on one inode.
