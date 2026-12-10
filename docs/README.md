@@ -247,8 +247,8 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    frameworks it touches on every machine. An explicit set of public frameworks becomes Nucleus's ABI, checked against each
    release's baseline, and the macOS SDK ships them as binary XCFrameworks. The NitroUI SDK track follows it, starting with the Linux
    SDK.
-3. Complete the [hosted CI plan](hosted-ci-plan.md): delete the owned
-   machine's builder state and qualify hardware by hand.
+3. Complete the [hosted CI plan](hosted-ci-plan.md): qualify hardware by
+   hand.
 4. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products
    and handing its own between its jobs.

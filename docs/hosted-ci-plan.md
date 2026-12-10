@@ -3,8 +3,8 @@
 Status: active. Phase 1 is complete. The
 [Collider Go rebuild](collider-go-rebuild-plan.md) supersedes Phases 2 through
 6: protected main already runs as hosted role jobs that publish attested
-products to GHCR, and that plan's gates carry these phases' gates. Phase 7
-leaves only the owned machine's builder state to delete. Phase 8 lands as the
+products to GHCR, and that plan's gates carry these phases' gates. Phase 7 is
+complete: no owned machine holds builder state. Phase 8 lands as the
 rebuild's unchanged-sweep gate. Phase 9 follows the rebuild's cutover. The
 [Nucleus frameworks plan](nucleus-frameworks-plan.md) supersedes Phase 10:
 its explicit-module compiles carry compilation caching.
@@ -157,10 +157,9 @@ host Swift work and tests are keyed by the sources they compile; nothing is
 forced to run every time; products are fetched by key; Android and every
 Linux task left the macOS role; and the container backend, the target Swift
 SDK, and the native-builder image are gone. Their gates
-are the rebuild's Phases 3 through 5 and its cutover. The owned M2 still holds
-the `nucleus-builder` account and the `/Library/Nucleus/Builder`,
-`/Library/Nucleus/Collider`, and `/Library/Nucleus/GitHubActionsRunner`
-directories, and the organization keeps an empty `nucleus` runner group.
+are the rebuild's Phases 3 through 5 and its cutover. No owned machine holds a
+builder account, launcher, sudoers entry, or machine store, and the
+organization has no self-hosted runner group.
 
 ## Phase 1: Probe the Hosted Runners
 
@@ -237,16 +236,19 @@ Its phase gates replace these phases' gates.
 
 ## Phase 7: Retire the Owned Machine's Builder State
 
-No runner is registered. On the M2, delete the `nucleus-builder` account and
-its directories `/Library/Nucleus/Builder`, `/Library/Nucleus/Collider`, and
-`/Library/Nucleus/GitHubActionsRunner`, with any launcher, sudoers entry, and
-`nucleus-build-state` group they installed, and delete the organization's
-`nucleus` runner group. The repository's builder provisioning, elevation, and
-machine-store code leaves with the Swift Collider at the rebuild's cutover.
+Status: complete. The M2 holds no `nucleus-builder` account, no
+`nucleus-builder` or `nucleus-build-state` group, no
+`com.nucleus.builder-boot-coordinator` launch daemon or the runner and
+watchdog it started, no sudoers entry, and no `/Library/Nucleus` directory
+with its builder, machine store, and Actions runner. The organization's
+`nucleus` runner group is deleted, and no repository code provisions builder
+state.
 
-Gate: no owned machine holds a runner registration, builder account,
-launcher, sudoers entry, or machine store, and the organization has no
-self-hosted runner group.
+Gate evidence: on the M2, `dscl . -list /Users`, `dscl . -list /Groups`,
+`launchctl print system`, and `/etc/sudoers.d` name nothing of the builder,
+and `/Library/Nucleus` is absent; the GitHub API lists `Default` as the
+organization's only runner group, with no self-hosted runner registered on
+the organization or the repository.
 
 ## Phase 8: superseded
 
