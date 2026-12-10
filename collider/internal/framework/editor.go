@@ -110,12 +110,16 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 	return swift, clang, nil
 }
 
-// Toolchain returns the root of the Swift toolchain this build compiles
-// with, the directory holding usr/bin/swiftc.
+// Toolchain returns the Swift toolchain this build compiles with, as
+// SourceKit-LSP registers it: Xcode's .xctoolchain, which holds usr/bin, on
+// macOS; on Linux, the bin directory SourceKit-LSP itself runs from.
 func (build Build) Toolchain(ctx context.Context, workspace string) (string, error) {
 	chain, err := newToolchain(ctx, build.Role, workspace)
 	if err != nil {
 		return "", err
+	}
+	if chain.platform == Linux {
+		return filepath.Dir(chain.swiftc), nil
 	}
 	return filepath.Dir(filepath.Dir(filepath.Dir(chain.swiftc))), nil
 }

@@ -144,7 +144,7 @@ Usage: `collider logs RUN TASK`
 
 ## `collider lsp`
 
-Replace this process with the SourceKit-LSP of the toolchain this host builds with: Xcode's on macOS, and on Linux the toolchain of the swift on PATH. It serves the checkout through collider bsp. Workspace trust is the client's to grant, as Claude Code does before it starts a project's language servers, so SourceKit-LSP does not ask again.
+Replace this process with the SourceKit-LSP of the toolchain this host builds with: Xcode's on macOS, and on Linux the toolchain of the swift on PATH. It serves the checkout through collider bsp. On macOS, workspace trust is the client's to grant, as Claude Code does before it starts a project's language servers, so Xcode's SourceKit-LSP does not ask again; swift.org's has no workspace trust.
 
 Usage: `collider lsp`
 

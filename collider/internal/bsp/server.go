@@ -107,12 +107,16 @@ func (server *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) er
 	}
 }
 
+// empty answers a request whose response carries nothing: SourceKit-LSP
+// decodes a void result from an empty object, never from null.
+type empty struct{}
+
 func (server *Server) handle(ctx context.Context, request message) (any, error) {
 	switch request.Method {
 	case "build/initialize":
 		return server.initialize(), nil
 	case "build/shutdown", "workspace/waitForBuildSystemUpdates":
-		return nil, nil
+		return empty{}, nil
 	case "workspace/buildTargets":
 		return server.targets(ctx)
 	case "buildTarget/sources":
@@ -137,7 +141,7 @@ func (server *Server) handle(ctx context.Context, request message) (any, error) 
 				return nil, err
 			}
 		}
-		return nil, nil
+		return empty{}, nil
 	case "textDocument/sourceKitOptions":
 		var params struct {
 			TextDocument identifier `json:"textDocument"`
@@ -190,7 +194,7 @@ func (server *Server) targets(ctx context.Context) (any, error) {
 			"tags":          []string{tag}, "languageIds": []string{"swift", "c", "cpp"},
 			"dependencies": dependencies,
 			"capabilities": map[string]bool{"canCompile": true, "canTest": module.Kind == framework.TestSuite},
-			"dataKind":     "sourceKit", "data": map[string]string{"toolchain": fileURI(toolchain)},
+			"dataKind":     "sourceKit", "data": map[string]string{"toolchain": directoryURI(toolchain)},
 		})
 	}
 	return map[string]any{"targets": targets}, nil
@@ -337,6 +341,12 @@ func (server *Server) module(target identifier) (framework.Module, error) {
 }
 
 func fileURI(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
+
+// directoryURI names a directory as SourceKit-LSP's registry does, with a
+// trailing slash, so the two compare equal.
+func directoryURI(path string) string {
+	return fileURI(strings.TrimSuffix(path, "/") + "/")
+}
 
 func filePath(uri string) (string, error) {
 	parsed, err := url.Parse(uri)

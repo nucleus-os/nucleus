@@ -96,8 +96,8 @@ func TestSourcesListEveryFileAndEncodeEmptyListsAsArrays(t *testing.T) {
 	if sources, ok := items[1].(map[string]any)["sources"].([]any); !ok || len(sources) != 0 {
 		t.Fatalf("an empty target's sources must be an array: %#v", items[1])
 	}
-	if response := responses[2]; response["error"] != nil || response["result"] != nil {
-		t.Fatalf("shutdown: %#v", response)
+	if result, ok := responses[2]["result"].(map[string]any); !ok || len(result) != 0 || responses[2]["error"] != nil {
+		t.Fatalf("shutdown must answer an empty object, as SourceKit-LSP decodes a void result: %#v", responses[2])
 	}
 	if responses[3]["error"] == nil {
 		t.Fatalf("an unknown target must be an error: %#v", responses[3])
