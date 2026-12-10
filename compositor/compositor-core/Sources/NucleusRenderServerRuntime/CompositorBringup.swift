@@ -53,14 +53,20 @@ extension CompositorRuntime {
         }
 
         // Install the inverted session seams. The render service installs itself
-        // only after successful GPU bring-up below.
+        // only after successful GPU bring-up below. The DRM node opens and
+        // closes through the seat, which the operations retain.
         desktop.server.sessionControl = self
         let wayland = desktop.wayland
+        guard let seat = wayland.seatDeviceOperations else {
+            logRuntime("session: the seat opened without device access")
+            return false
+        }
         unsafe drmSession.installDeviceSeat(
-            open: { [weak wayland] in
-                unsafe wayland?.openDevice($0) ?? -1
+            open: { path in
+                guard let path = unsafe path else { return -1 }
+                return unsafe seat.open(path)
             },
-            close: { [weak wayland] in wayland?.closeDevice($0) })
+            close: { seat.close($0) })
 
         desktop.server.policy = policyServices.policy
         installShellPolicyPublication()
@@ -174,31 +180,28 @@ extension CompositorRuntime {
         return true
     }
 
-    /// Tear down in reverse acquisition order. Wayland clients end first, while
-    /// the router graph and scene their resources reach are live; the render
-    /// runtime then releases, closing the primary node
-    /// through the seat after its last user, followed by Xwayland, app hosts,
-    /// and seat/libinput.
+    /// End the session's protocol relationships, in order: stop accepting
+    /// clients and revoke the shell's session, disconnect every client, end
+    /// Xwayland, and tell every pending presentation callback it was
+    /// cancelled. The loop disabled the outputs before returning, or a failed
+    /// bring-up never presented. Releasing the runtime then frees
+    /// everything else: the renderer goes with the server that owns it, and
+    /// the seat closes the DRM device once its last user is released.
     func teardown() async {
+        logRuntime("shutdown: stop accepting clients")
         await stopReactor()
         revokeShellSession()
         logRuntime("shutdown: Wayland clients")
         desktop.wayland.disconnectClients()
-        switch shutdownDisposition {
-        case .outputsDisabled:
-            logRuntime("shutdown: render runtime")
-        case .drmDeviceCloseRequired:
-            // Releasing removes the framebuffers the kernel still scans out,
-            // and closing the primary node ends the rest.
-            logRuntime("shutdown: render runtime with outputs still enabled")
-        }
-        desktop.backend.shutdown()
         logRuntime("shutdown: Xwayland")
         desktop.wayland.shutdownXwayland()
-        logRuntime("shutdown: app hosts")
+        logRuntime("shutdown: pending presentations")
         desktop.hostBundle.invalidate()
-        logRuntime("shutdown: input seat")
-        desktop.wayland.shutdownInput()
+        if shutdownDisposition == .drmDeviceCloseRequired {
+            // Releasing removes the framebuffers the kernel still scans out,
+            // and closing the primary node ends the rest.
+            logRuntime("shutdown: outputs still enabled; releasing the device ends them")
+        }
         logRuntime("shutdown: complete")
     }
 }

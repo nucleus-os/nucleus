@@ -95,8 +95,8 @@ package protocol OutputPresentationSink: AnyObject {
 @MainActor
 package protocol OutputBackend: CursorPlane {
     /// The backend's time on `CLOCK_MONOTONIC`: the session's, or a test's
-    /// stepped time.
-    var nowNs: UInt64 { get }
+    /// stepped time. The composition installs it as the layout's.
+    var time: DesktopTimeSource { get }
     /// Discover every connected output without changing what is applied.
     func proposeTopology() -> OutputTopologyProposal?
     /// Retire `outputIDs` from presentation, all or none.

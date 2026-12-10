@@ -1,6 +1,7 @@
 # Structural resource lifetime plan
 
-Status: active. Phase 5 is next.
+Status: complete. Its durable rules live in the
+[runtime architecture](nucleus-runtime-architecture.md#resource-lifetime).
 
 ## Invariant
 
@@ -29,30 +30,10 @@ against that direction is `weak` and handles absence.
 
 ## State today
 
-Vulkan, Graphite, GBM, DRM, window-client, shell, and compositor Wayland
-runtime lifetimes are structural (Phases 1 to 4). The compositor's composition
-roots still manage lifetime by convention:
-
-- **Ordered teardown.** `CompositorBringup.teardown()` sequences client
-  disconnection, backend shutdown, Xwayland, app hosts, and input, and
-  `CompositorRuntime` still encodes a release order.
-- **`unowned` references.** 14 remain outside the Wayland runtime: in
-  `NucleusRenderServerRuntime`, in `DRMOutputBackend` and the virtual
-  backend, in the server, and in the policy's binding resolver and cursor
-  theme service.
-- **Weak render service.** The server holds its render service weakly, so a
-  syncobj or buffer release after the backend let go silently does nothing.
-- **Defects so far.** This model produced the window-client teardown trap and
-  NVIDIA's crash on a recorder that outlived its device.
-
-The pattern the invariant generalizes already exists in places:
-
-- `WaylandClientConnectionLifetime`, which every client proxy retains, and
-  the creator and object arguments each request-created proxy retains;
-- `WaylandGlobal`'s display owner;
-- `VulkanInstanceLifetime` and `VulkanDeviceLifetime`, which every Vulkan
-  and Graphite object retains;
-- the `~Copyable` leaf owners.
+Every resource lifetime is structural: Vulkan and Graphite, GBM and DRM, the
+window client and shell, the compositor's Wayland runtime, and its composition
+roots. Two `unowned` references remain in the tree, both in core where the
+referent owns the referrer.
 
 ## Phase 1 — Make the Vulkan device a retained lifetime (complete)
 
@@ -246,32 +227,47 @@ Gate evidence:
   window-client pasteboard and input integration lanes, the shell product
   lane, and `gpu-drm` on an RTX 4070 Ti pass.
 
-## Phase 5 — Reduce the composition roots to protocol actions
+## Phase 5 — Reduce the composition roots to protocol actions (complete)
 
-- **Dependencies.** `DRMOutputBackend`, `DisplayFrameDemand`, `OutputTopology`,
-  and the policy's binding resolver and cursor theme service take their
-  dependencies through their constructors.
-- **The render service.** It becomes a strong dependency of the server; the
-  service holds no reference back. Syncobj and buffer releases can then never
-  silently become no-ops.
-- **`CompositorBringup.teardown()` and `CompositorRuntime`** reduce to the
-  protocol actions, in order:
-  1. stop accepting clients;
-  2. disconnect clients;
-  3. end Xwayland;
-  4. disable outputs.
+Achieved:
 
-  Releasing the `Desktop` composition then frees everything; the seat closes
-  the DRM device when its last user is released.
-- **The durable rules** move into the
-  [runtime architecture](nucleus-runtime-architecture.md): ownership direction,
-  where `unowned` and `weak` may appear, lifetime types for parent resources,
-  and the protocol-action-only lifecycle. This plan completes.
+- **Strong dependencies.** `DRMOutputBackend`, `VirtualOutputBackend`,
+  `OutputTopology`, `DisplayFrameDemand`, the binding resolver, and the cursor
+  theme service hold their constructor dependencies strongly; the 14
+  `unowned` references are gone. The readiness callback captures the runtime
+  weakly.
+- **One time source.** `DesktopTimeSource`, which the output backend owns,
+  replaces the layout's clock closure and each display's `unowned` reach back
+  into the layout: the layout and every display retain it, and a virtual
+  backend steps it.
+- **The render service.** The server owns it and it holds no reference back;
+  the backends' `shutdown()` methods are deleted.
+- **The seat closes the DRM device.** `SeatDeviceOperations` retains the
+  libseat session, so the primary node closes through the seat after its last
+  user, whenever the input host goes.
+- **Teardown is protocol actions.** `CompositorBringup.teardown()` stops
+  accepting clients and revokes the shell's session, disconnects every
+  client, ends Xwayland, and cancels pending presentation callbacks, after
+  the loop disabled the outputs. `shutdownInput()` and the fixture's ordered
+  deinit are deleted, and input attaches once.
+- **Rules.** The durable rules moved into the
+  [runtime architecture](nucleus-runtime-architecture.md#resource-lifetime).
 
-Gate:
+Gate evidence:
 
-- **Release mid-operation.** Compositor bring-up and runtime tests release the
-  graph after a failed bring-up at each stage, after device loss, and mid-frame.
-- The sanitizer lanes, the `NucleusCompositor*` lanes, the shell lanes,
-  `collider test gpu-drm.linux-x86_64`, and a session from a seat pass; the
-  shell logs no host outliving its run.
+- `RuntimeReleaseTests` releases a compositor runtime after its device
+  discovery failed and before bring-up: the runtime and its server end, and
+  the control channel's peer reads end of stream. With the readiness callback
+  capturing the runtime strongly, the test fails.
+- `gpuDRM_releasingTheDesktopMidFrameReleasesItsGraph` composes a client's
+  frame on the RTX 4070 Ti and releases the desktop with its flip pending;
+  the server and backend end while the client lives on. It runs in its own
+  process for NVIDIA's
+  [eleven-instance fault](linux-build-toolchain-faults.md#nvidia-stops-listing-its-gpu-after-eleven-instances).
+- The address and undefined-behavior `compositor-wayland-release` lanes and
+  `compositor-wayland-lifetime` pass, with every `NucleusCompositor*`,
+  render-server runtime, renderer, shell product, and Linux host lane,
+  `gpu-drm`, and `gpu-headless`.
+- Not covered by a lane: neither backend can lose its device, so release
+  after device loss, and a session starting and ending from a seat with the
+  shell logging no host outliving its run, remain for a seat run.

@@ -66,6 +66,56 @@ A Swift module that reaches C++ declares C++ interoperability (`Cxx`) and compil
 - **C headers parse as C++.** A first-party C header declaring a non-inline function wraps it in `extern "C"`, or callers emit mangled references the C implementation never defines, which fails at link time. `static inline` façades (`NucleusLinuxDBusC.h`) need no guards.
 - **Exceptions stop at the boundary.** Swift cannot catch C++ exceptions, so an entry point into a throwing C++ library is `noexcept` with an internal catch-all.
 
+## Resource lifetime
+
+Ownership enforces every resource's lifetime. An object that uses a parent
+resource retains that parent, so no order of releases destroys a parent
+before its children, and releasing the root of a graph releases it correctly
+from any state it can reach, including a failed bring-up and a thrown error.
+
+- **Parents are lifetime objects.** A child retains its parent's lifetime type
+  and releases itself in its own deinit:
+  - every Vulkan device child and Graphite object retains
+    `VulkanDeviceLifetime`, which retains `VulkanInstanceLifetime`;
+  - GBM buffers, DRM framebuffers, GEM handles, and syncobj timelines retain
+    `GbmDeviceLifetime` or `DrmDeviceLifetime`, which owns the descriptor and
+    closes it through the seat for the primary node;
+  - a `VulkanSurface` retains the Wayland surface or `ANativeWindow` it was
+    created over;
+  - every client proxy retains its `WaylandClientConnectionLifetime`, and a
+    request-created proxy retains its creator and object arguments, so its
+    destructor request always precedes theirs;
+  - a `RenderSnapshot` retains the render service that releases it.
+
+  A Swift owner declares the members a C++ or Skia object depends on first,
+  so they are destroyed last.
+- **Dependencies point one way.** A component receives the siblings it
+  depends on through its constructor and holds them strongly. A reference
+  against that direction is `weak` and handles absence: the compositor
+  server's policy, input control, session control, and cursor plane, and a
+  host's callbacks into the runtime that owns it. `unowned` appears only
+  where the referent strictly owns the referrer and nothing else retains it.
+  The compositor's server owns its render service, and the service holds no
+  reference back, so every syncobj, buffer, and snapshot release reaches a
+  live renderer.
+- **Lifecycle methods are protocol actions.** An explicit lifecycle method
+  exists only for a transition visible outside the process with its own
+  protocol: disabling CRTCs, revoking a DRM device when the session pauses or
+  loses it, disconnecting a Wayland client, ending Xwayland, cancelling
+  pending presentation callbacks, and ending a scene. None frees memory or a
+  handle, and no step must be remembered in order. The compositor's teardown
+  is exactly: stop accepting clients and revoke the shell's session,
+  disconnect every client, end Xwayland, and cancel pending presentations,
+  after the loop disabled the outputs. Releasing the runtime frees the rest,
+  and the seat closes the DRM device after its last user. The shell's
+  teardown is ending its scene.
+- **Release is tested from every stage.** Tests release a graph mid-operation:
+  the renderer at each bring-up stage and with frames in flight, window-client
+  surfaces and swapchains in every order, the Wayland runtime mid-drag,
+  mid-selection, mid-lock, and with Xwayland running, and the compositor
+  runtime after a failed bring-up and mid-frame. They run under the address
+  and undefined-behavior sanitizers and the Vulkan validation layer.
+
 ## Rendering and presentation
 
 The retained render model and renderer are platform-neutral. Platform presenters supply window/swapchain or DRM targets and explicit synchronization. The Linux compositor composes Wayland surfaces, attempts direct scanout only when all correctness gates pass, and falls back to composition without changing client-visible semantics.

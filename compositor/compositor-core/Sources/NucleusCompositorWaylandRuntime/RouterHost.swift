@@ -92,16 +92,16 @@ package final class RouterHost {
         runtime.router.display.destroyClients()
     }
 
-    /// Start routing input through `input`, or stop with nil.
-    func attach(input: InputDispatch?) {
+    /// Start routing input through `input`.
+    func attach(input: InputDispatch) {
         self.input = input
         runtime.attach(input: input)
-        input?.attach(inputHost: inputHost)
-        input?.attach(xwayland: xwaylandHost)
+        input.attach(inputHost: inputHost)
+        input.attach(xwayland: xwaylandHost)
     }
 
-    /// Adopt the input devices, or release them with nil.
-    func attach(inputHost: InputHost?) {
+    /// Adopt the input devices.
+    func attach(inputHost: InputHost) {
         self.inputHost = inputHost
         input?.attach(inputHost: inputHost)
     }

@@ -44,9 +44,12 @@ package final class Display {
     package var name: String { state.name }
     /// When the output presents and when its next frame is composed.
     package var clock: PresentationClock
+    /// The desktop's time, which the clock reads.
+    private let time: DesktopTimeSource
+
     /// The time the clock reads, on `CLOCK_MONOTONIC`: the session's, or a
     /// test's stepped time.
-    package let now: @MainActor () -> UInt64
+    package func now() -> UInt64 { time.nowNs }
 
     /// Ask for a frame showing `reasons`, composed at the output's next
     /// repaint deadline.
@@ -70,10 +73,10 @@ package final class Display {
         clock.resume(nowNs: now())
     }
 
-    package init(_ state: OutputState, now: @escaping @MainActor () -> UInt64) {
+    package init(_ state: OutputState, time: DesktopTimeSource) {
         self.id = state.id
         self.state = state
-        self.now = now
+        self.time = time
         self.clock = PresentationClock(refreshNs: state.refreshIntervalNs)
     }
 
@@ -84,7 +87,32 @@ package final class Display {
         clock.setRefresh(state.refreshIntervalNs, nowNs: now())
     }
 
-    static func monotonicNowNs() -> UInt64 {
+}
+
+/// The time a desktop reads, on `CLOCK_MONOTONIC`: the session's, or a stepped
+/// time a virtual output backend advances. The backend owns it, and the layout
+/// and every display retain it, so the time outlives anything that reads it.
+@MainActor
+package final class DesktopTimeSource {
+    private var steppedNs: UInt64?
+
+    /// Read `CLOCK_MONOTONIC`.
+    package init() {}
+
+    /// Read a time that starts at `startNs` and moves only when advanced.
+    package init(steppedFrom startNs: UInt64) {
+        steppedNs = startNs
+    }
+
+    package var nowNs: UInt64 { steppedNs ?? Self.monotonicNowNs() }
+
+    /// Move a stepped time forward to `nanoseconds`; it never moves back.
+    package func advance(toNanoseconds nanoseconds: UInt64) {
+        guard let steppedNs else { preconditionFailure("only a stepped time advances") }
+        self.steppedNs = max(steppedNs, nanoseconds)
+    }
+
+    package static func monotonicNowNs() -> UInt64 {
         var timestamp = timespec(tv_sec: 0, tv_nsec: 0)
         unsafe clock_gettime(CLOCK_MONOTONIC, &timestamp)
         return UInt64(timestamp.tv_sec) &* 1_000_000_000 &+ UInt64(timestamp.tv_nsec)
@@ -96,8 +124,12 @@ package final class DesktopLayout {
     package private(set) var displays: [Display] = []
     package private(set) var primaryOutputID: DisplayID?
     /// The time every display's clock reads: `CLOCK_MONOTONIC` unless the
-    /// composition steps its own.
-    package var now: @MainActor () -> UInt64 = { Display.monotonicNowNs() }
+    /// composition installs its backend's before adding displays.
+    package var time = DesktopTimeSource() {
+        willSet { precondition(displays.isEmpty, "displays already read the layout's time") }
+    }
+
+    package func now() -> UInt64 { time.nowNs }
 
     package init() {}
 
@@ -106,7 +138,7 @@ package final class DesktopLayout {
     @discardableResult
     package func addDisplay(_ state: OutputState, primary: Bool = false) -> Display {
         precondition(state.enabled, "a disabled output holds no place in the layout")
-        let display = Display(state) { [unowned self] in self.now() }
+        let display = Display(state, time: time)
         displays.append(display)
         if primary || primaryOutputID == nil {
             primaryOutputID = state.id

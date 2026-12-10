@@ -56,10 +56,7 @@ verification below.
 These execute first, in this order: each fixes a defect class the Ubuntu
 developer machine checks exposed, and later platform work builds on them.
 
-1. The [structural resource lifetime plan](structural-resource-lifetime-plan.md):
-   every resource retains its parent, and teardown reduces to protocol
-   actions.
-2. The [session consolidation plan](session-consolidation-plan.md): the Linux
+1. The [session consolidation plan](session-consolidation-plan.md): the Linux
    session as `nucleus session`, the compositor, the shell, and the PAM
    helper, with configuration and control in the session process and bounded
    relaunch.
@@ -290,6 +287,9 @@ deferred Linux product delivery:
 ## Completed architecture consolidation
 
 - The [build input currency plan](build-input-currency-plan.md) is complete.
+- The [structural resource lifetime plan](structural-resource-lifetime-plan.md)
+  is complete; its rules live in the
+  [runtime architecture](nucleus-runtime-architecture.md#resource-lifetime).
 
 ## Deferred product plans
 

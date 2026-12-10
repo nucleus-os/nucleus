@@ -9,6 +9,7 @@
 // the owning RouterHost's `xwaylandHost`.
 
 import Glibc
+import NucleusDiagnostics
 internal import NucleusCompositorServer
 import WaylandServer
 
@@ -78,7 +79,11 @@ final class XwaylandHost {
         guard let p = process else { return }
         let wmFd = p.takeWmFdOnReady()
         guard wmFd >= 0 else { return }
-        guard let x = XwaylandXWM(wmFd: wmFd, graph: graph) else { return }
+        guard let x = XwaylandXWM(wmFd: wmFd, graph: graph) else {
+            NucleusLogger(subsystem: "xwayland").warning(
+                "the X server is ready but its window manager could not connect")
+            return
+        }
         xwm = x
         x.refreshDesktopState()
     }

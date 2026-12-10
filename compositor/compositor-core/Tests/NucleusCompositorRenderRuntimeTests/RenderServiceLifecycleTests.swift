@@ -31,5 +31,4 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
             asyncRenderWakeSink: LifecycleTestWakeSink()))
     #expect(server.renderService == nil)
     #expect(closed.descriptors == [-1], "the adopted node closes with the failed bring-up")
-    runtime.shutdown()
 }

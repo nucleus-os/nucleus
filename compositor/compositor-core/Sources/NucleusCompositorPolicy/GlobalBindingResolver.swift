@@ -59,7 +59,7 @@ package final class GlobalBindingResolver {
 
     private var bindings: [KeyChord: Binding]
     private var globallyCapturedKeys: Set<UInt32> = []
-    private unowned let windowManager: WindowManager
+    private let windowManager: WindowManager
 
     package init(
         windowManager: WindowManager,

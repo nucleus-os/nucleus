@@ -21,13 +21,12 @@ private final class TimingScene {
     let graph = WaylandTestGraph()
     let runtime: WaylandRouterRuntime
     let client: WaylandTestClient
-    /// The stepped time the outputs read. The layout owns the box, so its
-    /// clock outlives this scene through the graph's teardown.
-    private final class SteppedClock { var nowNs: UInt64 = 1_000_000_000 }
-    private let steppedClock = SteppedClock()
+    /// The stepped time the outputs read, which the layout and its displays
+    /// retain.
+    private let time = DesktopTimeSource(steppedFrom: 1_000_000_000)
     var clock: UInt64 {
-        get { steppedClock.nowNs }
-        set { steppedClock.nowNs = newValue }
+        get { time.nowNs }
+        set { time.advance(toNanoseconds: newValue) }
     }
     private let globals: [(name: UInt32, interface: String, version: UInt32)]
     private var nextObjectID: UInt32 = 3
@@ -46,6 +45,7 @@ private final class TimingScene {
         let sink = InMemoryCommitSink()
         runtime = try #require(
             graph.routerRuntime(author: WindowSceneAuthor(commitSinkFactory: { sink })))
+        graph.server.layout.time = time
         for (id, x) in [(Self.leftOutput, 0.0), (Self.rightOutput, 640.0)] {
             var mode = WireDisplayMode()
             mode.pixelWidth = 640
@@ -67,7 +67,6 @@ private final class TimingScene {
         client.send(setup)
         client.pump()
         _ = client.drainEvents()
-        graph.server.layout.now = { [steppedClock] in steppedClock.nowNs }
     }
 
     private func bind(_ builder: inout WireBuilder, _ interface: String, _ id: UInt32) throws {

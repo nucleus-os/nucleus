@@ -148,8 +148,8 @@ final class CompositorRuntime {
             binds: liveConfiguration.binds,
             configurationEpoch: configurationEpoch,
             configurationGeneration: configurationGeneration)
-        desktop.onPresentation = { [unowned self] in
-            reportCompositorReadyAfterPresentation()
+        desktop.onPresentation = { [weak self] in
+            self?.reportCompositorReadyAfterPresentation()
         }
     }
 

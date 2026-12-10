@@ -50,18 +50,8 @@ package final class WaylandRouterTestFixture {
         // Input routes without a seat: a test feeds events as devices do.
         guard desktop.activate(configuredOutputs: configuredOutputs),
             desktop.wayland.configureInput()
-        else {
-            desktop.backend.shutdown()
-            return nil
-        }
+        else { return nil }
         self.desktop = desktop
-    }
-
-    /// Clients go before the renderer they hand buffers to, as at session
-    /// end.
-    isolated deinit {
-        desktop.wayland.disconnectClients()
-        desktop.backend.shutdown()
     }
 
     /// `outputID`'s latest composited frame as BGRA pixels; nil without a

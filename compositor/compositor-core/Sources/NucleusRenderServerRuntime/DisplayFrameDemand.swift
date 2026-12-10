@@ -8,8 +8,8 @@ import Tracy
 /// needed" from the retained tree's animation and presentation state.
 @MainActor
 package final class DisplayFrameDemand {
-    private unowned let server: NucleusCompositorServer
-    private unowned let store: RetainedTreeStore
+    private let server: NucleusCompositorServer
+    private let store: RetainedTreeStore
 
     init(
         server: NucleusCompositorServer,

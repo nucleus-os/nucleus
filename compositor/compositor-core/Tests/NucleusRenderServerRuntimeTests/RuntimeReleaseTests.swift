@@ -1,0 +1,63 @@
+import Glibc
+import NucleusSessionProtocol
+import Testing
+
+@testable import NucleusRenderServerRuntime
+
+/// A compositor runtime whose bring-up failed tears down to its protocol
+/// actions and releases everything it built, with nothing left to close.
+@MainActor
+@Suite struct RuntimeReleaseTests {
+    @Test func aRuntimeWhoseDeviceDiscoveryFailedReleasesItsGraph() async throws {
+        let pair = try Self.socketPair()
+        defer { close(pair[1]) }
+        let configuration = try SessionConfiguration(
+            drmDevicePath: "/nonexistent/nucleus-test/renderD999")
+
+        weak var releasedRuntime: CompositorRuntime?
+        weak var releasedServer: AnyObject?
+        do {
+            let runtime = try #require(
+                CompositorRuntime(
+                    configuration: configuration,
+                    controlChannel: RenderServerControlChannel(owning: pair[0])))
+            releasedRuntime = runtime
+            releasedServer = runtime.desktop.server
+            #expect(!runtime.bringUp())
+            await runtime.teardown()
+        }
+
+        #expect(releasedRuntime == nil)
+        #expect(releasedServer == nil, "nothing outside the runtime retains its desktop")
+        // The control channel closed with the runtime that owned it: the peer
+        // reads end of stream rather than waiting.
+        var byte: UInt8 = 0
+        #expect(unsafe recv(pair[1], &byte, 1, Int32(MSG_DONTWAIT)) == 0)
+    }
+
+    @Test func aRuntimeReleasedBeforeBringUpReleasesItsGraph() async throws {
+        let pair = try Self.socketPair()
+        defer { close(pair[1]) }
+
+        weak var releasedRuntime: CompositorRuntime?
+        weak var releasedServer: AnyObject?
+        do {
+            let runtime = try #require(
+                CompositorRuntime(
+                    controlChannel: RenderServerControlChannel(owning: pair[0])))
+            releasedRuntime = runtime
+            releasedServer = runtime.desktop.server
+            await runtime.teardown()
+        }
+
+        #expect(releasedRuntime == nil)
+        #expect(releasedServer == nil)
+    }
+
+    private static func socketPair() throws -> [Int32] {
+        var pair: [Int32] = [-1, -1]
+        let type = Int32(SOCK_SEQPACKET.rawValue | SOCK_CLOEXEC.rawValue)
+        try #require(unsafe socketpair(AF_UNIX, type, 0, &pair) == 0)
+        return pair
+    }
+}

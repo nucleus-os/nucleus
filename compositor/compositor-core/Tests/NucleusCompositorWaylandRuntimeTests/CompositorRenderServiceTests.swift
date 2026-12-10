@@ -317,19 +317,21 @@ final class RenderServiceSpy: CompositorRenderService {
 }
 
 @MainActor
-@Test func serverDoesNotOwnRenderServiceLifetime() {
-    let graph = WaylandTestGraph()
-    let server = graph.server
-    #expect(server.renderService == nil)
+@Test func theServerOwnsItsRenderService() {
+    var server: NucleusCompositorServer? = NucleusCompositorServer()
+    #expect(server?.renderService == nil)
 
     weak var releasedService: RenderServiceSpy?
     do {
         let service = RenderServiceSpy()
         releasedService = service
-        server.renderService = service
-        #expect(server.renderService === service)
+        server?.renderService = service
     }
+    // Every syncobj, buffer, and snapshot release reaches it while the
+    // server lives, whoever else let go.
+    #expect(releasedService != nil)
+    #expect(server?.renderService === releasedService)
 
+    server = nil
     #expect(releasedService == nil)
-    #expect(server.renderService == nil)
 }

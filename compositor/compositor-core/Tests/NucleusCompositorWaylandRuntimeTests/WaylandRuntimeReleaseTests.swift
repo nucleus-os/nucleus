@@ -1,3 +1,4 @@
+import Foundation
 import Glibc
 import NucleusCompositorServer
 import NucleusCompositorWindowManager
@@ -269,7 +270,7 @@ struct WaylandRuntimeReleaseTests {
         defer { if xClient >= 0 { _ = Glibc.close(xClient) } }
         try Self.release { wayland in
             wayland.applyOutput(testOutput(id: 1, pixelWidth: 640, pixelHeight: 480, name: "X-1"))
-            try #require(wayland.bringUpXwayland(executablePath: executable, traceEnabled: false))
+            try #require(wayland.bringUpXwayland(executablePath: executable, traceEnabled: true))
             let display = try #require(unsafe getenv("DISPLAY").map { unsafe String(cString: $0) })
             number = try #require(UInt32(display.dropFirst()))
 
@@ -289,10 +290,17 @@ struct WaylandRuntimeReleaseTests {
                 }
                 _ = unsafe Glibc.poll(&interests, nfds_t(interests.count), 20)
                 wayland.dispatch()
+                _ = wayland.drainXwaylandTrace()
                 if ready >= 0, interests[1].revents != 0 { wayland.xwaylandReadyReadable() }
             }
+            _ = wayland.drainXwaylandTrace()
             try #require(
-                wayland.xwaylandWindowManagerFileDescriptor >= 0, "the X server became ready")
+                wayland.xwaylandWindowManagerFileDescriptor >= 0,
+                """
+                the X server became ready; ready pipe \(wayland.xwaylandReadyFileDescriptor), \
+                server \(Self.liveness(of: wayland.host.xwaylandHost?.process?.pid))
+                \(Self.xwaylandTrace())
+                """)
             for _ in 0..<8 {
                 wayland.dispatch()
                 _ = wayland.dispatchXwaylandWindowManager()
@@ -309,6 +317,21 @@ struct WaylandRuntimeReleaseTests {
             unsafe access("/proc/\(server)", F_OK) != 0, "Xwayland \(server) outlived its runtime")
         #expect(unsafe access("/tmp/.X\(number)-lock", F_OK) != 0)
         #expect(unsafe access("/tmp/.X11-unix/X\(number)", F_OK) != 0)
+    }
+
+    private static func liveness(of pid: pid_t?) -> String {
+        guard let pid else { return "never started" }
+        return unsafe access("/proc/\(pid)", F_OK) == 0 ? "\(pid) running" : "\(pid) exited"
+    }
+
+    /// What Xwayland wrote to its trace files in the runtime directory.
+    private static func xwaylandTrace() -> String {
+        guard let runtime = unsafe getenv("XDG_RUNTIME_DIR").map({ unsafe String(cString: $0) }),
+            let names = try? FileManager.default.contentsOfDirectory(atPath: "\(runtime)/nucleus")
+        else { return "no trace directory" }
+        return names.filter { $0.hasPrefix("xwayland-") }.compactMap {
+            try? String(contentsOfFile: "\(runtime)/nucleus/\($0)", encoding: .utf8)
+        }.joined(separator: "\n")
     }
 
     /// Xwayland's runtime directory must be private to this user. A sandboxed

@@ -1,7 +1,6 @@
 # Session consolidation plan
 
-Status: active. Phase 1 is next, after the
-[structural resource lifetime plan](structural-resource-lifetime-plan.md).
+Status: active. Phase 1 is next.
 
 ## Invariant
 

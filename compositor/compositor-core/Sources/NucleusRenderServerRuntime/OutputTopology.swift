@@ -56,11 +56,11 @@ package final class OutputTopology {
     private var protocolOverrides: [DisplayID: OutputConfig] = [:]
     /// The configuration file's entries, matched by connector name.
     private var configuredOutputs: [OutputConfig] = []
-    private unowned let server: NucleusCompositorServer
-    private unowned let windowManager: WindowManager
-    private unowned let backend: any OutputBackend
-    private unowned let frameDemand: DisplayFrameDemand
-    private unowned let waylandRuntime: WaylandRuntime
+    private let server: NucleusCompositorServer
+    private let windowManager: WindowManager
+    private let backend: any OutputBackend
+    private let frameDemand: DisplayFrameDemand
+    private let waylandRuntime: WaylandRuntime
     private var reconcilePending = false
 
     init(

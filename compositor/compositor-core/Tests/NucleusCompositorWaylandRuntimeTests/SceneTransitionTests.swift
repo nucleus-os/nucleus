@@ -90,25 +90,26 @@ struct NucleusCompositorTransitionStressTests {
         #expect(renderService.liveSnapshotCount == 0)
     }
 
-    /// The server holds its render service weakly, so a departing window's
-    /// snapshot must keep the service that holds it alive: releasing the
-    /// feeder after the service's owner let go still releases the capture
-    /// through it.
+    /// A departing window's snapshot belongs to its transition: releasing the
+    /// feeder mid-departure releases the capture through the render service,
+    /// and then the service itself goes with the last owner of the graph.
     @MainActor
-    @Test func releasingTheFeederReleasesDepartingSnapshotsAfterTheirServiceOwnerLetGo() throws {
-        let graph = WaylandTestGraph()
+    @Test func releasingTheFeederReleasesDepartingSnapshots() throws {
+        var graph: WaylandTestGraph? = WaylandTestGraph()
         let sink = HeldCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
         var renderService: RenderServiceSpy? = RenderServiceSpy()
         weak let releasedService = renderService
         var released: [UInt64] = []
         renderService?.onSnapshotRelease = { released.append($0) }
-        graph.server.renderService = renderService
-        var feeder: SceneFeeder? = SceneFeeder(author: author, model: graph.model)
-
-        let window = Self.mappedWindow(graph: graph, feeder: feeder!, id: 9004, surfaceID: 80)
-        #expect(feeder?.windowClosed(window, iosurfaceID: 13) == true)
+        graph?.server.renderService = renderService
         renderService = nil
+        var feeder: SceneFeeder? = SceneFeeder(author: author, model: graph!.model)
+
+        let window = Self.mappedWindow(graph: graph!, feeder: feeder!, id: 9004, surfaceID: 80)
+        #expect(feeder?.windowClosed(window, iosurfaceID: 13) == true)
+        // Only the feeder keeps the graph, and with it the service.
+        graph = nil
         #expect(releasedService != nil)
         #expect(released.isEmpty)
 

@@ -51,6 +51,7 @@ package final class Desktop<Backend: OutputBackend> {
         let server = NucleusCompositorServer()
         let windowManager = WindowManager(server: server)
         let backend = makeBackend(server, store)
+        server.layout.time = backend.time
         let frameDemand = DisplayFrameDemand(server: server, store: store)
         self.resourceHost = resourceHost
         self.store = store
@@ -95,7 +96,6 @@ package final class Desktop<Backend: OutputBackend> {
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
         backend.presentationSink = self
         server.cursorPlane = backend
-        server.layout.now = { [unowned backend] in backend.nowNs }
     }
 
     /// Attach every connected output under `configuredOutputs`, advertising
@@ -136,7 +136,7 @@ package final class Desktop<Backend: OutputBackend> {
         prepare: (Backend) -> Void = { _ in }
     ) -> Bool {
         guard server.outputAvailability == .available else { return false }
-        let nowNs = backend.nowNs
+        let nowNs = backend.time.nowNs
         var due: [Display] = []
         var presentations: [UInt64: UInt64] = [:]
         for display in server.layout.displays where outputIDs?.contains(display.id) ?? true {
@@ -197,7 +197,7 @@ extension Desktop: OutputPresentationSink {
         let outputID = presentation.outputID
         let display = server.layout.display(id: outputID)
         if let display {
-            let nowNs = backend.nowNs
+            let nowNs = backend.time.nowNs
             let target: UInt64?
             if case .frame(_, let targetNs, _) = display.clock.flight {
                 target = targetNs
@@ -227,7 +227,7 @@ extension Desktop: OutputPresentationSink {
         if let display = server.layout.display(id: outputID) {
             // The flip itself completed, but its timestamp was unusable: the
             // grid keeps its phase and the frame composes again.
-            display.clock.discarded(nowNs: backend.nowNs)
+            display.clock.discarded(nowNs: backend.time.nowNs)
             commitPendingCursor(display)
         }
         wayland.discardSubmitted(
@@ -238,14 +238,14 @@ extension Desktop: OutputPresentationSink {
 
     package func outputCursorPresented(outputID: UInt64, presentationNs: UInt64) {
         guard let display = server.layout.display(id: outputID) else { return }
-        display.clock.cursorPresented(atNs: presentationNs, nowNs: backend.nowNs)
+        display.clock.cursorPresented(atNs: presentationNs, nowNs: backend.time.nowNs)
         commitPendingCursor(display)
     }
 
     /// The cursor that moved while `display`'s pipeline was busy commits now,
     /// once per flip, unless a frame due before the next vblank carries it.
     private func commitPendingCursor(_ display: Display) {
-        guard display.clock.takeCursorCommit(nowNs: backend.nowNs) else { return }
+        guard display.clock.takeCursorCommit(nowNs: backend.time.nowNs) else { return }
         let events = server.events
         if backend.commitCursor(outputID: display.id, x: events.cursorX, y: events.cursorY) {
             display.clock.cursorCommitted()

@@ -355,11 +355,23 @@ final class InputHost {
     }
 
     // Seat-mediated device opens for the DRM backend.
-    @unsafe func openDevice(path: UnsafePointer<CChar>) -> Int32 {
+    func switchSession(to vt: Int32) { seat.switchSession(to: vt) }
+}
+
+/// Opens and closes devices through the libseat session. It retains the
+/// session, so a device opened through it closes through the seat even after
+/// the input host that opened the seat is released.
+@MainActor
+package struct SeatDeviceOperations {
+    fileprivate let seat: SeatSession
+
+    package func open(_ path: UnsafePointer<CChar>) -> Int32 {
         unsafe seat.openDevice(path: path)
     }
-    func closeDevice(fd: Int32) { seat.closeDevice(fd: fd) }
-    func switchSession(to vt: Int32) { seat.switchSession(to: vt) }
+
+    package func close(_ fileDescriptor: Int32) {
+        seat.closeDevice(fd: fileDescriptor)
+    }
 }
 
 // MARK: - composition-root lifecycle
@@ -414,23 +426,10 @@ extension WaylandRuntime {
     package func drainDrmHotplug() -> Bool { host.inputHost?.drainDrmHotplug() ?? false }
     package func drainLibinput() { host.inputHost?.drainLibinput() }
 
-    package func openDevice(_ path: UnsafePointer<CChar>?) -> Int32 {
-        guard let path = unsafe path else { return -1 }
-        return unsafe host.inputHost?.openDevice(path: path) ?? -1
-    }
-
-    package func closeDevice(_ fileDescriptor: Int32) {
-        host.inputHost?.closeDevice(fd: fileDescriptor)
-    }
-
-    package func shutdownInput() {
-        if host.server.inputControl === host.input {
-            host.server.inputControl = nil
-        }
-        host.inputHost?.cancelGestureSequences()
-        host.inputHost?.cancelTabletSequences()
-        host.attach(inputHost: nil)
-        host.attach(input: nil)
+    /// The seat's device operations, for a DRM node opened through it. Nil
+    /// until the seat opens.
+    package var seatDeviceOperations: SeatDeviceOperations? {
+        host.inputHost.map { SeatDeviceOperations(seat: $0.seat) }
     }
 
     package func completeSessionPause() {

@@ -8,7 +8,7 @@ package final class ServerCursorThemeService {
         var size: UInt32
     }
 
-    private unowned let server: NucleusCompositorServer
+    private let server: NucleusCompositorServer
     private let fallback: XCursorImage
     private let io: BoundedThemeAssetIO<Key, XCursorImage>
     private var requestGeneration: UInt64 = 0

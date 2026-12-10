@@ -467,9 +467,10 @@ package final class NucleusCompositorServer {
     /// The composition root's session lifecycle, injected at bring-up (the input
     /// host's VT enable/disable + exit reach it through here).
     package weak var sessionControl: (any CompositorSessionControl)?
-    /// The render service installed after successful GPU bring-up and cleared
-    /// before teardown. The weak reference does not extend renderer lifetime.
-    package weak var renderService: (any CompositorRenderService)?
+    /// The render service installed after successful GPU bring-up. The server
+    /// retains it, and it holds no reference back, so every syncobj, buffer,
+    /// and snapshot release reaches a live renderer while the server lives.
+    package var renderService: (any CompositorRenderService)?
     /// The backend's hardware cursor planes, once outputs are up.
     package weak var cursorPlane: (any CursorPlane)?
     package private(set) var outputAvailability: OutputAvailability =

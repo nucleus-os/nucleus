@@ -24,7 +24,8 @@ import Tracy
 
 @MainActor
 package final class DRMOutputBackend: OutputBackend {
-    private unowned let server: NucleusCompositorServer
+    private let server: NucleusCompositorServer
+    package let time = DesktopTimeSource()
     private var presenter: DRMScanoutPresenter?
     private var telemetryCorrelator = PresentationTelemetryCorrelator()
     package weak var presentationSink: (any OutputPresentationSink)?
@@ -424,12 +425,6 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.setCursorPosition(x: x, y: y)
     }
 
-    package var nowNs: UInt64 {
-        var timestamp = timespec(tv_sec: 0, tv_nsec: 0)
-        unsafe clock_gettime(CLOCK_MONOTONIC, &timestamp)
-        return UInt64(timestamp.tv_sec) &* 1_000_000_000 &+ UInt64(timestamp.tv_nsec)
-    }
-
     package func showsCursorOnPlane(outputID: UInt64) -> Bool {
         presenter?.showsCursorOnPlane(outputID: outputID) ?? false
     }
@@ -438,14 +433,5 @@ package final class DRMOutputBackend: OutputBackend {
         guard let presenter else { return false }
         presenter.setCursorPosition(x: x, y: y)
         return presenter.commitCursor(outputID: outputID)
-    }
-
-    /// Release the render runtime after `prepareShutdown()` disabled the
-    /// outputs or the compositor gave up waiting for it. Ownership releases
-    /// the rest; the primary node closes after the last object using it.
-    package func shutdown() {
-        server.renderService = nil
-        presenter = nil
-        telemetryCorrelator = PresentationTelemetryCorrelator()
     }
 }

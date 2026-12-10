@@ -115,7 +115,7 @@ package final class VirtualOutputBackend: OutputBackend {
     }
 
     package weak var presentationSink: (any OutputPresentationSink)?
-    private unowned let server: NucleusCompositorServer
+    private let server: NucleusCompositorServer
     private let store: RetainedTreeStore
     /// The offscreen presenter frames composite through, once brought up on
     /// a render node.
@@ -132,8 +132,10 @@ package final class VirtualOutputBackend: OutputBackend {
     package var failingAttaches: Set<UInt64> = []
     /// What the next retirement reports; it then returns to `.complete`.
     package var nextRetirement: RendererRetirementResult = .complete
-    /// The backend's time, on `CLOCK_MONOTONIC`.
-    package private(set) var nowNs: UInt64
+    /// The backend's time, on `CLOCK_MONOTONIC`, which moves only when the
+    /// backend advances.
+    package let time: DesktopTimeSource
+    package var nowNs: UInt64 { time.nowNs }
     /// Where every output's vblank grid starts.
     package let startNs: UInt64
     /// Every commit of a cursor plane alone, oldest first.
@@ -151,9 +153,9 @@ package final class VirtualOutputBackend: OutputBackend {
     ) {
         self.server = server
         self.store = store
-        let start = startNs ?? Self.monotonicNowNs()
+        let start = startNs ?? DesktopTimeSource.monotonicNowNs()
         self.startNs = start
-        self.nowNs = start
+        self.time = DesktopTimeSource(steppedFrom: start)
     }
 
     /// Composite on the DRM render node at `path` from now on, making its
@@ -206,13 +208,6 @@ package final class VirtualOutputBackend: OutputBackend {
             if !finished { sched_yield() }
         }
         return result
-    }
-
-    /// Release the renderer, which signals the release point of every client
-    /// buffer it still holds.
-    package func shutdown() {
-        server.renderService = nil
-        presenter = nil
     }
 
     // MARK: Declaring outputs
@@ -392,10 +387,10 @@ package final class VirtualOutputBackend: OutputBackend {
             store.evaluateAnimations(atPresentationNs: targetNs)
             // The frame is ready when the GPU finishes it: the real
             // composition cost, on the backend's time.
-            let composeStart = Self.monotonicNowNs()
+            let composeStart = DesktopTimeSource.monotonicNowNs()
             guard let frame = presenter.render(outputIDs: [id]).first else { continue }
             presenter.renderer.waitForGpuIdle()
-            let measuredCostNs = Self.monotonicNowNs() &- composeStart
+            let measuredCostNs = DesktopTimeSource.monotonicNowNs() &- composeStart
             let submissionID = nextSubmissionID
             nextSubmissionID &+= 1
             output.inFlight = flight(
@@ -486,7 +481,7 @@ package final class VirtualOutputBackend: OutputBackend {
             }
             return (id, flight)
         }).min(by: { $0.1.presentationNs < $1.1.presentationNs }) {
-            nowNs = max(nowNs, flip.presentationNs)
+            time.advance(toNanoseconds: flip.presentationNs)
             guard var output = attached[id] else { continue }
             output.inFlight = nil
             output.lastFlipNs = flip.presentationNs
@@ -509,18 +504,12 @@ package final class VirtualOutputBackend: OutputBackend {
                     outputID: id, presentationNs: flip.presentationNs)
             }
         }
-        nowNs = max(nowNs, nanoseconds)
+        time.advance(toNanoseconds: nanoseconds)
     }
 
     /// Follow real time: advance to `CLOCK_MONOTONIC` now.
     package func advanceToMonotonicNow() {
-        advance(toNanoseconds: Self.monotonicNowNs())
-    }
-
-    private static func monotonicNowNs() -> UInt64 {
-        var now = timespec()
-        unsafe clock_gettime(CLOCK_MONOTONIC, &now)
-        return UInt64(now.tv_sec) &* 1_000_000_000 &+ UInt64(now.tv_nsec)
+        advance(toNanoseconds: DesktopTimeSource.monotonicNowNs())
     }
 }
 
