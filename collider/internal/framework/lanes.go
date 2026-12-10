@@ -313,6 +313,12 @@ func Tasks(lanes []Lane) []task.Task {
 		roots[k] = append(roots[k], lane.Roots()...)
 	}
 	for _, k := range order {
+		// An uninstrumented build also builds every root of its platform,
+		// so each module an editor serves has a task, whether or not a
+		// lane reaches it.
+		if build := builds[k]; build.Configuration.Sanitizer == "" {
+			roots[k] = append(roots[k], build.Graph.Roots(build.platform())...)
+		}
 		for _, built := range builds[k].Tasks(roots[k]) {
 			if !seen[built.Name] {
 				seen[built.Name] = true

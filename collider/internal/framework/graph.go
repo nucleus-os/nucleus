@@ -93,9 +93,19 @@ func (graph Graph) Closure(names []string, platform Platform) []string {
 // rootPlatforms are where a root builds when it names none.
 var rootPlatforms = []Platform{MacOS, Linux}
 
-// Present returns the modules platform builds: its tests, executables, and
-// products, and everything they import there.
+// Present returns the modules platform builds: its roots and everything
+// they import there.
 func (graph Graph) Present(platform Platform) map[string]bool {
+	present := map[string]bool{}
+	for _, name := range graph.Closure(graph.Roots(platform), platform) {
+		present[name] = true
+	}
+	return present
+}
+
+// Roots are the modules platform builds for their own sake: its tests,
+// executables, and products.
+func (graph Graph) Roots(platform Platform) []string {
 	var roots []string
 	for _, module := range graph.Modules {
 		if module.Kind != TestSuite && module.Kind != Executable {
@@ -114,11 +124,7 @@ func (graph Graph) Present(platform Platform) map[string]bool {
 			roots = append(roots, product.Name)
 		}
 	}
-	present := map[string]bool{}
-	for _, name := range graph.Closure(roots, platform) {
-		present[name] = true
-	}
-	return present
+	return roots
 }
 
 // unit is the shared library module's code links into.

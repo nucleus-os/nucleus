@@ -2,8 +2,8 @@ import Nucleus
 
 @MainActor
 public func makePortableViewHierarchy() -> View {
-    let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
-    return context.construct {
+    let scene = WindowScene(inMemoryWindows: [])
+    return scene.uiContext.construct {
         let root = View()
         root.addSubview(View())
         return root
