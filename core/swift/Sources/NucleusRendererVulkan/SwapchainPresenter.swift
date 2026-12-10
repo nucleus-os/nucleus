@@ -1,5 +1,5 @@
 #if os(Linux) || os(Android)
-package import NucleusRenderer
+internal import NucleusRenderer
 import Vulkan
 import VulkanC
 

@@ -6,7 +6,7 @@
 
 #if os(Linux) || os(Android)
 import NucleusDiagnostics
-package import NucleusRenderer
+internal import NucleusRenderer
 import NucleusSkiaGraphiteBridge
 package import Vulkan
 package import VulkanC
