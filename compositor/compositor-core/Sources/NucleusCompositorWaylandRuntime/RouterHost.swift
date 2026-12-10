@@ -37,9 +37,12 @@ package final class RouterHost {
     /// xwayland crossings (configure, set_serial) to drive the live XWM.
     var xwaylandHost: XwaylandHost?
 
-    /// The Swift input backend (libseat session + libinput + udev + xkb + dispatch).
-    /// nil before input bring-up constructs it; the loop's seat/libinput FD
-    /// handlers drive it and the DRM bring-up borrows its seat for device opens.
+    /// Input routing: the keymap, the pointer and keyboard model, and
+    /// delivery. Nil until input is configured; every input source feeds it.
+    var input: InputDispatch?
+    /// The input devices: the libseat session, libinput, and udev. Nil
+    /// before the seat opens; the loop's seat and libinput handlers drive it
+    /// and the DRM bring-up borrows its seat for device opens.
     var inputHost: InputHost?
     var xwaylandClientID: WaylandClientID?
     private var trustedSyntheticInputClient: WaylandManagedClient?

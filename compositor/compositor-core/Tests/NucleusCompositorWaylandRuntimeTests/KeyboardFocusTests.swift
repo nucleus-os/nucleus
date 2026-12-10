@@ -95,8 +95,7 @@ private final class FocusScene {
 
     func redrawQueued() -> Bool {
         guard let display = server.layout.display(id: Self.output) else { return false }
-        if case .queued = display.redrawState { return true }
-        return false
+        return display.clock.hasDemand
     }
 }
 

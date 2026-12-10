@@ -413,16 +413,14 @@ final class CompositorRuntime {
             Trace.plot("swift.runtime.loop.turn", loopTurns)
             let renderZone = Trace.beginZone("runtime.render_turn", color: Trace.Color.green)
             if !paused && desktop.server.outputAvailability == .available {
-                desktop.renderDueOutputs(
-                    nowNs: Self.monotonicNowNs(), frameBuildID: loopTurns
-                ) { backend in
+                desktop.renderDueOutputs { backend in
                     prepareScanout(backend)
                 }
             }
             renderZone.end()
 
-            // Block up to the earliest per-output vblank deadline. A real event — a page-flip
-            // completion, a client request, input — arrives on its fd and preempts this bound, so
+            // Block up to the earliest output's repaint deadline. A real event (a page-flip
+            // completion, a client request, input) arrives on its fd and preempts this bound, so
             // it is a ceiling, not a fixed cadence.
             let timeout: UInt64?
             if exitRequested,
@@ -486,7 +484,7 @@ final class CompositorRuntime {
             // Post-drain: always dispatch libseat after the reactor batch, then
             // re-collect frame demand for the turn.
             desktop.wayland.dispatchSeat()
-            desktop.frameDemand.sync()
+            desktop.collectFrameDemand()
         }
     }
 
@@ -495,12 +493,7 @@ final class CompositorRuntime {
         let displays =
             desktop.server.layout.displays
         if !displays.isEmpty,
-            displays.allSatisfy({
-                if case .idle = $0.redrawState {
-                    return true
-                }
-                return false
-            })
+            displays.allSatisfy({ $0.clock.isIdle })
         {
             idleWakeupsInWindow &+= 1
         }
@@ -518,10 +511,9 @@ final class CompositorRuntime {
         idleWakeupWindowStartNs = now
     }
 
-    /// The wait ceiling until the next frame is due: the earliest predicted-present deadline across
-    /// all outputs (each output's DisplayLink blends its vblank-phase prediction with any pending
-    /// operation deadline). Zero renders immediately when a deadline has already passed. Before any
-    /// output is queued. Idle and in-flight outputs contribute no timeout.
+    /// The wait ceiling until the next frame is due: the earliest repaint deadline armed on any
+    /// output, the idle timer, or the capture poll. Zero composes at once when a deadline has
+    /// passed. Idle and in-flight outputs contribute no timeout.
     private func earliestDeadlineNanoseconds() -> UInt64? {
         let now = Self.monotonicNowNs()
         var earliest: UInt64 = .max
@@ -536,18 +528,8 @@ final class CompositorRuntime {
                 earliest,
                 capturePoll.overflow ? UInt64.max : capturePoll.partialValue)
         }
-        for display in desktop.server.layout.displays {
-            switch display.redrawState {
-            case .queued:
-                earliest = min(
-                    earliest,
-                    display.displayLink.targetPresentNs()
-                        ?? display.displayLink.predictedPresentNs(0))
-            case .deferredUntil(let deadline, _):
-                earliest = min(earliest, deadline)
-            case .idle, .rendering, .awaitingPresentation, .suspended:
-                break
-            }
+        if let tick = desktop.nextTickNs() {
+            earliest = min(earliest, tick)
         }
         guard earliest != .max else { return nil }
         if now >= earliest { return 0 }

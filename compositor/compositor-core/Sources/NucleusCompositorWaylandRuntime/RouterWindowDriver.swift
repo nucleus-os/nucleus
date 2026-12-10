@@ -620,7 +620,7 @@ final class RouterWindowDriver {
         {
             seatDriver.setKeyboardFocus(toSurfaceId: nextFocusSurface())
         }
-        host.inputHost?.dispatch.retargetPointer()
+        host.input?.retargetPointer()
         RenderBridge.requestFrame(server: server, forWindowID: id)
         return true
     }
@@ -788,14 +788,14 @@ extension RouterWindowDriver: XdgShellDelegate {
             break
         case .move:
             guard let id = toplevelState[toplevel.id]?.windowID else { return }
-            host.inputHost?.dispatch.beginInteractiveMove(windowID: id)
+            host.input?.beginInteractiveMove(windowID: id)
         case .resize(_, let edges):
             guard let id = toplevelState[toplevel.id]?.windowID else { return }
-            host.inputHost?.dispatch.beginInteractiveResize(
+            host.input?.beginInteractiveResize(
                 windowID: id, edges: edges)
         case .showWindowMenu:
             guard let id = toplevelState[toplevel.id]?.windowID else { return }
-            host.inputHost?.dispatch.showWindowMenu(windowID: id)
+            host.input?.showWindowMenu(windowID: id)
         }
     }
 

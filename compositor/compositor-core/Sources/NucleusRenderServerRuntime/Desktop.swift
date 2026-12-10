@@ -71,6 +71,8 @@ package final class Desktop<Backend: OutputBackend> {
             defaultScale: defaultScale, server: server, windowManager: windowManager,
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
         backend.presentationSink = self
+        server.cursorPlane = backend
+        server.layout.now = { [unowned backend] in backend.nowNs }
     }
 
     /// Activate the Wayland router and attach every connected output under
@@ -82,51 +84,54 @@ package final class Desktop<Backend: OutputBackend> {
         return outputs.adoptConfiguration(configuredOutputs)
     }
 
-    /// Author and submit a frame on every output whose redraw is queued and
-    /// due by `nowNs`.
+    /// Arm every output while the tree animates or holds values an output
+    /// has not presented. The loop calls this after each turn's events.
+    package func collectFrameDemand() {
+        frameDemand.sync()
+    }
+
+    /// When the next output's frame is composed: the earliest repaint
+    /// deadline armed among `outputIDs` (nil: every output). Nil when none
+    /// is armed.
+    package func nextTickNs(outputIDs: Set<UInt64>? = nil) -> UInt64? {
+        server.layout.displays.compactMap { display in
+            guard outputIDs?.contains(display.id) ?? true else { return nil }
+            return display.clock.nextTickNs
+        }.min()
+    }
+
+    /// Compose and submit a frame on every output in `outputIDs` (nil: every
+    /// output) whose repaint deadline the backend's time has reached, each
+    /// aimed at the presentation its clock armed it for.
     ///
     /// - Parameters:
-    ///   - frameBuildID: Identifies this frame build in each output's redraw
-    ///     state.
-    ///   - presentationNs: The presentation every frame targets; nil targets
-    ///     each output's next refresh.
-    ///   - outputIDs: The outputs that may render; nil means every output.
+    ///   - outputIDs: The outputs that may compose; nil means every output.
     ///   - prepare: Runs after the scene is authored and before the backend
     ///     renders, for state only that backend has.
     /// - Returns: Whether any output submitted.
     @discardableResult
     package func renderDueOutputs(
-        nowNs: UInt64,
-        frameBuildID: UInt64,
-        presentationNs: UInt64? = nil,
         outputIDs: Set<UInt64>? = nil,
         prepare: (Backend) -> Void = { _ in }
     ) -> Bool {
-        let due = server.layout.displays.filter { display in
-            guard outputIDs?.contains(display.id) ?? true,
-                case .queued = display.redrawState
-            else { return false }
-            return
-                (display.displayLink.targetPresentNs()
-                ?? display.displayLink.predictedPresentNs(0)) <= nowNs
+        guard server.outputAvailability == .available else { return false }
+        let nowNs = backend.nowNs
+        var due: [Display] = []
+        var presentations: [UInt64: UInt64] = [:]
+        for display in server.layout.displays where outputIDs?.contains(display.id) ?? true {
+            let demand = display.clock.demand
+            guard let target = display.clock.tick(nowNs: nowNs) else { continue }
+            due.append(display)
+            presentations[display.id] = target
+            if traceFrameDemand {
+                logRuntime(
+                    "frame-demand: output=\(display.id) reasons=0x\(String(demand.rawValue, radix: 16)) target=\(target) lead=\(display.clock.leadNs)"
+                )
+            }
         }
         guard !due.isEmpty else { return false }
-        if traceFrameDemand {
-            let demand = due.map { display -> String in
-                if case .queued(let reasons) = display.redrawState {
-                    return "\(display.id):0x\(String(reasons.rawValue, radix: 16))"
-                }
-                return "\(display.id):state-changed"
-            }.joined(separator: ",")
-            logRuntime("frame-demand: due=[\(demand)]")
-        }
-        // Each due output renders at the presentation its frame targets.
-        var presentations: [UInt64: UInt64] = [:]
         for display in due {
-            let target = presentationNs ?? display.displayLink.predictedPresentNs(0)
-            presentations[display.id] = target
-            _ = display.beginRedraw(frameBuildID: frameBuildID)
-            display.noteSceneAuthorPass()
+            let target = presentations[display.id] ?? nowNs
             if wayland.authorSceneFrame(outputId: display.id, predictedPresentNs: target) {
                 display.requestRedraw(.animation)
             }
@@ -139,52 +144,54 @@ package final class Desktop<Backend: OutputBackend> {
                 "frame-demand: outputs=\(presentations.keys.sorted()) submitted=\(submitted)")
         }
         for display in due {
-            display.redrawDidNotSubmit()
+            display.clock.finishComposing(nowNs: nowNs)
         }
         return submitted
     }
 }
 
-/// Each output's submitted frames fold into its `DisplayLink` present-id
-/// accounting, the session-lock present ack, and the client-facing tick:
-/// `wl_surface.frame` and `wp_presentation_feedback`. The `locked` security
-/// invariant is confirmed by a real present here; the author-time blank
-/// filter in the scene author is the other half.
+/// Each output's commits and flips drive its clock, the session-lock present
+/// ack, and the client-facing tick: `wl_surface.frame` and
+/// `wp_presentation_feedback`. The `locked` security invariant is confirmed
+/// by a real present here; the author-time blank filter in the scene author
+/// is the other half.
 extension Desktop: OutputPresentationSink {
     package func outputSubmitted(_ submission: OutputSubmission) {
         guard let display = server.layout.display(id: submission.outputID) else { return }
-        display.redrawSubmitted(submissionID: submission.submissionID)
-        frameDemand.willSubmit(display)
-        display.noteFrameSubmitted()
+        _ = display.clock.submitted()
         frameDemand.didSubmit(display)
         wayland.noteSubmitted(
             outputID: submission.outputID,
             outputGeneration: submission.outputGeneration,
             submissionID: submission.submissionID,
-            targetPresentationNs: submission.targetPresentationNs,
             sampledIOSurfaceIDs: submission.sampledIOSurfaceIDs,
             directScanout: submission.directScanout)
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {
         // The backend's presentation timestamp and sequence, never a
-        // re-sampled wall clock, drive the DisplayLink ack, the session-lock
+        // re-sampled wall clock, drive the clock's grid, the session-lock
         // ack, and the client-facing tick.
         let outputID = presentation.outputID
         let display = server.layout.display(id: outputID)
-        let predicted =
-            display?.displayLink.predictedPresentNs(0) ?? presentation.presentationNs
-        display?.noteFramePresented(presentationNs: presentation.presentationNs)
-        display?.redrawPresented(submissionID: presentation.submissionID)
         if let display {
+            let nowNs = backend.nowNs
+            let target: UInt64?
+            if case .frame(_, let targetNs, _) = display.clock.flight {
+                target = targetNs
+            } else {
+                target = nil
+            }
+            display.clock.setVariableRefresh(presentation.variableRefresh, nowNs: nowNs)
+            display.clock.presented(
+                atNs: presentation.presentationNs, readyNs: presentation.readyNs, nowNs: nowNs)
             frameDemand.didPresent(
-                display, presentationNs: presentation.presentationNs,
-                predictedPresentNs: predicted)
+                display, presentationNs: presentation.presentationNs, targetNs: target)
+            commitPendingCursor(display)
         }
         wayland.noteSessionLockPresented(outputID)
         // Under variable refresh the mode's rate is the panel's fastest.
-        let refreshNs = UInt32(
-            truncatingIfNeeded: display?.displayLink.refreshIntervalNs ?? 16_666_666)
+        let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)
         wayland.notePresented(
             outputID, presentation.outputGeneration, presentation.submissionID,
             presentation.presentationNs, refreshNs, presentation.sequence,
@@ -196,17 +203,33 @@ extension Desktop: OutputPresentationSink {
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
     ) {
         if let display = server.layout.display(id: outputID) {
-            display.redrawPresented(submissionID: submissionID)
-            // The flip itself completed, but its timestamp was unusable. Close
-            // scheduler bookkeeping without advancing the presentation
-            // timeline from an invalid clock sample.
-            display.inFlightPresentID = 0
-            frameDemand.requestFrame(outputID: outputID, reason: .surfaceDamage)
+            // The flip itself completed, but its timestamp was unusable: the
+            // grid keeps its phase and the frame composes again.
+            display.clock.discarded(nowNs: backend.nowNs)
+            commitPendingCursor(display)
         }
         wayland.discardSubmitted(
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID)
+    }
+
+    package func outputCursorPresented(outputID: UInt64, presentationNs: UInt64) {
+        guard let display = server.layout.display(id: outputID) else { return }
+        display.clock.cursorPresented(atNs: presentationNs, nowNs: backend.nowNs)
+        commitPendingCursor(display)
+    }
+
+    /// The cursor that moved while `display`'s pipeline was busy commits now,
+    /// once per flip, unless a frame due before the next vblank carries it.
+    private func commitPendingCursor(_ display: Display) {
+        guard display.clock.takeCursorCommit(nowNs: backend.nowNs) else { return }
+        let events = server.events
+        if backend.commitCursor(outputID: display.id, x: events.cursorX, y: events.cursorY) {
+            display.clock.cursorCommitted()
+        } else {
+            display.requestRedraw(.cursor)
+        }
     }
 }
 

@@ -2335,7 +2335,6 @@ struct WaylandProtocolConformanceTests {
         surface.renderIosurfaceId = 100
         compositor.submitFrame(
             outputID: 1, outputGeneration: 2, submissionID: 2,
-            targetPresentationNs: 6_000_000_123,
             sampledIOSurfaceIDs: [99],
             shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
@@ -2346,7 +2345,6 @@ struct WaylandProtocolConformanceTests {
 
         compositor.submitFrame(
             outputID: 1, outputGeneration: 2, submissionID: 3,
-            targetPresentationNs: 7_000_000_123,
             sampledIOSurfaceIDs: [100],
             shownRootSurfaceIDs: [surface.objectId])
         compositor.presentSubmittedFrame(
@@ -2437,14 +2435,12 @@ struct WaylandProtocolConformanceTests {
             outputID: 11,
             outputGeneration: 1,
             submissionID: 100,
-            targetPresentationNs: 1_000,
             sampledIOSurfaceIDs: [101],
             shownRootSurfaceIDs: [])
         compositor.submitFrame(
             outputID: 22,
             outputGeneration: 1,
             submissionID: 200,
-            targetPresentationNs: 2_000,
             sampledIOSurfaceIDs: [101],
             shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
@@ -2524,7 +2520,6 @@ struct WaylandProtocolConformanceTests {
         surface.renderIosurfaceId = 300
         compositor.submitFrame(
             outputID: 1, outputGeneration: 1, submissionID: 9,
-            targetPresentationNs: 3_000_000_000,
             sampledIOSurfaceIDs: [300],
             shownRootSurfaceIDs: [],
             zeroCopy: true)

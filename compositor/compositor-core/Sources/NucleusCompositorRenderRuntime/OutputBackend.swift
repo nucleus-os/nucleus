@@ -1,4 +1,5 @@
 package import NucleusCompositorRendererLinux
+package import NucleusCompositorServer
 
 /// Where an attached output sits in the desktop and how it is driven.
 package struct OutputAttachment: Sendable, Equatable {
@@ -28,9 +29,6 @@ package struct OutputSubmission: Sendable, Equatable {
     package var outputID: UInt64
     package var outputGeneration: UInt64
     package var submissionID: UInt64
-    /// The presentation the frame was rendered for, in nanoseconds on
-    /// `CLOCK_MONOTONIC`.
-    package var targetPresentationNs: UInt64
     /// The client surfaces the frame samples, whose commits it shows.
     package var sampledIOSurfaceIDs: [UInt64]
     /// Whether a client buffer went to the screen without composition.
@@ -38,12 +36,11 @@ package struct OutputSubmission: Sendable, Equatable {
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
-        targetPresentationNs: UInt64, sampledIOSurfaceIDs: [UInt64], directScanout: Bool
+        sampledIOSurfaceIDs: [UInt64], directScanout: Bool
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
         self.submissionID = submissionID
-        self.targetPresentationNs = targetPresentationNs
         self.sampledIOSurfaceIDs = sampledIOSurfaceIDs
         self.directScanout = directScanout
     }
@@ -60,10 +57,13 @@ package struct OutputPresentation: Sendable, Equatable {
     /// Whether the presentation was timed by variable refresh rather than the
     /// mode's fixed rate.
     package var variableRefresh: Bool
+    /// When the frame was ready to flip: its commit, or the completion of
+    /// its render if later. Nil when the backend cannot tell.
+    package var readyNs: UInt64?
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
-        presentationNs: UInt64, sequence: UInt64, variableRefresh: Bool
+        presentationNs: UInt64, sequence: UInt64, variableRefresh: Bool, readyNs: UInt64?
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
@@ -71,6 +71,7 @@ package struct OutputPresentation: Sendable, Equatable {
         self.presentationNs = presentationNs
         self.sequence = sequence
         self.variableRefresh = variableRefresh
+        self.readyNs = readyNs
     }
 }
 
@@ -82,14 +83,20 @@ package protocol OutputPresentationSink: AnyObject {
     func outputPresented(_ presentation: OutputPresentation)
     func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
+    /// A commit of the cursor plane alone flipped at `presentationNs`.
+    func outputCursorPresented(outputID: UInt64, presentationNs: UInt64)
 }
 
 /// The source of a session's outputs: their hardware facts, how they attach
 /// and retire, and the frames presented on them. The DRM backend drives a
 /// seat's connectors; the virtual backend declares outputs for tests and
-/// headless runs. The output topology owner works only through this contract.
+/// headless runs. The output topology owner works only through this contract,
+/// and every output's clock reads the backend's time.
 @MainActor
-package protocol OutputBackend: AnyObject {
+package protocol OutputBackend: CursorPlane {
+    /// The backend's time on `CLOCK_MONOTONIC`: the session's, or a test's
+    /// stepped time.
+    var nowNs: UInt64 { get }
     /// Discover every connected output without changing what is applied.
     func proposeTopology() -> OutputTopologyProposal?
     /// Retire `outputIDs` from presentation, all or none.

@@ -756,8 +756,8 @@ extension WlDataDevice: WlDataDeviceRequests {
             return
         }
         guard let manager else { return }
-        let initialTarget = manager.host.inputHost.map { inputHost in
-            let snapshot = inputHost.dispatch.currentSnapshot()
+        let initialTarget = manager.host.input.map { input in
+            let snapshot = input.currentSnapshot()
             let hit = routerHitTest(
                 host: manager.host,
                 sx: snapshot.cursorX,

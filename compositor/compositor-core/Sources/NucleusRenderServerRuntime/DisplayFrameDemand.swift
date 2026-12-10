@@ -1,14 +1,11 @@
-import Glibc
 internal import NucleusRenderModel
 internal import NucleusCompositorServer  // private framework implementation
 import Tracy
 
 /// Per-output frame-demand orchestration — the Swift owner of frame demand.
 ///
-/// It drives each output's Swift-owned `DisplayLink` directly (no `display_link_*`
-/// crossing) and reads "why another frame is needed" from the Swift shell /
-/// render owners and the retained tree's animation and presentation state.
-/// Reached Swift-direct from the compositor loop.
+/// It asks each output's clock for frames and reads "why another frame is
+/// needed" from the retained tree's animation and presentation state.
 @MainActor
 package final class DisplayFrameDemand {
     private unowned let server: NucleusCompositorServer
@@ -56,113 +53,49 @@ package final class DisplayFrameDemand {
         }
     }
 
-    /// Collect current server render demand across output display links.
+    /// Ask every output for a frame while the tree animates, and until each
+    /// has presented the tree's latest values, so an animation that completes
+    /// on one output's frame reaches the others.
     func sync() {
-        let layout = server.layout
         guard server.outputAvailability == .available,
-            !layout.displays.isEmpty
-        else {
-            return
+            store.hasActiveAnimations || store.presentDirty
+        else { return }
+        for display in server.layout.displays {
+            display.requestRedraw(.animation)
         }
-
-        let animationActive = store.hasActiveAnimations
-        // Outputs stay due until each has presented the scene's latest values,
-        // so an animation that completes on one output's frame reaches the
-        // others; one that already has skips the render.
-        let unpresented = animationActive || store.presentDirty
-        for display in layout.displays {
-            display.displayLink.continuous = DisplayLink.ContinuousDemand(
-                animation: animationActive,
-                notification: false,
-                screenshot: false,
-                background: false)
-            if unpresented {
-                display.requestRedraw(.animation)
-            }
-            emitTimelinePlots(display)
-        }
-    }
-
-    func willSubmit(_ display: Display) {
-        let range = frameRangeName(display)
-        if display.displayLink.submittedFrameOpen {
-            Trace.frameMarkEnd(range)
-            Trace.message(
-                "frame superseded: \(display.displayLink.outputTag)", color: Trace.Color.yellow)
-        }
-        Trace.frameMarkStart(range)
     }
 
     func didSubmit(_ display: Display) {
-        emitTimelinePlots(display)
+        Trace.frameMarkStart(frameRangeName(display))
+        plotClock(display)
     }
 
-    func didPresent(
-        _ display: Display, presentationNs: UInt64, predictedPresentNs: UInt64
-    ) {
+    /// Plot a flip against the vblank its frame aimed at; a frame that
+    /// presented a refresh or more late missed it.
+    func didPresent(_ display: Display, presentationNs: UInt64, targetNs: UInt64?) {
         Trace.frameMarkEnd(frameRangeName(display))
-        let errorNs = Int64(bitPattern: presentationNs) - Int64(bitPattern: predictedPresentNs)
-        Trace.plot(plotName(display, "predict_err_ms"), Double(errorNs) / 1_000_000.0)
-        if errorNs > Int64(clamping: display.displayLink.refreshIntervalNs) {
-            Trace.message("missed vblank: \(display.displayLink.outputTag)", color: Trace.Color.red)
+        if let targetNs {
+            let errorNs = Int64(bitPattern: presentationNs) - Int64(bitPattern: targetNs)
+            Trace.plot(plotName(display, "target_error_ms"), Double(errorNs) / 1_000_000.0)
         }
-        emitTimelinePlots(display)
+        plotClock(display)
     }
 
-    private func emitTimelinePlots(_ display: Display) {
-        let link = display.displayLink
-        let sample = link.sampleTimeline()
-        let redraw = display.sampleRedrawMetrics()
-        let now = monotonicNowNs()
-        let remaining = Int64(bitPattern: sample.deadlineNs) - Int64(bitPattern: now)
-        Trace.plot(plotName(display, "budget_remaining_ms"), Double(remaining) / 1_000_000.0)
+    private func plotClock(_ display: Display) {
+        let clock = display.clock
+        Trace.plot(plotName(display, "lead_ms"), Double(clock.leadNs) / 1_000_000.0)
         Trace.plot(
-            plotName(display, "present_id_outstanding"),
-            sample.lastPresentID >= link.lastAckedPresentID
-                ? sample.lastPresentID - link.lastAckedPresentID : 0)
-        Trace.plot(
-            plotName(display, "refresh_interval_ms"),
-            Double(sample.refreshIntervalNs) / 1_000_000.0)
-        Trace.plot(
-            plotName(display, "redraw_requests"),
-            redraw.redrawRequests)
-        Trace.plot(
-            plotName(display, "redraw_coalesced"),
-            redraw.coalescedRequests)
-        Trace.plot(
-            plotName(display, "scene_author_passes"),
-            redraw.sceneAuthorPasses)
-        Trace.plot(
-            plotName(display, "render_without_submission"),
-            redraw.renderPassesWithoutSubmission)
-        for (index, count) in redraw.coalescedByReason.enumerated() {
-            Trace.plot(
-                plotName(
-                    display,
-                    "coalesced_reason_\(index)"),
-                count)
-        }
-        for (index, residenceNs) in redraw.stateResidenceNs.enumerated() {
-            Trace.plot(
-                plotName(
-                    display,
-                    "state_\(index)_seconds"),
-                Double(residenceNs)
-                    / 1_000_000_000.0)
-        }
+            plotName(display, "composition_cost_ms"),
+            Double(clock.compositionCostNs) / 1_000_000.0)
+        Trace.plot(plotName(display, "refresh_interval_ms"), Double(clock.refreshNs) / 1_000_000.0)
+        Trace.plot(plotName(display, "missed_frames"), clock.missedFrames)
     }
 
     private func plotName(_ display: Display, _ metric: String) -> String {
-        "swift.frame.\(display.displayLink.outputTag).\(metric)"
+        "swift.frame.\(display.name).\(metric)"
     }
 
     private func frameRangeName(_ display: Display) -> String {
-        "swift.frame.\(display.displayLink.outputTag)"
-    }
-
-    private func monotonicNowNs() -> UInt64 {
-        var ts = timespec(tv_sec: 0, tv_nsec: 0)
-        unsafe clock_gettime(CLOCK_MONOTONIC, &ts)
-        return UInt64(ts.tv_sec) &* 1_000_000_000 &+ UInt64(ts.tv_nsec)
+        "swift.frame.\(display.name)"
     }
 }

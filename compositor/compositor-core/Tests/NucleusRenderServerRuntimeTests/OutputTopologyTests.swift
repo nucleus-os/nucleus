@@ -30,7 +30,7 @@ private final class Topology {
         wayland = WaylandRuntime(server: server, windowManager: windowManager)
         wayland.activateRouter(
             author: WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() }))
-        backend = VirtualOutputBackend(server: server, store: store)
+        backend = VirtualOutputBackend(server: server, store: store, startNs: 1_000_000_000)
         frameDemand = DisplayFrameDemand(server: server, store: store)
         owner = OutputTopology(
             defaultScale: 1, server: server, windowManager: windowManager,
@@ -337,6 +337,7 @@ private final class RecordingSink: OutputPresentationSink {
     ) {
         discarded.append(submissionID)
     }
+    func outputCursorPresented(outputID _: UInt64, presentationNs _: UInt64) {}
 }
 
 @MainActor
@@ -353,7 +354,7 @@ private final class RecordingSink: OutputPresentationSink {
         return transaction
     }
 
-    @Test func aFrameReportsTheSurfacesItsPlanSamplesAndPresentsAtItsTarget() {
+    @Test func aFrameReportsTheSurfacesItsPlanSamplesAndFlipsAtTheNextVblank() {
         let topology = Topology()
         let sink = RecordingSink()
         topology.backend.presentationSink = sink
@@ -374,11 +375,13 @@ private final class RecordingSink: OutputPresentationSink {
         // Every output presented the scene, so the tree has nothing pending.
         #expect(!topology.store.presentDirty)
 
-        // Nothing presents before its target; then each at its target.
-        topology.backend.advance(toNanoseconds: 999_000_000)
+        // Each frame flips at the first vblank of its output's grid after its
+        // commit; the grid starts at the backend's start.
+        let vblank: UInt64 = 1_000_000_000 + 16_666_667
+        topology.backend.advance(toNanoseconds: vblank - 1)
         #expect(sink.presented.isEmpty)
-        topology.backend.advance(toNanoseconds: 1_000_000_000)
-        #expect(sink.presented.map(\.presentationNs) == [1_000_000_000, 1_000_000_000])
+        topology.backend.advance(toNanoseconds: vblank)
+        #expect(sink.presented.map(\.presentationNs) == [vblank, vblank])
         #expect(
             Set(sink.presented.map(\.submissionID)) == Set(sink.submitted.map(\.submissionID)))
 

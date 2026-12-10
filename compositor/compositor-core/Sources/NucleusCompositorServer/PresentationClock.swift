@@ -1,0 +1,290 @@
+/// Why an output needs a frame.
+package struct RedrawReasons: OptionSet, Sendable, Equatable {
+    package let rawValue: UInt16
+    package init(rawValue: UInt16) { self.rawValue = rawValue }
+
+    package static let surfaceDamage = Self(rawValue: 1 << 0)
+    package static let animation = Self(rawValue: 1 << 1)
+    package static let cursor = Self(rawValue: 1 << 2)
+    package static let shellOverlay = Self(rawValue: 1 << 3)
+    package static let outputChange = Self(rawValue: 1 << 4)
+    package static let screencopy = Self(rawValue: 1 << 5)
+    package static let lockTransition = Self(rawValue: 1 << 6)
+    package static let recovery = Self(rawValue: 1 << 7)
+    /// Work due at a time, such as a layout transaction's timeout.
+    package static let timer = Self(rawValue: 1 << 8)
+}
+
+/// One output's frame clock: when its next frame presents, and when the
+/// compositor must start composing it to make that presentation.
+///
+/// The clock keeps the output's vblank grid: the mode's period, phased by
+/// each flip's kernel timestamp. A frame aims at the first vblank whose
+/// repaint deadline has not passed. The deadline is that vblank less the
+/// measured composition cost and a commit margin, and the compositor
+/// composes at it: client commits applied before the deadline appear in the
+/// frame, later ones wait for the next. Under variable refresh the target is
+/// the earliest moment the panel accepts after the last flip, or the moment
+/// the frame can be ready, whichever is later.
+///
+/// Every time is an argument, on `CLOCK_MONOTONIC`, so the clock behaves
+/// identically under a session's time and a test's stepped time.
+package struct PresentationClock: Sendable {
+    /// What the output's pipeline holds between a commit and its flip. KMS
+    /// takes one commit per CRTC in flight.
+    package enum Flight: Sendable, Equatable {
+        /// A composed frame aimed at `targetNs`, composed from `latchNs`.
+        case frame(serial: UInt64, targetNs: UInt64, latchNs: UInt64)
+        /// The cursor plane alone.
+        case cursor
+    }
+
+    /// The time between a frame's commit and the vblank it must catch,
+    /// beyond its composition.
+    package static let commitMarginNs: UInt64 = 1_000_000
+
+    /// The mode's refresh period; under variable refresh, the shortest
+    /// interval the panel accepts.
+    package private(set) var refreshNs: UInt64
+    /// Whether the output presents when a frame is ready rather than on the
+    /// mode's fixed grid.
+    package private(set) var variableRefresh = false
+    /// The latest flip's timestamp, which phases the grid. Nil until the
+    /// first flip after a mode is set.
+    package private(set) var lastFlipNs: UInt64?
+    /// The decaying maximum of recent latch-to-flip-ready times.
+    package private(set) var compositionCostNs: UInt64 = 0
+    /// What the next frame must show.
+    package private(set) var demand: RedrawReasons = []
+    /// The earliest time a timer wants a frame composed at or after.
+    package private(set) var timerNs: UInt64?
+    /// The armed frame: the presentation it aims at and when to compose it.
+    package private(set) var armed: (targetNs: UInt64, tickNs: UInt64)?
+    /// The frame being composed: when it latched and what it aims at.
+    package private(set) var composing: (latchNs: UInt64, targetNs: UInt64)?
+    /// The commit awaiting its flip.
+    package private(set) var flight: Flight?
+    /// Whether the output is withheld from presentation, as across a VT
+    /// switch.
+    package private(set) var suspended = false
+    /// Whether the cursor moved while the pipeline was busy.
+    package private(set) var cursorPending = false
+    /// The serial of the last frame submitted; zero before the first.
+    package private(set) var submittedSerial: UInt64 = 0
+    /// The serial of the last frame presented.
+    package private(set) var presentedSerial: UInt64 = 0
+    /// Frames that presented a vblank or more later than the one they aimed
+    /// at on the grid.
+    package private(set) var missedFrames: UInt64 = 0
+
+    package init(refreshNs: UInt64) {
+        self.refreshNs = max(refreshNs, 1)
+    }
+
+    // MARK: Timing
+
+    /// How far ahead of its vblank a frame is composed: the composition cost
+    /// plus the commit margin, at least the margin and at most one refresh.
+    package var leadNs: UInt64 {
+        min(max(compositionCostNs &+ Self.commitMarginNs, Self.commitMarginNs), refreshNs)
+    }
+
+    /// When the clock next composes a frame, nil when nothing is armed.
+    package var nextTickNs: UInt64? { armed?.tickNs }
+
+    /// Whether the output has nothing to compose, compose, or present.
+    package var isIdle: Bool {
+        demand.isEmpty && timerNs == nil && armed == nil && composing == nil
+            && flight == nil
+    }
+
+    /// Whether a frame is wanted, armed, or being composed.
+    package var hasDemand: Bool {
+        !demand.isEmpty || armed != nil || composing != nil
+    }
+
+    /// The first presentation a frame composed no earlier than `notBeforeNs`
+    /// can make.
+    package func target(composingNoEarlierThan notBeforeNs: UInt64) -> UInt64 {
+        let earliest = notBeforeNs &+ leadNs
+        guard let phase = lastFlipNs else { return earliest }
+        if variableRefresh { return max(earliest, phase &+ refreshNs) }
+        guard earliest > phase else { return phase &+ refreshNs }
+        let periods = (earliest - phase + refreshNs - 1) / refreshNs
+        return phase &+ periods &* refreshNs
+    }
+
+    // MARK: Mode
+
+    /// A new mode: its period replaces the old one, and the grid waits for
+    /// the next flip to phase it.
+    package mutating func setRefresh(_ refreshNs: UInt64, nowNs: UInt64) {
+        let refreshNs = max(refreshNs, 1)
+        guard refreshNs != self.refreshNs else { return }
+        self.refreshNs = refreshNs
+        lastFlipNs = nil
+        rearm(nowNs: nowNs)
+    }
+
+    /// Present on the mode's fixed grid, or as soon as a frame is ready.
+    package mutating func setVariableRefresh(_ enabled: Bool, nowNs: UInt64) {
+        guard enabled != variableRefresh else { return }
+        variableRefresh = enabled
+        rearm(nowNs: nowNs)
+    }
+
+    // MARK: Demand
+
+    /// Ask for a frame showing `reasons`, armed for the first vblank whose
+    /// deadline `nowNs` has not passed.
+    package mutating func request(_ reasons: RedrawReasons, nowNs: UInt64) {
+        guard !reasons.isEmpty else { return }
+        demand.formUnion(reasons)
+        arm(nowNs: nowNs)
+    }
+
+    /// Ask for a frame composed at the first deadline at or after `atNs`.
+    package mutating func wake(atNs: UInt64, nowNs: UInt64) {
+        timerNs = min(timerNs ?? .max, atNs)
+        arm(nowNs: nowNs)
+    }
+
+    /// Compose the armed frame if its deadline has come. Returns the
+    /// presentation it aims at.
+    package mutating func tick(nowNs: UInt64) -> UInt64? {
+        guard let frame = armed, nowNs >= frame.tickNs else { return nil }
+        armed = nil
+        composing = (nowNs, frame.targetNs)
+        demand = []
+        if let timer = timerNs, timer <= nowNs { timerNs = nil }
+        return frame.targetNs
+    }
+
+    /// The composed frame was committed. Returns its serial.
+    package mutating func submitted() -> UInt64 {
+        let frame = composing ?? (0, 0)
+        composing = nil
+        submittedSerial &+= 1
+        flight = .frame(serial: submittedSerial, targetNs: frame.targetNs, latchNs: frame.latchNs)
+        // The commit carries the cursor where it is now.
+        cursorPending = false
+        return submittedSerial
+    }
+
+    /// Composition ended; a frame with nothing new to show commits nothing.
+    package mutating func finishComposing(nowNs: UInt64) {
+        guard composing != nil else { return }
+        composing = nil
+        arm(nowNs: nowNs)
+    }
+
+    // MARK: Flips
+
+    /// The committed frame presented at `presentationNs`. `readyNs` is when
+    /// it was ready to flip: its commit, or its render's completion if
+    /// later.
+    package mutating func presented(
+        atNs presentationNs: UInt64, readyNs: UInt64?, nowNs: UInt64
+    ) {
+        guard case .frame(let serial, let targetNs, let latchNs) = flight else { return }
+        flight = nil
+        presentedSerial = max(presentedSerial, serial)
+        // A frame aimed before the grid had a phase guessed its vblank.
+        if lastFlipNs != nil, presentationNs > targetNs &+ refreshNs / 2 { missedFrames &+= 1 }
+        lastFlipNs = presentationNs
+        if let readyNs, readyNs >= latchNs {
+            // A decaying maximum: one slow frame raises the lead at once, and
+            // it relaxes by an eighth a frame as frames get cheaper.
+            compositionCostNs = max(readyNs - latchNs, compositionCostNs - compositionCostNs / 8)
+        }
+        arm(nowNs: nowNs)
+    }
+
+    /// The committed frame flipped without a usable timestamp: the grid keeps
+    /// its phase, and the frame's content is composed again.
+    package mutating func discarded(nowNs: UInt64) {
+        guard case .frame = flight else { return }
+        flight = nil
+        demand.insert(.surfaceDamage)
+        arm(nowNs: nowNs)
+    }
+
+    // MARK: The cursor
+
+    /// The pointer moved. Returns whether to commit the cursor plane now:
+    /// the pipeline is free and no frame is due before the next vblank to
+    /// carry it. While a commit is in flight the cursor waits for its flip.
+    package mutating func cursorMoved(nowNs: UInt64) -> Bool {
+        guard !suspended else { return false }
+        if flight != nil || composing != nil {
+            cursorPending = true
+            return false
+        }
+        if let frame = armed, frame.tickNs <= nowNs &+ refreshNs { return false }
+        return true
+    }
+
+    /// The cursor plane was committed alone.
+    package mutating func cursorCommitted() {
+        cursorPending = false
+        flight = .cursor
+    }
+
+    /// The cursor-only commit flipped at `presentationNs`.
+    package mutating func cursorPresented(atNs presentationNs: UInt64, nowNs: UInt64) {
+        guard case .cursor = flight else { return }
+        flight = nil
+        lastFlipNs = presentationNs
+        arm(nowNs: nowNs)
+    }
+
+    /// After a flip: whether the cursor that moved during it commits now.
+    /// A frame due before the next vblank carries it instead.
+    package mutating func takeCursorCommit(nowNs: UInt64) -> Bool {
+        guard cursorPending, flight == nil, composing == nil, !suspended else { return false }
+        cursorPending = false
+        if let frame = armed, frame.tickNs <= nowNs &+ refreshNs { return false }
+        return true
+    }
+
+    // MARK: Suspension
+
+    /// Withhold the output from presentation. Its demand waits for resume;
+    /// any commit in flight is abandoned with the pipeline.
+    package mutating func suspend() {
+        suspended = true
+        armed = nil
+        composing = nil
+        flight = nil
+        cursorPending = false
+    }
+
+    /// Present again: the grid waits for the first flip, and a frame repaints
+    /// the output.
+    package mutating func resume(nowNs: UInt64) {
+        suspended = false
+        lastFlipNs = nil
+        request(.recovery, nowNs: nowNs)
+    }
+
+    // MARK: Arming
+
+    private mutating func rearm(nowNs: UInt64) {
+        armed = nil
+        arm(nowNs: nowNs)
+    }
+
+    private mutating func arm(nowNs: UInt64) {
+        guard !suspended, armed == nil, composing == nil, flight == nil else { return }
+        let notBefore: UInt64
+        if !demand.isEmpty {
+            notBefore = nowNs
+        } else if let timer = timerNs {
+            notBefore = max(nowNs, timer)
+        } else {
+            return
+        }
+        let target = target(composingNoEarlierThan: notBefore)
+        armed = (target, target - leadNs)
+    }
+}

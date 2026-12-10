@@ -64,7 +64,7 @@ import WaylandServerDispatch
         // client, preserving one interpretation of subsequent key codes.
         hasKeymap =
             format == 1
-            && host?.inputHost?.installVirtualKeymap(
+            && host?.input?.installVirtualKeymap(
                 descriptor: fd.rawValue,
                 size: size) == true
         if !hasKeymap {
@@ -99,7 +99,7 @@ import WaylandServerDispatch
         group: UInt32
     ) {
         guard requireKeymap(request) else { return }
-        host?.inputHost?.dispatch.applySyntheticModifiers(
+        host?.input?.applySyntheticModifiers(
             depressed: mods_depressed,
             latched: mods_latched,
             locked: mods_locked,
@@ -122,7 +122,7 @@ import WaylandServerDispatch
     }
 
     private func dispatchKey(_ key: UInt32, pressed: Bool, time: UInt32) {
-        guard let dispatch = host?.inputHost?.dispatch else { return }
+        guard let dispatch = host?.input else { return }
         var event = WireEventRecord(
             kind: pressed ? .keyDown : .keyUp,
             flags: dispatch.streamFlags,
@@ -229,7 +229,7 @@ import WaylandServerDispatch
         dx: Double,
         dy: Double
     ) {
-        guard dx.isFinite, dy.isFinite, let dispatch = host?.inputHost?.dispatch else { return }
+        guard dx.isFinite, dy.isFinite, let dispatch = host?.input else { return }
         let snapshot = dispatch.currentSnapshot()
         var event = pointerRecord(
             kind: snapshot.dragKind,
@@ -254,7 +254,7 @@ import WaylandServerDispatch
     ) {
         guard x_extent > 0, y_extent > 0,
             x <= x_extent, y <= y_extent,
-            let dispatch = host?.inputHost?.dispatch
+            let dispatch = host?.input
         else { return }
         let bounds = absoluteBounds(dispatch: dispatch)
         let width = max(0, bounds.maxX - bounds.minX)
@@ -339,7 +339,7 @@ import WaylandServerDispatch
     }
 
     func frame(_ request: WaylandRequest<ZwlrVirtualPointerV1Server>) {
-        host?.inputHost?.dispatch.deliverPointerFrame()
+        host?.input?.deliverPointerFrame()
     }
 
     func destroy(_ request: WaylandRequest<ZwlrVirtualPointerV1Server>) {
@@ -358,7 +358,7 @@ import WaylandServerDispatch
             request.postError(.invalidAxis, message: "invalid virtual-pointer axis")
             return
         }
-        guard let dispatch = host?.inputHost?.dispatch else { return }
+        guard let dispatch = host?.input else { return }
         var event = pointerRecord(
             kind: .scrollWheel,
             time: time,
@@ -373,7 +373,7 @@ import WaylandServerDispatch
     }
 
     private func dispatchButton(_ button: UInt32, pressed: Bool, time: UInt32) {
-        guard let dispatch = host?.inputHost?.dispatch else { return }
+        guard let dispatch = host?.input else { return }
         let kind: WireEventKind
         switch button {
         case btnLeft: kind = pressed ? .leftMouseDown : .leftMouseUp

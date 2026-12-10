@@ -14,9 +14,14 @@ internal import NucleusTypes
 /// through the renderer a session uses, and a capture reads its pixels back.
 /// Without one, each frame samples exactly what its frame plan composes: the
 /// backend reports the client surfaces that plan reads, so frame callbacks
-/// and presentation feedback still follow what a frame shows. Either way a
-/// submitted frame presents when the backend's clock reaches its target: a
-/// test steps the clock, a headless run drives it with monotonic time.
+/// and presentation feedback still follow what a frame shows.
+///
+/// Each output flips on its own vblank grid: its refresh period, phased from
+/// the backend's start. A frame is ready its output's composition cost after
+/// it is composed and presents at the first vblank after that, or under
+/// variable refresh as soon as it is ready and a refresh after the last
+/// flip. A test steps the backend's time; a run that follows real time
+/// advances it to `CLOCK_MONOTONIC`.
 @MainActor
 package final class VirtualOutputBackend: OutputBackend {
     /// An output's hardware, as a test declares it.
@@ -33,12 +38,21 @@ package final class VirtualOutputBackend: OutputBackend {
         package var physicalWidthMM: Int32
         package var physicalHeightMM: Int32
         package var adaptiveSyncCapable: Bool
+        /// How far the output's vblanks lie after the backend's start.
+        package var phaseOffsetNs: UInt64
+        /// How long a frame takes from composition until it is ready to flip,
+        /// added to what the GPU measurably takes when the backend composites
+        /// through a renderer.
+        package var compositionCostNs: UInt64
+        /// Whether the output shows the cursor on a hardware plane.
+        package var cursorPlane: Bool
 
         package init(
             id: UInt64, name: String? = nil, make: String = "", model: String = "",
             serial: String = "", pixelWidth: UInt32, pixelHeight: UInt32,
             refreshMhz: Int32 = 60_000, physicalWidthMM: Int32 = 600,
-            physicalHeightMM: Int32 = 340, adaptiveSyncCapable: Bool = false
+            physicalHeightMM: Int32 = 340, adaptiveSyncCapable: Bool = false,
+            phaseOffsetNs: UInt64 = 0, compositionCostNs: UInt64 = 0, cursorPlane: Bool = true
         ) {
             self.id = id
             self.name = name ?? "Virtual-\(id)"
@@ -51,7 +65,37 @@ package final class VirtualOutputBackend: OutputBackend {
             self.physicalWidthMM = physicalWidthMM
             self.physicalHeightMM = physicalHeightMM
             self.adaptiveSyncCapable = adaptiveSyncCapable
+            self.phaseOffsetNs = phaseOffsetNs
+            self.compositionCostNs = compositionCostNs
+            self.cursorPlane = cursorPlane
         }
+
+        /// The output's refresh period, as its `OutputState` reports it.
+        package var refreshNs: UInt64 {
+            let milliHz = UInt64(max(refreshMhz, 1))
+            return (1_000_000_000_000 &+ milliHz / 2) / milliHz
+        }
+    }
+
+    /// A commit awaiting its flip.
+    private struct Flight {
+        /// The frame's submission; nil for the cursor plane alone.
+        var submissionID: UInt64?
+        var targetNs: UInt64
+        var readyNs: UInt64
+        var presentationNs: UInt64
+        var variableRefresh: Bool
+    }
+
+    /// A commit of the cursor plane alone.
+    package struct CursorCommit: Sendable, Equatable {
+        package var outputID: UInt64
+        /// When the commit was made.
+        package var commitNs: UInt64
+        /// When it flipped; nil while in flight.
+        package var presentationNs: UInt64?
+        package var x: Double
+        package var y: Double
     }
 
     private struct Attached {
@@ -61,8 +105,12 @@ package final class VirtualOutputBackend: OutputBackend {
         /// The store revision this output last presented, nil before its
         /// first frame.
         var presentedRevision: UInt64?
-        /// The frame submitted and not yet presented: its id and target.
-        var inFlight: (submissionID: UInt64, targetNs: UInt64)?
+        /// The commit awaiting its flip.
+        var inFlight: Flight?
+        /// The latest flip.
+        var lastFlipNs: UInt64?
+        /// Where the output's cursor plane last committed the cursor.
+        var presentedCursor: (x: Double, y: Double)?
         var sequence: UInt64 = 0
     }
 
@@ -84,17 +132,28 @@ package final class VirtualOutputBackend: OutputBackend {
     package var failingAttaches: Set<UInt64> = []
     /// What the next retirement reports; it then returns to `.complete`.
     package var nextRetirement: RendererRetirementResult = .complete
-    /// The backend's clock, in nanoseconds on `CLOCK_MONOTONIC`.
-    package private(set) var nowNs: UInt64 = 0
+    /// The backend's time, on `CLOCK_MONOTONIC`.
+    package private(set) var nowNs: UInt64
+    /// Where every output's vblank grid starts.
+    package let startNs: UInt64
+    /// Every commit of a cursor plane alone, oldest first.
+    package private(set) var cursorCommits: [CursorCommit] = []
     /// How many times each output was attached: one modeset each.
     package private(set) var modesets: [UInt64: Int] = [:]
 
     /// - Parameters:
     ///   - server: The server whose render service a brought-up backend is.
     ///   - store: The retained tree whose frames this backend presents.
-    package init(server: NucleusCompositorServer, store: RetainedTreeStore) {
+    ///   - startNs: The backend's time at start; `CLOCK_MONOTONIC` now
+    ///     unless a test fixes it.
+    package init(
+        server: NucleusCompositorServer, store: RetainedTreeStore, startNs: UInt64? = nil
+    ) {
         self.server = server
         self.store = store
+        let start = startNs ?? Self.monotonicNowNs()
+        self.startNs = start
+        self.nowNs = start
     }
 
     /// Composite on the DRM render node at `path` from now on, making its
@@ -215,10 +274,10 @@ package final class VirtualOutputBackend: OutputBackend {
             guard let output = attached.removeValue(forKey: id) else { continue }
             applied.remove(id)
             presenter?.detach(id)
-            if let frame = output.inFlight {
+            if let submissionID = output.inFlight?.submissionID {
                 presentationSink?.outputPresentationDiscarded(
                     outputID: id, outputGeneration: output.generation,
-                    submissionID: frame.submissionID)
+                    submissionID: submissionID)
             }
         }
         return .complete
@@ -285,8 +344,16 @@ package final class VirtualOutputBackend: OutputBackend {
             guard applied.contains(id), var output = attached[id], output.inFlight == nil
             else { continue }
             store.evaluateAnimations(atPresentationNs: targetNs)
-            guard output.presentedRevision != store.revision || lockComposition != nil
+            // A frame carries the cursor plane where the pointer is now.
+            let cursor = (x: server.events.cursorX, y: server.events.cursorY)
+            let cursorMoved =
+                showsCursorOnPlane(outputID: id)
+                && (output.presentedCursor.map { $0 != cursor } ?? true)
+            guard
+                output.presentedRevision != store.revision || lockComposition != nil
+                    || cursorMoved
             else { continue }
+            if showsCursorOnPlane(outputID: id) { output.presentedCursor = cursor }
             let attachment = output.attachment
             let lockContexts = lockComposition.map {
                 Set(($0[id] ?? []).map { ContextID(raw: $0) })
@@ -303,7 +370,7 @@ package final class VirtualOutputBackend: OutputBackend {
                 lockContexts: lockContexts)
             let submissionID = nextSubmissionID
             nextSubmissionID &+= 1
-            output.inFlight = (submissionID, targetNs)
+            output.inFlight = flight(of: output, submissionID: submissionID, targetNs: targetNs)
             output.presentedRevision = store.revision
             attached[id] = output
             submitted = true
@@ -313,7 +380,7 @@ package final class VirtualOutputBackend: OutputBackend {
             presentationSink?.outputSubmitted(
                 OutputSubmission(
                     outputID: id, outputGeneration: output.generation,
-                    submissionID: submissionID, targetPresentationNs: targetNs,
+                    submissionID: submissionID,
                     sampledIOSurfaceIDs: sampled,
                     directScanout: false))
         }
@@ -330,44 +397,137 @@ package final class VirtualOutputBackend: OutputBackend {
             guard applied.contains(id), var output = attached[id], output.inFlight == nil
             else { continue }
             store.evaluateAnimations(atPresentationNs: targetNs)
+            // The frame is ready when the GPU finishes it: the real
+            // composition cost, on the backend's time.
+            let composeStart = Self.monotonicNowNs()
             guard let frame = presenter.render(outputIDs: [id]).first else { continue }
+            presenter.renderer.waitForGpuIdle()
+            let measuredCostNs = Self.monotonicNowNs() &- composeStart
             let submissionID = nextSubmissionID
             nextSubmissionID &+= 1
-            output.inFlight = (submissionID, targetNs)
+            output.inFlight = flight(
+                of: output, submissionID: submissionID, targetNs: targetNs,
+                measuredCostNs: measuredCostNs)
             attached[id] = output
             submitted = true
             presentationSink?.outputSubmitted(
                 OutputSubmission(
                     outputID: id, outputGeneration: output.generation,
-                    submissionID: submissionID, targetPresentationNs: targetNs,
+                    submissionID: submissionID,
                     sampledIOSurfaceIDs: frame.sampledIOSurfaceIDs,
                     directScanout: false))
         }
         return submitted
     }
 
+    // MARK: The cursor plane
+
+    package func showsCursorOnPlane(outputID: UInt64) -> Bool {
+        attached[outputID]?.output.cursorPlaneID != 0 && declared[outputID]?.cursorPlane == true
+    }
+
+    package func commitCursor(outputID: UInt64, x: Double, y: Double) -> Bool {
+        guard showsCursorOnPlane(outputID: outputID), applied.contains(outputID),
+            var output = attached[outputID], output.inFlight == nil
+        else { return false }
+        let presentationNs = nextVblank(of: output, after: nowNs)
+        output.inFlight = Flight(
+            submissionID: nil, targetNs: presentationNs, readyNs: nowNs,
+            presentationNs: presentationNs, variableRefresh: false)
+        output.presentedCursor = (x, y)
+        attached[outputID] = output
+        cursorCommits.append(
+            CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, x: x, y: y))
+        return true
+    }
+
     // MARK: The clock
 
-    /// Advance the clock to `nanoseconds`, presenting every submitted frame
-    /// whose target it reaches, at its target, earliest first.
-    package func advance(toNanoseconds nanoseconds: UInt64) {
-        nowNs = max(nowNs, nanoseconds)
-        presenter?.releaseCompletedWork()
-        let due = attached.compactMap { id, output -> (UInt64, UInt64)? in
-            guard let frame = output.inFlight, frame.targetNs <= nowNs else { return nil }
-            return (id, frame.targetNs)
+    /// The first vblank of `output`'s grid after `nanoseconds`: a commit
+    /// made on a vblank misses it, as with KMS.
+    private func nextVblank(of output: Attached, after nanoseconds: UInt64) -> UInt64 {
+        let declared = self.declared[output.output.id]
+        let period = declared?.refreshNs ?? 16_666_667
+        let phase = startNs &+ (declared?.phaseOffsetNs ?? 0)
+        guard nanoseconds >= phase else { return phase }
+        return phase &+ ((nanoseconds - phase) / period &+ 1) &* period
+    }
+
+    /// Where a frame composed now on `output` flips: the first vblank after
+    /// it is ready, or under variable refresh as soon as it is ready and a
+    /// refresh after the last flip.
+    private func flight(
+        of output: Attached, submissionID: UInt64, targetNs: UInt64, measuredCostNs: UInt64 = 0
+    ) -> Flight {
+        let declared = self.declared[output.output.id]
+        let readyNs = nowNs &+ (declared?.compositionCostNs ?? 0) &+ measuredCostNs
+        let variableRefresh = adaptiveSyncEnabled(outputID: output.output.id)
+        let presentationNs: UInt64
+        if variableRefresh {
+            let earliest = output.lastFlipNs.map { $0 &+ (declared?.refreshNs ?? 0) } ?? readyNs
+            presentationNs = max(readyNs, earliest)
+        } else {
+            presentationNs = nextVblank(of: output, after: readyNs)
         }
-        for (id, targetNs) in due.sorted(by: { $0.1 < $1.1 }) {
-            guard var output = attached[id], let frame = output.inFlight else { continue }
+        return Flight(
+            submissionID: submissionID, targetNs: targetNs, readyNs: readyNs,
+            presentationNs: presentationNs, variableRefresh: variableRefresh)
+    }
+
+    /// When the next commit in flight flips, among `outputIDs` (nil: every
+    /// output).
+    package func nextFlipNs(outputIDs: Set<UInt64>? = nil) -> UInt64? {
+        attached.compactMap { id, output in
+            guard outputIDs?.contains(id) ?? true else { return nil }
+            return output.inFlight?.presentationNs
+        }.min()
+    }
+
+    /// Advance the backend's time to `nanoseconds`, flipping every commit
+    /// whose vblank it reaches, at that vblank, earliest first.
+    package func advance(toNanoseconds nanoseconds: UInt64) {
+        presenter?.releaseCompletedWork()
+        while let (id, flip) = attached.compactMap({ id, output -> (UInt64, Flight)? in
+            guard let flight = output.inFlight, flight.presentationNs <= nanoseconds else {
+                return nil
+            }
+            return (id, flight)
+        }).min(by: { $0.1.presentationNs < $1.1.presentationNs }) {
+            nowNs = max(nowNs, flip.presentationNs)
+            guard var output = attached[id] else { continue }
             output.inFlight = nil
+            output.lastFlipNs = flip.presentationNs
             output.sequence &+= 1
             attached[id] = output
-            presentationSink?.outputPresented(
-                OutputPresentation(
-                    outputID: id, outputGeneration: output.generation,
-                    submissionID: frame.submissionID, presentationNs: targetNs,
-                    sequence: output.sequence, variableRefresh: false))
+            if let submissionID = flip.submissionID {
+                presentationSink?.outputPresented(
+                    OutputPresentation(
+                        outputID: id, outputGeneration: output.generation,
+                        submissionID: submissionID, presentationNs: flip.presentationNs,
+                        sequence: output.sequence, variableRefresh: flip.variableRefresh,
+                        readyNs: flip.readyNs))
+            } else {
+                if let index = cursorCommits.lastIndex(where: {
+                    $0.outputID == id && $0.presentationNs == nil
+                }) {
+                    cursorCommits[index].presentationNs = flip.presentationNs
+                }
+                presentationSink?.outputCursorPresented(
+                    outputID: id, presentationNs: flip.presentationNs)
+            }
         }
+        nowNs = max(nowNs, nanoseconds)
+    }
+
+    /// Follow real time: advance to `CLOCK_MONOTONIC` now.
+    package func advanceToMonotonicNow() {
+        advance(toNanoseconds: Self.monotonicNowNs())
+    }
+
+    private static func monotonicNowNs() -> UInt64 {
+        var now = timespec()
+        unsafe clock_gettime(CLOCK_MONOTONIC, &now)
+        return UInt64(now.tv_sec) &* 1_000_000_000 &+ UInt64(now.tv_nsec)
     }
 }
 

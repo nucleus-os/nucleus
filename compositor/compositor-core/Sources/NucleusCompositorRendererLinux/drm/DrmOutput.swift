@@ -120,6 +120,9 @@ final class DrmOutput {
     /// framebuffer the kernel is still scanning out.
     private var frontScanout: AnyObject?
     private var pendingScanout: AnyObject?
+    /// Whether the commit awaiting its flip carries the cursor plane alone,
+    /// leaving the front framebuffer scanned out.
+    private(set) var pendingCursorOnly = false
 
     init(
         device: DrmDeviceLifetime,
@@ -452,6 +455,24 @@ final class DrmOutput {
         return rc
     }
 
+    /// Commit the cursor plane alone, leaving the primary plane's framebuffer
+    /// scanned out: a nonblocking commit with a page-flip event, after which
+    /// the CRTC takes no other commit until it flips. Returns libdrm's
+    /// result.
+    func commitCursor(_ cursor: CursorCommitState) -> Int32 {
+        guard lifecycleState == .active, cursorPlaneId != 0 else { return -EBUSY }
+        guard var builder = AtomicRequestBuilder() else { return -EINVAL }
+        addCursorPlaneState(into: &builder, cursor: cursor)
+        let flags = UInt32(DRM_MODE_PAGE_FLIP_EVENT) | drmModeAtomicNonblock
+        let userData = unsafe flipToken.commitUserData()
+        let rc = unsafe builder.commit(fd: deviceFd, flags: flags, userData: userData)
+        if rc == 0 {
+            lifecycleState = .pageFlipPending
+            pendingCursorOnly = true
+        }
+        return rc
+    }
+
     /// Record the kernel borrow created by a successful page-flip commit. Kept
     /// separate from the syscall so the lifecycle and owner retention can be
     /// exercised without DRM hardware.
@@ -462,6 +483,7 @@ final class DrmOutput {
         precondition(lifecycleState.admitsScanoutCommit)
         lifecycleState = .pageFlipPending
         pendingScanout = buffer
+        pendingCursorOnly = false
         vrr.applyAfterCommit(requestedVrr: requestedVrr)
         recovery.resetBusy()
     }
@@ -480,8 +502,12 @@ final class DrmOutput {
         case .disabled, .active, .drainingReady, .deviceLost:
             return false
         }
-        frontScanout = pendingScanout
-        pendingScanout = nil
+        if pendingCursorOnly {
+            pendingCursorOnly = false
+        } else {
+            frontScanout = pendingScanout
+            pendingScanout = nil
+        }
         return true
     }
 

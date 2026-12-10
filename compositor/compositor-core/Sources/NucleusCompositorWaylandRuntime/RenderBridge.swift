@@ -81,9 +81,11 @@ enum RenderBridge {
             && bottom > output.y
     }
 
-    /// Queue only outputs intersecting the cursor's old or new bounds. This keeps
-    /// pointer motion on one display from authoring every unrelated display while
-    /// still updating both sides of a cross-output move.
+    /// Move the cursor on the outputs its old or new bounds intersect, and on
+    /// no other. An output with a cursor plane commits the plane alone at
+    /// once when its pipeline is free; while a commit is in flight the
+    /// cursor follows at its flip, and a frame due before the next vblank
+    /// carries it. An output without one composes a frame at its deadline.
     static func requestCursorFrame(
         server: NucleusCompositorServer,
         previousX: Double? = nil,
@@ -108,8 +110,18 @@ enum RenderBridge {
                 hotspotX: cursor.hotSpotX,
                 hotspotY: cursor.hotSpotY)
         }) {
-            requestFrame(
-                server: server, outputId: display.id, reason: .cursor)
+            guard let plane = server.cursorPlane,
+                plane.showsCursorOnPlane(outputID: display.id)
+            else {
+                requestFrame(server: server, outputId: display.id, reason: .cursor)
+                continue
+            }
+            guard display.clock.cursorMoved(nowNs: display.now()) else { continue }
+            if plane.commitCursor(outputID: display.id, x: currentX, y: currentY) {
+                display.clock.cursorCommitted()
+            } else {
+                requestFrame(server: server, outputId: display.id, reason: .cursor)
+            }
         }
     }
 

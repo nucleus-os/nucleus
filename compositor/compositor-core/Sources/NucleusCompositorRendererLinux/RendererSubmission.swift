@@ -163,6 +163,25 @@ extension DRMScanoutPresenter {
             table: nil, rampSize: 0)
     }
 
+    /// Whether `outputID` shows the cursor on its hardware plane.
+    package func showsCursorOnPlane(outputID: UInt64) -> Bool {
+        guard let plane = bindings[outputID]?.cursorPlane else { return false }
+        return plane.frontFbId != 0
+    }
+
+    /// Commit `outputID`'s cursor plane alone at the current cursor
+    /// position. Returns false when the output is mid-flip, not yet
+    /// scanning out, or the kernel rejects the commit.
+    package func commitCursor(outputID: UInt64) -> Bool {
+        guard backendState.admitsPresentation,
+            let binding = bindings[outputID],
+            let cursor = cursorCommitState(for: binding),
+            binding.drm.commitCursor(cursor) == 0
+        else { return false }
+        cursorPresentDirty.remove(outputID)
+        return true
+    }
+
     package func wantsPresent(
         _ outputID: UInt64
     ) -> Bool {

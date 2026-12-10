@@ -1,5 +1,6 @@
-// InputHost — the Swift owner of the compositor's input backend: the libseat
-// session, the libinput context, the xkb keyboard, and the central InputDispatch.
+// InputHost — the Swift owner of the compositor's input devices: the libseat
+// session and the libinput context. It feeds every device event to the router's
+// InputDispatch, which owns the keymap and routing without needing a seat.
 // It is the input analog of XwaylandHost: the bring-up + reactor loop drive it
 // through ordinary Swift calls, and the reactor loop borrows its seat for
 // DRM-primary opens.
@@ -55,7 +56,6 @@ final class InputHost {
     }
 
     let seat: SeatSession
-    let xkb: XkbKeyboard
     let dispatch: InputDispatch
     private var libinput: LibinputBackend?
     /// DRM connector-hotplug monitor over libinput's udev context. Released before
@@ -73,28 +73,24 @@ final class InputHost {
     private init(
         host: RouterHost,
         seat: SeatSession,
-        xkb: XkbKeyboard,
+        dispatch: InputDispatch,
         configuration: InputConfig
     ) {
         self.host = host
         self.seat = seat
-        self.xkb = xkb
+        self.dispatch = dispatch
         self.inputConfiguration = configuration
-        self.dispatch = InputDispatch(xkb: xkb, host: host)
-        host.server.inputControl = self.dispatch
     }
 
-    /// Open the libseat session + compile the keymap. The session is not active until
-    /// libseat fires enable; `waitForActivation` pumps the FD until it does. Returns
-    /// nil if seatd/logind or xkb is unavailable.
+    /// Open the libseat session feeding `dispatch`. The session is not active
+    /// until libseat fires enable; `waitForActivation` pumps the FD until it
+    /// does. Returns nil if seatd or logind is unavailable.
     static func open(
-        host: RouterHost, configuration: InputConfig = .defaults
+        host: RouterHost, dispatch: InputDispatch, configuration: InputConfig = .defaults
     ) -> InputHost? {
-        guard let seat = SeatSession.open(),
-            let xkb = XkbKeyboard(rules: xkbRules(for: configuration))
-        else { return nil }
+        guard let seat = SeatSession.open() else { return nil }
         let inputHost = InputHost(
-            host: host, seat: seat, xkb: xkb, configuration: configuration)
+            host: host, seat: seat, dispatch: dispatch, configuration: configuration)
         seat.onEnable = { [weak inputHost] in inputHost?.handleSeatEnable() }
         seat.onDisable = { [weak inputHost] in inputHost?.handleSeatDisable() ?? true }
         return inputHost
@@ -152,30 +148,7 @@ final class InputHost {
         // netlink monitor filtered to the "drm" subsystem). Swift owns it now; the
         // reactor borrows its fd and drives `drainDrmHotplug` on readiness.
         drmHotplug = unsafe UdevMonitor(udev: li.udevContext, subsystem: "drm")
-        publishKeymap()
-        return true
-    }
-
-    /// Hand the compiled keymap fd + size to the router seat (Swift owns it now),
-    /// which relays wl_keyboard.keymap to clients. Re-callable at router activation.
-    func publishKeymap() {
-        guard let descriptor = xkb.duplicateKeymapDescriptor(),
-            let seatObj = host.runtime?.seat
-        else { return }
-        seatObj.updateKeymap(
-            descriptor: consume descriptor,
-            size: xkb.keymapSize)
-        // Repeat timing belongs to the same keyboard publication: the seat is
-        // only reachable once the router is active, which is also the first
-        // moment a client could bind a keyboard and read it.
-        seatObj.updateRepeatInfo(
-            rate: Int32(clamping: inputConfiguration.keyboard.repeatRate),
-            delay: Int32(clamping: inputConfiguration.keyboard.repeatDelay))
-    }
-
-    func installVirtualKeymap(descriptor: Int32, size: UInt32) -> Bool {
-        guard xkb.installKeymap(descriptor: descriptor, size: size) else { return false }
-        publishKeymap()
+        dispatch.publishKeymap()
         return true
     }
 
@@ -196,9 +169,7 @@ final class InputHost {
             unsafe InputDeviceConfiguration.apply(
                 configuration, to: record.device)
         }
-        host.runtime?.seat.updateRepeatInfo(
-            rate: Int32(clamping: configuration.keyboard.repeatRate),
-            delay: Int32(clamping: configuration.keyboard.repeatDelay))
+        dispatch.updateKeyboardRepeat(configuration.keyboard)
     }
 
     /// The rule set the keymap should be compiled from. Read at bring-up, where
@@ -279,15 +250,7 @@ final class InputHost {
                 event, snapshot: snapshot, scale: scale, touchSpace: touchSpace)
             unsafe libinput_event_destroy(event)
             for record in batch.records {
-                switch dispatch.dispatch(record, location: .hid) {
-                case .exitRequested:
-                    host.server.sessionControl?.requestExit()
-                    return
-                case .switchVT(let vt):
-                    seat.switchSession(to: vt)
-                default:
-                    break
-                }
+                guard dispatch.dispatchHID(record) else { return }
             }
             if batch.needsPointerFrame { dispatch.deliverPointerFrame() }
         }
@@ -408,22 +371,43 @@ extension WaylandRuntime {
     /// because the xkb rule set is an input to keymap compilation, and the
     /// keymap is built exactly once, before any client can bind a keyboard.
     package func openSeat(configuration: InputConfig = .defaults) -> Bool {
-        guard
+        guard host.input != nil || configureInput(configuration),
+            let dispatch = host.input,
             let inputHost = InputHost.open(
-                host: host, configuration: configuration)
+                host: host, dispatch: dispatch, configuration: configuration)
         else { return false }
         host.inputHost = inputHost
         inputHost.waitForActivation()
         return inputHost.active
     }
 
+    /// Compile the keymap under `configuration` and start routing input,
+    /// with or without a seat: every input source feeds the routing this
+    /// creates. Returns false when the keymap does not compile.
+    package func configureInput(_ configuration: InputConfig = .defaults) -> Bool {
+        guard host.input == nil else { return true }
+        guard let xkb = XkbKeyboard(rules: InputHost.xkbRules(for: configuration)) else {
+            return false
+        }
+        let dispatch = InputDispatch(xkb: xkb, host: host)
+        dispatch.updateKeyboardRepeat(configuration.keyboard)
+        host.input = dispatch
+        host.server.inputControl = dispatch
+        dispatch.publishKeymap()
+        return true
+    }
+
     /// Adopt a configuration after bring-up, applying it to connected devices.
     package func updateInputConfiguration(_ configuration: InputConfig) {
-        host.inputHost?.updateInputConfiguration(configuration)
+        if let inputHost = host.inputHost {
+            inputHost.updateInputConfiguration(configuration)
+        } else {
+            host.input?.updateKeyboardRepeat(configuration.keyboard)
+        }
     }
 
     package func startLibinput() -> Bool { host.inputHost?.startLibinput() ?? false }
-    package func publishKeymap() { host.inputHost?.publishKeymap() }
+    package func publishKeymap() { host.input?.publishKeymap() }
     package var seatFileDescriptor: Int32 { host.inputHost?.seatFd ?? -1 }
     package var libinputFileDescriptor: Int32 { host.inputHost?.libinputFd ?? -1 }
     package func dispatchSeat() { host.inputHost?.dispatchSeat() }
@@ -441,12 +425,13 @@ extension WaylandRuntime {
     }
 
     package func shutdownInput() {
-        if host.server.inputControl === host.inputHost?.dispatch {
+        if host.server.inputControl === host.input {
             host.server.inputControl = nil
         }
         host.inputHost?.cancelGestureSequences()
         host.inputHost?.cancelTabletSequences()
         host.inputHost = nil
+        host.input = nil
     }
 
     package func completeSessionPause() {

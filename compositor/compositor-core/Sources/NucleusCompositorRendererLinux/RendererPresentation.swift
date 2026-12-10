@@ -23,6 +23,7 @@ extension DRMScanoutPresenter {
         guard let binding = bindings[outputID],
             binding.generation == generation
         else { return }
+        let cursorOnly = binding.drm.pendingCursorOnly
         guard binding.drm.notePageFlipComplete() else {
             logRendererDrm(
                 "output \(outputID) generation \(generation): ignored duplicate or late page flip")
@@ -30,6 +31,12 @@ extension DRMScanoutPresenter {
         }
         let normalizedEvent = binding.presentationEvents.accept(
             event, clock: presentationClock)
+        if cursorOnly {
+            if let normalizedEvent {
+                onCursorPresented?(outputID, normalizedEvent.timestampNs)
+            }
+            return
+        }
         let submissionSerial = binding.pendingSubmissionSerial
         let presentationSubmissionID =
             binding.pendingPresentationSubmissionID

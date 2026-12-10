@@ -29,7 +29,7 @@ final class SessionLockGate {
             awaiting.append(
                 AwaitingLockedFrame(
                     outputID: display.id,
-                    threshold: display.displayLink.peekNextPresentID()
+                    threshold: display.clock.submittedSerial &+ 1
                 ))
             RenderBridge.requestFrame(
                 server: host.server,
@@ -38,7 +38,7 @@ final class SessionLockGate {
         }
 
         host.runtime?.seatDriver.sessionLocked()
-        host.inputHost?.dispatch.clearPointerFocus()
+        host.input?.clearPointerFocus()
     }
 
     func end() {
@@ -61,7 +61,7 @@ final class SessionLockGate {
     func noteOutputPresented(outputID: UInt64) {
         guard active, !lockedSent else { return }
         guard let display = host.server.layout.display(id: outputID) else { return }
-        let acked = display.displayLink.lastAckedPresentID
+        let acked = display.clock.presentedSerial
         let live = Set(host.server.layout.displays.map(\.id))
 
         awaiting.removeAll { entry in

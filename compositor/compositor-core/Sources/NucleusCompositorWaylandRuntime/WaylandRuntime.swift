@@ -9,6 +9,7 @@
 
 import Glibc
 package import NucleusCompositorServer
+package import NucleusCompositorServerTypes
 package import NucleusCompositorWindowManager
 package import NucleusCompositorWindowScene
 import NucleusLinuxPrimitives
@@ -148,6 +149,15 @@ package final class WaylandRuntime {
         host.router?.flushClients()
     }
 
+    /// Run one input device's event as a libinput event arrives: through the
+    /// shortcut tap, the pointer and keyboard model, and delivery, closing
+    /// the pointer frame it belongs to when `pointerFrame` is set.
+    package func dispatchInputEvent(_ record: WireEventRecord, pointerFrame: Bool) {
+        guard let input = host.input else { return }
+        guard input.dispatchHID(record) else { return }
+        if pointerFrame { input.deliverPointerFrame() }
+    }
+
     /// Adopt the supervisor-issued Wayland endpoint for the current shell
     /// generation. Synthetic-input globals are visible only on this exact
     /// managed client connection.
@@ -202,7 +212,7 @@ package final class WaylandRuntime {
         configurationIndex: UInt32 = .max,
         value: UInt32
     ) {
-        host.inputHost?.dispatch.executeDeferredAction(
+        host.input?.executeDeferredAction(
             action: kind,
             configurationIndex: configurationIndex,
             value: value)
@@ -249,7 +259,6 @@ package final class WaylandRuntime {
         outputID: UInt64,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        targetPresentationNs: UInt64,
         sampledIOSurfaceIDs: [UInt64],
         directScanout: Bool
     ) {
@@ -257,7 +266,6 @@ package final class WaylandRuntime {
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
-            targetPresentationNs: targetPresentationNs,
             sampledIOSurfaceIDs: sampledIOSurfaceIDs,
             shownRootSurfaceIDs: host.feeder?.shownRootSurfaceIDs(outputID: outputID) ?? [],
             zeroCopy: directScanout)

@@ -27,7 +27,6 @@ struct SubmittedOutputFrame: Sendable, Equatable {
     /// Every surface the frame showed on its output, whose frame callbacks
     /// its presentation completes.
     let shownSurfaceIDs: Set<WlSurfaceID>
-    let targetPresentationNs: UInt64
     /// The frame scanned a client buffer out directly, without composition.
     let zeroCopy: Bool
 }
@@ -236,7 +235,6 @@ final class WlCompositor {
         outputID: UInt64,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        targetPresentationNs: UInt64,
         sampledIOSurfaceIDs: [UInt64],
         shownRootSurfaceIDs: Set<UInt32>,
         zeroCopy: Bool = false
@@ -268,7 +266,6 @@ final class WlCompositor {
             submissionID: submissionID,
             sampledCommits: sampled,
             shownSurfaceIDs: shownSurfaceIDs(rootSurfaceIDs: shownRootSurfaceIDs),
-            targetPresentationNs: targetPresentationNs,
             zeroCopy: zeroCopy)
     }
 

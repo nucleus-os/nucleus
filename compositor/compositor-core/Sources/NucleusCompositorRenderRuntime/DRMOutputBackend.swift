@@ -28,9 +28,8 @@ package final class DRMOutputBackend: OutputBackend {
     private var presenter: DRMScanoutPresenter?
     private var telemetryCorrelator = PresentationTelemetryCorrelator()
     package weak var presentationSink: (any OutputPresentationSink)?
-    /// The presentation each output's latest frame was rendered for; its
-    /// submission reports it.
-    private var renderTargets: [UInt64: UInt64] = [:]
+    /// When each output's commit in flight was accepted.
+    private var acceptedNs: [UInt64: UInt64] = [:]
 
     package init(server: NucleusCompositorServer) {
         self.server = server
@@ -109,7 +108,7 @@ package final class DRMOutputBackend: OutputBackend {
     package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
         let result = presenter?.retireOutputs(outputIDs) ?? .complete
         if result == .complete {
-            for id in outputIDs { renderTargets[id] = nil }
+            for id in outputIDs { acceptedNs[id] = nil }
         }
         return result
     }
@@ -151,7 +150,6 @@ package final class DRMOutputBackend: OutputBackend {
         return Trace.zone("renderer.client_upload_and_frame", color: Trace.Color.green) {
             var rendered = false
             for (outputID, presentNs) in presentations.sorted(by: { $0.value < $1.value }) {
-                renderTargets[outputID] = presentNs
                 _ = Trace.zone("renderer.evaluate_animations", color: Trace.Color.blue) {
                     runtime.renderer.store.evaluateAnimations(atPresentationNs: presentNs)
                 }
@@ -340,13 +338,13 @@ package final class DRMOutputBackend: OutputBackend {
             {
                 self.publishAcceptedFrame(accepted, uploadStats: stats)
             }
+            self.acceptedNs[outputID] = acceptedNs
             // Direct scanout submits a client buffer with no composite
             // frame, so it carries frame serial zero.
             self.presentationSink?.outputSubmitted(
                 OutputSubmission(
                     outputID: outputID, outputGeneration: outputGeneration,
                     submissionID: submissionID,
-                    targetPresentationNs: self.renderTargets[outputID] ?? acceptedNs,
                     sampledIOSurfaceIDs: sampledIOSurfaceIDs,
                     directScanout: frameSerial == 0))
         }
@@ -362,11 +360,19 @@ package final class DRMOutputBackend: OutputBackend {
             {
                 self.publishPresentedFrame(sample)
             }
+            // Ready to flip once committed and, with IN_FENCE_FD, once
+            // its render completed.
+            let accepted = self.acceptedNs.removeValue(forKey: outputID)
+            let readyNs = accepted.map { max($0, fenceTelemetry.renderCompleteNs ?? $0) }
             self.presentationSink?.outputPresented(
                 OutputPresentation(
                     outputID: outputID, outputGeneration: outputGeneration,
                     submissionID: submissionID, presentationNs: presentationNs,
-                    sequence: sequence, variableRefresh: variableRefresh))
+                    sequence: sequence, variableRefresh: variableRefresh, readyNs: readyNs))
+        }
+        runtime.onCursorPresented = { [weak self] outputID, presentationNs in
+            self?.presentationSink?.outputCursorPresented(
+                outputID: outputID, presentationNs: presentationNs)
         }
         runtime.onOutputPresentationDiscarded = {
             [weak self]
@@ -415,6 +421,22 @@ package final class DRMOutputBackend: OutputBackend {
     /// frame; re-places the plane on the next commit with no upload.
     package func setCursorPosition(x: Double, y: Double) {
         presenter?.setCursorPosition(x: x, y: y)
+    }
+
+    package var nowNs: UInt64 {
+        var timestamp = timespec(tv_sec: 0, tv_nsec: 0)
+        unsafe clock_gettime(CLOCK_MONOTONIC, &timestamp)
+        return UInt64(timestamp.tv_sec) &* 1_000_000_000 &+ UInt64(timestamp.tv_nsec)
+    }
+
+    package func showsCursorOnPlane(outputID: UInt64) -> Bool {
+        presenter?.showsCursorOnPlane(outputID: outputID) ?? false
+    }
+
+    package func commitCursor(outputID: UInt64, x: Double, y: Double) -> Bool {
+        guard let presenter else { return false }
+        presenter.setCursorPosition(x: x, y: y)
+        return presenter.commitCursor(outputID: outputID)
     }
 
     /// Tear down after every KMS output retired transactionally.

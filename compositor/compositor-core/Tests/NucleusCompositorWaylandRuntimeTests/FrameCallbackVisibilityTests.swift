@@ -156,7 +156,7 @@ private final class FrameCallbackScene {
         _ = runtime.feeder.authorFrame(outputID: outputID, predictedPresentNs: clock)
         runtime.compositor.submitFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
-            targetPresentationNs: clock, sampledIOSurfaceIDs: iosurfaceIDs,
+            sampledIOSurfaceIDs: iosurfaceIDs,
             shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
         runtime.compositor.presentSubmittedFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
@@ -167,8 +167,7 @@ private final class FrameCallbackScene {
 
     func redrawQueued(on outputID: UInt64) -> Bool {
         guard let display = server.layout.display(id: outputID) else { return false }
-        if case .queued = display.redrawState { return true }
-        return false
+        return display.clock.hasDemand
     }
 }
 

@@ -1,6 +1,7 @@
 # Presentation clock plan
 
-Status: active. Phases 1 through 4 are complete. Phase 5 is next.
+Status: active. Phases 1 through 4 are complete. Phase 5 is in progress: 5.1 is
+complete, and 5.2 is next.
 
 ## Invariant
 
@@ -385,9 +386,24 @@ vblank it targets. The compositor latches client commits there.
     pending, the newest cursor position commits as soon as that flip
     completes, so cursor-only commits run at most once per refresh.
   - A software cursor, drawn into the composition, follows the deadline.
-- **Dead code.** `DisplayLink`'s unused deadline, request, source, and
-  deferred states are deleted. `SubmittedOutputFrame.targetPresentationNs` is
-  read: a flip after its target records a missed frame for the output.
+- **Dead code.** `DisplayLink` and the output redraw state machine are
+  deleted. The clock records a flip a vblank or more after its target as a
+  missed frame, so submissions no longer carry their target.
+
+5.1 is complete. `PresentationClock` (in `NucleusCompositorServer`) is a
+value type over explicit time: the grid, the deadline, the in-flight frame,
+the cursor commit, and frame demand, with `.timer` as a demand reason.
+`CursorPlane` is the server's seam to the backend's cursor plane; the DRM
+backend commits cursor-only atomic flips without rotating the front buffer.
+Input routing (`InputDispatch`) no longer needs a seat: `configureInput`
+starts it, and libinput, synthetic input, and tests all feed it.
+Gate evidence: `PresentationClockTests` covers the clock's arithmetic, and
+`OutputClockTests` drives the session's scheduler over virtual outputs for
+every case the gate lists. `gpuDRM_damageOnAnIdleOutputFlipsWithinTwoRefreshes`
+measures the GPU's real composition cost on the RTX 4070 Ti and flips every
+off-grid commit within two refreshes with no missed frames. The Linux
+compositor, render-server, window-client, Linux host, shell, `gpu-drm`, and
+`gpu-headless` lanes pass. The seat measurement remains with the seat checks.
 
 ### 5.2 The window scene
 

@@ -28,7 +28,7 @@ struct LinuxHostPresentationTests {
             // The output presents every client buffer each pass, as a
             // compositor at the output's refresh would, entering the window
             // on the output and completing its frame callbacks.
-            app.presentFrame()
+            app.serve()
             // Terminate once the window has rendered at the output's scale,
             // which arrives with its first presentation on the output.
             if !terminated, frameLines(app.transcript).last?.scale == 1.5 {
@@ -61,7 +61,7 @@ struct LinuxHostPresentationTests {
     @Test func gpuDRM_withheldFrameCallbacksStopFramesWithoutBlockingTheApp() throws {
         let app = try LaunchedApp(test: self)
         app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
-            app.presentFrame()
+            app.serve()
         }
         let shownFrames = frameLines(app.transcript).count
         try #require(shownFrames > 0, "\(app.transcript)")
@@ -86,18 +86,14 @@ struct LinuxHostPresentationTests {
     @Test func gpuDRM_anAnimatingAppRendersOncePerPresentation() throws {
         let app = try LaunchedApp(test: self)
         app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
-            app.presentFrame()
+            app.serve()
         }
         let firstFrames = frameLines(app.transcript).count
 
         var presentations = 0
-        var nextPresentation = monotonicNanoseconds()
-        let measuredUntil = nextPresentation + 1_000_000_000
+        let measuredUntil = monotonicNanoseconds() + 1_000_000_000
         app.run(until: { monotonicNanoseconds() >= measuredUntil }) {
-            guard monotonicNanoseconds() >= nextPresentation else { return }
-            app.presentFrame()
-            presentations += 1
-            nextPresentation += 16_666_666
+            if app.serve() { presentations += 1 }
         }
         let frames = frameLines(app.transcript).count - firstFrames
         #expect(
@@ -117,20 +113,16 @@ struct LinuxHostPresentationTests {
     @Test func gpuDRM_framesSampleAtPresentationsOnTheFeedbackGrid() throws {
         let app = try LaunchedApp(test: self)
         app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
-            app.presentFrame()
+            app.serve()
         }
         // Each presentation reports the output's refresh interval.
         let refresh = try #require(app.fixture.desktop.outputs.states.first?.refreshIntervalNs)
-        let base = monotonicNanoseconds()
+        // The output's vblanks lie on its grid from the backend's start.
+        let grid = app.fixture.backend.startNs
         let firstOnGrid = frameLines(app.transcript).count
-        var presentations: UInt64 = 0
-        let measuredUntil = base + 500_000_000
-        app.run(until: { monotonicNanoseconds() >= measuredUntil }) {
-            let next = base + presentations * refresh
-            guard monotonicNanoseconds() >= next else { return }
-            app.presentFrame(at: next)
-            presentations += 1
-        }
+        let measuredUntil = monotonicNanoseconds() + 500_000_000
+        app.run(until: { monotonicNanoseconds() >= measuredUntil }) { app.serve() }
+        let end = app.fixture.nowNs
         app.terminate()
         app.run(until: { app.exitStatus != nil }) {}
         let transcript = app.finish()
@@ -139,9 +131,9 @@ struct LinuxHostPresentationTests {
         // feedback; every later one samples a presentation on the grid.
         let samples = frameLines(transcript).dropFirst(firstOnGrid + 1).map(\.time)
         #expect(samples.count >= 10, "\(transcript)")
-        let offGrid = samples.filter { $0 < base || ($0 - base) % refresh != 0 }
+        let offGrid = samples.filter { $0 < grid || ($0 - grid) % refresh != 0 }
         #expect(offGrid.isEmpty, "samples off the grid \(offGrid):\n\(transcript)")
-        let late = samples.filter { $0 > base + (presentations + 1) * refresh }
+        let late = samples.filter { $0 > end + 2 * refresh }
         #expect(late.isEmpty, "samples past the last presentation \(late):\n\(transcript)")
         try expectCleanExit(app, transcript)
     }
@@ -153,15 +145,13 @@ struct LinuxHostPresentationTests {
     @Test func gpuDRM_anAppWindowsPixelsReadBackFromItsOutput() throws {
         let app = try LaunchedApp(test: self)
         app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
-            app.presentFrame()
+            app.serve()
         }
         // Frames drawn at the new scale, presented over a second so the
         // window has opened and settled.
-        let base = monotonicNanoseconds()
-        var presentations: UInt64 = 0
+        var presentations = 0
         app.run(until: { presentations >= 60 }) {
-            app.presentFrame(at: base + presentations * 16_666_667)
-            presentations += 1
+            if app.serve() { presentations += 1 }
         }
         let window = try #require(
             app.fixture.desktop.server.windows.windows.first {
@@ -202,30 +192,24 @@ struct LinuxHostPresentationTests {
         let app = try LaunchedApp(
             test: self,
             neighbor: VirtualOutputBackend.Output(
-                id: 8, name: "HDMI-A-1", pixelWidth: 1920, pixelHeight: 1080))
+                id: 8, name: "HDMI-A-1", pixelWidth: 1920, pixelHeight: 1080,
+                phaseOffsetNs: 8_333_333))
         app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
-            app.presentFrame()
+            app.serve()
         }
         let refresh = try #require(
             app.fixture.desktop.outputs.states.first { $0.id == 7 }?.refreshIntervalNs)
-        let base = monotonicNanoseconds()
+        let grid = app.fixture.backend.startNs
         let firstOnGrid = frameLines(app.transcript).count
-        var presentations: UInt64 = 0
-        let measuredUntil = base + 500_000_000
-        app.run(until: { monotonicNanoseconds() >= measuredUntil }) {
-            let next = base + presentations * refresh
-            guard monotonicNanoseconds() >= next + refresh / 2 else { return }
-            app.presentFrame(at: next, on: [7])
-            app.presentFrame(at: next + refresh / 2, on: [8])
-            presentations += 1
-        }
+        let measuredUntil = monotonicNanoseconds() + 500_000_000
+        app.run(until: { monotonicNanoseconds() >= measuredUntil }) { app.serve() }
         app.terminate()
         app.run(until: { app.exitStatus != nil }) {}
         let transcript = app.finish()
 
         let samples = frameLines(transcript).dropFirst(firstOnGrid + 1).map(\.time)
         #expect(samples.count >= 10, "\(transcript)")
-        let offGrid = samples.filter { $0 < base || ($0 - base) % refresh != 0 }
+        let offGrid = samples.filter { $0 < grid || ($0 - grid) % refresh != 0 }
         #expect(offGrid.isEmpty, "samples off the window's output grid \(offGrid):\n\(transcript)")
         try expectCleanExit(app, transcript)
     }
@@ -235,7 +219,7 @@ struct LinuxHostPresentationTests {
     @Test func gpuDRM_aScaleChangeReachesTheWindowWithoutAModeset() throws {
         let app = try LaunchedApp(test: self)
         app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
-            app.presentFrame()
+            app.serve()
         }
         let modesets = app.fixture.backend.modesets[7]
         #expect(
@@ -243,7 +227,7 @@ struct LinuxHostPresentationTests {
                 OutputConfigurationRequest(outputID: 7, enabled: true, scale: 2)
             ]))
         app.run(until: { frameLines(app.transcript).last?.scale == 2 }) {
-            app.presentFrame()
+            app.serve()
         }
         #expect(frameLines(app.transcript).last?.scale == 2, "\(app.transcript)")
         #expect(app.fixture.backend.modesets[7] == modesets)
@@ -261,25 +245,22 @@ struct LinuxHostPresentationTests {
             frameLines(app.transcript, window: "first").last?.scale == 1.5
                 && frameLines(app.transcript, window: "second").last?.scale == 1.5
         }) {
-            app.presentFrame()
+            app.serve()
         }
         try #require(
             app.fixture.setMinimized(true, windowTitled: "Linux host fixture second"),
             "\(app.transcript)")
         // One presentation applies the minimize; the second window's last
         // shown frame may still render once.
-        app.presentFrame()
+        var applied = false
+        app.run(until: { applied }) { applied = app.serve() }
         let firstBefore = frameLines(app.transcript, window: "first").count
         let secondBefore = frameLines(app.transcript, window: "second").count
 
         var presentations = 0
-        var nextPresentation = monotonicNanoseconds()
-        let measuredUntil = nextPresentation + 500_000_000
+        let measuredUntil = monotonicNanoseconds() + 500_000_000
         app.run(until: { monotonicNanoseconds() >= measuredUntil }) {
-            guard monotonicNanoseconds() >= nextPresentation else { return }
-            app.presentFrame()
-            presentations += 1
-            nextPresentation += 16_666_666
+            if app.serve() { presentations += 1 }
         }
         let firstFrames = frameLines(app.transcript, window: "first").count - firstBefore
         let secondFrames = frameLines(app.transcript, window: "second").count - secondBefore
@@ -358,8 +339,12 @@ struct LinuxHostPresentationTests {
 
         /// Render and present one frame on `outputIDs` (nil: every output)
         /// at `time` or now.
-        func presentFrame(at time: UInt64? = nil, on outputIDs: Set<UInt64>? = nil) {
-            fixture.presentFrame(at: time ?? monotonicNanoseconds(), on: outputIDs)
+        /// Serve the outputs in real time for one pass: flip what is due and
+        /// compose each output whose repaint deadline has come. Returns
+        /// whether an output submitted a frame.
+        @discardableResult
+        func serve() -> Bool {
+            fixture.serveFrames()
         }
 
         func terminate() {

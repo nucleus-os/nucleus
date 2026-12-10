@@ -15,7 +15,6 @@ package import NucleusRenderer
 package final class WaylandRouterTestFixture {
     /// The desktop, over the virtual backend.
     package let desktop: Desktop<VirtualOutputBackend>
-    private var frameBuildID: UInt64 = 0
 
     /// - Parameters:
     ///   - renderNode: The DRM render node to composite on. Without one the
@@ -23,13 +22,16 @@ package final class WaylandRouterTestFixture {
     ///     only clients that present without a GPU can attach.
     ///   - outputs: The outputs connected at bring-up.
     ///   - configuredOutputs: The configuration file's output entries.
+    ///   - startNs: The backend's time at start; `CLOCK_MONOTONIC` now unless
+    ///     a test fixes it.
     package init?(
         renderNode: String? = nil,
         outputs: [VirtualOutputBackend.Output] = [],
-        configuredOutputs: [OutputConfig] = []
+        configuredOutputs: [OutputConfig] = [],
+        startNs: UInt64? = nil
     ) {
         let desktop = Desktop(defaultScale: 1) { server, store in
-            VirtualOutputBackend(server: server, store: store)
+            VirtualOutputBackend(server: server, store: store, startNs: startNs)
         }
         if let renderNode {
             guard
@@ -41,8 +43,10 @@ package final class WaylandRouterTestFixture {
             }
         }
         for output in outputs { desktop.backend.connect(output) }
+        // Input routes without a seat: a test feeds events as devices do.
         guard desktop.activate(configuredOutputs: configuredOutputs),
-            desktop.wayland.routerRuntime != nil
+            desktop.wayland.routerRuntime != nil,
+            desktop.wayland.configureInput()
         else {
             desktop.backend.shutdown()
             return nil
@@ -100,27 +104,65 @@ package final class WaylandRouterTestFixture {
         return true
     }
 
-    /// Render every output in `outputIDs` (nil: every output) with a redraw
-    /// queued, as the render loop does, aiming each frame at
-    /// `presentationNs`, then present them there: the frames' sampled
-    /// surfaces get their frame callbacks and presentation feedback. Returns
-    /// whether any output submitted.
+    /// Run the next frame of each output among `outputIDs` (nil: every
+    /// output) with a repaint deadline armed: step the backend's time through
+    /// deadlines and flips in order, composing each output once when its
+    /// deadline comes, until every frame composed has flipped, so the frames'
+    /// sampled surfaces get their frame callbacks and presentation feedback.
+    /// Returns whether any output submitted; false, without stepping, when no
+    /// deadline is armed.
     @discardableResult
-    package func presentFrame(
-        at presentationNs: UInt64? = nil, on outputIDs: Set<UInt64>? = nil
-    ) -> Bool {
-        let target = presentationNs ?? Self.monotonicNowNs()
-        frameBuildID &+= 1
-        let submitted = desktop.renderDueOutputs(
-            nowNs: .max, frameBuildID: frameBuildID, presentationNs: target,
-            outputIDs: outputIDs)
-        desktop.backend.advance(toNanoseconds: target)
-        return submitted
+    package func presentFrame(on outputIDs: Set<UInt64>? = nil) -> Bool {
+        let all = Set(desktop.server.layout.displays.map(\.id))
+        let candidates = outputIDs ?? all
+        var composed: Set<UInt64> = []
+        var submitted = false
+        while true {
+            desktop.collectFrameDemand()
+            let eligible = candidates.subtracting(composed)
+            if !composed.isEmpty, desktop.backend.nextFlipNs(outputIDs: composed) == nil {
+                return submitted
+            }
+            let tick = desktop.nextTickNs(outputIDs: eligible)
+            let flip = desktop.backend.nextFlipNs(outputIDs: candidates)
+            guard let next = [tick, flip].compactMap({ $0 }).min() else { return submitted }
+            desktop.backend.advance(toNanoseconds: next)
+            guard let tick, tick <= next else { continue }
+            let due = eligible.filter { id in
+                desktop.server.layout.display(id: id)?.clock.nextTickNs.map { $0 <= next } ?? false
+            }
+            if desktop.renderDueOutputs(outputIDs: due) { submitted = true }
+            composed.formUnion(due)
+        }
     }
 
-    private static func monotonicNowNs() -> UInt64 {
-        var now = timespec()
-        unsafe clock_gettime(CLOCK_MONOTONIC, &now)
-        return UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec)
+    /// Run the session's frame loop until `nanoseconds`: step the backend's
+    /// time through every output's deadlines and flips in order, composing
+    /// each output whose deadline comes, as the render loop does.
+    package func run(untilNanoseconds nanoseconds: UInt64) {
+        while true {
+            desktop.collectFrameDemand()
+            let next = [desktop.nextTickNs(), desktop.backend.nextFlipNs()].compactMap { $0 }.min()
+            guard let next, next <= nanoseconds else {
+                desktop.backend.advance(toNanoseconds: nanoseconds)
+                return
+            }
+            desktop.backend.advance(toNanoseconds: next)
+            desktop.renderDueOutputs()
+        }
     }
+
+    /// Follow real time for one pass: advance the backend's time to
+    /// `CLOCK_MONOTONIC` now, flipping what it reaches, and compose every
+    /// output whose repaint deadline has come. A test serving a client that
+    /// runs in real time calls this each turn of its loop.
+    @discardableResult
+    package func serveFrames() -> Bool {
+        desktop.backend.advanceToMonotonicNow()
+        desktop.collectFrameDemand()
+        return desktop.renderDueOutputs()
+    }
+
+    /// The backend's time, on `CLOCK_MONOTONIC`.
+    package var nowNs: UInt64 { desktop.backend.nowNs }
 }

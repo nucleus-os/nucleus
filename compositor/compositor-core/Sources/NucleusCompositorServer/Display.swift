@@ -32,21 +32,6 @@ package struct PhysicalRect: Sendable, Equatable {
 // rate in its `OutputState`.
 package typealias DisplayMode = WireDisplayMode
 
-package struct OutputRedrawMetrics: Sendable, Equatable {
-    package var redrawRequests: UInt64 = 0
-    package var coalescedRequests: UInt64 = 0
-    /// One counter per `RedrawReasons` bit, indexed by its trailing-zero bit.
-    package var coalescedByReason: [UInt64] =
-        Array(repeating: 0, count: 8)
-    package var sceneAuthorPasses: UInt64 = 0
-    package var renderPassesWithoutSubmission: UInt64 = 0
-    /// idle, queued, rendering, awaiting-presentation, deferred, suspended.
-    package var stateResidenceNs: [UInt64] =
-        Array(repeating: 0, count: 6)
-
-    package init() {}
-}
-
 @MainActor
 package final class Display {
     package let id: DisplayID
@@ -57,213 +42,52 @@ package final class Display {
     package var scale: UInt32 { state.scale }
     package var fractionalScale: Double { state.fractionalScale }
     package var name: String { state.name }
-    /// Per-output frame scheduler (the native Swift owner; the reactor reaches it by
-    /// output id through the display-link service).
-    package var displayLink: DisplayLink
-    package private(set) var redrawState: OutputRedrawState = .idle
-    private var redrawStateSinceNs =
-        Display.monotonicNowNs()
-    private var redrawMetrics = OutputRedrawMetrics()
+    /// When the output presents and when its next frame is composed.
+    package var clock: PresentationClock
+    /// The time the clock reads, on `CLOCK_MONOTONIC`: the session's, or a
+    /// test's stepped time.
+    package let now: @MainActor () -> UInt64
 
-    /// The `DisplayLink` present id issued for this output's in-flight scanout
-    /// (0 = none outstanding). Issued at submit (`noteFrameSubmitted`) and carried
-    /// into the presentation report at page-flip completion (`noteFramePresented`),
-    /// so the acked id reflects a frame submitted *after* — never before — a state
-    /// change like a session-lock blank. The security-sensitive `locked` ack reads
-    /// `displayLink.lastAckedPresentID` against a begin-time threshold.
-    package var inFlightPresentID: UInt64 = 0
-
-    /// A scanout frame was submitted for this output (KMS atomic commit accepted):
-    /// open the submitted-frame range and issue the next present id, held until the
-    /// page flip completes.
-    package func noteFrameSubmitted() {
-        displayLink.beginSubmittedFrame()
-        inFlightPresentID = displayLink.nextPresentID()
-    }
-
-    /// This output's in-flight scanout page-flipped: fold the present id issued at
-    /// submit into the display-link ack, advancing `lastAckedPresentID`.
-    package func noteFramePresented(presentationNs: UInt64) {
-        displayLink.presented(
-            PresentReport(
-                source: .drmPageFlip,
-                presentationNs: presentationNs,
-                presentID: inFlightPresentID == 0 ? nil : inFlightPresentID,
-                refreshIntervalNs: displayLink.refreshIntervalNs))
-        inFlightPresentID = 0
-    }
-
+    /// Ask for a frame showing `reasons`, composed at the output's next
+    /// repaint deadline.
     package func requestRedraw(_ reasons: RedrawReasons) {
-        guard !reasons.isEmpty else { return }
-        redrawMetrics.redrawRequests &+= 1
-        if !isIdle(redrawState) {
-            redrawMetrics.coalescedRequests &+= 1
-            for bit in 0..<8
-            where reasons.rawValue & (1 << bit) != 0 {
-                redrawMetrics.coalescedByReason[bit] &+= 1
-            }
-        }
-        switch redrawState {
-        case .idle:
-            transition(to: .queued(reasons))
-        case .queued(let existing):
-            transition(
-                to: .queued(existing.union(reasons)))
-        case .rendering(let frameBuildID, let pending):
-            transition(
-                to: .rendering(
-                    frameBuildID: frameBuildID,
-                    pending: pending.union(reasons)))
-        case .awaitingPresentation(let submissionID, let pending):
-            transition(
-                to: .awaitingPresentation(
-                    submissionID: submissionID,
-                    pending: pending.union(reasons)))
-        case .deferredUntil(let deadline, let existing):
-            transition(
-                to: .deferredUntil(
-                    deadline, existing.union(reasons)))
-        case .suspended(let existing):
-            transition(
-                to: .suspended(existing.union(reasons)))
-        }
-        displayLink.requestFrame()
+        clock.request(reasons, nowNs: now())
     }
 
-    @discardableResult
-    package func beginRedraw(frameBuildID: UInt64) -> Bool {
-        guard case .queued = redrawState else { return false }
-        _ = displayLink.consumeFrameDemand()
-        transition(
-            to: .rendering(
-                frameBuildID: frameBuildID, pending: []))
-        return true
+    /// Ask for a frame composed at the first repaint deadline at or after
+    /// `nanoseconds`.
+    package func wake(atNanoseconds nanoseconds: UInt64) {
+        clock.wake(atNs: nanoseconds, nowNs: now())
     }
 
-    package func redrawSubmitted(submissionID: UInt64) {
-        guard case .rendering(_, let pending) = redrawState else { return }
-        transition(
-            to: .awaitingPresentation(
-                submissionID: submissionID, pending: pending))
-    }
-
-    package func redrawDidNotSubmit() {
-        guard case .rendering(_, let pending) = redrawState else { return }
-        redrawMetrics.renderPassesWithoutSubmission &+= 1
-        transition(
-            to:
-                pending.isEmpty ? .idle : .queued(pending))
-    }
-
-    package func redrawPresented(submissionID: UInt64) {
-        guard
-            case .awaitingPresentation(
-                let expectedSubmissionID, let pending) = redrawState,
-            expectedSubmissionID == submissionID
-        else { return }
-        transition(
-            to:
-                pending.isEmpty ? .idle : .queued(pending))
-    }
-
+    /// Withhold the output from presentation, as across a VT switch.
     package func suspendRedraws() {
-        let retained: RedrawReasons
-        switch redrawState {
-        case .queued(let reasons),
-            .deferredUntil(_, let reasons),
-            .suspended(let reasons):
-            retained = reasons
-        case .rendering(_, let pending),
-            .awaitingPresentation(_, let pending):
-            retained = pending
-        case .idle:
-            retained = []
-        }
-        transition(to: .suspended(retained))
-        displayLink.suspend()
+        clock.suspend()
     }
 
+    /// Present again, repainting the output.
     package func resumeRedraws() {
-        let retained: RedrawReasons
-        if case .suspended(let reasons) = redrawState {
-            retained = reasons
-        } else {
-            retained = []
-        }
-        transition(
-            to:
-                .queued(retained.union(.recovery)))
-        displayLink.resetPresentationPhase()
-        displayLink.requestFrame()
+        clock.resume(nowNs: now())
     }
 
-    package func noteSceneAuthorPass() {
-        redrawMetrics.sceneAuthorPasses &+= 1
-    }
-
-    package func sampleRedrawMetrics()
-        -> OutputRedrawMetrics
-    {
-        var sample = redrawMetrics
-        let now = Self.monotonicNowNs()
-        let elapsed = now &- redrawStateSinceNs
-        sample.stateResidenceNs[
-            stateIndex(redrawState)] &+= elapsed
-        return sample
-    }
-
-    private func transition(
-        to state: OutputRedrawState
-    ) {
-        let now = Self.monotonicNowNs()
-        redrawMetrics.stateResidenceNs[
-            stateIndex(redrawState)] &+=
-            now &- redrawStateSinceNs
-        redrawState = state
-        redrawStateSinceNs = now
-    }
-
-    private func isIdle(
-        _ state: OutputRedrawState
-    ) -> Bool {
-        if case .idle = state { return true }
-        return false
-    }
-
-    private func stateIndex(
-        _ state: OutputRedrawState
-    ) -> Int {
-        switch state {
-        case .idle: 0
-        case .queued: 1
-        case .rendering: 2
-        case .awaitingPresentation: 3
-        case .deferredUntil: 4
-        case .suspended: 5
-        }
-    }
-
-    private static func monotonicNowNs() -> UInt64 {
-        var timestamp = timespec(tv_sec: 0, tv_nsec: 0)
-        unsafe clock_gettime(
-            CLOCK_MONOTONIC, &timestamp)
-        return UInt64(timestamp.tv_sec)
-            &* 1_000_000_000
-            &+ UInt64(timestamp.tv_nsec)
-    }
-
-    package init(_ state: OutputState) {
+    package init(_ state: OutputState, now: @escaping @MainActor () -> UInt64) {
         self.id = state.id
         self.state = state
-        self.displayLink = DisplayLink(
-            refreshIntervalNs: state.refreshIntervalNs, outputTag: state.name)
+        self.now = now
+        self.clock = PresentationClock(refreshNs: state.refreshIntervalNs)
     }
 
     /// Replace the output's state, retuning its frame clock to the mode.
     package func apply(_ state: OutputState) {
         precondition(state.id == id, "a display's state keeps its id")
         self.state = state
-        displayLink.updateRefreshInterval(state.refreshIntervalNs)
+        clock.setRefresh(state.refreshIntervalNs, nowNs: now())
+    }
+
+    static func monotonicNowNs() -> UInt64 {
+        var timestamp = timespec(tv_sec: 0, tv_nsec: 0)
+        unsafe clock_gettime(CLOCK_MONOTONIC, &timestamp)
+        return UInt64(timestamp.tv_sec) &* 1_000_000_000 &+ UInt64(timestamp.tv_nsec)
     }
 }
 
@@ -271,6 +95,9 @@ package final class Display {
 package final class DesktopLayout {
     package private(set) var displays: [Display] = []
     package private(set) var primaryOutputID: DisplayID?
+    /// The time every display's clock reads: `CLOCK_MONOTONIC` unless the
+    /// composition steps its own.
+    package var now: @MainActor () -> UInt64 = { Display.monotonicNowNs() }
 
     package init() {}
 
@@ -279,7 +106,7 @@ package final class DesktopLayout {
     @discardableResult
     package func addDisplay(_ state: OutputState, primary: Bool = false) -> Display {
         precondition(state.enabled, "a disabled output holds no place in the layout")
-        let display = Display(state)
+        let display = Display(state) { [unowned self] in self.now() }
         displays.append(display)
         if primary || primaryOutputID == nil {
             primaryOutputID = state.id

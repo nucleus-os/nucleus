@@ -470,6 +470,8 @@ package final class NucleusCompositorServer {
     /// The render service installed after successful GPU bring-up and cleared
     /// before teardown. The weak reference does not extend renderer lifetime.
     package weak var renderService: (any CompositorRenderService)?
+    /// The backend's hardware cursor planes, once outputs are up.
+    package weak var cursorPlane: (any CursorPlane)?
     package private(set) var outputAvailability: OutputAvailability =
         .suspendedNoOutputs
 

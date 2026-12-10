@@ -54,11 +54,10 @@ struct ClientSurfaceCompositionTests {
         try client.present(
             width: logicalWidth, height: logicalHeight, logicalWidth: logicalWidth,
             logicalHeight: logicalHeight, color: Self.color)
-        let base = monotonicNanoseconds()
         var frame: UInt64 = 0
         while scale != 1.5, frame < 30 {
             client.pump(fixture)
-            fixture.presentFrame(at: base + frame * 16_666_667)
+            fixture.presentFrame()
             frame += 1
         }
         let preferred = try #require(scale)
@@ -73,7 +72,7 @@ struct ClientSurfaceCompositionTests {
         // frames at the output's refresh.
         for _ in 0..<60 {
             client.pump(fixture)
-            fixture.presentFrame(at: base + frame * 16_666_667)
+            fixture.presentFrame()
             frame += 1
         }
         client.pump(fixture)
@@ -106,6 +105,66 @@ struct ClientSurfaceCompositionTests {
         #expect(column.first == top)
     }
 
+    /// A window's new buffer on an idle output flips within two refreshes
+    /// of its commit: the output composes it at the first deadline after the
+    /// commit, and the frame is ready once the GPU measurably finishes it.
+    @Test func gpuDRM_damageOnAnIdleOutputFlipsWithinTwoRefreshes() throws {
+        let node = try requireRenderNode()
+        let fixture = try #require(
+            WaylandRouterTestFixture(
+                renderNode: node,
+                outputs: [
+                    VirtualOutputBackend.Output(
+                        id: Self.outputID, name: "DP-1", pixelWidth: 1920, pixelHeight: 1080)
+                ]))
+        let client = try ShmClient(fixture: fixture)
+        defer { client.close(fixture: fixture) }
+        var configured = false
+        client.window.onEvent = { event in
+            if case .configured = event { configured = true }
+        }
+        client.pump(fixture, until: { configured })
+        try client.present(
+            width: 240, height: 120, logicalWidth: 240, logicalHeight: 120, color: Self.color)
+        // Let the window open and settle, then let the output go idle.
+        for _ in 0..<60 {
+            client.pump(fixture)
+            fixture.presentFrame()
+        }
+        client.pump(fixture)
+        let display = try #require(fixture.desktop.server.layout.display(id: Self.outputID))
+        fixture.desktop.collectFrameDemand()
+        #expect(display.clock.isIdle)
+
+        let refreshNs = display.clock.refreshNs
+        for frame in 0..<10 {
+            // Commit off the grid, a different fraction of a refresh each time.
+            fixture.desktop.backend.advance(
+                toNanoseconds: fixture.nowNs + refreshNs * UInt64(3 + frame) / 7)
+            let presented = display.clock.presentedSerial
+            try client.present(
+                width: 240, height: 120, logicalWidth: 240, logicalHeight: 120,
+                color: frame.isMultiple(of: 2) ? [0x10, 0x20, 0x30, 0xFF] : Self.color)
+            client.pump(fixture)
+            let committedNs = fixture.nowNs
+            while display.clock.presentedSerial == presented,
+                fixture.nowNs < committedNs + 10 * refreshNs
+            {
+                guard fixture.presentFrame() else {
+                    Issue.record("frame \(frame): the commit armed no deadline")
+                    break
+                }
+            }
+            let flipNs = try #require(display.clock.lastFlipNs)
+            #expect(
+                flipNs - committedNs < 2 * refreshNs,
+                "flipped \(flipNs - committedNs) ns after the commit; composition costs \(display.clock.compositionCostNs) ns"
+            )
+            client.pump(fixture)
+        }
+        #expect(display.clock.missedFrames == 0)
+    }
+
     private func requireRenderNode() throws -> String {
         guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
@@ -123,11 +182,6 @@ struct ClientSurfaceCompositionTests {
         return Array(capture.pixels[offset..<(offset + 4)])
     }
 
-    private func monotonicNanoseconds() -> UInt64 {
-        var now = timespec()
-        unsafe clock_gettime(CLOCK_MONOTONIC, &now)
-        return UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec)
-    }
 }
 
 private enum ShmClientFailure: Error { case mapping }

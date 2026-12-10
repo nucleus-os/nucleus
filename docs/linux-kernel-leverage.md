@@ -8,7 +8,7 @@
 
 ## Top-line conclusion
 
-The single highest-leverage kernel investment for Nucleus is **`sched_ext` integration**. Compositor-aware BPF scheduling is the difference between "feels like Linux" and "feels like macOS" perceptual quality, and is uniquely Linux leverage that no other platform offers. Track as the natural follow-on to the DisplayLink / VK_EXT_present_timing refactor (the Vulkan refactor exposes the per-output `predictedPresentNs` / `present_id` / `targetPresentNs` data a scheduler would consume).
+The single highest-leverage kernel investment for Nucleus is **`sched_ext` integration**. Compositor-aware BPF scheduling is the difference between "feels like Linux" and "feels like macOS" perceptual quality, and is uniquely Linux leverage that no other platform offers. Track as the natural follow-on to the presentation clock (each output's `PresentationClock` exposes the repaint deadline and target vblank a scheduler would consume).
 
 Two other items deserve early treatment: **PREEMPT_RT thread policy** for the compositor render thread, and **DRM per-plane color pipeline** (already covered architecturally in the platform survey — re-emphasized here because it's tier-1 leverage, not just a feature flag).
 
@@ -25,7 +25,7 @@ Everything else is tier-2 or sandboxing groundwork.
 Upstream sched-ext provides production schedulers including scx_lavd, scx_rusty, scx_layered, scx_bpfland, and scx_flash. Each is a Rust and BPF crate.
 
 **Why it matters for nucleus:**
-- Frame-deadline-aware scheduling. The compositor knows from `DisplayLink.predictedPresentNs(0)` exactly when the next vblank is. A Nucleus-aware scheduler can boost the render thread on the run-up to that deadline and demote afterward, rather than relying on CFS heuristics that don't know what a frame is.
+- Frame-deadline-aware scheduling. The compositor knows from each output's `PresentationClock` exactly when the next repaint deadline and vblank are. A Nucleus-aware scheduler can boost the render thread on the run-up to that deadline and demote afterward, rather than relying on CFS heuristics that don't know what a frame is.
 - EDF-style ordering for Reanimated worklets and animation evaluation paths, with explicit demotion for background apps. RN's worklet thread becomes a first-class scheduling citizen.
 - BPF scheduler is hot-loadable: ship as a userspace component bundled with the compositor, no kernel module, no patching. Fallback to system default on crash is transparent.
 - Per-cgroup policies: app-level isolation gets sharper without sacrificing latency for foreground work.
@@ -36,7 +36,7 @@ Upstream sched-ext provides production schedulers including scx_lavd, scx_rusty,
 - Userspace control plane: a small Rust binary (the scheduler launcher) that loads/unloads, monitors, and falls back. Lives in the eventual nucleus distro.
 
 **Caveats:**
-- Sub-architectural-bet: kernel BPF + Rust userspace is a different surface from the Vulkan/CA refactor. Should be its own initiative, sequenced after DisplayLink data exposure lands.
+- Sub-architectural-bet: kernel BPF + Rust userspace is a different surface from the Vulkan/CA refactor. Should be its own initiative, sequenced after the presentation clock lands.
 - `sched_ext` ABI is still evolving. Pin to a specific kernel version range; expect rework on 6.x → 7.x transitions.
 - Per-thread hint maps require care around cardinality — a transaction-heavy session can churn map entries faster than naive update patterns handle.
 
@@ -198,7 +198,7 @@ Noted here for completeness of the sandbox toolkit.
 
 Ranked by leverage:
 
-1. **`sched_ext` integration as next architectural initiative.** Sequenced after the DisplayLink / VK_EXT_present_timing refactor exposes per-output deadline data. Investigate extending `scx_lavd` first; fall back to a Nucleus-specific scheduler if needed.
+1. **`sched_ext` integration as next architectural initiative.** Sequenced after the presentation clock exposes per-output deadline data. Investigate extending `scx_lavd` first; fall back to a Nucleus-specific scheduler if needed.
 2. **PREEMPT_RT thread policy on the render thread.** Small change, real wins on contended systems. Add when the render-server thread model is finalized.
 3. **`mseal` for Hermes JIT regions.** Small change, real defense-in-depth. Implement when the RN-on-Nucleus integration (`react-native-nucleus`) ships in standalone apps.
 4. **`pidfd_*` from day one of the standalone-app process model.** No reason to start with legacy pids.

@@ -1,0 +1,213 @@
+import Testing
+
+@testable import NucleusCompositorServer
+
+/// An output's clock composes each frame at its repaint deadline, aimed at
+/// the first vblank that deadline can make.
+@Suite struct PresentationClockTests {
+    static let refresh: UInt64 = 16_666_667
+    static let margin = PresentationClock.commitMarginNs
+    static let flip: UInt64 = 1_000_000_000
+
+    /// A clock whose grid is phased by a flip at `flipNs`.
+    static func clock(flipAt flipNs: UInt64 = flip) -> PresentationClock {
+        var clock = PresentationClock(refreshNs: refresh)
+        // With no grid yet, a frame composed now aims a lead later.
+        clock.request(.surfaceDamage, nowNs: flipNs - margin)
+        let target = clock.tick(nowNs: flipNs - margin)
+        _ = clock.submitted()
+        clock.presented(atNs: flipNs, readyNs: nil, nowNs: flipNs)
+        #expect(target == flipNs)
+        #expect(clock.missedFrames == 0)
+        return clock
+    }
+
+    @Test func damageBeforeTheDeadlinePresentsAtTheNextVblank() {
+        var clock = Self.clock()
+        let vblank = Self.flip + Self.refresh
+        let deadline = vblank - Self.margin
+        clock.request(.surfaceDamage, nowNs: deadline - 1)
+        #expect(clock.nextTickNs == deadline)
+        let target = clock.tick(nowNs: deadline - 1)
+        #expect(target == nil)
+        let target2 = clock.tick(nowNs: deadline)
+        #expect(target2 == vblank)
+    }
+
+    @Test func damageAfterTheDeadlineWaitsForTheVblankAfter() {
+        var clock = Self.clock()
+        let vblank = Self.flip + Self.refresh
+        clock.request(.surfaceDamage, nowNs: vblank - Self.margin + 1)
+        #expect(clock.nextTickNs == vblank + Self.refresh - Self.margin)
+        let target = clock.tick(nowNs: vblank + Self.refresh - Self.margin)
+        #expect(target == vblank + Self.refresh)
+    }
+
+    @Test func aFrameHoldsItsTargetWhenComposedLate() {
+        var clock = Self.clock()
+        let vblank = Self.flip + Self.refresh
+        clock.request(.surfaceDamage, nowNs: vblank - 5_000_000)
+        // The loop woke late; the frame still aims at the vblank it armed for.
+        let target = clock.tick(nowNs: vblank + 2_000_000)
+        #expect(target == vblank)
+        _ = clock.submitted()
+        clock.presented(atNs: vblank + Self.refresh, readyNs: nil, nowNs: vblank + Self.refresh)
+        #expect(clock.missedFrames == 1)
+    }
+
+    @Test func demandWhileAFrameIsInFlightArmsAfterItsFlip() {
+        var clock = Self.clock()
+        let vblank = Self.flip + Self.refresh
+        clock.request(.surfaceDamage, nowNs: vblank - 5_000_000)
+        _ = clock.tick(nowNs: vblank - Self.margin)
+        _ = clock.submitted()
+        clock.request(.animation, nowNs: vblank - 500_000)
+        #expect(clock.nextTickNs == nil)
+        clock.presented(atNs: vblank, readyNs: nil, nowNs: vblank)
+        #expect(clock.nextTickNs == vblank + Self.refresh - Self.margin)
+        #expect(clock.demand == .animation)
+    }
+
+    @Test func compositionCostMovesTheDeadlineEarlierAndDecays() {
+        var clock = Self.clock()
+        var vblank = Self.flip + Self.refresh
+        clock.request(.surfaceDamage, nowNs: vblank - 8_000_000)
+        let latch = clock.nextTickNs!
+        _ = clock.tick(nowNs: latch)
+        _ = clock.submitted()
+        // The frame took 6 ms to be ready.
+        clock.presented(atNs: vblank, readyNs: latch + 6_000_000, nowNs: vblank)
+        #expect(clock.compositionCostNs == 6_000_000)
+        #expect(clock.leadNs == 6_000_000 + Self.margin)
+        clock.request(.surfaceDamage, nowNs: vblank)
+        vblank += Self.refresh
+        #expect(clock.nextTickNs == vblank - 6_000_000 - Self.margin)
+        // A cheaper frame relaxes the lead by an eighth.
+        let next = clock.nextTickNs!
+        _ = clock.tick(nowNs: next)
+        _ = clock.submitted()
+        clock.presented(atNs: vblank, readyNs: next + 1_000_000, nowNs: vblank)
+        #expect(clock.compositionCostNs == 6_000_000 - 750_000)
+    }
+
+    @Test func aCompositionThatOverrunsItsDeadlineMissesAndLeadsByUpToARefresh() {
+        var clock = Self.clock()
+        let vblank = Self.flip + Self.refresh
+        clock.request(.surfaceDamage, nowNs: vblank - 5_000_000)
+        let latch = clock.nextTickNs!
+        _ = clock.tick(nowNs: latch)
+        _ = clock.submitted()
+        // 30 ms of composition: ready after the vblank, flips two later.
+        clock.presented(
+            atNs: vblank + 2 * Self.refresh, readyNs: latch + 30_000_000,
+            nowNs: vblank + 2 * Self.refresh)
+        #expect(clock.missedFrames == 1)
+        #expect(clock.leadNs == Self.refresh)
+    }
+
+    @Test func aModeChangeRetunesThePeriodAndWaitsForTheNextFlipToPhaseIt() {
+        var clock = Self.clock()
+        let now = Self.flip + 3_000_000
+        clock.request(.surfaceDamage, nowNs: now)
+        let refresh144: UInt64 = 6_944_444
+        clock.setRefresh(refresh144, nowNs: now)
+        #expect(clock.lastFlipNs == nil)
+        // No grid yet: the frame composes now and aims a lead later.
+        #expect(clock.nextTickNs == now)
+        let target = clock.tick(nowNs: now)
+        #expect(target == now + Self.margin)
+        _ = clock.submitted()
+        clock.presented(atNs: now + 4_000_000, readyNs: nil, nowNs: now + 4_000_000)
+        clock.request(.surfaceDamage, nowNs: now + 4_000_000)
+        #expect(clock.nextTickNs == now + 4_000_000 + refresh144 - Self.margin)
+    }
+
+    @Test func variableRefreshPresentsWhenReadyAndNoSoonerThanARefresh() {
+        var clock = Self.clock()
+        clock.setVariableRefresh(true, nowNs: Self.flip)
+        // Soon after the flip: the panel waits out one refresh.
+        clock.request(.surfaceDamage, nowNs: Self.flip + 2_000_000)
+        #expect(clock.armed?.targetNs == Self.flip + Self.refresh)
+        _ = clock.tick(nowNs: clock.nextTickNs!)
+        _ = clock.submitted()
+        clock.presented(
+            atNs: Self.flip + Self.refresh, readyNs: nil,
+            nowNs: Self.flip + Self.refresh)
+        // Long after it: the frame presents as soon as it can be ready.
+        let later = Self.flip + 100_000_000
+        clock.request(.surfaceDamage, nowNs: later)
+        #expect(clock.nextTickNs == later)
+        #expect(clock.armed?.targetNs == later + Self.margin)
+    }
+
+    @Test func aTimerComposesAtTheFirstDeadlineAtOrAfterItsTime() {
+        var clock = Self.clock()
+        let due = Self.flip + 150_000_000
+        clock.wake(atNs: due, nowNs: Self.flip)
+        let tick = clock.nextTickNs!
+        #expect(tick >= due)
+        #expect(tick < due + Self.refresh)
+        #expect((clock.armed!.targetNs - Self.flip) % Self.refresh == 0)
+        let target = clock.tick(nowNs: tick)
+        #expect(target != nil)
+        #expect(clock.timerNs == nil)
+    }
+
+    @Test func aTimerLaterThanAnArmedFrameWaitsForItsOwnDeadline() {
+        var clock = Self.clock()
+        let vblank = Self.flip + Self.refresh
+        clock.request(.surfaceDamage, nowNs: Self.flip + 1_000_000)
+        clock.wake(atNs: Self.flip + 100_000_000, nowNs: Self.flip + 1_000_000)
+        _ = clock.tick(nowNs: vblank - Self.margin)
+        _ = clock.submitted()
+        clock.presented(atNs: vblank, readyNs: nil, nowNs: vblank)
+        #expect(clock.nextTickNs! >= Self.flip + 100_000_000)
+    }
+
+    @Test func theCursorCommitsAtOnceOnAnIdleOutput() {
+        var clock = Self.clock()
+        let commitsNow = clock.cursorMoved(nowNs: Self.flip + 2_000_000)
+        #expect(commitsNow)
+        clock.cursorCommitted()
+        // A second motion before the cursor flip waits for it, and commits
+        // when it lands.
+        let commitsNow2 = clock.cursorMoved(nowNs: Self.flip + 3_000_000)
+        #expect(!commitsNow2)
+        clock.cursorPresented(atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
+        let commitsAfterFlip = clock.takeCursorCommit(nowNs: Self.flip + Self.refresh)
+        #expect(commitsAfterFlip)
+        let commitsAfterFlip2 = clock.takeCursorCommit(nowNs: Self.flip + Self.refresh)
+        #expect(!commitsAfterFlip2)
+    }
+
+    @Test func aFrameDueBeforeTheNextVblankCarriesTheCursor() {
+        var clock = Self.clock()
+        clock.request(.surfaceDamage, nowNs: Self.flip + 2_000_000)
+        let commitsNow = clock.cursorMoved(nowNs: Self.flip + 3_000_000)
+        #expect(!commitsNow)
+        #expect(!clock.cursorPending)
+    }
+
+    @Test func aCursorFlipDelaysAFrameArmedDuringIt() {
+        var clock = Self.clock()
+        let commitsNow = clock.cursorMoved(nowNs: Self.flip + 2_000_000)
+        #expect(commitsNow)
+        clock.cursorCommitted()
+        clock.request(.surfaceDamage, nowNs: Self.flip + 3_000_000)
+        #expect(clock.nextTickNs == nil)
+        clock.cursorPresented(atNs: Self.flip + Self.refresh, nowNs: Self.flip + Self.refresh)
+        #expect(clock.nextTickNs == Self.flip + 2 * Self.refresh - Self.margin)
+    }
+
+    @Test func suspensionHoldsDemandAndResumeRepaintsWithoutAGrid() {
+        var clock = Self.clock()
+        clock.request(.surfaceDamage, nowNs: Self.flip + 1_000_000)
+        clock.suspend()
+        #expect(clock.nextTickNs == nil)
+        clock.request(.animation, nowNs: Self.flip + 2_000_000)
+        #expect(clock.nextTickNs == nil)
+        clock.resume(nowNs: Self.flip * 2)
+        #expect(clock.demand == [.surfaceDamage, .animation, .recovery])
+        #expect(clock.nextTickNs == Self.flip * 2)
+    }
+}

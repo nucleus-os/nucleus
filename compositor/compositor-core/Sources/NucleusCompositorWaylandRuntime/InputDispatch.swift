@@ -21,6 +21,7 @@ import Glibc
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
 internal import NucleusCompositorWindowManager
+internal import NucleusConfig
 
 // Cursor mechanism and accepted shell-action publication run through the
 // server-owned `CompositorPolicy` seam. No shell module is loaded here.
@@ -94,6 +95,50 @@ final class InputDispatch {
     package var lastTitlebarPress: (windowID: UInt64, timeMsec: UInt32)?
     package var chromeButtonVisual:
         (windowID: UInt64, rootSurface: UInt64, hovered: UInt32, pressed: UInt32)?
+
+    /// Key repeat, as the configuration sets it.
+    private var keyboardRepeat = (rate: Int32(25), delay: Int32(600))
+
+    /// Hand the compiled keymap and key repeat to the router seat, which
+    /// relays `wl_keyboard.keymap` and `repeat_info` to clients. Re-callable
+    /// at router activation, the first moment a client could bind a keyboard.
+    func publishKeymap() {
+        guard let descriptor = xkb.duplicateKeymapDescriptor(),
+            let seat = host.runtime?.seat
+        else { return }
+        seat.updateKeymap(descriptor: consume descriptor, size: xkb.keymapSize)
+        seat.updateRepeatInfo(rate: keyboardRepeat.rate, delay: keyboardRepeat.delay)
+    }
+
+    /// Adopt `keyboard`'s key repeat, rebroadcast to bound keyboards.
+    func updateKeyboardRepeat(_ keyboard: KeyboardConfig) {
+        keyboardRepeat = (
+            Int32(clamping: keyboard.repeatRate), Int32(clamping: keyboard.repeatDelay)
+        )
+        host.runtime?.seat.updateRepeatInfo(rate: keyboardRepeat.rate, delay: keyboardRepeat.delay)
+    }
+
+    /// Run one input device's event, applying an exit or VT switch it
+    /// returns. Returns false when the session is exiting.
+    func dispatchHID(_ record: WireEventRecord) -> Bool {
+        switch dispatch(record, location: .hid) {
+        case .exitRequested:
+            host.server.sessionControl?.requestExit()
+            return false
+        case .switchVT(let vt):
+            host.inputHost?.switchSession(to: vt)
+        default:
+            break
+        }
+        return true
+    }
+
+    /// Install a virtual keyboard's keymap and publish it.
+    func installVirtualKeymap(descriptor: Int32, size: UInt32) -> Bool {
+        guard xkb.installKeymap(descriptor: descriptor, size: size) else { return false }
+        publishKeymap()
+        return true
+    }
 
     init(xkb: XkbKeyboard, host: RouterHost) {
         self.xkb = xkb
