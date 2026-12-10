@@ -11,6 +11,8 @@
       "libc6-dev": "2.43",
       "libdisplay-info-dev": "0.3.0",
       "libdrm-dev": "2.4.134",
+      "libegl-mesa0": "26.2.4",
+      "libegl1": "1.7.0",
       "libexpat1-dev": "2.7.4",
       "libffi-dev": "3.5.2",
       "libfontconfig-dev": "2.17.1",

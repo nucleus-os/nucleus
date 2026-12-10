@@ -112,7 +112,7 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "linux-dbus", product: "NucleusLinuxDBusTests", suite: "DBusConnectionTests"},
 	{sanitizer: "address", name: "linux-accessibility-wire", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
-	{sanitizer: "address", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland"}},
+	{sanitizer: "address", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
 	{sanitizer: "address", name: "compositor-seat-open-failure", product: "NucleusCompositorWaylandRuntimeTests", suite: "SeatSessionOwnershipTests"},
 	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "NucleusCompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
 	{sanitizer: "address", name: "shell-transfer-lifetime", product: "NucleusWindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
@@ -120,7 +120,7 @@ var sanitized = []struct {
 	{sanitizer: "undefined", name: "core-pixel-boundaries", product: "NucleusRenderModelTests", suite: "RawPixelBufferTests"},
 	{sanitizer: "undefined", name: "linux-accessibility-numeric-boundaries", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "undefined", name: "compositor-layout-boundaries", product: "NucleusCompositorWaylandRuntimeTests", suite: "DmabufLayoutValidatorTests"},
-	{sanitizer: "undefined", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland"}},
+	{sanitizer: "undefined", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland", "libegl1", "libegl-mesa0"}},
 	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "NucleusWindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
 	{sanitizer: "thread", name: "harnesses", executables: []string{
 		"NucleusCoreThreadSanitizerHarness", "NucleusLinuxThreadSanitizerHarness",
@@ -184,7 +184,7 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		lanes = append(lanes, framework.Lane{
 			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
 			Selection: task.TestSelection{Skips: []string{"gpu(DRM|Loader|Headless)_"}},
-			Tools:     []string{"at-spi2-core", "dbus-daemon", "xwayland"},
+			Tools:     []string{"at-spi2-core", "dbus-daemon", "xwayland", "libegl1", "libegl-mesa0"},
 		})
 	}
 	lanes = append(lanes,
