@@ -93,7 +93,7 @@ Swift package is its `nucleus/` project.
 ## Phase 1 — Export the NitroUI platform
 
 `NucleusNitroUI` and `NitroModules` join the SDK's products and the supported
-public products in `CLAUDE.md`. The export carries Hermes, Nitro, Starlight,
+public products in `AGENTS.md`. The export carries Hermes, Nitro, Starlight,
 and Worklets as binary targets, their public headers in the header tree, and
 `hermesc` and `shermes` as executable artifact bundles for macOS arm64 and
 Linux x86_64. Every public declaration carries a doc comment, and the
