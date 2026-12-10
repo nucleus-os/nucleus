@@ -17,6 +17,8 @@ public struct SegmentOption: Hashable, Sendable {
 
 @MainActor
 public final class SegmentedControl: Control, ~Sendable {
+    isolated deinit {}
+
     public var segments: [SegmentOption] {
         didSet {
             guard segments != oldValue else { return }

@@ -32,6 +32,8 @@ open class TextView:
     RetainedTextEditorAccessibility,
     ~Sendable
 {
+    isolated deinit {}
+
     public let scrollView = ScrollView()
     private let textContentView = TextContentView()
     private let documentLayout = TextDocumentLayoutStore()

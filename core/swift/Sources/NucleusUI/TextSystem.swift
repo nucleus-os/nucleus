@@ -1,5 +1,5 @@
 public import NucleusTypes
-import Tracy
+internal import Tracy
 
 #if canImport(Glibc)
 import Glibc

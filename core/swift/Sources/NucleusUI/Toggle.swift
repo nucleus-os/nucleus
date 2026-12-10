@@ -2,6 +2,8 @@ public import NucleusTypes
 /// A binary switch control.
 @MainActor
 open class Toggle: Control, ~Sendable {
+    isolated deinit {}
+
     public var isOn: Bool {
         get { isSelected }
         set {
@@ -69,6 +71,8 @@ open class Toggle: Control, ~Sendable {
 /// A binary control with checkbox chrome.
 @MainActor
 public final class Checkbox: Toggle, ~Sendable {
+    isolated deinit {}
+
     public override init() {
         super.init()
         accessibilityRole = .checkBox

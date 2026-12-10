@@ -1,6 +1,6 @@
 package import NucleusLayers
 public import NucleusTypes
-import Tracy
+internal import Tracy
 
 @MainActor
 public struct WindowHitTestResult {

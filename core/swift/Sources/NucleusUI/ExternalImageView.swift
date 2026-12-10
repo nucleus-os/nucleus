@@ -40,6 +40,8 @@ public enum ExternalImageError: Error, Sendable, Equatable {
 }
 
 public final class ExternalImageView: View, ~Sendable {
+    isolated deinit {}
+
     /// A size in backing pixels.
     public struct PixelSize: Sendable, Equatable, Hashable {
         public var width: Int

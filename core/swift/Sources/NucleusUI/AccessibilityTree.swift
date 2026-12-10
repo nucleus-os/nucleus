@@ -1,4 +1,4 @@
-import Tracy
+internal import Tracy
 
 package struct AccessibilityPublicationMetrics: Sendable, Equatable {
     package var nodesVisited: UInt64 = 0

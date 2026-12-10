@@ -12,6 +12,8 @@ public struct ControlState: OptionSet, Hashable, Sendable {
 
 @MainActor
 open class Control: View, ~Sendable {
+    isolated deinit {}
+
     private var storedIsEnabled = true
     private var storedIsHighlighted = false
     private var storedIsPressed = false

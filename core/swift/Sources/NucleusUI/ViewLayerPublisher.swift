@@ -1,5 +1,5 @@
 package import NucleusLayers
-import Tracy
+internal import Tracy
 
 internal import enum NucleusTypes.LayerKind
 

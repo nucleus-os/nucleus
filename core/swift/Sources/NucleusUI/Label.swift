@@ -3,6 +3,8 @@ public import NucleusTypes
 
 @MainActor
 public final class Label: View, LayoutBaselineProviding, ~Sendable {
+    isolated deinit {}
+
     public enum Alignment: Sendable, Equatable {
         case leading
         case center

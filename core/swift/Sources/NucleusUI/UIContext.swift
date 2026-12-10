@@ -1,4 +1,4 @@
-public import NucleusLayers
+package import NucleusLayers
 
 internal import protocol NucleusAppHostProtocols.ContextIDAllocator
 
@@ -160,7 +160,7 @@ public final class UIContext: ~Sendable {
     package let resourceHostHandle: UInt64
     package let runtimeHost: LayerRuntimeHost
 
-    public init(
+    package init(
         services: UIHostServices,
         environment: UIEnvironment = UIEnvironment(),
         resourceHostHandle: UInt64 = 0,

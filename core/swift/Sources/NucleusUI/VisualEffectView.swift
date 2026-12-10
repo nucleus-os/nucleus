@@ -8,6 +8,7 @@ public import NucleusTypes
 /// saturation, or noise strength.
 @MainActor
 public final class VisualEffectView: View, ~Sendable {
+    isolated deinit {}
 
     /// Supported semantic material names from modern AppKit. Legacy aliases
     /// live in `BlurEffect.Style` and fold into these through `MaterialBridge`.

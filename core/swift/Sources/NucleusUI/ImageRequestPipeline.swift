@@ -1,5 +1,5 @@
 internal import Foundation
-public import NucleusLayers
+package import NucleusLayers
 public import NucleusTypes
 
 /// Stable identity for one retained image consumer.
@@ -373,7 +373,7 @@ public final class ImageRequestPipeline {
     private var resourceGeneration: UInt64 = 1
     private var isShutdown = false
 
-    public init(
+    package init(
         resourceHostHandle: UInt64,
         runtimeHost: LayerRuntimeHost,
         clock: UIClock = .continuous,

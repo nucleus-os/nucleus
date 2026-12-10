@@ -15,6 +15,8 @@ public enum ScrollIndicatorVisibilityPolicy: Sendable, Equatable {
 /// A retained, interactive scroll indicator.
 @MainActor
 public final class ScrollIndicator: View, ~Sendable {
+    isolated deinit {}
+
     public let axis: ScrollAxis
     public private(set) var thumbRect: Rect = .zero
 

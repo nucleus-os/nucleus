@@ -5,6 +5,8 @@ import NucleusTypes
 /// `minimumLayoutExtent`, and `maximumLayoutExtent` policies on the child.
 @MainActor
 open class FlexView: View, ~Sendable {
+    isolated deinit {}
+
     public enum Direction: Sendable, Equatable {
         case row
         case column

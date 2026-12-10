@@ -40,6 +40,8 @@ public struct ArrangedSubviewReflowTransition: Sendable, Equatable {
 
 @MainActor
 open class StackView: View, ~Sendable {
+    isolated deinit {}
+
     public enum Axis: Sendable, Equatable {
         case horizontal
         case vertical

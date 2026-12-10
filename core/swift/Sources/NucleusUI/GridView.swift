@@ -9,6 +9,8 @@ public enum GridTrack: Sendable, Equatable {
 /// A row-major grid with fixed, flexible, and content-sized tracks.
 @MainActor
 open class GridView: View, ~Sendable {
+    isolated deinit {}
+
     public var columns: [GridTrack] {
         didSet {
             if columns.isEmpty { columns = [.flexible()] }

@@ -42,6 +42,8 @@ public enum ImageLoadState: Sendable, Equatable {
 
 @MainActor
 public final class ImageView: View, ~Sendable {
+    isolated deinit {}
+
     public var image: ImageHandle? {
         didSet {
             invalidateIntrinsicContentSize()

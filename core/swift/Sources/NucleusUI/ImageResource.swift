@@ -1,5 +1,5 @@
-public import NucleusAppHostProtocols
-public import NucleusLayers
+package import NucleusAppHostProtocols
+package import NucleusLayers
 public import NucleusTypes
 
 /// One registered image file, owning its registration for as long as it lives.
@@ -59,7 +59,7 @@ public final class ImageResource {
     /// - Parameter decodeSize: the positive target-pixel box to decode within.
     ///   Callers that need intrinsic dimensions probe metadata before creating
     ///   the rasterization request.
-    public init?(
+    package init?(
         path: String, decodeSize: Size,
         resourceHostHandle: UInt64,
         runtimeHost: LayerRuntimeHost
@@ -92,7 +92,7 @@ public final class ImageResource {
     ///
     /// Callers receive icon strings from applications and desktop entries and
     /// cannot know which they hold, so deciding here means no caller has to.
-    public convenience init?(
+    package convenience init?(
         source: String, decodeSize: Size,
         resourceHostHandle: UInt64,
         runtimeHost: LayerRuntimeHost
@@ -111,7 +111,7 @@ public final class ImageResource {
     }
 
     /// Register encoded bytes already in memory.
-    public init?(
+    package init?(
         encoded bytes: [UInt8], decodeSize: Size,
         resourceHostHandle: UInt64,
         runtimeHost: LayerRuntimeHost
@@ -144,7 +144,7 @@ public final class ImageResource {
     ///
     /// Decode bounds do not apply: the sender already chose the size, and there
     /// is nothing left to decode.
-    public init?(
+    package init?(
         pixels: [UInt8], width: Int, height: Int, rowStride: Int? = nil,
         order: PixelChannelOrder, isPremultiplied: Bool = false,
         resourceHostHandle: UInt64,

@@ -8,6 +8,8 @@ public import NucleusTypes
 /// wrong, and a wrong one is invisible until the layout changes direction.
 @MainActor
 public final class Separator: View, ~Sendable {
+    isolated deinit {}
+
     public enum Orientation: Sendable, Equatable {
         /// Perpendicular to the enclosing stack's axis. A rule in a column is
         /// horizontal; a rule in a row is vertical.

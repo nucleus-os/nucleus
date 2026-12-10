@@ -76,6 +76,9 @@ type Module struct {
 	Unit string
 	// Skia compiles the module against Skia's headers.
 	Skia bool
+	// Public makes the module a public framework: part of Nucleus's ABI,
+	// with a verified interface that imports only public frameworks.
+	Public bool
 	// Client compiles the module as a client outside the Nucleus package,
 	// as an application does, so it reaches only public declarations.
 	Client bool

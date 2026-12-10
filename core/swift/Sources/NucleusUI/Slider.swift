@@ -1,6 +1,8 @@
 public import NucleusTypes
 @MainActor
 open class Slider: Control, ~Sendable {
+    isolated deinit {}
+
     private var storedMinimumValue = 0.0
     private var storedMaximumValue = 1.0
     private var storedValue = 0.0
@@ -158,6 +160,8 @@ open class Slider: Control, ~Sendable {
 
 @MainActor
 public final class RangeSlider: Control, ~Sendable {
+    isolated deinit {}
+
     private var storedMinimumValue = 0.0
     private var storedMaximumValue = 1.0
     private var storedLowerValue = 0.0

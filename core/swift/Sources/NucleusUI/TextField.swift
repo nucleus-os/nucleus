@@ -13,6 +13,8 @@ open class TextField:
     RetainedTextEditorAccessibility,
     ~Sendable
 {
+    isolated deinit {}
+
     /// The edited text in cleartext, even when `isSecure` is true.
     ///
     /// Setting it replaces the contents and collapses the caret to the end, as

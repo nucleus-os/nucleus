@@ -518,10 +518,16 @@ func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolch
 	}
 	if module.Package == "" {
 		stem := filepath.Join(interfaces, module.Name)
-		// Clients read binary modules, so the interfaces are keys and are
-		// not verified here: the compiler cannot yet reload every
-		// interface it prints, such as an isolated deinit's.
-		args = append(args, "-enable-library-evolution", "-no-verify-emitted-module-interface",
+		args = append(args, "-enable-library-evolution")
+		// A public framework's interface ships, so the compiler verifies it
+		// reloads. Implementation modules' interfaces are keys only:
+		// clients read binary modules, and the compiler cannot yet reload
+		// every interface it prints, such as C++ types or an isolated
+		// deinit's.
+		if !module.Public {
+			args = append(args, "-no-verify-emitted-module-interface")
+		}
+		args = append(args,
 			"-emit-module-interface-path", stem+".swiftinterface",
 			"-emit-private-module-interface-path", stem+".private.swiftinterface",
 			"-emit-package-module-interface-path", stem+".package.swiftinterface")
@@ -546,6 +552,11 @@ func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolch
 	}}); err != nil {
 		return nil, err
 	}
+	if module.Public {
+		if err := build.checkPublicImports(module, filepath.Join(interfaces, module.Name+".swiftinterface")); err != nil {
+			return nil, err
+		}
+	}
 	if module.Package != "" {
 		// A third-party module has no interface: clients compile against
 		// its binary module.
@@ -562,6 +573,34 @@ func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolch
 		}
 	}
 	return result, nil
+}
+
+// checkPublicImports fails a public framework whose public interface
+// imports a declared module that is not public, naming both: that module
+// would become part of Nucleus's ABI by accident.
+func (build Build) checkPublicImports(module Module, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var leaked []string
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Fields(line)
+		index := slices.Index(fields, "import")
+		if index < 0 || index+1 >= len(fields) || strings.HasPrefix(fields[0], "//") {
+			continue
+		}
+		name, _, _ := strings.Cut(fields[index+1], ".")
+		imported, declared := build.Graph.index[name]
+		if declared && !build.Graph.Modules[imported].Public && !slices.Contains(leaked, name) {
+			leaked = append(leaked, name)
+		}
+	}
+	if len(leaked) > 0 {
+		return fmt.Errorf("public framework %s's interface imports implementation modules %s; import them with internal import, or make what exposes them non-public",
+			module.Name, strings.Join(leaked, ", "))
+	}
+	return nil
 }
 
 // compileC compiles a C or C++ module's sources and publishes its headers

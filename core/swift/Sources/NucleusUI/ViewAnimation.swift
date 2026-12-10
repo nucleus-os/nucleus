@@ -1,5 +1,5 @@
-public import NucleusLayers
-import Tracy
+package import NucleusLayers
+internal import Tracy
 
 public import NucleusTypes
 
@@ -42,11 +42,11 @@ package struct ViewAnimationRequest: Sendable, Equatable {
 /// How an animation moves between its endpoints.
 public struct AnimationTiming: Sendable, Equatable {
     public var duration: Double
-    public var curve: NucleusLayers.AnimationCurve
+    public var curve: NucleusTypes.AnimationCurve
 
     public init(
         duration: Double,
-        curve: NucleusLayers.AnimationCurve = .bezier(.default)
+        curve: NucleusTypes.AnimationCurve = .bezier(.default)
     ) {
         precondition(
             duration.isFinite && duration >= 0,

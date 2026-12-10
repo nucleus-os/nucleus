@@ -7,6 +7,8 @@ public import NucleusTypes
 /// indicator.
 @MainActor
 public final class ProgressIndicator: View, ~Sendable {
+    isolated deinit {}
+
     public enum Orientation: Sendable, Equatable {
         /// Fills from the leading edge.
         case horizontal

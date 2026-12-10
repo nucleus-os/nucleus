@@ -29,6 +29,8 @@ public enum ScrollInteractionPhase: Sendable, Equatable {
 /// document inside neither moves nor redraws.
 @MainActor
 public final class ClipView: View {
+    isolated deinit {}
+
     public override init() {
         super.init()
         clipsToBounds = true

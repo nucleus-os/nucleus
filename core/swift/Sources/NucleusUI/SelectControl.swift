@@ -16,6 +16,8 @@ public struct SelectOption: Hashable, Sendable {
 
 @MainActor
 public final class SelectControl: Button, ~Sendable {
+    isolated deinit {}
+
     public var options: [SelectOption] {
         didSet {
             guard options != oldValue else { return }

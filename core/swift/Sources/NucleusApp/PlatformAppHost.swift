@@ -10,7 +10,7 @@
 // the protocol; the platform side conforms and registers.
 
 import NucleusDiagnostics
-public import NucleusLayers
+package import NucleusLayers
 import NucleusUI
 
 #if canImport(Glibc)
@@ -57,7 +57,7 @@ public struct ScenePresentationRequest: Sendable, Equatable {
     }
 }
 
-public enum PlatformAppHostError: Error, Sendable, Equatable {
+package enum PlatformAppHostError: Error, Sendable, Equatable {
     case contextUnavailable(String)
     case presentationFailed(String)
 }
@@ -65,7 +65,7 @@ public enum PlatformAppHostError: Error, Sendable, Equatable {
 /// The backend an app runs on. A platform host owns each scene's rendering
 /// context, its protocol surface, activation, teardown, and the frame loop.
 @MainActor
-public protocol PlatformAppHost: AnyObject {
+package protocol PlatformAppHost: AnyObject {
     /// Return the real visual context for one typed scene request.
     func makeContext(
         for request: ScenePresentationRequest
@@ -96,13 +96,13 @@ public protocol PlatformAppHost: AnyObject {
 /// launch sequence. A backend whose loop runs elsewhere installs its host at bring-up;
 /// a platform whose host owns the process supplies it as the launch default.
 @MainActor
-public enum NucleusAppRuntime {
+package enum NucleusAppRuntime {
     static var installedHost: (any PlatformAppHost)?
 
     /// Install the platform backend's host. Call once, before the app's `main()` runs
     /// (at the backend's bring-up). An installed host takes precedence over the
     /// platform's default host. Replacing an existing host is allowed but unusual.
-    public static func installHost(_ host: any PlatformAppHost) {
+    package static func installHost(_ host: any PlatformAppHost) {
         installedHost = host
     }
 
@@ -135,14 +135,14 @@ public enum NucleusAppRuntime {
 
 /// Explicit in-memory host for tests and scene-description tools.
 @MainActor
-public final class InMemoryAppHost: PlatformAppHost {
+package final class InMemoryAppHost: PlatformAppHost {
     private let runtimeHost = LayerRuntimeHost.inMemory()
-    public private(set) var presentedScenes:
+    package private(set) var presentedScenes:
         [(request: ScenePresentationRequest, scene: WindowScene)] = []
 
-    public init() {}
+    package init() {}
 
-    public func makeContext(
+    package func makeContext(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> Context {
         do {
@@ -154,21 +154,21 @@ public final class InMemoryAppHost: PlatformAppHost {
         }
     }
 
-    public func makeServices(
+    package func makeServices(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> UIHostServices {
         _ = request
         return .inMemory()
     }
 
-    public func present(
+    package func present(
         _ scene: WindowScene,
         request: ScenePresentationRequest
     ) throws(PlatformAppHostError) {
         presentedScenes.append((request, scene))
     }
 
-    public func run() {}
+    package func run() {}
 }
 
 @MainActor

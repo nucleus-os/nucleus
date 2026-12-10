@@ -176,6 +176,10 @@ open class View: Responder, Accessible, ~Sendable {
         uiContext.registerEnvironmentConsumer(self)
     }
 
+    // Every public subclass declares `isolated deinit {}`, even an empty one:
+    // Swift 6.4 prints an inherited isolated deinit as nonisolated in the
+    // module interface, which then fails verification. The declaration
+    // changes nothing at runtime, since an override must keep the isolation.
     isolated deinit {
         cancelOwnedObservations()
         uiContext.unregisterEnvironmentConsumer(id)

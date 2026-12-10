@@ -3,6 +3,8 @@ public import NucleusTypes
 
 @MainActor
 open class Button: Control, ~Sendable {
+    isolated deinit {}
+
     public enum Glyph: Sendable, Equatable {
         case none
         case close
