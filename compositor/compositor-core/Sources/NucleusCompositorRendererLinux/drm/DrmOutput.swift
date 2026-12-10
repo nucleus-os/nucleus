@@ -9,6 +9,7 @@
 // AtomicRequestBuilder — plus page-flip arming, explicit retirement, and
 // recovery-state orchestration.
 
+import NucleusDrm
 import Glibc
 import NucleusCompositorDrmC
 

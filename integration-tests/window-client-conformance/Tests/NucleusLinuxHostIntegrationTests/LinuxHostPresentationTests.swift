@@ -4,6 +4,7 @@ import NucleusCompositorRenderRuntime
 import NucleusCompositorServer
 import NucleusCompositorWaylandRuntime
 import NucleusConfig
+import NucleusDiagnostics
 import NucleusRenderServerTestSupport
 import NucleusRenderer
 import Testing
@@ -106,6 +107,41 @@ struct LinuxHostPresentationTests {
         app.terminate()
         app.run(until: { app.exitStatus != nil }) {}
         try expectCleanExit(app, app.finish())
+    }
+
+    /// An animating window draws every frame into a buffer the compositor has
+    /// released, keeps at most three buffers of its size, and allocates each
+    /// in a format and modifier the compositor advertised.
+    @Test func gpuDRM_anAnimatingWindowDrawsOnlyIntoReleasedBuffers() throws {
+        var transcript = ""
+        var app: LaunchedApp?
+        let compositorLog = try capturingCompositorLog {
+            let launched = try LaunchedApp(test: self)
+            app = launched
+            launched.run(until: { frameLines(launched.transcript).count >= 120 }) {
+                launched.serve()
+            }
+            launched.terminate()
+            launched.run(until: { launched.exitStatus != nil }) { launched.serve() }
+            transcript = launched.finish()
+        }
+        let launched = try #require(app)
+        #expect(frameLines(transcript).count >= 120, "\(transcript)")
+        #expect(!compositorLog.contains("before its release point"), "\(compositorLog)")
+
+        let allocated = allocations(transcript)
+        #expect(!allocated.isEmpty, "\(transcript)")
+        let perSize = Dictionary(grouping: allocated, by: \.size).mapValues(\.count)
+        #expect(perSize.values.allSatisfy { $0 <= 3 }, "\(perSize)")
+        let advertised = try #require(launched.fixture.desktop.server.renderService)
+            .dmabufFormats()
+        for allocation in allocated {
+            #expect(
+                advertised.contains(
+                    RenderDmabufFormat(format: allocation.format, modifier: allocation.modifier)),
+                "\(allocation) is not among the compositor's formats")
+        }
+        try expectCleanExit(launched, transcript)
     }
 
     /// Every frame samples its animations at a presentation on the grid the
@@ -214,24 +250,41 @@ struct LinuxHostPresentationTests {
 
     /// A scale change applied through the output topology owner reaches the
     /// window as its new preferred scale, and the output keeps its mode.
+    /// The new scale reallocates the window's buffers while the compositor
+    /// still shows the old ones, which the window never draws into again.
     @Test func gpuDRM_aScaleChangeReachesTheWindowWithoutAModeset() throws {
-        let app = try LaunchedApp(test: self)
-        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
-            app.serve()
+        var app: LaunchedApp?
+        var transcript = ""
+        let compositorLog = try capturingCompositorLog {
+            let launched = try LaunchedApp(test: self)
+            app = launched
+            launched.run(until: { frameLines(launched.transcript).last?.scale == 1.5 }) {
+                launched.serve()
+            }
+            let modesets = launched.fixture.backend.modesets[7]
+            #expect(
+                launched.fixture.desktop.outputs.apply([
+                    OutputConfigurationRequest(outputID: 7, enabled: true, scale: 2)
+                ]))
+            launched.run(until: { frameLines(launched.transcript).last?.scale == 2 }) {
+                launched.serve()
+            }
+            #expect(launched.fixture.backend.modesets[7] == modesets)
+            // Frames at the new size while the old buffers retire.
+            let resized = frameLines(launched.transcript).count
+            launched.run(until: { frameLines(launched.transcript).count >= resized + 30 }) {
+                launched.serve()
+            }
+            launched.terminate()
+            launched.run(until: { launched.exitStatus != nil }) { launched.serve() }
+            transcript = launched.finish()
         }
-        let modesets = app.fixture.backend.modesets[7]
-        #expect(
-            app.fixture.desktop.outputs.apply([
-                OutputConfigurationRequest(outputID: 7, enabled: true, scale: 2)
-            ]))
-        app.run(until: { frameLines(app.transcript).last?.scale == 2 }) {
-            app.serve()
-        }
-        #expect(frameLines(app.transcript).last?.scale == 2, "\(app.transcript)")
-        #expect(app.fixture.backend.modesets[7] == modesets)
-        app.terminate()
-        app.run(until: { app.exitStatus != nil }) {}
-        try expectCleanExit(app, app.finish())
+        #expect(frameLines(transcript).last?.scale == 2, "\(transcript)")
+        // An 800x600 window at 1.5x, then at 2x.
+        let sizes = Set(allocations(transcript).map(\.size))
+        #expect(sizes.isSuperset(of: ["1200x900", "1600x1200"]), "\(sizes)\n\(transcript)")
+        #expect(!compositorLog.contains("before its release point"), "\(compositorLog)")
+        try expectCleanExit(try #require(app), transcript)
     }
 
     /// A window the compositor stops showing stops rendering while the
@@ -329,15 +382,69 @@ struct LinuxHostPresentationTests {
                 "extended-range content", "standard-range content",
             ],
             "\(transcript)")
-        let formats = values(after: "output 1 presents ").filter { !$0.hasPrefix("each frame") }
-        let clipped = transcript.contains("output 1 has no half-float surface format")
+        // The window allocates its own buffers, so the half-float format is
+        // the window's to choose on every driver: each allocation names its
+        // format before " modifier".
+        var formats: [String] = []
+        for allocation in values(after: "output 1 allocates ") {
+            let format = allocation.split(separator: " ").dropFirst().joined(separator: " ")
+            guard let end = format.range(of: " modifier") else { continue }
+            let name = String(format[..<end.lowerBound])
+            if formats.last != name { formats.append(name) }
+        }
         #expect(
-            clipped
-                ? formats == ["8-bit sRGB"]
-                : formats == ["8-bit sRGB", "half-float sRGB", "8-bit sRGB"]
-                    || formats == ["8-bit sRGB", "half-float extended sRGB", "8-bit sRGB"],
+            formats == ["8-bit sRGB", "half-float extended sRGB", "8-bit sRGB"],
             "\(formats)\n\(transcript)")
         try expectCleanExit(app, transcript)
+    }
+
+    /// The compositor's log while `body` runs. The suite runs serially, so
+    /// the log is the test's alone while it is redirected.
+    private func capturingCompositorLog(_ body: () throws -> Void) throws -> String {
+        guard let log = unsafe tmpfile() else {
+            Issue.record("no temporary file for the compositor's log")
+            return ""
+        }
+        defer { unsafe fclose(log) }
+        unsafe NucleusLogging.redirect(toFileDescriptor: fileno(log))
+        defer { NucleusLogging.resetToStandardError() }
+        try body()
+        NucleusLogging.resetToStandardError()
+        var text = ""
+        unsafe rewind(log)
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while case let count = unsafe fread(&chunk, 1, chunk.count, log), count > 0 {
+            text += String(decoding: chunk[..<count], as: UTF8.self)
+        }
+        return text
+    }
+
+    struct Allocation: CustomStringConvertible {
+        let size: String
+        let format: UInt32
+        let modifier: UInt64
+        var description: String {
+            "\(size) format 0x\(String(format, radix: 16)) modifier 0x\(String(modifier, radix: 16))"
+        }
+    }
+
+    /// Parse the window's `output N allocates WxH FORMAT modifier 0xM` lines.
+    private func allocations(_ transcript: String) -> [Allocation] {
+        transcript.split(separator: "\n").compactMap { line in
+            guard let start = line.range(of: "allocates ") else { return nil }
+            let words = line[start.upperBound...].split(separator: " ")
+            guard let modifierIndex = words.firstIndex(of: "modifier"),
+                modifierIndex + 1 < words.count,
+                let modifier = UInt64(words[modifierIndex + 1].dropFirst(2), radix: 16)
+            else { return nil }
+            let format: UInt32
+            switch words[1..<modifierIndex].joined(separator: " ") {
+            case "8-bit sRGB": format = DrmFourcc.argb8888
+            case "half-float extended sRGB": format = DrmFourcc.abgr16161616f
+            default: return nil
+            }
+            return Allocation(size: String(words[0]), format: format, modifier: modifier)
+        }
     }
 
     private func expectCleanExit(_ app: LaunchedApp, _ transcript: String) throws {

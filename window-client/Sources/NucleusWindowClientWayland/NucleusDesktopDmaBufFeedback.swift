@@ -1,7 +1,7 @@
 #if os(Linux)
 import Glibc
-import WaylandClientDispatch
-import WaylandProtocolTypes
+package import WaylandClientDispatch
+package import WaylandProtocolTypes
 
 /// One format/modifier pair advertised by the compositor's v4+ DMA-BUF
 /// feedback table.
@@ -17,30 +17,51 @@ package struct NucleusDesktopDmaBufFormat:
     }
 }
 
+/// One tranche of DMA-BUF feedback: the format/modifier pairs the
+/// compositor prefers for its target device, in the compositor's order.
+/// A scanout tranche holds the layouts an output can display directly.
+package struct NucleusDesktopDmaBufTranche: Sendable, Equatable {
+    package let formats: [NucleusDesktopDmaBufFormat]
+    package let isScanout: Bool
+
+    package init(formats: [NucleusDesktopDmaBufFormat], isScanout: Bool) {
+        self.formats = formats
+        self.isScanout = isScanout
+    }
+}
+
+/// A `zwp_linux_dmabuf_feedback_v1` object: the compositor's default
+/// feedback or one surface's. Each `done` publishes the tranches in order,
+/// most preferred first.
 @MainActor
 @safe
-final class NucleusDesktopDmaBufFeedback:
+package final class NucleusDesktopDmaBufFeedback:
     ZwpLinuxDmabufFeedbackV1Events
 {
     private let proxy: WaylandProxy<ZwpLinuxDmabufFeedbackV1Client>
-    private let onFormatsChanged: ([NucleusDesktopDmaBufFormat]) -> Void
+    private let onTranchesChanged: ([NucleusDesktopDmaBufTranche]) -> Void
     private let onMainDeviceChanged: (UInt64?) -> Void
     private var formatTable: [NucleusDesktopDmaBufFormat] = []
     private var pendingIndices: [UInt16] = []
-    private var publishedFormats: [NucleusDesktopDmaBufFormat] = []
+    private var pendingFlags: ZwpLinuxDmabufFeedbackV1TrancheFlags = []
+    private var pendingTranches: [NucleusDesktopDmaBufTranche] = []
 
-    init(
+    package init(
         proxy: WaylandProxy<ZwpLinuxDmabufFeedbackV1Client>,
-        onFormatsChanged:
-            @escaping ([NucleusDesktopDmaBufFormat]) -> Void,
-        onMainDeviceChanged: @escaping (UInt64?) -> Void
+        onTranchesChanged:
+            @escaping ([NucleusDesktopDmaBufTranche]) -> Void,
+        onMainDeviceChanged: @escaping (UInt64?) -> Void = { _ in }
     ) {
         self.proxy = proxy
-        self.onFormatsChanged = onFormatsChanged
+        self.onTranchesChanged = onTranchesChanged
         self.onMainDeviceChanged = onMainDeviceChanged
     }
 
-    func start() -> Bool {
+    isolated deinit {
+        try? proxy.destroy()
+    }
+
+    package func start() -> Bool {
         do {
             try proxy.installListener(self)
             return true
@@ -49,18 +70,15 @@ final class NucleusDesktopDmaBufFeedback:
         }
     }
 
-    func done(
+    package func done(
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>
     ) {
-        let unique = Array(Set(publishedFormats)).sorted {
-            ($0.format, $0.modifier) < ($1.format, $1.modifier)
-        }
-        onFormatsChanged(unique)
-        publishedFormats.removeAll(keepingCapacity: true)
+        onTranchesChanged(pendingTranches)
+        pendingTranches.removeAll(keepingCapacity: true)
     }
 
-    func formatTable(
+    package func formatTable(
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
         fd: consuming WaylandClientOwnedFileDescriptor,
@@ -72,7 +90,7 @@ final class NucleusDesktopDmaBufFeedback:
             descriptor: descriptor, size: size)
     }
 
-    func mainDevice(
+    package func mainDevice(
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
         device: WaylandClientArrayView
@@ -80,24 +98,27 @@ final class NucleusDesktopDmaBufFeedback:
         onMainDeviceChanged(Self.decodeDevice(device))
     }
 
-    func trancheDone(
+    package func trancheDone(
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>
     ) {
-        for index in pendingIndices {
-            guard Int(index) < formatTable.count else { continue }
-            publishedFormats.append(formatTable[Int(index)])
+        let formats = pendingIndices.compactMap { index in
+            Int(index) < formatTable.count ? formatTable[Int(index)] : nil
         }
+        pendingTranches.append(
+            NucleusDesktopDmaBufTranche(
+                formats: formats, isScanout: pendingFlags.contains(.scanout)))
         pendingIndices.removeAll(keepingCapacity: true)
+        pendingFlags = []
     }
 
-    func trancheTargetDevice(
+    package func trancheTargetDevice(
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
         device: WaylandClientArrayView
     ) {}
 
-    func trancheFormats(
+    package func trancheFormats(
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
         indices: WaylandClientArrayView
@@ -106,11 +127,13 @@ final class NucleusDesktopDmaBufFeedback:
             indices.copiedElements(of: UInt16.self) ?? []
     }
 
-    func trancheFlags(
+    package func trancheFlags(
         _ proxy:
             WaylandBorrowedProxy<ZwpLinuxDmabufFeedbackV1Client>,
         flags: ZwpLinuxDmabufFeedbackV1TrancheFlags
-    ) {}
+    ) {
+        pendingFlags = flags
+    }
 
     static func readFormatTable(
         descriptor: Int32,

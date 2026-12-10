@@ -10,6 +10,7 @@
 // closed by the params/buffer owner otherwise.
 
 import Glibc
+import NucleusCompositorServer
 import NucleusLinuxPrimitives
 import WaylandProtocolTypes
 import WaylandServer
@@ -446,6 +447,9 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
 final class DmabufBuffer {
     let resource: WaylandResourceHandle<WlBufferServer>
     let attrs: DmabufAttrs
+    /// The release point of the buffer's last explicitly synchronized commit.
+    /// A client may commit the buffer again only once it has signaled.
+    var lastRelease: RenderSyncPoint?
     init(resource: WaylandResourceHandle<WlBufferServer>, attrs: DmabufAttrs) {
         self.resource = resource
         self.attrs = attrs

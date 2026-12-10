@@ -1,7 +1,7 @@
 //
-// The DRM device layer's owners: the DRM descriptor (`DrmDeviceLifetime`), the
-// GBM device over it (`GbmDeviceLifetime`), and GBM buffer objects
-// (`GbmBuffer`), each retaining its parent. On top of them sits the
+// The GBM device over a DRM descriptor (`GbmDeviceLifetime`, which retains
+// NucleusDrm's `DrmDeviceLifetime`) and GBM buffer objects (`GbmBuffer`),
+// each retaining its parent. On top of them sits the
 // `drmGetDevices2`-based enumeration and a connector-aware selection policy.
 //
 // The policy half (candidate filtering + selection) is pure and value-typed, so
@@ -11,33 +11,9 @@
 import Glibc
 import NucleusCompositorDrmC
 import NucleusDiagnostics
+import NucleusDrm
 
 // MARK: - Resource owners
-
-/// Owns a DRM device descriptor. Every object that issues ioctls on it — the
-/// GBM device, framebuffers, GEM handle tables, syncobj timelines, KMS outputs
-/// — retains this, so the descriptor closes after the last of them, whatever
-/// order they release in. A session's primary node closes through the seat
-/// that opened it.
-@safe final class DrmDeviceLifetime {
-    let fileDescriptor: Int32
-    private let closeDescriptor: (Int32) -> Void
-
-    /// Adopt `fileDescriptor`; `close` ends it once nothing retains this.
-    init(adopting fileDescriptor: Int32, close: @escaping (Int32) -> Void) {
-        self.fileDescriptor = fileDescriptor
-        self.closeDescriptor = close
-    }
-
-    /// Open the DRM node at `path`, closing it with `close(2)`.
-    convenience init?(openingNode path: String) {
-        let opened = path.withCString { unsafe nucleus_drm_open_device($0) }
-        guard opened >= 0 else { return nil }
-        self.init(adopting: opened) { Glibc.close($0) }
-    }
-
-    deinit { closeDescriptor(fileDescriptor) }
-}
 
 /// Owns a `gbm_device` over a DRM descriptor it retains. Every buffer object
 /// retains this, so the GBM device ends after the last of them.

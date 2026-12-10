@@ -4,7 +4,7 @@ import VulkanC
 
 @testable import NucleusRendererVulkan
 
-@Suite("Vulkan WSI requirements")
+@Suite("Vulkan requirements")
 struct VulkanRequirementsTests {
     @Test("Graphite WSI render targets carry its complete Vulkan usage contract")
     @MainActor
@@ -15,39 +15,36 @@ struct VulkanRequirementsTests {
         #expect(usage.contains(.transferDstBit))
     }
 
-    @Test("Wayland presentation uses the shared Vulkan WSI contract and imports DMA-BUFs")
-    func waylandSwapchainRequirements() {
-        let contract = VkRequirements.contract(
-            for: .waylandSwapchain)
-        let instance = contract.instanceExtensions
+    #if os(Linux)
+    @Test("Linux presentation shares DMA-BUFs both ways and uses no window-system surface")
+    func linuxRequirements() {
+        let contract = VkRequirements.contract(for: .platformDefault)
         let device = contract.deviceExtensions
 
         #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 4))
         #expect(contract.requiresTimelineSemaphore)
         #expect(!contract.requiresSynchronization2)
         #expect(contract.requiresSamplerYcbcrConversion)
-        #expect(contract.requiresSwapchainMaintenance1)
-        #expect(instance.contains("VK_KHR_surface"))
-        #expect(instance.contains("VK_KHR_wayland_surface"))
-        #expect(device.contains("VK_KHR_swapchain"))
-        // External images composite producer DMA-BUFs, ordered by sync_files.
-        #expect(device.contains("VK_KHR_external_memory_fd"))
-        #expect(device.contains("VK_EXT_external_memory_dma_buf"))
-        #expect(device.contains("VK_EXT_image_drm_format_modifier"))
-        #expect(device.contains("VK_KHR_external_semaphore_fd"))
-        #expect(
-            contract.requiredDeviceEntryPoints.contains(
-                "vkImportSemaphoreFdKHR"))
-        #expect(
-            contract.requiredInstanceEntryPoints.contains(
-                "vkCreateWaylandSurfaceKHR"))
-        #expect(
-            contract.requiredInstanceEntryPoints.contains(
-                "vkGetPhysicalDeviceWaylandPresentationSupportKHR"))
-        #expect(
-            contract.requiredDeviceEntryPoints.contains(
-                "vkQueuePresentKHR"))
+        #expect(!contract.requiresSwapchainMaintenance1)
+        #expect(!contract.instanceExtensions.contains("VK_KHR_surface"))
+        #expect(!device.contains("VK_KHR_swapchain"))
+        // Buffers import and export as DMA-BUFs in explicit modifiers,
+        // ordered by sync_files.
+        for required in [
+            "VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf",
+            "VK_EXT_image_drm_format_modifier", "VK_KHR_external_semaphore_fd",
+        ] {
+            #expect(device.contains(required))
+        }
+        for required in [
+            "vkGetMemoryFdKHR", "vkGetImageDrmFormatModifierPropertiesEXT",
+            "vkGetImageSubresourceLayout", "vkGetSemaphoreFdKHR", "vkImportSemaphoreFdKHR",
+        ] {
+            #expect(contract.requiredDeviceEntryPoints.contains(required))
+        }
+        #expect(!contract.requiredInstanceEntryPoints.contains { $0.contains("Surface") })
     }
+    #endif
 
     @Test("Headless Graphite excludes every presentation and external-memory requirement")
     func headlessRequirements() {
@@ -77,8 +74,7 @@ struct VulkanRequirementsTests {
 
     @Test("The queried and enabled feature chains have identical structure")
     func featureContractChain() {
-        let contract = VkRequirements.contract(
-            for: .waylandSwapchain)
+        let contract = VkRequirements.contract(for: .platformDefault)
         let enabled: (Bool, Bool, Bool, Bool)? =
             unsafe withRequiredFeatureEnableChain(contract: contract) { head in
                 guard let v13Raw = unsafe head.pointee.pNext else { return nil }
@@ -97,10 +93,13 @@ struct VulkanRequirementsTests {
                     unsafe v11.pointee.pNext == nil
                 )
             }
+        // Only a contract that presents through a swapchain chains the
+        // swapchain-maintenance features after the core ones.
+        let chainEndsAtCore = !contract.requiresSwapchainMaintenance1
         #expect(enabled?.0 == false)
         #expect(enabled?.1 == true)
         #expect(enabled?.2 == true)
-        #expect(enabled?.3 == false)
+        #expect(enabled?.3 == chainEndsAtCore)
 
         let queried: (Bool, Bool, Bool, Bool)? =
             unsafe withRequiredFeatureQueryChain(contract: contract) { head in
@@ -123,6 +122,6 @@ struct VulkanRequirementsTests {
         #expect(queried?.0 == true)
         #expect(queried?.1 == true)
         #expect(queried?.2 == true)
-        #expect(queried?.3 == false)
+        #expect(queried?.3 == chainEndsAtCore)
     }
 }

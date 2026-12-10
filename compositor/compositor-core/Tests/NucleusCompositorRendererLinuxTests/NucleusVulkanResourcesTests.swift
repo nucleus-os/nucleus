@@ -46,8 +46,7 @@ import VulkanC
 
     @Test func featureChain() {
         // Feature chain: FEATURES_2 -> VULKAN_1_3 -> VULKAN_1_2 -> VULKAN_1_1.
-        let contract = VkRequirements.contract(
-            for: .waylandSwapchain)
+        let contract = VkRequirements.contract(for: .platformDefault)
         #expect(!contract.requiresSynchronization2, "chain-does-not-require-synchronization2")
         unsafe withRequiredFeatureEnableChain(contract: contract) { head in
             let headSType = unsafe head.pointee.sType
@@ -80,16 +79,9 @@ import VulkanC
             #expect(
                 link3SType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
                 "chain-link3-stype")
-            guard let link4 = unsafe link3.pointee.pNext else {
-                #expect(Bool(false), "chain-link4")
-                return
-            }
-            let link4SType = unsafe link4.pointee.sType
-            #expect(
-                link4SType
-                    == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR,
-                "chain-link4-stype")
-            let tailIsNil = unsafe link4.pointee.pNext == nil
+            // Linux presents through no swapchain, so the chain ends with the
+            // core features.
+            let tailIsNil = unsafe link3.pointee.pNext == nil
             #expect(tailIsNil, "chain-tail-nil")
         }
     }

@@ -90,7 +90,8 @@ Generated dispatch contains no `MainActor.assumeIsolated` wrapper and no
 
 The compositor continues to use real `wl_display`, `wl_surface`, `wl_resource`,
 and `wl_proxy` objects. This dispatch architecture does not replace libwayland;
-Mesa Wayland WSI and Vulkan presentation require those native identities.
+Other clients' Vulkan WSI and libwayland's own proxies require those native
+identities.
 
 ## Verification
 

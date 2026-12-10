@@ -10,22 +10,7 @@ package enum SwapchainStatus: Sendable {
         posted
 }
 
-/// The platform clock that paces a swapchain's presents: on Wayland, the
-/// surface's frame callbacks.
-@MainActor
-package protocol SwapchainFrameClock: AnyObject {
-    /// Whether the surface may present a new frame now.
-    var isDue: Bool { get }
-    /// The next present carries the clock's request: the clock asks for its
-    /// next tick on the surface's pending state, which that present commits.
-    /// `targetNanoseconds` is the presentation the frame was rendered for,
-    /// nil when it presents as soon as it is ready.
-    func willPresent(aimingAt targetNanoseconds: UInt64?)
-    /// The present the clock armed for never reached the display system.
-    func presentFailed()
-}
-
-/// Generic Vulkan WSI backend shared by Android and the Wayland client shell.
+/// The Vulkan WSI backend Android presents through. It presents sRGB.
 ///
 /// Synchronization ownership is deliberately split:
 /// - two frame slots own acquire semaphores and submission-completion fences;
@@ -208,12 +193,8 @@ package protocol SwapchainFrameClock: AnyObject {
     private var extent = VkExtent2D(width: 0, height: 0)
     private var surfaceFormat = VkSurfaceFormatKHR()
     private var hasAlpha = false
-    /// The colors the swapchain's images hold, chosen from the content.
-    package private(set) var contentRange: ContentRange = .standard
 
     package private(set) var lastStatus: SwapchainStatus = .none
-    /// Paces presents: while it is not due, the presenter accepts no frame.
-    package var frameClock: (any SwapchainFrameClock)?
     /// The presentation, on `CLOCK_MONOTONIC`, the next frame's content was
     /// rendered for. A swapchain that presents at an absolute time holds the
     /// frame until then, so a frame finished early shows when its animations
@@ -300,13 +281,11 @@ package protocol SwapchainFrameClock: AnyObject {
             lastStatus = .invalidSurface
             return false
         }
-        let newFormat = Self.surfaceFormat(for: contentRange, among: formats)
-        if contentRange == .extended, newFormat.format != VK_FORMAT_R16G16B16A16_SFLOAT {
-            NucleusLogger(subsystem: "vulkan-swapchain").info(
-                "output \(outputID) has no half-float surface format among "
-                    + formats.map(Self.describe).joined(separator: ", ")
-                    + "; extended content presents clipped to sRGB")
-        }
+        let newFormat =
+            formats.first {
+                $0.format == VK_FORMAT_B8G8R8A8_UNORM
+                    && $0.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
+            } ?? formats[0]
 
         let newExtent: VkExtent2D
         if caps.currentExtent.width != UInt32.max {
@@ -399,37 +378,15 @@ package protocol SwapchainFrameClock: AnyObject {
     private static func describe(_ format: VkSurfaceFormatKHR) -> String {
         let depth =
             switch format.format {
-            case VK_FORMAT_R16G16B16A16_SFLOAT: "half-float"
             case VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM: "8-bit"
             default: "format \(format.format.rawValue)"
             }
         let space =
             switch format.colorSpace {
             case VK_COLOR_SPACE_SRGB_NONLINEAR_KHR: "sRGB"
-            case VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT: "extended sRGB"
             default: "color space \(format.colorSpace.rawValue)"
             }
         return "\(depth) \(space)"
-    }
-
-    /// The surface format that holds `range`'s colors. Standard content
-    /// presents as 8-bit sRGB. Extended content presents as half-float
-    /// extended sRGB where the surface offers it, and otherwise as half-float
-    /// sRGB, whose sRGB-encoded values a compositor without color management
-    /// shows exactly inside sRGB and clips outside it. A surface without
-    /// half-float formats presents extended content as 8-bit sRGB.
-    static func surfaceFormat(
-        for range: ContentRange, among formats: [VkSurfaceFormatKHR]
-    ) -> VkSurfaceFormatKHR {
-        func offered(_ format: VkFormat, _ colorSpace: VkColorSpaceKHR) -> VkSurfaceFormatKHR? {
-            formats.first { $0.format == format && $0.colorSpace == colorSpace }
-        }
-        let standard =
-            offered(VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) ?? formats[0]
-        guard range == .extended else { return standard }
-        return offered(VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT)
-            ?? offered(VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
-            ?? standard
     }
 
     /// Whether `surface` presents at an absolute time and numbers presents,
@@ -507,7 +464,6 @@ package protocol SwapchainFrameClock: AnyObject {
 
     package func isReadyToPresent(_ outputID: UInt64) -> Bool {
         guard outputID == self.outputID, acquired == nil, activeGeneration != nil,
-            frameClock?.isDue ?? true,
             !frameSlots.isEmpty, let getFenceStatus = unsafe device.dispatch.vkGetFenceStatus
         else { return false }
         let slot = frameSlots[nextFrameSlot]
@@ -515,19 +471,8 @@ package protocol SwapchainFrameClock: AnyObject {
             || getFenceStatus(device.handle, slot.completionFence) == VK_SUCCESS
     }
 
-    /// Recreate the swapchain in the format that holds `contentRange` when the
-    /// content's range changed. The swapchain reallocates between frames, so
-    /// the next acquired image already holds the frame's colors.
-    package func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {
-        guard outputID == self.outputID, contentRange != self.contentRange else { return }
-        self.contentRange = contentRange
-        NucleusLogger(subsystem: "vulkan-swapchain").info(
-            "output \(outputID) holds "
-                + (contentRange == .extended ? "extended-range" : "standard-range")
-                + " content")
-        guard activeGeneration != nil, acquired == nil else { return }
-        _ = createSwapchain(width: lastExtentWidth, height: lastExtentHeight)
-    }
+    /// The swapchain presents sRGB whatever its content's range.
+    package func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
 
     /// The format of the swapchain's images.
     package var imageFormat: VkFormat { surfaceFormat.format }
@@ -748,7 +693,6 @@ package protocol SwapchainFrameClock: AnyObject {
                                 next: UnsafeRawPointer(fenceInfoPointer)
                             ) { head in
                                 unsafe info.pNext = head
-                                frameClock?.willPresent(aimingAt: target)
                                 result = unsafe present(device.graphicsQueue, &info)
                             }
                         }
@@ -759,8 +703,6 @@ package protocol SwapchainFrameClock: AnyObject {
 
         if result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR {
             generation.presentFenceArmed[index] = true
-        } else {
-            frameClock?.presentFailed()
         }
         if result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR {
             if result == VK_ERROR_OUT_OF_DATE_KHR {

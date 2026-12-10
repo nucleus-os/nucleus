@@ -39,7 +39,7 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
 
 - Each presented scene is one `NucleusDesktopWindow`: title and application
   ID (the executable's name) from the request, configure and resize, and
-  close requests that end the scene. The swapchain renders at the logical
+  close requests that end the scene. Its buffers render at the logical
   size times the compositor's preferred scale and the surface's viewport
   displays it at the logical size, so fractional scales are sharp.
 - `run()` drives the shell's loop on the main actor, on the main run loop: the
@@ -58,8 +58,8 @@ Gate: a `gpuDRM_` test launches a real `@main` application as a child
 process connected to the compositor's Wayland runtime through
 `WAYLAND_SOCKET`, observes it run frames in a configured window at the
 output's 1.5 fractional scale, and sees it exit with status 0 on SIGTERM. The
-application is a separate process because connection setup and Vulkan
-swapchain creation block on the compositor the test serves. Every frame the
+application is a separate process because connection setup and its first
+buffers block on the compositor the test serves. Every frame the
 application reports ran on the main thread. The compositor fixture now
 composites through the session's renderer onto offscreen outputs, and
 `gpuDRM_anAppWindowsPixelsReadBackFromItsOutput` reads the application's

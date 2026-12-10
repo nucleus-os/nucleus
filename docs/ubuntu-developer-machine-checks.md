@@ -27,7 +27,10 @@ The same session closes the hardware half of Phases 3 and 4 of the
   render-target table.
 - A fullscreen client that allocates from its surface feedback's scanout
   tranche scans out directly: the log reports `direct-scanout eligible` for
-  its output.
+  its output. A fullscreen Nucleus application is such a client: its log
+  reports `allocates … from a scanout tranche`, which closes the scanout
+  half of Phase 3 of the [color management plan](color-management-plan.md);
+  the lanes' virtual outputs have no planes to offer one.
 
 It also covers the shell's frame pacing under the presentation clocks of the
 [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks), which no lane can drive:

@@ -1,3 +1,4 @@
+import NucleusDrm
 import Glibc
 import NucleusRendererVulkan  // DmaBufPlane
 import Testing

@@ -62,11 +62,13 @@ package final class NucleusDesktopConnection {
     package private(set) var dmaBuf: WaylandProxy<ZwpLinuxDmabufV1Client>?
     package private(set) var drmSyncobj: WaylandProxy<WpLinuxDrmSyncobjManagerV1Client>?
     package private(set) var presentation: WaylandProxy<WpPresentationClient>?
+    package private(set) var commitTiming: WaylandProxy<WpCommitTimingManagerV1Client>?
     /// The clock `wp_presentation` feedback is timed by, once announced.
     package private(set) var presentationClockID: UInt32?
     package private(set) var idleNotifier: WaylandProxy<ExtIdleNotifierV1Client>?
     package private(set) var alphaModifier: WaylandProxy<WpAlphaModifierV1Client>?
-    package private(set) var dmaBufFormats: [NucleusDesktopDmaBufFormat] = []
+    /// The compositor's default DMA-BUF feedback, most preferred first.
+    package private(set) var dmaBufTranches: [NucleusDesktopDmaBufTranche] = []
     package private(set) var dmaBufMainDevice: UInt64?
     private var dmaBufFeedback: NucleusDesktopDmaBufFeedback?
 
@@ -211,6 +213,11 @@ package final class NucleusDesktopConnection {
                 kind: .presentationTiming,
                 at: \.presentation),
             singleton(
+                WpCommitTimingManagerV1Client.self,
+                maximumVersion: 1,
+                kind: .commitTiming,
+                at: \.commitTiming),
+            singleton(
                 ExtIdleNotifierV1Client.self,
                 maximumVersion: 2,
                 kind: .idleNotification,
@@ -326,7 +333,7 @@ package final class NucleusDesktopConnection {
                 }
                 if kind == .dmaBuf {
                     self.dmaBufFeedback = nil
-                    self.dmaBufFormats = []
+                    self.dmaBufTranches = []
                     self.dmaBufMainDevice = nil
                 }
                 self.withdrawCapability(kind)
@@ -341,8 +348,8 @@ package final class NucleusDesktopConnection {
         else { return }
         let feedback = NucleusDesktopDmaBufFeedback(
             proxy: feedbackProxy,
-            onFormatsChanged: { [weak self] formats in
-                self?.dmaBufFormats = formats
+            onTranchesChanged: { [weak self] tranches in
+                self?.dmaBufTranches = tranches
                 self?.onGlobalChanged?(.dmaBuf)
             },
             onMainDeviceChanged: { [weak self] device in

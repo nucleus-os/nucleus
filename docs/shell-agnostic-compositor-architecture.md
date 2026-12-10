@@ -125,7 +125,7 @@ stay compositor-owned.
 
 The shell retains one shared scene and render device, but every Wayland
 presentation surface selects the exact window root returned by scene
-publication. Wallpaper, bar, lock, and future panel swapchains therefore cannot
+publication. Wallpaper, bar, lock, and future panel surfaces therefore cannot
 sample one another merely because their rectangles overlap. Asynchronous image
 residency is also presentation state: when a decoded image becomes GPU-resident,
 each consuming output repaints its accumulator before acknowledging that

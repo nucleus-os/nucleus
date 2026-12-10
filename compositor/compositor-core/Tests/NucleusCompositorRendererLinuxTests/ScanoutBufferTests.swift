@@ -1,3 +1,4 @@
+import NucleusDrm
 import Foundation
 import Glibc
 import NucleusCompositorDrmC

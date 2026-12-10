@@ -16,6 +16,7 @@
 // until KMS reports that the replacement latched.
 
 #if canImport(Glibc)
+import NucleusDrm
 import Glibc
 #endif
 import NucleusCompositorDrmC

@@ -1,3 +1,4 @@
+import NucleusDrm
 import Glibc
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
@@ -9,6 +10,11 @@ extension DrmSyncobjTimeline: RenderSyncobjTimeline {}
 extension CompositorRenderer: CompositorRenderService {
     package func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
         syncobjTimeline(importing: fd)
+    }
+
+    package func holdsRelease(_ release: RenderSyncPoint) -> Bool {
+        guard let timeline = release.timeline as? DrmSyncobjTimeline else { return false }
+        return holdsRelease(DrmSyncPoint(timeline: timeline, point: release.point))
     }
 
     package func importShm(

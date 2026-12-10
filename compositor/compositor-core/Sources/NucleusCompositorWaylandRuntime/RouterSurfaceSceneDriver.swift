@@ -174,6 +174,19 @@ final class RouterSurfaceSceneDriver {
                 importFailed(surface)
                 return
             }
+            // A buffer committed again while the renderer still holds its
+            // last release point is still being read for that commit: the
+            // client drew into what the compositor shows, and the frame
+            // tears. The timeline's value cannot tell: the new commit's own
+            // acquire point, later on the same timeline, implies it.
+            if let release = commit.aux.syncRelease {
+                if let previous = dmabuf.lastRelease, renderService.holdsRelease(previous) {
+                    NucleusLogger(subsystem: "surface-scene").error(
+                        "surface=\(surfaceId) committed a buffer before its release point "
+                            + "\(previous.point) signaled")
+                }
+                dmabuf.lastRelease = release
+            }
             let newId = renderService.importDmabuf(
                 Self.renderDmabufImport(
                     previousIOSurfaceID: surface.renderIosurfaceId,

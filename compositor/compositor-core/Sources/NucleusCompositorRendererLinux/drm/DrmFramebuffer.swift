@@ -3,6 +3,7 @@
 // owns those handles, so the framebuffer is removed before the handles close
 // and before the descriptor does, whatever order its holders release in.
 
+import NucleusDrm
 import NucleusCompositorDrmC
 
 /// Owns a KMS framebuffer id, removing it when released.

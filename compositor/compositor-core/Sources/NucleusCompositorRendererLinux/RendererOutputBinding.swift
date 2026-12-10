@@ -1,6 +1,8 @@
+import NucleusDrmC
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderer
+internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
 
@@ -49,48 +51,24 @@ final class DiagnosticSyncFile {
     var modifier: UInt64 { buffer.modifier }
 }
 
-/// Exportable Vulkan completion semaphore retained through KMS presentation.
-/// It retains the device it was created on, which outlives it.
+/// The exportable completion semaphore of one composited frame, retained
+/// through its KMS presentation.
 @safe final class DrmRenderSync {
-    let semaphore: VkSemaphore
-    private let device: VulkanDeviceLifetime
+    private let completion: RenderCompletionSemaphore
     private(set) var syncFd: Int32 = -1
     var submissionSerial: UInt64 = 0
     private var renderFenceDiagnostic: DiagnosticSyncFile?
     private var clientAcquireFenceDiagnostics: [DiagnosticSyncFile] = []
 
     init?(device: VulkanDeviceLifetime) {
-        guard let create = unsafe device.dispatch.vkCreateSemaphore else { return nil }
-        var export = unsafe VkExportSemaphoreCreateInfo()
-        unsafe export.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO
-        unsafe export.handleTypes = VkExternalSemaphoreHandleTypeFlags(
-            VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT.rawValue)
-        var info = unsafe VkSemaphoreCreateInfo()
-        unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
-        var created: VkSemaphore? = nil
-        let result = withUnsafePointer(to: &export) { exportPointer in
-            unsafe info.pNext = UnsafeRawPointer(exportPointer)
-            return unsafe create(device.handle, &info, nil, &created)
-        }
-        guard result == VK_SUCCESS, let created = unsafe created else { return nil }
-        self.device = device
-        unsafe self.semaphore = created
+        guard let completion = RenderCompletionSemaphore(device: device) else { return nil }
+        self.completion = completion
     }
 
+    var semaphore: VkSemaphore { unsafe completion.semaphore }
+
     func exportSyncFd() -> Bool {
-        guard syncFd < 0,
-            let getFd = unsafe device.dispatch.vkGetSemaphoreFdKHR
-        else {
-            return false
-        }
-        var info = unsafe VkSemaphoreGetFdInfoKHR()
-        unsafe info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR
-        unsafe info.semaphore = semaphore
-        unsafe info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT
-        var fd: Int32 = -1
-        guard unsafe getFd(device.handle, &info, &fd) == VK_SUCCESS, fd >= 0 else {
-            return false
-        }
+        guard syncFd < 0, let fd = completion.exportSyncFile() else { return false }
         syncFd = fd
         renderFenceDiagnostic = DiagnosticSyncFile(duplicating: fd)
         return true
@@ -123,10 +101,7 @@ final class DiagnosticSyncFile {
         }
     }
 
-    deinit {
-        closeSyncFd()
-        unsafe device.dispatch.vkDestroySemaphore?(device.handle, semaphore, nil)
-    }
+    deinit { closeSyncFd() }
 }
 
 /// Retained by DrmOutput while its atomic flip is pending.

@@ -1,6 +1,6 @@
 # Color management plan
 
-Status: active. Phases 1 and 2 are complete and Phase 3 is next; Phase 4
+Status: active. Phases 1 through 3 are complete and Phase 4 is next; it
 builds on the output owner the
 [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
@@ -266,61 +266,54 @@ the headroom's range and its change callback. The `NucleusMacHost*`,
 `NucleusUITests`, `NucleusRendererTests`, `NucleusRenderHostTests`, Linux
 window client, and compositor renderer lanes pass.
 
-## Phase 3 — Client-owned buffers on Linux
+## Phase 3 — Client-owned buffers on Linux (complete)
 
-Invariant: a Nucleus application on Wayland chooses every property of the
-buffer it presents (format, modifier, size, color description) and commits
-it itself, with its synchronization and timing, in one surface commit.
-
-Vulkan's Wayland WSI breaks that invariant. It chooses formats from the
-driver's list, and NVIDIA's offers only 8-bit ones; it commits the surface
-inside `vkQueuePresentKHR`, so a color description, a FIFO barrier, or a
-commit time cannot join the buffer's commit; and it hides each buffer's
-release. Chromium and Firefox present through their own DMA-BUF pools for
-the same reasons. The window client does too:
-
-- **Allocation.** Each surface owns a pool of three images that the
-  renderer creates exportable, with `VK_EXT_image_drm_format_modifier` and an
-  explicit modifier list, and exports as DMA-BUFs. `ARGB8888` holds a
-  standard scene and `ABGR16161616F` an extended one. The modifier list is
-  the surface's `zwp_linux_dmabuf_feedback_v1` tranches, in order, scanout
-  tranches first, intersected with what the renderer can render to; the
-  driver never picks a layout implicitly, as the GPU driver plan requires of
-  every allocation.
-- **Buffers.** Each image becomes a `wl_buffer` through
-  `zwp_linux_buffer_params_v1.create_immed`. An image returns to the pool
-  when its release point signals.
-- **Synchronization.** `wp_linux_drm_syncobj_surface_v1` carries an acquire
-  point the frame's submission signals and a release point the compositor
-  signals, on timeline syncobjs exported from the renderer's timeline
-  semaphores. The window client requires explicit synchronization; a
-  compositor without `linux-drm-syncobj-v1` fails the surface with an error
-  naming the protocol.
-- **The commit.** One commit carries the buffer, its damage, the
-  presentation feedback and frame callback requests the frame clock makes,
-  the `wp_fifo_v1` barrier and `wp_commit_timer_v1` time the presentation
-  clock asks for, and, from Phase 6, the surface's image description.
-- **Reallocation.** A new size, content range, or feedback tranche set
-  reallocates the pool through `prepareTarget` before the next frame;
-  in-flight buffers stay alive until released.
-- **Fractional scale.** The buffer is sized in device pixels and
-  `wp_viewport` sets its logical destination, as the swapchain path does
-  today.
-
-The window client's Wayland swapchain path is deleted: its Vulkan Wayland
+A Nucleus application on Wayland chooses every property of the buffer it
+presents (format, modifier, size, and from Phase 6 its color description)
+and commits it itself, with its synchronization and timing, in one surface
+commit. Vulkan's Wayland WSI is gone from the window client: its Wayland
 surface, the `waylandSwapchain` requirement set, and the swapchain's
-extended surface-format selection, which Android, keeping sRGB, never uses.
-Until Phase 6 tags them, an extended surface's buffers carry extended sRGB
-values a compositor without color management reads as sRGB, clipped.
+extended surface-format selection, which Android, keeping sRGB, never used.
+The rules live in the
+[runtime architecture](nucleus-runtime-architecture.md#rendering-and-presentation).
 
-Gate: the window client presents `ABGR16161616F` buffers on the RTX 4070 Ti
-for a P3 scene and `ARGB8888` for an sRGB one, switching between frames;
-every allocated buffer's modifier comes from the surface's feedback; a
-fullscreen surface allocates from its scanout tranche and the compositor
-logs it eligible for direct scanout; buffers are never reused before their
-release point; and a resize under a held release point never reuses the old
-buffers. `NucleusWindowClient*`, `NucleusLinuxHostIntegrationTests`, and
-`gpu-drm`.
+Achieved state:
+
+- `NucleusDrm` holds the DRM device, syncobj timelines, sync points, and
+  sync_file transfers the compositor and the window client share.
+- The renderer allocates `ExportedRenderImage`s: exportable images with an
+  explicit modifier list and DMA-BUF planes, rendered to with an exportable
+  SYNC_FD completion semaphore.
+- `WaylandBufferPresenter` keeps each surface's pool of at most three
+  buffers, from the surface's dmabuf feedback, created with
+  `create_immed`, each on its own syncobj timeline. Frame callbacks pace the
+  client, and the frame's target becomes a `wp_commit_timer_v1` timestamp;
+  no FIFO barrier is used.
+- The compositor logs a buffer committed while it still holds the buffer's
+  last release point.
+- Until Phase 6 tags them, an extended surface's buffers carry extended sRGB
+  values a compositor without color management reads as sRGB, clipped.
+
+Gate evidence, on the RTX 4070 Ti in `gpu-drm`:
+
+- `gpuDRM_aWideGamutColorMovesTheWindowToExtendedRangeAndBack`: a P3 scene
+  allocates half-float extended sRGB buffers and an sRGB one 8-bit buffers,
+  switching between frames, although NVIDIA's WSI offers only 8-bit formats.
+- `gpuDRM_anAnimatingWindowDrawsOnlyIntoReleasedBuffers`: 120 frames never
+  commit a held buffer, keep at most three buffers of a size, and allocate
+  only advertised format and modifier pairs. With the pool's release check
+  removed, the compositor reports every reuse and the test fails.
+- `gpuDRM_aScaleChangeReachesTheWindowWithoutAModeset`: reallocating from
+  1.5x to 2x while the compositor shows the old buffers never reuses them.
+- `ExportedRenderImageTests` and `DrmSyncobjTimelineTests`: exported images
+  in both formats render and import elsewhere, and timelines cross
+  processes.
+- Every `NucleusWindowClient*`, `NucleusLinuxHostIntegrationTests`,
+  compositor, renderer, and `gpu-headless` lane passes.
+
+A fullscreen surface allocating from its scanout tranche needs display
+planes the lanes' virtual outputs lack; the seat session in the
+[developer-machine checks](ubuntu-developer-machine-checks.md) closes it.
 
 ## Phase 4 — Output color state
 

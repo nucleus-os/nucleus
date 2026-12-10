@@ -103,6 +103,8 @@ final class RenderServiceSpy: CompositorRenderService {
         return SpyTimeline()
     }
 
+    func holdsRelease(_ release: RenderSyncPoint) -> Bool { false }
+
     func beginCaptureOutput(
         outputID _: UInt64,
         sourceRegion _: RenderCaptureRegion?,

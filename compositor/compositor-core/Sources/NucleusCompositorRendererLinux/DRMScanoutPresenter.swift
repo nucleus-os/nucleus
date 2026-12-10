@@ -13,6 +13,7 @@
 // order. The only explicit step is `prepareShutdown()`, the atomic commit that
 // disables the outputs.
 
+import NucleusDrm
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel

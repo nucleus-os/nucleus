@@ -8,6 +8,7 @@
 // retains it.
 
 #if canImport(Glibc)
+import NucleusDrm
 import Glibc
 #endif
 import NucleusCompositorDrmC

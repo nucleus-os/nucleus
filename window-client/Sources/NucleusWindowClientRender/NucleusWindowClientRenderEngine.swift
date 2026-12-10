@@ -4,11 +4,11 @@ import NucleusDiagnostics
 package import NucleusRenderModel
 package import NucleusRenderer
 package import NucleusRendererVulkan
-import NucleusWindowClientVulkanWaylandC
+internal import NucleusDrm
 package import NucleusWindowClientWayland
 import Tracy
 import VulkanC
-import WaylandClientDispatch
+package import WaylandClientDispatch
 
 #if canImport(Glibc)
 import Glibc
@@ -65,57 +65,10 @@ func linuxDeviceNumbers(_ deviceID: UInt64) -> (
     return matches
 }
 
-@unsafe private func physicalDeviceSupportsWaylandPresentation(
-    _ physicalDevice: VulkanPhysicalDeviceHandle,
-    queueFamily: UInt32,
-    display: OpaquePointer,
-    instance: VulkanInstanceHandle
-) -> Bool {
-    guard
-        let raw = unsafe vkGetInstanceProcAddr(
-            instance.vkInstance,
-            "vkGetPhysicalDeviceWaylandPresentationSupportKHR")
-    else { return false }
-    let function = unsafe unsafeBitCast(
-        raw, to: UnsafeMutableRawPointer.self)
-    return unsafe nucleus_vk_wayland_presentation_supported(
-        function,
-        UnsafeMutableRawPointer(
-            physicalDevice.vkPhysicalDevice),
-        queueFamily,
-        UnsafeMutableRawPointer(display)) != 0
-}
-
-@unsafe private func createWaylandVulkanSurface(
-    instance: VulkanInstanceHandle,
-    display: OpaquePointer,
-    surface: OpaquePointer
-) -> VulkanSurfaceHandle? {
-    guard
-        let raw = unsafe vkGetInstanceProcAddr(
-            instance.vkInstance, "vkCreateWaylandSurfaceKHR")
-    else { return nil }
-    let function = unsafe unsafeBitCast(
-        raw, to: UnsafeMutableRawPointer.self)
-    var created: UnsafeMutableRawPointer?
-    let result = unsafe nucleus_vk_create_wayland_surface(
-        function,
-        UnsafeMutableRawPointer(instance.vkInstance),
-        UnsafeMutableRawPointer(display),
-        UnsafeMutableRawPointer(surface),
-        &created)
-    guard result == VK_SUCCESS.rawValue,
-        unsafe created != nil
-    else { return nil }
-    return unsafe VulkanSurfaceHandle(
-        OpaquePointer(unsafe created!))
-}
-
-// Owns the shared render core and one WSI presenter per desktop surface, and drives the
-// per-frame record/present. Mirrors the Android host's AndroidRenderEngine, generalized to N
-// surfaces: each desktop surface (bar, dock, lock, …) is its own presentable output with its own
-// swapchain, all sharing one RenderCore (one VkDevice — Skia can only draw into swapchain
-// images on the device that owns them).
+// Owns the shared render core and one buffer presenter per desktop surface, and drives the
+// per-frame record/present. Each desktop surface (bar, dock, lock, window, …) is its own
+// presentable output with its own pool of client-allocated DMA-BUFs, all sharing one
+// RenderCore on the compositor's main device.
 //
 // Native WindowScene publication commits into the engine-owned store through
 // the runtime's RenderCommitSink. Each frame the engine ticks animations, then calls
@@ -134,12 +87,16 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     package let core: RenderCore<VulkanRenderGPU>
     /// The surfaces `ExternalImageView`s present DMA-BUF frames into.
     package let externalImages: WindowClientExternalImages
-    private var presenters: [UInt64: SwapchainPresenter] = [:]
+    private var presenters: [UInt64: WaylandBufferPresenter] = [:]
     /// Each surface's presentation clock, which paces its presenter.
     private var frameClocks: [UInt64: NucleusSurfaceFrameClock] = [:]
     private var presentationContextIDByOutput: [UInt64: UInt32] = [:]
     private var presentationRootLayerIDByOutput: [UInt64: UInt64] = [:]
     private let connection: NucleusDesktopConnection
+    /// The render node of the compositor's main device, which each
+    /// surface's syncobj timeline lives on.
+    private let drmDevice: DrmDeviceLifetime
+    private let releaseWake: any AsyncRenderWakeSink
     private var nextOutputID: UInt64 = 1
     private var startupFrameDiagnosticsRemaining = 8
     package private(set) var deviceLost = false
@@ -151,27 +108,33 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
-        guard let mainDevice = connection.dmaBufMainDevice,
-            mainDevice != 0,
+        let log = NucleusLogger(subsystem: "window-client-render")
+        guard connection.dmaBuf != nil, connection.drmSyncobj != nil else {
+            log.error(
+                "the compositor lacks zwp_linux_dmabuf_v1 or wp_linux_drm_syncobj_manager_v1, "
+                    + "which presenting requires")
+            return nil
+        }
+        guard let mainDevice = connection.dmaBufMainDevice, mainDevice != 0 else {
+            log.error("the compositor names no main DMA-BUF device")
+            return nil
+        }
+        guard let drmDevice = DrmDeviceLifetime(renderNodeOf: mainDevice) else {
+            log.error("cannot open the render node of the compositor's main device")
+            return nil
+        }
+        guard
             let bootstrap = VulkanBootstrap.create(
                 applicationName: "Nucleus Window Client",
-                presentation: .waylandSwapchain,
+                presentation: .platformDefault,
                 enableValidation: enableValidation),
             let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
-                qualification: .platformProbe {
-                    instance, physicalDevice, queueFamily in
-                    unsafe connection.withUnsafeNativeDisplay { display in
-                        unsafe physicalDeviceMatchesRenderDevice(
-                            physicalDevice,
-                            matchesRenderDevice: mainDevice,
-                            instance: instance)
-                            && physicalDeviceSupportsWaylandPresentation(
-                                physicalDevice,
-                                queueFamily: queueFamily,
-                                display: display,
-                                instance: instance)
-                    }
+                qualification: .platformProbe { instance, physicalDevice, _ in
+                    unsafe physicalDeviceMatchesRenderDevice(
+                        physicalDevice,
+                        matchesRenderDevice: mainDevice,
+                        instance: instance)
                 },
                 store: store,
                 resourceHost: resourceHost,
@@ -180,6 +143,8 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         else { return nil }
         self.core = core
         self.connection = connection
+        self.drmDevice = drmDevice
+        self.releaseWake = asyncRenderWakeSink
         let externalImages = WindowClientExternalImages(
             core: core, renderDevice: mainDevice)
         self.externalImages = externalImages
@@ -188,11 +153,10 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         }
     }
 
-    /// Register a surface as a presentable output and build its swapchain
+    /// Register a surface as a presentable output and build its buffer
     /// presenter. Call once per surface, after its first configure reports a
-    /// size. The returned output owns the presenter: releasing it releases the
-    /// swapchain, then its `VkSurfaceKHR`, then the Wayland surface it was
-    /// created over, when nothing else holds that.
+    /// size. The returned output owns the presenter: releasing it releases
+    /// the surface's buffers as the compositor returns them.
     package func addSurface(
         waylandSurface: WaylandProxy<WlSurfaceClient>,
         width: Int32,
@@ -204,72 +168,52 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         nextOutputID &+= 1
         Self.log(
             "window-client-render: add surface output=\(id) extent=\(width)x\(height)")
-        let vulkanSurface: VulkanSurface?
-        do {
-            vulkanSurface =
-                try unsafe waylandSurface
-                .withUnsafeNativeProxy { nativeSurface in
-                    unsafe connection.withUnsafeNativeDisplay { display in
-                        core.createSurface(over: waylandSurface) { instance in
-                            unsafe createWaylandVulkanSurface(
-                                instance: instance,
-                                display: display,
-                                surface: nativeSurface)
-                        }
-                    }
-                }
-        } catch {
-            Self.log(
-                "window-client-render: output=\(id) "
-                    + "Wayland surface access failed: \(error)")
-            return nil
-        }
-        guard let vulkanSurface,
-            let presenter = SwapchainPresenter(
+        // Feedback times frames on the compositor's presentation clock; a
+        // frame aims at a presentation, and asks the compositor to wait for
+        // it, only when that is the monotonic clock frames are timed by.
+        let monotonicPresentation =
+            connection.presentationClockID == UInt32(CLOCK_MONOTONIC)
+        guard
+            let presenter = WaylandBufferPresenter(
                 gpu: core.gpu,
                 outputID: id,
-                surface: vulkanSurface)
+                surface: waylandSurface,
+                connection: connection,
+                drmDevice: drmDevice,
+                timedCommits: monotonicPresentation,
+                releaseWake: releaseWake)
         else {
             Self.log("window-client-render: output=\(id) presenter creation failed")
             return nil
         }
-        Self.log("window-client-render: output=\(id) configuring swapchain")
-        guard
-            presenter.configure(
-                width: width, height: height, hasAlpha: true)
-        else {
-            Self.log(
-                "window-client-render: output=\(id) swapchain configuration failed")
-            return nil
-        }
-        Self.log(
-            "window-client-render: output=\(id) swapchain ready "
-                + "extent=\(presenter.lastExtentWidth)x"
-                + "\(presenter.lastExtentHeight)")
-        // Feedback times frames on the compositor's presentation clock; it
-        // predicts only when that is the monotonic clock frames are timed by.
+        presenter.configure(width: width, height: height)
         let clock = NucleusSurfaceFrameClock(
             surface: waylandSurface,
-            presentation: connection.presentationClockID == UInt32(CLOCK_MONOTONIC)
-                ? connection.presentation : nil,
+            presentation: monotonicPresentation ? connection.presentation : nil,
             now: Self.monotonicNanoseconds)
         presenter.frameClock = clock
         presenters[id] = presenter
         frameClocks[id] = clock
         presentationContextIDByOutput[id] = presentationContextID
-        core.attachOutputGeometry(
-            outputID: id, logicalX: 0, logicalY: 0,
-            logicalWidth: Double(presenter.lastExtentWidth) / scale,
-            logicalHeight: Double(presenter.lastExtentHeight) / scale,
-            pixelWidth: UInt32(max(0, presenter.lastExtentWidth)),
-            pixelHeight: UInt32(max(0, presenter.lastExtentHeight)),
-            fractionalScale: scale)
+        attachGeometry(of: presenter, logicalX: 0, logicalY: 0, scale: scale)
         core.setOutputRoots(
             outputID: id,
             contextID: presentationContextID,
             rootLayerIDs: []
         )
         return NucleusWindowClientRenderOutput(id: id, engine: self)
+    }
+
+    private func attachGeometry(
+        of presenter: WaylandBufferPresenter, logicalX: Double, logicalY: Double, scale: Double
+    ) {
+        core.attachOutputGeometry(
+            outputID: presenter.outputID, logicalX: logicalX, logicalY: logicalY,
+            logicalWidth: Double(presenter.pixelWidth) / scale,
+            logicalHeight: Double(presenter.pixelHeight) / scale,
+            pixelWidth: UInt32(max(0, presenter.pixelWidth)),
+            pixelHeight: UInt32(max(0, presenter.pixelHeight)),
+            fractionalScale: scale)
     }
 
     /// Route one Wayland backing store to the exact window root published for its
@@ -309,23 +253,17 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         core.attachOutputGeometry(
             outputID: id, logicalX: logicalX, logicalY: logicalY,
             logicalWidth: logicalWidth, logicalHeight: logicalHeight,
-            pixelWidth: UInt32(max(0, presenter.lastExtentWidth)),
-            pixelHeight: UInt32(max(0, presenter.lastExtentHeight)),
+            pixelWidth: UInt32(max(0, presenter.pixelWidth)),
+            pixelHeight: UInt32(max(0, presenter.pixelHeight)),
             fractionalScale: scale)
     }
 
-    /// Replace a surface's swapchain generation after layer-shell configure.
+    /// Size a surface's buffers after a configure; its pool reallocates
+    /// before the next frame.
     package func resizeSurface(_ id: UInt64, width: Int32, height: Int32, scale: Double) {
         guard let presenter = presenters[id] else { return }
-        _ = presenter.configure(
-            width: width, height: height, hasAlpha: true)
-        core.attachOutputGeometry(
-            outputID: id, logicalX: 0, logicalY: 0,
-            logicalWidth: Double(presenter.lastExtentWidth) / scale,
-            logicalHeight: Double(presenter.lastExtentHeight) / scale,
-            pixelWidth: UInt32(max(0, presenter.lastExtentWidth)),
-            pixelHeight: UInt32(max(0, presenter.lastExtentHeight)),
-            fractionalScale: scale)
+        presenter.configure(width: width, height: height)
+        attachGeometry(of: presenter, logicalX: 0, logicalY: 0, scale: scale)
     }
 
     fileprivate func removeSurface(_ id: UInt64) {
@@ -379,8 +317,8 @@ package enum WindowClientImageResidency: Sendable, Equatable {
 
     /// Render every due surface with damage, each with the retained tree's
     /// animations evaluated at that surface's own target, earliest first, and
-    /// presented for that target: a swapchain that presents at an absolute
-    /// time holds a frame finished early until then. A surface without a
+    /// committed for that target: the compositor holds a frame finished early
+    /// until then. A surface without a
     /// clock yet presents as soon as it can. Each group in
     /// `ticking` is work that continues past this
     /// frame, such as a running animation: when none of its surfaces
@@ -426,14 +364,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             if externalImages.awaitingRelease {
                 core.releaseRetiredGpuResources()
             }
-            deviceLost = presenters.values.contains {
-                switch $0.lastStatus {
-                case .acquireFailed, .renderFailed, .presentFailed:
-                    true
-                default:
-                    false
-                }
-            }
+            deviceLost = presenters.values.contains(where: \.failed)
             if startupFrameDiagnosticsRemaining > 0 {
                 startupFrameDiagnosticsRemaining -= 1
                 Self.log(
@@ -477,7 +408,6 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     }
 }
 
-extension NucleusSurfaceFrameClock: SwapchainFrameClock {}
 /// One surface's presenter in the render engine, which it retains. Its
 /// release removes the presenter.
 @MainActor

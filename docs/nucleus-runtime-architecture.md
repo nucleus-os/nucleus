@@ -156,9 +156,35 @@ from any state it can reach, including a failed bring-up and a thrown error.
 
 ## Rendering and presentation
 
-The retained render model and renderer are platform-neutral. Platform presenters supply window/swapchain or DRM targets and explicit synchronization. The Linux compositor composes Wayland surfaces, attempts direct scanout only when all correctness gates pass, and falls back to composition without changing client-visible semantics.
+The retained render model and renderer are platform-neutral. Platform presenters supply window, buffer, or DRM targets and explicit synchronization. The Linux compositor composes Wayland surfaces, attempts direct scanout only when all correctness gates pass, and falls back to composition without changing client-visible semantics.
 
-The shell uses the same render core through Wayland WSI. Android application hosting uses an Android Vulkan swapchain. The Android desktop runtime exports broker-owned buffers to the compositor with explicit acquire/release synchronization. No supported path copies a full framebuffer through CPU memory each frame.
+A Wayland client Nucleus renders, the shell and every Linux application,
+allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
+
+- **The client chooses the buffer.** Each surface keeps a pool of at most
+  three exportable images in the format its content's range needs:
+  `ARGB8888` for a standard scene, `ABGR16161616F` for an extended one. Its
+  modifiers are the surface's dmabuf feedback tranches in order, scanout
+  first, intersected with the renderer's render targets; no driver picks a
+  layout implicitly.
+- **Explicit synchronization, one timeline per buffer.** A buffer's acquire
+  and release points alternate on its own syncobj timeline. A timeline is
+  one counter, so a later point signaling implies every earlier one: a
+  timeline shared by several buffers would report a buffer released when
+  the next frame's rendering ends. A buffer returns to the pool only when
+  its release point signals; while none is free, the client waits on the
+  held release points' eventfds. The client requires
+  `linux-drm-syncobj-v1`.
+- **One commit carries the frame:** the buffer, its damage, its acquire and
+  release points, the frame clock's frame callback and feedback requests,
+  the `wp_commit_timer_v1` timestamp at its target, and the surface's color
+  description.
+- **Reallocation never reuses a held buffer.** A new size, range, or
+  tranche set replaces the pool before the next frame; the replaced buffers
+  stay alive until their release points signal. The compositor logs a
+  buffer committed while it still holds the buffer's last release point.
+
+Android application hosting uses an Android Vulkan swapchain. The Android desktop runtime exports broker-owned buffers to the compositor with explicit acquire/release synchronization. No supported path copies a full framebuffer through CPU memory each frame.
 
 ### Presentation clocks
 
@@ -200,10 +226,11 @@ everything in the frame is sampled at that presentation's time.
   changes are transactions applied at an output's latch once every client
   they resize has drawn, and the scene author turns each model event into
   layer animations once.
-- **A frame waits for its target.** Where the Vulkan device and surface
-  offer `VK_EXT_present_timing`, a window-client or Android present carries
-  its target, and the driver holds the frame until then: on Wayland it turns
-  the target into a `wp_commit_timer_v1` timestamp.
+- **A frame waits for its target.** A Wayland client commits its buffer
+  with a `wp_commit_timer_v1` timestamp at the frame's target, so the
+  compositor holds the update until the frame aimed at it. On Android, where
+  the Vulkan device and surface offer `VK_EXT_present_timing`, the present
+  carries its target and the driver holds the frame until then.
 
 The compositor's contracts to clients:
 

@@ -785,11 +785,11 @@ private func processIsGone(_ processID: pid_t) -> Bool {
             : try fixture.launch(compositorMode: "exit-after-peer-ready")
         defer { stop(process) }
         try #require(waitForExit(process, iterations: 1_000), "the session ended")
-        #expect(process.terminationStatus == 1)
-        #expect(fixture.status()?["milestone"] == "failed")
-        #expect(fixture.status()?["reason"] == String(describing: reason))
         let log =
             (try? String(contentsOf: fixture.path("supervisor.log"), encoding: .utf8)) ?? ""
+        #expect(process.terminationStatus == 1)
+        #expect(fixture.status()?["milestone"] == "failed")
+        #expect(fixture.status()?["reason"] == String(describing: reason), "\(log)")
         let starts = log.split(separator: "\n").filter { $0.contains("spawned \(role) pid=") }
         #expect(starts.count == 2, "\(role) started \(starts.count) times")
     }

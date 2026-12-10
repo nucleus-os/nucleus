@@ -1,0 +1,475 @@
+// One Wayland surface's presentation from buffers the application allocates.
+//
+// The renderer allocates each buffer as an exportable image in a format and
+// modifier this presenter chooses, from the surface's DMA-BUF feedback, and
+// the compositor imports it as a `wl_buffer`. Every commit carries the
+// buffer, its damage, the acquire point its rendering signals, the release
+// point the compositor signals when it is done with it, the frame clock's
+// frame and feedback requests, and the frame's target as a commit time, in
+// one `wl_surface.commit`.
+//
+// LIFETIME: a buffer is reused only once its release point signals. A pool
+// replaced by a new size, content range, or feedback keeps each buffer the
+// compositor still holds until its release point signals. Releasing the
+// presenter waits for its own rendering to finish; the compositor keeps any
+// buffer it imported through the DMA-BUF's own reference.
+
+#if os(Linux)
+import Dispatch
+import Glibc
+internal import NucleusAppHostProtocols
+import NucleusDiagnostics
+internal import NucleusDrm
+internal import NucleusRenderer
+internal import NucleusRendererVulkan
+internal import NucleusWindowClientWayland
+internal import WaylandClientDispatch
+import WaylandProtocolTypes
+
+/// Presents one Wayland surface from a pool of client-allocated DMA-BUFs with
+/// explicit synchronization.
+@MainActor
+@safe final class WaylandBufferPresenter: PresentationBackend {
+    typealias GPU = VulkanRenderGPU
+
+    /// The buffers a surface keeps: one the compositor shows, one queued, one
+    /// rendering.
+    static let poolCapacity = 3
+
+    /// A buffer and the timeline its commits synchronize on. Each buffer has
+    /// its own timeline, its acquire and release points alternating on it: a
+    /// timeline is one counter, so a later point signaling implies every
+    /// earlier one, and one timeline shared by several buffers would report a
+    /// buffer released when the next frame's rendering ends, while the
+    /// compositor still reads it.
+    @MainActor
+    private final class PoolBuffer {
+        let image: ExportedRenderImage
+        let buffer: WaylandProxy<WlBufferClient>
+        let timeline: DrmSyncobjTimeline
+        let timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>
+        /// The point the compositor signals once it no longer reads the
+        /// buffer; nil until the buffer is first committed.
+        var releasePoint: DrmSyncPoint?
+        private var lastPoint: UInt64 = 0
+
+        init(
+            image: ExportedRenderImage, buffer: WaylandProxy<WlBufferClient>,
+            timeline: DrmSyncobjTimeline,
+            timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>
+        ) {
+            self.image = image
+            self.buffer = buffer
+            self.timeline = timeline
+            self.timelineProxy = timelineProxy
+        }
+
+        var isReleased: Bool { releasePoint?.isSignaled ?? true }
+
+        /// The next point on the buffer's timeline.
+        func nextPoint() -> DrmSyncPoint {
+            lastPoint &+= 1
+            return DrmSyncPoint(timeline: timeline, point: lastPoint)
+        }
+
+        isolated deinit {
+            try? buffer.destroy()
+            try? timelineProxy.destroy()
+        }
+    }
+
+    /// The buffer one frame renders into, from acquire to commit.
+    @MainActor
+    private struct Frame {
+        let buffer: PoolBuffer
+        let completion: RenderCompletionSemaphore
+        var acquirePoint: DrmSyncPoint?
+    }
+
+    /// What a pool's buffers are: their size, format, and modifiers.
+    private struct Layout: Equatable {
+        var width: Int32
+        var height: Int32
+        var drmFormat: UInt32
+        var modifiers: [UInt64]
+        var scanout: Bool
+    }
+
+    let outputID: UInt64
+    private let gpu: VulkanRenderGPU
+    private let surface: WaylandProxy<WlSurfaceClient>
+    private let dmaBuf: WaylandProxy<ZwpLinuxDmabufV1Client>
+    private let syncobj: WaylandProxy<WpLinuxDrmSyncobjManagerV1Client>
+    private let syncobjSurface: WaylandProxy<WpLinuxDrmSyncobjSurfaceV1Client>
+    private let drmDevice: DrmDeviceLifetime
+    private let commitTimer: WaylandProxy<WpCommitTimerV1Client>?
+    private let releaseWake: any AsyncRenderWakeSink
+    private var surfaceFeedback: NucleusDesktopDmaBufFeedback?
+    /// The surface's feedback, most preferred first: its own once the
+    /// compositor sends it, the compositor's default until then.
+    private var tranches: [NucleusDesktopDmaBufTranche]
+    private let log = NucleusLogger(subsystem: "window-client-present")
+
+    /// The clock that paces the surface's frames.
+    var frameClock: NucleusSurfaceFrameClock?
+    /// The presentation the frame being rendered aims at, which its commit
+    /// asks the compositor to wait for; nil presents as soon as it is ready.
+    var targetPresentationNanoseconds: UInt64?
+    /// Whether presentation failed beyond recovery: the device or the
+    /// compositor connection is gone.
+    private(set) var failed = false
+
+    private(set) var pixelWidth: Int32 = 0
+    private(set) var pixelHeight: Int32 = 0
+    private var contentRange: ContentRange = .standard
+    private var layout: Layout?
+    private var pool: [PoolBuffer] = []
+    /// Buffers of replaced pools the compositor still holds.
+    private var retiring: [PoolBuffer] = []
+    private var frame: Frame?
+    private var lastAcquirePoint: DrmSyncPoint?
+    /// One watch per held buffer while no buffer is free; the first release
+    /// wakes the run loop and cancels them all.
+    private var releaseWatches: [any DispatchSourceRead] = []
+
+    /// A presenter for `surface`, or nil when the compositor or the device
+    /// cannot share buffers with explicit synchronization.
+    init?(
+        gpu: VulkanRenderGPU,
+        outputID: UInt64,
+        surface: WaylandProxy<WlSurfaceClient>,
+        connection: NucleusDesktopConnection,
+        drmDevice: DrmDeviceLifetime,
+        timedCommits: Bool,
+        releaseWake: any AsyncRenderWakeSink
+    ) {
+        let log = NucleusLogger(subsystem: "window-client-present")
+        guard let dmaBuf = connection.dmaBuf, let syncobj = connection.drmSyncobj else {
+            log.error(
+                "the compositor lacks zwp_linux_dmabuf_v1 or wp_linux_drm_syncobj_manager_v1")
+            return nil
+        }
+        do {
+            self.syncobjSurface = try syncobj.getSurface(surface: surface)
+            self.commitTimer =
+                timedCommits ? try connection.commitTiming?.getTimer(surface: surface) : nil
+        } catch {
+            log.error("output \(outputID): explicit synchronization setup failed: \(error)")
+            return nil
+        }
+        self.gpu = gpu
+        self.outputID = outputID
+        self.surface = surface
+        self.dmaBuf = dmaBuf
+        self.syncobj = syncobj
+        self.drmDevice = drmDevice
+        self.releaseWake = releaseWake
+        self.tranches = connection.dmaBufTranches
+        if dmaBuf.version >= 4, let proxy = try? dmaBuf.getSurfaceFeedback(surface: surface) {
+            let feedback = NucleusDesktopDmaBufFeedback(
+                proxy: proxy,
+                onTranchesChanged: { [weak self] tranches in
+                    self?.feedbackChanged(tranches)
+                })
+            if feedback.start() { surfaceFeedback = feedback }
+        }
+    }
+
+    isolated deinit {
+        for watch in releaseWatches { watch.cancel() }
+        // The images may not be freed while this presenter's own rendering
+        // still writes them.
+        if let lastAcquirePoint, !lastAcquirePoint.isSignaled,
+            let fence = lastAcquirePoint.exportSyncFile()
+        {
+            var completion = pollfd(fd: fence, events: Int16(POLLIN), revents: 0)
+            _ = unsafe poll(&completion, 1, 1_000)
+            close(fence)
+        }
+        try? commitTimer?.destroy()
+        try? syncobjSurface.destroy()
+    }
+
+    /// Size the surface's buffers in device pixels. The pool reallocates
+    /// before the next frame.
+    func configure(width: Int32, height: Int32) {
+        pixelWidth = max(1, width)
+        pixelHeight = max(1, height)
+    }
+
+    // MARK: PresentationBackend
+
+    func presentableOutputIDs() -> [UInt64] {
+        failed ? [] : [outputID]
+    }
+
+    func isReadyToPresent(_ outputID: UInt64) -> Bool {
+        guard outputID == self.outputID, !failed, frame == nil,
+            frameClock?.isDue ?? true
+        else { return false }
+        if pool.count < Self.poolCapacity || availableBuffer() != nil { return true }
+        watchForRelease()
+        return false
+    }
+
+    /// Hold `contentRange`'s colors from the next frame: the pool reallocates
+    /// in the format that holds them.
+    func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {
+        guard outputID == self.outputID, contentRange != self.contentRange else { return }
+        self.contentRange = contentRange
+        log.info(
+            "output \(outputID) holds "
+                + (contentRange == .extended ? "extended-range" : "standard-range")
+                + " content")
+    }
+
+    func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
+        guard outputID == self.outputID, !failed, frame == nil else { return nil }
+        retiring.removeAll { $0.isReleased }
+        guard let layout = currentLayout() else { return nil }
+        if layout != self.layout { replacePool(with: layout) }
+        let buffer: PoolBuffer
+        if let available = availableBuffer() {
+            buffer = available
+        } else if pool.count < Self.poolCapacity, let allocated = allocate(layout) {
+            pool.append(allocated)
+            buffer = allocated
+        } else {
+            watchForRelease()
+            return nil
+        }
+        guard let completion = RenderCompletionSemaphore(device: gpu.device) else {
+            log.error("output \(outputID): cannot create a completion semaphore")
+            failed = true
+            return nil
+        }
+        for watch in releaseWatches { watch.cancel() }
+        releaseWatches = []
+        frame = Frame(buffer: buffer, completion: completion)
+        return buffer.image.frameTarget(signaling: completion)
+    }
+
+    /// The frame's rendering is submitted: its completion fence becomes the
+    /// buffer's acquire point.
+    func didSubmitTarget(_ outputID: UInt64) -> Bool {
+        guard outputID == self.outputID, var frame else { return false }
+        guard let fence = frame.completion.exportSyncFile() else {
+            log.error("output \(outputID): the frame's completion fence did not export")
+            failed = true
+            return false
+        }
+        defer { close(fence) }
+        let acquire = frame.buffer.nextPoint()
+        guard acquire.importSyncFile(fence) else {
+            log.error("output \(outputID): the acquire point did not take the fence")
+            failed = true
+            return false
+        }
+        frame.acquirePoint = acquire
+        lastAcquirePoint = acquire
+        self.frame = frame
+        return true
+    }
+
+    /// Commit the frame's buffer with its synchronization, damage, timing,
+    /// and the frame clock's requests.
+    func present(_ outputID: UInt64) -> Bool {
+        guard outputID == self.outputID, let frame, let acquire = frame.acquirePoint else {
+            return false
+        }
+        self.frame = nil
+        let target = targetPresentationNanoseconds
+        targetPresentationNanoseconds = nil
+        let release = frame.buffer.nextPoint()
+        let image = frame.buffer.image
+        do {
+            try surface.attach(buffer: frame.buffer.buffer, x: 0, y: 0)
+            try surface.damageBuffer(
+                x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))
+            try syncobjSurface.setAcquirePoint(
+                timeline: frame.buffer.timelineProxy, point_hi: UInt32(acquire.point >> 32),
+                point_lo: UInt32(truncatingIfNeeded: acquire.point))
+            try syncobjSurface.setReleasePoint(
+                timeline: frame.buffer.timelineProxy, point_hi: UInt32(release.point >> 32),
+                point_lo: UInt32(truncatingIfNeeded: release.point))
+            if let target, let commitTimer {
+                let seconds = target / 1_000_000_000
+                try commitTimer.setTimestamp(
+                    tv_sec_hi: UInt32(seconds >> 32),
+                    tv_sec_lo: UInt32(truncatingIfNeeded: seconds),
+                    tv_nsec: UInt32(target % 1_000_000_000))
+            }
+            frameClock?.willPresent(aimingAt: target)
+            try surface.commit()
+        } catch {
+            log.error("output \(outputID): commit failed: \(error)")
+            frameClock?.presentFailed()
+            // The compositor never received the buffer: it is free once its
+            // own rendering ends.
+            if let fence = acquire.exportSyncFile() {
+                _ = release.importSyncFile(fence)
+                close(fence)
+            }
+            frame.buffer.releasePoint = release
+            failed = true
+            return false
+        }
+        frame.buffer.releasePoint = release
+        return true
+    }
+
+    /// The frame was not committed. A submitted frame's buffer is free once
+    /// its rendering ends; an unsubmitted one is free now.
+    func discardAcquiredTarget(_ outputID: UInt64) {
+        guard outputID == self.outputID, let frame else { return }
+        self.frame = nil
+        guard let acquire = frame.acquirePoint else { return }
+        let release = frame.buffer.nextPoint()
+        if let fence = acquire.exportSyncFile() {
+            _ = release.importSyncFile(fence)
+            close(fence)
+        } else {
+            release.signal()
+        }
+        frame.buffer.releasePoint = release
+    }
+
+    func didPresentFrame() {
+        retiring.removeAll { $0.isReleased }
+    }
+
+    func pauseSession() {}
+    func resumeSession() {}
+
+    // MARK: Pool
+
+    private func availableBuffer() -> PoolBuffer? {
+        pool.first { $0.isReleased }
+    }
+
+    private func feedbackChanged(_ tranches: [NucleusDesktopDmaBufTranche]) {
+        self.tranches = tranches
+    }
+
+    /// The layout the next frame's buffer has: the format that holds the
+    /// content's colors and the modifiers of the surface's most preferred
+    /// tranche that offers it and that the device renders to.
+    private func currentLayout() -> Layout? {
+        let preferred =
+            contentRange == .extended ? DrmFourcc.abgr16161616f : DrmFourcc.argb8888
+        for drmFormat in Set([preferred, DrmFourcc.argb8888]).sorted(by: {
+            ($0 == preferred ? 0 : 1) < ($1 == preferred ? 0 : 1)
+        }) {
+            let renderable = Set(
+                gpu.renderTargetDmaBufFormats.filter { $0.format == drmFormat }.map(\.modifier))
+            for tranche in tranches {
+                let modifiers = tranche.formats
+                    .filter { $0.format == drmFormat && renderable.contains($0.modifier) }
+                    .map(\.modifier)
+                guard !modifiers.isEmpty else { continue }
+                if drmFormat != preferred, layout?.drmFormat != drmFormat {
+                    log.info(
+                        "output \(outputID) has no half-float buffer format; "
+                            + "extended content presents clipped to sRGB")
+                }
+                return Layout(
+                    width: pixelWidth, height: pixelHeight, drmFormat: drmFormat,
+                    modifiers: modifiers, scanout: tranche.isScanout)
+            }
+        }
+        if layout != nil || !failed {
+            log.error("output \(outputID): no buffer format both sides share")
+        }
+        failed = true
+        return nil
+    }
+
+    /// Replace the pool. Buffers the compositor still holds retire until it
+    /// releases them; the rest are freed now.
+    private func replacePool(with layout: Layout) {
+        retiring.append(contentsOf: pool.filter { !$0.isReleased })
+        pool.removeAll()
+        self.layout = layout
+    }
+
+    private func allocate(_ layout: Layout) -> PoolBuffer? {
+        guard
+            let image = ExportedRenderImage.allocate(
+                device: gpu.device, width: UInt32(layout.width), height: UInt32(layout.height),
+                drmFormat: layout.drmFormat, modifiers: layout.modifiers)
+        else {
+            log.error(
+                "output \(outputID): allocating a \(layout.width)x\(layout.height) buffer failed")
+            failed = true
+            return nil
+        }
+        do {
+            let params = try dmaBuf.createParams()
+            defer { try? params.destroy() }
+            for (index, plane) in image.planes.enumerated() {
+                let descriptor = dup(image.fileDescriptor)
+                guard descriptor >= 0 else { throw WaylandProxyError.destroyed }
+                try params.add(
+                    fd: WaylandClientOwnedFileDescriptor(descriptor), plane_idx: UInt32(index),
+                    offset: UInt32(plane.offset), stride: UInt32(plane.rowPitch),
+                    modifier_hi: UInt32(image.modifier >> 32),
+                    modifier_lo: UInt32(truncatingIfNeeded: image.modifier))
+            }
+            let buffer = try params.createImmed(
+                width: Int32(image.width), height: Int32(image.height),
+                format: image.drmFormat, flags: [])
+            log.info(
+                "output \(outputID) allocates \(image.width)x\(image.height) "
+                    + "\(Self.describe(image.drmFormat)) modifier 0x"
+                    + String(image.modifier, radix: 16)
+                    + (layout.scanout ? " from a scanout tranche" : ""))
+            guard let timeline = DrmSyncobjTimeline(creatingOn: drmDevice),
+                let exported = timeline.exportDescriptor()
+            else {
+                try? buffer.destroy()
+                log.error("output \(outputID): cannot create a syncobj timeline")
+                failed = true
+                return nil
+            }
+            let timelineProxy = try syncobj.importTimeline(
+                fd: WaylandClientOwnedFileDescriptor(exported.release()))
+            return PoolBuffer(
+                image: image, buffer: buffer, timeline: timeline, timelineProxy: timelineProxy)
+        } catch {
+            log.error("output \(outputID): creating the wl_buffer failed: \(error)")
+            failed = true
+            return nil
+        }
+    }
+
+    /// Wake the run loop when any held buffer's release point signals.
+    private func watchForRelease() {
+        guard releaseWatches.allSatisfy(\.isCancelled) else { return }
+        releaseWatches = []
+        let wake = releaseWake
+        for held in (pool + retiring).compactMap(\.releasePoint) {
+            guard let signal = held.signalDescriptor() else { continue }
+            let descriptor = signal.release()
+            let source = DispatchSource.makeReadSource(
+                fileDescriptor: descriptor, queue: .global(qos: .userInteractive))
+            // Cancelling the source releases its handlers, and with them the
+            // source itself.
+            source.setEventHandler {
+                wake.signalRenderWork()
+                source.cancel()
+            }
+            source.setCancelHandler { close(descriptor) }
+            source.resume()
+            releaseWatches.append(source)
+        }
+    }
+
+    static func describe(_ drmFormat: UInt32) -> String {
+        switch drmFormat {
+        case DrmFourcc.argb8888: "8-bit sRGB"
+        case DrmFourcc.abgr16161616f: "half-float extended sRGB"
+        default: "format 0x" + String(drmFormat, radix: 16)
+        }
+    }
+}
+#endif

@@ -11,6 +11,7 @@
 // point of every client buffer it still holds; each point retains its
 // timeline.
 
+import NucleusDrm
 import Glibc
 import NucleusCompositorDrmC
 package import NucleusRenderModel
@@ -97,6 +98,8 @@ package struct ImportedClientBuffer {
     /// Release points of replaced composited buffers, in order per surface.
     /// The core calls back only after the retired Vulkan image is GPU-safe.
     private var retiredCompositeReleaseSync: [UInt64: [DrmSyncPoint]] = [:]
+    /// Release points of replaced buffers a presenter still scans out.
+    private var scanoutHeldReleases: [DrmSyncPoint] = []
     /// Core retirements whose buffer release the presenter took over: they
     /// signal nothing and notify nothing.
     private var suppressedCompositeRetireNotifications: [UInt64: Int] = [:]
@@ -314,13 +317,26 @@ package struct ImportedClientBuffer {
         let tookOver =
             presenter?.takeOverRelease(of: iosurfaceID) { [weak self] in
                 release.signal()
+                self?.scanoutHeldReleases.removeAll { $0.isSame(as: release) }
                 self?.onSurfaceBufferRetired?(iosurfaceID)
             } ?? false
         if tookOver {
+            scanoutHeldReleases.append(release)
             suppressedCompositeRetireNotifications[iosurfaceID, default: 0] += 1
         } else {
             retiredCompositeReleaseSync[iosurfaceID, default: []].append(release)
         }
+    }
+
+    /// Whether the renderer still holds `release` unsignaled: its buffer is
+    /// some surface's current content, a replaced buffer composition has not
+    /// retired, or one a plane still scans out.
+    package func holdsRelease(_ release: DrmSyncPoint) -> Bool {
+        pendingSurfaceReleaseSync.values.contains { $0.isSame(as: release) }
+            || retiredCompositeReleaseSync.values.contains {
+                $0.contains { $0.isSame(as: release) }
+            }
+            || scanoutHeldReleases.contains { $0.isSame(as: release) }
     }
 
     /// Whether `iosurfaceID`'s current buffer carries an explicit release

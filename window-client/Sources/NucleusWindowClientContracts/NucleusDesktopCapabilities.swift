@@ -19,6 +19,9 @@ public enum NucleusDesktopCapabilityKind: String, Sendable, CaseIterable {
     case dmaBuf = "zwp_linux_dmabuf_v1"
     case drmSyncobj = "wp_linux_drm_syncobj_manager_v1"
     case presentationTiming = "wp_presentation"
+    /// Per-surface commit times, which hold a window's update until the
+    /// presentation its frame aims at.
+    case commitTiming = "wp_commit_timing_manager_v1"
     case idleNotification = "ext_idle_notifier_v1"
     case alphaModifier = "wp_alpha_modifier_v1"
 }

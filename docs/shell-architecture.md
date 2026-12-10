@@ -22,7 +22,7 @@ NucleusShellRuntime.NativeSurfaceRegistry
                   │
                   ▼
 NucleusShellRender
-  Skia Graphite + Vulkan Wayland WSI
+  Skia Graphite + client-owned DMA-BUF buffers
                   │
                   ▼
              Wayland compositor
@@ -41,7 +41,7 @@ presenter identifier, and removes all of them in reverse order.
 
 `WindowScenePublicationContext` supplies the authoritative semantic and visual
 contexts. The reactor publishes that scene on explicit state or animation
-demand, then `ShellRenderEngine` renders each configured WSI presenter. Clock,
+demand, then `ShellRenderEngine` renders each configured surface's buffer presenter. Clock,
 input-repeat, tooltip, service, authentication, and presentation deadlines are
 folded into the reactor wait plan; idle operation does not redraw periodically.
 

@@ -6,8 +6,7 @@ internal import VulkanC
 // (in NucleusRendererVulkan). Android surface creation and physical-device qualification happen
 // during render-engine bootstrap; this adapter supplies only opaque composite alpha. All the
 // swapchain machinery (create/acquire/present/recreate and teardown) lives
-// once in `SwapchainPresenter`, shared with the Nucleus shell's Wayland client, and
-// releases when the presenter does. It conforms to
+// in `SwapchainPresenter` and releases when the presenter does. It conforms to
 // `PresentationBackend` by forwarding to the shared presenter, and maps the shared
 // `SwapchainStatus` to the JNI-boundary `RenderStatus`.
 //
@@ -57,7 +56,9 @@ final class AndroidVulkanPresenter: PresentationBackend {
     func isReadyToPresent(_ outputID: UInt64) -> Bool { swapchain.isReadyToPresent(outputID) }
     /// Android presents sRGB until its wide-color path lands with the Android
     /// render stack plan; the accumulator still follows the content.
-    func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
+    func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {
+        swapchain.prepareTarget(outputID, contentRange: contentRange)
+    }
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         swapchain.acquireTarget(outputID)
     }

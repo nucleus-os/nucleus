@@ -1,0 +1,39 @@
+// The DRM device descriptor every GPU-sharing object retains.
+
+#if os(Linux)
+import Glibc
+import NucleusDrmC
+
+/// Owns a DRM device descriptor. Every object that issues ioctls on it (the
+/// GBM device, framebuffers, GEM handle tables, syncobj timelines, KMS
+/// outputs) retains this, so the descriptor closes after the last of them,
+/// whatever order they release in. A session's primary node closes through
+/// the seat that opened it.
+@safe package final class DrmDeviceLifetime {
+    package let fileDescriptor: Int32
+    private let closeDescriptor: (Int32) -> Void
+
+    /// Adopt `fileDescriptor`; `close` ends it once nothing retains this.
+    package init(adopting fileDescriptor: Int32, close: @escaping (Int32) -> Void) {
+        self.fileDescriptor = fileDescriptor
+        self.closeDescriptor = close
+    }
+
+    /// Open the DRM node at `path`, closing it with `close(2)`.
+    package convenience init?(openingNode path: String) {
+        let opened = path.withCString { unsafe nucleus_drm_open_device($0) }
+        guard opened >= 0 else { return nil }
+        self.init(adopting: opened) { Glibc.close($0) }
+    }
+
+    /// Open the render node of the DRM device `deviceID`, the `dev_t` DMA-BUF
+    /// feedback names it by, closing it with `close(2)`.
+    package convenience init?(renderNodeOf deviceID: UInt64) {
+        let opened = nucleus_drm_open_render_node(deviceID)
+        guard opened >= 0 else { return nil }
+        self.init(adopting: opened) { Glibc.close($0) }
+    }
+
+    deinit { closeDescriptor(fileDescriptor) }
+}
+#endif

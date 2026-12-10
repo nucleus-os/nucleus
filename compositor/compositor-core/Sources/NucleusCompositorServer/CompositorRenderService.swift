@@ -253,6 +253,9 @@ package protocol CompositorRenderService: AnyObject {
 
     /// Import a client's syncobj timeline; nil when `fd` is not one.
     func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)?
+    /// Whether the renderer still holds `release` unsignaled: the buffer
+    /// committed with it is still read, by composition or by scanout.
+    func holdsRelease(_ release: RenderSyncPoint) -> Bool
 
     @discardableResult
     func beginCaptureOutput(

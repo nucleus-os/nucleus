@@ -1,3 +1,4 @@
+import NucleusDrm
 import Glibc
 internal import NucleusAppHostProtocols
 import NucleusDmaBuf

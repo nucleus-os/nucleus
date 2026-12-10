@@ -7,19 +7,15 @@ import VulkanC
 
 package enum VkRequirements {
     /// How the render core presents. Selects the process-local presentation
-    /// contract at device creation. `platformDefault` is Android WSI or Linux
-    /// DRM import/scanout. `waylandSwapchain` is an out-of-process Wayland
-    /// client whose Vulkan driver owns presentation and explicit synchronization
-    /// through `VK_KHR_wayland_surface`.
-    /// `headless` creates Graphite without any presentation or external-memory contract and
-    /// is the mandatory software-device test architecture.
-    ///
-    /// Every Linux mode that presents also imports DMA-BUFs with sync_file
-    /// acquires: the compositor for its clients' buffers, a Wayland client for
-    /// the frames its `ExternalImageView`s composite.
+    /// contract at device creation. `platformDefault` is Android WSI, or on
+    /// Linux DMA-BUF sharing: importing buffers with sync_file acquires and
+    /// exporting render targets, as the compositor does for scanout and its
+    /// clients' buffers and a Wayland client does for the buffers it commits
+    /// and the frames its `ExternalImageView`s composite. `headless` creates
+    /// Graphite without any presentation or external-memory contract and is
+    /// the mandatory software-device test architecture.
     package enum PresentationMode: Sendable, Equatable {
         case platformDefault
-        case waylandSwapchain
         case headless
     }
 
@@ -40,18 +36,8 @@ package enum VkRequirements {
     }
 
     package static func contract(for mode: PresentationMode = .platformDefault) -> Contract {
-        let dmaBufImportEntryPoints = [
-            "vkGetMemoryFdPropertiesKHR", "vkGetSemaphoreFdKHR", "vkImportSemaphoreFdKHR",
-        ]
         let presentationEntryPoints: [String]
         switch mode {
-        case .waylandSwapchain:
-            presentationEntryPoints =
-                [
-                    "vkAcquireNextImageKHR", "vkCreateSwapchainKHR",
-                    "vkDestroySwapchainKHR", "vkGetSwapchainImagesKHR",
-                    "vkQueuePresentKHR", "vkReleaseSwapchainImagesKHR",
-                ] + dmaBufImportEntryPoints
         case .platformDefault:
             #if os(Android)
             presentationEntryPoints = [
@@ -59,7 +45,13 @@ package enum VkRequirements {
                 "vkGetSwapchainImagesKHR", "vkQueuePresentKHR", "vkReleaseSwapchainImagesKHR",
             ]
             #else
-            presentationEntryPoints = dmaBufImportEntryPoints
+            // Importing client and scanout buffers, and exporting render
+            // targets another process samples.
+            presentationEntryPoints = [
+                "vkGetImageDrmFormatModifierPropertiesEXT", "vkGetImageSubresourceLayout",
+                "vkGetMemoryFdKHR", "vkGetMemoryFdPropertiesKHR", "vkGetSemaphoreFdKHR",
+                "vkImportSemaphoreFdKHR",
+            ]
             #endif
         case .headless:
             presentationEntryPoints = []
@@ -79,7 +71,8 @@ package enum VkRequirements {
         let commonInstanceEntryPoints = [
             "vkCreateDevice", "vkDestroyInstance", "vkEnumerateDeviceExtensionProperties",
             "vkEnumeratePhysicalDevices", "vkGetDeviceProcAddr", "vkGetPhysicalDeviceFeatures2",
-            "vkGetPhysicalDeviceFormatProperties2", "vkGetPhysicalDeviceProperties",
+            "vkGetPhysicalDeviceFormatProperties2", "vkGetPhysicalDeviceMemoryProperties",
+            "vkGetPhysicalDeviceProperties",
             "vkGetPhysicalDeviceQueueFamilyProperties",
         ]
         let wsiInstanceEntryPoints = [
@@ -89,12 +82,6 @@ package enum VkRequirements {
         let platformInstanceEntryPoints: [String]
         let requiresWSI: Bool
         switch mode {
-        case .waylandSwapchain:
-            requiresWSI = true
-            platformInstanceEntryPoints = [
-                "vkCreateWaylandSurfaceKHR",
-                "vkGetPhysicalDeviceWaylandPresentationSupportKHR",
-            ]
         case .platformDefault:
             #if os(Android)
             requiresWSI = true
@@ -134,15 +121,6 @@ package enum VkRequirements {
             VK.Ext.khrExternalSemaphoreCapabilities,
         ]
         switch mode {
-        case .waylandSwapchain:
-            exts += [
-                VK.Ext.khrSurface,
-                VK.Ext.khrGetSurfaceCapabilities2,
-                VK.Ext.khrSurfaceMaintenance1,
-                VK.Ext.khrWaylandSurface,
-                // Lets a surface offer extended sRGB for extended content.
-                VK.Ext.extSwapchainColorspace,
-            ]
         case .platformDefault:
             #if os(Android)
             exts += [
@@ -161,17 +139,7 @@ package enum VkRequirements {
     /// Device extensions required for presentation + GPU resource sharing.
     package static func deviceExtensions(for mode: PresentationMode = .platformDefault) -> [String]
     {
-        let dmaBufImportSet: [String] = [
-            VK.Ext.khrExternalMemoryFd,
-            VK.Ext.extExternalMemoryDmaBuf,
-            VK.Ext.extImageDrmFormatModifier,
-            VK.Ext.extPhysicalDeviceDrm,
-            VK.Ext.khrExternalSemaphoreFd,
-            VK.Ext.extQueueFamilyForeign,
-        ]
-        let swapchainSet: [String] = [
-            VK.Ext.khrSwapchain,
-            VK.Ext.khrSwapchainMaintenance1,
+        let core: [String] = [
             VK.Ext.khrTimelineSemaphore,
             VK.Ext.khrGetMemoryRequirements2,
             VK.Ext.khrSamplerYcbcrConversion,
@@ -180,30 +148,21 @@ package enum VkRequirements {
             VK.Ext.khrMaintenance3,
         ]
         switch mode {
-        case .waylandSwapchain:
-            return swapchainSet + dmaBufImportSet
         case .platformDefault:
             #if os(Android)
-            return swapchainSet
+            return [VK.Ext.khrSwapchain, VK.Ext.khrSwapchainMaintenance1] + core
             #else
-            return dmaBufImportSet + [
-                VK.Ext.khrTimelineSemaphore,
-                VK.Ext.khrGetMemoryRequirements2,
-                VK.Ext.khrSamplerYcbcrConversion,
-                VK.Ext.khrBindMemory2,
-                VK.Ext.khrMaintenance1,
-                VK.Ext.khrMaintenance3,
-            ]
+            return [
+                VK.Ext.khrExternalMemoryFd,
+                VK.Ext.extExternalMemoryDmaBuf,
+                VK.Ext.extImageDrmFormatModifier,
+                VK.Ext.extPhysicalDeviceDrm,
+                VK.Ext.khrExternalSemaphoreFd,
+                VK.Ext.extQueueFamilyForeign,
+            ] + core
             #endif
         case .headless:
-            return [
-                VK.Ext.khrTimelineSemaphore,
-                VK.Ext.khrGetMemoryRequirements2,
-                VK.Ext.khrSamplerYcbcrConversion,
-                VK.Ext.khrBindMemory2,
-                VK.Ext.khrMaintenance1,
-                VK.Ext.khrMaintenance3,
-            ]
+            return core
         }
     }
 

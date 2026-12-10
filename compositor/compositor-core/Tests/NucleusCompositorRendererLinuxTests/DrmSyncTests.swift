@@ -1,4 +1,6 @@
 #if canImport(Glibc)
+import NucleusDrm
+import NucleusDrmC
 import Glibc
 #endif
 import NucleusCompositorDrmC
@@ -84,5 +86,72 @@ import Testing
         #expect(snapshot.status == 0)
         #expect(snapshot.fence_count == 0)
         #expect(snapshot.latest_timestamp_ns == 0)
+    }
+}
+
+/// Syncobj timelines across two openings of the render node, as between an
+/// application and the compositor: one creates and exports a timeline, the
+/// other imports it, and points signaled on either side are seen on both.
+@MainActor
+@Suite struct DrmSyncobjTimelineTests {
+    private static func renderNodes() throws -> (DrmDeviceLifetime, DrmDeviceLifetime) {
+        let path = try requireProvisionedDrmRenderNode()
+        return (
+            try requireValue(DrmDeviceLifetime(openingNode: path), "could not open \(path)"),
+            try requireValue(DrmDeviceLifetime(openingNode: path), "could not open \(path)")
+        )
+    }
+
+    private static func isReadable(_ fd: Int32) -> Bool {
+        var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        return unsafe poll(&descriptor, 1, 0) == 1
+    }
+
+    @Test func gpuDRM_anExportedTimelineSignalsInTheImportingProcess() throws {
+        let (client, compositor) = try Self.renderNodes()
+        let created = try requireValue(
+            DrmSyncobjTimeline(creatingOn: client), "could not create a timeline")
+        guard let exported = created.exportDescriptor() else {
+            Issue.record("could not export the timeline")
+            return
+        }
+        let imported = try requireValue(
+            DrmSyncobjTimeline(device: compositor, importing: exported.fd),
+            "could not import it")
+
+        let release = DrmSyncPoint(timeline: created, point: 3)
+        #expect(!release.isSignaled)
+        guard let wakeup = release.signalDescriptor() else {
+            Issue.record("no eventfd for the point")
+            return
+        }
+        #expect(!Self.isReadable(wakeup.fd))
+
+        // The compositor signals point 3 on its import; the client sees it.
+        DrmSyncPoint(timeline: imported, point: 3).signal()
+        #expect(release.isSignaled)
+        #expect(created.signaledPoint == 3)
+        #expect(Self.isReadable(wakeup.fd))
+    }
+
+    @Test func gpuDRM_aPointTakesASyncFilesFence() throws {
+        let (client, compositor) = try Self.renderNodes()
+        let source = try requireValue(
+            DrmSyncobjTimeline(creatingOn: compositor), "could not create a source timeline")
+        DrmSyncPoint(timeline: source, point: 1).signal()
+        let fence = FenceFd(
+            owning: try requireValue(
+                DrmSyncPoint(timeline: source, point: 1).exportSyncFile(),
+                "a signaled point exports no sync_file"))
+
+        let acquire = DrmSyncPoint(
+            timeline: try requireValue(
+                DrmSyncobjTimeline(creatingOn: client), "could not create a timeline"),
+            point: 5)
+        #expect(!acquire.isSignaled)
+        #expect(acquire.importSyncFile(fence.fd))
+        #expect(acquire.isSignaled)
+        // A point with no fence yet exports nothing.
+        #expect(DrmSyncPoint(timeline: acquire.timeline, point: 6).exportSyncFile() == nil)
     }
 }

@@ -1,3 +1,4 @@
+import NucleusDrm
 import Glibc
 import NucleusCompositorDrmC
 import NucleusRenderModel

@@ -328,8 +328,8 @@ Achieved on Linux:
   arrive in retirement order, to each frame's handler.
 - The window client's `WindowClientExternalImages` imports frames through
   `registerSurfaceTexture`, so composition waits on the acquire fence through
-  the existing client acquire semaphore. The `waylandSwapchain` Vulkan contract
-  now requires DMA-BUF and sync_file import. The engine polls retirement while
+  the existing client acquire semaphore. The Linux Vulkan contract
+  requires DMA-BUF and sync_file import. The engine polls retirement while
   frames await release and releases the rest at shutdown; the shell passes the
   service to its views.
 - Gate evidence so far: `DmaBufImageFrameTests` (validation, release order)
