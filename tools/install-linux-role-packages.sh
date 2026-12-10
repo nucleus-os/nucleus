@@ -16,9 +16,12 @@ packages+=(bubblewrap)
 
 # The packages apt has no candidate for.
 missing() {
-	local package
+	local package policy
 	for package in "${packages[@]}"; do
-		if ! apt-cache policy "$package" 2>/dev/null | grep -q 'Candidate: [^(]'; then
+		# Read the whole policy first: grep -q would exit at its match and,
+		# under pipefail, apt-cache's SIGPIPE would fail the pipeline.
+		policy=$(apt-cache policy "$package" 2>/dev/null)
+		if ! grep -q 'Candidate: [^(]' <<< "$policy"; then
 			printf '%s\n' "$package"
 		fi
 	done
