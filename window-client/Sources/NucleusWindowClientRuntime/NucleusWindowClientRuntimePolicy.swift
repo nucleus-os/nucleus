@@ -76,46 +76,4 @@ package struct NucleusWindowClientDeadlineSet: Sendable, Equatable {
     }
 }
 
-package enum NucleusWindowClientPresentationTiming {
-    /// Convert wl_output's millihertz unit to a nanosecond interval.
-    package static func intervalNanoseconds(refreshMillihertz: Int32) -> UInt64? {
-        guard refreshMillihertz > 0 else { return nil }
-        return 1_000_000_000_000 / UInt64(refreshMillihertz)
-    }
-
-    /// Advance one interval from a live deadline, or rebase after a stall.
-    package static func nextDeadline(
-        previous: UInt64?,
-        now: UInt64,
-        interval: UInt64
-    ) -> UInt64 {
-        guard interval > 0 else { return now }
-        guard let previous, previous >= now.saturatingSubtract(interval) else {
-            return now.saturatingAdd(interval)
-        }
-        let candidate = previous.saturatingAdd(interval)
-        return candidate > now ? candidate : now.saturatingAdd(interval)
-    }
-}
-
-package enum NucleusWindowClientFrameDecision {
-    package static func shouldRender(
-        workPending: Bool,
-        deadline: UInt64?,
-        now: UInt64
-    ) -> Bool {
-        workPending && deadline.map { $0 <= now } == true
-    }
-}
-
-extension UInt64 {
-    fileprivate func saturatingAdd(_ other: UInt64) -> UInt64 {
-        let result = addingReportingOverflow(other)
-        return result.overflow ? .max : result.partialValue
-    }
-
-    fileprivate func saturatingSubtract(_ other: UInt64) -> UInt64 {
-        self >= other ? self - other : 0
-    }
-}
 #endif

@@ -2,7 +2,9 @@
 // test compositor. It reports, once per line on standard output, what a real
 // application can observe of its presentation: the frames it was asked to
 // draw, its window's configured size, the scale its window renders at, and
-// whether its main-actor code runs on the main thread.
+// whether its main-actor code runs on the main thread. With
+// `NUCLEUS_FIXTURE_SECOND_WINDOW` set it opens a second window, and each line
+// names the window it reports.
 
 import Foundation
 import Nucleus
@@ -11,17 +13,24 @@ import Nucleus
 struct LinuxHostFixtureApp: App {
     var body: some Scene {
         WindowGroup("Linux host fixture") {
-            FixtureRootView()
+            FixtureRootView(name: "first")
+        }
+        if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_SECOND_WINDOW"] != nil {
+            WindowGroup("Linux host fixture second") {
+                FixtureRootView(name: "second")
+            }
         }
     }
 }
 
 @MainActor
 final class FixtureRootView: View {
+    private let name: String
     private let marker = View()
     private var frames = 0
 
-    override init() {
+    init(name: String) {
+        self.name = name
         super.init()
         backgroundColor = Color(0.1, 0.2, 0.3, 1)
         marker.backgroundColor = Color(0.9, 0.5, 0.1, 1)
@@ -46,7 +55,7 @@ final class FixtureRootView: View {
         // Unbuffered, so the harness reads each frame as it happens.
         FileHandle.standardOutput.write(
             Data(
-                "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread)\n"
+                "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread) window \(name)\n"
                     .utf8))
     }
 }

@@ -50,9 +50,6 @@ package final class ShellLockController {
             lockOutputs[index].logicalOrigin = Point(
                 x: Double(output.logicalX),
                 y: Double(output.logicalY))
-            surfaceRegistry.updateRefreshRate(
-                output.refreshMillihertz,
-                surfaceID: lockOutputs[index].surface.wlSurface.identity)
             if lockOutputs[index].surface.hasConfigure {
                 configureLockSurface(
                     surfaceID: lockOutputs[index].surface.wlSurface.identity,
@@ -150,8 +147,7 @@ package final class ShellLockController {
             }
             surfaceRegistry.register(
                 window: window,
-                waylandSurface: surface.wlSurface,
-                refreshMillihertz: output.refreshMillihertz)
+                waylandSurface: surface.wlSurface)
             lockOutputs.append(record)
         }
     }
@@ -181,9 +177,7 @@ package final class ShellLockController {
             logicalOrigin: origin,
             logicalWidth: logicalWidth,
             logicalHeight: logicalHeight,
-            scale: scale,
-            refreshMillihertz:
-                lockOutputs[index].surface.output.refreshMillihertz)
+            scale: scale)
 
         // Focus after the first configure, when there is something to type into.
         if focusPasswordField {

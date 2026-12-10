@@ -15,7 +15,6 @@ import WaylandClientDispatch
         let waylandSurface: WaylandProxy<WlSurfaceClient>
         let window: Window
         var renderOutputID: UInt64?
-        var refreshMillihertz: Int32
     }
 
     private let engine: NucleusWindowClientRenderEngine
@@ -43,8 +42,7 @@ import WaylandClientDispatch
     @discardableResult
     func register(
         window: Window,
-        waylandSurface: WaylandProxy<WlSurfaceClient>,
-        refreshMillihertz: Int32 = 0
+        waylandSurface: WaylandProxy<WlSurfaceClient>
     ) -> UInt {
         let surfaceID = waylandSurface.identity
         precondition(surfaceID != 0, "a hosted Wayland surface must be non-null")
@@ -56,8 +54,7 @@ import WaylandClientDispatch
             surfaceID: surfaceID,
             waylandSurface: waylandSurface,
             window: window,
-            renderOutputID: nil,
-            refreshMillihertz: max(0, refreshMillihertz))
+            renderOutputID: nil)
         didChange()
         return surfaceID
     }
@@ -68,8 +65,7 @@ import WaylandClientDispatch
         logicalOrigin: Point,
         logicalWidth: Double,
         logicalHeight: Double,
-        scale: Double,
-        refreshMillihertz: Int32
+        scale: Double
     ) -> Bool {
         guard logicalWidth.isFinite, logicalHeight.isFinite,
             logicalWidth > 0, logicalHeight > 0,
@@ -91,14 +87,12 @@ import WaylandClientDispatch
 
         let pixelWidth = Self.pixelExtent(logicalWidth, scale: scale)
         let pixelHeight = Self.pixelExtent(logicalHeight, scale: scale)
-        let refresh = max(0, refreshMillihertz)
         if let renderOutputID = record.renderOutputID {
             engine.resizeSurface(
                 renderOutputID,
                 width: pixelWidth,
                 height: pixelHeight,
                 scale: scale)
-            engine.setRefreshMillihertz(refresh, forSurface: renderOutputID)
         } else {
             let renderOutputID = engine.addSurface(
                 waylandSurface: record.waylandSurface,
@@ -106,8 +100,7 @@ import WaylandClientDispatch
                 height: pixelHeight,
                 scale: scale,
                 presentationContextID:
-                    publicationContext.visualContext.id.rawValue,
-                refreshMillihertz: refresh)
+                    publicationContext.visualContext.id.rawValue)
             guard let renderOutputID else {
                 return false
             }
@@ -126,23 +119,9 @@ import WaylandClientDispatch
                 forSurface: renderOutputID,
                 label: record.window.title)
         }
-        record.refreshMillihertz = refresh
         records[surfaceID] = record
         didChange()
         return true
-    }
-
-    func updateRefreshRate(
-        _ refreshMillihertz: Int32,
-        surfaceID: UInt
-    ) {
-        guard var record = records[surfaceID] else { return }
-        let refresh = max(0, refreshMillihertz)
-        record.refreshMillihertz = refresh
-        records[surfaceID] = record
-        if let renderOutputID = record.renderOutputID {
-            engine.setRefreshMillihertz(refresh, forSurface: renderOutputID)
-        }
     }
 
     func unregister(surfaceID: UInt) {

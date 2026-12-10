@@ -9,6 +9,19 @@ package enum SwapchainStatus: Sendable {
         posted
 }
 
+/// The platform clock that paces a swapchain's presents: on Wayland, the
+/// surface's frame callbacks.
+@MainActor
+package protocol SwapchainFrameClock: AnyObject {
+    /// Whether the surface may present a new frame now.
+    var isDue: Bool { get }
+    /// The next present carries the clock's request: the clock asks for its
+    /// next tick on the surface's pending state, which that present commits.
+    func willPresent()
+    /// The present the clock armed for never reached the display system.
+    func presentFailed()
+}
+
 /// Generic Vulkan WSI backend shared by Android and the Wayland client shell.
 ///
 /// Synchronization ownership is deliberately split:
@@ -95,6 +108,8 @@ package enum SwapchainStatus: Sendable {
     private var didTeardown = false
 
     package private(set) var lastStatus: SwapchainStatus = .none
+    /// Paces presents: while it is not due, the presenter accepts no frame.
+    package var frameClock: (any SwapchainFrameClock)?
     package private(set) var lastExtentWidth: Int32 = 0
     package private(set) var lastExtentHeight: Int32 = 0
 
@@ -356,6 +371,7 @@ package enum SwapchainStatus: Sendable {
 
     package func isReadyToPresent(_ outputID: UInt64) -> Bool {
         guard outputID == self.outputID, acquired == nil, activeGeneration != nil,
+            frameClock?.isDue ?? true,
             !frameSlots.isEmpty, let getFenceStatus = unsafe deviceDispatch.vkGetFenceStatus
         else { return false }
         let slot = frameSlots[nextFrameSlot]
@@ -493,6 +509,7 @@ package enum SwapchainStatus: Sendable {
                             unsafe info.swapchainCount = 1
                             unsafe info.pSwapchains = swapchainPointer
                             unsafe info.pImageIndices = indexPointer
+                            frameClock?.willPresent()
                             result = unsafe present(queue, &info)
                         }
                     }
@@ -502,6 +519,8 @@ package enum SwapchainStatus: Sendable {
 
         if result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR {
             generation.presentFenceArmed[index] = true
+        } else {
+            frameClock?.presentFailed()
         }
         if result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR {
             if result == VK_ERROR_OUT_OF_DATE_KHR {

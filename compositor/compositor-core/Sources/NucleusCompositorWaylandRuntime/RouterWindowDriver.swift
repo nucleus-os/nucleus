@@ -345,12 +345,14 @@ final class RouterWindowDriver {
         }
     }
 
+    /// A client names its toplevel before the first commit, so naming it
+    /// creates its window.
     private func setTitle(_ title: String, for toplevel: XdgToplevel) {
-        server.window(id: toplevelState[toplevel.id]?.windowID ?? 0)?.title = title
+        server.window(id: ensureWindow(for: toplevel) ?? 0)?.title = title
     }
 
     private func setAppID(_ appID: String, for toplevel: XdgToplevel) {
-        server.window(id: toplevelState[toplevel.id]?.windowID ?? 0)?.appId = appID
+        server.window(id: ensureWindow(for: toplevel) ?? 0)?.appId = appID
     }
 
     private func setParent(

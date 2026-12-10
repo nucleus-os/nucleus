@@ -71,41 +71,6 @@ import Testing
         #expect(deadlines.pollTimeoutMilliseconds == 3)
     }
 
-    @Test func outputRefreshControlsPresentationInterval() {
-        let sixty = NucleusWindowClientPresentationTiming.intervalNanoseconds(
-            refreshMillihertz: 60_000)
-        let oneTwenty = NucleusWindowClientPresentationTiming.intervalNanoseconds(
-            refreshMillihertz: 120_000)
-        #expect(sixty == 16_666_666)
-        #expect(oneTwenty == 8_333_333)
-        #expect(oneTwenty! < sixty!)
-    }
-
-    @Test func aStalledPresentationDeadlineRebases() {
-        #expect(
-            NucleusWindowClientPresentationTiming.nextDeadline(
-                previous: 100,
-                now: 1_000,
-                interval: 10) == 1_010)
-        #expect(
-            NucleusWindowClientPresentationTiming.nextDeadline(
-                previous: 100,
-                now: 105,
-                interval: 10) == 110)
-    }
-
-    @Test func noDemandMeansNoRenderEvenAtADeadline() {
-        #expect(
-            !NucleusWindowClientFrameDecision.shouldRender(
-                workPending: false, deadline: 10, now: 10))
-        #expect(
-            !NucleusWindowClientFrameDecision.shouldRender(
-                workPending: true, deadline: 11, now: 10))
-        #expect(
-            NucleusWindowClientFrameDecision.shouldRender(
-                workPending: true, deadline: 10, now: 10))
-    }
-
     @Test func rendererWakeWritesCoalesceIntoOnePollTurn() {
         let fd = nucleus_window_client_create_render_wake_fd()
         #expect(fd >= 0)

@@ -1,6 +1,6 @@
 # Presentation clock plan
 
-Status: active. Phase 1 is complete; Phase 2 is next.
+Status: active. Phases 1 and 2 are complete; Phase 3 is next.
 
 ## Invariant
 
@@ -24,27 +24,14 @@ and is discarded for a commit no frame showed.
 
 ## State today
 
-- **Clients pace by timer.** The Linux application host
-  (`NucleusLinuxHost.renderFrameIfDue`) and the shell
-  (`ShellHost+FrameLoop.renderFrameIfDue`) each render every surface at a
-  deadline that advances by the fastest output's refresh interval, with a
-  16.67 ms fallback (`NucleusWindowClientPresentationTiming`,
-  `NucleusWindowClientRenderEngine.presentationIntervalNanoseconds`). One
-  `renderFrame` call renders every presenter. No client requests
-  `wl_surface.frame` or `wp_presentation` feedback.
-- **Clients present FIFO on the main actor.** `SwapchainPresenter` hardcodes
-  `VK_PRESENT_MODE_FIFO_KHR`. NVIDIA's Wayland WSI blocks `vkQueuePresentKHR`
-  inside libwayland until the compositor completes the previous frame's
-  callback, so a client the compositor withholds callbacks from blocks its
-  main thread. Its signalfd, input, and display then go unserved; the Linux
-  host presentation test reproduced this as an application that ignored
-  SIGTERM.
-- **An unused frame source.** `NucleusDesktopWindow` conforms to
-  `NucleusPresentationFrameSource`, whose `requestPresentationFrame` requests a
-  callback and commits at once, which cannot precede a swapchain present's
-  commit. No production code calls it; only Android creates a
-  `NucleusPresentationFrameRelay`. The runtime architecture document describes
-  a `NucleusAnimationFrameClock` that does not exist.
+- **Client prediction is a stand-in.** A window-client surface predicts its
+  next presentation from the interval between its last two frame callbacks
+  (`NucleusSurfaceFrameClock.predictedPresentation`). No client requests
+  `wp_presentation` feedback.
+- **One frame source remains for Android.** `NucleusPresentationFrameSource`
+  and its `NucleusPresentationFrameRelay` serve only Android's
+  `Choreographer`. The runtime architecture document describes a
+  `NucleusAnimationFrameClock` that does not exist.
 - **No pacing protocols for third-party clients.** The compositor registers
   `wp_presentation` but not `wp_fifo_v1` or `wp_commit_timing_v1`, so a Mesa or
   NVIDIA FIFO client throttles on frame callbacks and blocks while hidden.
@@ -96,63 +83,69 @@ output presents and:
 The `NucleusCompositor*`, `NucleusWindowClient*`, `NucleusLinuxHost*`,
 `NucleusLinuxSession*` and `NucleusRenderServer*` lanes pass.
 
-## Phase 2 — Pace window-client surfaces by their frame callbacks
+## Phase 2 — Pace window-client surfaces by their frame callbacks (complete)
 
-Each surface the window client presents has a `SurfaceFrameClock`: the Linux
-application host's scene windows, and the shell's layer, lock, and popup
-surfaces. The clock has three states:
+Every surface the window client presents renders by its own
+`wl_surface.frame` callbacks.
 
-- **Due:** the surface may render. A surface is due after its first configure.
-- **Armed:** a frame was presented with a frame request and awaits `done`.
-- **Done:** the callback arrived. The surface is due again, and renders on the
-  next loop turn only if it has work.
+- **The clock.** Each surface has a `NucleusSurfaceFrameClock`. The render
+  engine creates it with the surface's swapchain presenter and installs it as
+  the presenter's `SwapchainFrameClock`.
+  - **Due** until the surface presents; the presenter accepts no frame while
+    the clock is not due.
+  - **Armed** when the presenter is about to call `vkQueuePresentKHR`: the
+    clock queues a frame request on the surface's pending state without
+    committing, so the present's own commit carries it.
+  - **Due again** when the callback completes.
+  - A failed present disarms the clock.
+- **Why it lives in the renderer.** Arming at the present call keeps the
+  callback bound to exactly the presented frame. No surface type gains API:
+  `NucleusDesktopWindow` loses `requestPresentationFrame`,
+  `cancelPresentationFrame` and its `NucleusPresentationFrameSource`
+  conformance. FIFO stays the present mode, and a present never waits in the
+  driver for an earlier callback.
+- **Work continues past a frame through ticks.** An animation in its delay
+  presents nothing, so nothing would arm its clock. When a host hands the
+  engine continuing work and none of that work's surfaces presented, the
+  first due one calls `requestTick()`: a frame request and a commit that
+  attaches nothing. Since Phase 1 the compositor completes it on its next
+  presentation that shows the surface.
+- **The loops wait only on descriptors and the shell's own timers.**
+  - `NucleusLinuxHost` renders each scene that has work and whose window is
+    due, and ticks each scene that still animates.
+  - The shell renders when it has work and any surface is due, and ticks while
+    its one scene animates.
+  - `renderDueSurfaces(presentTimeNs:ticking:)` replaces
+    `renderFrame(presentTimeNs:)`. The store ticks once per render pass, at the
+    earliest predicted presentation among due surfaces.
+  - Deleted: `NucleusWindowClientPresentationTiming`,
+    `NucleusWindowClientFrameDecision`, `presentationIntervalNanoseconds`, the
+    16.67 ms fallback, `outputRefreshMillihertz`, `setRefreshMillihertz` and
+    the shell's per-surface refresh plumbing.
+- **Fixed along the way.** The compositor dropped an xdg toplevel's title and
+  application ID when the client set them before its first commit, which is
+  when clients do. Naming a toplevel now creates its window
+  (`XdgToplevelNamingTests`).
 
-To render a surface, the host adds a `wl_surface.frame` request to the
-surface's pending state *without committing*, then records and presents the
-frame. The commit that `vkQueuePresentKHR` makes carries the request, so the
-callback belongs to exactly the presented frame. A surface renders at most once
-per callback. A FIFO present therefore never waits in the driver for an earlier
-frame's callback, and FIFO stays the client present mode.
+Gate evidence: on the RTX 4070 Ti, `LinuxHostPresentationTests` in
+`collider test gpu-drm.linux-x86_64` passes four tests.
 
-- **API.** `NucleusDesktopWindow`, `NucleusDesktopLayerSurface`,
-  `NucleusDesktopSessionLockSurface`, and `NucleusDesktopPopup` gain `armFrameCallback(_:)`, which queues the
-  request on pending state and runs its completion once, on the main actor,
-  with the callback's timestamp. `requestPresentationFrame` and
-  `cancelPresentationFrame` are deleted, along with `NucleusDesktopWindow`'s
-  `NucleusPresentationFrameSource` conformance.
-- **Renderer.** `NucleusWindowClientRenderEngine.renderFrame(presentTimeNs:)`,
-  which renders every presenter, becomes `render(surfaces:at:)`, which renders
-  only the due surfaces it is given. The store ticks once per loop turn, at the
-  earliest predicted presentation among the surfaces rendering.
-- **Loops.** `NucleusLinuxHost` and the shell's frame loop wait in the reactor
-  on the display, render wake, and signal descriptors, plus the shell's own
-  timers: key repeat, tooltips, and the clock. There is no presentation
-  deadline. A turn renders the surfaces that are due and have work.
-  `NucleusWindowClientPresentationTiming`, `NucleusWindowClientFrameDecision`,
-  `presentationIntervalNanoseconds`, the 16.67 ms fallback,
-  `outputRefreshMillihertz`, and `setRefreshMillihertz` are deleted.
-- **Animation demand** marks a surface as having work; it does not create a
-  clock. An animating surface renders once per callback, at the rate the
-  compositor presents it, and stops while hidden.
-- **The swapchain's present-fence wait** on image reuse stays. It is bounded
-  by the acquire that already returned the image, never by the display.
-  Teardown and recreation waits move off the main actor with the render
-  executor in the [render concurrency plan](render-concurrency-and-presentation-pipeline-plan.md).
-
-The [Linux application host plan](linux-app-host-plan.md)'s presentation
-test drives this through the compositor fixture.
-
-Gate:
-
-- **Withheld callbacks.** A `gpuDRM_` test whose compositor fixture presents an
-  application's window once and then withholds callbacks sees the application
-  render no further frame, still answer input, and exit with status 0 on
-  SIGTERM.
-- **Paced callbacks.** A fixture that presents every 16 ms sees one frame per
-  presentation while an animation runs and none once it settles.
-- **The shell.** A shell surface on a hidden output renders no frames and the
-  shell keeps serving its other surfaces.
-- `collider test gpu-drm.linux-x86_64` and the shell lanes pass.
+- **Withheld callbacks.** After the window is shown, the fixture withholds
+  callbacks for 500 ms. The application renders at most the one frame its last
+  callback allowed, then exits with status 0 on SIGTERM. The signal arrives
+  through the same reactor wait as its Wayland events. Under the old timer it
+  rendered about 30 frames in that time.
+- **Paced callbacks.** Presenting every 16.67 ms for a second, the animating
+  application renders no more frames than there were presentations, plus one,
+  and at least half as many.
+- **A hidden window.** A two-window application keeps rendering one window
+  while the compositor minimizes the other, which renders at most once more.
+- **Lanes.** The `NucleusShell*`, `NucleusWindowClient*`, `NucleusLinuxHost*`,
+  `NucleusRendererVulkan*`, and `NucleusCompositor*` lanes pass, and
+  `android.host` builds.
+- **Not covered.** The shell has no presentation harness. It shares the engine
+  and clocks the hidden-window test covers, and its seat behavior is part of
+  the [Ubuntu developer machine checks](ubuntu-developer-machine-checks.md).
 
 ## Phase 3 — Predict presentation from presentation feedback
 

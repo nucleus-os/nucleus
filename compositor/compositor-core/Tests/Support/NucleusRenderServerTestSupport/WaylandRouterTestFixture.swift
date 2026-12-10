@@ -70,6 +70,16 @@ package final class WaylandRouterTestFixture {
             integerScale, logicalWidth, logicalHeight, fractionalScale, nil, nil)
     }
 
+    /// Minimizes or restores the window titled `title`, as the window
+    /// manager does. Returns false when no window has that title.
+    @discardableResult
+    package func setMinimized(_ minimized: Bool, windowTitled title: String) -> Bool {
+        guard let window = server.windows.windows.first(where: { $0.title == title })
+        else { return false }
+        window.minimized = minimized
+        return true
+    }
+
     /// Presents one frame on output `outputID` as the output's frame clock and
     /// a vblank do: composes its scene, which enters each presented window on
     /// the output, then submits and presents the frame sampling

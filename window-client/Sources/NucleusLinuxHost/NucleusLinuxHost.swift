@@ -4,10 +4,12 @@
 //
 // The loop is the shell's: it waits on the Wayland display, the render wake,
 // and process-exit signals through the io_uring reactor, dispatches what
-// arrived, and renders a frame when something changed, paced to the fastest
-// output's refresh. Each frame samples every scene's animations at the
-// predicted presentation time, publishes the scenes, and lets the renderer
-// present each window's swapchain.
+// arrived, and renders the scenes that have work and whose window's frame
+// clock is due. A window's clock is its `wl_surface.frame` callbacks, so a
+// window renders at most once per presentation the compositor makes of it,
+// and not at all while the compositor shows it nowhere. A frame samples its
+// scenes' animations at the predicted presentation time, publishes them, and
+// lets the renderer present each due window's swapchain.
 
 #if os(Linux)
 import Foundation
@@ -34,8 +36,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
     private let exitSignalFileDescriptor: Int32
     private let applicationID: String
     private var controllers: [SceneID: LinuxSceneController] = [:]
-    private var renderWorkDue = true
-    private var nextPresentationDeadline: UInt64?
     private var displayNeedsWrite = false
     private var running = true
     private var exitStatus: Int32 = 0
@@ -104,8 +104,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
             resourceHost: desktop.resourceHost,
             runtimeHost: desktop.applicationHost.layersHost,
             requestFrame: { [weak self] in
-                guard let self, self.controllers[sceneID] != nil else { return }
-                self.requestRender()
+                self?.controllers[sceneID]?.requestFrame()
             })
         do {
             return try Context(commitSink: sink)
@@ -153,7 +152,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
         }
         controllers[request.id] = controller
         scene.transition(to: .active)
-        requestRender()
     }
 
     /// Run the event loop on the main actor, which the main run loop keeps on
@@ -170,9 +168,9 @@ package final class NucleusLinuxHost: PlatformAppHost {
 
     // MARK: Event loop
 
-    /// One pass of the event loop: wait for the display, the render wake, a
-    /// signal, or the next frame deadline; dispatch what arrived; render if a
-    /// frame is due. Returns false once the loop should stop.
+    /// One pass of the event loop: wait for the display, the render wake, or
+    /// a signal; dispatch what arrived; render the scenes that have work and
+    /// are due. Returns false once the loop should stop.
     package func turn() async -> Bool {
         guard running else { return false }
         let client = desktop.wayland
@@ -186,14 +184,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
             return false
         }
 
-        let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
-        if renderWorkDue, nextPresentationDeadline == nil {
-            nextPresentationDeadline = now
-        }
-        var deadlines = NucleusWindowClientDeadlineSet()
-        if renderWorkDue, let deadline = nextPresentationDeadline {
-            deadlines.add(relativeNanoseconds: deadline > now ? deadline - now : 0)
-        }
         let interests = [
             LinuxReactorInterest(
                 token: Token.display.rawValue,
@@ -216,7 +206,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
         do {
             batch = try await desktop.reactor.wait(
                 interests: interests,
-                timeoutNanoseconds: deadlines.earliestNanoseconds)
+                timeoutNanoseconds: nil)
         } catch {
             preparation.read.cancel()
             stop(status: 1, "event reactor failed: \(error)")
@@ -251,41 +241,34 @@ package final class NucleusLinuxHost: PlatformAppHost {
         return running
     }
 
-    /// Ask for a frame at the next presentation deadline.
+    /// Give every scene work: something global changed.
     func requestRender() {
-        renderWorkDue = true
+        for controller in controllers.values { controller.requestFrame() }
     }
 
+    /// Render the scenes that have work and whose window's frame clock is
+    /// due. A due scene that still animates but presented nothing asks its
+    /// clock for the next tick, so it advances at the rate it is shown.
     private func renderFrameIfDue() {
-        let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
-        guard let deadline = nextPresentationDeadline,
-            NucleusWindowClientFrameDecision.shouldRender(
-                workPending: renderWorkDue,
-                deadline: deadline,
-                now: now)
-        else { return }
-        renderWorkDue = false
         let renderer = desktop.renderer
-        let interval = renderer.presentationIntervalNanoseconds
-        let predicted = now &+ interval
-        for controller in controllers.values {
-            if controller.prepareFrame(predictedPresentationNanoseconds: predicted) {
-                renderWorkDue = true
-            }
+        let due = controllers.values.filter { $0.needsFrame && $0.isDue(renderer) }
+        guard !due.isEmpty else { return }
+        let predicted = renderer.predictedPresentation(
+            after: NucleusWindowClientMonotonicClock.nowNanoseconds())
+        for controller in due {
+            controller.prepareFrame(predictedPresentationNanoseconds: predicted)
         }
-        renderer.renderFrame(presentTimeNs: predicted)
+        // Retained-layer animations and external frames awaiting release
+        // belong to no one scene.
         if renderer.externalImages.awaitingRelease || desktop.retainedStore.hasActiveAnimations {
-            renderWorkDue = true
+            requestRender()
         }
+        let ticking = controllers.values.filter(\.needsFrame)
+            .compactMap(\.presentedOutputID).map { Set([$0]) }
+        renderer.renderDueSurfaces(presentTimeNs: predicted, ticking: ticking)
         if renderer.deviceLost {
             stop(status: 1, "the Vulkan device was lost")
-            return
         }
-        nextPresentationDeadline =
-            renderWorkDue
-            ? NucleusWindowClientPresentationTiming.nextDeadline(
-                previous: deadline, now: now, interval: interval)
-            : nil
     }
 
     private func flushDisplay() -> Bool {
@@ -312,17 +295,10 @@ package final class NucleusLinuxHost: PlatformAppHost {
 
     // MARK: Scenes
 
-    /// The refresh rate the renderer paces a new window to until the
-    /// compositor reports otherwise: the fastest connected output's.
-    var outputRefreshMillihertz: Int32 {
-        desktop.wayland.outputs.values.map(\.refreshMillihertz).max() ?? 0
-    }
-
     func sceneDidClose(_ controller: LinuxSceneController) {
         if controllers[controller.request.id] === controller {
             controllers[controller.request.id] = nil
         }
-        requestRender()
     }
 
     /// Close every scene and release the GPU in order: windows close, their

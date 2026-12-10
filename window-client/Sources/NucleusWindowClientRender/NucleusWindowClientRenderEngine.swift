@@ -4,7 +4,6 @@ import NucleusDiagnostics
 package import NucleusRenderModel
 package import NucleusRenderer
 package import NucleusRendererVulkan
-import NucleusWindowClientRuntime
 import NucleusWindowClientVulkanWaylandC
 package import NucleusWindowClientWayland
 import Tracy
@@ -136,7 +135,8 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     /// The surfaces `ExternalImageView`s present DMA-BUF frames into.
     package let externalImages: WindowClientExternalImages
     private var presenters: [UInt64: SwapchainPresenter] = [:]
-    private var refreshMillihertzByOutput: [UInt64: Int32] = [:]
+    /// Each surface's presentation clock, which paces its presenter.
+    private var frameClocks: [UInt64: NucleusSurfaceFrameClock] = [:]
     private var presentationContextIDByOutput: [UInt64: UInt32] = [:]
     private var presentationRootLayerIDByOutput: [UInt64: UInt64] = [:]
     private let connection: NucleusDesktopConnection
@@ -197,8 +197,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         width: Int32,
         height: Int32,
         scale: Double,
-        presentationContextID: UInt32,
-        refreshMillihertz: Int32
+        presentationContextID: UInt32
     ) -> UInt64? {
         let id = nextOutputID
         nextOutputID &+= 1
@@ -247,8 +246,10 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             "window-client-render: output=\(id) swapchain ready "
                 + "extent=\(presenter.lastExtentWidth)x"
                 + "\(presenter.lastExtentHeight)")
+        let clock = NucleusSurfaceFrameClock(surface: waylandSurface)
+        presenter.frameClock = clock
         presenters[id] = presenter
-        refreshMillihertzByOutput[id] = refreshMillihertz
+        frameClocks[id] = clock
         presentationContextIDByOutput[id] = presentationContextID
         core.attachOutputGeometry(
             outputID: id, logicalX: 0, logicalY: 0,
@@ -324,33 +325,42 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     package func removeSurface(_ id: UInt64) {
         presenters[id]?.teardown()
         presenters[id] = nil
-        refreshMillihertzByOutput[id] = nil
+        frameClocks[id]?.disarm()
+        frameClocks[id] = nil
         presentationContextIDByOutput[id] = nil
         presentationRootLayerIDByOutput[id] = nil
         core.detachOutputGeometry(outputID: id)
     }
 
-    package func setRefreshMillihertz(_ value: Int32, forSurface id: UInt64) {
-        guard presenters[id] != nil else { return }
-        refreshMillihertzByOutput[id] = max(0, value)
+    /// Whether any surface may present a new frame now.
+    package var hasDueSurface: Bool {
+        frameClocks.values.contains { $0.isDue }
     }
 
-    /// Pace shared render turns to the fastest active presentation target.
-    package var presentationIntervalNanoseconds: UInt64 {
-        let interval = refreshMillihertzByOutput.values
-            .compactMap {
-                NucleusWindowClientPresentationTiming.intervalNanoseconds(
-                    refreshMillihertz: $0)
-            }
-            .min()
-        // wl_output supplies a current mode before normal surface
-        // configuration. Keep a fail-safe interval for incomplete compositors.
-        return interval ?? 16_666_666
+    /// Whether surface `id` may present a new frame now.
+    package func isDue(_ id: UInt64) -> Bool {
+        frameClocks[id]?.isDue ?? false
     }
 
-    /// Advance animations and render every dirty surface for this frame's predicted present.
+    /// The earliest presentation any due surface can make after `now`: the
+    /// time a frame rendered now samples its animations at.
+    package func predictedPresentation(after now: UInt64) -> UInt64 {
+        frameClocks.values.filter(\.isDue)
+            .map { $0.predictedPresentation(after: now) }
+            .min() ?? now
+    }
+
+    /// Advance animations to `presentTimeNs` and render every due surface
+    /// with damage. Each group in `ticking` is work that continues past this
+    /// frame, such as a running animation: when none of its surfaces
+    /// presented, its first due surface asks its clock for the next tick, so
+    /// the work advances at the rate the compositor shows it. Returns the
+    /// surfaces that presented.
     @discardableResult
-    package func renderFrame(presentTimeNs: UInt64) -> Set<UInt64> {
+    package func renderDueSurfaces(
+        presentTimeNs: UInt64,
+        ticking: [Set<UInt64>] = []
+    ) -> Set<UInt64> {
         Trace.zone("shell.renderer.frame", color: Trace.Color.green) {
             if startupFrameDiagnosticsRemaining > 0 {
                 Self.log(
@@ -364,6 +374,11 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                 if core.renderReady(backend: presenter) {
                     postedOutputIDs.insert(outputID)
                 }
+            }
+            for group in ticking where group.isDisjoint(with: postedOutputIDs) {
+                let clock = group.sorted().lazy.compactMap { self.frameClocks[$0] }
+                    .first { $0.isDue }
+                clock?.requestTick()
             }
             // A replaced external frame is released once the composition that
             // last sampled it completes, which an idle frame never polls.
@@ -388,6 +403,9 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         }
     }
 
+    /// Every surface the engine presents.
+    package var surfaceIDs: Set<UInt64> { Set(presenters.keys) }
+
     package func imageResidency(
         for handle: UInt64
     ) -> WindowClientImageResidency {
@@ -408,9 +426,15 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     package func shutdown() {
         for (_, p) in presenters { p.teardown() }
         presenters.removeAll()
+        for clock in frameClocks.values { clock.disarm() }
+        frameClocks.removeAll()
         core.shutdownRenderResources()
         externalImages.invalidate()
         core.teardownDevice()
     }
+}
+extension NucleusSurfaceFrameClock: SwapchainFrameClock {
+    package func willPresent() { arm() }
+    package func presentFailed() { disarm() }
 }
 #endif

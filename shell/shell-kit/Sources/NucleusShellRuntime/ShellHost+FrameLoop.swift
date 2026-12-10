@@ -116,26 +116,19 @@ extension ShellHost {
         }
     }
 
+    /// Render when the shell has work and a surface's frame clock is due.
+    /// Each surface's clock is its `wl_surface.frame` callbacks, so the shell
+    /// renders a surface at most once per presentation the compositor makes
+    /// of it, and not at all while the compositor shows it nowhere.
     func renderFrameIfDue(counters: inout ShellLoopCounters) {
-        let nowNanoseconds = monotonicNowNs()
-        if renderWorkDue, nextPresentationDeadlineNs == nil {
-            nextPresentationDeadlineNs = nowNanoseconds
-        }
-        guard let scheduledDeadline = nextPresentationDeadlineNs,
-            NucleusWindowClientFrameDecision.shouldRender(
-                workPending: renderWorkDue,
-                deadline: scheduledDeadline,
-                now: nowNanoseconds)
-        else {
+        guard renderWorkDue, engine.hasDueSurface else {
             counters.recordIdleWake()
             return
         }
 
         renderWorkDue = false
-        let interval = engine.presentationIntervalNanoseconds
-        let predictedPresentationNanoseconds = clampedAdd(
-            nowNanoseconds,
-            interval)
+        let predictedPresentationNanoseconds = engine.predictedPresentation(
+            after: monotonicNowNs())
 
         if animationDemand {
             animationDemand = false
@@ -148,7 +141,6 @@ extension ShellHost {
                 ?? false
             animationDemand = remainsActive
             nativeSceneDirty = true
-            if remainsActive { renderWorkDue = true }
         }
 
         if nativeSceneDirty {
@@ -171,11 +163,16 @@ extension ShellHost {
             }
         }
 
-        let postedOutputIDs = engine.renderFrame(
-            presentTimeNs: predictedPresentationNanoseconds)
-        // Keep polling GPU completion until replaced external frames are
-        // released to their producers.
-        if engine.externalImages.awaitingRelease { renderWorkDue = true }
+        // Animations and external frames awaiting release continue past this
+        // frame; the shell's one scene spans every surface.
+        if animationDemand || engine.externalImages.awaitingRelease
+            || engine.core.store.hasActiveAnimations
+        {
+            renderWorkDue = true
+        }
+        let postedOutputIDs = engine.renderDueSurfaces(
+            presentTimeNs: predictedPresentationNanoseconds,
+            ticking: renderWorkDue ? [engine.surfaceIDs] : [])
         if engine.deviceLost {
             writeErr(
                 "nucleus-shell: renderer device lost; terminating client")
@@ -187,14 +184,9 @@ extension ShellHost {
             startupFrameDiagnosticsRemaining -= 1
             writeErr(
                 "nucleus-shell: render turn posted_outputs="
-                    + "\(postedOutputIDs.sorted()) "
-                    + "interval_ns=\(interval)")
+                    + "\(postedOutputIDs.sorted())")
         }
         counters.recordRenderedFrame()
-        nextPresentationDeadlineNs = NucleusWindowClientPresentationTiming.nextDeadline(
-            previous: scheduledDeadline,
-            now: nowNanoseconds,
-            interval: interval)
     }
 
     private func noteStartupPresentations(

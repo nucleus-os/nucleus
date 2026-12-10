@@ -34,6 +34,9 @@ final class LinuxSceneController {
     /// Set when the scene's animation clock asked for frames; cleared by the
     /// frame that samples it unless work remains.
     private var animationDemand = false
+    /// Whether the scene has work for its next frame: a change to publish,
+    /// new geometry, or an animation to advance.
+    private(set) var needsFrame = true
     private var isClosed = false
 
     init(
@@ -56,7 +59,7 @@ final class LinuxSceneController {
         }
         scene.uiContext.setAnimationFrameRequestHandler { [weak self] in
             self?.animationDemand = true
-            self?.host.requestRender()
+            self?.needsFrame = true
         }
         window.orderFront()
     }
@@ -108,8 +111,7 @@ final class LinuxSceneController {
                 width: pixelWidth,
                 height: pixelHeight,
                 scale: scale,
-                presentationContextID: scene.visualContext.id.rawValue,
-                refreshMillihertz: host.outputRefreshMillihertz)
+                presentationContextID: scene.visualContext.id.rawValue)
             if renderOutputID == nil {
                 NucleusLogger(subsystem: "linux-host").error(
                     "scene \(request.id.rawValue) has no Vulkan swapchain")
@@ -125,16 +127,29 @@ final class LinuxSceneController {
                     transform: WindowSurfaceTransform(
                         backingScaleFactor: BackingScaleFactor(scale))))
         }
-        host.requestRender()
+        needsFrame = true
     }
 
     // MARK: Frames
 
+    /// Give the scene work for its next frame.
+    func requestFrame() {
+        needsFrame = true
+    }
+
+    /// Whether the scene's window may present a new frame now: before its
+    /// swapchain exists the scene publishes freely, and after, its frame
+    /// clock decides.
+    func isDue(_ renderer: NucleusWindowClientRenderEngine) -> Bool {
+        renderOutputID.map(renderer.isDue) ?? true
+    }
+
     /// Sample the scene's animations at the frame's predicted presentation
-    /// time and publish it, routing the window's root to its swapchain.
-    /// Returns whether the scene still animates.
-    func prepareFrame(predictedPresentationNanoseconds time: UInt64) -> Bool {
-        guard !isClosed, scene.activationState != .disconnected else { return false }
+    /// time and publish it, routing the window's root to its swapchain. The
+    /// scene keeps work only while it still animates.
+    func prepareFrame(predictedPresentationNanoseconds time: UInt64) {
+        needsFrame = false
+        guard !isClosed, scene.activationState != .disconnected else { return }
         if animationDemand {
             animationDemand = scene.uiContext.advanceAnimations(
                 predictedPresentationNanoseconds: time)
@@ -152,7 +167,7 @@ final class LinuxSceneController {
             NucleusLogger(subsystem: "linux-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")
         }
-        return animationDemand
+        if animationDemand { needsFrame = true }
     }
 
     /// The swapchain this scene presents to, once the first configure has

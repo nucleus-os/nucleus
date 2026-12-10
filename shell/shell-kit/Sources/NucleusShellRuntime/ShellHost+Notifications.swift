@@ -76,8 +76,7 @@ extension ShellHost {
         else { return }
         let surfaceID = surfaceRegistry.register(
             window: window,
-            waylandSurface: layerSurface.wlSurface,
-            refreshMillihertz: output.refreshMillihertz)
+            waylandSurface: layerSurface.wlSurface)
         let origin = Point(
             x: Double(
                 output.logicalX
@@ -103,8 +102,7 @@ extension ShellHost {
                     configuredWidth == 0 ? width : configuredWidth),
                 logicalHeight: Double(
                     configuredHeight == 0 ? height : configuredHeight),
-                scale: Double(max(1, output.scale)),
-                refreshMillihertz: output.refreshMillihertz)
+                scale: Double(max(1, output.scale)))
         }
         layerSurface.onClosed = { [weak self] in
             self?.destroyNotificationSurface()

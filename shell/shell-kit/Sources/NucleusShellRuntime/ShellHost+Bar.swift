@@ -113,8 +113,7 @@ extension ShellHost {
             }
             let surfaceID = surfaceRegistry.register(
                 window: window,
-                waylandSurface: layerSurface.wlSurface,
-                refreshMillihertz: output.refreshMillihertz)
+                waylandSurface: layerSurface.wlSurface)
             let record = NativeBarSurface(
                 outputID: outputID,
                 layerSurface: layerSurface,
@@ -163,8 +162,7 @@ extension ShellHost {
                 y: Double(output.logicalY)),
             logicalWidth: logicalWidth,
             logicalHeight: logicalHeight,
-            scale: scale,
-            refreshMillihertz: output.refreshMillihertz)
+            scale: scale)
         if !configured {
             writeErr("shell: failed to configure native bar on output \(outputID)")
         } else {
@@ -190,18 +188,6 @@ extension ShellHost {
     func outputsChanged() {
         reconcileWallpaperSurfaces()
         reconcileBarSurfaces()
-        for record in wallpaperSurfaces.values {
-            guard let output = client.outputs[record.outputID] else { continue }
-            surfaceRegistry?.updateRefreshRate(
-                output.refreshMillihertz,
-                surfaceID: record.surfaceID)
-        }
-        for record in barSurfaces.values {
-            guard let output = client.outputs[record.outputID] else { continue }
-            surfaceRegistry?.updateRefreshRate(
-                output.refreshMillihertz,
-                surfaceID: record.surfaceID)
-        }
         lockController?.outputsChanged()
         if actionDispatcher.feedback != .hidden {
             reconcileFeedbackSurface(actionDispatcher.feedback)

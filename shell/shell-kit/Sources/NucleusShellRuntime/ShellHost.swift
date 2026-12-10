@@ -127,7 +127,6 @@ package final class ShellHost {
     var renderWorkDue = true
     var nativeSceneDirty = true
     var animationDemand = false
-    var nextPresentationDeadlineNs: UInt64?
     var nextClockUpdateNanoseconds: UInt64?
     var startupFrameDiagnosticsRemaining = 8
     var readinessReporter: SessionReadinessReporter?

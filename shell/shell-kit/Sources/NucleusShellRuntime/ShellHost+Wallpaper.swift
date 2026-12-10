@@ -69,8 +69,7 @@ extension ShellHost {
             }
             let surfaceID = surfaceRegistry.register(
                 window: window,
-                waylandSurface: layerSurface.wlSurface,
-                refreshMillihertz: output.refreshMillihertz)
+                waylandSurface: layerSurface.wlSurface)
             let record = NativeWallpaperSurface(
                 outputID: outputID,
                 layerSurface: layerSurface,
@@ -122,8 +121,7 @@ extension ShellHost {
                 y: Double(output.logicalY)),
             logicalWidth: logicalWidth,
             logicalHeight: logicalHeight,
-            scale: Double(max(1, output.scale)),
-            refreshMillihertz: output.refreshMillihertz)
+            scale: Double(max(1, output.scale)))
         if !configured {
             writeErr(
                 "shell: failed to configure wallpaper on output \(outputID)")

@@ -17,10 +17,6 @@ extension ShellHost {
         displayNeedsWrite: Bool,
         nowNanoseconds: UInt64
     ) -> ShellReactorWaitPlan {
-        if renderWorkDue, nextPresentationDeadlineNs == nil {
-            nextPresentationDeadlineNs = nowNanoseconds
-        }
-
         var deadlines = NucleusWindowClientDeadlineSet()
         deadlines.add(
             relativeNanoseconds:
@@ -34,13 +30,6 @@ extension ShellHost {
                 relativeNanoseconds:
                     clockDeadline > nowNanoseconds
                     ? clockDeadline - nowNanoseconds
-                    : 0)
-        }
-        if renderWorkDue, let presentationDeadline = nextPresentationDeadlineNs {
-            deadlines.add(
-                relativeNanoseconds:
-                    presentationDeadline > nowNanoseconds
-                    ? presentationDeadline - nowNanoseconds
                     : 0)
         }
 

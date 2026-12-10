@@ -18,69 +18,21 @@ struct LinuxHostPresentationTests {
     /// compositor names as its dma-buf main device, so this runs on the
     /// provisioned render node.
     @Test func gpuDRM_anAppPresentsAScaledToplevelAndExitsOnTermination() throws {
-        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
-            case let node = unsafe String(cString: variable), !node.isEmpty
-        else {
-            try Test.cancel(
-                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
-            )
-        }
-        let service = try #require(
-            RenderNodeRenderService(renderNode: node), "cannot open the render node \(node)")
-        let fixture = try #require(WaylandRouterTestFixture(renderService: service))
-        let runtime = fixture.runtime
-        // One 1920x1080 logical output at 1.5x, so the window renders at a
-        // fractional scale.
-        try fixture.addOutput(
-            id: 7, pixelWidth: 2880, pixelHeight: 1620, refreshMhz: 60_000,
-            fractionalScale: 1.5, physicalWidthMM: 600, physicalHeightMM: 340)
-
-        var sockets: [Int32] = [-1, -1]
-        try #require(
-            unsafe socketpair(
-                AF_UNIX, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0,
-                &sockets) == 0)
-        try #require(runtime.attachClient(fileDescriptor: sockets[0]))
-        var output: [Int32] = [-1, -1]
-        try #require(unsafe pipe2(&output, O_CLOEXEC | O_NONBLOCK) == 0)
-
-        let child = try spawnFixture(waylandSocket: sockets[1], standardOutput: output[1])
-        close(sockets[1])
-        close(output[1])
-        defer { close(output[0]) }
-
-        var transcript = ""
-        var exitStatus: Int32?
+        let app = try LaunchedApp(test: self)
         var terminated = false
-        let deadline = monotonicNanoseconds() + 60_000_000_000
-        while exitStatus == nil, monotonicNanoseconds() < deadline {
-            runtime.dispatchClientsNonBlocking()
+        app.run(until: { app.exitStatus != nil }) {
             // The output presents every client buffer each pass, as a
-            // compositor at the output's refresh would, entering the window on
-            // the output and completing its frame callbacks.
-            fixture.presentFrame(
-                outputID: 7, sampling: service.importedIOSurfaceIDs.map(UInt64.init),
-                atNanoseconds: monotonicNanoseconds())
-            transcript += readAvailable(output[0])
+            // compositor at the output's refresh would, entering the window
+            // on the output and completing its frame callbacks.
+            app.presentFrame()
             // Terminate once the window has rendered at the output's scale,
             // which arrives with its first presentation on the output.
-            if !terminated, frameLines(transcript).last?.scale == 1.5 {
-                kill(child, SIGTERM)
+            if !terminated, frameLines(app.transcript).last?.scale == 1.5 {
+                app.terminate()
                 terminated = true
             }
-            var status: Int32 = 0
-            if unsafe waitpid(child, &status, WNOHANG) == child {
-                exitStatus = status
-            } else {
-                usleep(2_000)
-            }
         }
-        if exitStatus == nil {
-            kill(child, SIGKILL)
-            var status: Int32 = 0
-            _ = unsafe waitpid(child, &status, 0)
-        }
-        transcript += readAvailable(output[0])
+        let transcript = app.finish()
 
         let frames = frameLines(transcript)
         let last = try #require(frames.last, "\(transcript)")
@@ -96,9 +48,208 @@ struct LinuxHostPresentationTests {
             framesOffMainThread == 0,
             "main-actor work ran off the main thread:\n\(transcript)")
         #expect(terminated, "\(transcript)")
-        let status = try #require(exitStatus, "the application did not exit:\n\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
+    /// A compositor that stops showing the window stops its frames, and the
+    /// application keeps serving its loop: SIGTERM arrives through the same
+    /// reactor wait as its Wayland events and ends it cleanly.
+    @Test func gpuDRM_withheldFrameCallbacksStopFramesWithoutBlockingTheApp() throws {
+        let app = try LaunchedApp(test: self)
+        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
+            app.presentFrame()
+        }
+        let shownFrames = frameLines(app.transcript).count
+        try #require(shownFrames > 0, "\(app.transcript)")
+
+        // Withhold every frame callback for half a second.
+        let withheldUntil = monotonicNanoseconds() + 500_000_000
+        app.run(until: { monotonicNanoseconds() >= withheldUntil }) {}
+        let withheldFrames = frameLines(app.transcript).count - shownFrames
+        // The callback a last presentation completed may still render one
+        // frame; nothing completes the request that frame carries.
+        #expect(
+            withheldFrames <= 1,
+            "the app rendered \(withheldFrames) frames with no frame callbacks:\n\(app.transcript)")
+
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        try expectCleanExit(app, app.finish())
+    }
+
+    /// An animating application renders once per presentation of its
+    /// window, at the rate the compositor presents it.
+    @Test func gpuDRM_anAnimatingAppRendersOncePerPresentation() throws {
+        let app = try LaunchedApp(test: self)
+        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
+            app.presentFrame()
+        }
+        let firstFrames = frameLines(app.transcript).count
+
+        var presentations = 0
+        var nextPresentation = monotonicNanoseconds()
+        let measuredUntil = nextPresentation + 1_000_000_000
+        app.run(until: { monotonicNanoseconds() >= measuredUntil }) {
+            guard monotonicNanoseconds() >= nextPresentation else { return }
+            app.presentFrame()
+            presentations += 1
+            nextPresentation += 16_666_666
+        }
+        let frames = frameLines(app.transcript).count - firstFrames
+        #expect(
+            frames <= presentations + 1,
+            "\(frames) frames for \(presentations) presentations:\n\(app.transcript)")
+        #expect(
+            frames >= presentations / 2,
+            "\(frames) frames for \(presentations) presentations:\n\(app.transcript)")
+
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        try expectCleanExit(app, app.finish())
+    }
+
+    /// A window the compositor stops showing stops rendering while the
+    /// application keeps presenting its other window.
+    @Test func gpuDRM_aHiddenWindowStopsWhileItsSiblingKeepsPresenting() throws {
+        let app = try LaunchedApp(
+            test: self, environment: ["NUCLEUS_FIXTURE_SECOND_WINDOW=1"])
+        app.run(until: {
+            frameLines(app.transcript, window: "first").last?.scale == 1.5
+                && frameLines(app.transcript, window: "second").last?.scale == 1.5
+        }) {
+            app.presentFrame()
+        }
+        try #require(
+            app.fixture.setMinimized(true, windowTitled: "Linux host fixture second"),
+            "\(app.transcript)")
+        // One presentation applies the minimize; the second window's last
+        // shown frame may still render once.
+        app.presentFrame()
+        let firstBefore = frameLines(app.transcript, window: "first").count
+        let secondBefore = frameLines(app.transcript, window: "second").count
+
+        var presentations = 0
+        var nextPresentation = monotonicNanoseconds()
+        let measuredUntil = nextPresentation + 500_000_000
+        app.run(until: { monotonicNanoseconds() >= measuredUntil }) {
+            guard monotonicNanoseconds() >= nextPresentation else { return }
+            app.presentFrame()
+            presentations += 1
+            nextPresentation += 16_666_666
+        }
+        let firstFrames = frameLines(app.transcript, window: "first").count - firstBefore
+        let secondFrames = frameLines(app.transcript, window: "second").count - secondBefore
+        #expect(
+            secondFrames <= 1,
+            "the hidden window rendered \(secondFrames) frames:\n\(app.transcript)")
+        #expect(
+            firstFrames >= presentations / 2,
+            "the shown window rendered \(firstFrames) frames for \(presentations) presentations:\n\(app.transcript)"
+        )
+
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        try expectCleanExit(app, app.finish())
+    }
+
+    private func expectCleanExit(_ app: LaunchedApp, _ transcript: String) throws {
+        let status = try #require(
+            app.exitStatus, "the application did not exit:\n\(transcript)")
         // WIFEXITED with status 0: the host shut down through its own loop.
-        #expect(status & 0x7f == 0 && (status >> 8) & 0xff == 0, "exit status \(status)")
+        #expect(
+            status & 0x7f == 0 && (status >> 8) & 0xff == 0,
+            "exit status \(status):\n\(transcript)")
+    }
+
+    /// The fixture application connected to a compositor runtime with one
+    /// 1920x1080 logical output at 1.5x, so the window renders at a
+    /// fractional scale.
+    @MainActor
+    private final class LaunchedApp {
+        let service: RenderNodeRenderService
+        let fixture: WaylandRouterTestFixture
+        let child: pid_t
+        private let outputDescriptor: Int32
+        private(set) var transcript = ""
+        private(set) var exitStatus: Int32?
+        private var finished = false
+
+        init(test: LinuxHostPresentationTests, environment: [String] = []) throws {
+            guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+                case let node = unsafe String(cString: variable), !node.isEmpty
+            else {
+                try Test.cancel(
+                    "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                )
+            }
+            service = try #require(
+                RenderNodeRenderService(renderNode: node), "cannot open the render node \(node)")
+            fixture = try #require(WaylandRouterTestFixture(renderService: service))
+            try fixture.addOutput(
+                id: 7, pixelWidth: 2880, pixelHeight: 1620, refreshMhz: 60_000,
+                fractionalScale: 1.5, physicalWidthMM: 600, physicalHeightMM: 340)
+
+            var sockets: [Int32] = [-1, -1]
+            try #require(
+                unsafe socketpair(
+                    AF_UNIX, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0,
+                    &sockets) == 0)
+            try #require(fixture.runtime.attachClient(fileDescriptor: sockets[0]))
+            var output: [Int32] = [-1, -1]
+            try #require(unsafe pipe2(&output, O_CLOEXEC | O_NONBLOCK) == 0)
+            child = try test.spawnFixture(
+                waylandSocket: sockets[1], standardOutput: output[1], environment: environment)
+            close(sockets[1])
+            close(output[1])
+            outputDescriptor = output[0]
+        }
+
+        isolated deinit {
+            if !finished { _ = finish() }
+        }
+
+        /// Present one frame on the output, sampling every client buffer.
+        func presentFrame() {
+            fixture.presentFrame(
+                outputID: 7, sampling: service.importedIOSurfaceIDs.map(UInt64.init),
+                atNanoseconds: monotonicNanoseconds())
+        }
+
+        func terminate() {
+            kill(child, SIGTERM)
+        }
+
+        /// Serve the client and run `pass` until `done` holds, the
+        /// application exits, or a minute passes.
+        func run(until done: () -> Bool, _ pass: () -> Void) {
+            let deadline = monotonicNanoseconds() + 60_000_000_000
+            while !done(), exitStatus == nil, monotonicNanoseconds() < deadline {
+                fixture.runtime.dispatchClientsNonBlocking()
+                pass()
+                transcript += readAvailable(outputDescriptor)
+                var status: Int32 = 0
+                if unsafe waitpid(child, &status, WNOHANG) == child {
+                    exitStatus = status
+                } else {
+                    usleep(2_000)
+                }
+            }
+        }
+
+        /// Reap the application, killing it if it has not exited, and
+        /// return everything it wrote.
+        func finish() -> String {
+            guard !finished else { return transcript }
+            finished = true
+            if exitStatus == nil {
+                kill(child, SIGKILL)
+                var status: Int32 = 0
+                _ = unsafe waitpid(child, &status, 0)
+            }
+            transcript += readAvailable(outputDescriptor)
+            close(outputDescriptor)
+            return transcript
+        }
     }
 
     private struct FrameLine {
@@ -106,14 +257,17 @@ struct LinuxHostPresentationTests {
         var height: Int
         var scale: Float
         var isOnMainThread: Bool
+        var window: String
     }
 
-    /// Parse `frame N size WxH scale S thread main|worker` lines.
-    private func frameLines(_ transcript: String) -> [FrameLine] {
+    /// Parse `frame N size WxH scale S thread main|worker window NAME` lines,
+    /// of every window or only `window`'s.
+    private func frameLines(_ transcript: String, window: String? = nil) -> [FrameLine] {
         transcript.split(separator: "\n").compactMap { line in
             let words = line.split(separator: " ")
-            guard words.count == 8, words[0] == "frame", words[2] == "size",
-                words[4] == "scale", words[6] == "thread"
+            guard words.count == 10, words[0] == "frame", words[2] == "size",
+                words[4] == "scale", words[6] == "thread", words[8] == "window",
+                window.map({ words[9] == $0 }) ?? true
             else { return nil }
             let extent = words[3].split(separator: "x")
             guard extent.count == 2, let width = Int(extent[0]), let height = Int(extent[1]),
@@ -121,15 +275,16 @@ struct LinuxHostPresentationTests {
             else { return nil }
             return FrameLine(
                 width: width, height: height, scale: scale,
-                isOnMainThread: words[7] == "main")
+                isOnMainThread: words[7] == "main", window: String(words[9]))
         }
     }
 
     /// Start the fixture with the Wayland connection as descriptor 3, named
     /// by `WAYLAND_SOCKET` the way a compositor hands a client its socket.
-    private func spawnFixture(
+    fileprivate func spawnFixture(
         waylandSocket: Int32,
-        standardOutput: Int32
+        standardOutput: Int32,
+        environment extra: [String]
     ) throws -> pid_t {
         var actions = unsafe posix_spawn_file_actions_t()
         unsafe posix_spawn_file_actions_init(&actions)
@@ -142,6 +297,7 @@ struct LinuxHostPresentationTests {
             !$0.hasPrefix("WAYLAND_DISPLAY=") && !$0.hasPrefix("WAYLAND_SOCKET=")
         }
         environment.append("WAYLAND_SOCKET=3")
+        environment += extra
         let argv = unsafe [strdup(path)] + [nil]
         let envp = unsafe environment.map { unsafe strdup($0) } + [nil]
         defer {
@@ -164,24 +320,25 @@ struct LinuxHostPresentationTests {
         return candidates.first { unsafe access($0, X_OK) == 0 } ?? candidates[0]
     }
 
-    private func readAvailable(_ descriptor: Int32) -> String {
-        var collected: [UInt8] = []
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let count = buffer.withUnsafeMutableBytes {
-                unsafe read(descriptor, $0.baseAddress, $0.count)
-            }
-            guard count > 0 else { break }
-            collected += buffer[0..<count]
-        }
-        return String(decoding: collected, as: UTF8.self)
-    }
+}
 
-    private func monotonicNanoseconds() -> UInt64 {
-        var value = timespec(tv_sec: 0, tv_nsec: 0)
-        unsafe clock_gettime(CLOCK_MONOTONIC, &value)
-        return UInt64(value.tv_sec) * 1_000_000_000 + UInt64(value.tv_nsec)
+private func readAvailable(_ descriptor: Int32) -> String {
+    var collected: [UInt8] = []
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while true {
+        let count = buffer.withUnsafeMutableBytes {
+            unsafe read(descriptor, $0.baseAddress, $0.count)
+        }
+        guard count > 0 else { break }
+        collected += buffer[0..<count]
     }
+    return String(decoding: collected, as: UTF8.self)
+}
+
+private func monotonicNanoseconds() -> UInt64 {
+    var value = timespec(tv_sec: 0, tv_nsec: 0)
+    unsafe clock_gettime(CLOCK_MONOTONIC, &value)
+    return UInt64(value.tv_sec) * 1_000_000_000 + UInt64(value.tv_nsec)
 }
 
 /// The test process's environment as `NAME=value` strings.
