@@ -39,7 +39,7 @@ func (build Build) EditorNeeds(module Module) []string {
 
 // EditorSources are module's source files, absolute.
 func (build Build) EditorSources(workspace string, module Module) ([]string, error) {
-	return sourceFiles(filepath.Join(workspace, module.Path), module, ".swift", ".c", ".cpp", ".cc", ".m", ".mm", ".h", ".hpp")
+	return build.sourceFiles(filepath.Join(workspace, module.Path), module, ".swift", ".c", ".cpp", ".cc", ".m", ".mm", ".h", ".hpp")
 }
 
 // EditorArguments are the compiler arguments an editor analyzes module's
@@ -62,7 +62,7 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 	if err != nil {
 		return nil, nil, err
 	}
-	files, err := sourceFiles(root, module, ".swift")
+	files, err := build.sourceFiles(root, module, ".swift")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -91,7 +91,7 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 		}
 		swift = append(swift, files...)
 	}
-	sources, err := sourceFiles(root, module, ".c", ".cpp", ".cc", ".m", ".mm")
+	sources, err := build.sourceFiles(root, module, ".c", ".cpp", ".cc", ".m", ".mm")
 	if err != nil || len(sources) == 0 {
 		return swift, nil, err
 	}

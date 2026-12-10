@@ -124,8 +124,8 @@ func libraryName(name string, platform Platform) string {
 }
 
 // sourceFiles lists the files under a module's sources with one of
-// extensions, sorted, leaving out its exclusions.
-func sourceFiles(root string, module Module, extensions ...string) ([]string, error) {
+// extensions, sorted, leaving out its exclusions on the build's platform.
+func (build Build) sourceFiles(root string, module Module, extensions ...string) ([]string, error) {
 	roots := []string{root}
 	if len(module.Sources) > 0 {
 		roots = nil
@@ -134,7 +134,7 @@ func sourceFiles(root string, module Module, extensions ...string) ([]string, er
 		}
 	}
 	excluded := map[string]bool{}
-	for _, exclusion := range module.Exclude {
+	for _, exclusion := range settings(module.Exclude, build.platform()) {
 		excluded[filepath.Join(root, exclusion)] = true
 	}
 	var files []string

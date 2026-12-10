@@ -40,8 +40,9 @@ type Module struct {
 	Path string
 	// Sources narrow the module to these subdirectories of Path.
 	Sources []string
-	// Exclude removes these paths, relative to Path, from its sources.
-	Exclude []string
+	// Exclude removes these paths, relative to Path, from its sources, on
+	// every platform or on a setting's Platforms.
+	Exclude []Setting
 	Imports []Import
 	// Upcoming and Experimental are the Swift language features it enables
 	// beyond the uniform settings.

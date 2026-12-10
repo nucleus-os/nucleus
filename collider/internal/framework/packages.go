@@ -70,7 +70,7 @@ var thirdParty = []Module{
 	{Name: "CSystem", Kind: CLibrary, Package: "swift-system", Path: "Sources/CSystem"},
 	{Name: "CSystemStatFS", Kind: SystemLibrary, Package: "swift-system", Path: "Sources/CSystemStatFS"},
 	{
-		Name: "SystemPackage", Package: "swift-system", Path: "Sources/System", Exclude: []string{"IORing"},
+		Name: "SystemPackage", Package: "swift-system", Path: "Sources/System", Exclude: []Setting{when([]Platform{MacOS}, "IORing")},
 		Imports: imports("CSystem", "CSystemStatFS"),
 		Experimental: append(availability("System",
 			"0.0.1:macOS 10.10, iOS 8.0, watchOS 2.0, tvOS 9.0, visionOS 1.0",
