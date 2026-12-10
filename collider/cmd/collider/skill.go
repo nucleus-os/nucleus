@@ -35,7 +35,7 @@ Read the repository ` + "`AGENTS.md`" + ` before changing code or running a work
 6. Build actions run offline: Linux actions run in a sandbox without network access. Acquisition owns downloads; never enable networking for a build.
 7. Read failures from ` + "`collider runs`" + ` and ` + "`collider logs`" + `, starting with the log a failure names.
 8. Protected-main CI is the full sweep. Scope local verification to the change, push, and read the CI result; say which tests the local run covered.
-9. Iterate on Collider itself with ` + "`tools/collider --go-tool test ./...`" + ` from ` + "`collider/`" + `, which runs Collider's Go tests with the pinned Go toolchain.
+9. Iterate on Collider itself with ` + "`collider --go-tool test ./...`" + ` from ` + "`collider/`" + `, which runs Collider's Go tests with the pinned Go toolchain.
 
 Read [references/commands.md](references/commands.md) for exact command, argument, and flag syntax. It is rendered from Collider's command tree.
 

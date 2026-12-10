@@ -57,9 +57,9 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   runs gopls for Collider.
 - Build and test only through the `collider` command; the `collider` skill
   documents it. On a fresh clone, `tools/collider setup --install` installs
-  the command. The exception is Collider's own Go code: run
-  `tools/collider --go-tool test ./...` from `collider/` before claiming its
-  tests pass. Never invoke the built executable under `.nucleus/bin`
+  the command; after that, run `collider`, never `tools/collider`. The
+  exception is Collider's own Go code: run `collider --go-tool test ./...`
+  from `collider/` before claiming its tests pass. Never invoke the built executable under `.nucleus/bin`
   directly. Each host builds its own role (macOS, or Linux x86_64 with
   Android) and fetches the other role's tasks from CI's attested product
   store; [CI architecture](docs/ci-architecture.md) defines both.
