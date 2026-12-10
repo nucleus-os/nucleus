@@ -59,6 +59,27 @@ type Record struct {
 // Roots are what the lane builds.
 func (lane Lane) Roots() []string { return append(slices.Clone(lane.Suites), lane.Executables...) }
 
+// libraries are the units the lane's products load: its roots' and those of
+// the executables its test suites launch.
+func (lane Lane) libraries() []string {
+	build := lane.Build
+	var units []string
+	add := func(name string) {
+		for _, unit := range build.units(build.dependencies(build.Graph.Module(name))) {
+			if !slices.Contains(units, unit) {
+				units = append(units, unit)
+			}
+		}
+	}
+	for _, root := range lane.Roots() {
+		add(root)
+		for _, executable := range build.executables(build.Graph.Module(root)) {
+			add(executable)
+		}
+	}
+	return units
+}
+
 func (lane Lane) group() string {
 	if lane.Measure {
 		return "benchmark"
@@ -81,6 +102,10 @@ func (lane Lane) Task() task.Task {
 	var needs []string
 	for _, root := range lane.Roots() {
 		needs = append(needs, build.ProductTask(root))
+	}
+	libraries := lane.libraries()
+	for _, unit := range libraries {
+		needs = append(needs, build.LinkTask(unit))
 	}
 	if lane.Libraries != "" {
 		needs = append(needs, lane.Libraries)
@@ -123,6 +148,13 @@ func (lane Lane) Task() task.Task {
 			variables, err := lane.variables(ctx, env, chain)
 			if err != nil {
 				return nil, err
+			}
+			// A product fetched rather than linked here finds its libraries
+			// only once their trees are extracted where its run paths look.
+			for _, unit := range libraries {
+				if _, err := env.Tree(ctx, build.LinkTask(unit)); err != nil {
+					return nil, err
+				}
 			}
 			selection := lane.selection(env)
 			results := filepath.Join(directory, "results")
