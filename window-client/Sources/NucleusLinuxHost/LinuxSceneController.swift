@@ -22,12 +22,13 @@ import WaylandClientDispatch
 
 @MainActor
 final class LinuxSceneController {
-    private unowned let host: NucleusLinuxHost
+    private let renderer: NucleusWindowClientRenderEngine
+    private let onClose: (LinuxSceneController) -> Void
     let request: ScenePresentationRequest
     let scene: WindowScene
     let window: Window
     private let desktopWindow: NucleusDesktopWindow
-    private var renderOutputID: UInt64?
+    private var renderOutput: NucleusWindowClientRenderOutput?
     private var logicalWidth: Int32 = 800
     private var logicalHeight: Int32 = 600
     private var scale = 1.0
@@ -38,18 +39,22 @@ final class LinuxSceneController {
     private(set) var needsFrame = true
     private var isClosed = false
 
+    /// A controller for `scene`'s window on `desktop`; `onClose` hears when
+    /// the scene closes.
     init(
-        host: NucleusLinuxHost,
+        desktop: NucleusDesktopHost,
         request: ScenePresentationRequest,
         scene: WindowScene,
         window: Window,
-        applicationID: String
+        applicationID: String,
+        onClose: @escaping (LinuxSceneController) -> Void
     ) throws(NucleusDesktopWindowError) {
-        self.host = host
+        renderer = desktop.renderer
+        self.onClose = onClose
         self.request = request
         self.scene = scene
         self.window = window
-        desktopWindow = try host.desktop.createWindow(
+        desktopWindow = try desktop.createWindow(
             configuration: NucleusDesktopWindowConfiguration(
                 title: request.title.isEmpty ? applicationID : request.title,
                 applicationID: applicationID))
@@ -89,7 +94,6 @@ final class LinuxSceneController {
         let height = Double(logicalHeight)
         let pixelWidth = Int32(max(1, (width * scale).rounded()))
         let pixelHeight = Int32(max(1, (height * scale).rounded()))
-        let renderer = host.desktop.renderer
 
         window.setFrame(Rect(x: 0, y: 0, width: width, height: height))
         scene.displayBounds = Rect(x: 0, y: 0, width: width, height: height)
@@ -100,22 +104,22 @@ final class LinuxSceneController {
                 "scene \(request.id.rawValue) viewport failed: \(error)")
         }
 
-        if let renderOutputID {
+        if let renderOutputID = renderOutput?.id {
             renderer.resizeSurface(
                 renderOutputID, width: pixelWidth, height: pixelHeight, scale: scale)
         } else {
-            renderOutputID = renderer.addSurface(
+            renderOutput = renderer.addSurface(
                 waylandSurface: desktopWindow.surface,
                 width: pixelWidth,
                 height: pixelHeight,
                 scale: scale,
                 presentationContextID: scene.visualContext.id.rawValue)
-            if renderOutputID == nil {
+            if renderOutput == nil {
                 NucleusLogger(subsystem: "linux-host").error(
                     "scene \(request.id.rawValue) has no Vulkan swapchain")
             }
         }
-        if let renderOutputID {
+        if let renderOutputID = renderOutput?.id {
             renderer.placeSurface(
                 renderOutputID, logicalX: 0, logicalY: 0,
                 logicalWidth: width, logicalHeight: height, scale: scale)
@@ -138,13 +142,13 @@ final class LinuxSceneController {
     /// Whether the scene's window may present a new frame now: before its
     /// swapchain exists the scene publishes freely, and after, its frame
     /// clock decides.
-    func isDue(_ renderer: NucleusWindowClientRenderEngine) -> Bool {
-        renderOutputID.map(renderer.isDue) ?? true
+    var isDue: Bool {
+        renderOutput.map { renderer.isDue($0.id) } ?? true
     }
 
     /// The target of the window's due frame, once its swapchain exists.
-    func target(_ renderer: NucleusWindowClientRenderEngine) -> FrameTarget? {
-        renderOutputID.flatMap(renderer.target(of:))
+    var target: FrameTarget? {
+        renderOutput.flatMap { renderer.target(of: $0.id) }
     }
 
     /// Run the scene's frame at `target` and route the window's root to its
@@ -160,11 +164,10 @@ final class LinuxSceneController {
                     targetPresentationNanoseconds: target.presentationNanoseconds,
                     deadlineNanoseconds: target.deadlineNanoseconds,
                     refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
-            if let renderOutputID {
+            if let renderOutputID = renderOutput?.id {
                 let root = frame.published.visualContent.first {
                     $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
                 }?.rootLayerID
-                let renderer = host.desktop.renderer
                 renderer.setSurfaceRoot(root, forSurface: renderOutputID, label: window.title)
                 renderer.noteFrameInput(
                     frame.inputTimestampsNanoseconds, forSurface: renderOutputID)
@@ -177,12 +180,12 @@ final class LinuxSceneController {
 
     /// The swapchain this scene presents to, once the first configure has
     /// created it.
-    var presentedOutputID: UInt64? { renderOutputID }
+    var presentedOutputID: UInt64? { renderOutput?.id }
 
     // MARK: Teardown
 
     /// Disconnect the scene, release its swapchain, and destroy the toplevel.
-    /// Idempotent.
+    /// Idempotent. Releasing the controller releases the same objects.
     func close() {
         guard !isClosed else { return }
         isClosed = true
@@ -193,14 +196,11 @@ final class LinuxSceneController {
             NucleusLogger(subsystem: "linux-host").error(
                 "scene \(request.id.rawValue) disconnect failed: \(error)")
         }
-        if let renderOutputID {
-            host.desktop.renderer.removeSurface(renderOutputID)
-            self.renderOutputID = nil
-        }
+        renderOutput = nil
         window.setSurfaceAssociation(nil)
         desktopWindow.onEvent = nil
         desktopWindow.close()
-        host.sceneDidClose(self)
+        onClose(self)
     }
 }
 #endif

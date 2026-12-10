@@ -1,6 +1,6 @@
 # Structural resource lifetime plan
 
-Status: active. Phase 3 is next.
+Status: active. Phase 4 is next.
 
 ## Invariant
 
@@ -29,21 +29,14 @@ against that direction is `weak` and handles absence.
 
 ## State today
 
-Vulkan, Graphite, GBM, and DRM lifetimes are structural (Phases 1 and 2).
-The rest of the window client, shell, and compositor manage lifetime by
-convention:
+Vulkan, Graphite, GBM, DRM, window-client, and shell lifetimes are structural
+(Phases 1 to 3). The compositor still manages lifetime by convention:
 
-- **Raw parent handles.** `VulkanSurface` retains the Vulkan instance but not
-  the Wayland surface it was created over.
-- **Ordered teardown in composition roots.** These roots each encode a release
-  order as a sequence of calls, a precondition, or stored-property declaration
-  order:
-  - `CompositorBringup.teardown()`, which now only logs and releases the
-    backend;
-  - `NucleusDesktopHost` and `NucleusLinuxHost.shutdown()`;
-  - the shell's roughly twenty-five steps in `ShellHost+Lifecycle`.
-- **`unowned` back-references.** There are 68, 57 of them in the compositor's
-  Wayland runtime:
+- **Ordered teardown in its composition root.** `CompositorBringup.teardown()`
+  only logs and releases the backend, but `CompositorRuntime` still encodes a
+  release order.
+- **`unowned` back-references.** 57 remain in the compositor's Wayland
+  runtime:
   - 21 drivers hold `unowned let host: RouterHost`;
   - about 25 protocol objects reference their manager or global this way;
   - siblings such as `DRMOutputBackend`, `DisplayFrameDemand`, and
@@ -53,7 +46,8 @@ convention:
 
 The pattern the invariant generalizes already exists in places:
 
-- `WaylandClientConnectionLifetime`, which every client proxy retains;
+- `WaylandClientConnectionLifetime`, which every client proxy retains, and
+  the creator and object arguments each request-created proxy retains;
 - `WaylandGlobal`'s display owner;
 - `VulkanInstanceLifetime` and `VulkanDeviceLifetime`, which every Vulkan
   and Graphite object retains;
@@ -151,29 +145,55 @@ Gate evidence:
   releasing with flips pending, and a session starting and exiting from a
   seat, remain for a seat run.
 
-## Phase 3 — Make window-client and shell surfaces own their parents
+## Phase 3 — Make window-client and shell surfaces own their parents (complete)
 
-- **Surfaces retain what they're built on.** A `VulkanSurface` created over a
-  Wayland surface retains that surface's proxy, and through it the client
-  connection's lifetime; the swapchain presenter already retains its
-  `VulkanSurface` and the device. Releasing a scene controller, a layer
-  surface, or a lock surface destroys its swapchain, then its `VkSurfaceKHR`,
-  then its Wayland objects, by ownership.
-- **Ordered teardown goes.** `NucleusDesktopHost`'s ordered teardown and
-  `NucleusLinuxHost.shutdown()` are deleted. `ShellHost+Lifecycle`'s steps
-  reduce to its protocol actions: ending the session lock and releasing
-  layer surfaces the compositor must see destroyed first.
-- **Back-references become weak.** `LinuxSceneController`'s `unowned host`
-  becomes an injected dependency on the renderer and the window factory.
+Achieved:
 
-Gate:
+- **Proxies release through their destructors.** Releasing a client
+  `WaylandProxy` sends its interface's destructor request when the interface
+  has exactly one without arguments and the bound version has it; otherwise
+  it destroys only the local proxy. A proxy made by a request retains its
+  creator and the request's object arguments, so a viewport's destroy always
+  precedes its surface's. The generator emits both, for every protocol.
+- **Surfaces retain what they're built on.** A `VulkanSurface` retains the
+  object it was created over: the Wayland surface proxy, or on Android an
+  acquired `ANativeWindow`. `addSurface` returns a
+  `NucleusWindowClientRenderOutput` that retains the engine and removes its
+  swapchain in its deinit; scene controllers and the shell's surface
+  registry hold it. Window, popup, subsurface, layer, and lock surface
+  owners destroy only their role objects, and the `wl_surface` goes with
+  its last owner.
+- **Ordered teardown is deleted.** `NucleusLinuxHost.shutdown()` is gone;
+  `LinuxSceneController` takes the renderer and a close callback instead of
+  an `unowned` host. The shell's twenty-five teardown steps reduce to ending
+  its scene, the lifecycle event its views observe. No protocol action has to
+  come first: the compositor destroys a closed connection's objects, and a
+  held session lock stays held. The portal adapter's and UPower's `stop()`
+  and the authenticator's `cancelPendingAttempt()` are deleted; D-Bus
+  subscriptions and calls already release in their deinits, and the
+  authenticator kills and reaps a running helper in its own. The shell
+  process logs an error if its host outlives its run.
 
-- **Release in any order.** Tests release the host, a scene controller, and
-  each shell surface type in every order, with validation reporting zero
-  errors and the fixture compositor reporting no protocol error.
-- **No explicit shutdown.** The Linux host presentation test exits without
-  calling a shutdown method.
-- The window-client and shell lanes pass.
+Gate evidence:
+
+- `gpuDRM_windowClientSurfacesReleaseInAnyOrder` runs a client process
+  against the fixture compositor on the RTX 4070 Ti. It builds a window, a
+  popup, a subsurface, a layer surface, and a session lock with its lock
+  surface, a swapchain over each surface with validation, then releases them
+  and the host in four orders: the host first and last, each surface before
+  and after its swapchain, and a parent before its children. Every order
+  exits cleanly, with no validation error and no protocol error. With
+  proxies not retaining their parents, all four fail.
+- `releasingAProxySendsItsDestructorAfterItsChildren` reads the requests from
+  the wire; with the old release, four expectations fail.
+  `releasingTheAuthenticatorKillsAndReapsItsHelper` fails without the kill.
+- The Linux host presentation tests exit through the host's own loop.
+- Every window-client, shell, Wayland client, and Linux host lane passes,
+  with `gpu-drm`, and the Android host builds.
+- Not covered by a lane: neither validation nor the compositor can see a
+  `wl_surface` destroyed under a live `VkSurfaceKHR` before a frame presents
+  through it, so the swapchain's retention of its surface has no failing
+  test. The shell host's release is checked by its log line in a seat run.
 
 ## Phase 4 — Give the compositor's Wayland runtime dependencies, not a root
 
@@ -227,7 +247,6 @@ Gate:
 
   Releasing the `Desktop` composition then frees everything; the seat closes
   the DRM device when its last user is released.
-- **The shell's host** follows the same rule.
 - **The durable rules** move into the
   [runtime architecture](nucleus-runtime-architecture.md): ownership direction,
   where `unowned` and `weak` may appear, lifetime types for parent resources,
@@ -238,4 +257,5 @@ Gate:
 - **Release mid-operation.** Compositor bring-up and runtime tests release the
   graph after a failed bring-up at each stage, after device loss, and mid-frame.
 - The sanitizer lanes, the `NucleusCompositor*` lanes, the shell lanes,
-  `collider test gpu-drm.linux-x86_64`, and a session from a seat pass.
+  `collider test gpu-drm.linux-x86_64`, and a session from a seat pass; the
+  shell logs no host outliving its run.

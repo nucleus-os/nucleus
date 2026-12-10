@@ -70,7 +70,7 @@ extension ShellHost {
             refreshClock(nowNanoseconds: monotonicNowNs())
             renderFrameIfDue(counters: &counters)
         }
-        await shutdown()
+        endScene()
     }
 
     func flushDisplay(needsWrite: inout Bool) -> Bool {

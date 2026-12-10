@@ -65,7 +65,7 @@ import Testing
         #expect(environment.textScale == 1)
     }
 
-    @Test func reconnectBackoffDoesNotDuplicateAttemptsAfterStop() {
+    @Test func reconnectBackoffWaitsAndDoublesBetweenAttempts() {
         let clock = Clock(now: 1_000_000_000)
         var attempts = 0
         let adapter = PortalEnvironmentAdapter(
@@ -90,12 +90,5 @@ import Testing
         #expect(!adapter.process())
         #expect(attempts == 2)
         #expect(adapter.timeoutMicroseconds() == 200_000)
-
-        adapter.stop()
-        clock.now += 1_000_000_000
-        #expect(!adapter.process())
-        #expect(attempts == 2)
-        #expect(adapter.timeoutMicroseconds() == nil)
-        #expect(!adapter.hasSubscription)
     }
 }

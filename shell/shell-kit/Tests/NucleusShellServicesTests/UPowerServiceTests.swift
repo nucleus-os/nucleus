@@ -124,13 +124,4 @@ import Testing
         service.refresh()
         #expect(changes == afterStart, "identical readings are not changes")
     }
-
-    @Test func stoppingUnsubscribes() throws {
-        guard let (service, connection) = makeService() else { return }
-        defer { connection.close() }
-
-        try service.start()
-        service.stop()
-        service.stop()
-    }
 }

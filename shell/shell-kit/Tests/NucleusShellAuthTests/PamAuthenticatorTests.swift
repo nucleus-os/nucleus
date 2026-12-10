@@ -96,19 +96,49 @@ struct PamAuthenticatorTests {
         #expect(authenticator.pollDescriptors.isEmpty)
     }
 
-    @Test func cancellationKillsAndReapsThroughThePidfd() {
-        let outcome = OutcomeBox()
+    @Test func releasingTheAuthenticatorKillsAndReapsItsHelper() throws {
         var completionCount = 0
-        let authenticator = PamAuthenticator(helperPath: fixturePath())
-        authenticator.service = "linger"
-        authenticator.authenticate(password: SecureBytes(utf8: "secret")) {
+        var authenticator: PamAuthenticator? = PamAuthenticator(helperPath: fixturePath())
+        authenticator?.service = "linger"
+        authenticator?.authenticate(password: SecureBytes(utf8: "secret")) { _ in
             completionCount += 1
-            outcome.value = $0
         }
-        authenticator.cancelPendingAttempt()
-        drive(authenticator, until: outcome)
-        #expect(outcome.value.map(unavailable) == true)
-        #expect(completionCount == 1)
+        let helper = try #require(helperProcesses().first, "the helper did not start")
+
+        authenticator = nil
+        // A killed helper stays in /proc as a zombie until it is reaped.
+        let deadline = monotonicNow() + 2_000_000_000
+        while unsafe access("/proc/\(helper)", F_OK) == 0, monotonicNow() < deadline {
+            usleep(1_000)
+        }
+        #expect(unsafe access("/proc/\(helper)", F_OK) != 0, "helper \(helper) outlived its owner")
+        #expect(completionCount == 0)
+    }
+
+    /// The running PAM helper fixtures this process spawned.
+    private func helperProcesses() -> [pid_t] {
+        var children: [pid_t] = []
+        guard let tasks = unsafe opendir("/proc/self/task") else { return [] }
+        defer { unsafe closedir(tasks) }
+        while let entry = unsafe readdir(tasks) {
+            let task = unsafe withUnsafeBytes(of: entry.pointee.d_name) {
+                unsafe String(cString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
+            guard !task.hasPrefix(".") else { continue }
+            children += read("/proc/self/task/\(task)/children")
+                .split { $0 == " " || $0 == "\n" }.compactMap { pid_t($0) }
+        }
+        return children.filter {
+            read("/proc/\($0)/comm").hasPrefix("NucleusShellPam")
+        }
+    }
+
+    private func read(_ path: String) -> String {
+        guard let file = unsafe fopen(path, "r") else { return "" }
+        defer { unsafe fclose(file) }
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let count = unsafe fread(&buffer, 1, buffer.count - 1, file)
+        return String(decoding: buffer[0..<count].map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     private func run(

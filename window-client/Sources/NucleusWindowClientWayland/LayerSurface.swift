@@ -107,7 +107,6 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
     package var onClosed: (() -> Void)?
 
     private var acked = false
-    private var isDestroyed = false
 
     package init?(
         client: NucleusDesktopConnection, config: NucleusDesktopLayerSurfaceConfiguration,
@@ -129,7 +128,6 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
                 layer: config.layer.protocolValue,
                 namespace: config.namespace)
         else {
-            try? surface.destroy()
             return nil
         }
         self.layerSurface = layerSurface
@@ -151,8 +149,6 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
             try layerSurface.installListener(self)
             try surface.commit()
         } catch {
-            try? layerSurface.destroy()
-            try? surface.destroy()
             return nil
         }
     }
@@ -163,15 +159,11 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
         try? wlSurface.commit()
     }
 
+    /// Destroy the layer role now, so the compositor unmaps the surface even
+    /// while something still holds it. Releasing the layer surface does the
+    /// same; the Wayland surface is destroyed with its last owner.
     package func destroy() {
-        guard !isDestroyed else { return }
-        isDestroyed = true
         try? layerSurface.destroy()
-        try? wlSurface.destroy()
-    }
-
-    isolated deinit {
-        destroy()
     }
 }
 

@@ -39,7 +39,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
     private var displayNeedsWrite = false
     private var running = true
     private var exitStatus: Int32 = 0
-    private var isShutDown = false
 
     /// Connect to the session's Wayland compositor and bring up the renderer.
     /// Returns nil when there is no compositor, when it lacks xdg-shell,
@@ -131,20 +130,18 @@ package final class NucleusLinuxHost: PlatformAppHost {
         _ scene: WindowScene,
         request: ScenePresentationRequest
     ) throws(PlatformAppHostError) {
-        guard !isShutDown else {
-            throw .presentationFailed("the application has terminated")
-        }
         guard let window = scene.windows.first else {
             throw .presentationFailed("scene \(request.id.rawValue) has no window")
         }
         let controller: LinuxSceneController
         do {
             controller = try LinuxSceneController(
-                host: self,
+                desktop: desktop,
                 request: request,
                 scene: scene,
                 window: window,
-                applicationID: applicationID)
+                applicationID: applicationID,
+                onClose: { [weak self] in self?.sceneDidClose($0) })
         } catch {
             throw .presentationFailed(
                 "scene \(request.id.rawValue) has no Wayland window: \(error)")
@@ -160,7 +157,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
     package func run() {
         LinuxMainRunLoop.run {
             while await self.turn() {}
-            self.shutdown()
             return self.exitStatus
         }
     }
@@ -247,14 +243,14 @@ package final class NucleusLinuxHost: PlatformAppHost {
     /// clock for the next tick, so it advances at the rate it is shown.
     private func renderFrameIfDue() {
         let renderer = desktop.renderer
-        let due = controllers.values.filter { $0.needsFrame && $0.isDue(renderer) }
+        let due = controllers.values.filter { $0.needsFrame && $0.isDue }
         guard !due.isEmpty else { return }
         // Each scene runs its frame at its own window's target, where the
         // renderer also evaluates its layer animations. A scene without a
         // swapchain yet presents as soon as it can.
         let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
         for controller in due {
-            controller.prepareFrame(target: controller.target(renderer) ?? .immediate(now))
+            controller.prepareFrame(target: controller.target ?? .immediate(now))
         }
         // Retained-layer animations and external frames awaiting release
         // belong to no one scene.
@@ -297,16 +293,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
         if controllers[controller.request.id] === controller {
             controllers[controller.request.id] = nil
         }
-    }
-
-    /// Close every scene, which releases its swapchain. Idempotent.
-    package func shutdown() {
-        guard !isShutDown else { return }
-        isShutDown = true
-        for controller in Array(controllers.values) { controller.close() }
-        desktop.applicationHost.invalidate()
-        renderWake.shutdown()
-        _ = desktop.wayland.flush()
     }
 
     /// The xdg-shell application ID: the executable's name, which is the

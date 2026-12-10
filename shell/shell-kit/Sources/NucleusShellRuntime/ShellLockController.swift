@@ -220,9 +220,4 @@ package final class ShellLockController {
             surfaceID: record.surface.wlSurface.identity)
         record.surface.destroy()
     }
-
-    func shutdown() {
-        tearDownLockSurfaces()
-        isLocked = false
-    }
 }

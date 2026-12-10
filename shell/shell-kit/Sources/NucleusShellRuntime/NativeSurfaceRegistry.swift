@@ -14,7 +14,9 @@ import WaylandClientDispatch
         let surfaceID: UInt
         let waylandSurface: WaylandProxy<WlSurfaceClient>
         let window: Window
-        var renderOutputID: UInt64?
+        /// The surface's presenter, from its first configure.
+        var renderOutput: NucleusWindowClientRenderOutput?
+        var renderOutputID: UInt64? { renderOutput?.id }
     }
 
     private let engine: NucleusWindowClientRenderEngine
@@ -54,7 +56,7 @@ import WaylandClientDispatch
             surfaceID: surfaceID,
             waylandSurface: waylandSurface,
             window: window,
-            renderOutputID: nil)
+            renderOutput: nil)
         didChange()
         return surfaceID
     }
@@ -94,17 +96,18 @@ import WaylandClientDispatch
                 height: pixelHeight,
                 scale: scale)
         } else {
-            let renderOutputID = engine.addSurface(
-                waylandSurface: record.waylandSurface,
-                width: pixelWidth,
-                height: pixelHeight,
-                scale: scale,
-                presentationContextID:
-                    publicationContext.visualContext.id.rawValue)
-            guard let renderOutputID else {
+            guard
+                let renderOutput = engine.addSurface(
+                    waylandSurface: record.waylandSurface,
+                    width: pixelWidth,
+                    height: pixelHeight,
+                    scale: scale,
+                    presentationContextID:
+                        publicationContext.visualContext.id.rawValue)
+            else {
                 return false
             }
-            record.renderOutputID = renderOutputID
+            record.renderOutput = renderOutput
         }
         if let renderOutputID = record.renderOutputID {
             engine.placeSurface(
@@ -125,11 +128,9 @@ import WaylandClientDispatch
     }
 
     func unregister(surfaceID: UInt) {
+        // Dropping the record releases its presenter.
         guard let record = records.removeValue(forKey: surfaceID) else {
             return
-        }
-        if let renderOutputID = record.renderOutputID {
-            engine.removeSurface(renderOutputID)
         }
         inputRouter?.unregister(surfaceID: surfaceID)
         record.window.setSurfaceAssociation(nil)

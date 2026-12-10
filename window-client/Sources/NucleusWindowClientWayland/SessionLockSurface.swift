@@ -28,7 +28,6 @@ package import WaylandClientDispatch
     /// Fired on each configure with the required size. The render backend sizes
     /// its swapchain to exactly this and presents.
     package var onConfigure: ((UInt32, UInt32) -> Void)?
-    private var isDestroyed = false
 
     package init?(
         lock: WaylandProxy<ExtSessionLockV1Client>,
@@ -43,7 +42,6 @@ package import WaylandClientDispatch
                 surface: surface,
                 output: output.proxy)
         else {
-            try? surface.destroy()
             return nil
         }
         wlSurface = surface
@@ -52,8 +50,6 @@ package import WaylandClientDispatch
         do {
             try lockSurface.installListener(self)
         } catch {
-            try? lockSurface.destroy()
-            try? surface.destroy()
             return nil
         }
         // No commit here: unlike layer-shell, the compositor sends the first
@@ -61,15 +57,10 @@ package import WaylandClientDispatch
         // not part of this protocol's handshake.
     }
 
+    /// Destroy the lock role now. Releasing the lock surface does the same;
+    /// the Wayland surface is destroyed with its last owner.
     package func destroy() {
-        guard !isDestroyed else { return }
-        isDestroyed = true
         try? lockSurface.destroy()
-        try? wlSurface.destroy()
-    }
-
-    isolated deinit {
-        destroy()
     }
 }
 

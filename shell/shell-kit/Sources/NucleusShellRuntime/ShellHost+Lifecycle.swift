@@ -1,16 +1,5 @@
-import NucleusAppHostBundle
-import NucleusLinuxAccessibility
-import NucleusLinuxDBus
-import NucleusLinuxEnvironment
-import NucleusLinuxReactor
 package import NucleusSessionProtocol
-import NucleusShellAuth
-internal import NucleusShellServices
 internal import NucleusUI
-import NucleusUIEmbedder
-import NucleusWindowClientPasteboard
-internal import NucleusWindowClientRender
-internal import NucleusWindowClientWayland
 
 @MainActor
 extension ShellHost {
@@ -41,7 +30,7 @@ extension ShellHost {
             productController != nil
         else {
             writeErr("nucleus-shell: native runtime bring-up failed")
-            await shutdown()
+            endScene()
             return
         }
 
@@ -52,48 +41,16 @@ extension ShellHost {
         await loop()
     }
 
-    func shutdown() async {
-        await reactor.shutdown()
-        environmentAdapter?.stop()
-        environmentAdapter = nil
-        dragDropAdapter?.shutdown()
-        dragDropAdapter = nil
-        authenticator?.cancelPendingAttempt()
-        authenticator = nil
-        upower?.stop()
-        upower = nil
-        systemBus?.close()
-        systemBus = nil
-        lockController?.shutdown()
-        lockController = nil
-        idleNotification?.destroy()
-        idleNotification = nil
-        destroyAllBarSurfaces()
-        destroyAllWallpaperSurfaces()
-        destroyFeedbackSurface()
-        destroyNotificationSurface()
-        notifications.reset()
-        surfaceRegistry?.unregisterAll()
-        surfaceRegistry = nil
-        readinessReporter = nil
+    /// End the shell's scene: the lifecycle event its views observe. Everything
+    /// else the shell holds, its surfaces, swapchains, bus connections, and
+    /// authentication helper included, releases with the host. A session lock
+    /// the shell holds stays held: the compositor keeps it until another
+    /// client unlocks.
+    func endScene() {
         do {
             try inputScene?.disconnect()
         } catch {
             writeErr("nucleus-shell: native scene teardown failed: \(error)")
         }
-        accessibilityAdapter?.close()
-        accessibilityBridge = nil
-        accessibilityAdapter = nil
-        inputScene?.setFrameRequestHandler(nil)
-        nativePublicationContext?.semanticContext.services.pasteboard.shutdown()
-        productController = nil
-        inputScene = nil
-        inputRouter = nil
-        seat = nil
-        toplevels = nil
-        nativePublicationContext = nil
-        pasteboardAdapter = nil
-        renderWake.shutdown()
-        hostBundle.invalidate()
     }
 }

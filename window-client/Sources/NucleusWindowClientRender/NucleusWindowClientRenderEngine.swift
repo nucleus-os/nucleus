@@ -188,17 +188,18 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         }
     }
 
-    /// Register a shell surface as a presentable output and build its swapchain presenter.
-    /// Returns the assigned output id (used for geometry + per-frame damage). Call once per
-    /// surface, after its first layer-shell `configure` reports a size.
-    @discardableResult
+    /// Register a surface as a presentable output and build its swapchain
+    /// presenter. Call once per surface, after its first configure reports a
+    /// size. The returned output owns the presenter: releasing it releases the
+    /// swapchain, then its `VkSurfaceKHR`, then the Wayland surface it was
+    /// created over, when nothing else holds that.
     package func addSurface(
         waylandSurface: WaylandProxy<WlSurfaceClient>,
         width: Int32,
         height: Int32,
         scale: Double,
         presentationContextID: UInt32
-    ) -> UInt64? {
+    ) -> NucleusWindowClientRenderOutput? {
         let id = nextOutputID
         nextOutputID &+= 1
         Self.log(
@@ -268,7 +269,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             contextID: presentationContextID,
             rootLayerIDs: []
         )
-        return id
+        return NucleusWindowClientRenderOutput(id: id, engine: self)
     }
 
     /// Route one Wayland backing store to the exact window root published for its
@@ -327,7 +328,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             fractionalScale: scale)
     }
 
-    package func removeSurface(_ id: UInt64) {
+    fileprivate func removeSurface(_ id: UInt64) {
         presenters[id] = nil
         frameClocks[id]?.disarm()
         frameClocks[id] = nil
@@ -477,4 +478,21 @@ package enum WindowClientImageResidency: Sendable, Equatable {
 }
 
 extension NucleusSurfaceFrameClock: SwapchainFrameClock {}
+/// One surface's presenter in the render engine, which it retains. Its
+/// release removes the presenter.
+@MainActor
+package final class NucleusWindowClientRenderOutput {
+    /// The engine's output id, which geometry and routing calls name.
+    nonisolated package let id: UInt64
+    private let engine: NucleusWindowClientRenderEngine
+
+    fileprivate init(id: UInt64, engine: NucleusWindowClientRenderEngine) {
+        self.id = id
+        self.engine = engine
+    }
+
+    isolated deinit {
+        engine.removeSurface(id)
+    }
+}
 #endif

@@ -353,9 +353,7 @@ extension ShellHost {
 
     func closeSystemBusIntegration(reason: String) {
         writeErr("nucleus-shell: \(reason)")
-        upower?.stop()
         upower = nil
-        systemBus?.close()
         systemBus = nil
     }
 

@@ -105,11 +105,6 @@ package final class UPowerService {
         refresh()
     }
 
-    package func stop() {
-        if let subscription { connection.cancel(subscription) }
-        subscription = nil
-    }
-
     /// Re-read every property the widget displays.
     ///
     /// The whole read, not a delta: `PropertiesChanged` says something moved,

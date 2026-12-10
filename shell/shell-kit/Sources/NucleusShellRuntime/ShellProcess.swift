@@ -61,22 +61,33 @@ package func runShell() async -> Int32 {
         return 1
     }
 
-    guard
-        let host = ShellHost(
-            socketName: socket,
-            waylandDescriptor: waylandDescriptor,
-            configuration: configuration,
-            liveConfiguration: liveConfiguration,
-            configurationEpoch: configurationEpoch,
-            configurationGeneration: configurationGeneration,
-            configurationChannel: configurationChannel,
-            policyChannel: policyChannel)
-    else {
-        NucleusLogger(subsystem: "shell").error(
-            "could not connect to the compositor "
-                + "(WAYLAND_DISPLAY=\(socket ?? "<default>")) or bring up the render device")
-        return 1
+    // The host releases everything it holds when it is released, so it must
+    // not outlive its run: a reference cycle would leave the authentication
+    // helper and bus connections to process exit.
+    weak var released: ShellHost?
+    do {
+        guard
+            let host = ShellHost(
+                socketName: socket,
+                waylandDescriptor: waylandDescriptor,
+                configuration: configuration,
+                liveConfiguration: liveConfiguration,
+                configurationEpoch: configurationEpoch,
+                configurationGeneration: configurationGeneration,
+                configurationChannel: configurationChannel,
+                policyChannel: policyChannel)
+        else {
+            NucleusLogger(subsystem: "shell").error(
+                "could not connect to the compositor "
+                    + "(WAYLAND_DISPLAY=\(socket ?? "<default>")) or bring up the render device")
+            return 1
+        }
+        released = host
+        await host.run(readinessReporter: readiness)
     }
-    await host.run(readinessReporter: readiness)
+    if released != nil {
+        NucleusLogger(subsystem: "shell").error(
+            "the shell host outlived its run: a reference cycle holds it")
+    }
     return 0
 }

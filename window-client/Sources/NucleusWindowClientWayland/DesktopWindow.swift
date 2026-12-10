@@ -62,7 +62,9 @@ public final class NucleusDesktopWindow {
 
     isolated deinit {}
 
-    /// Destroy the window and its surface. Further calls do nothing.
+    /// Destroy the window's toplevel role; the surface itself is destroyed
+    /// when its last owner, such as the swapchain presenting to it, releases
+    /// it. Further calls do nothing.
     public func close() {
         guard !closed else { return }
         closed = true
@@ -76,7 +78,6 @@ public final class NucleusDesktopWindow {
         viewport = nil
         try? toplevel.destroy()
         try? xdgSurface.destroy()
-        try? surface.destroy()
     }
 
     /// Declare the window's visible content as the rectangle from the surface origin to
@@ -216,7 +217,7 @@ extension NucleusDesktopWindow:
 /// A popup surface, such as a menu, anchored to a rectangle within a parent window.
 @MainActor
 public final class NucleusDesktopPopup {
-    private let surface: WaylandProxy<WlSurfaceClient>
+    package let surface: WaylandProxy<WlSurfaceClient>
     private let xdgSurface: WaylandProxy<XdgSurfaceClient>
     private let popup: WaylandProxy<XdgPopupClient>
     private var pendingGeometry:
@@ -267,13 +268,13 @@ public final class NucleusDesktopPopup {
 
     isolated deinit {}
 
-    /// Destroy the popup and its surface. Further calls do nothing.
+    /// Destroy the popup's role; the surface itself is destroyed when its
+    /// last owner releases it. Further calls do nothing.
     public func close() {
         guard !closed else { return }
         closed = true
         try? popup.destroy()
         try? xdgSurface.destroy()
-        try? surface.destroy()
     }
 
     package func withUnsafeNativeSurface<Result>(

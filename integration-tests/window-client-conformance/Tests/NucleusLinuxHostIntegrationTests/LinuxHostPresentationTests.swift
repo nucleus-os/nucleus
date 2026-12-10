@@ -275,6 +275,37 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, app.finish())
     }
 
+    /// Orders in which the release fixture drops a window, a popup, a
+    /// subsurface, a layer surface, a session lock and its lock surface, the
+    /// swapchain over each surface, and the desktop host: the host first and last, each surface before and after
+    /// its swapchain, and a parent window before its children.
+    nonisolated static let releaseOrders = [
+        "host,window,popup,subsurface,layer,lock,lockSurface,"
+            + "windowOutput,popupOutput,subsurfaceOutput,layerOutput,lockOutput",
+        "lockOutput,windowOutput,popupOutput,subsurfaceOutput,layerOutput,"
+            + "lockSurface,lock,layer,subsurface,popup,window,host",
+        "window,windowOutput,lock,host,popupOutput,popup,subsurface,lockSurface,"
+            + "layerOutput,subsurfaceOutput,lockOutput,layer",
+        "layer,lockSurface,layerOutput,popup,subsurfaceOutput,window,host,lockOutput,"
+            + "subsurface,popupOutput,lock,windowOutput",
+    ]
+
+    /// Every object owns what it was made from, so releasing a window
+    /// client's surfaces, their swapchains, and the host in any order reaches
+    /// no destroyed parent: the validation layer reports no error, and the
+    /// compositor posts no protocol error.
+    @Test(arguments: releaseOrders)
+    func gpuDRM_windowClientSurfacesReleaseInAnyOrder(_ order: String) throws {
+        let app = try LaunchedApp(
+            test: self, executable: "NucleusWindowClientReleaseFixture",
+            environment: ["NUCLEUS_RELEASE_ORDER=\(order)"])
+        app.run(until: { app.exitStatus != nil }) { app.serve() }
+        let transcript = app.finish()
+        #expect(
+            transcript.contains("released \(order) validation=0 protocol=0"), "\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     private func expectCleanExit(_ app: LaunchedApp, _ transcript: String) throws {
         let status = try #require(
             app.exitStatus, "the application did not exit:\n\(transcript)")
@@ -288,7 +319,7 @@ struct LinuxHostPresentationTests {
     /// 1920x1080 logical output at 1.5x, so the window renders at a
     /// fractional scale.
     @MainActor
-    private final class LaunchedApp {
+    final class LaunchedApp {
         let fixture: WaylandRouterTestFixture
         let child: pid_t
         private let outputDescriptor: Int32
@@ -297,7 +328,8 @@ struct LinuxHostPresentationTests {
         private var finished = false
 
         init(
-            test: LinuxHostPresentationTests, environment: [String] = [],
+            test: LinuxHostPresentationTests, executable: String = "NucleusLinuxHostFixtureApp",
+            environment: [String] = [],
             neighbor: VirtualOutputBackend.Output? = nil
         ) throws {
             guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
@@ -325,7 +357,8 @@ struct LinuxHostPresentationTests {
             var output: [Int32] = [-1, -1]
             try #require(unsafe pipe2(&output, O_CLOEXEC | O_NONBLOCK) == 0)
             child = try test.spawnFixture(
-                waylandSocket: sockets[1], standardOutput: output[1], environment: environment)
+                executable, waylandSocket: sockets[1], standardOutput: output[1],
+                environment: environment)
             close(sockets[1])
             close(output[1])
             outputDescriptor = output[0]
@@ -413,6 +446,7 @@ struct LinuxHostPresentationTests {
     /// Start the fixture with the Wayland connection as descriptor 3, named
     /// by `WAYLAND_SOCKET` the way a compositor hands a client its socket.
     fileprivate func spawnFixture(
+        _ executable: String,
         waylandSocket: Int32,
         standardOutput: Int32,
         environment extra: [String]
@@ -423,7 +457,7 @@ struct LinuxHostPresentationTests {
         unsafe posix_spawn_file_actions_adddup2(&actions, waylandSocket, 3)
         unsafe posix_spawn_file_actions_adddup2(&actions, standardOutput, STDOUT_FILENO)
 
-        let path = fixturePath()
+        let path = fixturePath(executable)
         var environment = ProcessEnvironment.current.filter {
             !$0.hasPrefix("WAYLAND_DISPLAY=") && !$0.hasPrefix("WAYLAND_SOCKET=")
         }
@@ -441,12 +475,12 @@ struct LinuxHostPresentationTests {
         return pid
     }
 
-    private func fixturePath() -> String {
+    private func fixturePath(_ name: String) -> String {
         let executable = CommandLine.arguments[0]
         let directory = String(executable[..<executable.lastIndex(of: "/")!])
         let candidates = [
-            "\(directory)/NucleusLinuxHostFixtureApp",
-            "\(directory)/../NucleusLinuxHostFixtureApp",
+            "\(directory)/\(name)",
+            "\(directory)/../\(name)",
         ]
         return candidates.first { unsafe access($0, X_OK) == 0 } ?? candidates[0]
     }

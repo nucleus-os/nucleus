@@ -118,7 +118,7 @@ package final class PamAuthenticator: LockAuthenticator {
             close(spawned.responseFD)
             close(spawned.requestFD)
             kill(spawned.pid, SIGKILL)
-            reapOffMain(spawned.pid)
+            Self.reapOffMain(spawned.pid)
             request.scrub()
             completion(.unavailable("pidfd is unavailable"))
             return
@@ -131,7 +131,7 @@ package final class PamAuthenticator: LockAuthenticator {
             close(spawned.responseFD)
             close(pidFD)
             kill(spawned.pid, SIGKILL)
-            reapOffMain(spawned.pid)
+            Self.reapOffMain(spawned.pid)
             completion(.unavailable("Could not reach the authentication helper"))
             return
         }
@@ -175,15 +175,14 @@ package final class PamAuthenticator: LockAuthenticator {
         finishIfReady()
     }
 
-    package func cancelPendingAttempt() {
+    /// Releasing the authenticator kills a helper that is still running and
+    /// reaps it off the main actor. The abandoned attempt never completes.
+    isolated deinit {
         guard let current = attempt else { return }
-        attempt = nil
         _ = kill(current.pid, SIGKILL)
         close(current.responseFD)
         close(current.pidFD)
-        reapOffMain(current.pid)
-        pollSetDidChange()
-        current.completion(.unavailable("Authentication cancelled"))
+        Self.reapOffMain(current.pid)
     }
 
     package func failPendingAttempt(_ message: String) {
@@ -340,7 +339,7 @@ package final class PamAuthenticator: LockAuthenticator {
         return count == bytes.count
     }
 
-    private func reapOffMain(_ pid: pid_t) {
+    private nonisolated static func reapOffMain(_ pid: pid_t) {
         DispatchQueue.global(qos: .utility).async {
             var exitCode: Int32 = -1
             while unsafe nucleus_shell_reap_nohang(pid, &exitCode) == 0 {

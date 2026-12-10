@@ -45,7 +45,7 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
     private var connection: DBusConnection?
     private var subscription: DBusSubscription?
     private var refreshRequest: DesktopPortalSettingsRequest?
-    private var stopped = true
+    private var started = false
     private var reconnectDeadlineNanoseconds: UInt64?
     private var reconnectDelayNanoseconds: UInt64 = 100_000_000
     private let connectionFactory: @MainActor () throws(DBusError) -> DBusConnection
@@ -74,18 +74,11 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
     @discardableResult
     package func start() -> UIEnvironment {
         stopTransport()
-        stopped = false
+        started = true
         reconnectDeadlineNanoseconds = nil
         reconnectDelayNanoseconds = 100_000_000
         attemptConnect()
         return environment
-    }
-
-    package func stop() {
-        stopped = true
-        reconnectDeadlineNanoseconds = nil
-        stopTransport()
-        onChange = nil
     }
 
     package var fileDescriptor: Int32 {
@@ -100,7 +93,7 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
         if let connection {
             return connection.timeoutMicroseconds()
         }
-        guard !stopped, let deadline = reconnectDeadlineNanoseconds
+        guard started, let deadline = reconnectDeadlineNanoseconds
         else { return nil }
         let now = nowNanoseconds()
         return deadline > now ? (deadline - now) / 1_000 : 0
@@ -108,7 +101,7 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
 
     @discardableResult
     package func process() -> Bool {
-        guard !stopped else { return false }
+        guard started else { return false }
         if let connection {
             do {
                 return try connection.process()
@@ -130,7 +123,7 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
     }
 
     package func transportDidFail(operation: String) {
-        guard !stopped else { return }
+        guard started else { return }
         stopTransport()
         scheduleReconnect()
     }
@@ -149,10 +142,6 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
         }
     }
 
-    package var hasSubscription: Bool {
-        subscription != nil
-    }
-
     private func apply(_ settings: DesktopPortalSettings) {
         let next = settings.normalized(fallback: environment)
         guard next != environment else { return }
@@ -161,7 +150,7 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
     }
 
     private func attemptConnect() {
-        guard !stopped, connection == nil else { return }
+        guard started, connection == nil else { return }
         do {
             let connection = try connectionFactory()
             let subscription = try connection.subscribe(
@@ -187,7 +176,7 @@ package final class PortalEnvironmentAdapter: LinuxReactorSource {
     }
 
     private func scheduleReconnect() {
-        guard !stopped else { return }
+        guard started else { return }
         let now = nowNanoseconds()
         let addition = now.addingReportingOverflow(
             reconnectDelayNanoseconds)
