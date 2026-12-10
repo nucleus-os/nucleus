@@ -44,7 +44,7 @@ func TestJobsDivideTheGraphAndRunOnlyWhatHasWork(t *testing.T) {
 	got := byName(jobs)
 	want := map[string]Job{
 		"linux-x86_64":       {Name: "linux-x86_64", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux slice.linux consumer.linux"},
-		"linux-x86_64-tests": {Name: "linux-x86_64-tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "tests.linux", BuildCache: true},
+		"linux-x86_64-tests": {Name: "linux-x86_64-tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "tests.linux"},
 		"macos-arm64":        {Name: "macos-arm64", Role: role.MacOS, Runner: "xcode-27", Tasks: "skia.macos docs.macos release"},
 	}
 	if len(got) != len(want) {

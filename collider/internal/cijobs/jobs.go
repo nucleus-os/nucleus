@@ -22,18 +22,7 @@ type Job struct {
 	Role   string `json:"role"`
 	Runner string `json:"runner"`
 	Tasks  string `json:"tasks"`
-	// BuildCache says the job keeps its SwiftPM build trees in the Actions
-	// cache between runs.
-	BuildCache bool `json:"build_cache"`
 }
-
-// cachedGroups are the Linux groups whose SwiftPM trees the Actions cache
-// keeps: the configurations every ordinary push rebuilds. Sanitized trees
-// and the runtime's stay cold, so the kept trees fit the repository's
-// 10 GB cache beside the Go caches. A kept tree only saves compile time:
-// no product key depends on it, and SwiftPM rebuilds whatever it holds
-// that is stale.
-var cachedGroups = map[string]bool{"tests": true, "release-gate": true, "benchmark": true}
 
 // Divide places every task hosted CI runs in exactly one job, and returns the
 // jobs with work: a task that is not a hit, as results, a dry-run plan of
@@ -99,7 +88,6 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 		if !ok {
 			job = &Job{
 				Name: name, Role: owner.Role, Runner: runner,
-				BuildCache: owner.Role == role.Linux && cachedGroups[owner.Group],
 			}
 			jobs[name] = job
 			order = append(order, name)

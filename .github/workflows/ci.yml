@@ -160,19 +160,6 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('core/android/**/*.gradle.kts', 'core/android/gradle/**') }}
           restore-keys: |
             gradle-${{ runner.os }}-
-      # The configurations every push rebuilds keep their SwiftPM trees
-      # between runs; `collider ci jobs` marks those jobs. Only protected
-      # main saves, so pull requests and later pushes restore main's latest
-      # tree, and SwiftPM rebuilds only what changed since. No product key
-      # depends on a kept tree.
-      - name: Restore this job's SwiftPM trees
-        if: matrix.build_cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: .nucleus/swiftpm
-          key: swiftpm-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
-          restore-keys: |
-            swiftpm-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
@@ -181,10 +168,3 @@ jobs:
           tasks: ${{ matrix.tasks }}
           keys: ${{ needs.plan.outputs.keys }}
           token: ${{ env.PROTECTED == 'true' && secrets.GITHUB_TOKEN || '' }}
-      - name: Keep this job's SwiftPM trees
-        # A failed test leaves a valid build tree; only a cancelled job may not.
-        if: ${{ !cancelled() && matrix.build_cache && env.PROTECTED == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: .nucleus/swiftpm
-          key: swiftpm-${{ matrix.name }}-${{ hashFiles('swift-sdk/toolchain-inputs.json') }}-${{ github.sha }}
