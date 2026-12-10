@@ -31,7 +31,7 @@ Architecture and contract documents describe the current system. An implementati
 Execute these phases in the declared order. Nucleus targets Apple Silicon
 Macs and x86_64 Linux. The engine's first layers are in `engine/` as
 `NucleusEngine`. SDK publication to `nucleus-os/nucleus-sdk` is paused
-until Phase 7 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md)
+until Phase 8 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md)
 publishes the SDK as binary frameworks; until then Homo Infinitus and Cutaway,
 the first sample in `nucleus-os/samples`, build against the last published
 version. Linux product delivery --

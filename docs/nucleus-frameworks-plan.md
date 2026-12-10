@@ -190,7 +190,7 @@ let pass: a file that uses a re-exported type alias imports the alias's
 module, a `public` or `package` import is narrowed to its use, scoped
 imports leave public and package declarations, and a public struct whose
 `@inlinable` initializer assigns its stored properties is `@frozen`, which
-Phase 5 reviews. Implementation modules' interfaces are keys only and are
+Phase 6 reviews. Implementation modules' interfaces are keys only and are
 not verified, since the compiler does not yet reload every interface it
 prints: C++ types print as `__ObjC` members and an isolated `deinit` loses
 its isolation.
@@ -242,7 +242,20 @@ Achieved on macOS: SourceKit-LSP, once the workspace is trusted, prepares
 against its dependencies' binary modules, completes, and resolves `Control`
 and `Color`. Linux remains to be exercised on a Linux host.
 
-## Phase 5 — Set the ABI and performance policy
+## Phase 5 — Cache compilation where the compiler supports it
+
+Every compile is an explicit-module build with `-cache-compile-job` over a
+content-addressed store in the account cache, wherever the compiler is
+Swift 6.4.3 or later on Linux, or Swift 6.4.4 or later on macOS: the Linux
+role, and a macOS host on a newer Xcode than the declared one. A macOS host
+on the declared Xcode, whose Swift 6.4.3 cannot cache a C++-interop compile
+under warnings-as-errors, compiles without the store until Phase 7.
+
+Gate: rebuilding a framework after an edit to one source file runs only the
+compile jobs whose inputs changed, on a Linux host and on a macOS host with
+Swift 6.4.4.
+
+## Phase 6 — Set the ABI and performance policy
 
 - **Baselines.** Collider's release check generates each public framework's API
   and ABI descriptor with `swift-api-digester`, commits it under
@@ -256,9 +269,13 @@ and `Color`. Linux remains to be exercised on a Linux host.
   frozen and every other returns to resilient, with its initializer no
   longer `@inlinable`. Every remaining `@frozen` and public `@inlinable`
   declaration is listed in this plan with its reason.
-- **Release package optimization.** The release configuration adds
-  `-allow-non-resilient-access` and `-package-cmo`, and its compiles key on
-  the binary modules they import.
+- **Package optimization in the shipping build.** The SDK's shipping
+  build, which Phase 8 produces, adds `-allow-non-resilient-access` and
+  `-package-cmo`, and its compiles key on the binary modules they import.
+  The release configuration that tests, editors, and CI build in does not:
+  its keys consume interfaces, so a body-only edit rebuilds only its
+  framework and frameworks cross compilers. The release benchmarks measure
+  both builds.
 - **Frameworks across compilers.** A macOS host whose Xcode differs from
   the declared one reuses the declared frameworks instead of rebuilding
   them. This holds on Apple platforms only, where the Swift runtime ships
@@ -277,7 +294,7 @@ and `Color`. Linux remains to be exercised on a Linux host.
   declared library, which library evolution keeps ABI-compatible. A
   framework whose interface does not compile under this host's compiler
   builds locally as before, and the plan names the framework and the
-  failure. The same path is what Phase 7's binary SDK gives clients on a
+  failure. The same path is what Phase 8's binary SDK gives clients on a
   newer Xcode, so this host exercises it on every build.
 - **Local edits under a newer compiler.** On macOS, a framework the
   developer edits has no declared product, so it builds from source with
@@ -298,16 +315,14 @@ no framework compile below it, only interface builds; and on that host a
 body-only edit to a framework rebuilds that framework alone, while an
 interface edit rebuilds the frameworks that import it.
 
-## Phase 6 — Cache compilation
+## Phase 7 — Cache compilation on the declared macOS toolchain
 
-Every compile is an explicit-module build with `-cache-compile-job` over a
-content-addressed store in the account cache, on macOS once the declared
-Xcode carries Swift 6.4.4.
+Once the declared Xcode carries Swift 6.4.4, every macOS host caches its
+compiles as Phase 5 does, and the exception for the declared Xcode goes.
 
-Gate: rebuilding a framework after an edit to one source file runs only the
-compile jobs whose inputs changed, on both roles.
+Gate: Phase 5's gate passes on a macOS host on the declared Xcode.
 
-## Phase 7 — Ship the SDK's frameworks as binaries and publish it
+## Phase 8 — Ship the SDK's frameworks as binaries and publish it
 
 The macOS SDK slice carries the public frameworks, each as an XCFramework of
 its release build with its public `.swiftinterface` and debug symbols, and

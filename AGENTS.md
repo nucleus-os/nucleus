@@ -65,7 +65,7 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   store; [CI architecture](docs/ci-architecture.md) defines both.
 - Hosted CI plans each pushed revision and runs only the role jobs with work.
   Check the hosted result for each pushed source revision. A Markdown-only
-  push starts no run. SDK publication is paused until Phase 7 of the
+  push starts no run. SDK publication is paused until Phase 8 of the
   [Nucleus frameworks plan](docs/nucleus-frameworks-plan.md).
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI's
