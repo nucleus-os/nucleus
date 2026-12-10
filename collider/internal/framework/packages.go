@@ -1,10 +1,14 @@
 package framework
 
-// Package is a third-party Swift package pinned to one revision. Its
-// modules build as frameworks like Nucleus's, from that revision's sources,
-// without library evolution: no client outlives the pin.
+// Package is a third-party Swift package pinned to one release. Its modules
+// build as frameworks like Nucleus's, from that release's sources, without
+// library evolution: no client outlives the pin.
 type Package struct {
-	Name, URL, Revision string
+	Name, URL string
+	// Version is the release tag a manifest requires exactly: SwiftPM lets a
+	// versioned package, such as the published SDK, depend only on
+	// versions. Revision is that tag's commit, which fetching checks.
+	Version, Revision string
 	// Local is the checkout of a package the repository carries as a
 	// submodule, which SwiftPM reads by path; it has no URL or revision.
 	Local string
@@ -12,10 +16,10 @@ type Package struct {
 
 // Packages are the third-party packages Nucleus imports modules from.
 var Packages = []Package{
-	{Name: "swift-argument-parser", URL: "https://github.com/apple/swift-argument-parser.git", Revision: "6a52f3251125d74daf04fcbd5e6f08a75d074382"},
-	{Name: "swift-binary-parsing", URL: "https://github.com/apple/swift-binary-parsing.git", Revision: "8f0f56a795e36eff6d532b01e8e94f640e3443dd"},
-	{Name: "swift-collections", URL: "https://github.com/apple/swift-collections.git", Revision: "1fafba0208bc3daf47ecd707fc41d2f40c4337e7"},
-	{Name: "swift-system", URL: "https://github.com/apple/swift-system.git", Revision: "640e5755b5826f4437eaeedd366fd776737db62c"},
+	{Name: "swift-argument-parser", URL: "https://github.com/apple/swift-argument-parser.git", Version: "1.8.2", Revision: "6a52f3251125d74daf04fcbd5e6f08a75d074382"},
+	{Name: "swift-binary-parsing", URL: "https://github.com/apple/swift-binary-parsing.git", Version: "0.0.4", Revision: "8f0f56a795e36eff6d532b01e8e94f640e3443dd"},
+	{Name: "swift-collections", URL: "https://github.com/apple/swift-collections.git", Version: "1.7.7", Revision: "1fafba0208bc3daf47ecd707fc41d2f40c4337e7"},
+	{Name: "swift-system", URL: "https://github.com/apple/swift-system.git", Version: "1.9.0", Revision: "640e5755b5826f4437eaeedd366fd776737db62c"},
 	{Name: "swift-java", Local: "third-party/swift-java"},
 }
 

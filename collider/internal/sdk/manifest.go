@@ -151,13 +151,13 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	return ".target(" + strings.Join(args, ", ") + ")", nil
 }
 
-// dependency declares a package: a pinned remote one at its revision, and a
-// local one at its checkout in workspace.
+// dependency declares a package: a remote one at exactly its pinned
+// release, and a local one at its checkout in workspace.
 func dependency(pkg framework.Package, workspace string) string {
 	if pkg.Local != "" {
 		return ".package(name: " + strconv.Quote(pkg.Name) + ", path: " + strconv.Quote(filepath.Join(workspace, pkg.Local)) + ")"
 	}
-	return ".package(url: " + strconv.Quote(pkg.URL) + ", revision: " + strconv.Quote(pkg.Revision) + ")"
+	return ".package(url: " + strconv.Quote(pkg.URL) + ", exact: " + strconv.Quote(pkg.Version) + ")"
 }
 
 // RootPackage renders the manifest of a package that builds roots on

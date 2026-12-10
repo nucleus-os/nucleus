@@ -24,9 +24,23 @@ func TestEachPlatformRendersItsSection(t *testing.T) {
 		}
 		// Linux's host reaches swift-collections; macOS's reaches no
 		// third-party package.
-		depends := strings.Contains(section, `.package(url: "https://github.com/apple/swift-collections.git", revision:`)
+		depends := strings.Contains(section, `.package(url: "https://github.com/apple/swift-collections.git", exact:`)
 		if depends != (platform == Linux) {
 			t.Errorf("%s section's dependencies:\n%s", platform.Name, section)
+		}
+	}
+}
+
+// SwiftPM lets a versioned package, as consumers take the SDK, depend only
+// on versions, so a pinned remote package is required at its release.
+func TestRemotePackagesAreRequiredAtTheirRelease(t *testing.T) {
+	for _, pkg := range framework.Packages {
+		got := dependency(pkg, "/workspace")
+		if pkg.Local != "" {
+			continue
+		}
+		if pkg.Version == "" || got != `.package(url: "`+pkg.URL+`", exact: "`+pkg.Version+`")` {
+			t.Errorf("%s is required as %s", pkg.Name, got)
 		}
 	}
 }
