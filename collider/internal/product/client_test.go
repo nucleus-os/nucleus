@@ -73,6 +73,10 @@ type rateLimitedTarget struct {
 }
 
 func (target *rateLimitedTarget) Push(_ context.Context, _ oci.Descriptor, content io.Reader) error {
+	// The HTTP client closes an upload's body once it has sent it.
+	if closer, ok := content.(io.Closer); ok {
+		defer closer.Close()
+	}
 	if target.refusals > 0 {
 		target.refusals--
 		io.CopyN(io.Discard, content, 3)

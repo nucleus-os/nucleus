@@ -132,33 +132,41 @@ func pushBytes(ctx context.Context, target oras.Target, mediaType string, data [
 }
 
 func pushFile(ctx context.Context, target oras.Target, output Output) (oci.Descriptor, error) {
-	file, err := os.Open(output.Path)
-	if err != nil {
-		return oci.Descriptor{}, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
+	info, err := os.Stat(output.Path)
 	if err != nil {
 		return oci.Descriptor{}, err
 	}
 	if !info.Mode().IsRegular() || output.MediaType == "" {
 		return oci.Descriptor{}, fmt.Errorf("expected a regular file with a media type")
 	}
-	sum, err := digest.FromReader(file)
+	sum, err := fileDigest(output.Path)
 	if err != nil {
 		return oci.Descriptor{}, err
 	}
 	descriptor := oci.Descriptor{MediaType: output.MediaType, Digest: sum, Size: info.Size()}
+	// Each attempt opens the file anew: the HTTP client closes an upload's
+	// body once it has sent it.
 	err = whileRateLimited(ctx, func() error {
-		if _, err := file.Seek(0, io.SeekStart); err != nil {
+		file, err := os.Open(output.Path)
+		if err != nil {
 			return err
 		}
+		defer file.Close()
 		return target.Push(ctx, descriptor, file)
 	})
 	if err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
 		return oci.Descriptor{}, err
 	}
 	return descriptor, nil
+}
+
+func fileDigest(path string) (digest.Digest, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	return digest.FromReader(file)
 }
 
 // Lookup verifies a product without fetching its output layers.
