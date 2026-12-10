@@ -1,7 +1,7 @@
 #if os(Linux)
 import Dispatch
 import Glibc
-package import NucleusAppHostProtocols
+internal import NucleusAppHostProtocols
 import NucleusWindowClientProcessC
 internal import NucleusSynchronization
 
