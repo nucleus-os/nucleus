@@ -205,8 +205,7 @@ not verified, since the compiler does not yet reload every interface it
 prints: C++ types print as `__ObjC` members and an isolated `deinit` loses
 its isolation.
 
-Gate: protected main's full sweep passes through Collider's frameworks, apart
-from the accepted window-client crash ([Ubuntu developer machine checks](ubuntu-developer-machine-checks.md));
+Gate: protected main's full sweep passes through Collider's frameworks;
 the SDK release and its consumers pass as before; the development runtime
 starts a session from installed frameworks; an upward import fails with the
 two frameworks named; and an edit to a Wayland protocol's generated binding
@@ -219,6 +218,15 @@ both modules; a test holds every first-party source to its declaration.
 Achieved on macOS: `internal import NucleusUI` in `NucleusTypes` fails with
 "NucleusTypes imports NucleusUI, which is above it: NucleusUI depends on
 NucleusTypes".
+
+The window-client integration tests' unowned-reference trap is fixed: the
+router's deinit destroyed the remaining clients after the graph their
+resources reach was released. The Wayland runtime now disconnects them
+while the graph is alive. On an Ubuntu 26.10 developer machine the trap
+reproduced in every run before the fix; after it, the pasteboard, input
+integration, compositor Wayland runtime, and
+`sanitize.undefined.shell-wire-boundaries` lanes pass, and ten consecutive
+pasteboard runs pass.
 
 ## Phase 3 — Draw the public boundary
 
