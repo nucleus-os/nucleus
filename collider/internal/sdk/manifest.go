@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,12 +13,12 @@ import (
 // Products are the SDK's libraries.
 var Products = []string{"Nucleus", "NucleusEngine", "NucleusFoundation"}
 
-// closure is the declarations of the Nucleus modules the products reach on
+// closure is the declarations of the Nucleus modules roots reach on
 // platform, lowest first, and the third-party packages they import.
-func closure(graph framework.Graph, platform framework.Platform) ([]framework.Module, []framework.Package, error) {
+func closure(graph framework.Graph, platform framework.Platform, roots []string) ([]framework.Module, []framework.Package, error) {
 	var modules []framework.Module
 	var packages []framework.Package
-	for _, name := range graph.Closure(Products, platform) {
+	for _, name := range graph.Closure(roots, platform) {
 		module := graph.Module(name)
 		if module.Package == "" {
 			modules = append(modules, module)
@@ -34,8 +35,9 @@ func closure(graph framework.Graph, platform framework.Platform) ([]framework.Mo
 	return modules, packages, nil
 }
 
-// render declares a module as an SDK target on platform.
-func render(graph framework.Graph, module framework.Module, platform framework.Platform) (string, error) {
+// render declares a module as a SwiftPM target on platform. Only a root
+// package's targets may carry linker flags SwiftPM has no setting for.
+func render(graph framework.Graph, module framework.Module, platform framework.Platform, root bool) (string, error) {
 	quoted := strconv.Quote(module.Name)
 	if module.Kind == framework.SystemLibrary {
 		return ".systemLibrary(name: " + quoted + ")", nil
@@ -73,6 +75,9 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	if len(module.Sources) > 0 {
 		args = append(args, "sources: ["+quotedList(module.Sources)+"]")
 	}
+	if module.PublicHeaders != "" {
+		args = append(args, "publicHeadersPath: "+strconv.Quote(module.PublicHeaders))
+	}
 	if len(module.Resources) > 0 {
 		var resources []string
 		for _, resource := range module.Resources {
@@ -80,7 +85,7 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		}
 		args = append(args, "resources: ["+strings.Join(resources, ", ")+"]")
 	}
-	var c, swift, linker []string
+	var c, swift, linker, unsafe []string
 	for _, define := range values(module.Defines, platform) {
 		c = append(c, renderDefine(define))
 	}
@@ -106,16 +111,27 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		swift = append(swift, ".strictMemorySafety()", ".treatAllWarnings(as: .error)", `.treatWarning("StrictLanguageFeatures", as: .error)`)
 	}
 	flags := values(module.Link, platform)
+	if root && module.Unit == framework.SkiaUnit && module.Name == "NucleusSkiaGraphiteBridge" {
+		flags = append(flags, framework.SkiaPackageLink()...)
+	}
 	for i := 0; i < len(flags); i++ {
 		switch {
+		case flags[i] == "-Xlinker" && i+1 < len(flags) && root:
+			unsafe = append(unsafe, flags[i], flags[i+1])
+			i++
 		case flags[i] == "-framework" && i+1 < len(flags):
 			linker = append(linker, ".linkedFramework("+strconv.Quote(flags[i+1])+")")
 			i++
 		case strings.HasPrefix(flags[i], "-l"):
 			linker = append(linker, ".linkedLibrary("+strconv.Quote(strings.TrimPrefix(flags[i], "-l"))+")")
+		case root:
+			unsafe = append(unsafe, flags[i])
 		default:
 			return "", fmt.Errorf("%s: SwiftPM cannot carry linker flag %q in a dependency", module.Name, flags[i])
 		}
+	}
+	if len(unsafe) > 0 {
+		linker = append(linker, ".unsafeFlags(["+quotedList(unsafe)+"])")
 	}
 	for _, group := range []struct {
 		argument string
@@ -125,7 +141,46 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 			args = append(args, group.argument+": ["+strings.Join(group.values, ", ")+"]")
 		}
 	}
+	if len(module.Plugins) > 0 {
+		var plugins []string
+		for _, plugin := range module.Plugins {
+			plugins = append(plugins, ".plugin(name: "+strconv.Quote(plugin.Name)+", package: "+strconv.Quote(plugin.Package)+")")
+		}
+		args = append(args, "plugins: ["+strings.Join(plugins, ", ")+"]")
+	}
 	return ".target(" + strings.Join(args, ", ") + ")", nil
+}
+
+// dependency declares a package: a pinned remote one at its revision, and a
+// local one at its checkout in workspace.
+func dependency(pkg framework.Package, workspace string) string {
+	if pkg.Local != "" {
+		return ".package(name: " + strconv.Quote(pkg.Name) + ", path: " + strconv.Quote(filepath.Join(workspace, pkg.Local)) + ")"
+	}
+	return ".package(url: " + strconv.Quote(pkg.URL) + ", revision: " + strconv.Quote(pkg.Revision) + ")"
+}
+
+// RootPackage renders the manifest of a package that builds roots on
+// platform as the library product, with its local packages read from
+// workspace.
+func RootPackage(graph framework.Graph, platform framework.Platform, roots []string, product, workspace string) (string, error) {
+	modules, packages, err := closure(graph, platform, roots)
+	if err != nil {
+		return "", err
+	}
+	var targets, dependencies []string
+	for _, module := range modules {
+		target, err := render(graph, module, platform, true)
+		if err != nil {
+			return "", err
+		}
+		targets = append(targets, target)
+	}
+	for _, pkg := range packages {
+		dependencies = append(dependencies, dependency(pkg, workspace))
+	}
+	return fmt.Sprintf("// swift-tools-version: 6.4\nimport PackageDescription\n\nlet package = Package(\n    name: %q,\n    products: [.library(name: %q, type: .dynamic, targets: [%s])],\n    dependencies: [%s],\n    targets: [\n        %s\n    ],\n    swiftLanguageModes: [.v6],\n    cxxLanguageStandard: .cxx20\n)\n",
+		product, product, quotedList(roots), strings.Join(dependencies, ", "), strings.Join(targets, ",\n        ")), nil
 }
 
 func values(settings []framework.Setting, platform framework.Platform) []string {
@@ -158,13 +213,13 @@ func quotedList(values []string) string {
 // and targets its SwiftPM evaluates, from Collider's declarations, with
 // binary as the native binary target.
 func Section(graph framework.Graph, platform framework.Platform, binary string) (string, error) {
-	modules, packages, err := closure(graph, platform)
+	modules, packages, err := closure(graph, platform, Products)
 	if err != nil {
 		return "", err
 	}
 	var targets []string
 	for _, module := range modules {
-		target, err := render(graph, module, platform)
+		target, err := render(graph, module, platform, false)
 		if err != nil {
 			return "", err
 		}
@@ -173,7 +228,10 @@ func Section(graph framework.Graph, platform framework.Platform, binary string) 
 	targets = append(targets, binary)
 	var dependencies []string
 	for _, pkg := range packages {
-		dependencies = append(dependencies, ".package(url: "+strconv.Quote(pkg.URL)+", revision: "+strconv.Quote(pkg.Revision)+")")
+		if pkg.Local != "" {
+			return "", fmt.Errorf("the SDK cannot carry %s, a package the repository checks out", pkg.Name)
+		}
+		dependencies = append(dependencies, dependency(pkg, ""))
 	}
 	return fmt.Sprintf("let sdkDependencies: [Package.Dependency] = [%s]\nlet sdkTargets: [Target] = [\n    %s\n]\n",
 		strings.Join(dependencies, ", "), strings.Join(targets, ",\n    ")), nil

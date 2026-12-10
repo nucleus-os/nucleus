@@ -8,7 +8,7 @@
 // live in the same archive as TraceBridge.cpp, which the Swift side links
 // directly. A separate target compiles fine but silently drops out of the link.
 //
-// The whole client is inert unless TRACY_ENABLE is defined; pass
-// `-Xcc -DTRACY_ENABLE` to `swift build` (`tools/collider run --tracy` does)
+// The whole client is inert unless TRACY_ENABLE is defined, which Collider's
+// traced configurations define (`collider run --profile` builds one)
 // to compile it in. Without the flag TracyClient.cpp is empty.
 #include "TracyClient.cpp"

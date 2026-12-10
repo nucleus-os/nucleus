@@ -1,7 +1,6 @@
 package android
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -11,20 +10,24 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 const (
-	// product is the root package's Android host library, and target the
-	// target it builds.
+	// product is the Android host library, and target the module it builds
+	// from.
 	product = "nucleus-android"
 	target  = "NucleusAndroidDeployment"
+	// pins are the resolved versions of the packages swift-java depends
+	// on, which the generated package resolves offline.
+	pins = "core/platform-android/Package.resolved"
 	// kotlinContract declares the JNI functions the library exports.
 	kotlinContract = "core/android/nucleus/src/main/kotlin/dev/nucleus/android/NucleusNative.kt"
 	// triple is the Swift SDK target for the oldest API level Nucleus runs on.
@@ -34,16 +37,26 @@ const (
 	minimumThunks = 20
 )
 
+// LocalPackages are the submodule checkouts the Android package depends on
+// by path, directly or through one another: swift-java and the JNI core it
+// names as ../swift-java-jni-core. Resolving the package reads them, so the
+// host keys their commits and needs them checked out.
+var LocalPackages = []string{"third-party/swift-java", "third-party/swift-java-jni-core"}
+
 // Host cross-compiles the Android host library with the Android Swift SDK
 // against Skia's Android prebuilt, and requires it to export the Kotlin
 // contract's JNI functions and the swift-java thunks and to carry the Swift
 // runtime statically. Its tree holds the libraries Gradle packages, with the
 // NDK's C++ runtime, and the Java sources swift-java generated.
-func Host(name, manifest, prebuilt string) task.Task {
+//
+// SwiftPM builds it, since swift-java's JNI extraction is a SwiftPM plugin:
+// Collider stages a package of the modules the library reaches, rendered
+// from its declarations.
+func Host(name, prebuilt string) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    role.Linux,
-		Needs:   []string{manifest, prebuilt},
+		Needs:   []string{prebuilt},
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
 		Tools:   []string{"swift", role.AndroidNDKTool},
@@ -52,7 +65,7 @@ func Host(name, manifest, prebuilt string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			sources, err := hostSources(ctx, env, manifest)
+			_, sources, err := hostSources(ctx, env)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -67,7 +80,11 @@ func Host(name, manifest, prebuilt string) task.Task {
 			}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			if err := swiftpkg.CheckLocalPackages(ctx, env.Workspace); err != nil {
+			if err := checkLocalPackages(ctx, env.Workspace); err != nil {
+				return nil, err
+			}
+			pkg, _, err := hostSources(ctx, env)
+			if err != nil {
 				return nil, err
 			}
 			ndk, revision, err := env.Baseline.AndroidNDK()
@@ -96,8 +113,14 @@ func Host(name, manifest, prebuilt string) task.Task {
 			// swift-build finds the NDK only through ANDROID_NDK_ROOT.
 			variables := []string{"HOME=" + os.Getenv("HOME"), "PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "ANDROID_NDK_ROOT=" + ndk}
 			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "android-arm64")
+			// The package stays at one path between runs, so SwiftPM's
+			// scratch directory rebuilds only what changed.
+			staged := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "android-arm64-package")
+			if err := pkg.stage(env.Workspace, staged); err != nil {
+				return nil, err
+			}
 			common := []string{
-				"--package-path", env.Workspace, "--scratch-path", scratch, "-c", "release",
+				"--package-path", staged, "--scratch-path", scratch, "-c", "release",
 				"--swift-sdks-path", sdks, "--swift-sdk", triple,
 			}
 			interop := filepath.Join(sdks, sdk.bundle(), "swift-android", "swift-resources", "usr", "lib", "swift-aarch64", "android")
@@ -114,11 +137,11 @@ func Host(name, manifest, prebuilt string) task.Task {
 			if err := env.Execute(ctx, []task.Action{
 				{
 					Name:    name + ".resolve",
-					Command: process.Command{Path: swift, Dir: env.Workspace, Env: variables, Args: append([]string{"package"}, append(slices.Clone(common[:4]), "--only-use-versions-from-resolved-file", "resolve")...)},
+					Command: process.Command{Path: swift, Dir: staged, Env: variables, Args: append([]string{"package"}, append(slices.Clone(common[:4]), "--only-use-versions-from-resolved-file", "resolve")...)},
 				},
 				{
 					Name: name + ".build", After: []string{name + ".resolve"}, Exclusive: true,
-					Command: process.Command{Path: swift, Dir: env.Workspace, Env: variables, Args: append([]string{"build"}, build...), Isolated: true},
+					Command: process.Command{Path: swift, Dir: staged, Env: variables, Args: append([]string{"build"}, build...), Isolated: true},
 				},
 			}); err != nil {
 				return nil, err
@@ -163,25 +186,70 @@ func Host(name, manifest, prebuilt string) task.Task {
 	}
 }
 
-// hostSources are the root manifest and pins, the local packages, the Kotlin
-// contract, and the directories of every target the host reaches on Android.
-func hostSources(ctx context.Context, env *task.Env, manifest string) ([]identity.Source, error) {
-	path, err := env.Fetch(ctx, manifest, "manifest")
+// hostPackage is the generated package the host builds.
+type hostPackage struct {
+	manifest string
+	sources  sdk.SourcePackage
+}
+
+// hostSources renders the host's package and returns its key's sources:
+// every module the library reaches on Android, the pins, the Kotlin
+// contract, and the local packages' commits.
+func hostSources(ctx context.Context, env *task.Env) (hostPackage, []identity.Source, error) {
+	graph, err := framework.Declared()
 	if err != nil {
-		return nil, err
+		return hostPackage{}, nil, err
 	}
-	data, err := os.ReadFile(path)
+	roots := []string{target}
+	manifest, err := sdk.RootPackage(graph, framework.Android, roots, product, env.Workspace)
 	if err != nil {
-		return nil, err
+		return hostPackage{}, nil, err
 	}
-	closure, err := swiftpkg.TargetClosure(bytes.NewReader(data), "android", []string{target})
+	sources, err := sdk.ResolveSourcePackage(ctx, env.Workspace, graph, framework.Android, roots, nil)
 	if err != nil {
-		return nil, err
+		return hostPackage{}, nil, err
 	}
-	paths, err := closure.SourcePaths()
+	others, err := identity.GitSources(ctx, env.Workspace, append([]string{pins, kotlinContract}, LocalPackages...))
 	if err != nil {
-		return nil, err
+		return hostPackage{}, nil, err
 	}
-	paths = append(append([]string{"Package.swift", "Package.resolved", kotlinContract}, paths...), swiftpkg.LocalPackages...)
-	return identity.GitSources(ctx, env.Workspace, paths)
+	return hostPackage{manifest: manifest, sources: sources}, append(slices.Clone(sources.Sources), others...), nil
+}
+
+// stage replaces the package at path with the declared one and its pins.
+func (pkg hostPackage) stage(workspace, path string) error {
+	if err := os.RemoveAll(path); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	if err := pkg.sources.Stage(path, []byte(pkg.manifest)); err != nil {
+		return err
+	}
+	return copyFile(filepath.Join(workspace, pins), filepath.Join(path, "Package.resolved"))
+}
+
+// checkLocalPackages requires each local package's submodule to be checked
+// out at the commit the superproject records.
+func checkLocalPackages(ctx context.Context, workspace string) error {
+	command := exec.CommandContext(ctx, "git", append([]string{"-C", workspace, "submodule", "status", "--"}, LocalPackages...)...)
+	output, err := command.Output()
+	if err != nil {
+		return fmt.Errorf("read the Android package's submodules: %w", err)
+	}
+	var stale []string
+	for _, line := range strings.Split(strings.TrimRight(string(output), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		if fields := strings.Fields(line[1:]); line[0] != ' ' && len(fields) >= 2 {
+			stale = append(stale, fields[1])
+		}
+	}
+	if len(stale) > 0 {
+		return fmt.Errorf("the Android package's local packages are not checked out at their recorded commits: %s\nrun: git submodule update --init -- %s",
+			strings.Join(stale, ", "), strings.Join(LocalPackages, " "))
+	}
+	return nil
 }

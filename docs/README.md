@@ -261,8 +261,7 @@ These qualification plans execute after their corresponding implementation
 inputs are available; binding their evidence to package cohorts is part of the
 deferred Linux product delivery:
 
-1. [Visibility and native linking](visibility-and-native-link-qualification-plan.md)
-2. [Wayland compositor residual behavior](wayland-compositor-residual-qualification-plan.md)
+1. [Wayland compositor residual behavior](wayland-compositor-residual-qualification-plan.md)
 
 ## Completed architecture consolidation
 

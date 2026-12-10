@@ -151,7 +151,7 @@ func (platform Platform) sources(ctx context.Context, env *task.Env) (framework.
 	if err != nil {
 		return framework.Graph{}, SourcePackage{}, err
 	}
-	source, err := ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform)
+	source, err := ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, Products, []string{"sdk-package"})
 	return graph, source, err
 }
 

@@ -15,7 +15,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftbuild"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -170,7 +169,7 @@ func Tasks(s Selection, skia string, tools []string) ([]task.Task, error) {
 					return nil, err
 				}
 			}
-			swift, _, err := swiftbuild.Toolchain(role.Linux, env.Workspace)
+			swift, _, err := framework.Toolchain(role.Linux, env.Workspace)
 			if err != nil {
 				return nil, err
 			}

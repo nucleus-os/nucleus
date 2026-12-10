@@ -21,7 +21,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -215,11 +214,11 @@ func readPackage(manifest []byte, root string) (pkg, error) {
 			path = *target.Path
 		}
 		result.paths[target.Name] = filepath.Join(root, path)
-		dependencies, err := swiftpkg.Dependencies(target.Dependencies, "macos")
+		edges, err := dependencies(target.Dependencies, "macos")
 		if err != nil {
 			return pkg{}, fmt.Errorf("target %s: %w", target.Name, err)
 		}
-		for _, dependency := range dependencies {
+		for _, dependency := range edges {
 			if dependency.Package == "" {
 				result.dependencies[target.Name] = append(result.dependencies[target.Name], dependency.Name)
 			}

@@ -529,7 +529,7 @@ package enum BenchmarkProgram {
                     FileManager.default.currentDirectoryPath
             )
             .appendingPathComponent(
-                ".build/nucleus-benchmarks",
+                ".nucleus/benchmarks",
                 isDirectory: true)
             var iterations = 3
             var index = 0

@@ -76,6 +76,15 @@ type Module struct {
 	Unit string
 	// Skia compiles the module against Skia's headers.
 	Skia bool
+	// Client compiles the module as a client outside the Nucleus package,
+	// as an application does, so it reaches only public declarations.
+	Client bool
+	// PublicHeaders is a C module's public header directory, relative to
+	// Path, when it is not include/.
+	PublicHeaders string
+	// Plugins are SwiftPM build plugins the module runs where SwiftPM builds
+	// it: swift-java's JNI extraction on Android.
+	Plugins []Plugin
 	// Package is the third-party package the module comes from; Path is
 	// relative to its pinned checkout. Nucleus's own modules have none.
 	Package string
@@ -120,3 +129,6 @@ func all(values ...string) Setting { return Setting{Values: values} }
 func when(platforms []Platform, values ...string) Setting {
 	return Setting{Values: values, Platforms: platforms}
 }
+
+// Plugin is a SwiftPM build plugin from a package.
+type Plugin struct{ Name, Package string }

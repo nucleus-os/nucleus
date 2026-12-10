@@ -18,7 +18,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
@@ -40,7 +39,6 @@ func Tasks() []task.Task {
 	macOSSlice := release.Slice{Task: "sdk.slice.macos", Platform: sdk.MacOS}
 	linuxSlice := release.Slice{Task: "sdk.slice.linux", Platform: sdk.Linux}
 	tasks := []task.Task{
-		swiftmanifest.Task(androidManifest, role.Linux),
 		linuxPrebuilt,
 		macOSPrebuilt,
 		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name),
@@ -51,7 +49,7 @@ func Tasks() []task.Task {
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
 		docc.Site("sdk.docs", macOSSlice.Task),
 		androidPrebuilt,
-		android.Host("android.host", androidManifest, androidPrebuilt.Name),
+		android.Host("android.host", androidPrebuilt.Name),
 		android.Project("android.project", "android.host"),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
@@ -245,7 +243,3 @@ func Merge(tasks, more []task.Task) []task.Task {
 	}
 	return tasks
 }
-
-// androidManifest exports the root package's declarations for the Android
-// host, the last SwiftPM build of Nucleus.
-const androidManifest = "swift-manifest." + role.Linux

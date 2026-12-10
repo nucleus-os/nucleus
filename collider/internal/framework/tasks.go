@@ -378,7 +378,9 @@ func (build Build) swiftFlags(module Module, chain toolchain, workspace string) 
 	if build.Configuration.Sanitizer != "" {
 		flags = append(flags, "-sanitize="+build.Configuration.Sanitizer)
 	}
-	if module.Package == "" {
+	if module.Client {
+		flags = append(flags, "-package-name", "NucleusClient", "-strict-memory-safety", "-warnings-as-errors", "-Werror", "StrictLanguageFeatures")
+	} else if module.Package == "" {
 		flags = append(flags,
 			"-package-name", "Nucleus",
 			"-strict-memory-safety", "-warnings-as-errors", "-Werror", "StrictLanguageFeatures",
@@ -494,7 +496,9 @@ func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolch
 			return nil, err
 		}
 	}
-	if len(module.Resources) > 0 {
+	// Resources are Metal shaders, which only macOS compiles; elsewhere the
+	// module's Metal code compiles out.
+	if len(module.Resources) > 0 && chain.platform == MacOS {
 		accessor, err := build.resources(ctx, env, chain, module, root, objects)
 		if err != nil {
 			return nil, err
@@ -1035,9 +1039,6 @@ const entryPoint = `import Testing
 // objects/resources and returns the accessor that finds them beside the
 // module's library.
 func (build Build) resources(ctx context.Context, env *task.Env, chain toolchain, module Module, root, objects string) (string, error) {
-	if chain.platform != MacOS {
-		return "", fmt.Errorf("%s: resources build only on macOS", module.Name)
-	}
 	resources := filepath.Join(objects, "resources")
 	if err := os.MkdirAll(resources, 0755); err != nil {
 		return "", err
@@ -1105,6 +1106,9 @@ extension Foundation.Bundle {
 func PackageTasks() []task.Task {
 	var tasks []task.Task
 	for _, pkg := range Packages {
+		if pkg.Local != "" {
+			continue
+		}
 		tasks = append(tasks, task.Task{
 			Name: PackageTask(pkg.Name), Recipe: recipe, Outputs: []string{"tree"},
 			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {

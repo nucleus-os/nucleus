@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftbuild"
 )
 
 // toolchain is the role's compilers and the flags every compile and link
@@ -36,7 +35,7 @@ type toolchain struct {
 }
 
 func newToolchain(ctx context.Context, owner, workspace string) (toolchain, error) {
-	swift, variables, err := swiftbuild.Toolchain(owner, workspace)
+	swift, variables, err := Toolchain(owner, workspace)
 	if err != nil {
 		return toolchain{}, err
 	}
@@ -182,4 +181,29 @@ func importsTesting(files []string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// Toolchain returns the swift owner builds with and the environment it runs
+// in: Xcode's on macOS, the swift on PATH, which setup checks, on Linux.
+func Toolchain(owner, workspace string) (string, []string, error) {
+	variables := []string{"HOME=" + os.Getenv("HOME")}
+	if temporary, ok := os.LookupEnv("TMPDIR"); ok {
+		variables = append(variables, "TMPDIR="+temporary)
+	}
+	if owner == role.MacOS {
+		if developer, ok := os.LookupEnv("DEVELOPER_DIR"); ok {
+			variables = append(variables, "DEVELOPER_DIR="+developer)
+		}
+		return "/usr/bin/swift", append(variables, "PATH=/usr/bin:/bin"), nil
+	}
+	swift, err := exec.LookPath("swift")
+	if err != nil {
+		return "", nil, err
+	}
+	// The compositor's system libraries resolve through the checkout's
+	// pkg-config aggregates.
+	return swift, append(variables,
+		"PATH="+filepath.Dir(swift)+":/usr/bin:/bin",
+		"PKG_CONFIG_PATH="+filepath.Join(workspace, "swift-sdk", "pkgconfig"),
+	), nil
 }

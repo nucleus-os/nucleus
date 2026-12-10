@@ -5,14 +5,18 @@ package framework
 // without library evolution: no client outlives the pin.
 type Package struct {
 	Name, URL, Revision string
+	// Local is the checkout of a package the repository carries as a
+	// submodule, which SwiftPM reads by path; it has no URL or revision.
+	Local string
 }
 
 // Packages are the third-party packages Nucleus imports modules from.
 var Packages = []Package{
-	{"swift-argument-parser", "https://github.com/apple/swift-argument-parser.git", "6a52f3251125d74daf04fcbd5e6f08a75d074382"},
-	{"swift-binary-parsing", "https://github.com/apple/swift-binary-parsing.git", "8f0f56a795e36eff6d532b01e8e94f640e3443dd"},
-	{"swift-collections", "https://github.com/apple/swift-collections.git", "1fafba0208bc3daf47ecd707fc41d2f40c4337e7"},
-	{"swift-system", "https://github.com/apple/swift-system.git", "640e5755b5826f4437eaeedd366fd776737db62c"},
+	{Name: "swift-argument-parser", URL: "https://github.com/apple/swift-argument-parser.git", Revision: "6a52f3251125d74daf04fcbd5e6f08a75d074382"},
+	{Name: "swift-binary-parsing", URL: "https://github.com/apple/swift-binary-parsing.git", Revision: "8f0f56a795e36eff6d532b01e8e94f640e3443dd"},
+	{Name: "swift-collections", URL: "https://github.com/apple/swift-collections.git", Revision: "1fafba0208bc3daf47ecd707fc41d2f40c4337e7"},
+	{Name: "swift-system", URL: "https://github.com/apple/swift-system.git", Revision: "640e5755b5826f4437eaeedd366fd776737db62c"},
+	{Name: "swift-java", Local: "third-party/swift-java"},
 }
 
 // availability is a package's availability macros as experimental
@@ -52,6 +56,9 @@ func collections(name string, dependencies ...string) Module {
 // thirdParty declares the packages' modules Nucleus imports, each after its
 // own imports.
 var thirdParty = []Module{
+	// swift-java builds only where SwiftPM builds the Android host, which
+	// runs its JNI extraction plugin.
+	{Name: "SwiftJava", Kind: Library, Package: "swift-java", Platforms: []Platform{Android}},
 	collections("InternalCollectionsUtilities"),
 	collections("SpanPreview", "InternalCollectionsUtilities"),
 	collections("DequeModule", "InternalCollectionsUtilities", "SpanPreview"),

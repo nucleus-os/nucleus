@@ -189,7 +189,7 @@ Flags:
 Setup compares this host with the role collider/roles.json declares for it.
 A host that matches builds under the declared keys and can publish; one that
 differs builds under its own toolchains' keys and keeps those results local.
-With --install, setup checks out the root package's local packages that
+With --install, setup checks out the Android package's local packages that
 were never checked out, installs the collider command in ~/.local/bin, and
 on Linux installs the declared packages through apt and the pinned Swift
 toolchain into the account cache. On macOS, select the declared Xcode with

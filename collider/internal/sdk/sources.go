@@ -28,9 +28,9 @@ type SourcePackage struct {
 }
 
 // ResolveSourcePackage selects the sources platform's SwiftPM reaches from
-// the products.
-func ResolveSourcePackage(ctx context.Context, workspace string, graph framework.Graph, platform framework.Platform) (SourcePackage, error) {
-	modules, _, err := closure(graph, platform)
+// roots, and the files of each extra directory at the package's root.
+func ResolveSourcePackage(ctx context.Context, workspace string, graph framework.Graph, platform framework.Platform, roots, extra []string) (SourcePackage, error) {
+	modules, _, err := closure(graph, platform, roots)
 	if err != nil {
 		return SourcePackage{}, err
 	}
@@ -41,7 +41,7 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 		}
 		targets[module.Name] = filepath.ToSlash(filepath.Clean(module.Path))
 	}
-	selected := []string{"sdk-package"}
+	selected := slices.Clone(extra)
 	for _, name := range slices.Sorted(maps.Keys(targets)) {
 		selected = append(selected, targets[name])
 	}
@@ -54,8 +54,8 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 		if source.Mode == "160000" {
 			return SourcePackage{}, fmt.Errorf("SDK source %s is a submodule", source.Path)
 		}
-		if relative, ok := strings.CutPrefix(source.Path, "sdk-package/"); ok {
-			staged[source.Path] = []string{relative}
+		if root := slices.IndexFunc(extra, func(directory string) bool { return strings.HasPrefix(source.Path, directory+"/") }); root >= 0 {
+			staged[source.Path] = []string{strings.TrimPrefix(source.Path, extra[root]+"/")}
 			continue
 		}
 		for _, name := range slices.Sorted(maps.Keys(targets)) {
@@ -76,8 +76,10 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 			sources = append(sources, source)
 		}
 	}
-	if _, ok := staged["sdk-package/Package.swift"]; ok {
-		return SourcePackage{}, fmt.Errorf("sdk-package must not carry Package.swift; the SDK manifest is generated")
+	for _, directory := range extra {
+		if _, ok := staged[directory+"/Package.swift"]; ok {
+			return SourcePackage{}, fmt.Errorf("%s must not carry Package.swift; the manifest is generated", directory)
+		}
 	}
 	return SourcePackage{workspace: workspace, Sources: sources, Staged: staged}, nil
 }

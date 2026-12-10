@@ -1,6 +1,9 @@
 package framework
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"slices"
+)
 
 // SkiaUnit is the shared library that holds Skia once for every module
 // that uses it.
@@ -55,4 +58,18 @@ func others() []string {
 		}
 	}
 	return names
+}
+
+// SkiaPackageLink is what a SwiftPM package's Skia target links on Android,
+// where SwiftPM builds the host: Skia's archives as one group, which
+// resolves their references to one another in any order, and the system
+// libraries they use. Every flag passes through -Xlinker, since swiftc
+// moves plain -l options ahead of the group.
+func SkiaPackageLink() []string {
+	var flags []string
+	for _, name := range append(append(slices.Clone(skiaCore), "freetype2"), skiaThirdParty...) {
+		flags = append(flags, "-Xlinker", "-l"+name)
+	}
+	flags = append(append([]string{"-Xlinker", "--start-group"}, flags...), "-Xlinker", "--end-group")
+	return append(flags, "-lvulkan", "-landroid", "-llog", "-lz", "-ldl", "-lm")
 }

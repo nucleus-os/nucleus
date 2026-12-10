@@ -210,8 +210,12 @@ skill and the public API's documentation follow the moved declarations.
 
 Gate: every public interface verifies on both roles and imports only public
 modules and the system; a deliberately added `public` use of an
-implementation type fails the build with both modules named; and the SDK's
-consumer fixtures build against the public modules alone.
+implementation type fails the build with both modules named; the public
+source clients (`PublicSourceContractTests`, compiled outside the `Nucleus`
+package) and the SDK's consumer fixtures build against the public modules
+alone; and every C and C++ entry point a public module reaches keeps C
+linkage names, contains C++ exceptions with `noexcept`, and owns its opaque
+handles, at the shipped libraries' boundaries.
 
 ## Phase 4 — Serve frameworks to editors
 

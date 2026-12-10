@@ -12,10 +12,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nucleus-os/nucleus/collider/internal/android"
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 )
 
 func setupCommand() *cobra.Command {
@@ -26,7 +26,7 @@ func setupCommand() *cobra.Command {
 		Long: "Setup compares this host with the role collider/roles.json declares for it.\n" +
 			"A host that matches builds under the declared keys and can publish; one that\n" +
 			"differs builds under its own toolchains' keys and keeps those results local.\n" +
-			"With --install, setup checks out the root package's local packages that\n" +
+			"With --install, setup checks out the Android package's local packages that\n" +
 			"were never checked out, installs the collider command in ~/.local/bin, and\n" +
 			"on Linux installs the declared packages through apt and the pinned Swift\n" +
 			"toolchain into the account cache. On macOS, select the declared Xcode with\n" +
@@ -79,7 +79,7 @@ func setupCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			for _, path := range swiftpkg.LocalPackages {
+			for _, path := range android.LocalPackages {
 				state := "ok"
 				if slices.Contains(absent, path) {
 					state = "not checked out"
