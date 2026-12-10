@@ -45,7 +45,6 @@ import Testing
     ) throws {
         try author.applyLayout(
             surfaceID: Self.surfaceID, frame: frame,
-            baseSize: GeometrySize(width: frame.width, height: frame.height),
             backingFrame: GeometryRect(x: 0, y: 0, width: frame.width, height: frame.height),
             transition: transition)
     }
@@ -175,5 +174,47 @@ import Testing
         fixture.store.markPresented()
         #expect(results == [.completed])
         #expect(presented(fixture.store, fixture.root, .opacity) == 0)
+    }
+
+    /// The x and y scale of a layer's presented transform.
+    private func presentedScale(_ store: RetainedTreeStore, _ layer: UInt64) -> (Float, Float) {
+        guard case .transform(let m) = store.presentationValue(layerID: layer, keyPath: .transform)
+        else { return (.nan, .nan) }
+        return (m.m[0], m.m[5])
+    }
+
+    @Test func aTileScalesTheNewBufferIntoTheFrameAndTheSnapshotFromItsCapture() throws {
+        let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
+        try fixture.author.beginContentCrossfade(surfaceID: Self.surfaceID, snapshotHandle: 1)
+        let scene = try #require(fixture.author.scene(for: Self.surfaceID))
+        let backing = try #require(scene.backingLayer).rawValue
+        let overlay = try #require(scene.overlaySnapshotLayer).rawValue
+
+        // The client's buffer for the new size has landed, with a 10-point
+        // margin around its window geometry; the motion starts.
+        try fixture.author.applyLayout(
+            surfaceID: Self.surfaceID, frame: GeometryRect(x: 0, y: 0, width: 800, height: 600),
+            backingFrame: GeometryRect(x: -10, y: -10, width: 820, height: 620),
+            transition: .spring(Self.spring, onRest: { _ in }))
+
+        let begin = 10.0
+        for elapsed in [0.0, 0.05, 2.0] {
+            fixture.store.evaluateAnimations(atPresentationNs: ns(begin + elapsed))
+            let width = expected(from: 400, to: 800, elapsed: elapsed)
+            let height = expected(from: 300, to: 600, elapsed: elapsed)
+            // The new buffer fills the eased frame, pinned at its corner, and
+            // reaches identity at rest.
+            let (bx, by) = presentedScale(fixture.store, backing)
+            #expect(abs(Double(bx) - width / 800) < 0.001)
+            #expect(abs(Double(by) - height / 600) < 0.001)
+            #expect(
+                abs(Double(presented(fixture.store, backing, .positionX)) + 10 * width / 800)
+                    < 0.01)
+            // The snapshot starts on exactly the pixels it was taken from.
+            let (ox, oy) = presentedScale(fixture.store, overlay)
+            #expect(abs(Double(ox) - width / 400) < 0.001)
+            #expect(abs(Double(oy) - height / 300) < 0.001)
+            #expect(presented(fixture.store, overlay, .boundsWidth) == 400)
+        }
     }
 }

@@ -223,17 +223,13 @@ final class RouterWindowDriver {
                 let finalRect = PresentationRect(
                     x: plan.targetRect.x, y: plan.targetRect.y,
                     w: Double(plan.targetRect.width), h: Double(plan.targetRect.height))
-                if !window.presentationActor.targetMatches(finalRect) {
-                    if let feeder {
-                        feeder.beginTileTransition(
-                            window: window,
-                            finalRect: finalRect,
-                            slotGeneration: slot)
-                    } else {
-                        window.beginTileMotion(
-                            finalRect: finalRect,
-                            slotGeneration: slot)
-                    }
+                if let feeder {
+                    feeder.beginTileTransition(
+                        window: window,
+                        finalRect: finalRect,
+                        slotGeneration: slot)
+                } else {
+                    window.requestTileMotion(finalRect: finalRect, slotGeneration: slot)
                 }
             }
             toplevelState[toplevel.id]?.pendingPlan = nil
@@ -293,7 +289,6 @@ final class RouterWindowDriver {
                 y = rect.y
             }
             // A freshly-mapped toplevel takes keyboard focus.
-            wm.server.windows.focus(id: entry.windowID)
             seatDriver.setKeyboardFocus(toSurfaceId: surfaceID)
         }
         // The visible content sits at the negated xdg window-geometry origin within
@@ -311,6 +306,13 @@ final class RouterWindowDriver {
         let frameH = UInt32(max(1, Double(contentH) + insets.vertical))
         let committedFrame = WindowRect(x: x, y: y, width: frameW, height: frameH)
         window.acceptCommittedFrame(committedFrame)
+        // A buffer answering a tile starts its motion, or dissolves the pre-tile
+        // snapshot of a motion already under way.
+        if let acceptedConfigure,
+            window.noteContentCommitted(acknowledgingSlot: acceptedConfigure.slotGeneration)
+        {
+            RenderBridge.requestFrame(server: server, forWindowID: window.id)
+        }
         // Do not let an older acknowledged commit erase a newer configure request.
         // Requested and committed geometry converge only once the configure queue
         // has drained; presentation remains a third, independently sampled state.
@@ -337,7 +339,9 @@ final class RouterWindowDriver {
                 y: y,
                 width: Double(frameW),
                 height: Double(frameH))
-        } else if acceptedConfigure?.layoutTransitionID == 0 {
+        } else if acceptedConfigure?.layoutTransitionID == 0, !window.hasActiveTileMotion() {
+            // A configure without a layout transition lands its frame at once; a
+            // state-only configure acked during a tile leaves the tile's motion.
             window.seedPresentationActorToRect(
                 PresentationRect(x: x, y: y, w: Double(frameW), h: Double(frameH)),
                 slotGeneration: acceptedConfigure?.slotGeneration
@@ -412,7 +416,6 @@ final class RouterWindowDriver {
     func activateSurfaceImpl(surfaceId: UInt32) {
         guard let windowID = windowID(forSurfaceId: surfaceId) else { return }
         server.windows.raise(id: windowID)
-        server.windows.focus(id: windowID)
         seatDriver.setKeyboardFocus(toSurfaceId: surfaceId)
     }
 
@@ -489,14 +492,15 @@ final class RouterWindowDriver {
         activateSurfaceImpl(surfaceId: surfaceId)
     }
 
-    /// Publish keyboard-focus activation state after the focus
-    /// resolver has already sent wl_keyboard enter/leave. This intentionally avoids
-    /// `seatDriver.setKeyboardFocus` so the wire seat events are not duplicated.
+    /// Make the model's focused window follow a keyboard-focus change the seat
+    /// driver made, and reconfigure the toplevels whose `activated` state changed.
     func publishKeyboardFocus(oldSurfaceId: UInt32, newSurfaceId: UInt32) {
         let oldToplevel = toplevel(forSurfaceId: oldSurfaceId)
         let newToplevel = toplevel(forSurfaceId: newSurfaceId)
         if let windowID = windowID(forSurfaceId: newSurfaceId) {
             server.windows.focus(id: windowID)
+        } else if newSurfaceId == 0 {
+            server.windows.clearFocus()
         }
         if oldSurfaceId != newSurfaceId {
             oldToplevel?.xdgSurface?.configureToplevel(initial: false)
@@ -599,29 +603,50 @@ final class RouterWindowDriver {
         UInt64(server.window(id: id)?.surfaceObjectId ?? 0)
     }
 
-    /// Minimize the model window: hide it from the scene (`visibleInScene` → false)
-    /// and from input. Returns whether the state changed (so the caller clears
-    /// seat focus + requests a frame only when it did). xdg has no minimized
+    /// Minimize the model window, with every consequence: it leaves the scene
+    /// and input on the next frame, and when it held keyboard focus the
+    /// frontmost window that can take focus gets it. Every minimize — the
+    /// traffic light, the window menu, the client's own request, a taskbar —
+    /// comes here. Returns whether the state changed. xdg has no minimized
     /// configure, so the client is not told.
+    @discardableResult
     func minimize(windowId id: UInt64) -> Bool {
         guard let window = server.window(id: id),
             window.mapped, !window.minimized
         else { return false }
         window.minimized = true
+        if seatDriver.focusedSurfaceId != 0,
+            windowID(forSurfaceId: seatDriver.focusedSurfaceId) == id
+        {
+            seatDriver.setKeyboardFocus(toSurfaceId: nextFocusSurface())
+        }
+        host.inputHost?.dispatch.retargetPointer()
+        RenderBridge.requestFrame(server: server, forWindowID: id)
         return true
     }
 
-    /// Un-minimize the model window: restore it to the scene and to input. Returns
-    /// whether the state changed, so the caller re-renders only when it did. The
-    /// symmetric counterpart to `minimize`; without it a foreign-toplevel
-    /// `unset_minimized`/`activate` on a minimized window would be a permanent
-    /// dead-end (the window stays `visibleInScene()==false` forever).
+    /// Restore a minimized window to the scene and to input on the next frame.
+    /// Returns whether the state changed.
     @discardableResult
     func unminimize(windowId id: UInt64) -> Bool {
         guard let window = server.window(id: id), window.minimized
         else { return false }
         window.minimized = false
+        RenderBridge.requestFrame(server: server, forWindowID: id)
         return true
+    }
+
+    /// The root surface of the frontmost application window that can take
+    /// keyboard focus, or 0.
+    private func nextFocusSurface() -> UInt32 {
+        for window in server.windows.windowsFrontToBack
+        where (window.source == .xdg || window.source == .xwayland)
+            && window.eligibleForInput() && window.wantsKeyboardFocus
+            && window.surfaceObjectId != 0
+        {
+            return window.surfaceObjectId
+        }
+        return 0
     }
 
     /// Whether `windowId` can begin a compositor-driven interactive move/resize:
@@ -729,7 +754,7 @@ final class RouterWindowDriver {
     }
 
     func foreignSetMinimized(windowID: UInt64, _ on: Bool) {
-        if on { _ = minimize(windowId: windowID) } else { unminimize(windowId: windowID) }
+        if on { minimize(windowId: windowID) } else { unminimize(windowId: windowID) }
     }
 }
 
@@ -754,11 +779,8 @@ extension RouterWindowDriver: XdgShellDelegate {
         case .setFullscreen(let on, let outputID):
             setFullscreen(on, for: toplevel, outputID: outputID)
         case .setMinimized:
-            guard let id = toplevelState[toplevel.id]?.windowID,
-                minimize(windowId: id)
-            else { return }
-            seatDriver.setKeyboardFocus(toSurfaceId: 0)
-            RenderBridge.requestFrame(server: server, forWindowID: id)
+            guard let id = toplevelState[toplevel.id]?.windowID else { return }
+            minimize(windowId: id)
         case .setMinSize, .setMaxSize:
             // XDG size hints constrain future client-chosen sizes. They are
             // validated and retained by XdgToplevel; server configure policy does

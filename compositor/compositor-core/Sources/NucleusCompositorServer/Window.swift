@@ -248,6 +248,12 @@ package func renderRectsNearlyEqual(_ a: PresentationRect, _ b: PresentationRect
     abs(a.x - b.x) < 0.01 && abs(a.y - b.y) < 0.01 && abs(a.w - b.w) < 0.01 && abs(a.h - b.h) < 0.01
 }
 
+/// Seconds from frame target `start` to frame target `end`, zero when `end`
+/// comes first: outputs aim at their own targets, so they arrive in any order.
+private func secondsElapsed(from start: UInt64, to end: UInt64) -> Double {
+    end > start ? Double(end - start) / 1_000_000_000 : 0
+}
+
 /// Compositor-owned presentation timing for the tiling spring and closing fade.
 package enum PresentationTiming {
     /// The tiling spring: critically damped at 26 rad/s, which settles a
@@ -262,26 +268,45 @@ package enum PresentationTiming {
     /// After motion comes to rest, how long (seconds) to wait for an unresponsive
     /// client's final buffer before settling on whatever size it last committed.
     package static let tileSettleGraceSeconds: Double = 0.5
+    /// How long (seconds) a tile waits for the client's buffer at the new size
+    /// before the motion starts without it.
+    package static let tileResponseDeadlineSeconds: Double = 0.15
     /// Duration of the compositor-owned closing fade.
     package static let closingFadeSeconds: Double = 0.18
 }
 
+/// A tile the client has been configured for. Its motion waits for the
+/// client's buffer at the new size, so the motion starts from content that
+/// already fits where the window is going, or for the response deadline.
+package struct PendingTileMotion: Sendable, Equatable {
+    package let finalRect: PresentationRect
+    /// The configure slot that asked the client for the new size.
+    package let slotGeneration: UInt64
+    /// The first frame target after the request: the deadline counts from it.
+    package var firstFrameNs: UInt64?
+}
+
 /// One tiling action. The model frame moves to `finalRect` at once; the scene
 /// author eases every window layer there with the tiling spring, continuing
-/// from whatever an interrupted motion presented, and the client is asked for
-/// the final size while its buffer scales onto the eased frame.
+/// from whatever an interrupted motion presented, scaling the live content
+/// with the frame, and dissolving the pre-tile snapshot once the client's
+/// buffer at the new size has landed.
 package struct TileMotion: Sendable, Equatable {
     package let generation: UInt64
     package let finalRect: PresentationRect
-    /// The slot generation when the motion began. The slot advances when the client
-    /// commits an acked configure, so `currentSlotGeneration` moving past this means
-    /// the client has committed a buffer in response to the tile.
-    package let startSlotGeneration: UInt64
+    /// The configure slot that asked the client for the new size.
+    package let slotGeneration: UInt64
     /// Everything the window's layers may cover while easing: the union of the
     /// frames of every motion this one interrupted, and its target. Output
     /// membership and frame-callback visibility read it, since the presented
     /// frame lives only in the renderer.
     package let extent: PresentationRect
+    /// Whether the client's buffer answering this tile has landed.
+    package var contentLanded = false
+    /// Whether the scene has begun dissolving the pre-tile snapshot into that
+    /// buffer, and whether the dissolve has presented its last frame.
+    package var dissolveAuthored = false
+    package var dissolveFinished = false
     /// Whether the scene has authored the springs toward `finalRect`.
     package var authored = false
     /// Whether the springs have presented their last frame.
@@ -375,6 +400,8 @@ package struct WindowPresentationActor: Sendable {
     package var modelRect: PresentationRect = .init()
     /// The tiling motion in flight, or nil when settled or snapped.
     package var tileMotion: TileMotion?
+    /// A tile waiting for the client's buffer before its motion starts.
+    package var pendingTileMotion: PendingTileMotion?
     /// Last configure slot that reached the latch/ack path.
     package var latestLatchedSlotGeneration: UInt64 = 0
     /// Current presentation target slot; may lead the latched slot.
@@ -399,19 +426,24 @@ package struct WindowPresentationActor: Sendable {
         modelRect = rect
         currentSlotGeneration = slotGeneration
         tileMotion = nil
+        pendingTileMotion = nil
     }
 
     /// Move the model frame to `finalRect` and begin a tiling motion toward it.
-    package mutating func beginTileMotion(finalRect: PresentationRect, slotGeneration: UInt64) {
+    package mutating func beginTileMotion(
+        finalRect: PresentationRect, slotGeneration: UInt64, contentLanded: Bool = false
+    ) {
         ensureInitialized(fallback: finalRect)
         let swept = (tileMotion?.extent ?? modelRect).union(finalRect)
         currentSlotGeneration = slotGeneration
         modelRect = finalRect
+        pendingTileMotion = nil
         tileMotion = TileMotion(
             generation: nextMotionGeneration,
             finalRect: finalRect,
-            startSlotGeneration: slotGeneration,
-            extent: swept)
+            slotGeneration: slotGeneration,
+            extent: swept,
+            contentLanded: contentLanded)
         nextMotionGeneration &+= 1
     }
 
@@ -436,19 +468,19 @@ package struct WindowPresentationActor: Sendable {
         tileMotion = nil
     }
 
-    /// Drop an in-flight tile motion. Used on unmap/close so a closing window does
-    /// not keep settling its frame.
+    /// Drop an in-flight or waiting tile motion. Used on unmap/close so a
+    /// closing window does not keep settling its frame.
     package mutating func cancelTileMotion() {
         tileMotion = nil
+        pendingTileMotion = nil
     }
 
-    package func hasActiveTileMotion() -> Bool { tileMotion != nil }
+    package func hasActiveTileMotion() -> Bool { tileMotion != nil || pendingTileMotion != nil }
 
-    /// Whether a tile motion is already in flight toward (approximately) `rect`.
-    /// A redundant re-present for the same target must NOT restart the motion.
-    package func tileMotionTargetsRect(_ rect: PresentationRect) -> Bool {
-        guard let motion = tileMotion else { return false }
-        return renderRectsNearlyEqual(motion.finalRect, rect)
+    /// Where the window's tiling is headed: the waiting tile's target, else the
+    /// motion's, else the model frame.
+    package func tileTarget() -> PresentationRect {
+        pendingTileMotion?.finalRect ?? tileMotion?.finalRect ?? modelRect
     }
 
     package func targetMatches(_ rect: PresentationRect) -> Bool {
@@ -486,6 +518,7 @@ package struct WindowPresentationActor: Sendable {
         modelRect = frozenRect
         initialized = true
         tileMotion = nil
+        pendingTileMotion = nil
         mapState = .closing
         return (generation, replaced)
     }
@@ -772,13 +805,104 @@ package final class Window {
         presentationActor.snapTo(rect, slotGeneration: slotGeneration)
     }
 
-    /// Move to `finalRect` with the tiling spring. The compositor owns the motion;
-    /// the client is asked for the final size and its buffer is scaled onto the
-    /// eased frame. A redundant re-present for the same target leaves the motion
-    /// in flight untouched.
+    /// Move to `finalRect` with the tiling spring at once. The compositor owns
+    /// the motion; the live content scales with the eased frame. A redundant
+    /// re-present for the same target leaves the motion in flight untouched.
     package func beginTileMotion(finalRect: PresentationRect, slotGeneration: UInt64) {
-        if presentationActor.tileMotionTargetsRect(finalRect) { return }
+        if renderRectsNearlyEqual(presentationActor.tileTarget(), finalRect),
+            presentationActor.hasActiveTileMotion()
+        {
+            return
+        }
         presentationActor.beginTileMotion(finalRect: finalRect, slotGeneration: slotGeneration)
+    }
+
+    /// Tile to `finalRect` once the client, asked for the new size by the
+    /// configure of `slotGeneration`, commits a buffer at it, or after the
+    /// response deadline. Returns false, changing nothing, when the window is
+    /// already headed there.
+    @discardableResult
+    package func requestTileMotion(finalRect: PresentationRect, slotGeneration: UInt64) -> Bool {
+        if renderRectsNearlyEqual(presentationActor.tileTarget(), finalRect) { return false }
+        presentationActor.pendingTileMotion = PendingTileMotion(
+            finalRect: finalRect, slotGeneration: slotGeneration)
+        return true
+    }
+
+    /// The client committed a buffer applying the configure of
+    /// `slotGeneration`, which answers every tile configured up to it. A waiting
+    /// tile's motion starts, aimed at the size the client chose; a motion in
+    /// flight dissolves its snapshot into the buffer. Returns whether either
+    /// happened.
+    @discardableResult
+    package func noteContentCommitted(acknowledgingSlot slotGeneration: UInt64) -> Bool {
+        let committed = committedFrameSize()
+        if let pending = presentationActor.pendingTileMotion,
+            slotGeneration >= pending.slotGeneration
+        {
+            presentationActor.beginTileMotion(
+                finalRect: PresentationRect(
+                    x: pending.finalRect.x, y: pending.finalRect.y,
+                    w: committed.w, h: committed.h),
+                slotGeneration: pending.slotGeneration,
+                contentLanded: true)
+            return true
+        }
+        if var motion = presentationActor.tileMotion, !motion.contentLanded,
+            slotGeneration >= motion.slotGeneration
+        {
+            motion.contentLanded = true
+            presentationActor.tileMotion = motion
+            return true
+        }
+        return false
+    }
+
+    /// Start a waiting tile whose client missed the response deadline, for the
+    /// frame aimed at `nanoseconds`. Returns whether a tile is still waiting.
+    @discardableResult
+    package func startDueTileMotion(atNanoseconds nanoseconds: UInt64) -> Bool {
+        guard var pending = presentationActor.pendingTileMotion else { return false }
+        guard let first = pending.firstFrameNs else {
+            pending.firstFrameNs = nanoseconds
+            presentationActor.pendingTileMotion = pending
+            return true
+        }
+        guard
+            secondsElapsed(from: first, to: nanoseconds)
+                >= PresentationTiming.tileResponseDeadlineSeconds
+        else { return true }
+        presentationActor.beginTileMotion(
+            finalRect: pending.finalRect, slotGeneration: pending.slotGeneration)
+        return false
+    }
+
+    /// The motion whose snapshot should now dissolve into the client's new
+    /// buffer, by generation. Returned once per motion: the caller authors the
+    /// dissolve and reports its end to `noteTileSnapshotDissolved`.
+    package func takeTileSnapshotDissolve() -> UInt64? {
+        guard case .tile = presentationActor.transition,
+            let motion = presentationActor.tileMotion,
+            motion.contentLanded, !motion.dissolveAuthored
+        else { return nil }
+        presentationActor.tileMotion?.dissolveAuthored = true
+        return motion.generation
+    }
+
+    /// The dissolve of motion `generation` presented its last frame. A
+    /// superseded motion's report is ignored.
+    package func noteTileSnapshotDissolved(generation: UInt64) {
+        guard presentationActor.tileMotion?.generation == generation else { return }
+        presentationActor.tileMotion?.dissolveFinished = true
+    }
+
+    /// The client's committed content with the server-drawn chrome around it:
+    /// the outer frame its buffer fills.
+    package func committedFrameSize() -> RenderSize {
+        let insets = chromeInsets
+        return RenderSize(
+            w: committedLogicalSize.w + insets.horizontal,
+            h: committedLogicalSize.h + insets.vertical)
     }
 
     package func hasActiveTileMotion() -> Bool { presentationActor.hasActiveTileMotion() }
@@ -850,10 +974,11 @@ package final class Window {
 
     /// The model opacity of the transient snapshot overlay. A close fades the
     /// entire root, so its frozen overlay stays opaque within that root; a tile
-    /// dissolves the snapshot over live client content as the frame eases.
+    /// dissolves the snapshot once the client's buffer at the new size has
+    /// landed, and covers the stale buffer until then.
     package func transitionOverlayOpacity() -> Double {
         switch presentationActor.transition {
-        case .tile: 0
+        case .tile: presentationActor.tileMotion?.contentLanded == true ? 0 : 1
         case .closing, nil: 1
         }
     }
@@ -867,47 +992,41 @@ package final class Window {
 
     /// Settle the tile motion once its springs have rested and the client's
     /// buffer has landed, or after the grace backstop, for the frame aimed at
-    /// `nanoseconds`. Returns whether the motion is still in flight.
+    /// `nanoseconds`. Returns whether a tile is still in flight or waiting.
     @discardableResult
     package func settleTileMotion(atNanoseconds nanoseconds: UInt64) -> Bool {
+        let waiting = presentationActor.pendingTileMotion != nil
         guard var motion = presentationActor.tileMotion, motion.rested else {
-            return presentationActor.tileMotion != nil
+            return presentationActor.hasActiveTileMotion()
         }
         let restedAt = motion.restedAtNs ?? nanoseconds
         if motion.restedAtNs == nil {
             motion.restedAtNs = nanoseconds
             presentationActor.tileMotion = motion
         }
-        // The client was asked for the final size at tile start; settle once its
-        // crisp native buffer has committed (committed ≈ final, transform on
-        // identity) or after a grace period for an unresponsive client.
-        let committed = logicalSize()
-        let reachedFinal =
-            abs(committed.w - motion.finalRect.w) < PresentationTiming.tileSettleEps
-            && abs(committed.h - motion.finalRect.h) < PresentationTiming.tileSettleEps
         let graceExpired =
-            Double(nanoseconds &- restedAt) / 1_000_000_000
+            secondsElapsed(from: restedAt, to: nanoseconds)
             > PresentationTiming.tileSettleGraceSeconds
-        // Whether the client has committed a buffer in response to the tile
-        // configure. Until it has, `committed` is the stale PRE-tile extent.
-        let clientResponded =
-            presentationActor.currentSlotGeneration != motion.startSlotGeneration
-        if reachedFinal || (clientResponded && graceExpired) {
-            // Land on the client's ACTUAL committed size at the final tile origin
-            // (not the requested tile size) so the published presented/base scale
-            // lands on identity — a client that quantizes or ignores the resize
-            // would otherwise render soft forever.
+        let snapshotShown: Bool
+        if case .tile = presentationActor.transition {
+            snapshotShown = !motion.dissolveFinished
+        } else {
+            snapshotShown = false
+        }
+        if motion.contentLanded, !snapshotShown {
+            // Land on the frame the client's buffer fills at the final origin, so
+            // a client that quantizes or ignores the size renders at identity.
+            let committed = committedFrameSize()
             presentationActor.settleTileMotion(
                 PresentationRect(
                     x: motion.finalRect.x, y: motion.finalRect.y, w: committed.w, h: committed.h))
-            return false
+            return waiting
         }
-        if graceExpired {
-            // The client never committed a tile-response buffer within the grace
-            // window; stay on the requested tile size and let the post-settle
-            // frame track the client's buffer (crisp) when it commits.
+        if graceExpired, !motion.contentLanded {
+            // The client never answered; stay on the requested frame and let the
+            // frame after settle track its buffer when it commits.
             presentationActor.settleTileMotion(motion.finalRect)
-            return false
+            return waiting
         }
         return true
     }

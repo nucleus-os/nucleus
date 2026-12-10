@@ -193,22 +193,20 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     }
 
     /// Capture the accepted live content, atomically replace any old overlay,
-    /// install the new model generation, and begin the tile spring. Capture is
-    /// synchronous and renderer-owned, so a client-content replacement after this
-    /// call cannot mutate the transition image.
+    /// install the new model generation, and request the tile: its spring
+    /// starts once the client's buffer at the new size lands, or at the
+    /// response deadline. Capture is synchronous and renderer-owned, so a
+    /// client-content replacement after this call cannot mutate the transition
+    /// image.
     func beginTileTransition(
         window: Window,
         finalRect: PresentationRect,
         slotGeneration: UInt64,
         iosurfaceID explicitIOSurfaceID: UInt32? = nil
     ) {
-        guard !window.presentationActor.targetMatches(finalRect) else { return }
-        defer {
-            window.beginTileMotion(
-                finalRect: finalRect,
-                slotGeneration: slotGeneration)
-            RenderBridge.requestFrame(server: server, forWindowID: window.id)
-        }
+        guard window.requestTileMotion(finalRect: finalRect, slotGeneration: slotGeneration)
+        else { return }
+        RenderBridge.requestFrame(server: server, forWindowID: window.id)
         guard window.surfaceObjectId != 0,
             let service = renderService,
             let iosurfaceID = explicitIOSurfaceID
@@ -703,8 +701,19 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             } else {
                 hadTileTransition = false
             }
+            window.startDueTileMotion(atNanoseconds: predictedPresentNs)
             let tileInFlight = window.settleTileMotion(atNanoseconds: predictedPresentNs)
             if tileInFlight { anyInFlight = true }
+            if let generation = window.takeTileSnapshotDissolve() {
+                authoring("dissolve tile snapshot", surfaceID: surfaceID) {
+                    try author.dissolveSnapshot(surfaceID: surfaceID, spring: Self.tileSpring) {
+                        [weak self, weak window] _ in
+                        guard let self, let window else { return }
+                        window.noteTileSnapshotDissolved(generation: generation)
+                        RenderBridge.requestFrame(server: self.server, forWindowID: window.id)
+                    }
+                }
+            }
             let transition: WindowLayoutTransition
             if let generation = window.unauthoredTileMotion() {
                 window.markTileMotionAuthored()
@@ -729,7 +738,6 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             // redundant per-output calls of this walk collapse to one diff.
             updateSurfaceMembership(
                 window: window, x: extent.x, y: extent.y, w: extent.w, h: extent.h)
-            let base = window.logicalSize()
             let buffer = window.committedBufferSize
             let offset = window.contentOffsetInSlot
             let insets = window.chromeInsets
@@ -738,9 +746,6 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                     surfaceID: surfaceID,
                     // The model outer frame (root authored crisp at this size).
                     frame: GeometryRect(x: model.x, y: model.y, width: model.w, height: model.h),
-                    // The client's committed visible extent — the only layer carrying the
-                    // model/base scale, so it settles to identity.
-                    baseSize: GeometrySize(width: max(1, base.w), height: max(1, base.h)),
                     // The full committed buffer, shifted by the negated geometry origin so
                     // the visible sub-rect aligns with the content viewport.
                     backingFrame: GeometryRect(

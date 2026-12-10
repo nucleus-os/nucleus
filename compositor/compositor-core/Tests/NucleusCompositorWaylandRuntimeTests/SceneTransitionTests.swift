@@ -180,12 +180,18 @@ struct NucleusCompositorTransitionStressTests {
         let firstGeneration = try #require(
             window.activeTransitionGeneration())
         #expect(renderService.liveSnapshotCount == 1)
-        // The springs have rested but the client has not answered the tile, so the
-        // motion waits on its buffer.
+        // Until the client answers, the tile waits and nothing moves.
         #expect(
             feeder.authorFrame(
                 outputID: 1,
                 predictedPresentNs: 20_000_000_000))
+        #expect(
+            sink.transactions.flatMap(\.animationsAdded).allSatisfy {
+                $0.animation.keyPath != .boundsW
+            })
+        // The client commits its buffer at the new size: the motion starts.
+        window.committedLogicalSize = RenderSize(w: 800, h: 600)
+        #expect(window.noteContentCommitted(acknowledgingSlot: 2))
         #expect(
             feeder.authorFrame(
                 outputID: 1,
@@ -216,6 +222,7 @@ struct NucleusCompositorTransitionStressTests {
                 generation: firstGeneration) == nil)
 
         window.committedLogicalSize = RenderSize(w: 600, h: 450)
+        #expect(window.noteContentCommitted(acknowledgingSlot: 3))
         var predicted = UInt64(20_100_000_000)
         var inFlight = true
         while inFlight {

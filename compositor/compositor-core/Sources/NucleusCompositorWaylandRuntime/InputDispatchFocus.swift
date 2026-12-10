@@ -56,23 +56,8 @@ extension InputDispatch {
     }
 
     package func setKeyboardFocusSurface(_ surfaceID: UInt64) {
-        if lockBlocks(surfaceID) { return }
-        let old = keyboardFocusID()
-        if old == surfaceID { return }
-        seatFocus.setKeyboardFocus(surfaceID: surfaceID)
-        if surfaceID != 0, let wd = windowDriver {
-            let windowID = wd.windowId(forSurfaceId: UInt32(truncatingIfNeeded: surfaceID))
-            if windowID != 0 {
-                host.server.windows.focus(id: windowID)
-            }
-        }
-        if old != 0 { seatDelivery.keyboardLeave(surfaceID: old) }
-        if surfaceID != 0 { seatDelivery.keyboardEnter(surfaceID: surfaceID) }
-        // Re-drive xdg activation for the focus change (model focus + configure; the
-        // seat enter/leave above already delivered the wl_keyboard transition).
-        windowDriver?.publishKeyboardFocus(
-            oldSurfaceId: UInt32(truncatingIfNeeded: old),
-            newSurfaceId: UInt32(truncatingIfNeeded: surfaceID))
+        host.runtime?.seatDriver.setKeyboardFocus(
+            toSurfaceId: UInt32(truncatingIfNeeded: surfaceID))
     }
 
 }

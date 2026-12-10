@@ -79,7 +79,7 @@ extension InputDispatch {
                         surfaceId: UInt32(truncatingIfNeeded: chrome.surfaceID))
                 }
             case .minimizeButton:
-                _ = windowDriver?.minimize(windowId: armed.windowID)
+                windowDriver?.minimize(windowId: armed.windowID)
             default:
                 break
             }

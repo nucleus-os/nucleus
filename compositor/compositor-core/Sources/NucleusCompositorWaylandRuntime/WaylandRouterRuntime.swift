@@ -32,7 +32,8 @@ package final class WaylandRouterRuntime {
     // Drivers — strong-held (the protocol impls reference them weakly). The window
     // driver is reachable so the input-bridge crossings can drive imperative window
     // commands (focus/maximize/fullscreen/close) by surface id.
-    private let seatDriver: RouterSeatDriver
+    /// The one owner of keyboard focus.
+    let seatDriver: RouterSeatDriver
     let windowDriver: RouterWindowDriver
     /// Drives the Swift window model for router-attached Xwayland windows. Reachable
     /// so the XWm-sink crossings (RouterXwaylandBridge) can drive it by window id.
@@ -125,7 +126,7 @@ package final class WaylandRouterRuntime {
 
         // Drivers.
         let seatDriver = RouterSeatDriver(
-            seat: seat, compositor: compositor, server: host.server)
+            seat: seat, compositor: compositor, host: host)
         let windowDriver = RouterWindowDriver(
             seatDriver: seatDriver, compositor: compositor, feeder: feeder,
             host: host)

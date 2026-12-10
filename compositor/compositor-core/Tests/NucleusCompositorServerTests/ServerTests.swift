@@ -707,8 +707,6 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     let start = PresentationRect(x: 0, y: 0, w: 400, h: 300)
     let final = PresentationRect(x: 200, y: 100, w: 800, h: 600)
     window.seedPresentationActorToRect(start, slotGeneration: 1)
-    // The client commits the requested final size in response to the tile.
-    window.committedLogicalSize = RenderSize(w: 800, h: 600)
     window.beginTileMotion(finalRect: final, slotGeneration: 2)
 
     // Input and layout read the model, which leads the springs.
@@ -719,7 +717,10 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     window.markTileMotionAuthored()
     #expect(window.unauthoredTileMotion() == nil)
 
-    // Until the springs report rest, the motion is in flight.
+    // The client answers the tile at the requested size; until the springs report
+    // rest, the motion is in flight.
+    window.committedLogicalSize = RenderSize(w: 800, h: 600)
+    #expect(window.noteContentCommitted(acknowledgingSlot: 2))
     #expect(window.settleTileMotion(atNanoseconds: 1_000))
     window.noteTileMotionRested(generation: generation!)
     #expect(!window.settleTileMotion(atNanoseconds: 2_000))
@@ -765,30 +766,105 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     window.beginTileMotion(finalRect: final, slotGeneration: 3)
     #expect(window.unauthoredTileMotion() == nil)
     #expect(window.presentationActor.tileMotion?.generation == generation)
-    #expect(window.presentationActor.tileMotion?.startSlotGeneration == 2)
+    #expect(window.presentationActor.tileMotion?.slotGeneration == 2)
 }
 
 @MainActor
-@Test func tileMotionGraceBackstopSettlesOnCommittedForResponsiveClient() {
+@Test func aTileWaitsForTheClientsBufferAndMovesToTheSizeItChose() throws {
+    let window = Window(id: 1, source: .xdg)
+    let start = PresentationRect(x: 0, y: 0, w: 400, h: 300)
+    window.seedPresentationActorToRect(start, slotGeneration: 1)
+    let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
+    #expect(window.requestTileMotion(finalRect: final, slotGeneration: 2))
+    // Asked again for the same target, the waiting tile is left alone.
+    #expect(!window.requestTileMotion(finalRect: final, slotGeneration: 3))
+
+    // Nothing moves while the client renders the new size.
+    #expect(window.hasActiveTileMotion())
+    #expect(window.targetRenderRect() == start)
+    #expect(window.unauthoredTileMotion() == nil)
+    // A commit applying an older configure does not answer it.
+    #expect(!window.noteContentCommitted(acknowledgingSlot: 1))
+
+    // The client quantized its size; the motion aims at what it committed.
+    window.committedLogicalSize = RenderSize(w: 770, h: 600)
+    #expect(window.noteContentCommitted(acknowledgingSlot: 2))
+    #expect(window.targetRenderRect() == PresentationRect(x: 0, y: 0, w: 770, h: 600))
+    let generation = try #require(window.unauthoredTileMotion())
+    window.markTileMotionAuthored()
+
+    // No snapshot to dissolve: the motion settles as soon as its springs rest.
+    window.noteTileMotionRested(generation: generation)
+    #expect(!window.settleTileMotion(atNanoseconds: 1_000))
+    #expect(window.targetRenderRect() == PresentationRect(x: 0, y: 0, w: 770, h: 600))
+}
+
+@MainActor
+@Test func aTileStartsWithoutAnUnresponsiveClientAtTheDeadline() {
     let window = Window(id: 1, source: .xdg)
     window.seedPresentationActorToRect(
         PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    // The client quantized its size (committed a nearby-but-different extent) and
-    // responded to the tile configure.
-    window.committedLogicalSize = RenderSize(w: 770, h: 600)
     let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
-    window.beginTileMotion(finalRect: final, slotGeneration: 2)
-    window.presentationActor.currentSlotGeneration = 3
-    window.noteTileMotionRested(generation: window.unauthoredTileMotion()!)
+    window.requestTileMotion(finalRect: final, slotGeneration: 2)
 
-    let rest: UInt64 = 1_000_000_000
-    #expect(window.settleTileMotion(atNanoseconds: rest))
-    #expect(window.settleTileMotion(atNanoseconds: rest + 400_000_000))
-    #expect(!window.settleTileMotion(atNanoseconds: rest + 600_000_000))
-    let settled = window.targetRenderRect()
-    // Lands on the committed size at the final origin → identity model/base scale.
-    #expect(abs(settled.w - 770) < 0.5 && abs(settled.h - 600) < 0.5)
-    #expect(settled.x == 0 && settled.y == 0)
+    let first: UInt64 = 5_000_000_000
+    #expect(window.startDueTileMotion(atNanoseconds: first))
+    // Another output's earlier target does not count as time passing.
+    #expect(window.startDueTileMotion(atNanoseconds: first - 8_000_000))
+    #expect(window.startDueTileMotion(atNanoseconds: first + 140_000_000))
+    #expect(window.unauthoredTileMotion() == nil)
+
+    #expect(!window.startDueTileMotion(atNanoseconds: first + 150_000_000))
+    #expect(window.targetRenderRect() == final)
+    #expect(window.unauthoredTileMotion() != nil)
+    #expect(window.presentationActor.tileMotion?.contentLanded == false)
+}
+
+@MainActor
+@Test func theSnapshotDissolvesOnceTheBufferLandsAndSettleWaitsForIt() throws {
+    let window = Window(id: 1, source: .xdg)
+    window.mapped = true
+    window.seedPresentationActorToRect(
+        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
+    let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
+    window.requestTileMotion(finalRect: final, slotGeneration: 2)
+    window.installTileCrossfade(snapshotHandle: 7)
+    // The snapshot covers the stale buffer until the client's new one lands.
+    #expect(window.transitionOverlayOpacity() == 1)
+    #expect(window.takeTileSnapshotDissolve() == nil)
+
+    window.committedLogicalSize = RenderSize(w: 800, h: 600)
+    window.noteContentCommitted(acknowledgingSlot: 2)
+    #expect(window.transitionOverlayOpacity() == 0)
+    let motion = try #require(window.unauthoredTileMotion())
+    window.markTileMotionAuthored()
+    #expect(window.takeTileSnapshotDissolve() == motion)
+    #expect(window.takeTileSnapshotDissolve() == nil)
+
+    // The springs rest before the dissolve ends: the motion waits for it.
+    window.noteTileMotionRested(generation: motion)
+    #expect(window.settleTileMotion(atNanoseconds: 1_000))
+    window.noteTileSnapshotDissolved(generation: motion)
+    #expect(!window.settleTileMotion(atNanoseconds: 2_000))
+}
+
+@MainActor
+@Test func aBufferLandingMidMotionDissolvesTheSnapshotThen() {
+    let window = Window(id: 1, source: .xdg)
+    window.mapped = true
+    window.seedPresentationActorToRect(
+        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
+    window.requestTileMotion(
+        finalRect: PresentationRect(x: 0, y: 0, w: 800, h: 600), slotGeneration: 2)
+    window.installTileCrossfade(snapshotHandle: 7)
+    window.startDueTileMotion(atNanoseconds: 0)
+    window.startDueTileMotion(atNanoseconds: 200_000_000)
+    #expect(window.presentationActor.tileMotion != nil)
+    #expect(window.takeTileSnapshotDissolve() == nil)
+
+    window.committedLogicalSize = RenderSize(w: 800, h: 600)
+    #expect(window.noteContentCommitted(acknowledgingSlot: 2))
+    #expect(window.takeTileSnapshotDissolve() != nil)
 }
 
 @MainActor
@@ -808,19 +884,6 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     #expect(!window.settleTileMotion(atNanoseconds: rest + 600_000_000))
     // No client response → stay on the requested final size, not the stale 400×300.
     #expect(window.targetRenderRect() == final)
-}
-
-@MainActor
-@Test func tileCrossfadeOverlayFadesToZeroInTheModel() {
-    let window = Window(id: 1, source: .xdg)
-    window.mapped = true
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    #expect(window.transitionOverlayOpacity() == 1)
-    // The overlay's model opacity is its end state; the scene author springs the
-    // presented opacity there with the motion.
-    window.installTileCrossfade(snapshotHandle: 7)
-    #expect(window.transitionOverlayOpacity() == 0)
 }
 
 @MainActor

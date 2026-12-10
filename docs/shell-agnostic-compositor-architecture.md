@@ -138,6 +138,26 @@ their menu address; nothing in the compositor consumes it. If a shell wants to d
 global menu, exposing the per-window appmenu D-Bus address to shell clients (a new
 `ext`/`foreign` surface carrying it) is a future *additive* feature — not compositor chrome.
 
+## Focus, minimize, and tiling
+
+- **One keyboard-focus owner.** Every focus change (a window mapping, a click, a shell
+  activation, a minimize, the session lock) goes through `RouterSeatDriver`. The seat
+  focus in `NucleusCompositorServer` is the only stored focus; the driver keeps the model's
+  focused window, the `wl_keyboard` leave/enter pair, and the xdg `activated` state in step
+  with it. While the session is locked only a lock surface takes focus, and unlocking
+  returns focus to the window that held it.
+- **One minimize verb.** The traffic light, the window menu, a client's `set_minimized`,
+  and a taskbar all call `RouterWindowDriver.minimize`. It hides the window on the next
+  frame, hands keyboard focus to the frontmost application window that can take it,
+  and re-targets the pointer where it rests.
+- **A tile moves once the client has drawn it.** A tile configures the client for the new
+  frame and holds a snapshot of the old content over the window. The motion starts when the
+  client commits a buffer that applies that configure, aimed at the size the client chose,
+  or after 0.15 s without one. During the motion the live buffer scales with the eased frame
+  and lands at identity; the snapshot scales from exactly the pixels it was taken from and
+  dissolves into the new buffer once it lands. The tile settles when its springs rest and
+  the dissolve ends.
+
 ## What the compositor keeps drawing
 
 `NucleusCompositorOverlay` renders three compositor-owned surfaces, none of which are shell

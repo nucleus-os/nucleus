@@ -41,22 +41,9 @@ extension InputDispatch {
     /// Clear pointer focus (the orchestration calls this on unmap / lock).
     func clearPointerFocus() { clearPointerFocusSurface() }
 
-    /// Clear keyboard focus (minimize / session lock / unmap). Emits
-    /// wl_keyboard.leave to the prior surface.
+    /// Clear keyboard focus. Emits wl_keyboard.leave to the prior surface.
     func clearKeyboardFocus() {
-        let old = keyboardFocusID()
-        if old == 0 { return }
-        seatFocus.clearKeyboardFocus()
-        seatDelivery.keyboardLeave(surfaceID: old)
-    }
-
-    func clearKeyboardFocus(ifWindow windowID: UInt64) {
-        let surfaceID = keyboardFocusID()
-        if surfaceID == 0 { return }
-        guard
-            windowDriver?.windowId(forSurfaceId: UInt32(truncatingIfNeeded: surfaceID)) == windowID
-        else { return }
-        clearKeyboardFocus()
+        host.runtime?.seatDriver.setKeyboardFocus(toSurfaceId: 0)
     }
 
     /// Reset keyboard + pointer state on a session (VT) reactivation: stuck modifiers
@@ -156,12 +143,7 @@ extension InputDispatch: CompositorInputControl {
         case 0:
             if surfaceID != 0 { driver.close(surfaceId: surfaceID) }
         case 1:
-            if driver.minimize(windowId: windowID) {
-                clearKeyboardFocus(ifWindow: windowID)
-                RenderBridge.requestFrame(
-                    server: host.server,
-                    forWindowID: windowID)
-            }
+            driver.minimize(windowId: windowID)
         case 2:
             if surfaceID != 0 { driver.toggleMaximize(surfaceId: surfaceID) }
         case 3:

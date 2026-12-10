@@ -150,6 +150,13 @@ package final class WindowList {
         return true
     }
 
+    /// No window holds focus: keyboard focus left every window.
+    package func clearFocus() {
+        guard focusedWindowID != nil else { return }
+        focusedWindowID = nil
+        onChange?(.focusChanged(nil))
+    }
+
     package func orderedIDs() -> [WindowID] {
         items.map(\.id)
     }

@@ -3,6 +3,7 @@ internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
 internal import NucleusCompositorWindowManager
 import NucleusDiagnostics
+import NucleusLinuxPrimitives
 
 @MainActor
 extension InputDispatch {
@@ -12,14 +13,31 @@ extension InputDispatch {
             updateInteractiveGrab()
             return
         }
+        targetPointer(event, deliverMotion: true)
+    }
+
+    /// Re-target the pointer where it rests after the window under it changed
+    /// without the pointer moving (a minimize): pointer focus, the cursor image,
+    /// and the traffic-light highlight follow the new hit. No motion is
+    /// delivered; a newly entered surface learns the position from its enter.
+    package func retargetPointer() {
+        guard !host.windowManager.interactiveGrabActive(), seatFocus.buttonCount == 0
+        else { return }
+        targetPointer(
+            WireEventRecord(timestampNs: LinuxMonotonicClock.nowNanoseconds()),
+            deliverMotion: false)
+    }
+
+    private func targetPointer(_ event: WireEventRecord, deliverMotion: Bool) {
         let sx = cursorX
         let sy = cursorY
         let hit = routerHitTest(host: host, sx: sx, sy: sy)
-        if host.runtime?.dataDevice.dragMotion(
-            surfaceID: hit.surfaceId,
-            x: hit.localX,
-            y: hit.localY,
-            timeMsec: msec(event)) == true
+        if deliverMotion,
+            host.runtime?.dataDevice.dragMotion(
+                surfaceID: hit.surfaceId,
+                x: hit.localX,
+                y: hit.localY,
+                timeMsec: msec(event)) == true
         {
             return
         }
@@ -89,9 +107,11 @@ extension InputDispatch {
                 setPointerFocusSurface(
                     targetID, sx: decision.target.surfaceX, sy: decision.target.surfaceY)
             }
-            deliverPointerMotion(
-                event, surfaceID: targetID,
-                sx: decision.target.surfaceX, sy: decision.target.surfaceY)
+            if deliverMotion {
+                deliverPointerMotion(
+                    event, surfaceID: targetID,
+                    sx: decision.target.surfaceX, sy: decision.target.surfaceY)
+            }
         } else {
             clearPointerFocusSurface()
         }

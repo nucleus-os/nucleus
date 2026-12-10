@@ -2160,7 +2160,7 @@ struct WaylandProtocolConformanceTests {
         let seat = graph.seat(display: graph.display)
         let driver = RouterWindowDriver(
             seatDriver: RouterSeatDriver(
-                seat: seat, compositor: compositor, server: graph.server),
+                seat: seat, compositor: compositor, host: graph.host),
             compositor: compositor,
             host: graph.host)
         let server = graph.server

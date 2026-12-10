@@ -92,7 +92,6 @@ final class RejectingCommitSink: CommitSink {
         try author.applyLayout(
             surfaceID: 50,
             frame: GeometryRect(x: 0, y: 0, width: 800, height: 600),
-            baseSize: GeometrySize(width: 800, height: 572),
             backingFrame: GeometryRect(x: 0, y: 0, width: 800, height: 572),
             chromeInsets: WindowEdgeInsets(top: 28))
         let transactionCount = registry.allTransactions.count
@@ -101,7 +100,6 @@ final class RejectingCommitSink: CommitSink {
         try author.applyLayout(
             surfaceID: 50,
             frame: GeometryRect(x: 0, y: 0, width: 800, height: 600),
-            baseSize: GeometrySize(width: 800, height: 572),
             backingFrame: GeometryRect(x: 0, y: 0, width: 800, height: 572),
             chromeInsets: WindowEdgeInsets(top: 28))
         #expect(registry.allTransactions.count == transactionCount)
@@ -137,7 +135,6 @@ final class RejectingCommitSink: CommitSink {
         try author.applyLayout(
             surfaceID: 60,
             frame: GeometryRect(x: 10, y: 20, width: 800, height: 600),
-            baseSize: GeometrySize(width: 400, height: 300),
             backingFrame: GeometryRect(x: 0, y: 0, width: 400, height: 300),
             windowOpacity: 0.5,
             overlayOpacity: 0.75)

@@ -1,0 +1,204 @@
+import NucleusCompositorServer
+import NucleusCompositorServerTypes
+import NucleusCompositorWindowScene
+import NucleusLayers
+import Testing
+import WaylandProtocolTypes
+
+@testable import NucleusCompositorWaylandRuntime
+
+/// A router graph with one output and a wire client whose `wl_keyboard`
+/// reports every focus change.
+@MainActor
+private final class FocusScene {
+    static let output: UInt64 = 1
+    static let keyboardEnter: UInt16 = 1
+    static let keyboardLeave: UInt16 = 2
+
+    let graph = WaylandTestGraph()
+    let runtime: WaylandRouterRuntime
+    let client: WaylandTestClient
+    let keyboard: UInt32 = 5
+    private let compositorObject: UInt32 = 3
+    private var nextObjectID: UInt32 = 6
+    private var nextWindowID: UInt64 = 7_000
+
+    var server: NucleusCompositorServer { graph.server }
+    var seatDriver: RouterSeatDriver { runtime.seatDriver }
+
+    init() throws {
+        let sink = InMemoryCommitSink()
+        runtime = try #require(
+            graph.routerRuntime(author: WindowSceneAuthor(commitSinkFactory: { sink })))
+        var mode = WireDisplayMode()
+        mode.pixelWidth = 640
+        mode.pixelHeight = 480
+        mode.refreshMhz = 60_000
+        var configuration = WireDisplayConfiguration()
+        configuration.enabled = true
+        configuration.primary = true
+        configuration.scale = 1
+        configuration.logicalWidth = 640
+        configuration.logicalHeight = 480
+        configuration.fractionalScale = 1
+        configuration.mode = mode
+        try graph.server.displayAdd(id: Self.output, configuration: configuration)
+
+        runtime.seat.updateCapabilities(pointer: false, keyboard: true, touch: false)
+        client = try #require(WaylandTestClient(display: runtime.router.display))
+        let globals = client.globals()
+        var setup = WireBuilder()
+        for (interface, id) in [("wl_compositor", compositorObject), ("wl_seat", UInt32(4))] {
+            let global = try #require(globals.first { $0.interface == interface })
+            setup.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
+                $0.uint(global.name)
+                $0.string(interface)
+                $0.uint(global.version)
+                $0.newId(id)
+            }
+        }
+        setup.request(object: 4, opcode: WlSeatRequestOpcode.getKeyboard) { $0.newId(keyboard) }
+        client.send(setup)
+        client.pump()
+        _ = client.drainEvents()
+    }
+
+    /// Maps an application window whose root surface is a new wire surface,
+    /// stacked on top, and returns its surface's object id and its model.
+    func mapWindow() throws -> (surface: UInt32, wire: UInt32, window: Window) {
+        let wire = nextObjectID
+        nextObjectID += 1
+        var request = WireBuilder()
+        request.message(object: compositorObject, opcode: 0) { $0.newId(wire) }
+        client.send(request)
+        client.pump()
+        let surface = try #require(
+            runtime.compositor.liveSurfaceIDs.lazy
+                .compactMap { self.runtime.compositor.surface(id: $0) }
+                .first { $0.protocolResource?.objectID == wire })
+        let window = server.createWindow(source: .xdg, id: nextWindowID)
+        nextWindowID += 1
+        window.managedAppWindow = true
+        window.surfaceObjectId = surface.objectId
+        window.setGeometry(WindowRect(x: 40, y: 40, width: 200, height: 100))
+        window.mapped = true
+        return (surface.objectId, wire, window)
+    }
+
+    /// The `wl_keyboard` enter and leave events the client received, in
+    /// order, as the wire surface each names.
+    func focusEvents() -> [String] {
+        runtime.router.flushClients()
+        client.pump()
+        return client.drainEvents().compactMap { message in
+            guard message.objectId == keyboard else { return nil }
+            switch message.opcode {
+            case Self.keyboardEnter: return "enter \(message.u32(4))"
+            case Self.keyboardLeave: return "leave \(message.u32(4))"
+            default: return nil
+            }
+        }
+    }
+
+    func redrawQueued() -> Bool {
+        guard let display = server.layout.display(id: Self.output) else { return false }
+        if case .queued = display.redrawState { return true }
+        return false
+    }
+}
+
+/// Keyboard focus has one owner: every change goes through the seat driver,
+/// which keeps the seat focus, the model's focused window, and the wire in
+/// step, whatever path made it.
+@Suite(.serialized)
+@MainActor
+struct KeyboardFocusTests {
+    @Test func focusReturnsToAWindowAfterAnotherPathMovedItAway() throws {
+        let scene = try FocusScene()
+        let first = try scene.mapWindow()
+        let second = try scene.mapWindow()
+
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: first.surface)
+        // A click focuses through input dispatch's path.
+        scene.runtime.windowDriver.activate(surfaceId: second.surface)
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: first.surface)
+
+        #expect(
+            scene.focusEvents() == [
+                "enter \(first.wire)", "leave \(first.wire)", "enter \(second.wire)",
+                "leave \(second.wire)", "enter \(first.wire)",
+            ])
+        #expect(scene.server.seatFocus.keyboardSurfaceID == UInt64(first.surface))
+        #expect(scene.server.windows.focusedWindow?.id == first.window.id)
+    }
+
+    @Test func unmappingAnUnfocusedSurfaceLeavesFocusAlone() throws {
+        let scene = try FocusScene()
+        let first = try scene.mapWindow()
+        let second = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: first.surface)
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: second.surface)
+
+        scene.seatDriver.surfaceUnmapped(surfaceId: first.surface)
+
+        #expect(scene.server.seatFocus.keyboardSurfaceID == UInt64(second.surface))
+    }
+
+    @Test func minimizingTheFocusedWindowFocusesTheNextAndRedraws() throws {
+        let scene = try FocusScene()
+        let back = try scene.mapWindow()
+        let front = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: front.surface)
+        _ = scene.focusEvents()
+
+        #expect(scene.runtime.windowDriver.minimize(windowId: front.window.id))
+
+        #expect(front.window.minimized)
+        #expect(scene.focusEvents() == ["leave \(front.wire)", "enter \(back.wire)"])
+        #expect(scene.server.windows.focusedWindow?.id == back.window.id)
+        #expect(scene.redrawQueued(), "the window must leave the screen on a new frame")
+    }
+
+    @Test func minimizingTheLastWindowClearsFocusEverywhere() throws {
+        let scene = try FocusScene()
+        let only = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: only.surface)
+        _ = scene.focusEvents()
+
+        scene.runtime.windowDriver.minimize(windowId: only.window.id)
+
+        #expect(scene.focusEvents() == ["leave \(only.wire)"])
+        #expect(scene.server.seatFocus.keyboardSurfaceID == 0)
+        #expect(scene.server.windows.focusedWindow == nil)
+    }
+
+    @Test func minimizingAnUnfocusedWindowKeepsFocus() throws {
+        let scene = try FocusScene()
+        let back = try scene.mapWindow()
+        let front = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: front.surface)
+        _ = scene.focusEvents()
+
+        scene.runtime.windowDriver.minimize(windowId: back.window.id)
+
+        #expect(scene.focusEvents().isEmpty)
+        #expect(scene.server.seatFocus.keyboardSurfaceID == UInt64(front.surface))
+    }
+
+    @Test func unlockingReturnsFocusToTheWindowThatHeldIt() throws {
+        let scene = try FocusScene()
+        let window = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
+        _ = scene.focusEvents()
+
+        scene.graph.host.sessionLockGate.begin()
+        #expect(scene.focusEvents() == ["leave \(window.wire)"])
+        // While locked an application window cannot take focus.
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
+        #expect(scene.focusEvents().isEmpty)
+
+        scene.graph.host.sessionLockGate.end()
+        #expect(scene.focusEvents() == ["enter \(window.wire)"])
+        #expect(scene.server.windows.focusedWindow?.id == window.window.id)
+    }
+}

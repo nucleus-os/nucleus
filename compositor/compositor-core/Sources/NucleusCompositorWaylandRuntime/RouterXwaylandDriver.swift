@@ -135,7 +135,6 @@ final class RouterXwaylandDriver {
                 width: Double(rect.width),
                 height: Double(rect.height))
             if window.wantsKeyboardFocus {
-                wm.server.windows.focus(id: windowID)
                 seatDriver.setKeyboardFocus(toSurfaceId: surfaceId)
             }
             RenderBridge.requestFrame(

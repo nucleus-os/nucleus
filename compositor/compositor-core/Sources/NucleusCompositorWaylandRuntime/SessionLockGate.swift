@@ -12,7 +12,6 @@ final class SessionLockGate {
     private var active = false
     private var lockedSent = false
     private var awaiting: [AwaitingLockedFrame] = []
-    private var keyboardFocusSurfaceID: UInt64 = 0
 
     init(host: RouterHost) {
         self.host = host
@@ -24,7 +23,6 @@ final class SessionLockGate {
         host.feeder?.cancelTransitionsForSessionLock()
         active = true
         lockedSent = false
-        keyboardFocusSurfaceID = 0
         awaiting.removeAll(keepingCapacity: true)
 
         for display in host.server.layout.displays {
@@ -39,27 +37,23 @@ final class SessionLockGate {
                 reason: .lockTransition)
         }
 
-        host.inputHost?.dispatch.clearKeyboardFocus()
+        host.runtime?.seatDriver.sessionLocked()
         host.inputHost?.dispatch.clearPointerFocus()
     }
 
     func end() {
         guard active else { return }
-        if keyboardFocusSurfaceID != 0 {
-            keyboardLeave(surfaceID: keyboardFocusSurfaceID)
-        }
         active = false
         lockedSent = false
-        keyboardFocusSurfaceID = 0
         awaiting.removeAll(keepingCapacity: true)
+        host.runtime?.seatDriver.sessionUnlocked()
         requestFrameOnEveryOutput()
     }
 
     func surfaceMapped(surfaceID: UInt64) {
         guard active, surfaceID != 0, isLockSurface(surfaceID: surfaceID) else { return }
-        if keyboardFocusSurfaceID == 0 {
-            keyboardEnter(surfaceID: surfaceID)
-            keyboardFocusSurfaceID = surfaceID
+        if let seatDriver = host.runtime?.seatDriver, seatDriver.focusedSurfaceId == 0 {
+            seatDriver.setKeyboardFocus(toSurfaceId: UInt32(truncatingIfNeeded: surfaceID))
         }
         requestFrameOnEveryOutput()
     }
@@ -98,21 +92,5 @@ final class SessionLockGate {
     private func isLockSurface(surfaceID: UInt64) -> Bool {
         host.runtime?.windowDriver.windowSource(
             forSurfaceId: UInt32(truncatingIfNeeded: surfaceID)) == WindowSource.lock.rawValue
-    }
-
-    private func keyboardEnter(surfaceID: UInt64) {
-        guard let runtime = host.runtime,
-            let surface = runtime.compositor.surface(id: UInt32(truncatingIfNeeded: surfaceID))
-        else { return }
-        let seat = runtime.seat
-        seat.keyboardEnter(surface)
-    }
-
-    private func keyboardLeave(surfaceID: UInt64) {
-        guard let runtime = host.runtime,
-            let surface = runtime.compositor.surface(id: UInt32(truncatingIfNeeded: surfaceID))
-        else { return }
-        let seat = runtime.seat
-        seat.keyboardLeave(surface)
     }
 }
