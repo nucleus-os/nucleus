@@ -272,12 +272,22 @@ and `Color`. Linux remains to be exercised on a Linux host.
   builds locally as before, and the plan names the framework and the
   failure. The same path is what Phase 7's binary SDK gives clients on a
   newer Xcode, so this host exercises it on every build.
+- **Local edits under a newer compiler.** A framework the developer edits
+  has no declared product, so it builds from source with this host's
+  toolchain, as `--debug` builds do. The frameworks that import it keep
+  their declared keys as long as its interface does: every key consumes the
+  interfaces of what it imports, never a binary module compiled on this
+  host, so a body-only edit leaves them fetched and only an interface change
+  rebuilds them. Their declared libraries call into the edited framework's
+  local build through library evolution's stable ABI.
 
 Gate: an intentional ABI break in a public framework fails the release check
 naming the declaration, and passes once recorded; the release benchmarks
-show no regression against Phase 2's baseline; and a macOS host on a newer
+show no regression against Phase 2's baseline; a macOS host on a newer
 Xcode than the declared one builds and tests `NucleusApp` while executing
-no framework compile below it, only interface builds.
+no framework compile below it, only interface builds; and on that host a
+body-only edit to a framework rebuilds that framework alone, while an
+interface edit rebuilds the frameworks that import it.
 
 ## Phase 6 — Cache compilation
 
