@@ -113,7 +113,7 @@ func Publish(ctx context.Context, target oras.Target, key string, outputs map[st
 	if err := prove(descriptor); err != nil {
 		return oci.Descriptor{}, err
 	}
-	if err := whileRateLimited(ctx, func() error { return target.Tag(ctx, descriptor, tag) }); err != nil {
+	if err := whileTransient(ctx, func() error { return target.Tag(ctx, descriptor, tag) }); err != nil {
 		return oci.Descriptor{}, err
 	}
 	return descriptor, nil
@@ -121,7 +121,7 @@ func Publish(ctx context.Context, target oras.Target, key string, outputs map[st
 
 func pushBytes(ctx context.Context, target oras.Target, mediaType string, data []byte) (oci.Descriptor, error) {
 	var descriptor oci.Descriptor
-	err := whileRateLimited(ctx, func() (err error) {
+	err := whileTransient(ctx, func() (err error) {
 		descriptor, err = oras.PushBytes(ctx, target, mediaType, data)
 		return err
 	})
@@ -146,7 +146,7 @@ func pushFile(ctx context.Context, target oras.Target, output Output) (oci.Descr
 	descriptor := oci.Descriptor{MediaType: output.MediaType, Digest: sum, Size: info.Size()}
 	// Each attempt opens the file anew: the HTTP client closes an upload's
 	// body once it has sent it.
-	err = whileRateLimited(ctx, func() error {
+	err = whileTransient(ctx, func() error {
 		file, err := os.Open(output.Path)
 		if err != nil {
 			return err

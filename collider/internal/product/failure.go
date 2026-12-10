@@ -51,7 +51,7 @@ func MarkFailed(ctx context.Context, target oras.Target, run, key, reason string
 	if err != nil {
 		return err
 	}
-	return whileRateLimited(ctx, func() error {
+	return whileTransient(ctx, func() error {
 		_, err := oras.TagBytes(ctx, target, oci.MediaTypeImageManifest, data, tag)
 		return err
 	})

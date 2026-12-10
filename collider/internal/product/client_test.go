@@ -64,15 +64,16 @@ func TestClientRetriesRateLimitedWrites(t *testing.T) {
 	}
 }
 
-// rateLimitedTarget refuses its first pushes for the rate limit, reading
-// part of each body first as a real upload does.
-type rateLimitedTarget struct {
+// refusingTarget fails its first uploads with status after reading part
+// of their body, as a registry that refuses or drops a write would.
+type refusingTarget struct {
 	oras.Target
+	status   int
 	refusals int
 	pushed   string
 }
 
-func (target *rateLimitedTarget) Push(_ context.Context, _ oci.Descriptor, content io.Reader) error {
+func (target *refusingTarget) Push(_ context.Context, _ oci.Descriptor, content io.Reader) error {
 	// The HTTP client closes an upload's body once it has sent it.
 	if closer, ok := content.(io.Closer); ok {
 		defer closer.Close()
@@ -80,23 +81,32 @@ func (target *rateLimitedTarget) Push(_ context.Context, _ oci.Descriptor, conte
 	if target.refusals > 0 {
 		target.refusals--
 		io.CopyN(io.Discard, content, 3)
-		return &errcode.ErrorResponse{StatusCode: http.StatusTooManyRequests}
+		return &errcode.ErrorResponse{StatusCode: target.status}
 	}
 	data, err := io.ReadAll(content)
 	target.pushed = string(data)
 	return err
 }
 
-func TestRateLimitedUploadsStartOver(t *testing.T) {
+// An upload the registry rate-limits or fails with a server error starts
+// over; one it rejects outright fails.
+func TestRefusedUploadsStartOver(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "out")
 	if err := os.WriteFile(path, []byte("payload"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	target := &rateLimitedTarget{refusals: 2}
-	if _, err := pushFile(context.Background(), target, Output{Path: path, MediaType: "application/octet-stream"}); err != nil {
-		t.Fatal(err)
+	output := Output{Path: path, MediaType: "application/octet-stream"}
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusGatewayTimeout, http.StatusBadGateway} {
+		target := &refusingTarget{status: status, refusals: 2}
+		if _, err := pushFile(context.Background(), target, output); err != nil {
+			t.Fatalf("status %d: %v", status, err)
+		}
+		if target.refusals != 0 || target.pushed != "payload" {
+			t.Fatalf("status %d: pushed %q with %d refusals left", status, target.pushed, target.refusals)
+		}
 	}
-	if target.refusals != 0 || target.pushed != "payload" {
-		t.Fatalf("pushed %q with %d refusals left", target.pushed, target.refusals)
+	rejecting := &refusingTarget{status: http.StatusForbidden, refusals: 1}
+	if _, err := pushFile(context.Background(), rejecting, output); err == nil {
+		t.Fatal("a forbidden upload was repeated until it succeeded")
 	}
 }
