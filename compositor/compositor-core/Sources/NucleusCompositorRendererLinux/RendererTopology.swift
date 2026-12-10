@@ -59,7 +59,11 @@ extension DRMScanoutPresenter {
             scanoutFormat = try selectScanoutFormat(
                 plane: planeFormats,
                 renderTarget: FormatSet(
-                    core.gpu.renderTargetDmaBufFormats.map { ($0.format, $0.modifier) }))
+                    core.gpu.renderTargetDmaBufFormats.map { ($0.format, $0.modifier) }),
+                copyDestination: scanoutAllocation.crossesDevices
+                    ? FormatSet(
+                        core.gpu.copyDestinationDmaBufFormats.map { ($0.format, $0.modifier) })
+                    : nil)
         } catch {
             logRendererDrm("connector \(connectorId): \(error)")
             throw .noScanoutFormat
@@ -115,7 +119,7 @@ extension DRMScanoutPresenter {
                 width: logicalWidth, height: logicalHeight),
             fractionalScale: fractionalScale,
             cursorPlane: cursorPlane)
-        primaryPlaneFormats[outputId] = planeFormats
+        if !scanoutAllocation.crossesDevices { primaryPlaneFormats[outputId] = planeFormats }
         staleBindings.remove(outputId)
         core.attachOutputGeometry(
             outputID: outputId,
@@ -130,7 +134,9 @@ extension DRMScanoutPresenter {
             "connector \(connectorId): attached \(pixelWidth)x\(pixelHeight) crtc=\(crtcId) "
                 + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
                 + "scanout=\(drmFourccName(scanoutFormat.format)) "
-                + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })")
+                + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
+                + (scanoutFormat.copySourceModifiers.isEmpty
+                    ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))"))
     }
 
     private func makeScanoutSlot(
@@ -138,28 +144,52 @@ extension DRMScanoutPresenter {
         height: UInt32,
         format: ScanoutFormat
     ) -> ScanoutSlot? {
-        guard
-            let buffer = ScanoutBuffer.allocate(
-                gbm: gbm,
-                drmFormat: format.format,
-                width: width,
-                height: height,
-                modifiers: format.modifiers,
-                usage: .scanout,
-                device: core.gpu.device
-            )
-        else {
-            logRendererDrm(
-                "GBM scanout buffer/Vulkan DMA-BUF import failed")
-            return nil
+        switch scanoutAllocation {
+        case .native:
+            guard
+                let buffer = ScanoutBuffer.allocate(
+                    gbm: gbm, drmFormat: format.format, width: width, height: height,
+                    modifiers: format.modifiers, usage: .scanout, device: core.gpu.device)
+            else {
+                logRendererDrm("GBM scanout buffer/Vulkan DMA-BUF import failed")
+                return nil
+            }
+            guard let framebuffer = buffer.makeFramebuffer(device: drmDevice) else {
+                logRendererDrm(
+                    "drmModeAddFB2WithModifiers failed errno=\(rendererErrno()) "
+                        + "modifier=\(buffer.modifier)")
+                return nil
+            }
+            return ScanoutSlot(buffer: buffer, framebuffer: framebuffer)
+        case .prime(let render):
+            // The GPU renders in its own memory and layout, then copies the
+            // frame into linear system memory the display device reads.
+            guard
+                let buffer = ScanoutBuffer.allocate(
+                    gbm: render, drmFormat: format.format, width: width, height: height,
+                    modifiers: format.copySourceModifiers, usage: .renderableOnly,
+                    device: core.gpu.device),
+                let destination = ExportedDmaBufImage.allocate(
+                    device: core.gpu.device, width: width, height: height,
+                    drmFormat: format.format, modifiers: format.modifiers,
+                    use: .copyDestination, memory: .hostCached),
+                let copy = DmaBufImageCopy(device: core.gpu.device)
+            else {
+                logRendererDrm(
+                    "the frame's image or the buffer it is copied into could not be made")
+                return nil
+            }
+            guard let framebuffer = destination.makeFramebuffer(importingInto: gemHandleTable)
+            else {
+                logRendererDrm(
+                    "importing the copied frame's buffer into the display failed "
+                        + "errno=\(rendererErrno())")
+                return nil
+            }
+            return ScanoutSlot(
+                buffer: buffer, framebuffer: framebuffer,
+                crossDevice: (destination, copy))
         }
-        guard let framebuffer = buffer.makeFramebuffer(device: drmDevice) else {
-            logRendererDrm(
-                "drmModeAddFB2WithModifiers failed errno=\(rendererErrno()) "
-                    + "modifier=\(buffer.modifier)")
-            return nil
-        }
-        return ScanoutSlot(buffer: buffer, framebuffer: framebuffer)
     }
 
     /// Discover and globally allocate the connected outputs without mutating live
@@ -434,6 +464,9 @@ extension DRMScanoutPresenter {
         lastScanoutDecision[outputID] = nil
         cursorPresentDirty.remove(outputID)
         forcedPresentOutputIDs.remove(outputID)
+        writebackRequests.removeValue(forKey: outputID)?.abandon()
+        writebacksAwaitingFlip.removeValue(forKey: outputID)?.abandon()
+        writebacksBeingWritten.removeValue(forKey: outputID)?.abandon()
         scanoutSurfaces.removeOutput(outputID)
         core.detachOutputGeometry(outputID: outputID)
     }

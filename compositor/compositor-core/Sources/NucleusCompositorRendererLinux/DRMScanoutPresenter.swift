@@ -35,10 +35,13 @@ internal import VulkanC
     package let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
 
+    /// GBM on the display device: the cursor buffers, and the scanout
+    /// buffers when the renderer's GPU drives the display.
     let gbm: GbmDeviceLifetime
+    let scanoutAllocation: ScanoutAllocation
 
-    /// The session's primary node, which the renderer was selected by.
-    var drmDevice: DrmDeviceLifetime { renderer.device }
+    /// The primary node the session displays on, opened through the seat.
+    let drmDevice: DrmDeviceLifetime
     var drmDeviceFd: Int32 { drmDevice.fileDescriptor }
     let drmCaps: DrmCaps
     let presentationClock: DrmPresentationClock
@@ -115,7 +118,10 @@ internal import VulkanC
     let gemHandleTable: GemHandleTable
 
     // Direct-scanout. The primary plane's advertised (format, modifier) set per
-    // output, cached at attach — the last check the per-surface evaluator runs. The
+    // output, cached at attach — the last check the per-surface evaluator runs.
+    // Empty when another device displays the renderer's frames: a client's
+    // buffer is the renderer GPU's, in a layout the display device cannot
+    // take. The
     // composition root pushes one `ScanoutCandidate` per output each frame
     // (`setScanoutCandidates`); the backend evaluates it against these formats.
     var primaryPlaneFormats: [UInt64: FormatSet] = [:]
@@ -150,6 +156,12 @@ internal import VulkanC
     /// and cleared per output on a successful present.
     var cursorPresentDirty: Set<UInt64> = []
     var forcedPresentOutputIDs: Set<UInt64> = []
+    /// Captures waiting for their output's next commit, captures whose
+    /// commit awaits its flip, and flipped captures the controller is still
+    /// writing.
+    var writebackRequests: [UInt64: WritebackCapture] = [:]
+    var writebacksAwaitingFlip: [UInt64: WritebackCapture] = [:]
+    var writebacksBeingWritten: [UInt64: WritebackCapture] = [:]
     /// The driver's max cursor size (the cursor BO dimensions), queried once. Falls
     /// back to 64×64 when the caps are unavailable.
     lazy var cursorPlaneSize: (width: UInt32, height: UInt32) = {
@@ -163,13 +175,18 @@ internal import VulkanC
     /// create the agnostic core (Vulkan instance/device, Graphite context, frame
     /// driver), then a GBM device over the fd. Returns nil when the GPU/GBM stack
     /// is unavailable (a fatal bring-up failure).
-    init(renderer: CompositorRenderer, gbm: GbmDeviceLifetime, drmCaps: DrmCaps) {
+    init(
+        renderer: CompositorRenderer, display: DrmDeviceLifetime, gbm: GbmDeviceLifetime,
+        scanoutAllocation: ScanoutAllocation, drmCaps: DrmCaps
+    ) {
         self.renderer = renderer
+        self.drmDevice = display
         self.gbm = gbm
+        self.scanoutAllocation = scanoutAllocation
         self.drmCaps = drmCaps
         self.presentationClock = DrmPresentationClock(
             kernelUsesMonotonic: drmCaps.timestampMonotonic)
-        self.gemHandleTable = GemHandleTable(device: renderer.device)
+        self.gemHandleTable = GemHandleTable(device: display)
     }
 
     /// Suspend the session on VT-switch-away. This never blocks the main actor.

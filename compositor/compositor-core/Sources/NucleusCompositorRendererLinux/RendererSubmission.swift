@@ -30,7 +30,7 @@ extension DRMScanoutPresenter {
         guard !renderSyncsAwaitingGpuCompletion.isEmpty else { return }
         let completedSerial = core.pollCompletedSubmissionSerial()
         renderSyncsAwaitingGpuCompletion.removeAll {
-            $0.submissionSerial <= completedSerial
+            $0.submissionSerial <= completedSerial && $0.copyCompleted
         }
         core.releaseRetiredGpuResources(
             completedSubmissionSerial: completedSerial)
@@ -193,6 +193,48 @@ extension DRMScanoutPresenter {
         forcedPresentOutputIDs.insert(outputID)
     }
 
+    /// Capture the next frame `outputID` scans out, as its CRTC's writeback
+    /// connector writes it: the pixels the display controller composes,
+    /// cursor plane included. `completion` runs once with the frame, or with
+    /// nil when the commit fails or the output goes away. The frame arrives
+    /// from ``handleDrmEvents()`` once the controller finished writing it,
+    /// which on a controller that composes on the CPU is well after the flip.
+    /// A newer capture of the same output replaces a pending one.
+    /// Returns false, without calling `completion`, when the output has no
+    /// writeback connector.
+    package func captureNextScannedOutFrame(
+        outputID: UInt64, completion: @escaping @MainActor (WritebackFrame?) -> Void
+    ) -> Bool {
+        guard let binding = bindings[outputID], binding.drm.writeback != nil,
+            let capture = WritebackCapture.make(
+                gbm: gbm, device: drmDevice, width: binding.drm.width,
+                height: binding.drm.height, completion: completion)
+        else { return false }
+        writebackRequests.updateValue(capture, forKey: outputID)?.abandon()
+        forcedPresentOutputIDs.insert(outputID)
+        return true
+    }
+
+    /// The pending capture of `outputID`, as the next commit carries it.
+    private func writebackRequest(_ outputID: UInt64) -> DrmAtomicOutputState.WritebackRequest? {
+        writebackRequests[outputID].map {
+            DrmAtomicOutputState.WritebackRequest(
+                framebufferID: $0.framebuffer.id,
+                outFencePointer: UInt64(UInt(bitPattern: unsafe $0.outFence)))
+        }
+    }
+
+    /// The commit that carried `outputID`'s pending capture was accepted or
+    /// refused.
+    private func noteWritebackCommitted(_ outputID: UInt64, accepted: Bool) {
+        guard let capture = writebackRequests.removeValue(forKey: outputID) else { return }
+        if accepted {
+            writebacksAwaitingFlip[outputID] = capture
+        } else {
+            capture.abandon()
+        }
+    }
+
     private func cursorCommitState(
         for binding: RenderOutputBinding
     ) -> CursorCommitState? {
@@ -252,6 +294,7 @@ extension DRMScanoutPresenter {
         let slot = binding.nextSlot()
         binding.currentSlot = slot
         binding.currentRenderSync = renderSync
+        // A copied frame signals its copy, which signals the fence KMS waits on.
         return unsafe VulkanFrameTarget(
             image: slot.imageHandle,
             width: binding.width,
@@ -263,8 +306,8 @@ extension DRMScanoutPresenter {
             usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: binding.queueFamily,
             hasAlpha: false,
-            kind: .drmScanout,
-            signalSemaphore: renderSync.semaphore)
+            kind: slot.crossDevice == nil ? .drmScanout : .drmScanoutCopySource,
+            signalSemaphore: slot.crossDevice?.copy.renderedSemaphore ?? renderSync.semaphore)
     }
 
     package func didSubmitTarget(
@@ -273,9 +316,19 @@ extension DRMScanoutPresenter {
         guard let binding = bindings[outputID],
             let sync = binding.currentRenderSync
         else { return false }
-        guard sync.exportSyncFd() else {
+        var copied = true
+        if let slot = binding.currentSlot, let crossDevice = slot.crossDevice {
+            let submission = unsafe crossDevice.copy.submit(
+                source: slot.buffer.imageHandle, destination: crossDevice.destination.imageHandle,
+                width: UInt32(binding.width), height: UInt32(binding.height),
+                signal: sync.semaphore)
+            sync.copy = submission.map { (crossDevice.copy, $0) }
+            copied = submission != nil
+        }
+        guard copied, sync.exportSyncFd() else {
             logScanout(
-                "output \(outputID): vkGetSemaphoreFdKHR failed")
+                "output \(outputID): "
+                    + (copied ? "vkGetSemaphoreFdKHR failed" : "the frame's copy was refused"))
             _ = renderer.takeAcquireFenceDiagnostics(
                 for: core.lastFrameAcquiredSurfaceIDs)
             retainRenderSyncUntilGpuCompletion(
@@ -313,6 +366,7 @@ extension DRMScanoutPresenter {
         else { return false }
         let cursor = cursorCommitState(for: binding)
         let needsModeset = !binding.drm.active
+        let writeback = writebackRequest(outputID)
         var result = binding.drm.commitScanout(
             retaining: SubmittedCompositeScanout(
                 slot: slot, sync: sync),
@@ -320,7 +374,8 @@ extension DRMScanoutPresenter {
             requestedVrr: false,
             modeset: needsModeset,
             inFenceFd: sync.syncFd,
-            cursor: cursor)
+            cursor: cursor,
+            writeback: writeback)
         if result != 0, cursor != nil {
             result = binding.drm.commitScanout(
                 retaining: SubmittedCompositeScanout(
@@ -329,13 +384,15 @@ extension DRMScanoutPresenter {
                 requestedVrr: false,
                 modeset: needsModeset,
                 inFenceFd: sync.syncFd,
-                cursor: nil)
+                cursor: nil,
+                writeback: writeback)
             if result == 0 {
                 logScanout(
                     "output \(outputID): cursor-plane commit rejected; disabling hardware cursor")
                 binding.cursorPlane = nil
             }
         }
+        noteWritebackCommitted(outputID, accepted: result == 0)
         if result == 0 {
             let acceptedNs = rendererMonotonicNowNs()
             let presentationSubmissionID =
@@ -409,7 +466,9 @@ extension DRMScanoutPresenter {
             requestedVrr: vrr,
             modeset: false,
             inFenceFd: acquireFenceFD,
-            cursor: cursorCommitState(for: binding))
+            cursor: cursorCommitState(for: binding),
+            writeback: writebackRequest(outputID))
+        noteWritebackCommitted(outputID, accepted: result == 0)
         guard result == 0 else { return false }
 
         let acceptedNs = rendererMonotonicNowNs()

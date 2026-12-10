@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
@@ -34,7 +35,12 @@ type Lane struct {
 	Libraries string
 	// RenderNode passes the runs a GPU's DRM render node.
 	RenderNode bool
-	Hardware   string
+	// VirtualDisplay builds a vkms display device with this many connectors
+	// on the test seat for the runs and removes it after them, and opens that
+	// seat to them; 0 builds none. Lanes that run at once each need their own
+	// count, which names the device.
+	VirtualDisplay int
+	Hardware       string
 	// Tools are what the runs need beyond the build.
 	Tools []string
 }
@@ -158,7 +164,7 @@ func (lane Lane) Task() task.Task {
 				}
 			}
 			selection, err := json.Marshal(lane.selection(env))
-			arguments := []string{string(selection), fmt.Sprintf("measure=%t render-node=%t", lane.Measure, lane.RenderNode)}
+			arguments := []string{string(selection), fmt.Sprintf("measure=%t render-node=%t virtual-display=%d", lane.Measure, lane.RenderNode, lane.VirtualDisplay)}
 			return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -169,6 +175,17 @@ func (lane Lane) Task() task.Task {
 			variables, err := lane.variables(ctx, env, chain)
 			if err != nil {
 				return nil, err
+			}
+			if lane.VirtualDisplay > 0 {
+				card, remove, err := virtualDisplay(ctx, lane.VirtualDisplay)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", lane.Name, err)
+				}
+				defer remove()
+				// The test seat has no logind seat: its devices open through
+				// libseat's noop backend, as a session on it opens them.
+				variables = append(variables, "NUCLEUS_TEST_DRM_DISPLAY_NODE="+card,
+					"NUCLEUS_TEST_SEAT="+testSeat, "LIBSEAT_BACKEND=noop")
 			}
 			// A product fetched rather than linked here finds its libraries
 			// only once their trees are extracted where its run paths look.
@@ -297,6 +314,47 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain toolchain) 
 		variables = append(variables, "NUCLEUS_BENCHMARK_SWIFT_VERSION="+strings.TrimSpace(first))
 	}
 	return variables, nil
+}
+
+// testSeat is the seat tools/session-testing assigns virtual displays and
+// test input devices to.
+const testSeat = "seat-nucleus-test"
+
+// virtualDisplay builds the vkms device nucleus-test-<connectors> through
+// the nucleus-vkms@ unit tools/session-testing/install provides, and returns
+// its primary node once udev has granted it, and a function that removes the
+// device.
+func virtualDisplay(ctx context.Context, connectors int) (string, func(), error) {
+	unit := fmt.Sprintf("nucleus-vkms@%d.service", connectors)
+	systemctl := func(ctx context.Context, verb string) error {
+		output, err := exec.CommandContext(ctx, "systemctl", "--no-ask-password", verb, unit).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("systemctl %s %s: %w: %s", verb, unit, err, strings.TrimSpace(string(output)))
+		}
+		return nil
+	}
+	if err := systemctl(ctx, "start"); err != nil {
+		return "", nil, fmt.Errorf("build the virtual display (install tools/session-testing first): %w", err)
+	}
+	remove := func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_ = systemctl(ctx, "stop")
+	}
+	pattern := fmt.Sprintf("/sys/devices/faux/nucleus-test-%d/drm/card*", connectors)
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		cards, _ := filepath.Glob(pattern)
+		if len(cards) != 1 {
+			continue
+		}
+		node := filepath.Join("/dev/dri", filepath.Base(cards[0]))
+		if file, err := os.OpenFile(node, os.O_RDWR, 0); err == nil {
+			file.Close()
+			return node, remove, nil
+		}
+	}
+	remove()
+	return "", nil, fmt.Errorf("the virtual display's primary node never became readable and writable; is the test seat's udev rule installed?")
 }
 
 // renderNode is the DRM render node the tests allocate on: the one

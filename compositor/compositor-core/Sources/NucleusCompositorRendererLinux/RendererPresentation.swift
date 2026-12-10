@@ -37,6 +37,11 @@ extension DRMScanoutPresenter {
             }
             return
         }
+        if let capture = writebacksAwaitingFlip.removeValue(forKey: outputID),
+            !capture.finishIfWritten()
+        {
+            writebacksBeingWritten.updateValue(capture, forKey: outputID)?.abandon()
+        }
         let submissionSerial = binding.pendingSubmissionSerial
         let presentationSubmissionID =
             binding.pendingPresentationSubmissionID
@@ -90,5 +95,6 @@ extension DRMScanoutPresenter {
     package func handleDrmEvents() {
         _ = DrmEventPump.dispatchIfReady(fd: drmDeviceFd)
         retireCompletedRenderSyncs()
+        writebacksBeingWritten = writebacksBeingWritten.filter { !$0.value.finishIfWritten() }
     }
 }

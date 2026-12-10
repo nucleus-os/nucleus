@@ -66,12 +66,12 @@ extension InputDispatch {
         windowManager.endInteractiveGrab()
     }
 
-    /// Clear every focus and grab that was authorized by the departing session.
-    /// No serial or implicit grab may survive a VT boundary.
+    /// Clear pointer focus and every grab that was authorized by the departing
+    /// session. No serial or implicit grab may survive a VT boundary. The key
+    /// window stays key: the seat driver re-enters it when the session returns.
     func resetSessionState() {
         server.policy?.cancelActiveGesture()
         clearPointerFocus()
-        clearKeyboardFocus()
         touchGrabs.removeAll(keepingCapacity: true)
         armedChromeButton = nil
         lastTitlebarPress = nil

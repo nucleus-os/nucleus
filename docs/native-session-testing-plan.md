@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phase 1 is complete and Phase 2 is next.
+Status: active. Phases 1 and 2 are complete and Phase 3 is next.
 
 ## Invariant
 
@@ -37,10 +37,12 @@ holds only what vkms cannot model.
   (f21481bc) reached a seat session first. The fixture reproduced both once a
   test drew a feature the defect displaced, so they were in its reach. But only
   the seat session showed they existed.
-- **Device selection:** the compositor opens one DRM device, chosen by
-  `--drm-device` or discovered, and renders on that device's GPU. libinput
-  binds `seat0` (`InputLibinput.create(seatName:)` defaults it). The session
-  opens devices through libseat.
+- **Device selection:** the session names a display device, a render device,
+  and a seat (`--display-device`, `--render-device`, `--seat`), or discovers
+  them. The compositor renders on the render device's GPU and presents on
+  the display device, copying each frame across when they differ (Phase 2).
+  libinput binds the named seat, and the session opens devices through
+  libseat.
 - **Observation:** the control protocol (`ipc/control-protocol`) serves
   version, actions, configuration, outputs, and bindings. It cannot list
   windows, report presented frames, or stream events.
@@ -73,11 +75,11 @@ another VT), established:
 
   A test builds and removes devices with `systemctl start` and
   `systemctl stop`, with no password.
-- **PRIME:** NVIDIA's GBM refuses a linear buffer flagged for scanout, but
-  allocates `GBM_BO_USE_LINEAR` buffers. Such a buffer imports into vkms,
-  commits, and writes back with the exact pixels committed. The writeback
-  out-fence did not report signaled within the probe's two-second poll even
-  though the pixels were written; Phase 2 settles the fence.
+- **PRIME:** NVIDIA's GBM allocates `GBM_BO_USE_LINEAR` buffers, alone or
+  with `GBM_BO_USE_SCANOUT`, and refuses `GBM_BO_USE_RENDERING` with linear.
+  A linear buffer imports into vkms, commits, and writes back with the exact
+  pixels committed. The writeback out-fence signals once vkms finishes
+  composing the capture, after the flip (Phase 2).
 - **DRM master without logind:** the first process to open the vkms card
   becomes master, so the session needs no logind session on the test seat.
   The seat backend is libseat's `noop` backend over the udev-granted nodes.
@@ -103,33 +105,64 @@ another VT), established:
 
 ## Phase 2: Choose the display device, render device, and seat by name
 
-The compositor separates the device it displays on from the GPU it renders
-on, and binds the seat it is given:
+Complete. The compositor separates the device it displays on from the GPU it
+renders on, and binds the seat it is given:
 
-- **Configuration:** `SessionConfiguration` gains a render device beside the
-  display device, and a seat name. `nucleus session` takes `--render-device`
-  and `--seat`.
-- **Defaults:** without them, the display device renders itself and the seat
-  is `seat0`, as today.
-- **Two devices:** when they differ, the output owner:
-  - allocates each output's scanout buffers on the render GPU, from the
-    modifiers both devices accept (linear at least);
-  - exports them as DMA-BUFs;
-  - imports them into the display device for its atomic commits.
+- **Configuration:** `SessionConfiguration` carries a display device, a
+  render device, and a seat. `nucleus session` and `collider run` take
+  `--display-device`, `--render-device`, and `--seat`. Without them the
+  display device is discovered, its own GPU renders, and the seat is `seat0`.
+  On another seat the session environment sets `LIBSEAT_BACKEND=noop`.
+- **One GPU, two devices:** the renderer always opens the GPU's render node.
+  The presenter owns the display device's primary node and its GBM device. A
+  display device on the render GPU (`DrmDeviceLifetime.rendersOn`) scans out
+  the renderer's buffers directly, as before.
+- **Across devices:** NVIDIA's Vulkan renders no linear image, and NVIDIA
+  can't import vkms's memory. So each output's frame is copied once:
+  - the GPU renders into its own tiled image, which the Graphite submission
+    leaves as a transfer source;
+  - `DmaBufImageCopy` copies it into a linear `ExportedDmaBufImage` in
+    host-cached system memory and releases it to the foreign queue;
+  - the display device imports that DMA-BUF through PRIME, and the commit
+    waits on the copy's sync file.
 
-  This is the PRIME path a laptop's integrated panel on a discrete GPU needs
-  anyway; vkms is its first user.
-- **Seat:** libinput binds the configured seat. On a seat other than
-  `seat0`, the session opens its devices through libseat's `noop` backend:
-  the udev rule grants them, and the first opener of the card is its master.
-- **Failing clearly:** a display device that can't import the render GPU's
-  buffers fails bring-up with a typed error naming both devices.
+  System memory matters: vkms composes on the CPU, and reading the same
+  frame from NVIDIA's video memory made each writeback take 2.3–2.5 s against
+  about 150 ms from system memory.
+- **Formats:** a plane on another device scans out linear, and the copy's
+  source keeps the GPU's own render modifiers
+  (`ScanoutFormat.copySourceModifiers`).
+- **Seat:** libinput binds the configured seat; on the test seat the
+  session's devices open through libseat's `noop` backend.
+- **Failing clearly:** bring-up throws `OutputBackendBringUpFailure`. A
+  display device without PRIME import, or a renderer with no linear copy
+  destination, fails with an error naming both devices.
+- **Writeback:** `DRMScanoutPresenter.captureNextScannedOutFrame` binds the
+  device's writeback connector to the output's CRTC and attaches a capture
+  buffer to its next commit. The capture completes from `handleDrmEvents`
+  once vkms signals its out-fence, never blocking a frame.
+- **Lanes:** a lane's `VirtualDisplay` count makes Collider start
+  `nucleus-vkms@N.service` for its runs and remove the device after them. The
+  lane gets `NUCLEUS_TEST_DRM_DISPLAY_NODE`, `NUCLEUS_TEST_SEAT`, and
+  `LIBSEAT_BACKEND=noop`. `gpu-drm` uses one connector.
+- **Keyboard focus, fixed on the way:** a seat activation or return from
+  another VT cleared keyboard focus, so no window had the keyboard until
+  clicked. A `wl_keyboard` bound while its client's window held focus never
+  got `enter`, so a keyboard plugged in after login typed nowhere. The key
+  window now stays key across VT switches, its client seeing one leave and
+  one fresh enter, and a newly bound keyboard enters the focused surface.
 
-Gate:
-- the `gpu-drm` lane renders on the GPU and presents on a vkms device, and a
-  writeback capture of the committed frame matches the rendered one;
-- a uinput key press on the test seat reaches a fixture client;
-- the user's own desktop sees neither the key press nor the vkms output.
+Gate evidence, on the RTX 4070 Ti:
+- `VirtualDisplayTests` renders on the GPU and presents on vkms, and the
+  writeback capture of the committed frame matches it pixel for pixel, with
+  Vulkan validation on and no errors;
+- `TestSeatInputTests` strikes a key on a `nucleus-test-keyboard` uinput
+  device; it reaches a fixture client through libseat and libinput on
+  `seat-nucleus-test`;
+- the keyboard and the vkms card both belong to `seat-nucleus-test` in
+  udev's database, so `seat0`'s desktop reads neither;
+- `KeyboardFocusTests` cover a keyboard bound under focus, a VT round trip,
+  and the seat's first activation.
 
 ## Phase 3: Observe the session through the control socket
 
@@ -159,6 +192,12 @@ test, `nucleus msg`, and any user script read the same state:
     connector. The output owner attaches it to its next commit, so the capture
     proves what was scanned out, plane offload included. It is a production
     diagnostic, the evidence the color plan's display-pipeline phases cite.
+    Phase 2's presenter capture serves it; the runtime watches its out-fence
+    with its reactor.
+
+  vkms composes a writeback on the CPU in about 150 ms, so a test captures a
+  settled frame through writeback and checks motion frame by frame through
+  `frames` and the composited capture.
 
 `nucleus msg` prints each as text and JSON. The request and response types
 stay in `NucleusControlProtocol`, shared by both ends; a test decodes them

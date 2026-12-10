@@ -35,18 +35,20 @@ extension CompositorRuntime {
         let sessionConfiguration = liveConfiguration
 
         // ── DRM device discovery (Swift-owned, over libdrm) ───────────────
-        guard
-            let drmDevice = discoverDrmDevice(
-                preferredRenderPath: configuration.drmDevicePath)
-        else {
-            logRuntime("DRM device discovery failed")
+        let drmDevice: DrmDiscovery
+        switch discoverDrmDevices(
+            display: configuration.displayDevicePath, render: configuration.renderDevicePath)
+        {
+        case .success(let devices): drmDevice = devices
+        case .failure(let error):
+            logRuntime("DRM device discovery failed: \(error)")
             return false
         }
 
         // ── libseat session + DRM primary node (Swift-owned) ──────────────
         guard
             desktop.wayland.openSeat(
-                configuration: sessionConfiguration.input)
+                configuration.seat, configuration: sessionConfiguration.input)
         else {
             logRuntime("session: failed to open Swift-owned seat")
             return false
@@ -89,19 +91,21 @@ extension CompositorRuntime {
             logRuntime("session: failed to open DRM primary node through the seat")
             return false
         }
-        // The renderer adopts the primary node at once, and the seat closes it
-        // after the last object using it is released.
-        guard
-            desktop.backend.bringUp(
-                drmDeviceFd: primaryFd,
-                closeDevice: { [drmSession] _ in drmSession.close() },
+        // The presenter adopts the primary node at once, and the seat closes
+        // it after the last object using it is released.
+        do {
+            try desktop.backend.bringUp(
+                renderNode: drmDevice.renderPath,
+                displayNode: drmDevice.primaryPath,
+                displayFd: primaryFd,
+                closeDisplay: { [drmSession] _ in drmSession.close() },
                 dmabufMainDevice: renderMainDevice,
                 enableValidation: configuration.enableVulkanValidation,
                 store: desktop.store,
                 resourceHost: desktop.resourceHost,
                 asyncRenderWakeSink: renderWake)
-        else {
-            logRuntime("render runtime: Swift bring-up failed")
+        } catch {
+            logRuntime("render runtime: bring-up failed: \(error)")
             return false
         }
         desktop.backend.installSurfaceRetirement { [weak wayland] in

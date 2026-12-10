@@ -57,16 +57,18 @@ package enum VkRequirements {
             presentationEntryPoints = []
         }
         let commonDeviceEntryPoints = [
-            "vkAllocateMemory", "vkBindImageMemory", "vkBindImageMemory2",
+            "vkAllocateCommandBuffers", "vkAllocateMemory", "vkBeginCommandBuffer",
+            "vkBindImageMemory", "vkBindImageMemory2", "vkCmdCopyImage", "vkCmdPipelineBarrier",
             "vkCreateBuffer", "vkCreateCommandPool", "vkCreateDescriptorPool",
             "vkCreateFence", "vkCreateImage", "vkCreateImageView",
             "vkCreatePipelineLayout", "vkCreateSemaphore", "vkDestroyBuffer",
             "vkDestroyCommandPool", "vkDestroyDescriptorPool", "vkDestroyDevice",
             "vkDestroyFence", "vkDestroyImage", "vkDestroyImageView",
-            "vkDestroyPipelineLayout", "vkDestroySemaphore", "vkFreeMemory", "vkGetDeviceQueue",
+            "vkDestroyPipelineLayout", "vkDestroySemaphore", "vkEndCommandBuffer", "vkFreeMemory",
+            "vkGetDeviceQueue",
             "vkGetFenceStatus", "vkGetImageMemoryRequirements",
             "vkGetImageMemoryRequirements2", "vkQueueSubmit", "vkQueueWaitIdle",
-            "vkResetFences", "vkWaitForFences",
+            "vkResetCommandPool", "vkResetFences", "vkWaitForFences",
         ]
         let commonInstanceEntryPoints = [
             "vkCreateDevice", "vkDestroyInstance", "vkEnumerateDeviceExtensionProperties",

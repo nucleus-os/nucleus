@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 import NucleusLinuxDBus
+import NucleusSessionProtocol
 
 /// A session environment that violates the session contract.
 package struct SessionEnvironmentFailure: Error, CustomStringConvertible {
@@ -32,10 +33,15 @@ package struct SessionEnvironment {
     /// `executableDirectory`, which holds the session's own executables, is
     /// put first on `PATH`, so a client finds them even when the prefix is
     /// not on the login's `PATH`.
+    ///
+    /// `seat` is the udev seat the session runs on. logind manages only the
+    /// seats it created, so on any other seat the compositor opens its devices
+    /// through libseat's `noop` backend, which the seat's udev rules allow.
     package static func construct(
         _ environment: [String: String] = ProcessInfo.processInfo.environment,
         processID: pid_t = getpid(),
-        executableDirectory: String
+        executableDirectory: String,
+        seat: String = SessionConfiguration.defaultSeat
     ) throws -> SessionEnvironment {
         let parentRuntime = trimmingTrailingSlashes(
             environment["XDG_RUNTIME_DIR"] ?? "/run/user/\(geteuid())")
@@ -163,7 +169,11 @@ package struct SessionEnvironment {
                 "XDG_SESSION_DESKTOP": "Nucleus",
                 "DESKTOP_SESSION": "Nucleus",
                 "PATH": executableDirectory + (environment["PATH"].map { ":" + $0 } ?? ""),
+                "XDG_SEAT": seat,
             ]
+            if seat != SessionConfiguration.defaultSeat {
+                variables["LIBSEAT_BACKEND"] = "noop"
+            }
             for name in [
                 "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
                 "DBUS_STARTER_ADDRESS", "DBUS_STARTER_BUS_TYPE", "PIPEWIRE_RUNTIME_DIR",

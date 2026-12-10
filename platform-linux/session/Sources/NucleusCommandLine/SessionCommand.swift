@@ -33,8 +33,14 @@ struct Session: ParsableCommand {
     @Flag(help: "Trace the compositor's DRM frame demand.")
     var traceDrmDemand = false
 
-    @Option(help: "The DRM device to drive.")
-    var drmDevice: String?
+    @Option(help: "The DRM primary node to display on, such as /dev/dri/card1.")
+    var displayDevice: String?
+
+    @Option(help: "The DRM render node of the GPU to render on, such as /dev/dri/renderD128.")
+    var renderDevice: String?
+
+    @Option(help: "The udev seat whose display and input devices the session takes.")
+    var seat: String?
 
     @Option(help: "The wallpaper image.")
     var wallpaper: String?
@@ -82,7 +88,9 @@ struct Session: ParsableCommand {
                 enableVulkanValidation: vulkanValidation,
                 traceProtocol: traceProtocol,
                 traceDrmDemand: traceDrmDemand,
-                drmDevicePath: drmDevice ?? defaults.drmDevicePath,
+                displayDevicePath: displayDevice ?? defaults.displayDevicePath,
+                renderDevicePath: renderDevice ?? defaults.renderDevicePath,
+                seat: seat ?? defaults.seat,
                 wallpaperPath: wallpaper ?? defaults.wallpaperPath,
                 xwaylandExecutablePath: xwayland ?? defaults.xwaylandExecutablePath)
         } catch {

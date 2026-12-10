@@ -44,7 +44,7 @@ import WaylandProtocolTypes
     /// compositor still reads it.
     @MainActor
     private final class PoolBuffer {
-        let image: ExportedRenderImage
+        let image: ExportedDmaBufImage
         let buffer: WaylandProxy<WlBufferClient>
         let timeline: DrmSyncobjTimeline
         let timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>
@@ -54,7 +54,7 @@ import WaylandProtocolTypes
         private var lastPoint: UInt64 = 0
 
         init(
-            image: ExportedRenderImage, buffer: WaylandProxy<WlBufferClient>,
+            image: ExportedDmaBufImage, buffer: WaylandProxy<WlBufferClient>,
             timeline: DrmSyncobjTimeline,
             timelineProxy: WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client>
         ) {
@@ -394,7 +394,7 @@ import WaylandProtocolTypes
 
     private func allocate(_ layout: Layout) -> PoolBuffer? {
         guard
-            let image = ExportedRenderImage.allocate(
+            let image = ExportedDmaBufImage.allocate(
                 device: gpu.device, width: UInt32(layout.width), height: UInt32(layout.height),
                 drmFormat: layout.drmFormat, modifiers: layout.modifiers)
         else {

@@ -98,6 +98,21 @@ final class RouterSeatDriver {
         server.seatFocus.clearKeyboardFocus()
     }
 
+    /// The session left its VT. The key window stays key, but its surface's
+    /// keyboards leave it: no key reaches them until the session returns.
+    func sessionDeactivated() {
+        guard let surface = compositor.surface(id: focusedSurfaceId) else { return }
+        seat.keyboardLeave(surface)
+    }
+
+    /// The session has its VT again: the key window's surface is entered
+    /// with a fresh serial and the keys held now. On the seat's first
+    /// activation a window that mapped before it is entered again the same way.
+    func sessionActivated() {
+        guard let surface = compositor.surface(id: focusedSurfaceId) else { return }
+        seat.reenterKeyboardFocus(surface)
+    }
+
     /// The session locked: remember the focus to restore and clear it.
     func sessionLocked() {
         focusBeforeLock = focusedSurfaceId

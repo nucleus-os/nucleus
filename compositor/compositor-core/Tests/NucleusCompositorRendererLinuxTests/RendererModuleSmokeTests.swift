@@ -16,16 +16,14 @@ import Testing
         #expect(layout2.offset == 4096 && layout2 != layout, "gbm-plane-layout-distinct")
     }
 
-    // Exercise the renderer-owner's public bring-up entry. The invalid descriptor
-    // fails the initial fstat check before Vulkan access, proving the public API
-    // compiles, links, and rejects an invalid host handle.
+    // Exercise the renderer-owner's bring-up entry. A missing render node
+    // fails before Vulkan access.
     @Test @MainActor func bringUpFailsClosed() {
         let resourceHost = SwiftResourceHost()
         let store = RetainedTreeStore(resourceHost: resourceHost)
         #expect(
             CompositorRenderer.create(
-                primaryNode: -1,
-                close: { _ in },
+                renderNode: "/nonexistent/nucleus-test/renderD999",
                 enableValidation: false,
                 store: store,
                 resourceHost: resourceHost,

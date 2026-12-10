@@ -202,8 +202,10 @@ import WaylandServerDispatch
             pointerFocusClientKey = nil
         }
         if removed & 2 != 0 {
+            // The focused surface keeps focus; its client's keyboards go, and
+            // the keyboards it binds when the capability returns enter it.
             if let keyboardFocusSurface {
-                keyboardLeave(keyboardFocusSurface)
+                sendKeyboardLeave(keyboardFocusSurface)
             }
             keyboards.removeAll(keepingCapacity: true)
             serials.invalidate(kind: .keyboardKey)
@@ -609,29 +611,65 @@ import WaylandServerDispatch
 
     // MARK: keyboard sends
 
+    /// `surface` takes keyboard focus. The seat records it whether or not its
+    /// client holds a `wl_keyboard` yet: a keyboard the client binds later
+    /// enters it then.
     func keyboardEnter(_ surface: WlSurface) {
         textInputSeat?.keyboardEnter(surface)
-        guard let (key, sres) = client(of: surface),
+        keyboardFocusSurface = surface
+        guard let (key, _) = client(of: surface),
             let resources = keyboards[key], !resources.isEmpty
         else { return }
+        sendKeyboardEnter(surface, to: resources)
+        // An inhibitor on the surface gaining focus goes active (after enter).
+        setInhibitorActive(clientKey: key, surfaceId: surface.objectId, true)
+    }
+
+    /// Enter `surface` afresh: leave it first if it holds focus now, so its
+    /// keyboards see one leave and one enter with a new serial.
+    func reenterKeyboardFocus(_ surface: WlSurface) {
+        if keyboardFocusSurface === surface { keyboardLeave(surface) }
+        keyboardEnter(surface)
+    }
+
+    /// Send `wl_keyboard.enter` for `surface` to `resources`, one serial for all.
+    private func sendKeyboardEnter(
+        _ surface: WlSurface, to resources: [WaylandResourceHandle<WlKeyboardServer>]
+    ) {
+        guard let (_, sres) = client(of: surface) else { return }
         // Report the currently-held evdev keys, so a surface gaining keyboard focus
         // while a key is physically down sees correct key state instead of an empty
-        // set (which desyncs the client's repeat/stuck-key handling). keyboardEnter is
-        // set from the same compositor turn that emits the enter event.
+        // set (which desyncs the client's repeat/stuck-key handling).
         let pressed =
             model.server.inputControl?.currentPressedEvdevKeys() ?? []
         let serial = nextSerial()
-        keyboardFocusSurface = surface
         for keyboard in resources {
             keyboard.sendEnter(
                 serial: serial, surface: sres, keys: pressed)
         }
-        // An inhibitor on the surface gaining focus goes active (after enter).
+    }
+
+    /// A client bound a `wl_keyboard` while one of its surfaces holds focus,
+    /// as it does each time the seat regains its keyboard capability: the new
+    /// keyboard enters that surface, after its keymap.
+    fileprivate func keyboardBound(
+        _ key: WaylandClientID, _ resource: WaylandResourceHandle<WlKeyboardServer>
+    ) {
+        guard let surface = keyboardFocusSurface, client(of: surface)?.key == key else {
+            return
+        }
+        sendKeyboardEnter(surface, to: [resource])
         setInhibitorActive(clientKey: key, surfaceId: surface.objectId, true)
     }
 
     func keyboardLeave(_ surface: WlSurface) {
         textInputSeat?.keyboardLeave(surface)
+        if keyboardFocusSurface === surface { keyboardFocusSurface = nil }
+        sendKeyboardLeave(surface)
+    }
+
+    /// Send `wl_keyboard.leave` for `surface` to its client's keyboards.
+    private func sendKeyboardLeave(_ surface: WlSurface) {
         guard let (key, sres) = client(of: surface),
             let resources = keyboards[key]
         else { return }
@@ -641,7 +679,6 @@ import WaylandServerDispatch
         }
         // An inhibitor on the surface losing focus goes inactive (after leave).
         setInhibitorActive(clientKey: key, surfaceId: surface.objectId, false)
-        if keyboardFocusSurface === surface { keyboardFocusSurface = nil }
         serials.invalidate(kind: .keyboardKey, clientKey: key)
     }
 
@@ -785,13 +822,14 @@ extension SeatBinding: WlSeatRequests {
                     resource: handle, seat: me, clientKey: id.clientID)
             },
             installed: { owner in
-                if me.currentlyAdvertises(2) {
-                    me.registerKeyboard(id.clientID, owner.resource)
-                }
                 me.sendKeymap(to: owner.resource)
                 if owner.resource.supportsRepeatInfo {
                     owner.resource.sendRepeatInfo(
                         rate: me.repeatRate, delay: me.repeatDelay)
+                }
+                if me.currentlyAdvertises(2) {
+                    me.registerKeyboard(id.clientID, owner.resource)
+                    me.keyboardBound(id.clientID, owner.resource)
                 }
             })
     }

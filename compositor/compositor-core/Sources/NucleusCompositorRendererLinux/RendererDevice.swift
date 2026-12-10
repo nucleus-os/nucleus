@@ -1,6 +1,8 @@
 import Glibc
 internal import NucleusAppHostProtocols
 import NucleusDiagnostics
+import NucleusDrm
+import NucleusCompositorDrmC
 internal import NucleusRenderModel
 package import NucleusRenderer
 internal import NucleusRendererVulkan
@@ -158,21 +160,117 @@ func logScanout(_ message: String) {
     NucleusLogger(subsystem: "scanout").debug(message)
 }
 
+/// Where an output's scanout buffers come from.
+enum ScanoutAllocation {
+    /// The renderer's GPU drives the display: buffers are allocated for
+    /// scanout on the display device, in any layout both take, and clients'
+    /// buffers can be scanned out directly.
+    case native
+    /// Another device displays the renderer's frames, as a virtual display or
+    /// a panel wired to another GPU does: buffers are allocated linear on the
+    /// render GPU and imported into the display device (PRIME).
+    case prime(render: GbmDeviceLifetime)
+}
+
+/// Why KMS presentation could not come up on a display device.
+package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
+    /// GBM is unavailable on the named device.
+    case noGBM(device: String)
+    /// The display device is not the render GPU's and imports no DMA-BUFs.
+    case displayImportsNoBuffers(display: String, render: String)
+    /// The display device is not the render GPU's, and the render GPU copies
+    /// into no linear buffer, the one layout both devices share.
+    case renderCopiesIntoNoLinearBuffer(display: String, render: String)
+
+    package var description: String {
+        switch self {
+        case .noGBM(let device): "GBM is unavailable on \(device)"
+        case .displayImportsNoBuffers(let display, let render):
+            "\(display) imports no DMA-BUFs, so it cannot scan out frames rendered on \(render)"
+        case .renderCopiesIntoNoLinearBuffer(let display, let render):
+            "\(render) copies into no linear buffer, the only layout \(display) shares with it"
+        }
+    }
+}
+
 @MainActor
 extension DRMScanoutPresenter {
-    /// Bring up KMS presentation over `renderer`, whose node is the session's
-    /// primary DRM node. Returns nil when GBM is unavailable on it.
-    package static func create(renderer: CompositorRenderer) -> DRMScanoutPresenter? {
-        guard let gbm = GbmDeviceLifetime(drm: renderer.device) else {
-            logRendererDrm("gbm_create_device failed errno=\(rendererErrno())")
-            return nil
+    /// Bring up KMS presentation of `renderer`'s frames, rendered on the
+    /// render node `renderPath`, on the primary node `displayFd` at
+    /// `displayPath`, which the presenter adopts; `close` ends it after the
+    /// last object using it is released, including when bring-up fails. When
+    /// the renderer's GPU is not the display device's own, each frame is
+    /// copied into a linear DMA-BUF the display device imports.
+    package static func create(
+        renderer: CompositorRenderer, renderPath: String, displayFd: Int32,
+        displayPath: String, close: @escaping (Int32) -> Void
+    ) throws(DisplayBringUpFailure) -> DRMScanoutPresenter {
+        let display = DrmDeviceLifetime(adopting: displayFd, close: close)
+        guard let gbm = GbmDeviceLifetime(drm: display) else {
+            throw .noGBM(device: displayPath)
         }
-        let caps = DrmCapabilities.discover(fd: renderer.device.fileDescriptor)
+        let allocation: ScanoutAllocation
+        if display.rendersOn(renderer.device) {
+            allocation = .native
+        } else {
+            var prime: UInt64 = 0
+            guard unsafe drmGetCap(displayFd, UInt64(DRM_CAP_PRIME), &prime) == 0,
+                prime & UInt64(DRM_PRIME_CAP_IMPORT) != 0
+            else { throw .displayImportsNoBuffers(display: displayPath, render: renderPath) }
+            guard
+                renderer.core.gpu.copyDestinationDmaBufFormats.contains(where: {
+                    $0.modifier == drmFormatModLinear
+                })
+            else {
+                throw .renderCopiesIntoNoLinearBuffer(display: displayPath, render: renderPath)
+            }
+            guard let render = GbmDeviceLifetime(drm: renderer.device) else {
+                throw .noGBM(device: renderPath)
+            }
+            allocation = .prime(render: render)
+        }
+        let caps = DrmCapabilities.discover(fd: display.fileDescriptor)
         logRendererDrm(
-            "GBM initialized on the selected DRM device "
+            "display device ready scanout=\(allocation.name) "
                 + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
-        let presenter = DRMScanoutPresenter(renderer: renderer, gbm: gbm, drmCaps: caps)
+        let presenter = DRMScanoutPresenter(
+            renderer: renderer, display: display, gbm: gbm, scanoutAllocation: allocation,
+            drmCaps: caps)
         renderer.presenter = presenter
         return presenter
+    }
+}
+
+extension ScanoutAllocation {
+    /// Whether scanout buffers cross from the render GPU to the display.
+    var crossesDevices: Bool {
+        if case .prime = self { true } else { false }
+    }
+
+    var name: String {
+        switch self {
+        case .native: "native"
+        case .prime: "prime"
+        }
+    }
+}
+
+extension DrmDeviceLifetime {
+    /// Whether `render`, a render node, is this primary node's own GPU.
+    func rendersOn(_ render: DrmDeviceLifetime) -> Bool {
+        var renderStat = stat()
+        guard unsafe fstat(render.fileDescriptor, &renderStat) == 0 else { return false }
+        var device: drmDevicePtr?
+        guard unsafe drmGetDevice2(fileDescriptor, 0, &device) == 0, let device = unsafe device
+        else { return false }
+        defer {
+            var freed: drmDevicePtr? = unsafe device
+            unsafe drmFreeDevice(&freed)
+        }
+        guard unsafe (device.pointee.available_nodes & (1 << DRM_NODE_RENDER)) != 0,
+            let node = unsafe device.pointee.nodes[Int(DRM_NODE_RENDER)]
+        else { return false }
+        var ownStat = stat()
+        return unsafe stat(node, &ownStat) == 0 && ownStat.st_rdev == renderStat.st_rdev
     }
 }

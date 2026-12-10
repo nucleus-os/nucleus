@@ -1,0 +1,154 @@
+import Glibc
+
+/// A keyboard on the kernel's input subsystem, made through uinput and named
+/// so the test seat's udev rule assigns it to that seat. libinput on the test
+/// seat reads it as it reads a physical keyboard; the desktop on `seat0` never
+/// sees it. Removed with this object.
+@safe package final class TestSeatKeyboard {
+    /// The name the test seat's udev rule matches.
+    package static let name = "nucleus-test-keyboard"
+
+    private let descriptor: Int32
+    /// The device's event node, as `/dev/input/eventN`.
+    package let eventNode: String
+
+    // linux/uinput.h and linux/input.h, which Glibc's module does not export.
+    private static let setEventBit: UInt = 0x4004_5564  // UI_SET_EVBIT
+    private static let setKeyBit: UInt = 0x4004_5565  // UI_SET_KEYBIT
+    private static let deviceSetup: UInt = 0x405c_5503  // UI_DEV_SETUP
+    private static let deviceCreate: UInt = 0x5501  // UI_DEV_CREATE
+    private static let deviceDestroy: UInt = 0x5502  // UI_DEV_DESTROY
+    private static let getSystemName: UInt = 0x8040_552c  // UI_GET_SYSNAME(64)
+    private static let eventKey: UInt16 = 1  // EV_KEY
+    private static let eventSync: UInt16 = 0  // EV_SYN
+    private static let busVirtual: UInt16 = 0x06  // BUS_VIRTUAL
+
+    /// Make a keyboard with `keys`, Linux evdev key codes. Nil without
+    /// `/dev/uinput` or when the kernel refuses the device.
+    package init?(keys: [UInt16]) {
+        let descriptor = unsafe open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        // struct uinput_setup: struct input_id (bustype, vendor, product,
+        // version), char name[80], uint32_t ff_effects_max.
+        var setup = [UInt8](repeating: 0, count: 92)
+        setup.withUnsafeMutableBytes { bytes in
+            unsafe bytes.storeBytes(of: Self.busVirtual, toByteOffset: 0, as: UInt16.self)
+            unsafe bytes.storeBytes(of: 0x4e75, toByteOffset: 2, as: UInt16.self)
+            unsafe bytes.storeBytes(of: 0x0001, toByteOffset: 4, as: UInt16.self)
+            for (index, byte) in Self.name.utf8.enumerated() { unsafe bytes[8 + index] = byte }
+        }
+        var created =
+            ioctl(descriptor, Self.setEventBit, Int32(Self.eventKey)) == 0
+            && keys.allSatisfy { ioctl(descriptor, Self.setKeyBit, Int32($0)) == 0 }
+        created =
+            created
+            && setup.withUnsafeMutableBytes {
+                unsafe ioctl(descriptor, Self.deviceSetup, $0.baseAddress!) == 0
+            }
+            && ioctl(descriptor, Self.deviceCreate) == 0
+        var systemName = [UInt8](repeating: 0, count: 64)
+        created =
+            created
+            && systemName.withUnsafeMutableBytes {
+                unsafe ioctl(descriptor, Self.getSystemName, $0.baseAddress!) >= 0
+            }
+        guard created else {
+            close(descriptor)
+            return nil
+        }
+        let inputName = String(decoding: systemName.prefix { $0 != 0 }, as: UTF8.self)
+        guard let event = Self.eventNode(ofInput: inputName), Self.awaitUdev(event) else {
+            _ = ioctl(descriptor, Self.deviceDestroy)
+            close(descriptor)
+            return nil
+        }
+        self.descriptor = descriptor
+        self.eventNode = event
+    }
+
+    deinit {
+        _ = ioctl(descriptor, Self.deviceDestroy)
+        close(descriptor)
+    }
+
+    /// Press and release `key`, an evdev key code, as one key stroke.
+    package func strike(_ key: UInt16) {
+        emit(type: Self.eventKey, code: key, value: 1)
+        emit(type: Self.eventSync, code: 0, value: 0)
+        emit(type: Self.eventKey, code: key, value: 0)
+        emit(type: Self.eventSync, code: 0, value: 0)
+    }
+
+    /// Write one `struct input_event`: a 16-byte time the kernel fills in,
+    /// then type, code, and value.
+    private func emit(type: UInt16, code: UInt16, value: Int32) {
+        var event = [UInt8](repeating: 0, count: 24)
+        event.withUnsafeMutableBytes { bytes in
+            unsafe bytes.storeBytes(of: type, toByteOffset: 16, as: UInt16.self)
+            unsafe bytes.storeBytes(of: code, toByteOffset: 18, as: UInt16.self)
+            unsafe bytes.storeBytes(of: value, toByteOffset: 20, as: Int32.self)
+            _ = unsafe write(descriptor, bytes.baseAddress, bytes.count)
+        }
+    }
+
+    /// Wait until udev has recorded `node`: its rules ran, so the node has
+    /// its seat and permissions. A process reading udev's database, as
+    /// libinput does when it starts, then finds the device; one in a network
+    /// namespace of its own, as a sandboxed test lane is, hears no udev
+    /// announcements of devices added later.
+    private static func awaitUdev(_ node: String) -> Bool {
+        for _ in 0..<500 {
+            if udevSeat(ofDeviceNode: node) != nil { return true }
+            usleep(10_000)
+        }
+        return false
+    }
+
+    /// The event node of input device `input` (`inputN`), once the kernel made it.
+    private static func eventNode(ofInput input: String) -> String? {
+        let directory = "/sys/devices/virtual/input/\(input)"
+        for _ in 0..<200 {
+            if let entries = unsafe opendir(directory) {
+                defer { unsafe closedir(entries) }
+                while let entry = unsafe readdir(entries) {
+                    let name = unsafe withUnsafeBytes(of: entry.pointee.d_name) {
+                        unsafe String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+                    }
+                    if name.hasPrefix("event") { return "/dev/input/\(name)" }
+                }
+            }
+            usleep(10_000)
+        }
+        return nil
+    }
+}
+
+/// The seat udev assigns the device at `node` to, from udev's database:
+/// `seat0` when it names none, and nil before udev recorded the device.
+package func udevSeat(ofDeviceNode node: String) -> String? {
+    var status = stat()
+    guard unsafe stat(node, &status) == 0 else { return nil }
+    let kind = status.st_mode & S_IFMT == S_IFCHR ? "c" : "b"
+    // glibc's dev_t encoding; its major() and minor() are macros.
+    let device = UInt64(status.st_rdev)
+    let major = (device >> 8) & 0xfff | (device >> 32) & ~0xfff
+    let minor = device & 0xff | (device >> 12) & ~0xff
+    let record = "/run/udev/data/\(kind)\(major):\(minor)"
+    guard let file = unsafe fopen(record, "r") else { return nil }
+    defer { unsafe fclose(file) }
+    var line = [CChar](repeating: 0, count: 512)
+    while unsafe fgets(&line, Int32(line.count), file) != nil {
+        let text = String(
+            decoding: line.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self
+        )
+        .trimmingSuffix("\n")
+        if text.hasPrefix("E:ID_SEAT=") { return String(text.dropFirst("E:ID_SEAT=".count)) }
+    }
+    return "seat0"
+}
+
+extension String {
+    fileprivate func trimmingSuffix(_ suffix: String) -> String {
+        hasSuffix(suffix) ? String(dropLast(suffix.count)) : self
+    }
+}

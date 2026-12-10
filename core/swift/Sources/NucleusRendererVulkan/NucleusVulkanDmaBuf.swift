@@ -71,11 +71,16 @@ package enum DmaBufImageUse: Sendable, CaseIterable {
     /// needs input-attachment usage for its blends and transfer-source usage
     /// for readback.
     case renderTarget
+    /// A buffer another device scans out that the renderer copies each frame
+    /// into, because it cannot render in the layout that device takes:
+    /// NVIDIA offers linear only as a copy destination.
+    case copyDestination
 
     package var usage: VK.ImageUsageFlags {
         switch self {
         case .sampled: [.sampledBit]
         case .renderTarget: [.colorAttachmentBit, .inputAttachmentBit, .transferSrcBit]
+        case .copyDestination: [.transferDstBit]
         }
     }
 
@@ -87,6 +92,8 @@ package enum DmaBufImageUse: Sendable, CaseIterable {
         case .renderTarget:
             UInt64(VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT)
                 | UInt64(VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT)
+        case .copyDestination:
+            UInt64(VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT)
         }
     }
 }

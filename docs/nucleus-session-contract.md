@@ -104,9 +104,11 @@ production session entrypoint.
 
 Runtime policy is a fixed same-build `SessionConfiguration` created by
 `collider run`, parsed by `nucleus session`, and inherited by both
-native children from a supervisor-owned descriptor. Scale, present policy, DRM
-selection, Vulkan validation, diagnostics, and wallpaper selection are members
-of that one record. The environment remains responsible only for standard
+native children from a supervisor-owned descriptor. Scale, present policy, the
+display device, the render device, the seat, Vulkan validation, diagnostics,
+and wallpaper selection are members of that one record. A session on a seat
+other than `seat0` opens its devices through libseat's `noop` backend, which
+the session environment selects. The environment remains responsible only for standard
 process/session coordinates such as XDG paths, D-Bus, Wayland, PipeWire, and
 sanitizer runtime variables.
 

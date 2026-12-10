@@ -707,18 +707,19 @@ public:
         std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
         uintptr_t signalSemaphore,
         uint64_t submissionSerial, bool requestGpuTiming) const noexcept;
-    /// Submit a recording that renders into a Vulkan swapchain image for
-    /// presentation (the Android WSI path): the GPU work waits on `waitSemaphore`
-    /// (the swapchain acquire) before executing and signals `signalSemaphore` (the
-    /// present wait) when done, and `targetSurface`'s image is transitioned to
-    /// `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` on `presentQueueFamily`. Does NOT sync to
-    /// the CPU — `vkQueuePresentKHR` orders against `signalSemaphore`. The semaphore
-    /// args are opaque `VkSemaphore` handle bit patterns (zero skips the signal).
-    /// Returns ok on success.
-    SubmissionResult submitForPresent(
+    /// Submit a recording that renders into `targetSurface` and hand its image
+    /// on: the GPU work waits on `waitSemaphores`, transitions the image to
+    /// `finalLayout` (a raw `VkImageLayout`) on `queueFamily`, and signals
+    /// `signalSemaphore` when done. A swapchain image ends in
+    /// `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` for `vkQueuePresentKHR`; an image a
+    /// copy reads next ends in `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL`. Does NOT
+    /// sync to the CPU: whatever consumes the image orders against
+    /// `signalSemaphore`. The semaphore args are opaque `VkSemaphore` handle bit
+    /// patterns (zero skips the signal). Returns ok on success.
+    SubmissionResult submitTransitioningTarget(
         const Surface &targetSurface, const Recording &recording,
         std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
-        uintptr_t signalSemaphore, uint32_t presentQueueFamily,
+        uintptr_t signalSemaphore, uint32_t finalLayout, uint32_t queueFamily,
         uint64_t submissionSerial, bool requestGpuTiming) const noexcept;
 #endif
 #if defined(__APPLE__)

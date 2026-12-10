@@ -60,6 +60,9 @@ import Android
     /// The DMA-BUF formats and modifiers the device imports as render targets:
     /// scanout slots and capture targets.
     package let renderTargetDmaBufFormats: [DmaBufFormatModifier]
+    /// The DMA-BUF formats and modifiers this device can copy a frame into,
+    /// for a display on another device whose layouts it cannot render in.
+    package let copyDestinationDmaBufFormats: [DmaBufFormatModifier]
 
     // Imported client-surface DMA-BUF images, keyed by IOSurface id. The texture
     // registry wraps these as sampleable Graphite images but does NOT own the
@@ -97,6 +100,9 @@ import Android
         self.renderTargetDmaBufFormats = unsafe queryDmaBufFormats(
             physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
             use: .renderTarget)
+        self.copyDestinationDmaBufFormats = unsafe queryDmaBufFormats(
+            physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
+            use: .copyDestination)
     }
 
     /// Select the physical device `bootstrap`'s contract and `qualification`
@@ -172,7 +178,11 @@ import Android
     ) -> nucleus.skia.Surface? {
         // A DRM target without its required exportable signal semaphore is
         // invalid; it must never degrade into an ordinary submit.
-        if target.kind == .drmScanout, unsafe target.signalSemaphore == nil { return nil }
+        if target.kind == .drmScanout || target.kind == .drmScanoutCopySource,
+            unsafe target.signalSemaphore == nil
+        {
+            return nil
+        }
         let params = unsafe ScanoutImageParams(
             image: target.image, memory: nil, allocSize: 0,
             width: target.width, height: target.height, format: target.format,
@@ -185,7 +195,8 @@ import Android
 
     /// The swapchain path submits for presentation (acquire/present semaphores
     /// and the PRESENT_SRC transition). DRM signals an exportable semaphore that
-    /// KMS waits on via IN_FENCE_FD; a client backing store signals the one its
+    /// KMS waits on via IN_FENCE_FD; a copy source ends ready for its copy and
+    /// signals the semaphore the copy waits on; a client backing store signals the one its
     /// presenter attaches as the buffer's acquire point, when it carries one.
     /// An offscreen target signals nothing.
     package func submit(
@@ -206,9 +217,19 @@ import Android
                 unsafe target.signalSemaphore.map {
                     unsafe UInt(bitPattern: UnsafeMutableRawPointer($0))
                 } ?? 0
-            result = unsafe graphiteContext.submitForPresent(
-                surface, recording, waits.span,
-                signal, target.queueFamily, submissionSerial, true)
+            result = unsafe graphiteContext.submitTransitioningTarget(
+                surface, recording, waits.span, signal,
+                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR.rawValue, target.queueFamily,
+                submissionSerial, true)
+        case .drmScanoutCopySource:
+            guard let signalSemaphore = unsafe target.signalSemaphore else {
+                return nucleus.skia.SubmissionResult()
+            }
+            let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore))
+            result = unsafe graphiteContext.submitTransitioningTarget(
+                surface, recording, waits.span, signal,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL.rawValue, target.queueFamily,
+                submissionSerial, true)
         case .drmScanout:
             guard let signalSemaphore = unsafe target.signalSemaphore else {
                 return nucleus.skia.SubmissionResult()

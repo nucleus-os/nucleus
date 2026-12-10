@@ -82,32 +82,43 @@ struct DrmDeviceCandidate: Sendable, Equatable {
     }
 }
 
-/// Why device selection produced no single device.
-enum DrmSelectionError: Error, Equatable {
+/// Why device selection produced no display and render device.
+package enum DrmSelectionError: Error, Equatable, CustomStringConvertible {
     /// `drmGetDevices2` returned a negative errno.
     case enumerationFailed
-    /// No PCI GPU exposed a render node (matching the override, if set).
+    /// No PCI GPU exposed a render node.
     case noCandidate
-    /// More than one device matched and no override disambiguated them.
+    /// More than one GPU matched and nothing named one.
     case ambiguousCandidate(count: Int)
-}
+    /// The named render node is not a GPU's.
+    case notAGPURenderNode(String)
+    /// The GPU chosen to display on has no primary node.
+    case noPrimaryNode(render: String)
+    /// The named display device has no GPU of its own to render on, as a
+    /// virtual display does not: a render device must be named with it.
+    case displayHasNoRenderNode(String)
 
-/// Apply the Nucleus selection policy to already-enumerated candidates. An
-/// explicit override always wins. Otherwise prefer the unique GPU driving a
-/// connected display, then the unique PCI boot VGA device. Truly ambiguous
-/// multi-display/multi-GPU configurations still fail closed.
-func selectDrmDevice(
-    from candidates: [DrmDeviceCandidate],
-    overrideRenderPath: String? = nil
-) -> Result<DrmDeviceCandidate, DrmSelectionError> {
-    if let want = overrideRenderPath {
-        let matched = candidates.filter { $0.renderPath == want }
-        switch matched.count {
-        case 0: return .failure(.noCandidate)
-        case 1: return .success(matched[0])
-        default: return .failure(.ambiguousCandidate(count: matched.count))
+    package var description: String {
+        switch self {
+        case .enumerationFailed: "DRM device enumeration failed"
+        case .noCandidate: "no GPU exposes a DRM render node"
+        case .ambiguousCandidate(let count):
+            "\(count) GPUs could drive the session; name one with --display-device or --render-device"
+        case .notAGPURenderNode(let path): "\(path) is not a GPU's DRM render node"
+        case .noPrimaryNode(let render): "the GPU of \(render) has no primary node to display on"
+        case .displayHasNoRenderNode(let display):
+            "\(display) has no GPU of its own; name the GPU to render on with --render-device"
         }
     }
+}
+
+/// Apply the Nucleus selection policy to already-enumerated candidates: the
+/// unique GPU, else the unique GPU driving a connected display, else the
+/// unique PCI boot VGA device. Truly ambiguous multi-display, multi-GPU
+/// configurations fail closed.
+func selectDrmDevice(
+    from candidates: [DrmDeviceCandidate]
+) -> Result<DrmDeviceCandidate, DrmSelectionError> {
     switch candidates.count {
     case 0: return .failure(.noCandidate)
     case 1: return .success(candidates[0])
@@ -119,6 +130,41 @@ func selectDrmDevice(
     let boot = remaining.filter(\.isBootVGA)
     if boot.count == 1 { return .success(boot[0]) }
     return .failure(.ambiguousCandidate(count: remaining.count))
+}
+
+/// Resolve the device a session displays on and the GPU it renders on from
+/// what the configuration names, as canonical node paths:
+/// - both named: the render node must be a GPU's; the display device is any
+///   KMS device, such as a virtual display;
+/// - only the render node: that GPU displays too;
+/// - only the display device: it must be a GPU, which renders too;
+/// - neither: the selection policy chooses the GPU, which does both.
+func resolveDrmDevices(
+    from candidates: [DrmDeviceCandidate],
+    display: String?, render: String?
+) -> Result<DrmDiscovery, DrmSelectionError> {
+    let gpu: DrmDeviceCandidate
+    if let render {
+        guard let named = candidates.first(where: { $0.renderPath == render }) else {
+            return .failure(.notAGPURenderNode(render))
+        }
+        if let display { return .success(DrmDiscovery(primaryPath: display, renderPath: render)) }
+        gpu = named
+    } else if let display {
+        guard let owner = candidates.first(where: { $0.primaryPath == display }) else {
+            return .failure(.displayHasNoRenderNode(display))
+        }
+        gpu = owner
+    } else {
+        switch selectDrmDevice(from: candidates) {
+        case .success(let selected): gpu = selected
+        case .failure(let error): return .failure(error)
+        }
+    }
+    guard let primary = gpu.primaryPath else {
+        return .failure(.noPrimaryNode(render: gpu.renderPath))
+    }
+    return .success(DrmDiscovery(primaryPath: primary, renderPath: gpu.renderPath))
 }
 
 // MARK: - libdrm enumeration
@@ -233,28 +279,28 @@ private func logDrmDiscover(_ message: String) {
 package struct DrmDiscovery: Sendable, Equatable {
     /// Primary (card) node the seat opens for KMS.
     package let primaryPath: String
-    /// Render node whose `dev_t` seeds DMA-BUF feedback.
+    /// Render node of the GPU the renderer runs on; its `dev_t` seeds DMA-BUF
+    /// feedback.
     package let renderPath: String
 }
 
-/// Discover the DRM device for compositor bring-up: enumerate PCI GPUs via libdrm
-/// (`drmGetDevices2` through `NucleusCompositorDrmC`), apply the Nucleus selection policy
-/// (typed preferred render path, then connected-output/boot-VGA policy), require a
-/// primary node, and return both device-node paths. Discovery does not open the
-/// render node: DMA-BUF feedback needs only its `dev_t`, which the composition
-/// root obtains with `stat(2)`.
-package func discoverDrmDevice(preferredRenderPath: String? = nil) -> DrmDiscovery? {
+/// Discover the devices for compositor bring-up: enumerate PCI GPUs through
+/// libdrm and resolve the named display and render devices against them (see
+/// `resolveDrmDevices`). Paths are compared canonically, so a
+/// `/dev/dri/by-path` link names its node. Nothing is opened but each GPU's
+/// primary node, briefly, to count its connected displays.
+package func discoverDrmDevices(
+    display: String?, render: String?
+) -> Result<DrmDiscovery, DrmSelectionError> {
     guard case .success(let candidates) = DrmDeviceEnumerator.enumerate() else {
-        logDrmDiscover("DRM enumeration failed")
-        return nil
+        return .failure(.enumerationFailed)
     }
-    let selected: DrmDeviceCandidate
-    switch selectDrmDevice(
-        from: candidates,
-        overrideRenderPath: preferredRenderPath)
-    {
-    case .success(let candidate):
-        selected = candidate
+    let result = resolveDrmDevices(
+        from: candidates, display: display.map(canonicalNodePath),
+        render: render.map(canonicalNodePath))
+    switch result {
+    case .success(let devices):
+        logDrmDiscover("display=\(devices.primaryPath) render=\(devices.renderPath)")
     case .failure(let error):
         logDrmDiscover("DRM device selection failed: \(error)")
         for candidate in candidates {
@@ -263,15 +309,12 @@ package func discoverDrmDevice(preferredRenderPath: String? = nil) -> DrmDiscove
                 "candidate pci=\(candidate.pciAddress) render=\(candidate.renderPath) primary=\(candidate.primaryPath ?? "none") connected_displays=\(displays) boot_vga=\(candidate.isBootVGA)"
             )
         }
-        return nil
     }
-    guard let primary = selected.primaryPath else {
-        logDrmDiscover("matched DRM device \(selected.pciAddress) has no primary node")
-        return nil
-    }
-    let displays = selected.connectedDisplayCount.map(String.init) ?? "unknown"
-    logDrmDiscover(
-        "matched DRM device \(selected.pciAddress) render=\(selected.renderPath) primary=\(primary) connected_displays=\(displays) boot_vga=\(selected.isBootVGA)"
-    )
-    return DrmDiscovery(primaryPath: primary, renderPath: selected.renderPath)
+    return result
+}
+
+private func canonicalNodePath(_ path: String) -> String {
+    guard let resolved = unsafe realpath(path, nil) else { return path }
+    defer { unsafe free(resolved) }
+    return unsafe String(cString: resolved)
 }

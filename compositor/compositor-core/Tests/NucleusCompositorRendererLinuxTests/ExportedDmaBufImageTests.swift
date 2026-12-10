@@ -11,12 +11,12 @@ import VulkanC
 /// A Wayland client's backing store: a render target the renderer allocates
 /// and exports as a DMA-BUF, in a modifier from an explicit list, whose
 /// completion fence the frame's submission signals.
-@Suite struct ExportedRenderImageTests {
+@Suite struct ExportedDmaBufImageTests {
     @Test(arguments: [DrmFourcc.argb8888, DrmFourcc.abgr16161616f])
     func gpuDRM_anExportedImageRendersAndImportsElsewhere(_ drmFormat: UInt32) throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .platformDefault,
-            applicationName: "ExportedRenderImageTests"
+            applicationName: "ExportedDmaBufImageTests"
         ) { device, context, recorder in
             try unsafe Self.renderAndImport(
                 drmFormat, device: device, context: context, recorder: recorder)
@@ -34,7 +34,7 @@ import VulkanC
             // A list holding one modifier leaves the driver no choice.
             for modifiers in [renderable, [renderable[0]]] {
                 let image = try requireValue(
-                    ExportedRenderImage.allocate(
+                    ExportedDmaBufImage.allocate(
                         device: device, width: 64, height: 48, drmFormat: drmFormat,
                         modifiers: modifiers),
                     "allocating an exported \(drmFormat) image failed")
@@ -99,15 +99,15 @@ import VulkanC
     @Test func gpuDRM_aModifierOutsideTheDevicesListIsRefused() throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .platformDefault,
-            applicationName: "ExportedRenderImageTests"
+            applicationName: "ExportedDmaBufImageTests"
         ) { device, _, _ in
             let invalid: UInt64 = 0x00ff_ffff_ffff_fff1
             #expect(
-                ExportedRenderImage.allocate(
+                ExportedDmaBufImage.allocate(
                     device: device, width: 16, height: 16, drmFormat: DrmFourcc.argb8888,
                     modifiers: [invalid]) == nil)
             #expect(
-                ExportedRenderImage.allocate(
+                ExportedDmaBufImage.allocate(
                     device: device, width: 16, height: 16, drmFormat: DrmFourcc.argb8888,
                     modifiers: []) == nil)
         }

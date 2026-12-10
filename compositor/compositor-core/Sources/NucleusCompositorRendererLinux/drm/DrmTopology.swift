@@ -426,7 +426,8 @@ enum DrmTopologyDiscovery {
         var connectors: [DrmConnectorCandidate] = []
         for rawConnectorID in resources.connectorIds {
             guard let connector = DrmConnector(fd: fd, connectorId: rawConnectorID),
-                connector.isConnected
+                connector.isConnected,
+                connector.connectorType != UInt32(DRM_MODE_CONNECTOR_WRITEBACK)
             else { continue }
             var encoderIDs = connector.encoderIds.map { EncoderID(rawValue: $0) }
             let currentEncoderID = EncoderID(rawValue: connector.encoderId)

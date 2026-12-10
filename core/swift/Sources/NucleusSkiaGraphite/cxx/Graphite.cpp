@@ -2254,10 +2254,10 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
     });
 }
 
-SubmissionResult GraphiteContext::submitForPresent(
+SubmissionResult GraphiteContext::submitTransitioningTarget(
     const Surface &targetSurface, const Recording &recording,
     std::span<const uintptr_t> waitSemaphores [[clang::noescape]],
-    uintptr_t signalSemaphore, uint32_t presentQueueFamily,
+    uintptr_t signalSemaphore, uint32_t finalLayout, uint32_t queueFamily,
     uint64_t submissionSerial, bool requestGpuTiming) const noexcept {
     return interopOr(SubmissionResult{
         .status = Status::submitFailed,
@@ -2304,19 +2304,19 @@ SubmissionResult GraphiteContext::submitForPresent(
         info.fSignalSemaphores = &signalSem;
     }
 
-    // Transition the swapchain image to PRESENT_SRC on the present queue family as
-    // part of this submit, so it is presentable when the signal semaphore fires.
-    skgpu::MutableTextureState presentState = skgpu::MutableTextureStates::MakeVulkan(
-        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, presentQueueFamily);
+    // Transition the image to its consumer's layout on `queueFamily` as part
+    // of this submit, so it is ready when the signal semaphore fires.
+    skgpu::MutableTextureState finalState = skgpu::MutableTextureStates::MakeVulkan(
+        static_cast<VkImageLayout>(finalLayout), queueFamily);
     info.fTargetSurface = surf->surface.get();
-    info.fTargetTextureState = &presentState;
+    info.fTargetTextureState = &finalState;
     attachSubmissionCompletion(
         info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
 
     auto result = insertionResult(impl_->context->insertRecording(info));
     if (!result.isOk()) return result;
-    // Async: do NOT sync to CPU — vkQueuePresentKHR orders against the signal
-    // semaphore, so a CPU stall here would only hurt frame pacing.
+    // Async: do NOT sync to CPU — the image's consumer orders against the
+    // signal semaphore, so a CPU stall here would only hurt frame pacing.
     if (!impl_->context->submit(skgpu::graphite::SyncToCpu::kNo)) {
         return invalidSubmission(
             Status::submitFailed,

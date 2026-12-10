@@ -31,6 +31,14 @@ enum DrmAtomicOutputState: Sendable, Equatable {
         var inFenceFD: Int32 = -1
         var vrrEnabled: Bool
         var cursor: CursorCommitState?
+        /// The framebuffer the CRTC's writeback connector writes this frame
+        /// into, and where the commit puts its out-fence.
+        var writeback: WritebackRequest? = nil
+    }
+
+    struct WritebackRequest: Sendable, Equatable {
+        var framebufferID: UInt32
+        var outFencePointer: UInt64
     }
 
     case disabled
@@ -95,6 +103,9 @@ final class DrmOutput {
 
     let props: AtomicProps
     var supportsInFence: Bool { props.primaryPlaneProps.inFenceFd != 0 }
+    /// The CRTC's writeback connector, bound to it in every full commit so a
+    /// capture needs no modeset; nil when the device has none.
+    let writeback: WritebackConnector?
     let cursorProps: CursorPlaneProps
 
     var vrr: VrrState
@@ -136,11 +147,13 @@ final class DrmOutput {
         height: UInt32,
         props: AtomicProps,
         cursorProps: CursorPlaneProps = CursorPlaneProps(),
+        writeback: WritebackConnector? = nil,
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
         onPageFlip: @escaping @MainActor @Sendable (DrmPageFlipEvent) -> Void = { _ in }
     ) {
         self.device = device
+        self.writeback = writeback
         self.connectorId = connectorId
         self.crtcId = crtcId
         self.planeId = planeId
@@ -190,7 +203,9 @@ final class DrmOutput {
         return DrmOutput(
             device: device, connectorId: connectorId, crtcId: crtcId, planeId: planeId,
             cursorPlaneId: cursorPlaneId, modeBlobId: modeBlobId, width: width, height: height,
-            props: props, cursorProps: cursor, vrrCapable: vrrCapable,
+            props: props, cursorProps: cursor,
+            writeback: WritebackConnector.find(fd: device.fileDescriptor, crtcId: crtcId),
+            vrrCapable: vrrCapable,
             adaptiveSync: adaptiveSync,
             onPageFlip: onPageFlip)
     }
@@ -308,6 +323,11 @@ final class DrmOutput {
                 objectId: planeId, propertyId: plane.crtcId,
                 value: 0, label: "plane.CRTC_ID")
             addCursorPlaneState(into: &builder, cursor: nil)
+            if let writeback {
+                builder.add(
+                    objectId: writeback.connectorId, propertyId: writeback.crtcIdProperty,
+                    value: 0, label: "writeback.CRTC_ID")
+            }
             addOptionalAtomicProperty(
                 into: &builder, objectId: crtcId,
                 propertyId: props.crtcVrrEnabled,
@@ -343,6 +363,20 @@ final class DrmOutput {
                 fbId: active.framebufferID,
                 inFenceFd: active.inFenceFD)
             addCursorPlaneState(into: &builder, cursor: active.cursor)
+            if let writeback {
+                builder.add(
+                    objectId: writeback.connectorId, propertyId: writeback.crtcIdProperty,
+                    value: UInt64(crtcId), label: "writeback.CRTC_ID")
+                if let request = active.writeback {
+                    builder.add(
+                        objectId: writeback.connectorId,
+                        propertyId: writeback.framebufferProperty,
+                        value: UInt64(request.framebufferID), label: "writeback.WRITEBACK_FB_ID")
+                    builder.add(
+                        objectId: writeback.connectorId, propertyId: writeback.outFenceProperty,
+                        value: request.outFencePointer, label: "writeback.WRITEBACK_OUT_FENCE_PTR")
+                }
+            }
             gamma.addToAtomicState(
                 into: &builder,
                 connectorId: connectorId,
@@ -419,7 +453,8 @@ final class DrmOutput {
     func commitScanout(
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
         inFenceFd: Int32 = -1,
-        cursor: CursorCommitState? = nil
+        cursor: CursorCommitState? = nil,
+        writeback: DrmAtomicOutputState.WritebackRequest? = nil
     ) -> Int32 {
         guard lifecycleState.admitsScanoutCommit else { return -EBUSY }
         guard var builder = AtomicRequestBuilder() else { return -22 }
@@ -430,7 +465,8 @@ final class DrmOutput {
                         framebufferID: fbId,
                         inFenceFD: inFenceFd,
                         vrrEnabled: requestedVrr,
-                        cursor: cursor)),
+                        cursor: cursor,
+                        writeback: writeback)),
                 into: &builder)
         else { return -EINVAL }
         if modeset,

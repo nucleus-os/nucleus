@@ -80,7 +80,7 @@ package struct ImportedClientBuffer {
 @MainActor
 @safe package final class CompositorRenderer {
     let core: RenderCore<VulkanRenderGPU>
-    /// The DRM node that selected the device. Its syncobj timelines carry the
+    /// The render node of the renderer's GPU. Its syncobj timelines carry the
     /// clients' acquire and release points.
     let device: DrmDeviceLifetime
     package weak var presenter: (any RendererPresenter)?
@@ -125,23 +125,6 @@ package struct ImportedClientBuffer {
         for releases in retiredCompositeReleaseSync.values {
             for release in releases { release.signal() }
         }
-    }
-
-    /// Bring up the render device a session's primary DRM node selects. The
-    /// renderer adopts `drmDeviceFd`; `close` ends it after the last object
-    /// that uses it is released.
-    package static func create(
-        primaryNode drmDeviceFd: Int32,
-        close: @escaping (Int32) -> Void,
-        enableValidation: Bool,
-        store: RetainedTreeStore,
-        resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink
-    ) -> CompositorRenderer? {
-        create(
-            device: DrmDeviceLifetime(adopting: drmDeviceFd, close: close),
-            enableValidation: enableValidation, store: store, resourceHost: resourceHost,
-            asyncRenderWakeSink: asyncRenderWakeSink)
     }
 
     /// Bring up the render device of the DRM render node at `path`, which the

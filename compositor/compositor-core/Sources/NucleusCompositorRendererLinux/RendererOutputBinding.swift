@@ -37,18 +37,28 @@ final class DiagnosticSyncFile {
 /// One render target: a buffer the renderer draws into and, on a KMS
 /// output, the framebuffer that scans it out.
 @safe final class ScanoutSlot {
+    /// The buffer the renderer draws the frame into.
     let buffer: ScanoutBuffer
+    /// The framebuffer the plane scans out.
     let framebuffer: DrmFramebuffer?
+    /// For a display on another device, the linear image in system memory
+    /// that device scans out and the copy that carries each frame from
+    /// `buffer` into it; nil when the plane scans `buffer` out.
+    let crossDevice: (destination: ExportedDmaBufImage, copy: DmaBufImageCopy)?
 
-    init(buffer: ScanoutBuffer, framebuffer: DrmFramebuffer?) {
+    init(
+        buffer: ScanoutBuffer, framebuffer: DrmFramebuffer?,
+        crossDevice: (destination: ExportedDmaBufImage, copy: DmaBufImageCopy)? = nil
+    ) {
         self.buffer = buffer
         self.framebuffer = framebuffer
+        self.crossDevice = crossDevice
     }
 
     var imageHandle: VkImage { unsafe buffer.imageHandle }
     var fbId: UInt32 { framebuffer?.id ?? 0 }
-    /// The layout the slot's buffer was allocated in.
-    var modifier: UInt64 { buffer.modifier }
+    /// The layout the plane scans out.
+    var modifier: UInt64 { crossDevice?.destination.modifier ?? buffer.modifier }
 }
 
 /// The exportable completion semaphore of one composited frame, retained
@@ -60,10 +70,18 @@ final class DiagnosticSyncFile {
     private var renderFenceDiagnostic: DiagnosticSyncFile?
     private var clientAcquireFenceDiagnostics: [DiagnosticSyncFile] = []
 
+    /// The copy that signals the semaphore, for a frame copied into another
+    /// device's buffer, and its number: the semaphore stays alive until it
+    /// completes.
+    var copy: (DmaBufImageCopy, submission: UInt64)?
+
     init?(device: VulkanDeviceLifetime) {
         guard let completion = RenderCompletionSemaphore(device: device) else { return nil }
         self.completion = completion
     }
+
+    /// Whether the copy that signals the semaphore, if any, completed.
+    var copyCompleted: Bool { copy.map { $0.0.hasCompleted($0.submission) } ?? true }
 
     var semaphore: VkSemaphore { unsafe completion.semaphore }
 
@@ -101,7 +119,10 @@ final class DiagnosticSyncFile {
         }
     }
 
-    deinit { closeSyncFd() }
+    deinit {
+        closeSyncFd()
+        if let copy, !copy.0.hasCompleted(copy.submission) { copy.0.waitForLastCopy() }
+    }
 }
 
 /// Retained by DrmOutput while its atomic flip is pending.

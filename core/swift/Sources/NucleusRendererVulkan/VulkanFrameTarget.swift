@@ -14,6 +14,11 @@ package import VulkanC
 package enum FrameTargetKind {
     /// A DRM/KMS scanout buffer object imported as a Vulkan image (Linux).
     case drmScanout
+    /// The GPU's own image a frame is rendered into before the presenter
+    /// copies it into another device's scanout buffer (Linux). The submission
+    /// leaves it in `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL` and signals the
+    /// semaphore the copy waits on.
+    case drmScanoutCopySource
     /// A client-owned DMA-BUF backing store committed to a Wayland surface.
     /// Graphite leaves it in a general render-complete state; the presenter
     /// publishes completion through a DRM syncobj timeline.

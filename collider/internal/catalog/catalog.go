@@ -200,11 +200,13 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 			Tools:     []string{"mesa-vulkan-drivers", "vulkan-validationlayers"},
 		},
 		// GBM allocation and dma-buf import on a GPU's DRM render node, which
-		// hosted runners lack: it runs on hardware.
+		// hosted runners lack: it runs on hardware. A virtual display on the
+		// test seat takes the GPU's frames over PRIME.
 		framework.Lane{
 			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
 			Suites:    []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
-			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, Hardware: "a GPU's DRM render node",
+			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, VirtualDisplay: 1,
+			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
 			// kitty is the real client window motion runs against.
 			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers", "kitty"},
 		},

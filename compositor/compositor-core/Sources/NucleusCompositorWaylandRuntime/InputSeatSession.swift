@@ -10,6 +10,7 @@
 // explicit teardown.
 
 #if canImport(Glibc)
+import NucleusDiagnostics
 import Glibc
 #endif
 import NucleusCompositorInputC
@@ -130,7 +131,11 @@ import NucleusCompositorInputC
         guard let handle = unsafe handle else { return -1 }
         var fd: Int32 = -1
         let id = unsafe libseat_open_device(handle, path, &fd)
-        guard id >= 0 else { return -1 }
+        guard id >= 0 else {
+            NucleusLogger(subsystem: "seat").warning(
+                "the seat could not open \(unsafe String(cString: path)) errno=\(errno)")
+            return -1
+        }
         deviceIds[fd] = id
         return fd
     }

@@ -284,7 +284,7 @@ Achieved state:
 
 - `NucleusDrm` holds the DRM device, syncobj timelines, sync points, and
   sync_file transfers the compositor and the window client share.
-- The renderer allocates `ExportedRenderImage`s: exportable images with an
+- The renderer allocates `ExportedDmaBufImage`s: exportable images with an
   explicit modifier list and DMA-BUF planes, rendered to with an exportable
   SYNC_FD completion semaphore.
 - `WaylandBufferPresenter` keeps each surface's pool of at most three
@@ -308,7 +308,7 @@ Gate evidence, on the RTX 4070 Ti in `gpu-drm`:
   removed, the compositor reports every reuse and the test fails.
 - `gpuDRM_aScaleChangeReachesTheWindowWithoutAModeset`: reallocating from
   1.5x to 2x while the compositor shows the old buffers never reuses them.
-- `ExportedRenderImageTests` and `DrmSyncobjTimelineTests`: exported images
+- `ExportedDmaBufImageTests` and `DrmSyncobjTimelineTests`: exported images
   in both formats render and import elsewhere, and timelines cross
   processes.
 - Every `NucleusWindowClient*`, `NucleusLinuxHostIntegrationTests`,

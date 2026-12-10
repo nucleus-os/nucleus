@@ -63,7 +63,8 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         if keptDmaBufFd >= 0 { close(keptDmaBufFd) }
     }
 
-    /// A KMS framebuffer over this buffer's planes, retaining it.
+    /// A KMS framebuffer on the device that allocated this buffer, over its
+    /// planes, retaining it.
     func makeFramebuffer(device: DrmDeviceLifetime) -> DrmFramebuffer? {
         DrmFramebuffer(
             device: device, handleOwner: buffer, width: width, height: height,
@@ -95,8 +96,10 @@ package struct GbmPlaneLayout: Equatable, Sendable {
     /// dmabuf, and import it as a Vulkan render target. `modifiers` is the
     /// negotiated list — the layouts every consumer of the buffer takes — and
     /// must not be empty: the driver never picks a layout on its own, since its
-    /// free choice can be one the renderer cannot import. Returns nil (after
-    /// releasing any allocated buffer object) on failure.
+    /// free choice can be one the renderer cannot import. A list of linear
+    /// alone is asked for with `GBM_BO_USE_LINEAR`, which drivers that list no
+    /// modifiers for linear, NVIDIA's among them, still honour. Returns nil
+    /// (after releasing any allocated buffer object) on failure.
     ///
     /// SINGLE-FD ASSUMPTION: `gbm_bo_get_fd` exports one fd covering the whole BO;
     /// for the single-plane XRGB8888 scanout buffer every plane shares it. A
@@ -121,14 +124,19 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             let modifierCount = UInt32(exactly: modifiers.count)
         else { return nil }
         // a. Allocate the BO in one of the negotiated modifiers.
-        let created = modifiers.withUnsafeBufferPointer { mods in
-            unsafe gbm_bo_create_with_modifiers2(
+        let created =
+            modifiers == [drmFormatModLinear]
+            ? unsafe gbm_bo_create(
                 gbm.handle, width, height, drmFormat,
-                mods.baseAddress, modifierCount, usage.gbmFlags)
-        }
+                usage.gbmFlags | GBM_BO_USE_LINEAR.rawValue)
+            : modifiers.withUnsafeBufferPointer { mods in
+                unsafe gbm_bo_create_with_modifiers2(
+                    gbm.handle, width, height, drmFormat,
+                    mods.baseAddress, modifierCount, usage.gbmFlags)
+            }
         guard let created = unsafe created else {
             logRendererDrm(
-                "gbm_bo_create_with_modifiers2 failed errno=\(rendererErrno()) "
+                "GBM allocation failed errno=\(rendererErrno()) "
                     + "format=\(drmFourccName(drmFormat)) modifiers=\(modifiers.count)")
             return nil
         }
@@ -215,5 +223,25 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             modifier: importModifier,
             planes: planes,
             keptDmaBufFd: keptFd)
+    }
+}
+
+extension ExportedDmaBufImage {
+    /// A KMS framebuffer on another device, over this image's DMA-BUF imported
+    /// into that device's handle table. The framebuffer retains the image and
+    /// the imported handle.
+    @MainActor
+    func makeFramebuffer(importingInto handles: GemHandleTable) -> DrmFramebuffer? {
+        guard let handle = handles.importHandle(fd: fileDescriptor),
+            let planeOffsets = planes.map({ UInt32(exactly: $0.offset) }) as [UInt32?]?,
+            let pitches = planes.map({ UInt32(exactly: $0.rowPitch) }) as [UInt32?]?,
+            !planeOffsets.contains(nil), !pitches.contains(nil)
+        else { return nil }
+        return DrmFramebuffer(
+            device: handles.device, handleOwner: [self, handle] as [AnyObject],
+            width: width, height: height, pixelFormat: drmFormat,
+            handles: planes.map { _ in handle.value },
+            pitches: pitches.compactMap { $0 }, offsets: planeOffsets.compactMap { $0 },
+            modifiers: planes.map { _ in modifier })
     }
 }

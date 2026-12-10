@@ -93,18 +93,25 @@ extension FormatSet: CustomStringConvertible {
 /// layouts its primary plane scans out and the renderer draws into.
 struct ScanoutFormat: Sendable, Equatable {
     var format: UInt32
+    /// The layouts the scanout buffer allocates from.
     var modifiers: [UInt64]
+    /// For a plane on another device, the layouts of the GPU's own image the
+    /// renderer draws into before copying the frame into the scanout buffer;
+    /// empty when it draws into the scanout buffer.
+    var copySourceModifiers: [UInt64] = []
 }
 
 /// No preferred format has a modifier both the primary plane and the renderer
-/// take. Lists both sets, so the log names what each side offered.
+/// take. Lists every set, so the log names what each side offered.
 struct ScanoutFormatUnavailable: Error, Equatable, CustomStringConvertible {
     let plane: FormatSet
     let renderTarget: FormatSet
+    var copyDestination: FormatSet? = nil
 
     var description: String {
         "no scanout layout is shared: primary plane takes \(plane); "
             + "renderer draws into \(renderTarget)"
+            + (copyDestination.map { " and copies into \($0)" } ?? "")
     }
 }
 
@@ -114,20 +121,39 @@ let scanoutFormatPreference: [UInt32] = [drmFormatXRGB8888, drmFormatABGR2101010
 
 /// Choose the first preferred format whose explicit modifiers the primary
 /// plane and the renderer share, keeping the plane's listing order.
+///
+/// A plane on another device than the GPU, given with the layouts the GPU
+/// copies into as `copyDestination`, scans out linear: no other layout means
+/// the same thing to both devices. The GPU draws into its own image, in any
+/// layout it renders, and copies each frame into the linear buffer: one copy
+/// across the bus, rather than every draw.
 func selectScanoutFormat(
     plane: FormatSet,
-    renderTarget: FormatSet
+    renderTarget: FormatSet,
+    copyDestination: FormatSet? = nil
 ) throws(ScanoutFormatUnavailable) -> ScanoutFormat {
     for format in scanoutFormatPreference {
         guard let planeModifiers = plane.get(format),
-            let renderModifiers = renderTarget.get(format)
+            let renderModifiers = renderTarget.get(format),
+            !renderModifiers.modifiers.isEmpty
         else { continue }
-        let shared = planeModifiers.modifiers.filter { renderModifiers.contains($0) }
-        if !shared.isEmpty {
-            return ScanoutFormat(format: format, modifiers: shared)
+        guard let copyDestination else {
+            let shared = planeModifiers.modifiers.filter { renderModifiers.contains($0) }
+            if !shared.isEmpty {
+                return ScanoutFormat(format: format, modifiers: shared)
+            }
+            continue
+        }
+        if planeModifiers.contains(drmFormatModLinear),
+            copyDestination.get(format)?.contains(drmFormatModLinear) == true
+        {
+            return ScanoutFormat(
+                format: format, modifiers: [drmFormatModLinear],
+                copySourceModifiers: renderModifiers.modifiers)
         }
     }
-    throw ScanoutFormatUnavailable(plane: plane, renderTarget: renderTarget)
+    throw ScanoutFormatUnavailable(
+        plane: plane, renderTarget: renderTarget, copyDestination: copyDestination)
 }
 
 /// Whether a cursor plane scans out the linear ARGB8888 buffer the CPU writes.

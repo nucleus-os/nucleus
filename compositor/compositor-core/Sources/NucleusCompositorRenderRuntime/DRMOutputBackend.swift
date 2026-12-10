@@ -36,37 +36,47 @@ package final class DRMOutputBackend: OutputBackend {
         self.server = server
     }
 
-    /// Bring up the Swift render runtime over the DRM master fd and install the
-    /// Swift-direct commit sink (transactions fold into the shared retained tree).
-    /// The renderer adopts `drmDeviceFd`; `closeDevice` ends it once the last
-    /// object using it is released, including when bring-up fails. Returns
-    /// false when the GPU/GBM stack is unavailable.
+    /// Bring up the renderer on the GPU of `renderNode` and KMS presentation on
+    /// the display device `displayFd`, a primary node the presenter adopts;
+    /// `closeDisplay` ends it once the last object using it is released,
+    /// including when bring-up fails. Returns false when the GPU or the
+    /// display device is unavailable.
     package func bringUp(
-        drmDeviceFd: Int32,
-        closeDevice: @escaping (Int32) -> Void,
+        renderNode: String,
+        displayNode: String,
+        displayFd: Int32,
+        closeDisplay: @escaping (Int32) -> Void,
         dmabufMainDevice: UInt64,
         enableValidation: Bool,
         store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
-    ) -> Bool {
+    ) throws(OutputBackendBringUpFailure) {
         precondition(presenter == nil, "the render runtime is already up")
         guard
             let device = CompositorRenderer.create(
-                primaryNode: drmDeviceFd,
-                close: closeDevice,
+                renderNode: renderNode,
                 enableValidation: enableValidation,
                 store: store,
                 resourceHost: resourceHost,
-                asyncRenderWakeSink: asyncRenderWakeSink),
-            let runtime = DRMScanoutPresenter.create(renderer: device)
-        else { return false }
+                asyncRenderWakeSink: asyncRenderWakeSink)
+        else {
+            closeDisplay(displayFd)
+            throw .noRenderer(renderNode: renderNode)
+        }
+        let runtime: DRMScanoutPresenter
+        do {
+            runtime = try DRMScanoutPresenter.create(
+                renderer: device, renderPath: renderNode, displayFd: displayFd,
+                displayPath: displayNode, close: closeDisplay)
+        } catch {
+            throw .display(error)
+        }
         telemetryCorrelator = PresentationTelemetryCorrelator()
         device.dmabufMainDevice = dmabufMainDevice
         presenter = runtime
         server.renderService = device
         installPresentationReports(runtime)
-        return true
     }
 
     /// The render device and its driver, once brought up.
@@ -433,5 +443,20 @@ package final class DRMOutputBackend: OutputBackend {
         guard let presenter else { return false }
         presenter.setCursorPosition(x: x, y: y)
         return presenter.commitCursor(outputID: outputID)
+    }
+}
+
+/// Why the DRM output backend could not come up.
+package enum OutputBackendBringUpFailure: Error, Equatable, CustomStringConvertible {
+    /// No renderer came up on the render node.
+    case noRenderer(renderNode: String)
+    /// The display device could not present the renderer's frames.
+    case display(DisplayBringUpFailure)
+
+    package var description: String {
+        switch self {
+        case .noRenderer(let renderNode): "no renderer came up on \(renderNode)"
+        case .display(let failure): "\(failure)"
+        }
     }
 }

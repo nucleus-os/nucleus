@@ -10,6 +10,7 @@
 // through the seat; the DRM connector-hotplug udev monitor is Swift-owned too,
 // sharing libinput's udev context (the reactor borrows its fd and drives the drain).
 
+import NucleusDiagnostics
 import Glibc
 import NucleusCompositorInputC
 internal import NucleusCompositorServer
@@ -55,6 +56,8 @@ final class InputHost {
     }
 
     let seat: SeatSession
+    /// The udev seat whose input devices libinput takes.
+    let seatName: String
     let dispatch: InputDispatch
     private var libinput: LibinputBackend?
     /// DRM connector-hotplug monitor over libinput's udev context. Released before
@@ -74,23 +77,26 @@ final class InputHost {
 
     private init(
         seat: SeatSession,
+        seatName: String,
         dispatch: InputDispatch,
         configuration: InputConfig
     ) {
         self.seat = seat
+        self.seatName = seatName
         self.dispatch = dispatch
         self.inputConfiguration = configuration
     }
 
-    /// Open the libseat session feeding `dispatch`. The session is not active
-    /// until libseat fires enable; `waitForActivation` pumps the FD until it
-    /// does. Returns nil if seatd or logind is unavailable.
+    /// Open the libseat session feeding `dispatch`, for the udev seat
+    /// `seatName`. The session is not active until libseat fires enable;
+    /// `waitForActivation` pumps the FD until it does. Returns nil if no
+    /// libseat backend is available.
     static func open(
-        dispatch: InputDispatch, configuration: InputConfig = .defaults
+        seatName: String, dispatch: InputDispatch, configuration: InputConfig = .defaults
     ) -> InputHost? {
         guard let seat = SeatSession.open() else { return nil }
         let inputHost = InputHost(
-            seat: seat, dispatch: dispatch, configuration: configuration)
+            seat: seat, seatName: seatName, dispatch: dispatch, configuration: configuration)
         seat.onEnable = { [weak inputHost] in inputHost?.handleSeatEnable() }
         seat.onDisable = { [weak inputHost] in inputHost?.handleSeatDisable() ?? true }
         return inputHost
@@ -118,6 +124,7 @@ final class InputHost {
         cancelGestureSequences()
         cancelTabletSequences()
         dispatch.resetSessionState()
+        graph.seatDriver.sessionActivated()
         libinput?.resume()
         libinput?.dispatch()
     }
@@ -128,6 +135,7 @@ final class InputHost {
         cancelGestureSequences()
         cancelTabletSequences()
         dispatch.resetSessionState()
+        graph.seatDriver.sessionDeactivated()
         let canAcknowledge =
             server.sessionControl?.sessionPause()
             ?? true
@@ -142,7 +150,7 @@ final class InputHost {
     /// Create the libinput context (its device opens mediated through the seat) and
     /// publish the keymap to the router seat. Returns false on libinput failure.
     func startLibinput() -> Bool {
-        guard let li = LibinputBackend.create(seat: seat) else { return false }
+        guard let li = LibinputBackend.create(seat: seat, seatName: seatName) else { return false }
         libinput = li
         // The DRM connector-hotplug monitor shares libinput's udev context (one
         // netlink monitor filtered to the "drm" subsystem). Swift owns it now; the
@@ -286,6 +294,13 @@ final class InputHost {
                     tabletPad: unsafe libinput_device_has_capability(
                         device, LIBINPUT_DEVICE_CAP_TABLET_PAD) != 0),
                 device: device)
+            if let record = devices[key] {
+                NucleusLogger(subsystem: "input").info(
+                    "added \(unsafe String(cString: libinput_device_get_name(device))) "
+                        + "keyboard=\(record.capabilities.keyboard) "
+                        + "pointer=\(record.capabilities.pointer) touch=\(record.capabilities.touch)"
+                )
+            }
             let tabletDescriptor = unsafe InputTabletNormalize.deviceDescriptor(device)
             if devices[key]?.capabilities.tabletTool == true {
                 graph.tablet.addTablet(tabletDescriptor)
@@ -382,10 +397,13 @@ extension WaylandRuntime {
     /// The configuration arrives here rather than being applied afterwards
     /// because the xkb rule set is an input to keymap compilation, and the
     /// keymap is built exactly once, before any client can bind a keyboard.
-    package func openSeat(configuration: InputConfig = .defaults) -> Bool {
+    /// Open the udev seat `seatName` and wait until it is active: libinput
+    /// takes that seat's input devices, and display devices open through it.
+    package func openSeat(_ seatName: String, configuration: InputConfig = .defaults) -> Bool {
         guard host.input != nil || configureInput(configuration),
             let dispatch = host.input,
-            let inputHost = InputHost.open(dispatch: dispatch, configuration: configuration)
+            let inputHost = InputHost.open(
+                seatName: seatName, dispatch: dispatch, configuration: configuration)
         else { return false }
         host.attach(inputHost: inputHost)
         inputHost.waitForActivation()

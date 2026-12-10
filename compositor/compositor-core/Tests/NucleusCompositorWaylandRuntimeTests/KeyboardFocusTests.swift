@@ -78,9 +78,22 @@ private final class FocusScene {
         return (surface.objectId, wire, window)
     }
 
-    /// The `wl_keyboard` enter and leave events the client received, in
-    /// order, as the wire surface each names.
-    func focusEvents() -> [String] {
+    /// Bind a new `wl_keyboard` and return its object id.
+    func bindKeyboard() -> UInt32 {
+        let id = nextObjectID
+        nextObjectID += 1
+        var request = WireBuilder()
+        request.request(object: 4, opcode: WlSeatRequestOpcode.getKeyboard) { $0.newId(id) }
+        client.send(request)
+        client.pump()
+        return id
+    }
+
+    /// The `wl_keyboard` enter and leave events the client received on
+    /// `keyboard`, the first one it bound unless named, in order, as the wire
+    /// surface each names.
+    func focusEvents(keyboard: UInt32? = nil) -> [String] {
+        let keyboard = keyboard ?? self.keyboard
         runtime.router.flushClients()
         client.pump()
         return client.drainEvents().compactMap { message in
@@ -175,6 +188,53 @@ struct KeyboardFocusTests {
 
         #expect(scene.focusEvents().isEmpty)
         #expect(scene.server.seatFocus.keyboardSurfaceID == UInt64(front.surface))
+    }
+
+    /// The seat loses its keyboard and regains it: the focused window keeps
+    /// focus throughout, and the `wl_keyboard` its client binds when the
+    /// capability returns enters it.
+    @Test func aKeyboardBoundWhileItsWindowHasFocusEntersIt() throws {
+        let scene = try FocusScene()
+        let window = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
+        _ = scene.focusEvents()
+
+        scene.runtime.seat.updateCapabilities(pointer: false, keyboard: false, touch: false)
+        #expect(scene.focusEvents() == ["leave \(window.wire)"])
+        #expect(scene.server.seatFocus.keyboardSurfaceID == UInt64(window.surface))
+
+        scene.runtime.seat.updateCapabilities(pointer: false, keyboard: true, touch: false)
+        let keyboard = scene.bindKeyboard()
+        #expect(scene.focusEvents(keyboard: keyboard) == ["enter \(window.wire)"])
+    }
+
+    /// The session leaves its VT and returns: the key window stays key, and
+    /// its client sees one leave and then one enter with a fresh serial.
+    @Test func aSessionLeavingItsVTKeepsTheKeyWindow() throws {
+        let scene = try FocusScene()
+        let window = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
+        _ = scene.focusEvents()
+
+        scene.seatDriver.sessionDeactivated()
+        #expect(scene.focusEvents() == ["leave \(window.wire)"])
+        #expect(scene.server.windows.focusedWindow?.id == window.window.id)
+
+        scene.seatDriver.sessionActivated()
+        #expect(scene.focusEvents() == ["enter \(window.wire)"])
+    }
+
+    /// The seat activates after a window took focus, as a session's first
+    /// activation can: the window is entered again with the seat's serials.
+    @Test func theSeatsFirstActivationReentersTheKeyWindow() throws {
+        let scene = try FocusScene()
+        let window = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
+        _ = scene.focusEvents()
+
+        scene.seatDriver.sessionActivated()
+        #expect(scene.focusEvents() == ["leave \(window.wire)", "enter \(window.wire)"])
+        #expect(scene.server.seatFocus.keyboardSurfaceID == UInt64(window.surface))
     }
 
     @Test func unlockingReturnsFocusToTheWindowThatHeldIt() throws {

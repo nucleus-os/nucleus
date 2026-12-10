@@ -1,5 +1,7 @@
-// A render target the renderer allocates as a DMA-BUF another process
-// imports: a Wayland client's backing store, which the compositor samples.
+// An image the renderer allocates as a DMA-BUF another process or device
+// imports: a Wayland client's backing store, which the compositor samples, or
+// the linear buffer a display on another device scans out, which the renderer
+// copies each frame into.
 //
 // LIFETIME: the image retains its Vulkan device and frees the memory bound
 // to it with itself; the exported descriptor is closed with this object. A
@@ -12,9 +14,19 @@ import NucleusDiagnostics
 package import Vulkan
 package import VulkanC
 
-/// A Vulkan render target exported as a DMA-BUF in a modifier chosen from an
-/// explicit list.
-@safe package final class ExportedRenderImage {
+/// Where an exported image's memory lives.
+package enum ExportedImageMemory: Sendable {
+    /// The GPU's own memory, fastest for the GPU that draws and samples it.
+    case deviceLocal
+    /// System memory the CPU reads through its cache: for a device without
+    /// memory of its own that reads the image, such as vkms composing a
+    /// writeback, which reads the GPU's memory hundreds of times slower.
+    case hostCached
+}
+
+/// A Vulkan image exported as a DMA-BUF in a modifier chosen from an explicit
+/// list.
+@safe package final class ExportedDmaBufImage {
     private let image: VkOwnedImageBox
     /// The image the renderer draws into.
     package let imageHandle: VkImage
@@ -49,7 +61,8 @@ package import VulkanC
 
     /// The image as one frame's target, signaling `completion` when its
     /// rendering ends. A fresh image and one the compositor last sampled both
-    /// start undefined: the frame redraws all of it.
+    /// start undefined: the frame redraws all of it. Only for an image
+    /// allocated as a render target.
     package func frameTarget(signaling completion: RenderCompletionSemaphore)
         -> VulkanFrameTarget
     {
@@ -67,17 +80,20 @@ package import VulkanC
             signalSemaphore: completion.semaphore)
     }
 
-    /// Allocate a `width` × `height` render target of `drmFormat` in one of
-    /// `modifiers`, which must be layouts the device renders to, and export
-    /// it. The driver picks among `modifiers` only; it never chooses a layout
-    /// outside them. Returns nil on any failure, logging why.
+    /// Allocate a `width` × `height` image of `drmFormat` for `use` in one of
+    /// `modifiers`, which must be layouts the device offers for that use, in
+    /// `memory`, and export it. The driver picks among `modifiers` only; it
+    /// never chooses a layout outside them. Returns nil on any failure,
+    /// logging why.
     package static func allocate(
         device: VulkanDeviceLifetime,
         width: UInt32,
         height: UInt32,
         drmFormat: UInt32,
-        modifiers: [UInt64]
-    ) -> ExportedRenderImage? {
+        modifiers: [UInt64],
+        use: DmaBufImageUse = .renderTarget,
+        memory placement: ExportedImageMemory = .deviceLocal
+    ) -> ExportedDmaBufImage? {
         let log = NucleusLogger(subsystem: "vulkan-export")
         let format = vulkanFormatForDrm(drmFormat)
         let dispatch = device.dispatch
@@ -122,7 +138,7 @@ package import VulkanC
                     unsafe info.arrayLayers = 1
                     unsafe info.samples = VK_SAMPLE_COUNT_1_BIT
                     unsafe info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT
-                    unsafe info.usage = DmaBufImageUse.renderTarget.usage.rawValue
+                    unsafe info.usage = use.usage.rawValue
                     unsafe info.sharingMode = VK_SHARING_MODE_EXCLUSIVE
                     unsafe info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
                     return unsafe createImage(handle, &info, nil, &image)
@@ -142,12 +158,12 @@ package import VulkanC
             }
         }
 
-        // Dedicated, exportable memory of a device-local type.
+        // Dedicated, exportable memory of the placement's type.
         var requirements = VkMemoryRequirements()
         unsafe getRequirements(handle, image, &requirements)
         guard
             let typeIndex = memoryTypeIndex(
-                device: device, allowed: requirements.memoryTypeBits)
+                device: device, allowed: requirements.memoryTypeBits, placement: placement)
         else {
             log.error("no memory type for an exported image")
             return nil
@@ -217,14 +233,18 @@ package import VulkanC
                 unsafe destroyImage(d, img, nil)
                 unsafe freeMemory(d, boundMemory, nil)
             })
-        return unsafe ExportedRenderImage(
+        return unsafe ExportedDmaBufImage(
             image: owned, width: width, height: height, drmFormat: drmFormat,
             modifier: properties.drmFormatModifier, planes: planes, fileDescriptor: fd,
             queueFamily: device.graphicsQueueFamily)
     }
 
-    /// A device-local memory type among `allowed`, or the first allowed.
-    private static func memoryTypeIndex(device: VulkanDeviceLifetime, allowed: UInt32) -> UInt32? {
+    /// A memory type among `allowed` for `placement`: device-local, or
+    /// host-cached system memory, then any system memory. Falls back to the
+    /// first allowed.
+    private static func memoryTypeIndex(
+        device: VulkanDeviceLifetime, allowed: UInt32, placement: ExportedImageMemory
+    ) -> UInt32? {
         guard allowed != 0,
             let getProperties = unsafe device.instance.dispatch.vkGetPhysicalDeviceMemoryProperties
         else { return nil }
@@ -237,9 +257,20 @@ package import VulkanC
         let allowedIndices = (0..<Int(properties.memoryTypeCount)).filter {
             allowed & (1 << UInt32($0)) != 0
         }
+        let hostCached = VK_MEMORY_PROPERTY_HOST_CACHED_BIT.rawValue
+        let preferred: [(VkMemoryPropertyFlags) -> Bool] =
+            switch placement {
+            case .deviceLocal: [{ $0 & deviceLocal != 0 }]
+            case .hostCached:
+                [
+                    { $0 & deviceLocal == 0 && $0 & hostCached != 0 },
+                    { $0 & deviceLocal == 0 },
+                ]
+            }
         let index =
-            allowedIndices.first { types[$0].propertyFlags & deviceLocal != 0 }
-            ?? allowedIndices.first
+            preferred.lazy.compactMap { matches in
+                allowedIndices.first { matches(types[$0].propertyFlags) }
+            }.first ?? allowedIndices.first
         return index.map { UInt32($0) }
     }
 

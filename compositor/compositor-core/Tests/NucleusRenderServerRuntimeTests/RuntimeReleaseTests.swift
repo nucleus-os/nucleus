@@ -12,7 +12,7 @@ import Testing
         let pair = try Self.socketPair()
         defer { close(pair[1]) }
         let configuration = try SessionConfiguration(
-            drmDevicePath: "/nonexistent/nucleus-test/renderD999")
+            renderDevicePath: "/nonexistent/nucleus-test/renderD999")
 
         weak var releasedRuntime: CompositorRuntime?
         weak var releasedServer: AnyObject?

@@ -86,6 +86,28 @@ import Testing
                 == ScanoutFormat(format: drmFormatABGR2101010, modifiers: [0x5]))
     }
 
+    @Test func aPlaneOnAnotherDeviceScansOutALinearCopyOfTheGPUsOwnImage() throws {
+        var plane = FormatSet()
+        plane.add(drmFormatXRGB8888, drmFormatModLinear)
+        plane.add(drmFormatXRGB8888, drmFormatModInvalid)
+        let renderTarget = FormatSet([(drmFormatXRGB8888, 0x300), (drmFormatXRGB8888, 0x200)])
+        let copyDestination = FormatSet([
+            (drmFormatXRGB8888, drmFormatModLinear), (drmFormatXRGB8888, 0x300),
+        ])
+        #expect(
+            try selectScanoutFormat(
+                plane: plane, renderTarget: renderTarget, copyDestination: copyDestination)
+                == ScanoutFormat(
+                    format: drmFormatXRGB8888, modifiers: [drmFormatModLinear],
+                    copySourceModifiers: [0x300, 0x200]))
+        // Without linear on either side, no layout crosses the devices.
+        #expect(throws: ScanoutFormatUnavailable.self) {
+            try selectScanoutFormat(
+                plane: plane, renderTarget: renderTarget,
+                copyDestination: FormatSet([(drmFormatXRGB8888, 0x300)]))
+        }
+    }
+
     @Test func scanoutWithoutASharedModifierFailsNamingBothSets() {
         // Both sides take the format only implicitly: the driver's free choice
         // is never allocated.

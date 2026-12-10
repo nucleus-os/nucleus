@@ -13,7 +13,8 @@ import NucleusLinuxReactor
 package func runSession(_ options: SessionOptions, executableDirectory: String) -> Never {
     let environment: SessionEnvironment
     do {
-        environment = try SessionEnvironment.construct(executableDirectory: executableDirectory)
+        environment = try SessionEnvironment.construct(
+            executableDirectory: executableDirectory, seat: options.configuration.seat)
     } catch {
         NucleusLogger(subsystem: "session").error("\(error)")
         exit(64)

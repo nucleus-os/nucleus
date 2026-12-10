@@ -81,21 +81,55 @@ import Testing
                 selectDrmDevice(from: [connectedBootGPU, connectedOtherGPU]), "/dev/dri/renderD128"),
             "boot-vga-breaks-multiple-connected-gpu-tie")
 
-        // Two candidates + override picks one deterministically.
-        #expect(
-            Self.expectSelected(
-                selectDrmDevice(from: [card0, card1], overrideRenderPath: "/dev/dri/renderD129"),
-                "/dev/dri/renderD129"),
-            "override-disambiguates")
-
-        // Override matching nothing → noCandidate (not a silent fallback).
-        #expect(
-            Self.expectError(
-                selectDrmDevice(from: [card0, card1], overrideRenderPath: "/dev/dri/renderD200"),
-                .noCandidate),
-            "override-no-match-fails")
-
         // PCI address formatting parity (DDDD:BB:DD.F).
         #expect(card0.pciAddress == "0000:01:00.0", "pci-address-format")
+    }
+
+    @Test func namedDevicesResolveToADisplayAndARenderNode() {
+        let gpu0 = Self.candidate("/dev/dri/renderD128", primary: "/dev/dri/card1")
+        let gpu1 = Self.candidate("/dev/dri/renderD129", primary: "/dev/dri/card2")
+        let gpus = [gpu0, gpu1]
+        func resolved(_ display: String?, _ render: String?) -> DrmDiscovery? {
+            if case .success(let devices) = resolveDrmDevices(
+                from: gpus, display: display, render: render)
+            {
+                return devices
+            }
+            return nil
+        }
+        func failure(_ display: String?, _ render: String?) -> DrmSelectionError? {
+            if case .failure(let error) = resolveDrmDevices(
+                from: gpus, display: display, render: render)
+            {
+                return error
+            }
+            return nil
+        }
+
+        // A named GPU displays and renders.
+        #expect(
+            resolved(nil, "/dev/dri/renderD129")
+                == DrmDiscovery(primaryPath: "/dev/dri/card2", renderPath: "/dev/dri/renderD129"))
+        #expect(
+            resolved("/dev/dri/card1", nil)
+                == DrmDiscovery(primaryPath: "/dev/dri/card1", renderPath: "/dev/dri/renderD128"))
+        // A virtual display renders on the named GPU.
+        #expect(
+            resolved("/dev/dri/card0", "/dev/dri/renderD128")
+                == DrmDiscovery(primaryPath: "/dev/dri/card0", renderPath: "/dev/dri/renderD128"))
+        // A display device with no GPU of its own needs one named.
+        #expect(failure("/dev/dri/card0", nil) == .displayHasNoRenderNode("/dev/dri/card0"))
+        // A render node that is no GPU's is refused, not replaced by another.
+        #expect(failure(nil, "/dev/dri/renderD200") == .notAGPURenderNode("/dev/dri/renderD200"))
+        #expect(
+            failure("/dev/dri/card0", "/dev/dri/renderD200")
+                == .notAGPURenderNode("/dev/dri/renderD200"))
+        // Nothing named, two GPUs and no display to tell them apart.
+        #expect(failure(nil, nil) == .ambiguousCandidate(count: 2))
+        // A GPU without a primary node cannot display.
+        let headless = Self.candidate("/dev/dri/renderD130")
+        #expect(
+            resolveDrmDevices(from: [headless], display: nil, render: nil)
+                == .failure(.noPrimaryNode(render: "/dev/dri/renderD130")))
     }
 }

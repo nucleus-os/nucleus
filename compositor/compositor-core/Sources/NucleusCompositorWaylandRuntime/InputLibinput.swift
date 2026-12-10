@@ -73,7 +73,7 @@ import NucleusCompositorInputC
 
     /// Create the udev context + libinput context bound to `seatName`, with device
     /// opens routed through `seat`. Returns nil if udev/libinput creation fails.
-    static func create(seat: SeatSession, seatName: String = "seat0") -> LibinputBackend? {
+    static func create(seat: SeatSession, seatName: String) -> LibinputBackend? {
         guard let udev = unsafe udev_new() else { return nil }
         let interface = UnsafeMutablePointer<libinput_interface>.allocate(capacity: 1)
         unsafe interface.pointee = libinput_interface(
