@@ -77,7 +77,7 @@ func Open(ctx context.Context, workspace string, report *Report) (*Session, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := acquire(ctx, lock, report); err != nil {
 		lock.Close()
 		return nil, fmt.Errorf("admit checkout execution: %w", err)
 	}
@@ -228,6 +228,31 @@ func (session *Session) Run(ctx context.Context, actions []Action) error {
 		}
 	})
 	return errors.Join(runErr, recordErr)
+}
+
+// acquire takes the checkout's lock, waiting while another command holds
+// it, such as an editor's collider bsp preparing a module, until ctx ends.
+func acquire(ctx context.Context, lock *os.File, report *Report) error {
+	err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if !errors.Is(err, syscall.EWOULDBLOCK) {
+		return err
+	}
+	if err := report.note("waiting for another Collider command in this checkout"); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return err
+		}
+	}
 }
 
 // admit holds one of the session's slots, and for an exclusive action the

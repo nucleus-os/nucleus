@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -50,16 +51,39 @@ func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
 	}
 }
 
-func TestOneCheckoutAdmitsOneSession(t *testing.T) {
+func TestASecondSessionWaitsForTheCheckout(t *testing.T) {
 	workspace := t.TempDir()
-	session, err := Open(context.Background(), workspace, nil)
+	first, err := Open(context.Background(), workspace, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(context.Background(), workspace, nil); err == nil {
-		t.Fatal("a second session was admitted to the same checkout")
+	var output strings.Builder
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+	defer cancel()
+	if _, err := Open(ctx, workspace, NewReport(&output, false)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a second session was admitted while the first held the checkout: %v", err)
 	}
-	if err := session.Close(); err != nil {
+	if !strings.Contains(output.String(), "waiting for another Collider command") {
+		t.Fatalf("the waiting session said nothing: %q", output.String())
+	}
+
+	admitted := make(chan *Session)
+	go func() {
+		second, err := Open(context.Background(), workspace, NewReport(io.Discard, false))
+		if err != nil {
+			t.Error(err)
+		}
+		admitted <- second
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second := <-admitted
+	if second == nil {
+		t.FailNow()
+	}
+	if err := second.Close(); err != nil {
 		t.Fatal(err)
 	}
 }

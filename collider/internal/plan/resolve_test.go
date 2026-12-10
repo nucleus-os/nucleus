@@ -57,6 +57,36 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 		return p.resolve(context.Background(), recipe)
 	}
 
+	// A product the declared toolchains built is not this host's result:
+	// consumers compiled under a differing toolchain could not load it.
+	published := func(p *planner) {
+		p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
+			return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key,
+				Outputs: map[string]oci.Descriptor{"out": {Digest: digest.FromString("published")}}}}, nil
+		}
+	}
+	withPublished := func(options Options) (*Result, error) {
+		t.Helper()
+		p := testPlanner(t, root, baseline, role.Linux, options)
+		published(p)
+		p.observe = func(_ context.Context, _ task.Task, declared map[string]string) (map[string]string, []string, error) {
+			observed := map[string]string{}
+			for name, value := range declared {
+				observed[name] = value
+			}
+			observed["clang-21"] = "clang-21=22-1"
+			return observed, []string{"clang-21: declared clang-21=21, this host has clang-21=22-1"}, nil
+		}
+		return p.resolve(context.Background(), recipe)
+	}
+	if local, err := withPublished(Options{}); err != nil || local.State != StateExecuted || !local.Local || executions != 1 {
+		t.Fatalf("a differing host took the declared product: %+v, %v, %d executions", local, err, executions)
+	}
+	executions = 0
+	if err := os.RemoveAll(os.Getenv("XDG_CACHE_HOME")); err != nil {
+		t.Fatal(err)
+	}
+
 	declared, err := resolve(Options{})
 	if err != nil || declared.State != StateExecuted || declared.Local || executions != 1 {
 		t.Fatalf("first run on a declared host: %+v, %v, %d executions", declared, err, executions)

@@ -708,6 +708,28 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 			"the roles disagree on the task's inputs; compare collider plan --json on both", p.host, key, want)
 	}
 
+	// A task this host executes under toolchains that differ from the
+	// declared ones is keyed by this host's from the start: a product built
+	// with the declared toolchains is not its result, and its consumers
+	// compiled here could not load it.
+	if p.runsHere(t.Role) && !p.awaited(t) && !p.Publish && !p.Reproduce {
+		observed, differences, err := p.observe(ctx, t, inputs.Tools)
+		if err != nil {
+			return result, err
+		}
+		if len(differences) > 0 {
+			if p.FetchOnly {
+				return result, fmt.Errorf("%s runs under this host's toolchains, which differ from collider/roles.json, and this run is fetch-only:\n  %s", t.Name, strings.Join(differences, "\n  "))
+			}
+			inputs.Tools = observed
+			if key, encoded, err = inputs.Key(); err != nil {
+				return result, err
+			}
+			result.Key, result.Local, result.Differences, result.Inputs = key, true, differences, encoded
+			return p.produce(ctx, t, inputs, result, nil)
+		}
+	}
+
 	started := time.Now()
 	verified, err := p.lookup(ctx, key)
 	missing := errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)
@@ -782,22 +804,20 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		}
 		return result, fmt.Errorf("product %s is %s; its producer runs on %s", key, result.Miss, t.Role)
 	}
-	observed, differences, err := p.observe(ctx, t, inputs.Tools)
+	_, differences, err := p.observe(ctx, t, inputs.Tools)
 	if err != nil {
 		return result, err
 	}
 	if len(differences) > 0 {
-		if p.Publish || expected != nil {
-			return result, fmt.Errorf("this host differs from collider/roles.json, so its results cannot be published or compared:\n  %s", strings.Join(differences, "\n  "))
-		}
-		// The host's own toolchains key its result, so it can never stand
-		// for the declared one.
-		inputs.Tools = observed
-		if key, encoded, err = inputs.Key(); err != nil {
-			return result, err
-		}
-		result.Key, result.Local, result.Differences, result.Inputs = key, true, differences, encoded
+		return result, fmt.Errorf("this host differs from collider/roles.json, so its results cannot be published or compared:\n  %s", strings.Join(differences, "\n  "))
 	}
+	return p.produce(ctx, t, inputs, result, expected)
+}
+
+// produce reuses this account's result for a task's key, or executes it.
+// expected holds the stored outputs a reproduction compares against.
+func (p *planner) produce(ctx context.Context, t task.Task, inputs identity.Inputs, result *Result, expected map[string]string) (*Result, error) {
+	key := result.Key
 	if !p.Publish && expected == nil {
 		saved, found, err := product.LoadLocal(ctx, key)
 		if err != nil {
@@ -825,11 +845,14 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		return result, err
 	}
 	reason := result.Miss
-	if expected != nil {
+	switch {
+	case expected != nil:
 		reason = "reproducing"
+	case result.Local:
+		reason = "this host's toolchains"
 	}
 	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
-	started = time.Now()
+	started := time.Now()
 	p.activity.change(1, 0)
 	outputs, err := t.Run(ctx, p.env, directory)
 	p.activity.change(-1, 0)
