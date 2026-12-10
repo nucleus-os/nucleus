@@ -275,6 +275,11 @@ own target.
 - **Every host renders surfaces at their own targets.** The macOS host's
   forward-only store time and the window client's minimum-over-surfaces
   target are deleted.
+- **Queries read the model.** Hit testing, layout, and geometry queries read
+  model values, as Core Animation's do, and `presentation` values are an
+  explicit query. The one exception is a scroll view in momentum: hit
+  testing during a fling uses the presented offset, which is also where an
+  interrupting drag begins.
 - **The compositor's window motion is layer animation.** Tile springs and
   close fades become retained-store animations of the window layers. Each
   output then samples them at its own target, and `SceneFeeder`'s per-window
@@ -288,6 +293,8 @@ Gate:
   same animation at their own targets.
 - **The compositor.** Two outputs with different refresh rates show a window
   spring at each output's own target.
+- **Queries.** A hit test during a frame animation hits the model frame, and
+  one during a fling hits the presented offset.
 - **Pixels.** Pixel tests of representative animations match before and
   after.
 
@@ -311,6 +318,10 @@ A scene's frame runs in one order on the main actor, when its clock ticks:
   - On Wayland, events within one `wl_pointer.frame` form one event.
   - A scene whose clock is not armed delivers coalesced motion at once, so
     input never waits on a hidden or idle surface.
+- **One transaction per frame.** A scene publishes exactly one layer
+  transaction per frame, as Core Animation flushes one implicit transaction
+  per run-loop turn. Commits made between frames merge into it, and
+  committing asks for a frame rather than publishing one.
 - **One target per scene.** A scene with surfaces on several outputs runs
   its main-actor frame at the earliest due surface's target. Each surface
   still renders at its own target (Phase 4).
@@ -328,6 +339,8 @@ Gate:
   event with its history. A button press between motions splits them.
 - **Idle scenes.** Motion over an idle scene arrives without waiting for a
   frame.
+- **One transaction.** Several commits between two frames publish one
+  transaction.
 - **Latency.** Latency reported for a key press runs from its timestamp to the
   feedback of the frame that shows it.
 
@@ -354,6 +367,11 @@ vblank it targets, and the compositor latches client commits there.
     vblank.
 - **The latch.** Client commits applied before the deadline appear in that
   frame. Later commits wait for the next one.
+- **The cursor moves on the input path.** Pointer motion that changes only
+  the cursor commits the cursor plane alone, straight from the input event,
+  as macOS's WindowServer moves the hardware cursor. It does not wait for the
+  output's repaint deadline or a pending flip. A software cursor, drawn into
+  the composition, still follows the deadline.
 - **Dead code.** `DisplayLink`'s unused deadline, request, source, and
   deferred states are deleted. `SubmittedOutputFrame.targetPresentationNs` is
   read: a flip after its target records a missed frame for the output.
@@ -366,7 +384,9 @@ Gate:
   - variable refresh;
   - a composition that overruns its deadline;
   - two outputs at different rates;
-  - damage just before and just after a deadline.
+  - damage just before and just after a deadline;
+  - cursor motion while a flip is pending, which commits the cursor plane
+    without waiting for it.
 - **Latency on hardware.** The `gpu-drm` lane and the seat checks measure
   damage-to-flip latency below two refreshes on an idle output.
 
