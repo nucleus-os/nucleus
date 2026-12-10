@@ -266,13 +266,21 @@ package final class WindowSceneAuthor {
         lastWindowOrder = nil
     }
 
-    /// Re-attach each hosted window's container into the compositor root at its
-    /// back-to-front z-index. The per-frame z-order sync, driven by the feeder.
+    /// Publish the windows on screen: attach each listed window's container to
+    /// the compositor root at its back-to-front z-index, and detach every other
+    /// hosted window (minimized, on another space, locked away), which keeps its
+    /// scene to reattach. The per-frame z-order sync, driven by the feeder.
     package func setWindowOrder(_ surfaceIDsBackToFront: [UInt64]) throws {
         guard surfaceIDsBackToFront != lastWindowOrder else { return }
         guard let rootContext else { return }
         let rootLayer = rootContext.importExistingLayer(id: compositorRoot)
+        let shown = Set(surfaceIDsBackToFront)
         try rootContext.transaction { transaction in
+            for (surfaceID, hosting) in hostingBySurface where !shown.contains(surfaceID) {
+                let container = rootContext.importExistingLayer(id: hosting.container)
+                try transaction.createExisting(container)
+                try transaction.detach(container)
+            }
             for (index, surfaceID) in surfaceIDsBackToFront.enumerated() {
                 guard let hosting = hostingBySurface[surfaceID] else { continue }
                 let container = rootContext.importExistingLayer(id: hosting.container)

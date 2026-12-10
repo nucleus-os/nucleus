@@ -83,6 +83,35 @@ final class RejectingCommitSink: CommitSink {
         #expect(store.tree.roots(for: NucleusRenderModel.compositorContextId).count == 1)
     }
 
+    @Test func aWindowLeftOutOfTheOrderLeavesTheScreenAndReturnsWithItsScene() throws {
+        let resourceHost = SwiftResourceHost()
+        let store = RetainedTreeStore(resourceHost: resourceHost)
+        let runtimeHost = LayerRuntimeHost.inMemory()
+        let author = WindowSceneAuthor(commitSinkFactory: {
+            RenderCommitSink(store: store, resourceHost: resourceHost, runtimeHost: runtimeHost)
+        })
+        for surfaceID in [41, 43] as [UInt64] {
+            _ = try author.surfaceAttached(
+                surfaceID: surfaceID,
+                frame: GeometryRect(x: 0, y: 0, width: 800, height: 600))
+        }
+        let root = try #require(
+            store.tree.roots(for: NucleusRenderModel.compositorContextId).first)
+        func shownCount() -> Int { store.tree.layers[root]?.children.count ?? -1 }
+
+        try author.setWindowOrder([41, 43])
+        #expect(shownCount() == 2)
+        let layerCount = store.tree.layers.count
+        // Minimized: the window leaves the screen, its scene kept.
+        try author.setWindowOrder([43])
+        #expect(shownCount() == 1)
+        #expect(store.tree.layers.count == layerCount)
+        // Restored, on top.
+        try author.setWindowOrder([43, 41])
+        #expect(shownCount() == 2)
+        #expect(store.tree.layers.count == layerCount)
+    }
+
     @Test func unchangedOrderAndLayoutDoNotGenerateFrameDemandTransactions() throws {
         let (author, registry) = makeAuthor()
         _ = try author.surfaceAttached(
