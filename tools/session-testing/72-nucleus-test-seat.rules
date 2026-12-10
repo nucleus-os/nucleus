@@ -1,0 +1,9 @@
+# Nucleus session tests: vkms displays and the tests' uinput devices belong to
+# the test seat, never seat0, so the desktop on seat0 neither shows on them nor
+# reads them, and to the developer running the tests.
+#
+# It runs after systemd's 71-seat.rules and takes back the seat tags that file
+# adds: a card tagged master-of-seat makes logind create the seat, and a
+# display manager then starts a greeter on it and takes the card.
+SUBSYSTEM=="drm", KERNEL=="card*", KERNELS=="vkms*|nucleus-test-*", ENV{ID_SEAT}="seat-nucleus-test", TAG-="seat", TAG-="master-of-seat", TAG-="uaccess", OWNER="@USER@", MODE="0600"
+SUBSYSTEM=="input", ATTRS{name}=="nucleus-test-*", ENV{ID_SEAT}="seat-nucleus-test", TAG-="seat", TAG-="uaccess"

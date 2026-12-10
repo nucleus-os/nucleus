@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Build or remove a vkms device for Nucleus session tests: CONNECTORS
+# connectors, each with its own CRTC and writeback connector, and a primary,
+# a cursor, and an overlay plane. The device is named nucleus-test-CONNECTORS,
+# so the test seat's udev rule assigns its card to seat-nucleus-test.
+#
+# It runs as root, from the nucleus-vkms@.service template, which polkit lets
+# the developer start and stop; setup installs a root-owned copy.
+set -euo pipefail
+
+verb=${1:?usage: nucleus-vkms-device create|remove CONNECTORS}
+connectors=${2:?usage: nucleus-vkms-device create|remove CONNECTORS}
+[[ "$connectors" =~ ^[1-4]$ ]] || { echo "CONNECTORS must be 1 to 4" >&2; exit 2; }
+root=/sys/kernel/config/vkms
+device="$root/nucleus-test-$connectors"
+
+remove() {
+	[[ -d "$device" ]] || return 0
+	echo 0 > "$device/enabled"
+	# Links before the items they name, then the items.
+	find "$device" -mindepth 3 -type l -delete
+	for kind in connectors encoders planes crtcs; do
+		find "$device/$kind" -mindepth 1 -maxdepth 1 -type d -exec rmdir {} +
+	done
+	rmdir "$device"
+}
+
+create() {
+	[[ -d "$root" ]] || { echo "vkms is not loaded: $root is missing" >&2; exit 1; }
+	remove
+	mkdir "$device"
+	for ((n = 0; n < connectors; n++)); do
+		mkdir "$device/crtcs/crtc$n"
+		echo 1 > "$device/crtcs/crtc$n/writeback"
+		# Plane types: 0 overlay, 1 primary, 2 cursor.
+		for plane in primary:1 cursor:2 overlay:0; do
+			name="${plane%%:*}$n"
+			mkdir "$device/planes/$name"
+			echo "${plane##*:}" > "$device/planes/$name/type"
+			ln -s "$device/crtcs/crtc$n" "$device/planes/$name/possible_crtcs"
+		done
+		mkdir "$device/encoders/encoder$n"
+		ln -s "$device/crtcs/crtc$n" "$device/encoders/encoder$n/possible_crtcs"
+		mkdir "$device/connectors/connector$n"
+		ln -s "$device/encoders/encoder$n" "$device/connectors/connector$n/possible_encoders"
+	done
+	echo 1 > "$device/enabled"
+}
+
+case "$verb" in
+create) create ;;
+remove) remove ;;
+*) echo "unknown verb: $verb" >&2; exit 2 ;;
+esac

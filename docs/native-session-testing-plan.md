@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 1 is complete and Phase 2 is next.
 
 ## Invariant
 
@@ -18,7 +18,7 @@ Three tiers divide the work by what each can prove:
 | Tier | Runs | Proves | Where |
 |---|---|---|---|
 | Fixture | The desktop in-process over the virtual output backend, in virtual time | Protocol, scene, transaction, and motion behavior, deterministically | Every Linux lane, hosted |
-| KMS | `nucleus session` on vkms connectors, rendering on a GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and flip timing, PRIME, libinput, and every pixel the display controller scans out | Machines with a GPU render node; hosted if Phase 1 finds a hosted renderer vkms imports |
+| KMS | `nucleus session` on vkms connectors, rendering on a GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and flip timing, PRIME, libinput, and every pixel the display controller scans out | Machines with a GPU render node |
 | Seat | `nucleus session` on the machine's own connectors and `seat0`, from a free VT | Real scanout, cursor and overlay planes, VRR, HDR links, hotplug, VT switching | Opt-in qualification on a maintainer's machine |
 
 The fixture tier stays the bulk of the suite. A behavior gets a KMS test when
@@ -54,28 +54,52 @@ holds only what vkms cannot model.
 
 ## Phase 1: Probe the KMS tier's platform
 
-A probe, a short Swift executable under `integration-tests/` that a lane
-runs, records on this workstation and on a hosted runner:
+Complete. Probes in C over libdrm, GBM, uinput, and libinput, on this
+workstation (kernel 7.3, two NVIDIA GPUs, GNOME on `seat0` with GDM, niri on
+another VT), established:
 
-- whether a vkms device built through configfs carries a writeback connector,
-  two connectors with different modes and refresh rates, overlay and cursor
-  planes, and the plane color pipeline;
-- whether a DMA-BUF the render GPU exports, linear and in the formats the
-  compositor scans out, imports into vkms through PRIME and commits. That's
-  NVIDIA here, and lavapipe or llvmpipe on the hosted runner, through
-  `VK_EXT_external_memory_dma_buf`;
-- whether an unprivileged process that opens the vkms primary node first
-  becomes DRM master without logind, as the kernel allows since 5.10;
-- whether udev assigns a uinput device named `nucleus-test-*` to a seat other
-  than `seat0` through `ID_SEAT`. Whether GNOME's mutter on `seat0` then
-  ignores both that device and the vkms card. The KMS tier must never move the
-  user's own desktop's pointer or extend it onto vkms;
-- whether libinput's udev backend, assigned that seat, reports the devices.
+- **Devices:** a configfs vkms device carries a writeback connector per CRTC,
+  primary, cursor, and overlay planes, and PRIME import. Each connector offers
+  34 modes from 1024×768 to 4096×2160, at 60 Hz and 56 Hz; the module's
+  `enable_plane_pipeline` exposes the plane color pipeline.
+- **Building them takes root:** configfs makes every item root-owned, whoever
+  owns the parent directory. Setup therefore installs
+  `tools/session-testing`:
+  - a root-owned helper, `/usr/local/libexec/nucleus-vkms-device`;
+  - its `nucleus-vkms@.service` template, where `nucleus-vkms@N` builds
+    `nucleus-test-N` with N connectors and stopping it removes the device;
+  - a polkit rule letting the developer start and stop that template and
+    nothing else.
 
-Gate: each item is recorded here, and the facts choose:
-- the seat backend: libseat's `noop` backend over udev-granted nodes, or a
-  logind session on the test seat;
-- whether the KMS lane runs hosted.
+  A test builds and removes devices with `systemctl start` and
+  `systemctl stop`, with no password.
+- **PRIME:** NVIDIA's GBM refuses a linear buffer flagged for scanout, but
+  allocates `GBM_BO_USE_LINEAR` buffers. Such a buffer imports into vkms,
+  commits, and writes back with the exact pixels committed. The writeback
+  out-fence did not report signaled within the probe's two-second poll even
+  though the pixels were written; Phase 2 settles the fence.
+- **DRM master without logind:** the first process to open the vkms card
+  becomes master, so the session needs no logind session on the test seat.
+  The seat backend is libseat's `noop` backend over the udev-granted nodes.
+- **The test seat:** `72-nucleus-test-seat.rules` assigns vkms cards and
+  `nucleus-test-*` input devices `ID_SEAT=seat-nucleus-test` and gives the
+  developer the card. It runs after systemd's `71-seat.rules` and takes back
+  the `seat` and `master-of-seat` tags that file adds. With them, logind
+  created the seat and GDM started a greeter on it that took DRM master.
+  Without them:
+  - logind lists only `seat0`;
+  - mutter shows only the machine's own monitors;
+  - a `seat0` libinput context leaves a `nucleus-test-keyboard` uinput device
+    out, and a context assigned `seat-nucleus-test` reports it.
+- **Other compositors:** smithay's `UdevBackend` filtered by `ID_SEAT` only in
+  its initial scan and added hotplugged cards from any seat, so niri tried to
+  add each test card. With the seat check applied to hotplug, niri ignores
+  them. The fix is a local smithay branch on the developer's machine, not part
+  of Nucleus.
+- **Hosted runners:** lavapipe exports DMA-BUFs with explicit modifiers but has
+  no `VK_EXT_physical_device_drm`. The renderer's device contract requires that
+  extension to match the Vulkan device to a DRM render node. The KMS lane needs
+  a GPU and runs where `gpu-drm` runs.
 
 ## Phase 2: Choose the display device, render device, and seat by name
 
@@ -95,8 +119,9 @@ on, and binds the seat it is given:
 
   This is the PRIME path a laptop's integrated panel on a discrete GPU needs
   anyway; vkms is its first user.
-- **Seat:** libinput binds the configured seat, and the session's libseat
-  backend opens that seat. Phase 1 chose the backend.
+- **Seat:** libinput binds the configured seat. On a seat other than
+  `seat0`, the session opens its devices through libseat's `noop` backend:
+  the udev rule grants them, and the first opener of the card is its master.
 - **Failing clearly:** a display device that can't import the render GPU's
   buffers fails bring-up with a typed error naming both devices.
 
@@ -165,15 +190,15 @@ The `session-kms` lane runs `NucleusSessionTests` against the runtime
   rule, and `/dev/uinput` access. Collider's lane checks them before running
   and fails naming the missing piece and the `collider setup` step that adds
   it.
-- **One-time setup:** `collider setup --install` installs, with `sudo` and
-  after saying what each piece is:
-  - `vkms` in `/etc/modules-load.d` with `create_default_dev=0`, so no device
+- **One-time setup:** `collider setup --install` runs
+  `tools/session-testing/install` with `sudo`, after saying what each piece
+  is:
+  - `vkms` in `/etc/modules-load.d`, with `create_default_dev=0` so no device
     exists until a test builds one;
-  - the udev rule granting the user the test seat's nodes and assigning them
-    `ID_SEAT`;
-  - when Phase 1 chose logind, the polkit rule for the test seat's session.
-- **Placement:** the lane runs where `gpu-drm` runs, and also hosted if
-  Phase 1 found a hosted renderer vkms imports.
+  - the test seat's udev rule;
+  - the vkms helper, its unit template, and the polkit rule for that template.
+- **Placement:** the lane runs where `gpu-drm` runs: it needs a GPU render
+  node.
 
 Gate: a `TestSession` starts and stops cleanly 20 times in a row, with no
 vkms device, uinput device, or process left behind, including after a test

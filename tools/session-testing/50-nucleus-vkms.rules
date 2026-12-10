@@ -1,0 +1,10 @@
+// Let the developer who runs Nucleus session tests start and stop the vkms
+// test device units, and nothing else.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "@USER@" &&
+        /^nucleus-vkms@[1-4]\.service$/.test(action.lookup("unit") || "") &&
+        ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0) {
+        return polkit.Result.YES;
+    }
+});

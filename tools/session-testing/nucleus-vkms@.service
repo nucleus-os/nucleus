@@ -1,0 +1,10 @@
+# A vkms device with %i connectors for Nucleus session tests. Starting it
+# builds the device; stopping it removes it.
+[Unit]
+Description=vkms device for Nucleus session tests (%i connectors)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/nucleus-vkms-device create %i
+ExecStop=/usr/local/libexec/nucleus-vkms-device remove %i
