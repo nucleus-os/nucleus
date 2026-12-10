@@ -505,8 +505,7 @@ The Linux tooling lanes are written and await their first hosted runs.
 and the thread-sanitizer harness lanes with stop-on-first-report options and
 the checkout's leak suppressions. `benchmark.core` and `benchmark.linux` build
 release executables and keep their measurements as a `results` output keyed
-by the products they measured. `test.release-gate.linux-x86_64` runs the
-stress suites against release builds. `runtime.<configuration>[.tracy][.<sanitizer>]`
+by the products they measured. `runtime[.debug][.tracy][.<sanitizer>]`
 builds the session's seven products into the prefix `nucleus-session`
 expects, and `collider run` starts that session on the seat, under Valgrind,
 the validation layer, or a sanitizer on request. `collider run --profile`

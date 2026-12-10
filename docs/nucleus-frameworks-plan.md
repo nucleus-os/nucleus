@@ -203,7 +203,7 @@ prints: C++ types print as `__ObjC` members and an isolated `deinit` loses
 its isolation.
 
 Gate: protected main's full sweep passes through Collider's frameworks, apart
-from the accepted [window-client crash](linux-window-client-unowned-crash.md);
+from the accepted window-client crash ([Ubuntu developer machine checks](ubuntu-developer-machine-checks.md));
 the SDK release and its consumers pass as before; the development runtime
 starts a session from installed frameworks; an upward import fails with the
 two frameworks named; and an edit to a Wayland protocol's generated binding
@@ -260,7 +260,8 @@ hold.
 
 Gate: after an edit, a framework's recompile takes measurably less time
 than with an empty module cache, on both roles; on macOS, `NucleusTypes`
-went from 3.5 s to 2.85 s and `NucleusRenderer` from 14.9 s to 11.7 s.
+went from 3.5 s to 2.85 s and `NucleusRenderer` from 14.9 s to 11.7 s. The
+Linux measurement is a [developer machine check](ubuntu-developer-machine-checks.md).
 
 ## Phase 6 — Set the ABI and performance policy
 

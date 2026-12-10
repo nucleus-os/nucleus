@@ -310,7 +310,7 @@ deferred Linux product delivery:
 - [Linux kernel leverage](linux-kernel-leverage.md)
 - [Nvidia DRM observations](drm-scanout-nvidia.md)
 - [Linux build toolchain faults](linux-build-toolchain-faults.md)
-- [Linux window-client unowned-reference crash](linux-window-client-unowned-crash.md)
+- [Ubuntu developer machine checks](ubuntu-developer-machine-checks.md)
 - [Pinned Xcode on hosted macOS runners](hosted-macos-pinned-xcode.md)
 - [Compositor hardware qualification](compositor-followups.md)
 - [WWDC26 Swift what's new transcript](wwdc26-swift-whatsnew.txt)
