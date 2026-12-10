@@ -39,22 +39,9 @@ struct NucleusDesktopTextInputWireTests {
 
     @Test func outputGlobalRemovalInvalidatesTheCapabilityAndTopology() throws {
         let fixture = try #require(WaylandRouterTestFixture())
-        fixture.runtime.applyOutput(
-            OutputInfo(
-                outputId: 41,
-                x: 0,
-                y: 0,
-                physicalWidthMm: 600,
-                physicalHeightMm: 340,
-                pixelWidth: 1920,
-                pixelHeight: 1080,
-                refreshMhz: 60_000,
-                scale: 1,
-                name: "fixture-output",
-                description: "Fixture Output",
-                logicalWidth: 1920,
-                logicalHeight: 1080,
-                fractionalScale: 1))
+        fixture.addOutput(
+            id: 41, pixelWidth: 1920, pixelHeight: 1080, refreshMhz: 60_000,
+            fractionalScale: 1, physicalWidthMM: 600, physicalHeightMM: 340)
         let peer = try Peer(runtime: fixture.runtime)
         let outputCapability = try #require(
             peer.client.capability(for: .output))
