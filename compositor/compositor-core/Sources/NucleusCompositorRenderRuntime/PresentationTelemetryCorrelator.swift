@@ -1,5 +1,5 @@
-package import NucleusCompositorRendererLinux
-package import NucleusRenderer
+internal import NucleusCompositorRendererLinux
+internal import NucleusRenderer
 
 struct AcceptedCompositeFrame: Equatable {
     let frame: RenderFrameTelemetry

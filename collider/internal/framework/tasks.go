@@ -853,7 +853,10 @@ func (build Build) link(unit string) task.Task {
 			} else if chain.platform == MacOS {
 				args = append(args, "-dynamiclib", "-lc++")
 			} else {
-				args = append(args, "-shared", "-lstdc++")
+				// The Swift runtime's libraries, such as libdispatch, link by
+				// name as they do in a Swift link; products carry no path into
+				// the toolchain.
+				args = append(args, "-shared", "-lstdc++", "-L", chain.runtime)
 			}
 			args = append(args, "-o", filepath.Join(lib, file))
 			if chain.platform == MacOS {

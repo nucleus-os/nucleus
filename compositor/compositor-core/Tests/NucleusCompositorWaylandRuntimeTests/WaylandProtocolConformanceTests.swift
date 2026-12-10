@@ -102,7 +102,9 @@ struct WaylandProtocolConformanceTests {
         let actual = Dictionary(
             uniqueKeysWithValues: client.globals().map { ($0.interface, $0.version) })
         let expected: [String: UInt32] = [
-            "wl_compositor": 6,
+            // The router advertises version 7, which a registration caps at
+            // the version the system's libwayland implements.
+            "wl_compositor": UInt32(min(7, WlCompositorServer.maximumVersion)),
             "wl_data_device_manager": 3,
             "wl_seat": 9,
             "wl_shm": 2,
@@ -157,7 +159,6 @@ struct WaylandProtocolConformanceTests {
         let graph = WaylandTestGraph()
         let author = WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() })
         let runtime = try #require(graph.routerRuntime(author: author))
-        graph.host.install(runtime)
         let trusted = try #require(
             WaylandTestClient(
                 display: runtime.router.display,

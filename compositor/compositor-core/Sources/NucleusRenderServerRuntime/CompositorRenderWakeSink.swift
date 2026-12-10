@@ -1,5 +1,5 @@
 import Glibc
-package import NucleusAppHostProtocols
+internal import NucleusAppHostProtocols
 import NucleusCompositorSignalC
 internal import NucleusSynchronization
 
