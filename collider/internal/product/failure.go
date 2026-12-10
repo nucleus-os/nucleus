@@ -51,8 +51,10 @@ func MarkFailed(ctx context.Context, target oras.Target, run, key, reason string
 	if err != nil {
 		return err
 	}
-	_, err = oras.TagBytes(ctx, target, oci.MediaTypeImageManifest, data, tag)
-	return err
+	return whileRateLimited(ctx, func() error {
+		_, err := oras.TagBytes(ctx, target, oci.MediaTypeImageManifest, data, tag)
+		return err
+	})
 }
 
 // Failed reports whether run recorded that it could not produce key, and why.

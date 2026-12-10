@@ -1,12 +1,15 @@
 package product
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"oras.land/oras-go/v2/registry/remote/auth"
+	"oras.land/oras-go/v2/registry/remote/errcode"
 	"oras.land/oras-go/v2/registry/remote/retry"
 )
 
@@ -60,4 +63,25 @@ func retryAfter(value string) (time.Duration, bool) {
 		return wait, true
 	}
 	return 0, false
+}
+
+// whileRateLimited repeats a registry write while the registry refuses it
+// for its rate limit. The client's transport cannot replay a streamed
+// request body, so an upload starts over here instead; every write is
+// content-addressed, so repeating one is harmless.
+func whileRateLimited(ctx context.Context, write func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := write()
+		var response *errcode.ErrorResponse
+		if !errors.As(err, &response) || response.StatusCode != http.StatusTooManyRequests || attempt == registryPolicy.MaxRetry {
+			return err
+		}
+		timer := time.NewTimer(min(exponential(attempt, nil), registryPolicy.MaxWait))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }

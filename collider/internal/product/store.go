@@ -113,14 +113,18 @@ func Publish(ctx context.Context, target oras.Target, key string, outputs map[st
 	if err := prove(descriptor); err != nil {
 		return oci.Descriptor{}, err
 	}
-	if err := target.Tag(ctx, descriptor, tag); err != nil {
+	if err := whileRateLimited(ctx, func() error { return target.Tag(ctx, descriptor, tag) }); err != nil {
 		return oci.Descriptor{}, err
 	}
 	return descriptor, nil
 }
 
 func pushBytes(ctx context.Context, target oras.Target, mediaType string, data []byte) (oci.Descriptor, error) {
-	descriptor, err := oras.PushBytes(ctx, target, mediaType, data)
+	var descriptor oci.Descriptor
+	err := whileRateLimited(ctx, func() (err error) {
+		descriptor, err = oras.PushBytes(ctx, target, mediaType, data)
+		return err
+	})
 	if errors.Is(err, errdef.ErrAlreadyExists) {
 		return content.NewDescriptorFromBytes(mediaType, data), nil
 	}
@@ -145,10 +149,13 @@ func pushFile(ctx context.Context, target oras.Target, output Output) (oci.Descr
 		return oci.Descriptor{}, err
 	}
 	descriptor := oci.Descriptor{MediaType: output.MediaType, Digest: sum, Size: info.Size()}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return oci.Descriptor{}, err
-	}
-	if err := target.Push(ctx, descriptor, file); err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
+	err = whileRateLimited(ctx, func() error {
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		return target.Push(ctx, descriptor, file)
+	})
+	if err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
 		return oci.Descriptor{}, err
 	}
 	return descriptor, nil

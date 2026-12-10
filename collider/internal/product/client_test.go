@@ -1,13 +1,20 @@
 package product
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	oci "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2"
+	"oras.land/oras-go/v2/registry/remote/errcode"
 )
 
 func TestRetryAfterReadsRegistryForms(t *testing.T) {
@@ -54,5 +61,38 @@ func TestClientRetriesRateLimitedWrites(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusCreated || attempts.Load() != 3 {
 		t.Fatalf("status %d after %d attempts", response.StatusCode, attempts.Load())
+	}
+}
+
+// rateLimitedTarget refuses its first pushes for the rate limit, reading
+// part of each body first as a real upload does.
+type rateLimitedTarget struct {
+	oras.Target
+	refusals int
+	pushed   string
+}
+
+func (target *rateLimitedTarget) Push(_ context.Context, _ oci.Descriptor, content io.Reader) error {
+	if target.refusals > 0 {
+		target.refusals--
+		io.CopyN(io.Discard, content, 3)
+		return &errcode.ErrorResponse{StatusCode: http.StatusTooManyRequests}
+	}
+	data, err := io.ReadAll(content)
+	target.pushed = string(data)
+	return err
+}
+
+func TestRateLimitedUploadsStartOver(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out")
+	if err := os.WriteFile(path, []byte("payload"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	target := &rateLimitedTarget{refusals: 2}
+	if _, err := pushFile(context.Background(), target, Output{Path: path, MediaType: "application/octet-stream"}); err != nil {
+		t.Fatal(err)
+	}
+	if target.refusals != 0 || target.pushed != "payload" {
+		t.Fatalf("pushed %q with %d refusals left", target.pushed, target.refusals)
 	}
 }
