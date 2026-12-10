@@ -125,7 +125,7 @@ func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, 
 	if err != nil {
 		return err
 	}
-	if err := AttachProof(ctx, repository, data, []digest.Digest{subject}); err != nil {
+	if err := AttachProof(ctx, repository, data, []digest.Digest{subject}, signer.propagation, signer.poll); err != nil {
 		return err
 	}
 	return signer.visible(ctx, repository, name, subject)
@@ -145,7 +145,7 @@ func (signer *Signer) Proven(ctx context.Context, repository *remote.Repository,
 }
 
 func (signer *Signer) visible(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) error {
-	err := waitVisible(ctx, signer.propagation, signer.poll, func() error {
+	err := waitVisible(ctx, signer.propagation, signer.poll, ErrUnproven, func() error {
 		_, err := signer.verify.Resolve(ctx, repository, subject.String())
 		return err
 	})
@@ -156,12 +156,13 @@ func (signer *Signer) visible(ctx context.Context, repository *remote.Repository
 }
 
 // waitVisible calls resolve until it succeeds, fails with anything but
-// ErrUnproven, or limit passes, every poll.
-func waitVisible(ctx context.Context, limit, poll time.Duration, resolve func() error) error {
+// pending, or limit passes, every poll. The registry can answer pending for
+// something it has accepted for a while after a write.
+func waitVisible(ctx context.Context, limit, poll time.Duration, pending error, resolve func() error) error {
 	deadline := time.Now().Add(limit)
 	for {
 		err := resolve()
-		if err == nil || !errors.Is(err, ErrUnproven) || !time.Now().Add(poll).Before(deadline) {
+		if err == nil || !errors.Is(err, pending) || !time.Now().Add(poll).Before(deadline) {
 			return err
 		}
 		select {
@@ -210,8 +211,20 @@ func (signer *Signer) statement(name string, subject digest.Digest) ([]byte, err
 	})
 }
 
-// idToken requests a fresh OIDC token for Sigstore; each lasts minutes.
+// idToken requests a fresh OIDC token for Sigstore; each lasts minutes. The
+// token service's 5xx and 429 responses and dropped connections are
+// retried as the registry's are.
 func (signer *Signer) idToken(ctx context.Context) (string, error) {
+	var token string
+	err := whileTransient(ctx, func() error {
+		var err error
+		token, err = signer.requestIDToken(ctx)
+		return err
+	})
+	return token, err
+}
+
+func (signer *Signer) requestIDToken(ctx context.Context) (string, error) {
 	address, err := url.Parse(signer.job.tokenURL)
 	if err != nil {
 		return "", err
@@ -234,7 +247,7 @@ func (signer *Signer) idToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("request the job's OIDC token: %s", response.Status)
+		return "", &statusError{action: "request the job's OIDC token", status: response.Status, code: response.StatusCode}
 	}
 	var token struct {
 		Value string `json:"value"`

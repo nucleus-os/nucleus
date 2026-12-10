@@ -5,16 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry/remote"
 )
 
 // AttachProof attaches one Sigstore bundle to each subject it covers. A single
 // signing can then prove every product a job publishes, and each product still
-// discovers its proof through its own referrers.
-func AttachProof(ctx context.Context, repository *remote.Repository, bundle []byte, subjects []digest.Digest) error {
+// discovers its proof through its own referrers. A subject pushed moments ago
+// can resolve as not found for a while; it is polled every poll for up to
+// limit.
+func AttachProof(ctx context.Context, repository *remote.Repository, bundle []byte, subjects []digest.Digest, limit, poll time.Duration) error {
 	// The attestation action writes JSON Lines; one signing yields one bundle.
 	decoder := json.NewDecoder(bytes.NewReader(bundle))
 	var raw json.RawMessage
@@ -40,7 +44,12 @@ func AttachProof(ctx context.Context, repository *remote.Repository, bundle []by
 		return err
 	}
 	for _, subject := range subjects {
-		descriptor, err := repository.Resolve(ctx, subject.String())
+		var descriptor oci.Descriptor
+		err := waitVisible(ctx, limit, poll, errdef.ErrNotFound, func() error {
+			var err error
+			descriptor, err = repository.Resolve(ctx, subject.String())
+			return err
+		})
 		if err != nil {
 			return fmt.Errorf("resolve proof subject %s: %w", subject, err)
 		}

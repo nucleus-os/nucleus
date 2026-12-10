@@ -97,13 +97,32 @@ func retryAfter(value string) (time.Duration, bool) {
 func transient(err error) bool {
 	var response *errcode.ErrorResponse
 	if errors.As(err, &response) {
-		return response.StatusCode == http.StatusTooManyRequests ||
-			response.StatusCode >= http.StatusInternalServerError
+		return retriedStatus(response.StatusCode)
+	}
+	var status *statusError
+	if errors.As(err, &status) {
+		return retriedStatus(status.code)
 	}
 	var request *url.Error
 	return errors.As(err, &request) && !errors.Is(err, context.Canceled) &&
 		!errors.Is(err, context.DeadlineExceeded)
 }
+
+// retriedStatus reports whether an HTTP status is worth another attempt:
+// the service was throttling or failed on its own side.
+func retriedStatus(code int) bool {
+	return code == http.StatusTooManyRequests || code >= http.StatusInternalServerError
+}
+
+// statusError is a non-OK HTTP response from a service other than the
+// registry, kept typed so a retry can read its status.
+type statusError struct {
+	action string
+	status string
+	code   int
+}
+
+func (err *statusError) Error() string { return err.action + ": " + err.status }
 
 func whileTransient(ctx context.Context, write func() error) error {
 	for attempt := 0; ; attempt++ {

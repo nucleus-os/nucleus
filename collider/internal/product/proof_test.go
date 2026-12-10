@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/registry"
 	digest "github.com/opencontainers/go-digest"
@@ -56,7 +58,7 @@ func TestProofsAttachWhereTheRegistryRefusesDeletion(t *testing.T) {
 
 	for _, statement := range []string{"first", "second"} {
 		bundle := `{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","statement":"` + statement + `"}`
-		if err := AttachProof(ctx, repository, []byte(bundle), []digest.Digest{product.Digest}); err != nil {
+		if err := AttachProof(ctx, repository, []byte(bundle), []digest.Digest{product.Digest}, time.Second, time.Millisecond); err != nil {
 			t.Fatalf("attaching the %s proof: %v", statement, err)
 		}
 	}
@@ -72,5 +74,52 @@ func TestProofsAttachWhereTheRegistryRefusesDeletion(t *testing.T) {
 	}
 	if referrers != 2 {
 		t.Fatalf("the product lists %d proofs, want 2", referrers)
+	}
+}
+
+// GHCR can answer that a manifest it just accepted does not exist. Attaching
+// a proof waits for its subject to resolve rather than failing the publish.
+func TestProofAttachesToASubjectTheRegistryShowsLate(t *testing.T) {
+	ctx := context.Background()
+	registryHandler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+	var hidden atomic.Int32
+	hidden.Store(2)
+	var subjectPath atomic.Value
+	subjectPath.Store("")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut && r.URL.Path == subjectPath.Load().(string) && hidden.Add(-1) >= 0 {
+			http.Error(w, `{"errors":[{"code":"MANIFEST_UNKNOWN"}]}`, http.StatusNotFound)
+			return
+		}
+		registryHandler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository.PlainHTTP = true
+	config, err := pushBytes(ctx, repository, oci.MediaTypeEmptyJSON, []byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	productManifest := oci.Manifest{MediaType: oci.MediaTypeImageManifest, Config: config, Layers: []oci.Descriptor{}}
+	productManifest.SchemaVersion = 2
+	manifest, err := json.Marshal(productManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	product, err := pushBytes(ctx, repository, oci.MediaTypeImageManifest, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subjectPath.Store("/v2/products/manifests/" + product.Digest.String())
+
+	bundle := `{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`
+	if err := AttachProof(ctx, repository, []byte(bundle), []digest.Digest{product.Digest}, time.Second, time.Millisecond); err != nil {
+		t.Fatalf("attaching the proof: %v", err)
+	}
+	if hidden.Load() >= 0 {
+		t.Fatalf("the subject never resolved as not found; the test did not exercise the wait")
 	}
 }
