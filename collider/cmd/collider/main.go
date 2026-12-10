@@ -19,7 +19,7 @@ func rootCommand() *cobra.Command {
 	root := &cobra.Command{Use: "collider", Short: "Build, test, and operate the Nucleus repository", SilenceUsage: true}
 	root.AddCommand(
 		buildCommand(), testCommand(), planCommand(), generateCommand(), runCommand(), setupCommand(),
-		runsCommand(), logsCommand(), cacheCommand(), ciCommand(), bspCommand(),
+		runsCommand(), logsCommand(), cacheCommand(), ciCommand(), bspCommand(), lspCommand(),
 	)
 	root.CompletionOptions.DisableDefaultCmd = true
 	markFillers(root)

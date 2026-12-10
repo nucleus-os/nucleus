@@ -96,6 +96,9 @@ the Build Server Protocol, started through the checkout's
 dependencies as `build` does, and each source's compiler arguments are the
 ones its compile passes, against the dependencies' extracted binary modules
 under `.nucleus/bsp`.
+`collider lsp` runs the host role's SourceKit-LSP for a client that grants
+workspace trust itself, such as Claude Code, whose repository plugin
+`.agents/skills/nucleus-lsp` starts it.
 
 ## Product store
 

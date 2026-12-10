@@ -14,6 +14,7 @@ Subcommands:
 - `ci`: Product and SDK plumbing for hosted CI
 - `generate`: Write generated sources into the checkout
 - `logs`: Print a recorded task log
+- `lsp`: Run this host's SourceKit-LSP over standard input and output
 - `plan`: Show what build would fetch, reuse, and execute, and why
 - `run`: Build the development runtime and run a Nucleus session on this seat
 - `runs`: List recent Collider runs
@@ -139,6 +140,12 @@ Flags:
 Print a recorded task log
 
 Usage: `collider logs RUN TASK`
+
+## `collider lsp`
+
+Replace this process with the SourceKit-LSP of this host's declared toolchain: Xcode's on macOS, the one beside the pinned swift on Linux. It serves the checkout through collider bsp. Workspace trust is the client's to grant, as Claude Code does before it starts a project's language servers, so SourceKit-LSP does not ask again.
+
+Usage: `collider lsp`
 
 ## `collider plan`
 

@@ -1,0 +1,16 @@
+{
+  "sourcekit-lsp": {
+    "command": "collider",
+    "args": ["lsp"],
+    "extensionToLanguage": {
+      ".swift": "swift",
+      ".c": "c",
+      ".h": "c",
+      ".cpp": "cpp",
+      ".cc": "cpp",
+      ".hpp": "cpp",
+      ".m": "objective-c",
+      ".mm": "objective-cpp"
+    }
+  }
+}
