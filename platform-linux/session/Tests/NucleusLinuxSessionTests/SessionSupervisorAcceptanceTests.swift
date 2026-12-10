@@ -9,7 +9,6 @@ import Testing
 private final class SupervisorFixture {
     let directory: URL
     let supervisor: URL
-    let configService: URL
     let controlService: URL
     let controlCLI: URL
     let child: URL
@@ -24,14 +23,11 @@ private final class SupervisorFixture {
         let supervisor = products.appendingPathComponent(
             "NucleusSessionSupervisor")
         let child = products.appendingPathComponent("NucleusSessionFixture")
-        let configService = products.appendingPathComponent(
-            "NucleusConfigService")
         let controlService = products.appendingPathComponent(
             "NucleusControlService")
         let controlCLI = products.appendingPathComponent("nucleus")
         guard FileManager.default.isExecutableFile(atPath: supervisor.path),
             FileManager.default.isExecutableFile(atPath: child.path),
-            FileManager.default.isExecutableFile(atPath: configService.path),
             FileManager.default.isExecutableFile(atPath: controlService.path),
             FileManager.default.isExecutableFile(atPath: controlCLI.path)
         else {
@@ -41,11 +37,10 @@ private final class SupervisorFixture {
             .appendingPathComponent(
                 "nucleus-session-acceptance-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: false)
+            at: directory.appendingPathComponent("config/nucleus"),
+            withIntermediateDirectories: true)
         self.directory = directory
         self.supervisor = supervisor
-        self.configService = configService
         self.controlService = controlService
         self.controlCLI = controlCLI
         self.child = child
@@ -69,7 +64,6 @@ private final class SupervisorFixture {
                 "--status-file", statusFile.path,
             ] + configurationArguments + [
                 "--startup-timeout-seconds", String(startupTimeoutSeconds),
-                "--config-service", configService.path,
                 "--control-service", controlService.path,
                 "--shell", child.path,
                 "--", child.path,
@@ -79,6 +73,7 @@ private final class SupervisorFixture {
         environment["NUCLEUS_SESSION_FIXTURE_COMPOSITOR_MODE"] = compositorMode
         environment["NUCLEUS_SESSION_FIXTURE_SHELL_MODE"] = shellMode
         environment["XDG_RUNTIME_DIR"] = directory.path
+        environment["XDG_CONFIG_HOME"] = directory.appendingPathComponent("config").path
         environment["NUCLEUS_SESSION_ID"] = sessionID
         process.environment = environment
         let log = directory.appendingPathComponent("supervisor.log")
@@ -174,6 +169,30 @@ private final class SupervisorFixture {
         if let path = configuration.wallpaperPath { arguments += ["--wallpaper", path] }
         if let path = configuration.xwaylandExecutablePath { arguments += ["--xwayland", path] }
         return arguments
+    }
+
+    /// Replace the session's configuration document, as an editor saves it.
+    func writeConfiguration(_ source: String) throws {
+        try Data(source.utf8).write(
+            to: directory.appendingPathComponent("config/nucleus/config.json"),
+            options: .atomic)
+    }
+
+    /// The contents of `name` once `predicate` accepts them.
+    func waitForText(
+        _ name: String,
+        iterations: Int = 500,
+        where predicate: (String) -> Bool = { _ in true }
+    ) -> String? {
+        for _ in 0..<iterations {
+            if let text = try? String(contentsOf: path(name), encoding: .utf8),
+                predicate(text)
+            {
+                return text
+            }
+            usleep(10_000)
+        }
+        return nil
     }
 
     func remove() {
@@ -545,62 +564,77 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(version.renderServer.available)
     }
 
-    @Test func configurationServiceRestartPreservesThePublicBroker()
-        throws
-    {
+    @Test func anEditReachesBothChildrenWithoutARelaunch() throws {
         let fixture = try SupervisorFixture()
         defer { fixture.remove() }
         let process = try fixture.launch()
         defer { stop(process) }
         #expect(fixture.waitForFile("shell-ready"))
+        let compositorPID = try fixture.processID("compositor")
+        let shellPID = try fixture.processID("shell")
+        let initial = try #require(fixture.waitForText("compositor-live-configuration"))
+        #expect(initial.hasSuffix(":1"))
 
-        let client = ControlClient(path: fixture.controlSocketPath)
-        guard
-            case .configuration(let initial) =
-                try client.send(.configuration)
-        else {
-            Issue.record("expected initial configuration snapshot")
-            return
-        }
-        let socketIdentity = try fixture.controlSocketIdentity()
-        let configService = try fixture.announcedProcessID(
-            after: "configuration service ready pid=")
-        _ = kill(configService, SIGKILL)
+        try fixture.writeConfiguration(#"{"input":{"keyboard":{"repeat_rate":51}}}"#)
 
-        var replacement: ControlConfigurationSnapshot?
-        for _ in 0..<500 {
-            if case .configuration(let candidate) =
-                try? client.send(.configuration),
-                candidate.configuredEpochHigh != initial.configuredEpochHigh
-                    || candidate.configuredEpochLow != initial.configuredEpochLow
-            {
-                replacement = candidate
-                break
-            }
-            usleep(10_000)
-        }
-        #expect(replacement != nil)
-        #expect(process.isRunning)
-        let replacementSocketIdentity = try fixture.controlSocketIdentity()
-        #expect(replacementSocketIdentity.device == socketIdentity.device)
-        #expect(replacementSocketIdentity.inode == socketIdentity.inode)
-        var recoveredVersion: ControlVersionInfo?
-        for _ in 0..<500 {
-            if case .version(let version) = try? client.send(.version),
-                version.configurationService.available,
-                version.renderServer.available
-            {
-                recoveredVersion = version
-                break
-            }
-            usleep(10_000)
-        }
-        #expect(recoveredVersion != nil)
+        let epoch = initial.dropLast(2)
+        let edited = String(epoch) + ":2"
+        #expect(fixture.waitForText("compositor-live-configuration") { $0 == edited } != nil)
+        #expect(fixture.waitForText("shell-live-configuration") { $0 == edited } != nil)
+        #expect(try fixture.processID("compositor") == compositorPID)
+        #expect(try fixture.processID("shell") == shellPID)
     }
 
-    /// A shell or compositor that exits right after every start is
-    /// relaunched once, and its second exit, within the relaunch window,
-    /// ends the session naming it rather than relaunching in a loop.
+    @Test func anInvalidEditKeepsTheLastGenerationInBothChildren() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        try fixture.writeConfiguration(#"{"input":{"keyboard":{"repeat_rate":51}}}"#)
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        let valid = try #require(fixture.waitForText("shell-live-configuration"))
+
+        try fixture.writeConfiguration("{")
+
+        for role in ["compositor", "shell"] {
+            let diagnostics = fixture.waitForText("\(role)-configuration-diagnostics")
+            #expect(diagnostics?.hasPrefix(valid + ":") == true, "\(role)")
+            #expect(diagnostics?.hasSuffix(":0") == false, "\(role)")
+            #expect(fixture.waitForText("\(role)-live-configuration") == valid, "\(role)")
+        }
+    }
+
+    @Test func relaunchedChildrenReceiveTheCurrentGeneration() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        let initial = try #require(fixture.waitForText("shell-live-configuration"))
+        try fixture.writeConfiguration(#"{"input":{"keyboard":{"repeat_rate":51}}}"#)
+        let edited = String(initial.dropLast(2)) + ":2"
+        #expect(fixture.waitForText("compositor-live-configuration") { $0 == edited } != nil)
+        #expect(fixture.waitForText("shell-live-configuration") { $0 == edited } != nil)
+
+        // A relaunched shell subscribes to the edited generation.
+        let shellPID = try fixture.processID("shell")
+        try FileManager.default.removeItem(at: fixture.path("shell-live-configuration"))
+        _ = kill(shellPID, SIGKILL)
+        #expect(fixture.waitForText("shell-live-configuration") == edited)
+        #expect(try fixture.processID("shell") != shellPID)
+
+        // A relaunched compositor, and the shell relaunched with it, do too.
+        let compositorPID = try fixture.processID("compositor")
+        for role in ["compositor", "shell"] {
+            try FileManager.default.removeItem(at: fixture.path("\(role)-live-configuration"))
+        }
+        _ = kill(compositorPID, SIGKILL)
+        #expect(fixture.waitForText("compositor-live-configuration") == edited)
+        #expect(fixture.waitForText("shell-live-configuration") == edited)
+        #expect(try fixture.processID("compositor") != compositorPID)
+        #expect(process.isRunning)
+    }
+
     @Test(arguments: [
         ("shell", SessionFailureReason.shellExitedRepeatedly),
         ("compositor", SessionFailureReason.compositorExitedRepeatedly),

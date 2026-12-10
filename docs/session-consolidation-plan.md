@@ -1,6 +1,6 @@
 # Session consolidation plan
 
-Status: active. Phase 2 is next.
+Status: active. Phase 3 is next.
 
 ## Invariant
 
@@ -37,20 +37,18 @@ boundary that only separates responsibilities is a module boundary instead.
 ## State today
 
 `nucleus-session`, a 374-line Bash launcher, builds the environment and runs
-`NucleusSessionSupervisor` under `dbus-run-session`. The supervisor starts
-four children: `NucleusConfigService`, `NucleusControlService`, the
-compositor, and the shell. It relaunches the shell when the shell exits and
-the compositor and shell when the compositor exits, without a bound on
-either. When the configuration service exits, it relaunches the service, the
-compositor, and the shell, so a configuration fault already costs every
-client, and the separate process isolates nothing. When the control service
-exits, the session ends. The control service is a broker that owns no state:
-it routes `nucleus msg` requests to the configuration service or the
-compositor. `nucleus` is its own executable, `NucleusControlCLI`. The shell
-starts `NucleusShellPamHelper` for each authentication.
+`NucleusSessionSupervisor` under `dbus-run-session`. The supervisor hosts the
+session's configuration (Phase 2) and starts three children:
+`NucleusControlService`, the compositor, and the shell. It relaunches the
+shell when the shell exits and the compositor and shell when the compositor
+exits, and ends the session when either exits again within its relaunch
+window (Phase 1). When the control service exits, the session ends. The
+control service is a broker that owns no state: it routes `nucleus msg`
+requests to the supervisor's configuration or to the compositor. `nucleus`
+is its own executable, `NucleusControlCLI`. The shell starts
+`NucleusShellPamHelper` for each authentication.
 
-The supervisor runs on the main run loop and bounds relaunch (Phase 1); the
-configuration service runs a `poll` loop; the control service runs
+The supervisor runs on the main run loop; the control service runs
 `LinuxHostReactor`.
 
 ## Phase 1 — Run the supervisor on the main run loop (complete)
@@ -78,7 +76,45 @@ compositor, that exit right after every start: each is started twice and the
 session ends with its typed reason. With a zero-length window both cases
 fail.
 
-## Phase 2 — Own the configuration in the session process
+## Phase 2 — Own the configuration in the session process (complete)
+
+Achieved:
+
+- **Hosted configuration.** `SessionConfigurationHost` in the
+  `NucleusConfigService` library owns the active generation, the watch on
+  the configuration document, and an endpoint for each of the compositor's,
+  the shell's, and the control service's channels. It has no loop of its
+  own: the supervisor merges its interests into the one reactor wait it
+  already runs and hands it every event, and waits no longer than the host's
+  watch retry while the document's directory cannot be watched. Request
+  handling is the service's, unchanged.
+- **Relaunch.** A relaunched compositor or shell gets a new channel that
+  the supervisor attaches to the host directly, replacing and closing its
+  predecessor's, and the new process subscribes to the current generation.
+- **Deleted.** The `NucleusConfigServiceExecutable` and its process loop,
+  the `configService` role, its readiness milestone, its five failure
+  reasons and its relaunch path, the three configuration roles of
+  `SupervisorAttachmentChannel` and the control service's handling of them,
+  and the `--config-service` argument.
+
+Gate evidence: `NucleusConfigServiceTests` and every supervisor acceptance
+test pass, with the configuration document under a fixture
+`XDG_CONFIG_HOME` rather than the user's own. The fixture children record
+every publication they receive:
+
+- `anEditReachesBothChildrenWithoutARelaunch`: saving the document brings
+  both children to generation 2 of the same epoch, with their process IDs
+  unchanged.
+- `anInvalidEditKeepsTheLastGenerationInBothChildren`: a document that does
+  not parse reaches both children as diagnostics naming the last valid
+  generation, which stays live in both.
+- `relaunchedChildrenReceiveTheCurrentGeneration`: after an edit, a killed
+  shell's replacement, and then a killed compositor's replacement and the
+  shell relaunched with it, each subscribe to generation 2.
+
+The test for the deleted configuration service's restart is deleted with it.
+
+Plan:
 
 `NucleusConfigService` stays a library, and the supervisor hosts it: it
 reads and watches the configuration document as a run-loop source, validates

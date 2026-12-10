@@ -190,13 +190,6 @@ private final class ControlServiceProcess {
         do {
             let attachment = try attachments.receive()
             switch attachment.role {
-            case .configurationControl:
-                failPendingConfiguration()
-                configuration = PacketConnection(
-                    owning: attachment.descriptor.take())
-                configurationAvailable = true
-                configurationAvailability =
-                    ControlOwnerAvailability(available: false)
             case .renderServerControl:
                 renderServerUnavailable("owner endpoint replaced")
                 renderServer = PacketConnection(
@@ -205,10 +198,6 @@ private final class ControlServiceProcess {
                 renderAvailability = ControlOwnerAvailability(
                     available: false)
                 renderIdentity = nil
-            case .renderServerConfigurationSubscriber,
-                .shellConfigurationSubscriber:
-                diagnostic(
-                    "configuration subscriber sent to control service")
             }
         } catch {
             if isSupervisorAttachmentClosure(error) {

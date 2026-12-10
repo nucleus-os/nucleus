@@ -4,10 +4,7 @@ public import NucleusIPCTransport
 public enum SessionServiceAttachmentRole:
     String, Codable, Equatable, Sendable
 {
-    case configurationControl
     case renderServerControl
-    case renderServerConfigurationSubscriber
-    case shellConfigurationSubscriber
 }
 
 public struct SessionServiceAttachment:

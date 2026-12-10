@@ -5,7 +5,6 @@ public enum SessionProcessRole: UInt8, Sendable, Equatable {
     case compositor = 1
     case shell = 2
     case supervisor = 3
-    case configService = 4
     case controlService = 5
 
     public static let argument = "--nucleus-session-role"
@@ -32,7 +31,6 @@ public enum SessionMilestone: UInt8, Sendable, Equatable {
     case shellReady = 2
     case terminating = 3
     case failed = 4
-    case configServiceReady = 5
     case controlServiceReady = 6
 }
 
@@ -54,11 +52,6 @@ public enum SessionFailureReason:
     /// The shell exited again within its relaunch window of its last
     /// relaunch, so the supervisor ended the session rather than relaunch it.
     case shellExitedRepeatedly = 11
-    case configServiceExitedBeforeReady = 12
-    case configServiceReadinessClosed = 13
-    case configServiceReadinessInvalid = 14
-    case configServiceStartupTimedOut = 15
-    case configServiceExitedAfterReady = 16
     case controlServiceExitedBeforeReady = 17
     case controlServiceReadinessClosed = 18
     case controlServiceReadinessInvalid = 19
@@ -84,16 +77,6 @@ public enum SessionFailureReason:
             "compositor exited again within its relaunch window"
         case .shellExitedRepeatedly:
             "shell exited again within its relaunch window"
-        case .configServiceExitedBeforeReady:
-            "configuration service exited before readiness"
-        case .configServiceReadinessClosed:
-            "configuration service closed its readiness channel"
-        case .configServiceReadinessInvalid:
-            "configuration service sent invalid readiness"
-        case .configServiceStartupTimedOut:
-            "configuration service startup timed out"
-        case .configServiceExitedAfterReady:
-            "configuration service exited after readiness"
         case .controlServiceExitedBeforeReady:
             "control service exited before readiness"
         case .controlServiceReadinessClosed:

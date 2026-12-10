@@ -1,5 +1,6 @@
 import Foundation
 import Glibc
+import NucleusConfigService
 import NucleusDiagnostics
 import NucleusLinuxReactor
 import NucleusLinuxSessionC
@@ -42,7 +43,6 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
 private struct SupervisorArguments {
     var statusFile: String?
     var configuration: SessionConfiguration
-    var configService: String
     var controlService: String
     var shell: String
     var compositor: [String]
@@ -64,7 +64,6 @@ private struct SupervisorArguments {
             }
             return arguments[index + 1]
         }
-        var configService: String?
         var controlService: String?
         var shell: String?
         var startupTimeoutMilliseconds: Int32 = 30_000
@@ -83,12 +82,6 @@ private struct SupervisorArguments {
                 }
                 index += 1
                 shell = arguments[index]
-            case "--config-service":
-                guard index + 1 < arguments.count else {
-                    throw SupervisorFailure.usage(Self.usage)
-                }
-                index += 1
-                configService = arguments[index]
             case "--control-service":
                 guard index + 1 < arguments.count else {
                     throw SupervisorFailure.usage(Self.usage)
@@ -129,8 +122,7 @@ private struct SupervisorArguments {
                 startupTimeoutMilliseconds = seconds * 1_000
             case "--":
                 let compositor = Array(arguments.dropFirst(index + 1))
-                guard let configService, !configService.isEmpty,
-                    let controlService, !controlService.isEmpty,
+                guard let controlService, !controlService.isEmpty,
                     let shell, !shell.isEmpty, !compositor.isEmpty
                 else {
                     throw SupervisorFailure.usage(Self.usage)
@@ -152,7 +144,6 @@ private struct SupervisorArguments {
                 return SupervisorArguments(
                     statusFile: statusFile,
                     configuration: configuration,
-                    configService: configService,
                     controlService: controlService,
                     shell: shell,
                     compositor: compositor,
@@ -168,7 +159,7 @@ private struct SupervisorArguments {
     }
 
     static let usage = """
-        usage: nucleus-session-supervisor [--status-file PATH] [SESSION OPTIONS] [--startup-timeout-seconds N] --config-service PATH --control-service PATH --shell PATH -- COMMAND [ARGS...]
+        usage: nucleus-session-supervisor [--status-file PATH] [SESSION OPTIONS] [--startup-timeout-seconds N] --control-service PATH --shell PATH -- COMMAND [ARGS...]
 
         session options:
           --output-scale N
@@ -328,10 +319,7 @@ private final class SessionSupervisor {
     private static let readinessTokenBit: UInt64 = 1 << 62
     private static let childReadinessDescriptor: Int32 = 198
     private static let childConfigurationDescriptor: Int32 = 197
-    private static let childConfigServiceDescriptor: Int32 = 196
-    private static let serviceRenderServerDescriptor: Int32 = 196
-    private static let serviceShellDescriptor: Int32 = 195
-    private static let serviceControlDescriptor: Int32 = 194
+    private static let childConfigurationChannelDescriptor: Int32 = 196
     private static let controlServiceConfigDescriptor: Int32 = 196
     private static let controlServiceRenderDescriptor: Int32 = 195
     private static let controlServiceElevatedDescriptor: Int32 = 194
@@ -346,6 +334,9 @@ private final class SessionSupervisor {
     private let statusPublisher: SessionStatusPublisher
     private let signalDescriptor: Int32
     private let reactor: LinuxHostReactor
+    /// The session's configuration, which the supervisor publishes to the
+    /// compositor, the shell, and the control service.
+    private let configurationHost = SessionConfigurationHost()
     private var controlSocketPath: String?
     private var lastRelaunchNanoseconds: [SessionProcessRole: UInt64] = [:]
     private var nextChildSerial: UInt64 = 2
@@ -397,7 +388,6 @@ private final class SessionSupervisor {
             let controlConfigurationPair = try SessionChannel.socketPair()
             let renderControlPair = try SessionChannel.socketPair()
             let elevatedPair = try SessionChannel.socketPair()
-            let configAttachmentPair = try SessionChannel.socketPair()
             let controlAttachmentPair = try SessionChannel.socketPair()
             let shellPolicyAttachmentPair = try SessionChannel.socketPair()
             let elevatedAuthority = dup(elevatedPair.0)
@@ -408,43 +398,14 @@ private final class SessionSupervisor {
             }
             defer { _ = close(elevatedAuthority) }
             _ = close(elevatedPair.1)
-            var configAttachments = SupervisorAttachmentChannel(
-                owning: configAttachmentPair.1)
+            configurationHost.attach(
+                .renderServerSubscriber, descriptor: renderConfigurationPair.0)
+            configurationHost.attach(.shellSubscriber, descriptor: shellConfigurationPair.0)
+            configurationHost.attach(.control, descriptor: controlConfigurationPair.0)
             let controlAttachments = SupervisorAttachmentChannel(
                 owning: controlAttachmentPair.1)
             var shellPolicyAttachments = ShellPolicyAttachmentChannel(
                 owning: shellPolicyAttachmentPair.1)
-            var configService = try spawn(
-                role: .configService,
-                command: [arguments.configService],
-                inheritedDescriptors: [
-                    InheritedDescriptor(
-                        source: renderConfigurationPair.0,
-                        target: Self.serviceRenderServerDescriptor,
-                        argument: "--nucleus-render-server-config-fd"),
-                    InheritedDescriptor(
-                        source: shellConfigurationPair.0,
-                        target: Self.serviceShellDescriptor,
-                        argument: "--nucleus-shell-config-fd"),
-                    InheritedDescriptor(
-                        source: controlConfigurationPair.0,
-                        target: Self.serviceControlDescriptor,
-                        argument: "--nucleus-control-config-fd"),
-                    InheritedDescriptor(
-                        source: configAttachmentPair.0,
-                        target: Self.serviceAttachmentDescriptor,
-                        argument:
-                            SupervisorAttachmentChannel.descriptorArgument),
-                ],
-                sendsSessionConfiguration: false)
-            children.append(configService)
-            let configReady = try await waitForReadiness(
-                configService,
-                milestone: .configServiceReady,
-                monitoring: children)
-            try statusPublisher.publish(configReady)
-            log("configuration service ready pid=\(configService.processID)")
-
             let socketDirectory = try createControlSocketDirectory()
             controlSocketPath = socketDirectory + "/control.sock"
             let controlService = try spawn(
@@ -489,7 +450,7 @@ private final class SessionSupervisor {
                 inheritedDescriptors: [
                     InheritedDescriptor(
                         source: renderConfigurationPair.1,
-                        target: Self.childConfigServiceDescriptor,
+                        target: Self.childConfigurationChannelDescriptor,
                         argument:
                             ConfigurationClientChannel.descriptorArgument),
                     InheritedDescriptor(
@@ -526,7 +487,7 @@ private final class SessionSupervisor {
             log("shell ready pid=\(shell.processID)")
             sessionReady = true
             while true {
-                children = [configService, controlService, compositor, shell]
+                children = [controlService, compositor, shell]
                 let unexpectedExit = try await waitForSessionExit(children)
                 switch unexpectedExit.role {
                 case .controlService:
@@ -537,7 +498,7 @@ private final class SessionSupervisor {
                             detail: SessionFailureReason
                                 .controlServiceExitedAfterReady.rawValue))
                     revokePublicControlAccess()
-                    await terminate([configService, compositor, shell])
+                    await terminate([compositor, shell])
                     return unexpectedExit.status == 0
                         ? 1 : unexpectedExit.status
                 case .compositor:
@@ -547,17 +508,13 @@ private final class SessionSupervisor {
                     // configuration channels belong to the new render-server
                     // generation. Its Wayland connection is ordinary.
                     await terminate([shell])
-                    children = [configService, controlService]
+                    children = [controlService]
                     let configPair = try SessionChannel.socketPair()
-                    try configAttachments.send(
-                        role: .renderServerConfigurationSubscriber,
-                        descriptor: configPair.0)
-                    _ = close(configPair.0)
+                    configurationHost.attach(
+                        .renderServerSubscriber, descriptor: configPair.0)
                     let shellConfigPair = try SessionChannel.socketPair()
-                    try configAttachments.send(
-                        role: .shellConfigurationSubscriber,
-                        descriptor: shellConfigPair.0)
-                    _ = close(shellConfigPair.0)
+                    configurationHost.attach(
+                        .shellSubscriber, descriptor: shellConfigPair.0)
                     let controlPair = try SessionChannel.socketPair()
                     try controlAttachments.send(
                         role: .renderServerControl,
@@ -572,7 +529,7 @@ private final class SessionSupervisor {
                         inheritedDescriptors: [
                             InheritedDescriptor(
                                 source: configPair.1,
-                                target: Self.childConfigServiceDescriptor,
+                                target: Self.childConfigurationChannelDescriptor,
                                 argument:
                                     ConfigurationClientChannel
                                     .descriptorArgument),
@@ -590,7 +547,7 @@ private final class SessionSupervisor {
                                     ShellPolicyAttachmentChannel
                                     .descriptorArgument),
                         ])
-                    children = [configService, controlService, compositor]
+                    children = [controlService, compositor]
                     let ready = try await waitForReadiness(
                         compositor,
                         milestone: .compositorReady,
@@ -606,7 +563,7 @@ private final class SessionSupervisor {
                         elevatedDescriptor: capability,
                         attachments: shellPolicyAttachments)
                     children = [
-                        configService, controlService, compositor, shell,
+                        controlService, compositor, shell,
                     ]
                     let shellReady = try await waitForReadiness(
                         shell,
@@ -617,10 +574,7 @@ private final class SessionSupervisor {
                     try noteRelaunch(of: .shell)
                     log("shell exited; replacing shell process")
                     let configPair = try SessionChannel.socketPair()
-                    try configAttachments.send(
-                        role: .shellConfigurationSubscriber,
-                        descriptor: configPair.0)
-                    _ = close(configPair.0)
+                    configurationHost.attach(.shellSubscriber, descriptor: configPair.0)
                     let capability = dup(elevatedAuthority)
                     guard capability >= 0 else {
                         throw SupervisorFailure.system(
@@ -631,128 +585,15 @@ private final class SessionSupervisor {
                         elevatedDescriptor: capability,
                         attachments: shellPolicyAttachments)
                     children = [
-                        configService, controlService, compositor, shell,
+                        controlService, compositor, shell,
                     ]
                     let ready = try await waitForReadiness(
                         shell,
                         milestone: .shellReady,
                         monitoring: [
-                            configService, controlService, compositor, shell,
+                            controlService, compositor, shell,
                         ])
                     try statusPublisher.publish(ready)
-                case .configService:
-                    log(
-                        "configuration service exited; replacing dependent "
-                            + "owners")
-                    await terminate([compositor, shell])
-                    children = [controlService]
-                    let renderConfigPair = try SessionChannel.socketPair()
-                    let shellConfigPair = try SessionChannel.socketPair()
-                    let controlConfigPair = try SessionChannel.socketPair()
-                    let newAttachmentPair = try SessionChannel.socketPair()
-                    configAttachments = SupervisorAttachmentChannel(
-                        owning: newAttachmentPair.1)
-                    configService = try spawn(
-                        role: .configService,
-                        command: [arguments.configService],
-                        inheritedDescriptors: [
-                            InheritedDescriptor(
-                                source: renderConfigPair.0,
-                                target:
-                                    Self.serviceRenderServerDescriptor,
-                                argument:
-                                    "--nucleus-render-server-config-fd"),
-                            InheritedDescriptor(
-                                source: shellConfigPair.0,
-                                target: Self.serviceShellDescriptor,
-                                argument: "--nucleus-shell-config-fd"),
-                            InheritedDescriptor(
-                                source: controlConfigPair.0,
-                                target: Self.serviceControlDescriptor,
-                                argument: "--nucleus-control-config-fd"),
-                            InheritedDescriptor(
-                                source: newAttachmentPair.0,
-                                target: Self.serviceAttachmentDescriptor,
-                                argument:
-                                    SupervisorAttachmentChannel
-                                    .descriptorArgument),
-                        ],
-                        sendsSessionConfiguration: false)
-                    children = [configService, controlService]
-                    let configReady = try await waitForReadiness(
-                        configService,
-                        milestone: .configServiceReady,
-                        monitoring: [configService, controlService])
-                    try statusPublisher.publish(configReady)
-                    try controlAttachments.send(
-                        role: .configurationControl,
-                        descriptor: controlConfigPair.1)
-                    _ = close(controlConfigPair.1)
-
-                    let renderControlPair =
-                        try SessionChannel.socketPair()
-                    try controlAttachments.send(
-                        role: .renderServerControl,
-                        descriptor: renderControlPair.0)
-                    _ = close(renderControlPair.0)
-                    let shellPolicyAttachmentPair =
-                        try SessionChannel.socketPair()
-                    shellPolicyAttachments = ShellPolicyAttachmentChannel(
-                        owning: shellPolicyAttachmentPair.1)
-                    compositor = try spawn(
-                        role: .compositor,
-                        command: arguments.compositor,
-                        inheritedDescriptors: [
-                            InheritedDescriptor(
-                                source: renderConfigPair.1,
-                                target: Self.childConfigServiceDescriptor,
-                                argument:
-                                    ConfigurationClientChannel
-                                    .descriptorArgument),
-                            InheritedDescriptor(
-                                source: renderControlPair.1,
-                                target: Self.renderServerControlDescriptor,
-                                argument:
-                                    RenderServerControlChannel
-                                    .descriptorArgument),
-                            InheritedDescriptor(
-                                source: shellPolicyAttachmentPair.0,
-                                target:
-                                    Self.compositorShellPolicyAttachmentDescriptor,
-                                argument:
-                                    ShellPolicyAttachmentChannel
-                                    .descriptorArgument),
-                        ])
-                    children = [
-                        configService, controlService, compositor,
-                    ]
-                    let compositorReady = try await waitForReadiness(
-                        compositor,
-                        milestone: .compositorReady,
-                        monitoring: [
-                            configService, controlService, compositor,
-                        ])
-                    try statusPublisher.publish(compositorReady)
-
-                    let capability = dup(elevatedAuthority)
-                    guard capability >= 0 else {
-                        throw SupervisorFailure.system(
-                            "duplicating shell control capability", errno)
-                    }
-                    shell = try spawnShell(
-                        configurationDescriptor: shellConfigPair.1,
-                        elevatedDescriptor: capability,
-                        attachments: shellPolicyAttachments)
-                    children = [
-                        configService, controlService, compositor, shell,
-                    ]
-                    let shellReady = try await waitForReadiness(
-                        shell,
-                        milestone: .shellReady,
-                        monitoring: [
-                            configService, controlService, compositor, shell,
-                        ])
-                    try statusPublisher.publish(shellReady)
                 case .supervisor:
                     throw SupervisorFailure.childExited(
                         unexpectedExit.role, unexpectedExit.status)
@@ -817,32 +658,24 @@ private final class SessionSupervisor {
             return .compositorExitedBeforeReady
         case .childExited(.shell, _):
             return .shellExitedBeforeReady
-        case .childExited(.configService, _):
-            return .configServiceExitedBeforeReady
         case .childExited(.controlService, _):
             return .controlServiceExitedBeforeReady
         case .readinessClosed(.compositor):
             return .compositorReadinessClosed
         case .readinessClosed(.shell):
             return .shellReadinessClosed
-        case .readinessClosed(.configService):
-            return .configServiceReadinessClosed
         case .readinessClosed(.controlService):
             return .controlServiceReadinessClosed
         case .invalidReadiness(.compositor):
             return .compositorReadinessInvalid
         case .invalidReadiness(.shell):
             return .shellReadinessInvalid
-        case .invalidReadiness(.configService):
-            return .configServiceReadinessInvalid
         case .invalidReadiness(.controlService):
             return .controlServiceReadinessInvalid
         case .startupTimedOut(.compositor):
             return .compositorStartupTimedOut
         case .startupTimedOut(.shell):
             return .shellStartupTimedOut
-        case .startupTimedOut(.configService):
-            return .configServiceStartupTimedOut
         case .startupTimedOut(.controlService):
             return .controlServiceStartupTimedOut
         case .usage, .system, .channel, .interrupted,
@@ -867,7 +700,7 @@ private final class SessionSupervisor {
             inheritedDescriptors: [
                 InheritedDescriptor(
                     source: configurationDescriptor,
-                    target: Self.childConfigServiceDescriptor,
+                    target: Self.childConfigurationChannelDescriptor,
                     argument:
                         ConfigurationClientChannel.descriptorArgument),
                 InheritedDescriptor(
@@ -1186,7 +1019,8 @@ private final class SessionSupervisor {
         return nextChildSerial
     }
 
-    /// Wait on the main actor for the first of: a session signal,
+    /// Wait on the main actor, serving the configuration host meanwhile, for
+    /// the first of: a session signal,
     /// `readiness`'s channel holding a message, a child of `children`
     /// exiting, the channel closing, or `deadline` passing. A child that
     /// reported readiness and exited delivers its readiness first, as it was
@@ -1219,14 +1053,17 @@ private final class SessionSupervisor {
         while true {
             let now = Self.monotonicNanoseconds()
             if let deadline, now >= deadline { return .deadline }
+            let timeout = [deadline.map { $0 - now }, configurationHost.wakeAfterNanoseconds]
+                .compactMap { $0 }.min()
             let batch: LinuxReactorBatch
             do {
                 batch = try await reactor.wait(
-                    interests: interests,
-                    timeoutNanoseconds: deadline.map { $0 - now })
+                    interests: interests + configurationHost.interests,
+                    timeoutNanoseconds: timeout)
             } catch {
                 throw SupervisorFailure.system("session wait: \(error)", EIO)
             }
+            for event in batch.events { configurationHost.handle(event) }
             if let signal = drainSignals().first(where: {
                 $0 == SIGINT || $0 == SIGTERM || $0 == SIGHUP
             }) {

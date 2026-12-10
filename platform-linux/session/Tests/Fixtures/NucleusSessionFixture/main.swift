@@ -85,7 +85,7 @@ private func run() throws -> Int32 {
         try writeText(
             "valid",
             to: directory + "/shell-policy-endpoint-\(getpid())")
-    case .supervisor, .configService, .controlService:
+    case .supervisor, .controlService:
         throw ConfigurationChannelFailure.unexpectedPublication
     }
     defer {
@@ -116,7 +116,7 @@ private func run() throws -> Int32 {
         guard case .some = publication.shellConfiguration else {
             throw ConfigurationChannelFailure.unexpectedPublication
         }
-    case .supervisor, .configService, .controlService:
+    case .supervisor, .controlService:
         throw ConfigurationChannelFailure.unexpectedPublication
     }
     try configurationChannel.acknowledge(publication)
@@ -227,6 +227,30 @@ private func run() throws -> Int32 {
     try reporter?.report(
         role == .compositor ? .compositorReady : .shellReady)
     try writeText("ready", to: directory + "/\(roleName)-ready")
+    // Record every later publication: a snapshot replaces the live
+    // configuration and is acknowledged, and diagnostics name the generation
+    // they leave in force.
+    let subscription = dup(configurationChannel.fileDescriptor)
+    DispatchQueue.global().async {
+        let configurationChannel = ConfigurationClientChannel(descriptor: subscription)
+        while true {
+            guard let next = try? configurationChannel.receive() else { return }
+            let identity =
+                "\(next.epoch.high):\(next.epoch.low):\(next.generation.rawValue)"
+            switch next.kind {
+            case .snapshot:
+                try? configurationChannel.send(
+                    .acknowledge(epoch: next.epoch, generation: next.generation))
+                try? writeText(identity, to: directory + "/\(roleName)-live-configuration")
+            case .diagnostics:
+                try? writeText(
+                    identity + ":\(next.diagnostics.count)",
+                    to: directory + "/\(roleName)-configuration-diagnostics")
+            default:
+                break
+            }
+        }
+    }
     if let shellAttachmentChannel {
         DispatchQueue.global().async {
             var attachmentCount = 0
