@@ -53,6 +53,18 @@ package final class WaylandRuntime {
     /// ran or when construction failed.
     package var routerRuntime: WaylandRouterRuntime? { host.runtime }
 
+    /// Destroy every connected Wayland client. Their resources' destroy
+    /// handlers reach the whole router graph, so clients end while it is
+    /// alive: in the compositor's ordered teardown, and at the latest when
+    /// this runtime, the graph's sole owner, is released. Idempotent.
+    package func disconnectClients() {
+        host.disconnectClients()
+    }
+
+    isolated deinit {
+        host.disconnectClients()
+    }
+
     /// Retire scene-owned transition resources before the render service tears
     /// down. Idempotent and safe when router bring-up never completed.
     package func prepareShutdown() {

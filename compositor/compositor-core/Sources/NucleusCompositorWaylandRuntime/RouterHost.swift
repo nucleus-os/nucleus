@@ -14,8 +14,10 @@ package final class RouterHost {
         "zwlr_virtual_pointer_manager_v1",
         "zwp_virtual_keyboard_manager_v1",
     ]
-    unowned let server: NucleusCompositorServer
-    unowned let windowManager: WindowManager
+    /// The model the router graph drives. The graph owns its dependencies,
+    /// so clients' destroy handlers reach them however the owner is released.
+    let server: NucleusCompositorServer
+    let windowManager: WindowManager
     let diagnostics: WaylandRuntimeDiagnostics
 
     /// The live router, nil before compositor bring-up constructs it.
@@ -55,6 +57,12 @@ package final class RouterHost {
         self.server = server
         self.windowManager = windowManager
         self.diagnostics = diagnostics
+    }
+
+    /// Destroys every connected client while the graph their resources'
+    /// destroy handlers reach is alive. Idempotent.
+    func disconnectClients() {
+        router?.display.destroyClients()
     }
 
     func traceProtocol(_ message: String) {

@@ -12,9 +12,10 @@ import WaylandServer
 /// the host own them and outlive the session. Tests once had to pin this with
 /// `withExtendedLifetime` so an optimized build would not release it after its
 /// last read and leave a driver reading a destroyed object. They no longer do:
-/// the graph destroys the display's clients in its own deinit, while the host
-/// their resources reach is alive, and nothing else reaches outward from a
-/// `deinit`, so the order ARC releases the rest in cannot matter.
+/// the host owns the router runtime, as production's does, and the graph
+/// destroys every display's clients in its own deinit, while the host their
+/// resources reach is alive. Nothing else reaches outward from a `deinit`, so
+/// the order ARC releases the rest in cannot matter.
 @MainActor
 final class WaylandTestGraph {
     let server: NucleusCompositorServer
@@ -32,6 +33,7 @@ final class WaylandTestGraph {
     }
 
     isolated deinit {
+        host.disconnectClients()
         display.destroyClients()
     }
 
@@ -55,7 +57,11 @@ final class WaylandTestGraph {
             stableObjectId: stableObjectId)
     }
 
+    /// Constructs the router graph and installs it in the host, as
+    /// production's router activation does.
     func routerRuntime(author: WindowSceneAuthor) -> WaylandRouterRuntime? {
-        WaylandRouterRuntime(author: author, host: host)
+        guard let runtime = WaylandRouterRuntime(author: author, host: host) else { return nil }
+        host.install(runtime)
+        return runtime
     }
 }
