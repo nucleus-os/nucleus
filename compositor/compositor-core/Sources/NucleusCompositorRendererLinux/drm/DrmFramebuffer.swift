@@ -1,68 +1,56 @@
-// A KMS framebuffer id is created from a buffer object's plane handles and
-// removed with `drmModeRmFB`. `DrmFramebuffer` makes that pairing a Swift
-// ownership invariant: the fb id is removed exactly once on `deinit`.
-// `release()` hands the raw id to the atomic-commit path without removing it.
-// The Swift renderer creates the composited framebuffer and Swift
-// borrows the id for the atomic commit. The fb id is a lightweight kernel handle
-// over a BO; this owner borrows the DRM fd and never owns the BO behind the fb.
+// A KMS framebuffer id is created from a buffer's plane handles and removed with
+// `drmModeRmFB`. `DrmFramebuffer` retains the DRM device and the object that
+// owns those handles, so the framebuffer is removed before the handles close
+// and before the descriptor does, whatever order its holders release in.
 
 import NucleusCompositorDrmC
 
-/// Owns a KMS framebuffer id, removing it on teardown. Borrows the DRM device fd
-/// (the `DrmDeviceFd` remains its sole owner) and does not own the underlying BO.
-struct DrmFramebuffer: ~Copyable {
+/// Owns a KMS framebuffer id, removing it when released.
+@safe final class DrmFramebuffer {
     static let explicitModifierFlags = UInt32(DRM_MODE_FB_MODIFIERS)
 
-    let deviceFd: Int32
-    private(set) var fbId: UInt32
+    let device: DrmDeviceLifetime
+    let id: UInt32
     let width: UInt32
     let height: UInt32
     let pixelFormat: UInt32
+    /// What owns the GEM handles the framebuffer references: a GBM buffer or
+    /// a client buffer's imported handles.
+    private let handleOwner: Any
 
-    /// Create a framebuffer with explicit per-plane modifiers (the modern
-    /// scanout path — `drmModeAddFB2WithModifiers` with the required
-    /// `DRM_MODE_FB_MODIFIERS` flag). Up to 4 planes; pass 0 handles
-    /// for unused planes. Returns nil on failure.
+    /// Create a framebuffer with explicit per-plane modifiers
+    /// (`drmModeAddFB2WithModifiers` with `DRM_MODE_FB_MODIFIERS`). Up to 4
+    /// planes. Returns nil on failure.
     init?(
-        deviceFd: Int32,
+        device: DrmDeviceLifetime,
+        handleOwner: Any,
         width: UInt32,
         height: UInt32,
         pixelFormat: UInt32,
         handles: [UInt32],
         pitches: [UInt32],
         offsets: [UInt32],
-        modifiers: [UInt64],
-        flags: UInt32 = DrmFramebuffer.explicitModifierFlags
+        modifiers: [UInt64]
     ) {
-        let h = DrmFramebuffer.fourPlane(handles)
-        let p = DrmFramebuffer.fourPlane(pitches)
-        let o = DrmFramebuffer.fourPlane(offsets)
-        let m = DrmFramebuffer.fourPlane64(modifiers)
+        let h = Self.fourPlane(handles)
+        let p = Self.fourPlane(pitches)
+        let o = Self.fourPlane(offsets)
+        let m = Self.fourPlane64(modifiers)
         var id: UInt32 = 0
-        // libdrm takes `const uint32_t[4]` / `const uint64_t[4]`; a Swift array
-        // converts to the element pointer for the call.
         let rc = unsafe drmModeAddFB2WithModifiers(
-            deviceFd, width, height, pixelFormat, h, p, o, m, &id, flags)
+            device.fileDescriptor, width, height, pixelFormat, h, p, o, m, &id,
+            Self.explicitModifierFlags)
         guard rc == 0, id != 0 else { return nil }
-        self.deviceFd = deviceFd
-        self.fbId = id
+        self.device = device
+        self.handleOwner = handleOwner
+        self.id = id
         self.width = width
         self.height = height
         self.pixelFormat = pixelFormat
     }
 
-    var isValid: Bool { fbId != 0 }
-
-    /// Relinquish the fb id without removing it. The renderer keeps the BO and
-    /// framebuffer lifetime; Swift only borrows the id for the atomic commit.
-    consuming func release() -> UInt32 {
-        let taken = fbId
-        discard self
-        return taken
-    }
-
     deinit {
-        _ = drmModeRmFB(deviceFd, fbId)
+        _ = drmModeRmFB(device.fileDescriptor, id)
     }
 
     /// Pad/truncate to libdrm's fixed 4-plane array.

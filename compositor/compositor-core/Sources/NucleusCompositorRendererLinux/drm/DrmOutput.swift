@@ -41,20 +41,19 @@ enum DrmAtomicOutputState: Sendable, Equatable {
 /// `drainingPageFlip` and `drainingReady` are presentation barriers: once
 /// retirement starts, no later render turn can submit another framebuffer for
 /// this topology generation. Scanout owners remain retained until a blocking
-/// disable succeeds or the DRM device is definitively lost.
+/// disable succeeds or the presenter is released.
 enum DrmOutputLifecycleState: Sendable, Equatable {
     case disabled
     case active
     case pageFlipPending
     case drainingPageFlip
     case drainingReady
-    case deviceLost
 
     var admitsScanoutCommit: Bool {
         switch self {
         case .disabled, .active:
             true
-        case .pageFlipPending, .drainingPageFlip, .drainingReady, .deviceLost:
+        case .pageFlipPending, .drainingPageFlip, .drainingReady:
             false
         }
     }
@@ -67,7 +66,7 @@ enum DrmOutputLifecycleState: Sendable, Equatable {
         switch self {
         case .active, .pageFlipPending, .drainingPageFlip, .drainingReady:
             true
-        case .disabled, .deviceLost:
+        case .disabled:
             false
         }
     }
@@ -79,7 +78,8 @@ enum DrmRetirementCommitResult: Sendable, Equatable {
 }
 
 final class DrmOutput {
-    /// Borrowed primary-node DRM fd (the seat / device owner keeps it).
+    /// The primary node it commits on, retained so its property blobs are
+    /// destroyed before the descriptor closes.
     let device: DrmDeviceLifetime
     var deviceFd: Int32 { device.fileDescriptor }
     let connectorId: UInt32
@@ -160,7 +160,6 @@ final class DrmOutput {
         // Destroy every kernel property blob this output owns: the GAMMA_LUT blob
         // (if a ramp was staged) and the MODE_ID blob. Sole owner of each, so no
         // double-free.
-        guard let deviceFd = device.availableFileDescriptor else { return }
         gamma.destroyBlob(fd: deviceFd)
         if modeBlobId != 0 { _ = drmModeDestroyPropertyBlob(deviceFd, modeBlobId) }
     }
@@ -499,7 +498,7 @@ final class DrmOutput {
             lifecycleState = .active
         case .drainingPageFlip:
             lifecycleState = .drainingReady
-        case .disabled, .active, .drainingReady, .deviceLost:
+        case .disabled, .active, .drainingReady:
             return false
         }
         if pendingCursorOnly {
@@ -516,7 +515,7 @@ final class DrmOutput {
     @discardableResult
     func beginRetirement() -> Bool {
         switch lifecycleState {
-        case .disabled, .deviceLost, .drainingReady:
+        case .disabled, .drainingReady:
             return true
         case .active:
             lifecycleState = .drainingReady
@@ -536,15 +535,6 @@ final class DrmOutput {
             lifecycleState == .disabled
                 || lifecycleState == .drainingReady)
         lifecycleState = .disabled
-        frontScanout = nil
-        pendingScanout = nil
-    }
-
-    /// A closed/removed DRM device can no longer hold a userspace framebuffer
-    /// reference. This is the only non-disable transition allowed to release the
-    /// retained scanout owners.
-    func noteDeviceLost() {
-        lifecycleState = .deviceLost
         frontScanout = nil
         pendingScanout = nil
     }

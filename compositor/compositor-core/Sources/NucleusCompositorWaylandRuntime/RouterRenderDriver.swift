@@ -5,6 +5,7 @@
 // Libwayland request entry is isolated by the generated dispatch boundary; these
 // delegate conformances therefore remain typed and main-actor-isolated throughout.
 
+import NucleusCompositorServer
 import Glibc
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
@@ -120,14 +121,8 @@ extension RouterRenderDriver: DmabufDelegate {
 // handle. Per-commit acquire/release points latch onto the surface aux state in
 // Syncobj.swift, then travel with the committed DMABUF upload to the renderer.
 extension RouterRenderDriver: DrmSyncobjDelegate {
-    func importSyncobjTimeline(fd: Int32) -> UInt32? {
-        server.renderService?
-            .importSyncobjTimeline(fd: fd)
-    }
-
-    func destroySyncobjTimeline(handle: UInt32) {
-        server.renderService?
-            .destroySyncobjTimeline(handle: handle)
+    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
+        server.renderService?.importSyncobjTimeline(fd: fd)
     }
 
 }

@@ -1,7 +1,7 @@
 //
-// Owns the two leaf DRM resources the device layer holds: a DRM device file
-// descriptor (`DrmDeviceFd`) and a GBM device created over one (`GbmDevice`),
-// both as noncopyable values with explicit destruction. On top of them sits the
+// The DRM device layer's owners: the DRM descriptor (`DrmDeviceLifetime`), the
+// GBM device over it (`GbmDeviceLifetime`), and GBM buffer objects
+// (`GbmBuffer`), each retaining its parent. On top of them sits the
 // `drmGetDevices2`-based enumeration and a connector-aware selection policy.
 //
 // The policy half (candidate filtering + selection) is pure and value-typed, so
@@ -12,89 +12,66 @@ import Glibc
 import NucleusCompositorDrmC
 import NucleusDiagnostics
 
-// MARK: - Noncopyable resource owners
+// MARK: - Resource owners
 
-/// Shared validity token for every object borrowing the compositor's primary
-/// DRM descriptor. The session remains the descriptor owner; this token prevents
-/// resource destructors from issuing ioctls after that owner has revoked it.
-final class DrmDeviceLifetime {
+/// Owns a DRM device descriptor. Every object that issues ioctls on it — the
+/// GBM device, framebuffers, GEM handle tables, syncobj timelines, KMS outputs
+/// — retains this, so the descriptor closes after the last of them, whatever
+/// order they release in. A session's primary node closes through the seat
+/// that opened it.
+@safe final class DrmDeviceLifetime {
     let fileDescriptor: Int32
-    private(set) var isRevoked = false
+    private let closeDescriptor: (Int32) -> Void
 
-    init(fileDescriptor: Int32) {
+    /// Adopt `fileDescriptor`; `close` ends it once nothing retains this.
+    init(adopting fileDescriptor: Int32, close: @escaping (Int32) -> Void) {
         self.fileDescriptor = fileDescriptor
+        self.closeDescriptor = close
     }
 
-    var availableFileDescriptor: Int32? {
-        isRevoked ? nil : fileDescriptor
-    }
-
-    func revoke() {
-        isRevoked = true
-    }
-}
-
-/// Owns a DRM device file descriptor and closes it on destruction. Noncopyable:
-/// exactly one owner, no implicit duplication of the fd. `release()` hands the
-/// raw fd to another owner (the seat, or the Swift DRM backend)
-/// without closing it.
-struct DrmDeviceFd: ~Copyable {
-    private(set) var fd: Int32
-
-    /// Take ownership of an already-open DRM fd.
-    init(owning fd: Int32) {
-        self.fd = fd
-    }
-
-    /// Open a DRM node read/write + close-on-exec. Returns nil when the node
-    /// can't be opened. Used for the render node; the primary node is opened
-    /// through libseat for DRM-master negotiation and handed to `init(owning:)`.
-    init?(openingNode path: String) {
+    /// Open the DRM node at `path`, closing it with `close(2)`.
+    convenience init?(openingNode path: String) {
         let opened = path.withCString { unsafe nucleus_drm_open_device($0) }
         guard opened >= 0 else { return nil }
-        self.fd = opened
+        self.init(adopting: opened) { Glibc.close($0) }
     }
 
-    var isValid: Bool { fd >= 0 }
-
-    /// Relinquish the fd without closing it, ending this owner. The caller takes
-    /// over the close obligation.
-    consuming func release() -> Int32 {
-        let taken = fd
-        discard self
-        return taken
-    }
-
-    deinit {
-        if fd >= 0 { close(fd) }
-    }
+    deinit { closeDescriptor(fileDescriptor) }
 }
 
-/// Owns a `gbm_device*` created over a borrowed DRM fd and destroys it on
-/// teardown. GBM does not take ownership of the fd — the `DrmDeviceFd` outlives
-/// this and remains responsible for closing it.
-@safe struct GbmDevice: ~Copyable {
-    private(set) var handle: OpaquePointer?
+/// Owns a `gbm_device` over a DRM descriptor it retains. Every buffer object
+/// retains this, so the GBM device ends after the last of them.
+@safe final class GbmDeviceLifetime {
+    let handle: OpaquePointer
+    let drm: DrmDeviceLifetime
 
-    /// Create a GBM device over a borrowed DRM fd. Returns nil on failure.
-    init?(borrowingFd fd: Int32) {
-        guard fd >= 0, let device = unsafe gbm_create_device(fd) else { return nil }
+    init?(drm: DrmDeviceLifetime) {
+        guard let device = unsafe gbm_create_device(drm.fileDescriptor) else { return nil }
         unsafe self.handle = device
+        self.drm = drm
     }
-
-    var isValid: Bool { unsafe handle != nil }
 
     /// Backend name (e.g. "drm") for diagnostics, or nil if unavailable.
     var backendName: String? {
-        guard let handle = unsafe handle,
-            let name = unsafe gbm_device_get_backend_name(handle)
-        else { return nil }
+        guard let name = unsafe gbm_device_get_backend_name(handle) else { return nil }
         return unsafe String(cString: name)
     }
 
-    deinit {
-        if let handle = unsafe handle { unsafe gbm_device_destroy(handle) }
+    deinit { unsafe gbm_device_destroy(handle) }
+}
+
+/// Owns a `gbm_bo` and retains the GBM device it was allocated on.
+@safe final class GbmBuffer {
+    let handle: OpaquePointer
+    let device: GbmDeviceLifetime
+
+    /// Adopt `bo`, which `device` allocated.
+    init(adopting bo: OpaquePointer, device: GbmDeviceLifetime) {
+        unsafe self.handle = bo
+        self.device = device
     }
+
+    deinit { unsafe gbm_bo_destroy(handle) }
 }
 
 // MARK: - Enumeration + selection policy (pure, hardware-independent)
@@ -231,14 +208,15 @@ enum DrmDeviceEnumerator {
     }
 
     private static func connectedDisplayCount(primaryPath: String) -> Int? {
-        guard let fd = DrmDeviceFd(openingNode: primaryPath) else { return nil }
-        guard let resources = unsafe drmModeGetResources(fd.fd) else { return nil }
+        guard let device = DrmDeviceLifetime(openingNode: primaryPath) else { return nil }
+        let fd = device.fileDescriptor
+        guard let resources = unsafe drmModeGetResources(fd) else { return nil }
         defer { unsafe drmModeFreeResources(resources) }
         var count = 0
         let connectorCount = unsafe Int(resources.pointee.count_connectors)
         for index in 0..<connectorCount {
             let connectorID = unsafe resources.pointee.connectors[index]
-            guard let connector = unsafe drmModeGetConnector(fd.fd, connectorID) else {
+            guard let connector = unsafe drmModeGetConnector(fd, connectorID) else {
                 continue
             }
             defer { unsafe drmModeFreeConnector(connector) }

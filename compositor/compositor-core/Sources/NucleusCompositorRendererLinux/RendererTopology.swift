@@ -87,9 +87,8 @@ extension DRMScanoutPresenter {
             }
         }
         scanoutSurfaces.removeOutput(outputId)
-        let cursorPlane = unsafe DrmCursorPlane.create(
-            gbmDevice: gbmHandle,
-            device: drmDevice,
+        let cursorPlane = DrmCursorPlane.create(
+            gbm: gbm,
             planeId: cursorPlaneId,
             planeFormats: collectPlaneFormats(fd: drmDeviceFd, planeId: cursorPlaneId),
             crtcId: crtcId,
@@ -139,11 +138,10 @@ extension DRMScanoutPresenter {
         height: UInt32,
         format: ScanoutFormat
     ) -> ScanoutSlot? {
-        let drmFormat = format.format
         guard
-            let buffer = unsafe DRMScanoutBufferAllocation.allocate(
-                gbmDevice: gbmHandle,
-                drmFormat: drmFormat,
+            let buffer = ScanoutBuffer.allocate(
+                gbm: gbm,
+                drmFormat: format.format,
                 width: width,
                 height: height,
                 modifiers: format.modifiers,
@@ -155,40 +153,13 @@ extension DRMScanoutPresenter {
                 "GBM scanout buffer/Vulkan DMA-BUF import failed")
             return nil
         }
-
-        let imageHandle = unsafe buffer.image.handle
-        let planes = unsafe buffer.planes
-        let modifier = unsafe buffer.modifier
-        let handles = planes.map(\.handle)
-        let pitches = planes.map(\.stride)
-        let offsets = planes.map(\.offset)
-        let modifiers = planes.map { _ in modifier }
-        guard
-            let framebuffer = DrmFramebuffer(
-                deviceFd: drmDeviceFd,
-                width: width,
-                height: height,
-                pixelFormat: drmFormat,
-                handles: handles,
-                pitches: pitches,
-                offsets: offsets,
-                modifiers: modifiers
-            )
-        else {
+        guard let framebuffer = buffer.makeFramebuffer(device: drmDevice) else {
             logRendererDrm(
-                "drmModeAddFB2WithModifiers failed errno=\(rendererErrno()) modifier=\(modifier)")
-            _ = unsafe buffer.makeOwner()
+                "drmModeAddFB2WithModifiers failed errno=\(rendererErrno()) "
+                    + "modifier=\(buffer.modifier)")
             return nil
         }
-        let framebufferID = framebuffer.fbId
-        let owner = unsafe buffer.makeOwner(
-            framebufferDevice: drmDevice,
-            framebufferId: framebuffer.release())
-        return unsafe ScanoutSlot(
-            imageHandle: imageHandle,
-            fbId: framebufferID,
-            modifier: modifier,
-            owner: consume owner)
+        return ScanoutSlot(buffer: buffer, framebuffer: framebuffer)
     }
 
     /// Discover and globally allocate the connected outputs without mutating live
@@ -445,7 +416,6 @@ extension DRMScanoutPresenter {
             break
         }
         for binding in retiring {
-            binding.releaseAfterScanoutDisabled()
             retiredFlipTokens.append(binding.drm.flipToken)
             removeRetiredBinding(binding)
         }
@@ -465,23 +435,6 @@ extension DRMScanoutPresenter {
         forcedPresentOutputIDs.remove(outputID)
         scanoutSurfaces.removeOutput(outputID)
         core.detachOutputGeometry(outputID: outputID)
-    }
-
-    /// End every binding after the primary DRM device has been revoked by the
-    /// session owner. Closing the device is the kernel-side lifetime barrier:
-    /// no CRTC can retain a framebuffer after it. Userspace owners can therefore
-    /// be released without requiring another atomic request on the lost fd.
-    func releaseBindingsAfterDrmDeviceLoss() {
-        let lost = bindings.values.sorted { $0.outputId < $1.outputId }
-        for binding in lost {
-            binding.drm.noteDeviceLost()
-            binding.releaseAfterScanoutDisabled()
-            retiredFlipTokens.append(binding.drm.flipToken)
-            removeRetiredBinding(binding)
-        }
-        pendingTopology = nil
-        appliedTopologySnapshot = nil
-        backendState = .failed("DRM device revoked during shutdown")
     }
 
     package func commitProposedTopology(

@@ -208,14 +208,11 @@ package final class VirtualOutputBackend: OutputBackend {
         return result
     }
 
-    /// Release the renderer, signaling the release point of every client
+    /// Release the renderer, which signals the release point of every client
     /// buffer it still holds.
     package func shutdown() {
-        guard let presenter else { return }
         server.renderService = nil
-        presenter.shutdown()
-        presenter.renderer.shutdownRenderResources()
-        self.presenter = nil
+        presenter = nil
     }
 
     // MARK: Declaring outputs

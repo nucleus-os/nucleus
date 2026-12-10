@@ -202,8 +202,8 @@ final class RouterSurfaceSceneDriver {
     static func renderDmabufImport(
         previousIOSurfaceID: UInt32,
         attrs: DmabufAttrs,
-        acquire: SyncPoint?,
-        release: SyncPoint?
+        acquire: RenderSyncPoint?,
+        release: RenderSyncPoint?
     ) -> RenderDmabufImport {
         RenderDmabufImport(
             previousIOSurfaceID: previousIOSurfaceID,
@@ -219,12 +219,8 @@ final class RouterSurfaceSceneDriver {
                         stride: plane.stride)
                 }
             },
-            acquire: acquire.map {
-                RenderSyncPoint(handle: $0.handle, point: $0.point)
-            },
-            release: release.map {
-                RenderSyncPoint(handle: $0.handle, point: $0.point)
-            })
+            acquire: acquire,
+            release: release)
     }
 
     /// Reject a committed buffer that could not become renderer content. Any old

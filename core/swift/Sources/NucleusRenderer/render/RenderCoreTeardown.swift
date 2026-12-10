@@ -8,10 +8,8 @@ extension RenderCore {
 
     /// Drop the render resources (snapshots, frame driver accumulators and
     /// registry images, the GPU's client imports) and report each client
-    /// surface whose import released. A caller that must release client
-    /// buffers before the core itself goes runs it; releasing the core runs it
-    /// too.
-    package func shutdownRenderResources() {
+    /// surface whose import released. Releasing the core runs it.
+    func shutdownRenderResources() {
         pendingPixelCaptureJobs.removeAll()
         pixelCaptureJobByKey.removeAll()
         pixelCaptureJobByRequest.removeAll()

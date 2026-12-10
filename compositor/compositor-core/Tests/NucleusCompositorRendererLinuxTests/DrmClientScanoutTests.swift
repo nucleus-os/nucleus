@@ -19,9 +19,9 @@ import Testing
             close(otherEnd)
         }
 
-        let device = DrmDeviceLifetime(fileDescriptor: -1)
+        let device = DrmDeviceLifetime(adopting: -1) { _ in }
         let buffer = ClientScanoutBuffer.retain(
-            device: device, gemTable: GemHandleTable(device: device),
+            gemTable: GemHandleTable(device: device),
             fd: clientFd, width: 1920, height: 1080,
             format: drmFormatXRGB8888, modifier: drmFormatModLinear,
             planes: [DmaBufPlane(fd: -1, offset: 0, rowPitch: 1920 * 4)])
@@ -50,9 +50,9 @@ import Testing
 
         // Two planes sharing the descriptor's primary fd (fd == -1 → primary). Retain
         // must succeed and, on destroy, leave the client's fd open.
-        let device = DrmDeviceLifetime(fileDescriptor: -1)
+        let device = DrmDeviceLifetime(adopting: -1) { _ in }
         let buffer = ClientScanoutBuffer.retain(
-            device: device, gemTable: GemHandleTable(device: device),
+            gemTable: GemHandleTable(device: device),
             fd: clientFd, width: 64, height: 64,
             format: drmFormatXRGB8888, modifier: 0,
             planes: [
@@ -73,9 +73,9 @@ import Testing
             close(fds[1])
         }
         let ownedFence = dup(fds[0])
-        let device = DrmDeviceLifetime(fileDescriptor: -1)
+        let device = DrmDeviceLifetime(adopting: -1) { _ in }
         let buffer = ClientScanoutBuffer.retain(
-            device: device, gemTable: GemHandleTable(device: device),
+            gemTable: GemHandleTable(device: device),
             fd: fds[0], width: 16, height: 16,
             format: drmFormatXRGB8888, modifier: drmFormatModLinear,
             planes: [DmaBufPlane(fd: -1, offset: 0, rowPitch: 64)],

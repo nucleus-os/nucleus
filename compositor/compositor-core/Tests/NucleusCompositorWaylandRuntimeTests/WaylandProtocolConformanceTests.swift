@@ -107,13 +107,35 @@ private func feedbackUpdates(_ events: [WireMessage], feedbackID: UInt32) -> [[F
     return updates
 }
 
+/// Records which imported timelines have been released, by import order.
+@MainActor
 private final class RecordingSyncobjDelegate: DrmSyncobjDelegate {
-    let importedHandle: UInt32 = 0x100
-    var destroyedHandles: [UInt32] = []
+    final class Timeline: RenderSyncobjTimeline {
+        let index: Int
+        let onRelease: (Int) -> Void
+        init(index: Int, onRelease: @escaping (Int) -> Void) {
+            self.index = index
+            self.onRelease = onRelease
+        }
+        isolated deinit { onRelease(index) }
+    }
 
-    func importSyncobjTimeline(fd: Int32) -> UInt32? { importedHandle }
-    func destroySyncobjTimeline(handle: UInt32) {
-        destroyedHandles.append(handle)
+    private(set) var imported: [Timeline] = []
+    var released: [Int] = []
+
+    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
+        let timeline = Timeline(index: imported.count) { [weak self] in
+            self?.released.append($0)
+        }
+        imported.append(timeline)
+        return timeline
+    }
+
+    /// Stop holding the timelines, so only protocol objects and sync points
+    /// keep them.
+    func forgetImported() -> [ObjectIdentifier] {
+        defer { imported.removeAll() }
+        return imported.map { ObjectIdentifier($0) }
     }
 }
 
@@ -1548,6 +1570,7 @@ struct WaylandProtocolConformanceTests {
         }
 
         try importTimeline(firstTimelineID)
+        let firstTimeline = try #require(syncobjDelegate.forgetImported().first)
         var createSyncobjSurface = WireBuilder()
         createSyncobjSurface.message(object: syncobjManagerID, opcode: 1) {
             $0.newId(syncobjSurfaceID)
@@ -1581,20 +1604,18 @@ struct WaylandProtocolConformanceTests {
         let surface = try #require(
             surface(
                 in: compositor, withWireObjectID: surfaceID))
-        #expect(
-            surface.aux.syncAcquire
-                == SyncPoint(
-                    handle: syncobjDelegate.importedHandle, point: 5))
-        #expect(
-            surface.aux.syncRelease
-                == SyncPoint(
-                    handle: syncobjDelegate.importedHandle, point: 10))
+        let acquire = try #require(surface.aux.syncAcquire)
+        let release = try #require(surface.aux.syncRelease)
+        #expect(ObjectIdentifier(acquire.timeline) == firstTimeline && acquire.point == 5)
+        #expect(ObjectIdentifier(release.timeline) == firstTimeline && release.point == 10)
 
+        // The committed points still need the timeline the client destroys:
+        // it lives until they are done with it.
         var destroyFirstTimeline = WireBuilder()
         destroyFirstTimeline.message(object: firstTimelineID, opcode: 0) { _ in }
         #expect(client.send(destroyFirstTimeline))
         client.pump()
-        #expect(syncobjDelegate.destroyedHandles == [syncobjDelegate.importedHandle])
+        #expect(syncobjDelegate.released.isEmpty)
 
         try importTimeline(secondTimelineID)
         var conflictingCommit = WireBuilder()

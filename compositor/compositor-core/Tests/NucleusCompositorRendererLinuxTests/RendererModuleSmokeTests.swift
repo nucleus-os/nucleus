@@ -24,7 +24,8 @@ import Testing
         let store = RetainedTreeStore(resourceHost: resourceHost)
         #expect(
             CompositorRenderer.create(
-                borrowingPrimaryNode: -1,
+                primaryNode: -1,
+                close: { _ in },
                 enableValidation: false,
                 store: store,
                 resourceHost: resourceHost,

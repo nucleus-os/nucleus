@@ -11,24 +11,18 @@
 // no_release_point / conflicting_points.
 
 import Glibc
+import NucleusCompositorServer
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
 
-/// A named point on a DRM syncobj timeline: the imported handle plus the 64-bit point.
-struct SyncPoint: Equatable, Sendable {
-    var handle: UInt32
-    var point: UInt64
-}
-
-/// The DRM seam. importTimeline turns a syncobj fd into a kernel handle (nil =
-/// invalid); applied surface transactions hand materialized acquire/release points
-/// to the renderer import and retirement paths.
+/// The DRM seam. importTimeline turns a syncobj fd into the renderer's
+/// timeline (nil = invalid); applied surface transactions hand materialized
+/// acquire/release points to the renderer import and retirement paths.
 @MainActor
 protocol DrmSyncobjDelegate: AnyObject {
-    func importSyncobjTimeline(fd: Int32) -> UInt32?
-    func destroySyncobjTimeline(handle: UInt32)
+    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)?
 }
 
 @MainActor
@@ -45,21 +39,16 @@ extension WpLinuxDrmSyncobjManager: WpLinuxDrmSyncobjManagerV1Requests {
         fd: consuming WaylandOwnedFileDescriptor
     ) {
         let rawFD = fd.take()
-        let handle = delegate?.importSyncobjTimeline(fd: rawFD)
+        let timeline = delegate?.importSyncobjTimeline(fd: rawFD)
         if rawFD >= 0 { close(rawFD) }  // the import consumes the fd; DRM holds the handle
-        guard let handle, handle != 0 else {
+        guard let timeline else {
             request.postError(
                 .invalidTimeline,
                 message: "cannot import drm syncobj timeline")
             return
         }
         _ = id.create { resource in
-            WpDrmSyncobjTimeline(
-                resource: resource,
-                handle: handle
-            ) { [self] handle in
-                delegate?.destroySyncobjTimeline(handle: handle)
-            }
+            WpDrmSyncobjTimeline(resource: resource, timeline: timeline)
         }
     }
 
@@ -92,24 +81,21 @@ extension WpLinuxDrmSyncobjManager: WpLinuxDrmSyncobjManagerV1Requests {
     }
 }
 
-/// wp_linux_drm_syncobj_timeline_v1 owner (Rule 9): a DRM syncobj handle.
+/// wp_linux_drm_syncobj_timeline_v1 owner (Rule 9): the renderer's timeline,
+/// which outlives the protocol object for as long as a sync point uses it.
 @MainActor
 @safe final class WpDrmSyncobjTimeline {
     private let resource: WaylandResourceHandle<WpLinuxDrmSyncobjTimelineV1Server>
-    let handle: UInt32
-    private let destroy: (UInt32) -> Void
+    let timeline: any RenderSyncobjTimeline
+
     init(
         resource:
             WaylandResourceHandle<WpLinuxDrmSyncobjTimelineV1Server>,
-        handle: UInt32,
-        destroy: @escaping (UInt32) -> Void
+        timeline: any RenderSyncobjTimeline
     ) {
         self.resource = resource
-        self.handle = handle
-        self.destroy = destroy
+        self.timeline = timeline
     }
-
-    isolated deinit { destroy(handle) }
 }
 
 /// wp_linux_drm_syncobj_surface_v1 owner (Rule 9). Double-buffered acquire/release
@@ -118,8 +104,8 @@ extension WpLinuxDrmSyncobjManager: WpLinuxDrmSyncobjManagerV1Requests {
 @safe final class WpDrmSyncobjSurface: WlSurfaceCommitObserver {
     private weak let surface: WlSurface?
     private let resource: WaylandResourceHandle<WpLinuxDrmSyncobjSurfaceV1Server>
-    private var pendingAcquire: SyncPoint?
-    private var pendingRelease: SyncPoint?
+    private var pendingAcquire: RenderSyncPoint?
+    private var pendingRelease: RenderSyncPoint?
 
     init(
         resource:
@@ -172,7 +158,7 @@ extension WpLinuxDrmSyncobjManager: WpLinuxDrmSyncobjManagerV1Requests {
                 message: "no release point set")
             return false
         }
-        if acquire.handle == release.handle, acquire.point >= release.point {
+        if acquire.timeline === release.timeline, acquire.point >= release.point {
             resource.postError(
                 .conflictingPoints,
                 message: "acquire point not before release point")
@@ -198,7 +184,8 @@ extension WpDrmSyncobjSurface: WpLinuxDrmSyncobjSurfaceV1Requests {
             return
         }
         guard let timeline = timelineRes.owner(as: WpDrmSyncobjTimeline.self) else { return }
-        pendingAcquire = SyncPoint(handle: timeline.handle, point: (UInt64(hi) << 32) | UInt64(lo))
+        pendingAcquire = RenderSyncPoint(
+            timeline: timeline.timeline, point: (UInt64(hi) << 32) | UInt64(lo))
     }
 
     // set_release_point(timeline, point_hi, point_lo)
@@ -212,6 +199,7 @@ extension WpDrmSyncobjSurface: WpLinuxDrmSyncobjSurfaceV1Requests {
             return
         }
         guard let timeline = timelineRes.owner(as: WpDrmSyncobjTimeline.self) else { return }
-        pendingRelease = SyncPoint(handle: timeline.handle, point: (UInt64(hi) << 32) | UInt64(lo))
+        pendingRelease = RenderSyncPoint(
+            timeline: timeline.timeline, point: (UInt64(hi) << 32) | UInt64(lo))
     }
 }

@@ -32,26 +32,21 @@ final class DiagnosticSyncFile {
     }
 }
 
-/// One scanout-ring slot and its strict framebuffer/image/BO lifetime owner.
+/// One render target: a buffer the renderer draws into and, on a KMS
+/// output, the framebuffer that scans it out.
 @safe final class ScanoutSlot {
-    let imageHandle: VkImage
-    let fbId: UInt32
-    /// The layout the slot's buffer was allocated in.
-    let modifier: UInt64
-    private var owner: OutputBufferOwner?
+    let buffer: ScanoutBuffer
+    let framebuffer: DrmFramebuffer?
 
-    init(
-        imageHandle: VkImage, fbId: UInt32, modifier: UInt64,
-        owner: consuming OutputBufferOwner
-    ) {
-        unsafe self.imageHandle = imageHandle
-        self.fbId = fbId
-        self.modifier = modifier
-        self.owner = consume owner
+    init(buffer: ScanoutBuffer, framebuffer: DrmFramebuffer?) {
+        self.buffer = buffer
+        self.framebuffer = framebuffer
     }
 
-    func release() { owner = nil }
-    deinit { owner = nil }
+    var imageHandle: VkImage { unsafe buffer.imageHandle }
+    var fbId: UInt32 { framebuffer?.id ?? 0 }
+    /// The layout the slot's buffer was allocated in.
+    var modifier: UInt64 { buffer.modifier }
 }
 
 /// Exportable Vulkan completion semaphore retained through KMS presentation.
@@ -198,14 +193,4 @@ final class DiagnosticSyncFile {
         slots[ring.acquireSlot()]
     }
 
-    /// Drop userspace owners only after KMS has synchronously stopped scanning
-    /// this binding or the session owner has revoked the whole DRM device.
-    func releaseAfterScanoutDisabled() {
-        currentSlot = nil
-        currentRenderSync = nil
-        pendingRenderSync = nil
-        cursorPlane?.destroy()
-        cursorPlane = nil
-        for slot in slots { slot.release() }
-    }
 }

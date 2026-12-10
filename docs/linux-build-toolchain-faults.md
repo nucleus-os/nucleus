@@ -148,3 +148,22 @@ Collider at all. The tests that never reported are concurrency tests, so a race
 in first-party code is as likely as a runtime fault, and nothing observed so
 far distinguishes them. Capture the stage log before rerunning: the signal line
 is the whole of the evidence today, and a backtrace would decide it.
+
+## NVIDIA stops listing its GPU after eleven instances
+
+In a process with no reachable X display, NVIDIA's Vulkan driver (observed
+with 620.73.04 on an RTX 4070 Ti) enumerates its GPU for the first eleven
+`VkInstance`s and then stops: later instances see only the other ICDs, and
+device selection fails with "no Vulkan device matched the selected DRM node".
+Destroying each instance first makes no difference, the process's descriptor
+and thread counts stay flat, and a new process starts afresh. A bare C loop
+reproduces it with `DISPLAY` unset or naming a display that does not exist,
+and survives 300 instances with `DISPLAY` set.
+
+A Collider test lane runs its suites in one process with no display, so a
+GPU test that brings up many instances runs each case in its own process, as
+an exit test (`#expect(processExitsWith:)`); `DRMReleaseTests` does. The
+compositor and every app create one instance per process, and the session
+relaunches a compositor that loses its device, so they stay far below the
+limit.
+

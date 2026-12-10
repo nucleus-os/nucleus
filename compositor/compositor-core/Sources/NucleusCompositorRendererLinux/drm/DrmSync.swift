@@ -1,13 +1,11 @@
 // DRM explicit-sync owners and the DMA-BUF sync-file façade.
 //
-// Three leaf resources the explicit-sync path holds, each a noncopyable owner:
 //   - `FenceFd` — a sync_file (or out-fence) file descriptor, closed on `deinit`,
 //     `release()`d to hand the raw fd to another owner (the reactor, the seat)
 //     without closing.
-//   - `DrmSyncobj` — a DRM syncobj handle, created via `drmSyncobjCreate` and
-//     destroyed via `drmSyncobjDestroy`; borrows the DRM fd and never closes it.
-//     Wraps the libdrm syncobj API (export/import sync-file, handle fd transfer,
-//     timeline signal) directly.
+//   - `DrmSyncobjTimeline` — a client's imported syncobj timeline, which
+//     retains the DRM device and destroys its handle with its last reference;
+//     `DrmSyncPoint` retains its timeline.
 //   - `DmaBufSync` — the `nucleus_drm_dmabuf_{export,import}_sync_file` façade
 //     wraps the `_IOWR`/`_IOW`
 //     request numbers Swift can't fold).
@@ -41,108 +39,65 @@ struct FenceFd: ~Copyable {
     }
 }
 
-// MARK: - DRM syncobj owner
+// MARK: - Client syncobj timelines
 
-/// Owns a DRM syncobj handle, destroyed on teardown. Borrows the DRM device fd
-/// (the `DrmDeviceFd` remains its sole owner and outlives this).
-struct DrmSyncobj: ~Copyable {
-    /// `drmSyncobjCreate` flag: the syncobj starts already signalled.
-    static let createSignaled: UInt32 = 1 << 0
-    /// Wait for all requested syncobjs/timeline points.
-    static let waitAll: UInt32 = 1 << 0
-    /// Timeline wait points are submitted as timeline values rather than binary
-    /// syncobj waits.
-    static let waitForSubmit: UInt32 = 1 << 1
-    /// libdrm forwards an absolute CLOCK_MONOTONIC deadline to the kernel. `-1`
-    /// is therefore already expired; the conventional non-expiring deadline is
-    /// the largest signed nanosecond value.
-    static let nonExpiringDeadlineNs: Int64 = .max
+/// A client's DRM syncobj timeline, imported on the device that samples its
+/// buffers. It retains the device and destroys the handle with its last
+/// reference; every sync point on it retains it.
+@MainActor
+@safe package final class DrmSyncobjTimeline {
+    let device: DrmDeviceLifetime
+    let handle: UInt32
 
-    let deviceFd: Int32
-    private(set) var handle: UInt32
-
-    init?(deviceFd: Int32, signaled: Bool = false) {
-        var created: UInt32 = 0
-        let flags = signaled ? DrmSyncobj.createSignaled : 0
-        guard unsafe drmSyncobjCreate(deviceFd, flags, &created) == 0,
-            created != 0
-        else { return nil }
-        self.deviceFd = deviceFd
-        self.handle = created
-    }
-
-    init?(deviceFd: Int32, importingHandleFd fd: Int32) {
-        var imported: UInt32 = 0
+    /// Import the timeline `fd` names. The caller keeps `fd`.
+    init?(device: DrmDeviceLifetime, importing fd: Int32) {
+        var handle: UInt32 = 0
         guard fd >= 0,
-            unsafe drmSyncobjFDToHandle(deviceFd, fd, &imported) == 0,
-            imported != 0
-        else {
-            return nil
-        }
-        self.deviceFd = deviceFd
-        self.handle = imported
-    }
-
-    var isValid: Bool { handle != 0 }
-
-    /// Export the syncobj's current fence as a sync_file fd (the explicit-sync
-    /// hand-off to clients / the reactor).
-    borrowing func exportSyncFile() -> FenceFd? {
-        var out: Int32 = -1
-        guard unsafe drmSyncobjExportSyncFile(deviceFd, handle, &out) == 0,
-            out >= 0
+            unsafe drmSyncobjFDToHandle(device.fileDescriptor, fd, &handle) == 0,
+            handle != 0
         else { return nil }
-        return FenceFd(owning: out)
+        self.device = device
+        self.handle = handle
     }
 
-    /// Materialize this syncobj as its own handle fd (for cross-process /
-    /// cross-device transfer). Distinct from `exportSyncFile`, which exports the
-    /// contained fence.
-    borrowing func exportHandleFd() -> FenceFd? {
-        var out: Int32 = -1
-        guard unsafe drmSyncobjHandleToFD(deviceFd, handle, &out) == 0,
-            out >= 0
+    isolated deinit {
+        _ = drmSyncobjDestroy(device.fileDescriptor, handle)
+    }
+}
+
+/// A point on a client's syncobj timeline: an acquire point the renderer waits
+/// for, or a release point it signals.
+@MainActor
+package struct DrmSyncPoint {
+    package let timeline: DrmSyncobjTimeline
+    package let point: UInt64
+
+    package init(timeline: DrmSyncobjTimeline, point: UInt64) {
+        self.timeline = timeline
+        self.point = point
+    }
+
+    /// Signal the point.
+    func signal() {
+        var handle = timeline.handle
+        var point = point
+        _ = unsafe drmSyncobjTimelineSignal(timeline.device.fileDescriptor, &handle, &point, 1)
+    }
+
+    /// The point's fence as a sync_file, or nil when it has none yet.
+    func exportSyncFile() -> Int32? {
+        let descriptor = timeline.device.fileDescriptor
+        var temporary: UInt32 = 0
+        guard unsafe drmSyncobjCreate(descriptor, 0, &temporary) == 0, temporary != 0
         else { return nil }
-        return FenceFd(owning: out)
-    }
-
-    /// Import a sync_file fence into this syncobj. The caller keeps ownership of
-    /// `syncFd`. Returns true on success.
-    borrowing func importSyncFile(_ syncFd: Int32) -> Bool {
-        drmSyncobjImportSyncFile(deviceFd, handle, syncFd) == 0
-    }
-
-    /// Copy a fence from another syncobj's timeline point into this one's.
-    borrowing func transfer(
-        toPoint dstPoint: UInt64,
-        from source: borrowing DrmSyncobj,
-        fromPoint srcPoint: UInt64,
-        flags: UInt32 = 0
-    ) -> Bool {
-        drmSyncobjTransfer(deviceFd, handle, dstPoint, source.handle, srcPoint, flags) == 0
-    }
-
-    /// Signal this syncobj's timeline at `point`.
-    borrowing func timelineSignal(point: UInt64) -> Bool {
-        var handles = handle
-        var points = point
-        return unsafe drmSyncobjTimelineSignal(
-            deviceFd, &handles, &points, 1) == 0
-    }
-
-    borrowing func timelineWait(
-        point: UInt64, timeoutNs: Int64 = DrmSyncobj.nonExpiringDeadlineNs
-    ) -> Bool {
-        var handles = handle
-        var points = point
-        var first: UInt32 = 0
-        return unsafe drmSyncobjTimelineWait(
-            deviceFd, &handles, &points, 1, timeoutNs,
-            DrmSyncobj.waitAll | DrmSyncobj.waitForSubmit, &first) == 0
-    }
-
-    deinit {
-        _ = drmSyncobjDestroy(deviceFd, handle)
+        defer { _ = drmSyncobjDestroy(descriptor, temporary) }
+        guard
+            drmSyncobjTransfer(descriptor, temporary, 0, timeline.handle, point, 0) == 0
+        else { return nil }
+        var fd: Int32 = -1
+        guard unsafe drmSyncobjExportSyncFile(descriptor, temporary, &fd) == 0, fd >= 0
+        else { return nil }
+        return fd
     }
 }
 

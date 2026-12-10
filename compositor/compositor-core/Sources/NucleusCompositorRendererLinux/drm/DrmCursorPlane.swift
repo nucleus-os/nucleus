@@ -12,11 +12,13 @@
 //
 // Image changes are rare (theme / shape); pointer motion re-places the plane every
 // frame but needs no re-upload — the front fb id is stable until the next image.
+//
+// LIFETIME: each framebuffer retains its buffer object and the DRM device, and
+// each buffer object retains the GBM device.
 
 import NucleusCompositorDrmC
 
 final class DrmCursorPlane {
-    private let device: DrmDeviceLifetime
     let planeId: UInt32
     let crtcId: UInt32
     let props: CursorPlaneProps
@@ -26,8 +28,8 @@ final class DrmCursorPlane {
     let height: UInt32
 
     @safe private struct Buffer {
-        let bo: OpaquePointer
-        let fbId: UInt32
+        let bo: GbmBuffer
+        let framebuffer: DrmFramebuffer
         let stride: UInt32
     }
     private var buffers: [Buffer]
@@ -35,10 +37,9 @@ final class DrmCursorPlane {
     private(set) var hasImage = false
 
     private init(
-        device: DrmDeviceLifetime, planeId: UInt32, crtcId: UInt32, props: CursorPlaneProps,
+        planeId: UInt32, crtcId: UInt32, props: CursorPlaneProps,
         width: UInt32, height: UInt32, buffers: [Buffer]
     ) {
-        self.device = device
         self.planeId = planeId
         self.crtcId = crtcId
         self.props = props
@@ -53,7 +54,7 @@ final class DrmCursorPlane {
     /// `planeFormats` is the plane's `IN_FORMATS`. The CPU writes the image, so the
     /// buffer is linear: the one layout both the CPU and the plane agree on.
     static func create(
-        gbmDevice: OpaquePointer, device: DrmDeviceLifetime, planeId: UInt32,
+        gbm: GbmDeviceLifetime, planeId: UInt32,
         planeFormats: FormatSet, crtcId: UInt32,
         props: CursorPlaneProps, width: UInt32, height: UInt32
     ) -> DrmCursorPlane? {
@@ -65,63 +66,46 @@ final class DrmCursorPlane {
         }
 
         var buffers: [Buffer] = []
-        func rollback() {
-            for b in buffers {
-                if let fd = device.availableFileDescriptor {
-                    _ = drmModeRmFB(fd, b.fbId)
-                }
-                unsafe gbm_bo_destroy(b.bo)
-            }
-        }
-
         for _ in 0..<2 {
             var linear = drmFormatModLinear
             guard
-                let bo = unsafe gbm_bo_create_with_modifiers2(
-                    gbmDevice, width, height, drmFormatARGB8888, &linear, 1,
+                let created = unsafe gbm_bo_create_with_modifiers2(
+                    gbm.handle, width, height, drmFormatARGB8888, &linear, 1,
                     GBM_BO_USE_CURSOR.rawValue | GBM_BO_USE_WRITE.rawValue
                 )
             else {
                 logRendererDrm(
                     "cursor plane \(planeId): linear BO allocation failed errno=\(rendererErrno())")
-                rollback()
                 return nil
             }
-
-            let handle = unsafe gbm_bo_get_handle_for_plane(bo, 0).u32
-            let stride = unsafe gbm_bo_get_stride(bo)
+            let bo = unsafe GbmBuffer(adopting: created, device: gbm)
+            let handle = unsafe gbm_bo_get_handle_for_plane(bo.handle, 0).u32
+            let stride = unsafe gbm_bo_get_stride(bo.handle)
             guard
-                let fb = DrmFramebuffer(
-                    deviceFd: device.fileDescriptor, width: width, height: height,
+                let framebuffer = DrmFramebuffer(
+                    device: gbm.drm, handleOwner: bo, width: width, height: height,
                     pixelFormat: drmFormatARGB8888,
                     handles: [handle], pitches: [stride], offsets: [0],
                     modifiers: [drmFormatModLinear]
                 )
-            else {
-                unsafe gbm_bo_destroy(bo)
-                rollback()
-                return nil
-            }
-            buffers.append(
-                unsafe Buffer(
-                    bo: bo, fbId: fb.release(), stride: stride))
+            else { return nil }
+            buffers.append(Buffer(bo: bo, framebuffer: framebuffer, stride: stride))
         }
 
         return DrmCursorPlane(
-            device: device, planeId: planeId, crtcId: crtcId, props: props,
+            planeId: planeId, crtcId: crtcId, props: props,
             width: width, height: height, buffers: buffers)
     }
 
     /// The framebuffer id the next atomic commit should scan out for the cursor, or 0
     /// until an image has been uploaded (the plane stays cleared).
-    var frontFbId: UInt32 { hasImage ? buffers[frontIndex].fbId : 0 }
+    var frontFbId: UInt32 { hasImage ? buffers[frontIndex].framebuffer.id : 0 }
 
     /// Upload a new cursor image into the back buffer and swap it to front. `pixels`
     /// is tightly-packed ARGB8888 of `srcWidth × srcHeight`; it is clamped/padded into
     /// the BO's stride by `packCursorPixels`. Writing the back buffer (not the scanned
     /// front) means the swap never tears the currently-displayed cursor.
     func upload(pixels: [UInt8], srcWidth: Int, srcHeight: Int) {
-        guard !buffers.isEmpty else { return }
         let backIndex = (frontIndex + 1) % buffers.count
         let back = buffers[backIndex]
         let packed = packCursorPixels(
@@ -130,7 +114,7 @@ final class DrmCursorPlane {
             destinationWidth: Int(width), destinationHeight: Int(height))
         packed.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
-                _ = unsafe gbm_bo_write(back.bo, base, raw.count)
+                _ = unsafe gbm_bo_write(back.bo.handle, base, raw.count)
             }
         }
         frontIndex = backIndex
@@ -150,18 +134,5 @@ final class DrmCursorPlane {
             cursorX: cursorX, cursorY: cursorY,
             hotspotX: hotspotX, hotspotY: hotspotY,
             width: width, height: height)
-    }
-
-    /// Remove the KMS framebuffers and destroy the BOs. Called on output teardown,
-    /// BEFORE the GBM device drops, so the kernel stops scanning them first.
-    func destroy() {
-        for b in buffers {
-            if let fd = device.availableFileDescriptor {
-                _ = drmModeRmFB(fd, b.fbId)
-            }
-            unsafe gbm_bo_destroy(b.bo)
-        }
-        buffers = []
-        hasImage = false
     }
 }

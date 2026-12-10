@@ -1,3 +1,4 @@
+import NucleusCompositorServer
 import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
@@ -33,8 +34,8 @@ struct SurfaceTransaction {
     let auxViewportDestinationSet: Bool
     let auxAlphaMultiplier: UInt32
     let auxAlphaMultiplierSet: Bool
-    let syncAcquire: SyncPoint?
-    let syncRelease: SyncPoint?
+    let syncAcquire: RenderSyncPoint?
+    let syncRelease: RenderSyncPoint?
     let effects: [() -> Void]
     /// The role's double-buffered state committed with this update.
     let roleState: SurfaceRoleState

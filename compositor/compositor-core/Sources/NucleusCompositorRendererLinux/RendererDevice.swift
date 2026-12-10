@@ -159,20 +159,15 @@ extension DRMScanoutPresenter {
     /// Bring up KMS presentation over `renderer`, whose node is the session's
     /// primary DRM node. Returns nil when GBM is unavailable on it.
     package static func create(renderer: CompositorRenderer) -> DRMScanoutPresenter? {
-        let drmDeviceFd = renderer.device.fileDescriptor
-        guard
-            let gbm = GbmDevice(borrowingFd: drmDeviceFd),
-            let gbmHandle = unsafe gbm.handle
-        else {
+        guard let gbm = GbmDeviceLifetime(drm: renderer.device) else {
             logRendererDrm("gbm_create_device failed errno=\(rendererErrno())")
             return nil
         }
-        let caps = DrmCapabilities.discover(fd: drmDeviceFd)
+        let caps = DrmCapabilities.discover(fd: renderer.device.fileDescriptor)
         logRendererDrm(
             "GBM initialized on the selected DRM device "
                 + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
-        let presenter = unsafe DRMScanoutPresenter(
-            renderer: renderer, gbm: consume gbm, gbmHandle: gbmHandle, drmCaps: caps)
+        let presenter = DRMScanoutPresenter(renderer: renderer, gbm: gbm, drmCaps: caps)
         renderer.presenter = presenter
         return presenter
     }

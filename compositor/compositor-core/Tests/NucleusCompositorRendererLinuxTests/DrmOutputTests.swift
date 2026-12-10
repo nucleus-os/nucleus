@@ -23,7 +23,7 @@ import Testing
 
     static func makeOutput(vrrCapable: Bool = false) -> DrmOutput {
         DrmOutput(
-            device: DrmDeviceLifetime(fileDescriptor: -1),
+            device: DrmDeviceLifetime(adopting: -1) { _ in },
             connectorId: 100, crtcId: 200, planeId: 300,
             modeBlobId: 0xabc, width: 1920, height: 1080, props: syntheticProps(),
             vrrCapable: vrrCapable)
@@ -79,7 +79,7 @@ import Testing
         var props = Self.syntheticProps()
         props.planeInFenceFd = 0
         let output = DrmOutput(
-            device: DrmDeviceLifetime(fileDescriptor: -1),
+            device: DrmDeviceLifetime(adopting: -1) { _ in },
             connectorId: 100, crtcId: 200, planeId: 300,
             modeBlobId: 1, width: 640, height: 480, props: props)
         var builder = AtomicRequestBuilder()!
@@ -126,7 +126,7 @@ import Testing
         var incomplete = Self.syntheticProps()
         incomplete.planeFbId = 0
         let badOutput = DrmOutput(
-            device: DrmDeviceLifetime(fileDescriptor: -1),
+            device: DrmDeviceLifetime(adopting: -1) { _ in },
             connectorId: 1, crtcId: 2, planeId: 3, modeBlobId: 0,
             width: 100, height: 100, props: incomplete)
         var bb = AtomicRequestBuilder()!
@@ -204,53 +204,6 @@ import Testing
         #expect(output.lifecycleState == .disabled)
         #expect(!output.active)
         #expect(retainedOwner == nil)
-    }
-
-    @Test func deviceLossIsTheOnlyNonDisablePathThatReleasesKernelOwners() {
-        let output = Self.makeOutput()
-        final class Owner {}
-        var owner: Owner? = Owner()
-        weak let retainedOwner = owner
-        output.noteScanoutCommitAccepted(retaining: owner!)
-        owner = nil
-        #expect(!output.beginRetirement())
-        #expect(retainedOwner != nil)
-
-        output.noteDeviceLost()
-        #expect(output.lifecycleState == .deviceLost)
-        #expect(retainedOwner == nil)
-        #expect(!output.notePageFlipComplete(), "late completion after device loss is inert")
-
-        var commits = 0
-        #expect(
-            retireDrmOutputs([output]) { _ in
-                commits += 1
-                return .accepted
-            } == .complete)
-        #expect(commits == 0, "a lost device must not receive an atomic disable")
-        #expect(output.lifecycleState == .deviceLost)
-    }
-
-    @Test func deviceWideRetirementExcludesLostOutputsFromTheDisableCommit() {
-        final class Owner {}
-        let lost = Self.makeOutput()
-        let live = Self.makeOutput()
-        lost.noteScanoutCommitAccepted(retaining: Owner())
-        live.noteScanoutCommitAccepted(retaining: Owner())
-        #expect(lost.notePageFlipComplete())
-        #expect(live.notePageFlipComplete())
-        lost.noteDeviceLost()
-
-        var disabled: [DrmOutput] = []
-        #expect(
-            retireDrmOutputs([lost, live]) {
-                disabled = $0
-                return .accepted
-            } == .complete)
-        #expect(disabled.count == 1)
-        #expect(disabled.first === live)
-        #expect(lost.lifecycleState == .deviceLost)
-        #expect(live.lifecycleState == .disabled)
     }
 
     @Test func deviceWideRetirementWaitsForEveryOutputBeforeOneCommit() {

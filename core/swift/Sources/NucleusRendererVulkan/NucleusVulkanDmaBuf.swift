@@ -101,16 +101,6 @@ package struct DmaBufFormatModifier: Equatable, Sendable {
     }
 }
 
-package struct DmaBufSyncPoint: Equatable, Sendable {
-    package var handle: UInt32
-    package var point: UInt64
-
-    package init(handle: UInt32, point: UInt64) {
-        self.handle = handle
-        self.point = point
-    }
-}
-
 /// Map a DRM fourcc to the Vulkan format Skia/the compositor sample it as.
 package func vulkanFormatForDrm(_ fourcc: UInt32) -> VkFormat {
     switch fourcc {

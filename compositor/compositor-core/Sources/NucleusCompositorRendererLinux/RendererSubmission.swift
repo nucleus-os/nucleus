@@ -328,7 +328,6 @@ extension DRMScanoutPresenter {
             if result == 0 {
                 logScanout(
                     "output \(outputID): cursor-plane commit rejected; disabling hardware cursor")
-                binding.cursorPlane?.destroy()
                 binding.cursorPlane = nil
             }
         }

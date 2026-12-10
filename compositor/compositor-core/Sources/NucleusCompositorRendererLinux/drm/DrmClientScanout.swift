@@ -7,12 +7,13 @@
 // again at commit time (they are only borrowed later), and lazily turn them into a
 // GEM handle (`drmPrimeFDToHandle`) + a `DrmFramebuffer` on first scanout need.
 //
-// LIFETIME: the dup'd fds are held for the buffer's life; the GEM handles are
-// reference-counted by the kernel (`drmPrimeFDToHandle` returns the same handle for
-// the same buffer), so each imported handle is released with `drmCloseBufferHandle`
-// and the fb with `drmModeRmFB` — in that order — on `destroy`. A `ClientScanoutBuffer`
-// is replaced when the surface commits a new buffer and dropped at surface teardown.
-// A pending flip retains its buffer until KMS reports that the replacement latched.
+// LIFETIME: the dup'd fds are held for the buffer's life. `drmPrimeFDToHandle`
+// returns the same GEM handle for the same buffer, so the device's handle table
+// counts references and closes a handle with its last `GemHandle`. The
+// framebuffer retains the handles it references, and the table retains the DRM
+// device. A `ClientScanoutBuffer` is replaced when the surface commits a new
+// buffer and dropped at surface teardown; a pending flip retains its buffer
+// until KMS reports that the replacement latched.
 
 #if canImport(Glibc)
 import Glibc
@@ -21,47 +22,55 @@ import NucleusCompositorDrmC
 internal import NucleusRenderer
 internal import NucleusRendererVulkan
 
-/// Per-device GEM-handle refcount. `drmPrimeFDToHandle` returns the SAME handle for the
-/// same underlying dmabuf on one device fd, and handles are not refcounted across
+/// Per-device GEM-handle refcount. `drmPrimeFDToHandle` returns the SAME handle for
+/// the same underlying dmabuf on one device fd, and handles are not refcounted across
 /// imports — so two `ClientScanoutBuffer`s importing the same buffer (a shared
 /// `wl_buffer`, or a re-import before the first retires) share one handle, and a naive
 /// per-buffer `drmCloseBufferHandle` would close it out from under the other (and the
-/// recycled handle number could then alias a different buffer). This owns the
-/// import/close and closes a handle only when its last holder releases it.
+/// recycled handle number could then alias a different buffer). The table closes a
+/// handle when its last `GemHandle` is released.
 final class GemHandleTable {
     let device: DrmDeviceLifetime
     private var refcount: [UInt32: Int] = [:]
 
     init(device: DrmDeviceLifetime) { self.device = device }
 
-    /// Import a dmabuf fd to a (possibly shared) GEM handle, bumping its refcount.
-    /// Returns 0 on failure.
-    func importHandle(fd: Int32) -> UInt32 {
+    /// Import a dmabuf fd to a (possibly shared) GEM handle, or nil on failure.
+    func importHandle(fd: Int32) -> GemHandle? {
         var handle: UInt32 = 0
-        guard let deviceFd = device.availableFileDescriptor,
-            unsafe drmPrimeFDToHandle(deviceFd, fd, &handle) == 0,
+        guard unsafe drmPrimeFDToHandle(device.fileDescriptor, fd, &handle) == 0,
             handle != 0
-        else { return 0 }
+        else { return nil }
         refcount[handle, default: 0] += 1
-        return handle
+        return GemHandle(table: self, value: handle)
     }
 
     /// Drop one reference to `handle`, closing it only at zero.
-    func releaseHandle(_ handle: UInt32) {
-        guard handle != 0, let count = refcount[handle] else { return }
+    fileprivate func release(_ handle: UInt32) {
+        guard let count = refcount[handle] else { return }
         if count <= 1 {
             refcount.removeValue(forKey: handle)
-            if let deviceFd = device.availableFileDescriptor {
-                _ = drmCloseBufferHandle(deviceFd, handle)
-            }
+            _ = drmCloseBufferHandle(device.fileDescriptor, handle)
         } else {
             refcount[handle] = count - 1
         }
     }
 }
 
+/// One reference to a GEM handle in a device's table.
+final class GemHandle {
+    private let table: GemHandleTable
+    let value: UInt32
+
+    fileprivate init(table: GemHandleTable, value: UInt32) {
+        self.table = table
+        self.value = value
+    }
+
+    deinit { table.release(value) }
+}
+
 final class ClientScanoutBuffer {
-    private let device: DrmDeviceLifetime
     private let gemTable: GemHandleTable
     let width: UInt32
     let height: UInt32
@@ -76,8 +85,7 @@ final class ClientScanoutBuffer {
 
     /// Lazily-imported KMS state. `imported` latches the one-shot import attempt so a
     /// buffer that fails to import is not retried every frame.
-    private var gemHandles: [UInt32] = []
-    private var fbId: UInt32 = 0
+    private var framebuffer: DrmFramebuffer?
     private var imported = false
     private var destroyed = false
 
@@ -87,12 +95,11 @@ final class ClientScanoutBuffer {
     var onDestroy: (() -> Void)?
 
     private init(
-        device: DrmDeviceLifetime, gemTable: GemHandleTable,
+        gemTable: GemHandleTable,
         width: UInt32, height: UInt32, format: UInt32, modifier: UInt64,
         dupedFds: [Int32], planes: [(fd: Int32, offset: UInt32, stride: UInt32)],
         acquireFenceFd: Int32
     ) {
-        self.device = device
         self.gemTable = gemTable
         self.width = width
         self.height = height
@@ -108,7 +115,7 @@ final class ClientScanoutBuffer {
     /// planes sharing a source fd share a single dup. Returns nil (closing any dup made)
     /// if a `dup` fails or there are no planes.
     static func retain(
-        device: DrmDeviceLifetime, gemTable: GemHandleTable, fd: Int32, width: UInt32,
+        gemTable: GemHandleTable, fd: Int32, width: UInt32,
         height: UInt32,
         format: UInt32, modifier: UInt64, planes sourcePlanes: [DmaBufPlane],
         acquireFenceFd: Int32 = -1
@@ -140,7 +147,7 @@ final class ClientScanoutBuffer {
                 ))
         }
         return ClientScanoutBuffer(
-            device: device, gemTable: gemTable,
+            gemTable: gemTable,
             width: width, height: height, format: format, modifier: modifier,
             dupedFds: duped, planes: layout, acquireFenceFd: acquireFenceFd)
     }
@@ -156,66 +163,38 @@ final class ClientScanoutBuffer {
     /// (`drmPrimeFDToHandle` per unique fd → `DrmFramebuffer`). Returns 0 if the import
     /// failed. Idempotent; the fb is retained until `destroy`.
     func framebufferId() -> UInt32 {
-        if imported { return fbId }
+        if imported { return framebuffer?.id ?? 0 }
         imported = true
 
-        var handleBySource: [Int32: UInt32] = [:]
-        var handles: [UInt32] = []
+        var handleBySource: [Int32: GemHandle] = [:]
+        var handles: [GemHandle] = []
         for plane in planes {
             if let existing = handleBySource[plane.fd] {
                 handles.append(existing)
                 continue
             }
-            let handle = gemTable.importHandle(fd: plane.fd)
-            guard handle != 0 else {
-                releaseHandles()
-                return 0
-            }
+            guard let handle = gemTable.importHandle(fd: plane.fd) else { return 0 }
             handleBySource[plane.fd] = handle
-            gemHandles.append(handle)
             handles.append(handle)
         }
-
-        let pitches = planes.map { $0.stride }
-        let offsets = planes.map { $0.offset }
-        guard let deviceFd = device.availableFileDescriptor else {
-            releaseHandles()
-            return 0
-        }
         // Client buffers carry an explicit modifier; creation rejects implicit ones.
-        guard
-            let fb = DrmFramebuffer(
-                deviceFd: deviceFd, width: width, height: height, pixelFormat: format,
-                handles: handles, pitches: pitches, offsets: offsets,
-                modifiers: planes.map { _ in modifier })
-        else {
-            releaseHandles()
-            return 0
-        }
-        fbId = fb.release()
-        return fbId
+        framebuffer = DrmFramebuffer(
+            device: gemTable.device, handleOwner: handles, width: width,
+            height: height, pixelFormat: format, handles: handles.map(\.value),
+            pitches: planes.map(\.stride), offsets: planes.map(\.offset),
+            modifiers: planes.map { _ in modifier })
+        return framebuffer?.id ?? 0
     }
 
     /// Whether an import has been attempted and produced a usable fb.
-    var hasFramebuffer: Bool { fbId != 0 }
-
-    private func releaseHandles() {
-        for handle in gemHandles { gemTable.releaseHandle(handle) }
-        gemHandles = []
-    }
+    var hasFramebuffer: Bool { framebuffer != nil }
 
     /// Remove the fb, release the GEM handles, and close the dup'd fds — in that order
     /// (the fb references the handles; the handles reference the buffer). Idempotent.
     func destroy() {
         guard !destroyed else { return }
         destroyed = true
-        if fbId != 0 {
-            if let deviceFd = device.availableFileDescriptor {
-                _ = drmModeRmFB(deviceFd, fbId)
-            }
-            fbId = 0
-        }
-        releaseHandles()
+        framebuffer = nil
         for fd in dupedFds where fd >= 0 { close(fd) }
         if acquireFenceFd >= 0 {
             close(acquireFenceFd)

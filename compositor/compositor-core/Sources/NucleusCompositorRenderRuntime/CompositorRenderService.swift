@@ -4,7 +4,13 @@ package import NucleusCompositorServer
 internal import NucleusRenderer
 internal import NucleusRendererVulkan
 
+extension DrmSyncobjTimeline: RenderSyncobjTimeline {}
+
 extension CompositorRenderer: CompositorRenderService {
+    package func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
+        syncobjTimeline(importing: fd)
+    }
+
     package func importShm(
         previousIOSurfaceID: UInt32,
         width: UInt32,
@@ -29,6 +35,14 @@ extension CompositorRenderer: CompositorRenderService {
 
     package func importDmabuf(_ request: RenderDmabufImport) -> UInt32 {
         guard let firstPlane = request.planes.first else { return 0 }
+        // Every timeline a client names was imported by this renderer.
+        func syncPoint(_ point: RenderSyncPoint?) -> DrmSyncPoint?? {
+            guard let point else { return .some(nil) }
+            guard let timeline = point.timeline as? DrmSyncobjTimeline else { return nil }
+            return DrmSyncPoint(timeline: timeline, point: point.point)
+        }
+        guard let acquire = syncPoint(request.acquire), let release = syncPoint(request.release)
+        else { return 0 }
         let id =
             request.previousIOSurfaceID != 0
             ? request.previousIOSurfaceID
@@ -48,12 +62,8 @@ extension CompositorRenderer: CompositorRenderService {
                 drmFormat: request.drmFormat,
                 modifier: request.modifier,
                 planes: planes),
-            acquire: request.acquire.map {
-                DmaBufSyncPoint(handle: $0.handle, point: $0.point)
-            },
-            release: request.release.map {
-                DmaBufSyncPoint(handle: $0.handle, point: $0.point)
-            }
+            acquire: acquire,
+            release: release
         ) ? id : 0
     }
 

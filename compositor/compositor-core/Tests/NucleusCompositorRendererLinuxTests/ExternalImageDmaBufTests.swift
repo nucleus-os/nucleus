@@ -35,20 +35,19 @@ private final class ReleaseLog {
 @Suite(.serialized) struct ExternalImageDmaBufTests {
     @Test func gpuDRM_externalFramesImportAndReleaseInOrder() throws {
         let renderPath = try requireProvisionedDrmRenderNode()
-        guard let drmFd = DrmDeviceFd(openingNode: renderPath) else {
+        guard let drm = DrmDeviceLifetime(openingNode: renderPath) else {
             throw VulkanLaneTestFailure.requirement(
                 "could not open required DRM render node \(renderPath)")
         }
-        guard let gbm = GbmDevice(borrowingFd: drmFd.fd) else {
+        guard let gbm = GbmDeviceLifetime(drm: drm) else {
             throw VulkanLaneTestFailure.requirement(
                 "GBM rejected required render node \(renderPath)")
         }
-        let gbmHandle = try unsafe requireValue(gbm.handle, "GBM returned a null device")
         var deviceStat = stat()
-        let statSucceeded = unsafe fstat(drmFd.fd, &deviceStat) == 0
+        let statSucceeded = unsafe fstat(drm.fileDescriptor, &deviceStat) == 0
         try requireTrue(statSucceeded, "fstat failed for DRM render node")
         let renderDevice = UInt64(deviceStat.st_rdev)
-        let identity = try DRMScanoutBufferAllocationTests.renderNodeIdentity(drmFd.fd)
+        let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
 
         let bootstrap = try requireValue(
             VulkanBootstrap.create(applicationName: "ExternalImageDmaBufTests"),
@@ -58,7 +57,7 @@ private final class ReleaseLog {
             RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
                 qualification: .platformProbe { instance, physicalDevice, _ in
-                    unsafe DRMScanoutBufferAllocationTests.physicalDevice(
+                    unsafe ScanoutBufferTests.physicalDevice(
                         physicalDevice.vkPhysicalDevice,
                         belongsToRenderNode: identity,
                         instance: instance.vkInstance)
@@ -100,16 +99,16 @@ private final class ReleaseLog {
         let log = ReleaseLog()
         do {
             guard
-                let firstBuffer = unsafe DRMScanoutBufferAllocation.allocate(
-                    gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 48, height: 48,
+                let firstBuffer = ScanoutBuffer.allocate(
+                    gbm: gbm, drmFormat: DrmFourcc.argb8888, width: 48, height: 48,
                     modifiers: advertised, usage: .renderableOnly, device: core.gpu.device,
                     keepDmaBufFdForKms: true),
-                let outputBuffer = unsafe DRMScanoutBufferAllocation.allocate(
-                    gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                let outputBuffer = ScanoutBuffer.allocate(
+                    gbm: gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
                     modifiers: advertised, usage: .renderableOnly, device: core.gpu.device,
                     keepDmaBufFdForKms: false),
-                let secondBuffer = unsafe DRMScanoutBufferAllocation.allocate(
-                    gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 32, height: 32,
+                let secondBuffer = ScanoutBuffer.allocate(
+                    gbm: gbm, drmFormat: DrmFourcc.argb8888, width: 32, height: 32,
                     modifiers: advertised, usage: .renderableOnly, device: core.gpu.device,
                     keepDmaBufFdForKms: true)
             else {
@@ -119,8 +118,8 @@ private final class ReleaseLog {
             // A capture into a client buffer imports duplicates: the client's
             // descriptor stays open for the buffer that owns it.
             do {
-                let clientFd = unsafe firstBuffer.keptDmaBufFd
-                let target = unsafe core.gpu.importCaptureTarget(
+                let clientFd = firstBuffer.keptDmaBufFd
+                let target = core.gpu.importCaptureTarget(
                     fd: clientFd, width: 48, height: 48, drmFormat: DrmFourcc.argb8888,
                     modifier: firstBuffer.modifier,
                     planes: firstBuffer.planes.map {
@@ -129,22 +128,10 @@ private final class ReleaseLog {
                 #expect(target != nil, "a render-target layout imports as a capture target")
                 #expect(fcntl(clientFd, F_GETFD) != -1, "a capture target borrows the client's fd")
             }
-            // A noncopyable buffer cannot be consumed in a `defer`, so the
-            // frames are checked while borrowing the buffers, which are
-            // released afterwards on every path.
-            var failure: (any Error)?
-            do {
-                try unsafe checkFrames(
-                    first: firstBuffer, second: secondBuffer, output: outputBuffer,
-                    images: images, core: core, log: log)
-            } catch {
-                failure = error
-            }
-            core.waitForGpuIdle()
-            _ = unsafe firstBuffer.makeOwner()
-            _ = unsafe secondBuffer.makeOwner()
-            _ = unsafe outputBuffer.makeOwner()
-            if let failure { throw failure }
+            defer { core.waitForGpuIdle() }
+            try checkFrames(
+                first: firstBuffer, second: secondBuffer, output: outputBuffer,
+                images: images, core: core, log: log)
         }
         core.waitForGpuIdle()
         core.shutdownRenderResources()
@@ -153,16 +140,16 @@ private final class ReleaseLog {
     }
 
     private func checkFrames(
-        first firstBuffer: borrowing DRMScanoutBufferAllocation,
-        second secondBuffer: borrowing DRMScanoutBufferAllocation,
-        output outputBuffer: borrowing DRMScanoutBufferAllocation,
+        first firstBuffer: ScanoutBuffer,
+        second secondBuffer: ScanoutBuffer,
+        output outputBuffer: ScanoutBuffer,
         images: WindowClientExternalImages,
         core: RenderCore<VulkanRenderGPU>, log: ReleaseLog
     ) throws {
         var green = nucleus.skia.Color()
         green.g = 1
         green.a = 1
-        let firstReady = try unsafe paint(firstBuffer, size: 48, color: green, core: core)
+        let firstReady = try paint(firstBuffer, size: 48, color: green, core: core)
         defer {
             core.waitForGpuIdle()
             withExtendedLifetime(firstReady) {}
@@ -171,18 +158,18 @@ private final class ReleaseLog {
         magenta.r = 1
         magenta.b = 1
         magenta.a = 1
-        let secondReady = try unsafe paint(secondBuffer, size: 32, color: magenta, core: core)
+        let secondReady = try paint(secondBuffer, size: 32, color: magenta, core: core)
         defer {
             core.waitForGpuIdle()
             withExtendedLifetime(secondReady) {}
         }
 
-        let first = unsafe DmaBufImageFrame.Parts(
+        let first = DmaBufImageFrame.Parts(
             fd: firstBuffer.keptDmaBufFd,
             format: DmaBufFormat(
                 fourcc: firstBuffer.drmFormat, modifier: firstBuffer.modifier),
             planes: firstBuffer.planes.map { ($0.offset, $0.stride) }, width: 48, height: 48)
-        let second = unsafe DmaBufImageFrame.Parts(
+        let second = DmaBufImageFrame.Parts(
             fd: secondBuffer.keptDmaBufFd,
             format: DmaBufFormat(
                 fourcc: secondBuffer.drmFormat, modifier: secondBuffer.modifier),
@@ -199,7 +186,7 @@ private final class ReleaseLog {
         )
         #expect(!images.awaitingRelease, "a first frame retires nothing")
         let target = unsafe VulkanFrameTarget(
-            image: outputBuffer.image.handle, width: 64, height: 64,
+            image: outputBuffer.imageHandle, width: 64, height: 64,
             format: vulkanFormatForDrm(outputBuffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
@@ -251,13 +238,13 @@ private final class ReleaseLog {
     }
 
     private func paint(
-        _ buffer: borrowing DRMScanoutBufferAllocation, size: Int32,
+        _ buffer: ScanoutBuffer, size: Int32,
         color: nucleus.skia.Color, core: RenderCore<VulkanRenderGPU>
     ) throws -> DrmRenderSync {
         let producerContext = unsafe core.gpu.graphiteContext
         let recorder = unsafe producerContext.makeRecorder()
         let producerParams = unsafe ScanoutImageParams(
-            image: buffer.image.handle, memory: nil, allocSize: 0,
+            image: buffer.imageHandle, memory: nil, allocSize: 0,
             width: size, height: size, format: vulkanFormatForDrm(buffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,

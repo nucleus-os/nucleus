@@ -37,22 +37,23 @@ package final class DRMOutputBackend: OutputBackend {
 
     /// Bring up the Swift render runtime over the DRM master fd and install the
     /// Swift-direct commit sink (transactions fold into the shared retained tree).
-    /// Returns false when the GPU/GBM stack is unavailable. Idempotent.
+    /// The renderer adopts `drmDeviceFd`; `closeDevice` ends it once the last
+    /// object using it is released, including when bring-up fails. Returns
+    /// false when the GPU/GBM stack is unavailable.
     package func bringUp(
         drmDeviceFd: Int32,
+        closeDevice: @escaping (Int32) -> Void,
         dmabufMainDevice: UInt64,
         enableValidation: Bool,
         store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> Bool {
-        if let presenter {
-            server.renderService = presenter.renderer
-            return true
-        }
+        precondition(presenter == nil, "the render runtime is already up")
         guard
             let device = CompositorRenderer.create(
-                borrowingPrimaryNode: drmDeviceFd,
+                primaryNode: drmDeviceFd,
+                close: closeDevice,
                 enableValidation: enableValidation,
                 store: store,
                 resourceHost: resourceHost,
@@ -439,33 +440,11 @@ package final class DRMOutputBackend: OutputBackend {
         return presenter.commitCursor(outputID: outputID)
     }
 
-    /// Tear down after every KMS output retired transactionally.
+    /// Release the render runtime after `prepareShutdown()` disabled the
+    /// outputs or the compositor gave up waiting for it. Ownership releases
+    /// the rest; the primary node closes after the last object using it.
     package func shutdown() {
         server.renderService = nil
-        guard let runtime = presenter else { return }
-        runtime.shutdown()
-        clearRuntimeOwner()
-    }
-
-    /// Tear down after the composition root has closed/revoked the primary DRM
-    /// device. Kernel scanout references ended at close, so the full presenter
-    /// graph is released instead of intentionally leaked.
-    package func shutdownAfterDrmDeviceLoss() {
-        server.renderService = nil
-        guard let runtime = presenter else { return }
-        runtime.shutdownAfterDrmDeviceLoss()
-        clearRuntimeOwner()
-    }
-
-    /// Revoke presenter access to the borrowed primary-node descriptor before
-    /// the session owner closes it. Resource destructors subsequently skip DRM
-    /// ioctls while retaining their userspace objects until kernel close ends
-    /// scanout ownership.
-    package func revokeDrmDevice() {
-        presenter?.revokeDrmDevice()
-    }
-
-    private func clearRuntimeOwner() {
         presenter = nil
         telemetryCorrelator = PresentationTelemetryCorrelator()
     }

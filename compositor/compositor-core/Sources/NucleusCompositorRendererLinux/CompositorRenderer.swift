@@ -5,10 +5,11 @@
 // `OffscreenPresenter` renders virtual outputs into offscreen targets, both
 // over this renderer's core.
 //
-// LIFETIME: every GPU object retains the Vulkan device it was created on, so
-// the device ends after the last of them whatever order they release in. At
-// shutdown, `shutdownRenderResources()` drops the core's render resources and
-// signals the release point of every client buffer the renderer still holds.
+// LIFETIME: every GPU object retains the Vulkan device it was created on, and
+// every DRM object the DRM device, so each device ends after the last of them
+// whatever order they release in. Releasing the renderer signals the release
+// point of every client buffer it still holds; each point retains its
+// timeline.
 
 import Glibc
 import NucleusCompositorDrmC
@@ -81,9 +82,6 @@ package struct ImportedClientBuffer {
     /// The DRM node that selected the device. Its syncobj timelines carry the
     /// clients' acquire and release points.
     let device: DrmDeviceLifetime
-    /// A descriptor this renderer opened and closes when it is released; nil
-    /// when the node is borrowed from the session.
-    private let ownedDescriptor: Int32?
     package weak var presenter: (any RendererPresenter)?
     /// Called once a client buffer the renderer held is no longer referenced.
     package var onSurfaceBufferRetired: (@MainActor (UInt64) -> Void)?
@@ -92,13 +90,13 @@ package struct ImportedClientBuffer {
 
     /// Each surface's current buffer's release point: signaled once nothing
     /// references the buffer any more.
-    private var pendingSurfaceReleaseSync: [UInt64: DmaBufSyncPoint] = [:]
+    private var pendingSurfaceReleaseSync: [UInt64: DrmSyncPoint] = [:]
     /// Diagnostic duplicates of the acquire sync_files installed in the core,
     /// consumed with the composite frame that waits on them.
     private var pendingClientAcquireFenceDiagnostics: [UInt64: DiagnosticSyncFile] = [:]
     /// Release points of replaced composited buffers, in order per surface.
     /// The core calls back only after the retired Vulkan image is GPU-safe.
-    private var retiredCompositeReleaseSync: [UInt64: [DmaBufSyncPoint]] = [:]
+    private var retiredCompositeReleaseSync: [UInt64: [DrmSyncPoint]] = [:]
     /// Core retirements whose buffer release the presenter took over: they
     /// signal nothing and notify nothing.
     private var suppressedCompositeRetireNotifications: [UInt64: Int] = [:]
@@ -109,36 +107,37 @@ package struct ImportedClientBuffer {
     package var deviceDescription: String { String(describing: core.gpu.deviceIdentity) }
     package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
 
-    private init(
-        core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime, ownedDescriptor: Int32?
-    ) {
+    private init(core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime) {
         self.core = core
         self.device = device
-        self.ownedDescriptor = ownedDescriptor
         core.onSurfaceReleaseSync = { [weak self] id in
             self?.retiredCompositeBacking(iosurfaceID: id)
         }
     }
 
+    /// Clients may reuse every buffer the renderer still holds once it is
+    /// released.
     isolated deinit {
-        if let ownedDescriptor {
-            device.revoke()
-            close(ownedDescriptor)
+        for release in pendingSurfaceReleaseSync.values { release.signal() }
+        for releases in retiredCompositeReleaseSync.values {
+            for release in releases { release.signal() }
         }
     }
 
     /// Bring up the render device a session's primary DRM node selects. The
-    /// session keeps the descriptor.
+    /// renderer adopts `drmDeviceFd`; `close` ends it after the last object
+    /// that uses it is released.
     package static func create(
-        borrowingPrimaryNode drmDeviceFd: Int32,
+        primaryNode drmDeviceFd: Int32,
+        close: @escaping (Int32) -> Void,
         enableValidation: Bool,
         store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> CompositorRenderer? {
         create(
-            node: drmDeviceFd, owned: false, enableValidation: enableValidation,
-            store: store, resourceHost: resourceHost,
+            device: DrmDeviceLifetime(adopting: drmDeviceFd, close: close),
+            enableValidation: enableValidation, store: store, resourceHost: resourceHost,
             asyncRenderWakeSink: asyncRenderWakeSink)
     }
 
@@ -151,27 +150,21 @@ package struct ImportedClientBuffer {
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> CompositorRenderer? {
-        guard let node = DrmDeviceFd(openingNode: path) else { return nil }
-        guard
-            let renderer = create(
-                node: node.fd, owned: true, enableValidation: enableValidation,
-                store: store, resourceHost: resourceHost,
-                asyncRenderWakeSink: asyncRenderWakeSink)
-        else { return nil }
-        _ = node.release()
-        return renderer
+        guard let device = DrmDeviceLifetime(openingNode: path) else { return nil }
+        return create(
+            device: device, enableValidation: enableValidation, store: store,
+            resourceHost: resourceHost, asyncRenderWakeSink: asyncRenderWakeSink)
     }
 
     private static func create(
-        node descriptor: Int32,
-        owned: Bool,
+        device: DrmDeviceLifetime,
         enableValidation: Bool,
         store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> CompositorRenderer? {
         var deviceStat = stat()
-        guard descriptor >= 0, unsafe fstat(descriptor, &deviceStat) == 0
+        guard unsafe fstat(device.fileDescriptor, &deviceStat) == 0
         else { return nil }
         let deviceID = UInt64(deviceStat.st_rdev)
         let targetMajor = Int64(((deviceID >> 8) & 0xfff) | ((deviceID >> 32) & ~0xfff))
@@ -227,9 +220,7 @@ package struct ImportedClientBuffer {
             logRendererDrm("no Vulkan device matched the selected DRM node")
             return nil
         }
-        return CompositorRenderer(
-            core: core, device: DrmDeviceLifetime(fileDescriptor: descriptor),
-            ownedDescriptor: owned ? descriptor : nil)
+        return CompositorRenderer(core: core, device: device)
     }
 
     /// Allocate a fresh non-zero IOSurface id for a new client surface.
@@ -240,13 +231,13 @@ package struct ImportedClientBuffer {
     @discardableResult
     package func registerSurfaceDmabuf(
         _ buffer: ImportedClientBuffer,
-        acquire: DmaBufSyncPoint? = nil,
-        release: DmaBufSyncPoint? = nil
+        acquire: DrmSyncPoint? = nil,
+        release: DrmSyncPoint? = nil
     ) -> Bool {
         let id = buffer.iosurfaceID
         let acquireFenceFD: Int32
         if let acquire {
-            guard let exported = exportSyncPoint(acquire) else { return false }
+            guard let exported = acquire.exportSyncFile() else { return false }
             acquireFenceFD = exported
         } else {
             acquireFenceFD = -1
@@ -266,7 +257,7 @@ package struct ImportedClientBuffer {
             acquireFenceFd: acquireFenceFD)
         guard imported else {
             if presenterAcquireFenceFD >= 0 { close(presenterAcquireFenceFD) }
-            if let release { signalSyncPoint(release) }
+            release?.signal()
             return false
         }
         pendingClientAcquireFenceDiagnostics[id] = diagnostic
@@ -319,10 +310,10 @@ package struct ImportedClientBuffer {
     /// Release a replaced buffer of `iosurfaceID` once nothing references it:
     /// when its plane lets go, if a presenter scans it out, else when the core
     /// retires its image.
-    private func retire(_ iosurfaceID: UInt64, release: DmaBufSyncPoint) {
+    private func retire(_ iosurfaceID: UInt64, release: DrmSyncPoint) {
         let tookOver =
             presenter?.takeOverRelease(of: iosurfaceID) { [weak self] in
-                self?.signalSyncPoint(release)
+                release.signal()
                 self?.onSurfaceBufferRetired?(iosurfaceID)
             } ?? false
         if tookOver {
@@ -455,47 +446,16 @@ package struct ImportedClientBuffer {
 
     // MARK: Explicit synchronization
 
-    package func importSyncobjTimeline(fd: Int32) -> UInt32? {
-        guard let descriptor = device.availableFileDescriptor, fd >= 0 else { return nil }
-        var handle: UInt32 = 0
-        guard unsafe drmSyncobjFDToHandle(descriptor, fd, &handle) == 0, handle != 0
-        else { return nil }
-        return handle
-    }
-
-    package func destroySyncobjTimeline(handle: UInt32) {
-        if let descriptor = device.availableFileDescriptor, handle != 0 {
-            _ = drmSyncobjDestroy(descriptor, handle)
-        }
-    }
-
-    private func exportSyncPoint(_ sync: DmaBufSyncPoint) -> Int32? {
-        guard let descriptor = device.availableFileDescriptor, sync.handle != 0
-        else { return nil }
-        var temporary: UInt32 = 0
-        guard unsafe drmSyncobjCreate(descriptor, 0, &temporary) == 0, temporary != 0
-        else { return nil }
-        defer { _ = drmSyncobjDestroy(descriptor, temporary) }
-        guard drmSyncobjTransfer(descriptor, temporary, 0, sync.handle, sync.point, 0) == 0
-        else { return nil }
-        var fd: Int32 = -1
-        guard unsafe drmSyncobjExportSyncFile(descriptor, temporary, &fd) == 0, fd >= 0
-        else { return nil }
-        return fd
-    }
-
-    func signalSyncPoint(_ sync: DmaBufSyncPoint) {
-        guard let descriptor = device.availableFileDescriptor, sync.handle != 0 else { return }
-        var handle = sync.handle
-        var point = sync.point
-        _ = unsafe drmSyncobjTimelineSignal(descriptor, &handle, &point, 1)
+    /// Import a client's syncobj timeline on this renderer's device.
+    package func syncobjTimeline(importing fd: Int32) -> DrmSyncobjTimeline? {
+        DrmSyncobjTimeline(device: device, importing: fd)
     }
 
     private func retiredCompositeBacking(iosurfaceID: UInt64) {
         if var releases = retiredCompositeReleaseSync[iosurfaceID], !releases.isEmpty {
             let release = releases.removeFirst()
             retiredCompositeReleaseSync[iosurfaceID] = releases.isEmpty ? nil : releases
-            signalSyncPoint(release)
+            release.signal()
         }
         if let suppressed = suppressedCompositeRetireNotifications[iosurfaceID],
             suppressed > 0
@@ -507,21 +467,8 @@ package struct ImportedClientBuffer {
         onSurfaceBufferRetired?(iosurfaceID)
     }
 
-    // MARK: Teardown
+    // MARK: GPU
 
     /// Wait for the device to finish every submission.
     package func waitForGpuIdle() { core.waitForGpuIdle() }
-
-    /// Drop the core's render resources and release every client buffer the
-    /// renderer still holds. The presenter has released its own images.
-    package func shutdownRenderResources() {
-        core.shutdownRenderResources()
-        pendingClientAcquireFenceDiagnostics.removeAll()
-        let pending = pendingSurfaceReleaseSync.values
-        pendingSurfaceReleaseSync.removeAll()
-        for release in pending { signalSyncPoint(release) }
-        let retired = retiredCompositeReleaseSync.values.flatMap { $0 }
-        retiredCompositeReleaseSync.removeAll()
-        for release in retired { signalSyncPoint(release) }
-    }
 }

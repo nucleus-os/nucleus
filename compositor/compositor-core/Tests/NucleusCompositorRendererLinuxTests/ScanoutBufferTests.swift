@@ -14,10 +14,9 @@ import VulkanC
 // packing behaves. The mandatory GPU+GBM lane opens a DRM render node, creates
 // a GBM device, allocates a renderable BO, imports it as a Vulkan image over the
 // SAME Vulkan device, wraps it as a Graphite render-target surface, clears + draws
-// a known color, reads it back, then assembles the `OutputBufferOwner` and lets it
-// deinit — proving the full GBM → Vulkan → Skia round-trip and the reverse-order
-// teardown.
-@Suite struct DRMScanoutBufferAllocationTests {
+// a known color, reads it back, and releases it — proving the full GBM → Vulkan
+// → Skia round-trip.
+@Suite struct ScanoutBufferTests {
     @Test func scanoutUsageAndPlanePacking() {
         #expect(
             DrmFramebuffer.explicitModifierFlags == UInt32(DRM_MODE_FB_MODIFIERS),
@@ -50,28 +49,25 @@ import VulkanC
     }
 
     /// Open a render node + GBM device, bring up the Vulkan device + Graphite
-    /// context, allocate a renderable BO, import it, wrap it as a surface, draw +
-    /// read back, then assemble + deinit the `OutputBufferOwner`.
+    /// context, allocate a renderable buffer, import it, wrap it as a surface,
+    /// draw + read back, then release it.
     static func runRoundTrip() throws {
         let renderPath = try requireProvisionedDrmRenderNode()
-        guard let drmFd = DrmDeviceFd(openingNode: renderPath) else {
+        guard let drm = DrmDeviceLifetime(openingNode: renderPath) else {
             throw VulkanLaneTestFailure.requirement(
                 "could not open required DRM render node \(renderPath)")
         }
-        try requireTrue(drmFd.isValid, "DRM render-node descriptor is invalid")
-        guard let gbm = GbmDevice(borrowingFd: drmFd.fd) else {
+        guard let gbm = GbmDeviceLifetime(drm: drm) else {
             throw VulkanLaneTestFailure.requirement(
                 "GBM rejected required render node \(renderPath)")
         }
-        let gbmHandle = try unsafe requireValue(
-            gbm.handle, "GBM returned a null device")
-        let renderIdentity = try Self.renderNodeIdentity(drmFd.fd)
+        let renderIdentity = try Self.renderNodeIdentity(drm.fileDescriptor)
 
         // Bring up the Vulkan device the Graphite context will use. The GBM
         // allocation and this device are required to be the same physical GPU.
         try unsafe withRequiredVulkanGraphite(
             presentation: .platformDefault,
-            applicationName: "DRMScanoutBufferAllocationTests",
+            applicationName: "ScanoutBufferTests",
             queueFamilyQualification: { instance, physicalDevice, _ in
                 unsafe Self.physicalDevice(
                     physicalDevice,
@@ -80,15 +76,14 @@ import VulkanC
             }
         ) { device, context, recorder in
             try unsafe runGbmImport(
-                gbmHandle: gbmHandle, device: device, context: context, recorder: recorder)
+                gbm: gbm, device: device, context: context, recorder: recorder)
         }
     }
 
-    /// Allocate a renderable GBM BO, import it as a Vulkan image, wrap + draw +
-    /// read back over the live Graphite context, then build the `OutputBufferOwner`
-    /// and let it deinit. The surface scope ends before the owner is built.
+    /// Allocate a renderable GBM buffer, import it as a Vulkan image, wrap +
+    /// draw + read back over the live Graphite context, then release it.
     static func runGbmImport(
-        gbmHandle: OpaquePointer, device: VulkanDeviceLifetime,
+        gbm: GbmDeviceLifetime, device: VulkanDeviceLifetime,
         context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder
     ) throws {
         let width: UInt32 = 64
@@ -104,8 +99,8 @@ import VulkanC
             .map(\.modifier)
         try requireTrue(!modifiers.isEmpty, "the device renders into no XRGB8888 dma-buf")
         guard
-            let buffer = unsafe DRMScanoutBufferAllocation.allocate(
-                gbmDevice: gbmHandle,
+            let buffer = ScanoutBuffer.allocate(
+                gbm: gbm,
                 drmFormat: DrmFourcc.xrgb8888,
                 width: width, height: height,
                 modifiers: modifiers,
@@ -118,11 +113,10 @@ import VulkanC
         }
 
         // Wrap the imported image as a Graphite render-target surface, draw a known
-        // color, submit, and read it back. The surface lives in this `do` so it is
-        // destroyed strictly before the OutputBufferOwner is assembled below.
+        // color, submit, and read it back.
         do {
             let params = unsafe ScanoutImageParams(
-                image: buffer.image.handle,
+                image: buffer.imageHandle,
                 memory: nil,
                 allocSize: 0,
                 width: Int32(width),
@@ -169,15 +163,8 @@ import VulkanC
             #expect(pixels[2] >= 188 && pixels[2] <= 196)
             #expect(pixels[3] >= 250)
         }
-        // `surface` destroyed here, before the owner is assembled.
-
-        // Assemble the OutputBufferOwner (no KMS fb — render node has no master)
-        // and let it deinit at the end of this scope: destroyImage (drops the
-        // imported VkImage + memory) then destroyBuffer (gbm_bo_destroy). This runs
-        // before the Graphite context is torn down (the caller's closure).
-        let owner = unsafe buffer.makeOwner()
-        _ = owner
-        // `owner` deinits here.
+        // Releasing the buffer and the surface in either order is safe: each
+        // retains its own device.
     }
 
     static func renderNodeIdentity(_ fd: Int32) throws -> (major: Int64, minor: Int64) {

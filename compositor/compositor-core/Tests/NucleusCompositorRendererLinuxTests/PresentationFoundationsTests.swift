@@ -16,11 +16,6 @@ import Testing
         #expect(lr.maxX == 5.5 && lr.maxY == 10.5, "logical-rect-max")
     }
 
-    @Test func syncobjDefaultDeadlineIsNotAlreadyExpired() {
-        #expect(DrmSyncobj.nonExpiringDeadlineNs == Int64.max)
-        #expect(DrmSyncobj.nonExpiringDeadlineNs > 0)
-    }
-
     @Test func perOutputUpdateInPlace() {
         var per = PerOutputRenderRects<UInt64, PhysicalRect>()
         let r0 = PhysicalRect(x: 0, y: 0, width: 10, height: 10)

@@ -1,3 +1,4 @@
+import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusTypes
 import WaylandServer
@@ -44,8 +45,8 @@ struct SurfaceAuxState: Equatable, Sendable {
     var viewportSource: WlFRect?
     var viewportDestination: WlSize?
     var alphaMultiplier: UInt32 = .max
-    var syncAcquire: SyncPoint?
-    var syncRelease: SyncPoint?
+    var syncAcquire: RenderSyncPoint?
+    var syncRelease: RenderSyncPoint?
 }
 
 enum SurfaceAuxKind: Hashable {
@@ -129,8 +130,8 @@ struct SurfacePendingState {
     mutating func capture(
         commitID: UInt64,
         isInitial: Bool,
-        syncAcquire: SyncPoint?,
-        syncRelease: SyncPoint?,
+        syncAcquire: RenderSyncPoint?,
+        syncRelease: RenderSyncPoint?,
         effects: [() -> Void],
         roleState: SurfaceRoleState,
         topology: SubsurfaceTopologyUpdate,

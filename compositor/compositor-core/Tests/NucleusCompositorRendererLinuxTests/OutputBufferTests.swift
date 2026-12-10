@@ -5,25 +5,13 @@ import VulkanC
 @testable import NucleusRenderer
 @testable import NucleusRendererVulkan
 
-// owner's three-lifetime destroy-once/ordering contract, the mailbox ring, the
+// The mailbox ring, the
 // SHM→RGBA conversion, and the DMA-BUF import VkImageCreateInfo chain
 // (external-memory + explicit DRM modifier plane layouts), walked via pNext. All
 // hardware-independent — the live cross-device import binds in the renderer where
 // a matched GBM/Vulkan device exists.
 @Suite struct OutputBufferTests {
-    @Test func destroyOrderAndMailbox() {
-        // Output-buffer owner: destroys all three lifetimes once, fb → image → BO.
-        final class Order { var events: [String] = [] }
-        let order = Order()
-        do {
-            let _ = OutputBufferOwner(
-                width: 256, height: 128,
-                destroyFramebuffer: { order.events.append("fb") },
-                destroyImage: { order.events.append("image") },
-                destroyBuffer: { order.events.append("bo") })
-        }
-        #expect(order.events == ["fb", "image", "bo"], "output-buffer-destroy-order")
-
+    @Test func mailboxAndFormats() {
         // Mailbox ring rotates round-robin.
         var ring = MailboxRing(capacity: 3)
         #expect(ring.acquireSlot() == 0, "mailbox-slot-0")

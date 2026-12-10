@@ -12,13 +12,24 @@ package struct RenderDmabufPlane: Equatable, Sendable {
     }
 }
 
+/// A client's DRM syncobj timeline as the renderer imported it. The kernel
+/// handle is destroyed with the last reference, and every sync point on the
+/// timeline retains it, so a point can always be waited on or signaled.
+@MainActor
+package protocol RenderSyncobjTimeline: AnyObject, Sendable {}
+
+/// A point on an imported syncobj timeline.
 package struct RenderSyncPoint: Equatable, Sendable {
-    package let handle: UInt32
+    package let timeline: any RenderSyncobjTimeline
     package let point: UInt64
 
-    package init(handle: UInt32, point: UInt64) {
-        self.handle = handle
+    package init(timeline: any RenderSyncobjTimeline, point: UInt64) {
+        self.timeline = timeline
         self.point = point
+    }
+
+    package static func == (lhs: RenderSyncPoint, rhs: RenderSyncPoint) -> Bool {
+        lhs.timeline === rhs.timeline && lhs.point == rhs.point
     }
 }
 
@@ -226,8 +237,8 @@ package protocol CompositorRenderService: AnyObject {
     func clearGamma(outputID: UInt64)
     func forcePresent(outputID: UInt64)
 
-    func importSyncobjTimeline(fd: Int32) -> UInt32?
-    func destroySyncobjTimeline(handle: UInt32)
+    /// Import a client's syncobj timeline; nil when `fd` is not one.
+    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)?
 
     @discardableResult
     func beginCaptureOutput(

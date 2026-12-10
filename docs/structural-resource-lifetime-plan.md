@@ -1,6 +1,6 @@
 # Structural resource lifetime plan
 
-Status: active. Phase 2 is next.
+Status: active. Phase 3 is next.
 
 ## Invariant
 
@@ -29,17 +29,17 @@ against that direction is `weak` and handles absence.
 
 ## State today
 
-Vulkan and Graphite lifetimes are structural (Phase 1). The rest of the
-compositor, window client, and shell manage lifetime by convention:
+Vulkan, Graphite, GBM, and DRM lifetimes are structural (Phases 1 and 2).
+The rest of the window client, shell, and compositor manage lifetime by
+convention:
 
-- **Raw parent handles.** GBM buffer objects hold the raw `gbm_device`, and
-  DRM framebuffers and syncobjs hold the raw DRM descriptor. `VulkanSurface`
-  retains the Vulkan instance but not the Wayland surface it was created over.
+- **Raw parent handles.** `VulkanSurface` retains the Vulkan instance but not
+  the Wayland surface it was created over.
 - **Ordered teardown in composition roots.** These roots each encode a release
   order as a sequence of calls, a precondition, or stored-property declaration
   order:
-  - `CompositorBringup.teardown()`;
-  - `DRMScanoutPresenter.shutdown()` and `OffscreenPresenter.shutdown()`;
+  - `CompositorBringup.teardown()`, which now only logs and releases the
+    backend;
   - `NucleusDesktopHost` and `NucleusLinuxHost.shutdown()`;
   - the shell's roughly twenty-five steps in `ShellHost+Lifecycle`.
 - **`unowned` back-references.** There are 68, 57 of them in the compositor's
@@ -108,34 +108,48 @@ the Linux role and provided to both GPU lanes. `gpu-headless`, `gpu-drm`, the
 renderer, compositor, window-client, shell, and Linux host lanes, the Android
 host build, and the macOS `apple-gpu` and renderer lanes pass.
 
-## Phase 2 — Make GBM and DRM objects retain their devices
+## Phase 2 — Make GBM and DRM objects retain their devices (complete)
 
-- **GBM.** `GbmDeviceLifetime` owns the `gbm_device` and retains the DRM
-  descriptor's owner. Every buffer object retains it: scanout slots, cursor
-  buffers, and client scanout imports.
-- **DRM.** `DrmFramebuffer`, GEM handle tables, and syncobjs retain the DRM
-  descriptor's owner, never a raw `Int32`. `DrmSyncobj`, which nothing uses,
-  is deleted.
-- **Ownership and revocation are separate.** `DrmDeviceLifetime` today is a
-  revocation token that does not own. It splits into an owner of the
-  descriptor and the session's revocation state. Revocation stops new work and
-  is checked before KMS calls. Release still follows ownership.
-- **Deinit does the releasing.** `CompositorRenderer`, `DRMScanoutPresenter`,
-  `OffscreenPresenter`, `RenderOutputBinding`, and `DrmCursorPlane` release in
-  their deinits; a presenter retains its renderer.
-  `shutdown()` keeps only the KMS transition: one atomic commit that disables
-  the outputs. Its preconditions are deleted, along with the stored raw
-  `gbmHandle`. A partial bring-up releases correctly by ownership.
+Achieved:
 
-Gate:
+- **The descriptor has one owner.** `DrmDeviceLifetime` owns the DRM
+  descriptor and closes it in its deinit, through the seat for the primary
+  node. The renderer adopts the node at bring-up, so a failed bring-up closes
+  it too. `GbmDeviceLifetime` retains it; `GbmBuffer`, `DrmFramebuffer`, a
+  client scanout import's `GemHandle`s, and `DrmSyncobjTimeline` retain their
+  devices and release themselves in their deinits.
+- **Syncobj timelines are objects.** A `RenderSyncPoint` holds its timeline,
+  so a point a surface committed keeps the timeline alive after the client
+  destroys the protocol object, and still signals after the renderer is gone.
+  `DrmSyncobj` and the handle-based `destroySyncobjTimeline` are deleted.
+- **Revocation state is deleted, not split.** Ownership makes every
+  destructor safe, because the descriptor cannot close before its users, and
+  the backend's state already stops new KMS work. `DrmOutput.deviceLost`, the
+  presenters' `shutdown()` methods, `shutdownAfterDrmDeviceLoss`,
+  `revokeDrmDevice`, and `releaseBindingsAfterDrmDeviceLoss` are deleted.
+- **Deinit does the releasing.** The presenters wait for the GPU and detach
+  their outputs in isolated deinits, and the renderer signals every pending
+  client release point in its own. `ScanoutBuffer` replaces
+  `DRMScanoutBufferAllocation` and the core's `OutputBufferOwner`.
 
-- **Release from every state.** Tests release a presenter after a partial
-  bring-up, after a device-loss revocation, and with buffers queued for flip,
-  and see no crash and no leaked descriptor, buffer object, or framebuffer.
-  The process's descriptor count and the driver's buffer count return to
-  their starting values.
-- `collider test gpu-drm.linux-x86_64` passes, and a session from a seat
-  starts and exits cleanly.
+Gate evidence:
+
+- `gpuDRM_releasesFromEveryStage` brings a renderer up on the RTX 4070 Ti's
+  render node with validation, stops after the renderer, the presenter, an
+  attached output, a frame in flight, or an imported client timeline with a
+  held release point, and releases presenter-first and renderer-first. In
+  all ten cases the renderer, Vulkan device, instance, and node owner end,
+  the process's descriptors return to their count, and validation reports no
+  error. A presenter that leaks its GBM device fails eight of them.
+- Each case runs in its own process: NVIDIA's driver lists its GPU for only
+  about eleven instances in a process without an X display
+  ([the fault](linux-build-toolchain-faults.md#nvidia-stops-listing-its-gpu-after-eleven-instances)).
+- Every compositor, window-client, shell, and Linux host lane passes, with
+  `gpu-headless`, `gpu-drm`, and `gpu-loader`; the Android host builds; and
+  the Mac's `NucleusRendererTests` and `apple-gpu` lanes pass.
+- Not covered by a lane: buffers queued for a KMS flip need DRM master, so
+  releasing with flips pending, and a session starting and exiting from a
+  seat, remain for a seat run.
 
 ## Phase 3 — Make window-client and shell surfaces own their parents
 
@@ -209,10 +223,10 @@ Gate:
   1. stop accepting clients;
   2. disconnect clients;
   3. end Xwayland;
-  4. disable outputs;
-  5. revoke the DRM device.
+  4. disable outputs.
 
-  Releasing the `Desktop` composition then frees everything.
+  Releasing the `Desktop` composition then frees everything; the seat closes
+  the DRM device when its last user is released.
 - **The shell's host** follows the same rule.
 - **The durable rules** move into the
   [runtime architecture](nucleus-runtime-architecture.md): ownership direction,

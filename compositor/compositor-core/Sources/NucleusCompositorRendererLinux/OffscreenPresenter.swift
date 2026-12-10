@@ -5,8 +5,8 @@
 // once the GPU completes it; the caller decides when that counts as the
 // output's presentation.
 //
-// LIFETIME: each target retains the Vulkan device; `shutdown()` waits for the
-// GPU and releases them.
+// LIFETIME: each target's buffer retains the GBM device and its image the
+// Vulkan device. Releasing the presenter waits for the GPU, then releases them.
 
 import Glibc
 import NucleusCompositorDrmC
@@ -30,42 +30,35 @@ internal import VulkanC
         package var sampledIOSurfaceIDs: [UInt64]
     }
 
-    private struct Target {
-        let slot: ScanoutSlot
-        let width: UInt32
-        let height: UInt32
-        let format: UInt32
-    }
-
     package var defersGpuResourceRetirement: Bool { true }
     /// The render device whose frames this presenter composites.
     package let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
-    private var gbmBox: GbmDevice?
-    private let gbmHandle: OpaquePointer
-    private var targets: [UInt64: Target] = [:]
+    private let gbm: GbmDeviceLifetime
+    private var targets: [UInt64: ScanoutBuffer] = [:]
     private var scheduled: Set<UInt64>?
     private var forced: Set<UInt64> = []
     private var submissions: [Submission] = []
 
-    private init(renderer: CompositorRenderer, gbm: consuming GbmDevice, gbmHandle: OpaquePointer) {
+    private init(renderer: CompositorRenderer, gbm: GbmDeviceLifetime) {
         self.renderer = renderer
-        unsafe self.gbmHandle = gbmHandle
-        self.gbmBox = consume gbm
+        self.gbm = gbm
+    }
+
+    /// Frames in flight still render into the targets.
+    isolated deinit {
+        core.waitForGpuIdle()
+        for outputID in targets.keys { core.detachOutputGeometry(outputID: outputID) }
     }
 
     /// Bring up offscreen presentation over `renderer`. Returns nil when GBM
     /// is unavailable on its node.
     package static func create(renderer: CompositorRenderer) -> OffscreenPresenter? {
-        guard
-            let gbm = GbmDevice(borrowingFd: renderer.device.fileDescriptor),
-            let gbmHandle = unsafe gbm.handle
-        else {
+        guard let gbm = GbmDeviceLifetime(drm: renderer.device) else {
             logRendererDrm("gbm_create_device failed errno=\(rendererErrno())")
             return nil
         }
-        let presenter = unsafe OffscreenPresenter(
-            renderer: renderer, gbm: consume gbm, gbmHandle: gbmHandle)
+        let presenter = OffscreenPresenter(renderer: renderer, gbm: gbm)
         renderer.presenter = presenter
         return presenter
     }
@@ -84,21 +77,15 @@ internal import VulkanC
         let modifiers = core.gpu.renderTargetDmaBufFormats.filter { $0.format == format }
             .map(\.modifier)
         guard
-            let buffer = unsafe DRMScanoutBufferAllocation.allocate(
-                gbmDevice: gbmHandle, drmFormat: format, width: pixelWidth,
+            let buffer = ScanoutBuffer.allocate(
+                gbm: gbm, drmFormat: format, width: pixelWidth,
                 height: pixelHeight, modifiers: modifiers, usage: .renderableOnly,
                 device: core.gpu.device)
         else {
             logRendererDrm("virtual output \(outputID): render target allocation failed")
             return false
         }
-        let imageHandle = unsafe buffer.image.handle
-        let modifier = unsafe buffer.modifier
-        let owner = unsafe buffer.makeOwner()
-        targets[outputID] = Target(
-            slot: unsafe ScanoutSlot(
-                imageHandle: imageHandle, fbId: 0, modifier: modifier, owner: consume owner),
-            width: pixelWidth, height: pixelHeight, format: format)
+        targets[outputID] = buffer
         core.attachOutputGeometry(
             outputID: outputID,
             logicalX: logicalX, logicalY: logicalY,
@@ -169,10 +156,10 @@ internal import VulkanC
     package func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         guard let target = targets[outputID] else { return nil }
         return unsafe VulkanFrameTarget(
-            image: target.slot.imageHandle,
+            image: target.imageHandle,
             width: Int32(target.width),
             height: Int32(target.height),
-            format: vulkanFormatForDrm(target.format),
+            format: vulkanFormatForDrm(target.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
@@ -200,16 +187,6 @@ internal import VulkanC
     package func pauseSession() {}
     package func resumeSession() {}
 
-    // MARK: Teardown
-
-    /// Release every target after the GPU finishes with them.
-    package func shutdown() {
-        core.waitForGpuIdle()
-        for outputID in targets.keys { core.detachOutputGeometry(outputID: outputID) }
-        targets.removeAll()
-        renderer.presenter = nil
-        gbmBox = nil
-    }
 }
 
 extension OffscreenPresenter: RendererPresenter {

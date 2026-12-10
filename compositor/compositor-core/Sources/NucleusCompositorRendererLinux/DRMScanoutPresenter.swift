@@ -7,11 +7,11 @@
 // it to acquire the next ring slot's image, records the retained tree into it,
 // and asks it to flip.
 //
-// LIFETIME: the only long-lived GPU objects this backend owns are the ring
-// buffers' imported images, held by their `OutputBufferOwner`s; each retains the
-// Vulkan device. `shutdown()` disables scanout, waits for the GPU, signals the
-// release point of every client buffer, and releases the rings; the device ends
-// after the last object that retains it.
+// LIFETIME: every object retains its parent — a scanout slot its framebuffer
+// and buffer, a framebuffer the DRM device, a buffer the GBM device, an image
+// the Vulkan device — so releasing the presenter releases its graph in any
+// order. The only explicit step is `prepareShutdown()`, the atomic commit that
+// disables the outputs.
 
 import Glibc
 import NucleusCompositorDrmC
@@ -34,11 +34,9 @@ internal import VulkanC
     package let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
 
-    var gbmBox: GbmDevice?
-    let gbmHandle: OpaquePointer
+    let gbm: GbmDeviceLifetime
 
-    /// The DRM master fd, shared with the renderer. Borrowed — the seat /
-    /// device owner keeps the close obligation; the backend never closes it.
+    /// The session's primary node, which the renderer was selected by.
     var drmDevice: DrmDeviceLifetime { renderer.device }
     var drmDeviceFd: Int32 { drmDevice.fileDescriptor }
     let drmCaps: DrmCaps
@@ -164,19 +162,13 @@ internal import VulkanC
     /// create the agnostic core (Vulkan instance/device, Graphite context, frame
     /// driver), then a GBM device over the fd. Returns nil when the GPU/GBM stack
     /// is unavailable (a fatal bring-up failure).
-    init(
-        renderer: CompositorRenderer,
-        gbm: consuming GbmDevice,
-        gbmHandle: OpaquePointer,
-        drmCaps: DrmCaps
-    ) {
+    init(renderer: CompositorRenderer, gbm: GbmDeviceLifetime, drmCaps: DrmCaps) {
         self.renderer = renderer
-        unsafe self.gbmHandle = gbmHandle
+        self.gbm = gbm
         self.drmCaps = drmCaps
         self.presentationClock = DrmPresentationClock(
             kernelUsesMonotonic: drmCaps.timestampMonotonic)
         self.gemHandleTable = GemHandleTable(device: renderer.device)
-        self.gbmBox = consume gbm
     }
 
     /// Suspend the session on VT-switch-away. This never blocks the main actor.
@@ -247,64 +239,22 @@ internal import VulkanC
 
     /// Disable every live output without waiting. The compositor calls this while
     /// its reactor still owns DRM readiness; `.draining` means keep the loop alive
-    /// and retry while every scanout owner remains retained.
+    /// and retry while every scanout owner remains retained. Releasing the
+    /// presenter afterwards, or after giving up, ends the rest.
     package func prepareShutdown() -> RendererRetirementResult {
         retireOutputs(Set(bindings.keys))
     }
 
-    // MARK: - Teardown
+    // MARK: - Release
 
-    /// Tear down after a successful transactional output retirement. The reactor
-    /// must have driven `prepareShutdown()` to `.complete`, so no kernel scanout
-    /// owner may remain here.
-    package func shutdown() {
-        logRendererDrm("shutdown: validating kernel scanout retirement")
-        precondition(
-            !bindings.values.contains(where: { $0.drm.active }),
-            "active KMS scanout requires device revocation before renderer teardown")
-        // Queue-idle is the final device-lifetime barrier. Normal operation retires
-        // submitted render semaphores by completion serial without blocking.
+    /// Submitted frames still use the ring images and render semaphores, so
+    /// releasing waits for the GPU. Every other object retains what it was
+    /// created on — framebuffers their buffers and the DRM device, buffers the
+    /// GBM device, images the Vulkan device — and releases in any order; a
+    /// framebuffer the kernel still scans out is removed with it.
+    isolated deinit {
         renderer.waitForGpuIdle()
-        renderSyncsAwaitingGpuCompletion.removeAll()
-        precondition(retireOutputs(Set(bindings.keys)) == .complete)
-        logRendererDrm("shutdown: scanout disabled")
-        finishResourceShutdown()
-    }
-
-    /// Tear down after the session owner has revoked the primary DRM device.
-    /// Device close is the terminal kernel lifetime barrier when an atomic
-    /// disable cannot complete; it replaces the old process-lifetime leak.
-    package func shutdownAfterDrmDeviceLoss() {
-        precondition(drmDevice.isRevoked)
-        logRendererDrm("shutdown: DRM device revoked; releasing renderer resources")
-        renderer.waitForGpuIdle()
-        renderSyncsAwaitingGpuCompletion.removeAll()
-        releaseBindingsAfterDrmDeviceLoss()
-        finishResourceShutdown()
-    }
-
-    /// Stop every renderer-owned DRM object from issuing further ioctls. The
-    /// composition root calls this immediately before returning the fd to
-    /// libseat; object ownership itself remains intact until close has ended the
-    /// kernel's scanout references.
-    package func revokeDrmDevice() {
-        drmDevice.revoke()
-    }
-
-    private func finishResourceShutdown() {
-        renderer.presenter = nil
-        renderer.shutdownRenderResources()
-        primaryPlaneFormats.removeAll()
-        scanoutCandidates.removeAll()
-        lastScanoutDecision.removeAll()
-        scanoutEligibilityChangeCount = 0
-        cursorPresentDirty.removeAll()
-        forcedPresentOutputIDs.removeAll()
-        cursorPixels = []
-        scanoutSurfaces.reset()
-        for buffer in clientScanoutBuffers.values { buffer.destroy() }
-        clientScanoutBuffers.removeAll()
-        gbmBox = nil
-        logRendererDrm("shutdown: complete")
+        for outputID in bindings.keys { core.detachOutputGeometry(outputID: outputID) }
+        logRendererDrm("released")
     }
 }

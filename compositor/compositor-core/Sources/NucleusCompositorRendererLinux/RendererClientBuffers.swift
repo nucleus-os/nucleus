@@ -28,7 +28,6 @@ extension DRMScanoutPresenter: RendererPresenter {
             return
         }
         clientScanoutBuffers[buffer.iosurfaceID] = ClientScanoutBuffer.retain(
-            device: drmDevice,
             gemTable: gemHandleTable,
             fd: buffer.fd,
             width: buffer.width,

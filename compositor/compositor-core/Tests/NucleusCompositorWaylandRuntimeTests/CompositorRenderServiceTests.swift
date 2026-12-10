@@ -5,6 +5,9 @@ import Testing
 @testable import NucleusCompositorWaylandRuntime
 
 @MainActor
+final class SpyTimeline: RenderSyncobjTimeline {}
+
+@MainActor
 final class RenderServiceSpy: CompositorRenderService {
     struct ShmSnapshot: Equatable {
         var previousIOSurfaceID: UInt32
@@ -21,7 +24,7 @@ final class RenderServiceSpy: CompositorRenderService {
     var gammaRamp: RenderGammaRamp?
     var clearedOutputID: UInt64?
     var forcedOutputIDs: [UInt64] = []
-    var destroyedTimelineHandles: [UInt32] = []
+    var importedTimelineDescriptors: [Int32] = []
     var dmabufCapture: RenderDmabufCapture?
     var releasedSnapshotHandles: [UInt64] = []
     var capturedSnapshotIOSurfaceIDs: [UInt32] = []
@@ -93,12 +96,9 @@ final class RenderServiceSpy: CompositorRenderService {
         forcedOutputIDs.append(outputID)
     }
 
-    func importSyncobjTimeline(fd: Int32) -> UInt32? {
-        UInt32(bitPattern: fd)
-    }
-
-    func destroySyncobjTimeline(handle: UInt32) {
-        destroyedTimelineHandles.append(handle)
+    func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
+        importedTimelineDescriptors.append(fd)
+        return SpyTimeline()
     }
 
     func beginCaptureOutput(
@@ -214,11 +214,13 @@ final class RenderServiceSpy: CompositorRenderService {
                 stride: 8,
                 pixels: [10, 20, 30, 40, 50, 60, 70, 80]))
 
+    let acquireTimeline = SpyTimeline()
+    let releaseTimeline = SpyTimeline()
     let importRequest = RouterSurfaceSceneDriver.renderDmabufImport(
         previousIOSurfaceID: 38,
         attrs: attrs,
-        acquire: SyncPoint(handle: 101, point: 102),
-        release: SyncPoint(handle: 201, point: 202))
+        acquire: RenderSyncPoint(timeline: acquireTimeline, point: 102),
+        release: RenderSyncPoint(timeline: releaseTimeline, point: 202))
     #expect(spy.importDmabuf(importRequest) == 42)
     #expect(
         spy.dmabufImport
@@ -234,8 +236,8 @@ final class RenderServiceSpy: CompositorRenderService {
                     RenderDmabufPlane(
                         fd: secondPipe[0], offset: 8, stride: 1_280),
                 ],
-                acquire: RenderSyncPoint(handle: 101, point: 102),
-                release: RenderSyncPoint(handle: 201, point: 202)))
+                acquire: RenderSyncPoint(timeline: acquireTimeline, point: 102),
+                release: RenderSyncPoint(timeline: releaseTimeline, point: 202)))
 
     #expect(driver.dmabufImport(attrs))
     #expect(
@@ -276,9 +278,8 @@ final class RenderServiceSpy: CompositorRenderService {
                 blue: [5, 6]))
     driver.gammaClear(output: nil)
     #expect(spy.clearedOutputID == 0)
-    #expect(driver.importSyncobjTimeline(fd: 17) == 17)
-    driver.destroySyncobjTimeline(handle: 88)
-    #expect(spy.destroyedTimelineHandles == [88])
+    #expect(driver.importSyncobjTimeline(fd: 17) is SpyTimeline)
+    #expect(spy.importedTimelineDescriptors == [17])
 
     let region = RenderCaptureRegion(
         x: 3, y: 5, width: 320, height: 200)

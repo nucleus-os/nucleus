@@ -11,7 +11,7 @@ struct RendererRetirementCoordinatorTests {
 
     private func makeOutput(id: UInt32) -> DrmOutput {
         DrmOutput(
-            device: DrmDeviceLifetime(fileDescriptor: -1),
+            device: DrmDeviceLifetime(adopting: -1) { _ in },
             connectorId: id,
             crtcId: id + 100,
             planeId: id + 200,
@@ -97,7 +97,7 @@ struct RendererRetirementCoordinatorTests {
     }
 
     @Test
-    func headlessSessionLifecycleHandlesHotplugDeviceLossAndLateCallbacks() {
+    func headlessSessionLifecycleHandlesHotplugAndLateCallbacks() {
         let removed = makeOutput(id: 1)
         let replaced = makeOutput(id: 2)
         var removedOwner: ScanoutOwner? = ScanoutOwner()
@@ -152,10 +152,8 @@ struct RendererRetirementCoordinatorTests {
         #expect(acknowledgementCount == 0)
         #expect(disableAttempts == 1)
 
-        // Device loss releases that output's owner and removes it from the next
-        // atomic disable. The still-live output remains retained through retry.
-        removed.noteDeviceLost()
-        #expect(observedRemoved == nil)
+        // A rejected disable keeps both outputs' owners retained through retry.
+        #expect(observedRemoved != nil)
         #expect(observedReplaced != nil)
         result = retireDrmOutputs([removed, replaced]) { disabling in
             disableAttempts += 1
@@ -165,7 +163,8 @@ struct RendererRetirementCoordinatorTests {
         applyPause(result, at: 20)
         #expect(acknowledgementCount == 1)
         #expect(disableAttempts == 2)
-        #expect(disabledConnectorIDs == [[1, 2], [2]])
+        #expect(disabledConnectorIDs == [[1, 2], [1, 2]])
+        #expect(observedRemoved == nil)
         #expect(observedReplaced == nil)
 
         coordinator.noteResume(succeeded: true)

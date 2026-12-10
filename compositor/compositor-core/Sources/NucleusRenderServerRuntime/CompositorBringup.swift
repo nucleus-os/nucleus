@@ -62,14 +62,6 @@ extension CompositorRuntime {
             },
             close: { [weak wayland] in wayland?.closeDevice($0) })
 
-        let primaryFd = drmDevice.primaryPath.withCString {
-            unsafe drmSession.open(path: $0)
-        }
-        guard primaryFd >= 0 else {
-            logRuntime("session: failed to open DRM primary node through the seat")
-            return false
-        }
-
         desktop.server.policy = policyServices.policy
         installShellPolicyPublication()
 
@@ -84,9 +76,19 @@ extension CompositorRuntime {
             logRuntime("render runtime: failed to stat selected render node")
             return false
         }
+        let primaryFd = drmDevice.primaryPath.withCString {
+            unsafe drmSession.open(path: $0)
+        }
+        guard primaryFd >= 0 else {
+            logRuntime("session: failed to open DRM primary node through the seat")
+            return false
+        }
+        // The renderer adopts the primary node at once, and the seat closes it
+        // after the last object using it is released.
         guard
             desktop.backend.bringUp(
                 drmDeviceFd: primaryFd,
+                closeDevice: { [drmSession] _ in drmSession.close() },
                 dmabufMainDevice: renderMainDevice,
                 enableValidation: configuration.enableVulkanValidation,
                 store: desktop.store,
@@ -175,8 +177,8 @@ extension CompositorRuntime {
     /// Tear down in reverse acquisition order. Wayland clients end first, while
     /// the router graph and scene their resources reach are live; retained
     /// Wayland scene resources then retire while their renderer owner is
-    /// live; GPU/scanout state then
-    /// drops before the borrowed DRM master fd, followed by Xwayland, app hosts,
+    /// live; the render runtime then releases, closing the primary node
+    /// through the seat after its last user, followed by Xwayland, app hosts,
     /// and seat/libinput.
     func teardown() async {
         await stopReactor()
@@ -188,19 +190,12 @@ extension CompositorRuntime {
         switch shutdownDisposition {
         case .outputsDisabled:
             logRuntime("shutdown: render runtime")
-            desktop.backend.shutdown()
-            logRuntime("shutdown: DRM session")
-            drmSession.close()
         case .drmDeviceCloseRequired:
-            // Closing the primary device is the terminal kernel lifetime barrier
-            // when an atomic disable failed or exceeded its bounded grace period.
-            // Only then release framebuffer/GBM/Vulkan owners.
-            logRuntime("shutdown: revoking DRM session")
-            desktop.backend.revokeDrmDevice()
-            drmSession.close()
-            logRuntime("shutdown: render runtime after DRM device loss")
-            desktop.backend.shutdownAfterDrmDeviceLoss()
+            // Releasing removes the framebuffers the kernel still scans out,
+            // and closing the primary node ends the rest.
+            logRuntime("shutdown: render runtime with outputs still enabled")
         }
+        desktop.backend.shutdown()
         logRuntime("shutdown: Xwayland")
         desktop.wayland.shutdownXwayland()
         logRuntime("shutdown: app hosts")

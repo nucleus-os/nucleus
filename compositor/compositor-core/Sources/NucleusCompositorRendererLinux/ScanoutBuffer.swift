@@ -1,22 +1,11 @@
-// The live GBM scanout-buffer allocator: create a scanout-capable
-// GBM buffer object in a negotiated modifier, export it as a DMA-BUF, import that as a Vulkan image (with
-// the scanout usage Graphite render-target wrapping requires), and package the
-// coupled GBM ↔ Vulkan ↔ KMS lifetimes into `OutputBufferOwner`. The renderer
-// composites into this buffer before DrmOutput submits it for scanout.
+// A GBM buffer object imported as a Vulkan render target. The renderer
+// composites into it; a KMS framebuffer over its planes scans it out, and a
+// virtual output reads it back.
 //
-// LIFETIME CONTRACT (mirrors `OutputBufferOwner`'s reverse-order teardown):
-//   - The GBM BO owns the physical scanout memory. It outlives the Vulkan image
-//     (which only imports the BO's exported dmabuf fd as dedicated memory) and the
-//     KMS framebuffer (which references the BO's plane handles).
-//   - Teardown order is fb → image → BO: remove the KMS fb first (it borrows the
-//     BO planes), then drop the Vulkan image+memory, then destroy the BO.
-//   - The entire owner is destroyed BEFORE the Graphite context — a Skia surface
-//     wrapping the imported image must not outlive its backing, and the image must
-//     not outlive the context that wraps it.
-//
-// The allocator hands back the imported `VkOwned<VkImage>` (moved out) plus the
-// raw BO pointer and the plane layout. The caller packages them into an
-// `OutputBufferOwner` via `makeOwner`, which captures the three destroy verbs.
+// LIFETIME: the buffer object retains its GBM device, and the image retains
+// its Vulkan device; the image imports a dma-buf the buffer exported, so
+// neither depends on the other being alive. A framebuffer over the buffer
+// retains it.
 
 #if canImport(Glibc)
 import Glibc
@@ -40,46 +29,46 @@ package struct GbmPlaneLayout: Equatable, Sendable {
     }
 }
 
-/// The product of a successful GBM scanout allocation + Vulkan import. Carries the
-/// imported Vulkan image (noncopyable — moved into the owner), the raw BO, the
-/// chosen format/modifier, and the per-plane layout. The BO is owned here until
-/// `makeOwner` packages it; on the failure paths inside `allocate` the BO is
-/// destroyed before returning nil.
-///
-/// This is an internal allocation detail of `DRMScanoutPresenter`, not a
-/// presentation backend or cross-module ownership surface.
-@unsafe struct DRMScanoutBufferAllocation: ~Copyable {
-    /// The imported scanout image. `consuming`-moved into the `OutputBufferOwner`.
-    package var image: VkOwned<VkImage>
-    /// The raw `gbm_bo*`. Owned here; destroyed by the owner's `destroyBuffer`.
-    package let bo: OpaquePointer
-    package let width: UInt32
-    package let height: UInt32
-    package let drmFormat: UInt32
-    package let modifier: UInt64
-    package let planes: [GbmPlaneLayout]
-    /// A dup'd dmabuf fd kept for a possible KMS import path, or -1 when none was
-    /// retained (the import consumed the original fd). The owner closes it if >= 0.
-    package let keptDmaBufFd: Int32
+/// A GBM buffer object and the Vulkan image imported from it.
+@safe final class ScanoutBuffer {
+    let buffer: GbmBuffer
+    private let image: VkOwnedImageBox
+    let imageHandle: VkImage
+    let width: UInt32
+    let height: UInt32
+    let drmFormat: UInt32
+    let modifier: UInt64
+    let planes: [GbmPlaneLayout]
+    /// A duplicate of the buffer's dma-buf when the allocation kept one, else
+    /// -1. Closed with the buffer.
+    let keptDmaBufFd: Int32
 
-    package init(
-        image: consuming VkOwned<VkImage>,
-        bo: OpaquePointer,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        modifier: UInt64,
-        planes: [GbmPlaneLayout],
-        keptDmaBufFd: Int32
+    private init(
+        buffer: GbmBuffer, image: consuming VkOwned<VkImage>, width: UInt32, height: UInt32,
+        drmFormat: UInt32, modifier: UInt64, planes: [GbmPlaneLayout], keptDmaBufFd: Int32
     ) {
-        unsafe self.image = image
-        unsafe self.bo = bo
-        unsafe self.width = width
-        unsafe self.height = height
-        unsafe self.drmFormat = drmFormat
-        unsafe self.modifier = modifier
-        unsafe self.planes = planes
-        unsafe self.keptDmaBufFd = keptDmaBufFd
+        self.buffer = buffer
+        unsafe self.imageHandle = image.handle
+        self.image = unsafe VkOwnedImageBox(consuming: image)
+        self.width = width
+        self.height = height
+        self.drmFormat = drmFormat
+        self.modifier = modifier
+        self.planes = planes
+        self.keptDmaBufFd = keptDmaBufFd
+    }
+
+    deinit {
+        if keptDmaBufFd >= 0 { close(keptDmaBufFd) }
+    }
+
+    /// A KMS framebuffer over this buffer's planes, retaining it.
+    func makeFramebuffer(device: DrmDeviceLifetime) -> DrmFramebuffer? {
+        DrmFramebuffer(
+            device: device, handleOwner: buffer, width: width, height: height,
+            pixelFormat: drmFormat, handles: planes.map(\.handle),
+            pitches: planes.map(\.stride), offsets: planes.map(\.offset),
+            modifiers: planes.map { _ in modifier })
     }
 
     /// What the buffer is for, which fixes its GBM usage flags. Scanout-capable
@@ -87,7 +76,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
     /// render node has neither, so the fixture (and any GPU-only consumer)
     /// allocates `renderableOnly`, which the GBM/Vulkan round-trip still
     /// exercises.
-    package enum Usage {
+    enum Usage {
         /// `GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING` — the live presentation buffer.
         case scanout
         /// `GBM_BO_USE_RENDERING` — GPU-only, no KMS master needed.
@@ -101,12 +90,12 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         }
     }
 
-    /// Allocate a BO on `gbmDevice` in one of `modifiers`, export it as a
+    /// Allocate a buffer object on `gbm` in one of `modifiers`, export it as a
     /// dmabuf, and import it as a Vulkan render target. `modifiers` is the
     /// negotiated list — the layouts every consumer of the buffer takes — and
     /// must not be empty: the driver never picks a layout on its own, since its
     /// free choice can be one the renderer cannot import. Returns nil (after
-    /// destroying any allocated BO) on failure.
+    /// releasing any allocated buffer object) on failure.
     ///
     /// SINGLE-FD ASSUMPTION: `gbm_bo_get_fd` exports one fd covering the whole BO;
     /// for the single-plane XRGB8888 scanout buffer every plane shares it. A
@@ -115,8 +104,8 @@ package struct GbmPlaneLayout: Equatable, Sendable {
     ///
     /// `keepDmaBufFdForKms`: when true, `dup()` the exported fd before the import
     /// consumes it, so a KMS `drmModeAddFB2WithModifiers` import remains possible.
-    package static func allocate(
-        gbmDevice: OpaquePointer,
+    static func allocate(
+        gbm: GbmDeviceLifetime,
         drmFormat: UInt32,
         width: UInt32,
         height: UInt32,
@@ -124,30 +113,31 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         usage: Usage,
         device: VulkanDeviceLifetime,
         keepDmaBufFdForKms: Bool = false
-    ) -> DRMScanoutBufferAllocation? {
+    ) -> ScanoutBuffer? {
         guard width > 0,
             height > 0,
             !modifiers.isEmpty,
             let modifierCount = UInt32(exactly: modifiers.count)
         else { return nil }
         // a. Allocate the BO in one of the negotiated modifiers.
-        let bo = modifiers.withUnsafeBufferPointer { mods in
+        let created = modifiers.withUnsafeBufferPointer { mods in
             unsafe gbm_bo_create_with_modifiers2(
-                gbmDevice, width, height, drmFormat,
+                gbm.handle, width, height, drmFormat,
                 mods.baseAddress, modifierCount, usage.gbmFlags)
         }
-        guard let bo = unsafe bo else {
+        guard let created = unsafe created else {
             logRendererDrm(
                 "gbm_bo_create_with_modifiers2 failed errno=\(rendererErrno()) "
                     + "format=\(drmFourccName(drmFormat)) modifiers=\(modifiers.count)")
             return nil
         }
+        let buffer = unsafe GbmBuffer(adopting: created, device: gbm)
+        let bo = unsafe buffer.handle
 
         // b. Read the plane layout + modifier, then export the dmabuf fd.
         let planeCount = unsafe Int(gbm_bo_get_plane_count(bo))
         guard (1...3).contains(planeCount) else {
             logRendererDrm("GBM BO reported unsupported plane count=\(planeCount)")
-            unsafe gbm_bo_destroy(bo)
             return nil
         }
         var planes: [GbmPlaneLayout] = []
@@ -167,7 +157,6 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         guard modifiers.contains(importModifier) else {
             logRendererDrm(
                 "GBM chose modifier \(importModifier) outside the negotiated list")
-            unsafe gbm_bo_destroy(bo)
             return nil
         }
 
@@ -175,7 +164,6 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         let exportedFd = unsafe gbm_bo_get_fd(bo)
         guard exportedFd >= 0 else {
             logRendererDrm("gbm_bo_get_fd failed errno=\(rendererErrno())")
-            unsafe gbm_bo_destroy(bo)
             return nil
         }
 
@@ -186,7 +174,6 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             guard keptFd >= 0 else {
                 logRendererDrm("dup of GBM DMA-BUF failed errno=\(rendererErrno())")
                 close(exportedFd)
-                unsafe gbm_bo_destroy(bo)
                 return nil
             }
         } else {
@@ -215,63 +202,17 @@ package struct GbmPlaneLayout: Equatable, Sendable {
                 "Vulkan DMA-BUF import failed modifier=\(importModifier) planes=\(planeCount)")
             // `exportedFd` is already closed by the importer's cleanup; only the KMS dup is ours.
             if keptFd >= 0 { close(keptFd) }
-            unsafe gbm_bo_destroy(bo)
             return nil
         }
 
-        // d. Hand back the result; the BO is owned by the caller until packaged.
-        return unsafe DRMScanoutBufferAllocation(
+        return unsafe ScanoutBuffer(
+            buffer: buffer,
             image: image,
-            bo: bo,
             width: width,
             height: height,
             drmFormat: drmFormat,
             modifier: importModifier,
             planes: planes,
             keptDmaBufFd: keptFd)
-    }
-
-    /// Package the three coupled lifetimes into an `OutputBufferOwner`. Consumes
-    /// `self`: the BO, the imported image, and the optional KMS fb move into the
-    /// owner's destroy closures, run in reverse order (fb → image → BO) on deinit.
-    ///
-    /// The `~Copyable` `VkOwned<VkImage>` cannot be captured by an `@escaping`
-    /// closure directly, so it is boxed in a reference type whose deinit (or an
-    /// explicit nil-out) drops the image. The KMS framebuffer (also `~Copyable`)
-    /// is taken by raw fb id + device fd so its removal is a plain `drmModeRmFB`
-    /// closure rather than moving the noncopyable owner in.
-    consuming func makeOwner(
-        framebufferDevice: DrmDeviceLifetime? = nil,
-        framebufferId: UInt32 = 0
-    ) -> OutputBufferOwner {
-        let bo = unsafe self.bo
-        let keptFd = unsafe self.keptDmaBufFd
-        let w = unsafe self.width
-        let h = unsafe self.height
-        // Move the noncopyable image into a class box the closure can capture and
-        // release. `VkOwned.deinit` frees the image + its imported memory.
-        let imageBox = unsafe VkOwnedImageBox(consuming: self.image)
-
-        let fbId = framebufferId
-
-        return OutputBufferOwner(
-            width: w,
-            height: h,
-            destroyFramebuffer: {
-                // No-op when no fb was created (render node has no DRM master).
-                if fbId != 0,
-                    let fd = framebufferDevice?.availableFileDescriptor
-                {
-                    _ = drmModeRmFB(fd, fbId)
-                }
-            },
-            destroyImage: {
-                // Dropping the box runs `VkOwned.deinit` → destroys image + memory.
-                imageBox.release()
-            },
-            destroyBuffer: {
-                if keptFd >= 0 { close(keptFd) }
-                unsafe gbm_bo_destroy(bo)
-            })
     }
 }
