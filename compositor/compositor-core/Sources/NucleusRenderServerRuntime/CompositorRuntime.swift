@@ -130,11 +130,16 @@ final class CompositorRuntime {
             high: UInt64(arc4random()) << 32 | UInt64(arc4random()),
             low: UInt64(arc4random()) << 32 | UInt64(arc4random()))
         self.readinessReporter = readinessReporter
-        let desktop = Desktop(
-            defaultScale: configuration.outputScale,
-            waylandDiagnostics: WaylandRuntimeDiagnostics(
-                traceProtocolEffects: configuration.traceProtocol),
-            makeBackend: { server, _ in DRMOutputBackend(server: server) })
+        guard
+            let desktop = Desktop(
+                defaultScale: configuration.outputScale,
+                waylandDiagnostics: WaylandRuntimeDiagnostics(
+                    traceProtocolEffects: configuration.traceProtocol),
+                makeBackend: { server, _ in DRMOutputBackend(server: server) })
+        else {
+            close(exitSignalFD)
+            return nil
+        }
         desktop.traceFrameDemand = configuration.traceDrmDemand
         self.desktop = desktop
         policyServices = CompositorPolicyServices(

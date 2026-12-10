@@ -6,73 +6,71 @@ private struct AwaitingLockedFrame {
     var threshold: UInt64
 }
 
+/// The session lock's security state: whether the session is locked, which
+/// surfaces it lets through, and when every output has presented a locked
+/// frame. `RouterSessionLockDriver` arms and disarms it as the protocol
+/// object reports, and sequences the rest of the graph around it.
 @MainActor
 final class SessionLockGate {
-    private unowned let host: RouterHost
+    private let server: NucleusCompositorServer
     private var active = false
     private var lockedSent = false
     private var awaiting: [AwaitingLockedFrame] = []
 
-    init(host: RouterHost) {
-        self.host = host
+    init(server: NucleusCompositorServer) {
+        self.server = server
     }
 
+    /// Arm the gate and ask every output for a locked frame.
     func begin() {
-        // Retained pre-lock client pixels are forbidden once the security gate
-        // activates, even though render-time context filtering would hide them.
-        host.feeder?.sessionLocked()
         active = true
         lockedSent = false
         awaiting.removeAll(keepingCapacity: true)
 
-        for display in host.server.layout.displays {
+        for display in server.layout.displays {
             awaiting.append(
                 AwaitingLockedFrame(
                     outputID: display.id,
                     threshold: display.clock.submittedSerial &+ 1
                 ))
             RenderBridge.requestFrame(
-                server: host.server,
+                server: server,
                 outputId: display.id,
                 reason: .lockTransition)
         }
-
-        host.runtime?.seatDriver.sessionLocked()
-        host.input?.clearPointerFocus()
     }
 
-    func end() {
-        guard active else { return }
+    /// Disarm the gate. Returns false when it was not armed.
+    func end() -> Bool {
+        guard active else { return false }
         active = false
         lockedSent = false
         awaiting.removeAll(keepingCapacity: true)
-        host.runtime?.seatDriver.sessionUnlocked()
         requestFrameOnEveryOutput()
+        return true
     }
 
-    func surfaceMapped(surfaceID: UInt64) {
-        guard active, surfaceID != 0, isLockSurface(surfaceID: surfaceID) else { return }
-        if let seatDriver = host.runtime?.seatDriver, seatDriver.focusedSurfaceId == 0 {
-            seatDriver.setKeyboardFocus(toSurfaceId: UInt32(truncatingIfNeeded: surfaceID))
-        }
-        requestFrameOnEveryOutput()
+    /// Whether `surfaceID` is a lock surface the armed gate admits.
+    func admitsMappedLockSurface(surfaceID: UInt64) -> Bool {
+        active && surfaceID != 0 && isLockSurface(surfaceID: surfaceID)
     }
 
-    func noteOutputPresented(outputID: UInt64) {
-        guard active, !lockedSent else { return }
-        guard let display = host.server.layout.display(id: outputID) else { return }
+    /// Note that `outputID` presented. Returns true once, when every output
+    /// has presented a locked frame and the `locked` event is due.
+    func noteOutputPresented(outputID: UInt64) -> Bool {
+        guard active, !lockedSent else { return false }
+        guard let display = server.layout.display(id: outputID) else { return false }
         let acked = display.clock.presentedSerial
-        let live = Set(host.server.layout.displays.map(\.id))
+        let live = Set(server.layout.displays.map(\.id))
 
         awaiting.removeAll { entry in
             (entry.outputID == outputID && acked >= entry.threshold)
                 || !live.contains(entry.outputID)
         }
 
-        if awaiting.isEmpty {
-            lockedSent = true
-            host.runtime?.sessionLock.currentLock?.emitLocked()
-        }
+        guard awaiting.isEmpty else { return false }
+        lockedSent = true
+        return true
     }
 
     func blocksSurface(surfaceID: UInt64) -> Bool {
@@ -83,14 +81,14 @@ final class SessionLockGate {
 
     func isActive() -> Bool { active }
 
-    private func requestFrameOnEveryOutput() {
+    func requestFrameOnEveryOutput() {
         RenderBridge.requestFrame(
-            server: host.server,
+            server: server,
             outputId: 0, reason: .lockTransition)
     }
 
     private func isLockSurface(surfaceID: UInt64) -> Bool {
-        host.runtime?.windowDriver.windowSource(
-            forSurfaceId: UInt32(truncatingIfNeeded: surfaceID)) == WindowSource.lock.rawValue
+        server.windows.window(bySurfaceObjectId: UInt32(truncatingIfNeeded: surfaceID))?.source
+            == .lock
     }
 }

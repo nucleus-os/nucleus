@@ -23,7 +23,7 @@ protocol XdgForeignDelegate: AnyObject {
 /// importer resources share it; their vtables route to the right handlers.
 @MainActor
 @safe final class XdgForeignBinding {
-    unowned let foreign: XdgForeign
+    let foreign: XdgForeign
     init(_ foreign: XdgForeign) { self.foreign = foreign }
 }
 
@@ -126,7 +126,7 @@ extension XdgForeignBinding: ZxdgImporterV2Requests {
 @MainActor
 @safe final class ZxdgImported {
     private let resource: WaylandResourceHandle<ZxdgImportedV2Server>
-    private unowned let foreign: XdgForeign
+    private let foreign: XdgForeign
     private weak var parent: WlSurface?
 
     init(

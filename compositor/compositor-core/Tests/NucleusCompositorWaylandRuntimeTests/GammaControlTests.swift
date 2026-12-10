@@ -93,7 +93,7 @@ struct GammaControlTests {
         let ownedDescriptor = OwnedTestFD(descriptor)
         var request = WireBuilder()
         request.message(object: controlID, opcode: 0) { _ in }
-        try client.send(request, fd: ownedDescriptor)
+        try client.send(request, fds: ownedDescriptor)
 
         client.pump()
         #expect(delegate.applied == nil)
@@ -149,7 +149,7 @@ struct GammaControlTests {
         let ownedDescriptor = OwnedTestFD(descriptor)
         var request = WireBuilder()
         request.message(object: controlID, opcode: 0) { _ in }
-        try client.send(request, fd: ownedDescriptor)
+        try client.send(request, fds: ownedDescriptor)
         client.pump()
 
         let deadline = ContinuousClock.now + .seconds(2)

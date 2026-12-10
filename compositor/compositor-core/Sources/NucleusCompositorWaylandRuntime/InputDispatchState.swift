@@ -43,7 +43,7 @@ extension InputDispatch {
 
     /// Clear keyboard focus. Emits wl_keyboard.leave to the prior surface.
     func clearKeyboardFocus() {
-        host.runtime?.seatDriver.setKeyboardFocus(toSurfaceId: 0)
+        graph.seatDriver.setKeyboardFocus(toSurfaceId: 0)
     }
 
     /// Reset keyboard + pointer state on a session (VT) reactivation: stuck modifiers
@@ -52,7 +52,7 @@ extension InputDispatch {
         xkb.updateMask(depressed: 0, latched: 0, locked: 0, group: 0)
         xkb.resetPressedKeys()
         clientPolicy.reset()
-        host.server.events.resetInputState()
+        server.events.resetInputState()
         streamFlags = 0
         leftButtonDown = false
         rightButtonDown = false
@@ -63,13 +63,13 @@ extension InputDispatch {
                 surfaceID: target, depressed: 0, latched: 0, locked: 0, group: 0)
         }
         seatFocus.resetPointerButtons()
-        host.windowManager.endInteractiveGrab()
+        windowManager.endInteractiveGrab()
     }
 
     /// Clear every focus and grab that was authorized by the departing session.
     /// No serial or implicit grab may survive a VT boundary.
     func resetSessionState() {
-        host.server.policy?.cancelActiveGesture()
+        server.policy?.cancelActiveGesture()
         clearPointerFocus()
         clearKeyboardFocus()
         touchGrabs.removeAll(keepingCapacity: true)
@@ -92,7 +92,7 @@ extension InputDispatch {
 
     package func pointerBounds() -> WirePointerBounds {
         var b = WirePointerBounds()
-        if let r = host.server.layout.desktopBounds() {
+        if let r = server.layout.desktopBounds() {
             b.minX = r.x
             b.minY = r.y
             b.maxX = r.maxX - 1
@@ -126,7 +126,7 @@ extension InputDispatch {
 }
 extension InputDispatch: CompositorInputControl {
     func displayWillRemove(hasFallbackDisplay: Bool) {
-        host.server.policy?.cancelActiveGesture()
+        server.policy?.cancelActiveGesture()
         clearPointerFocus()
         if !hasFallbackDisplay { clearKeyboardFocus() }
     }
@@ -136,8 +136,8 @@ extension InputDispatch: CompositorInputControl {
     /// Run a window-menu verb the overlay reported to the shell. Reached from the
     /// shell's overlay-publication conformer through the runtime server's `inputControl`.
     func windowMenuSelected(windowID: UInt64, verb: Int32) {
-        guard windowID != 0, let runtime = host.runtime else { return }
-        let driver = runtime.windowDriver
+        guard windowID != 0 else { return }
+        let driver = graph.windowDriver
         let surfaceID = UInt32(truncatingIfNeeded: driver.rootSurface(forWindowId: windowID))
         switch verb {
         case 0:

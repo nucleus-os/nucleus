@@ -70,8 +70,9 @@ private let maxDisplay: UInt8 = 32
         return true
     }
 
-    func shutdown() {
-        stopListening()
+    /// Releasing the display closes its listen sockets and removes the socket
+    /// and lock files that claim the display number.
+    isolated deinit {
         if abstractFd >= 0 { close(abstractFd) }
         if fsFd >= 0 { close(fsFd) }
         _ = unsafe unlink(fsPath)

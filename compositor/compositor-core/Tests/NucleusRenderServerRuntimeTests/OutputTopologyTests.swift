@@ -27,9 +27,9 @@ private final class Topology {
 
     init() {
         windowManager = WindowManager(server: server)
-        wayland = WaylandRuntime(server: server, windowManager: windowManager)
-        wayland.activateRouter(
-            author: WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() }))
+        wayland = WaylandRuntime(
+            server: server, windowManager: windowManager,
+            author: WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() }))!
         backend = VirtualOutputBackend(server: server, store: store, startNs: 1_000_000_000)
         frameDemand = DisplayFrameDemand(server: server, store: store)
         owner = OutputTopology(

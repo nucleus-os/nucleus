@@ -32,7 +32,7 @@ extension InputDispatch {
         let id = Int32(bitPattern: UInt32(truncatingIfNeeded: event.data0))
         switch event.kind {
         case .touchDown:
-            let hit = routerHitTest(host: host, sx: event.x, sy: event.y)
+            let hit = graph.hitTester.hitTest(sx: event.x, sy: event.y)
             guard hit.surfaceId != 0, !lockBlocks(hit.surfaceId) else { return }
             touchGrabs[id] = TouchGrab(
                 surfaceID: hit.surfaceId,
@@ -42,9 +42,9 @@ extension InputDispatch {
                 surfaceID: hit.surfaceId, timeMsec: msec(event), id: id,
                 x: hit.localX, y: hit.localY)
         case .touchMotion:
-            if host.runtime?.dataDevice.dragActive == true {
-                let hit = routerHitTest(host: host, sx: event.x, sy: event.y)
-                _ = host.runtime?.dataDevice.dragMotion(
+            if graph.dataDevice.dragActive == true {
+                let hit = graph.hitTester.hitTest(sx: event.x, sy: event.y)
+                _ = graph.dataDevice.dragMotion(
                     surfaceID: hit.surfaceId,
                     x: hit.localX,
                     y: hit.localY,
@@ -61,7 +61,7 @@ extension InputDispatch {
             }
             seatDelivery.touchUp(surfaceID: grab.surfaceID, timeMsec: msec(event), id: id)
             if touchGrabs.isEmpty {
-                _ = host.runtime?.dataDevice.dropActiveDrag()
+                _ = graph.dataDevice.dropActiveDrag()
             }
         case .touchFrame:
             for surfaceID in Set(touchGrabs.values.map(\.surfaceID)) {
@@ -72,7 +72,7 @@ extension InputDispatch {
                 seatDelivery.touchCancel(surfaceID: surfaceID)
             }
             touchGrabs.removeAll(keepingCapacity: true)
-            host.runtime?.dataDevice.cancelActiveDrag(
+            graph.dataDevice.cancelActiveDrag(
                 notifySource: true)
         default:
             break
@@ -111,7 +111,7 @@ extension InputDispatch {
             return .pass
         }
 
-        guard let policy = host.server.policy else { return .pass }
+        guard let policy = server.policy else { return .pass }
         let outcome = policy.dispatchKeybind(
             keycode: keycode,
             modifiers: record.flags,
@@ -139,7 +139,7 @@ extension InputDispatch {
     ) {
         switch action {
         case 1, 2, 3:  // launch / toggle_hotkey / dismiss_hotkey
-            host.server.policy?.acceptedShellAction(
+            server.policy?.acceptedShellAction(
                 action: action,
                 configurationIndex: configurationIndex,
                 value: value)
@@ -162,7 +162,7 @@ extension InputDispatch {
                     surfaceId: UInt32(truncatingIfNeeded: surface), command: value)
             }
         case 7:  // backdrop_changed
-            RenderBridge.requestFrame(server: host.server, outputId: 0)
+            RenderBridge.requestFrame(server: server, outputId: 0)
         case 8:  // activate_workspace (value: 1-based index)
             activateWorkspace(index: value)
         case 9:  // move_window_to_workspace (value: 1-based index)

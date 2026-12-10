@@ -183,13 +183,13 @@ struct KeyboardFocusTests {
         scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
         _ = scene.focusEvents()
 
-        scene.graph.host.sessionLockGate.begin()
+        _ = scene.graph.host.runtime.sessionLockDriver.sessionLockBegin()
         #expect(scene.focusEvents() == ["leave \(window.wire)"])
         // While locked an application window cannot take focus.
         scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
         #expect(scene.focusEvents().isEmpty)
 
-        scene.graph.host.sessionLockGate.end()
+        scene.graph.host.runtime.sessionLockDriver.sessionLockEnd()
         #expect(scene.focusEvents() == ["enter \(window.wire)"])
         #expect(scene.server.windows.focusedWindow?.id == window.window.id)
     }

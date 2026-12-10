@@ -7,13 +7,20 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-int swift_wayland_test_send_fd(
-    int socket_fd, const void *bytes, size_t byte_count, int passed_fd) {
-    if (socket_fd < 0 || passed_fd < 0 || bytes == NULL || byte_count == 0) {
+enum { max_passed_fds = 28 };
+
+int swift_wayland_test_send_fds(
+    int socket_fd, const void *bytes, size_t byte_count,
+    const int *passed_fds, size_t fd_count) {
+    if (socket_fd < 0 || bytes == NULL || byte_count == 0 || passed_fds == NULL
+        || fd_count == 0 || fd_count > max_passed_fds) {
         return EINVAL;
     }
+    for (size_t index = 0; index < fd_count; index++) {
+        if (passed_fds[index] < 0) return EINVAL;
+    }
 
-    char control[CMSG_SPACE(sizeof(int))];
+    char control[CMSG_SPACE(sizeof(int) * max_passed_fds)];
     memset(control, 0, sizeof(control));
 
     struct iovec iov = {
@@ -25,14 +32,14 @@ int swift_wayland_test_send_fd(
     message.msg_iov = &iov;
     message.msg_iovlen = 1;
     message.msg_control = control;
-    message.msg_controllen = sizeof(control);
+    message.msg_controllen = CMSG_SPACE(sizeof(int) * fd_count);
 
     struct cmsghdr *header = CMSG_FIRSTHDR(&message);
     if (header == NULL) return EINVAL;
     header->cmsg_level = SOL_SOCKET;
     header->cmsg_type = SCM_RIGHTS;
-    header->cmsg_len = CMSG_LEN(sizeof(int));
-    memcpy(CMSG_DATA(header), &passed_fd, sizeof(passed_fd));
+    header->cmsg_len = CMSG_LEN(sizeof(int) * fd_count);
+    memcpy(CMSG_DATA(header), passed_fds, sizeof(int) * fd_count);
 
     ssize_t sent;
     do {

@@ -1,11 +1,52 @@
-// Runtime-owned holder for the live Wayland router and its services. Every object
-// that needs graph access receives this context explicitly from `WaylandRuntime`.
+// The compositor model the router graph drives, and the composition root that
+// owns the graph and the subsystems built on it.
+//
+// Ownership runs one way. `RouterHost` owns the model, the router graph
+// (`WaylandRouterRuntime`), and the input and Xwayland subsystems, which
+// retain the graph they are built on. The graph's drivers retain the model and
+// the siblings they are built from; a subsystem that comes up later reaches
+// them only through the weak references the root attaches, which read nil once
+// it is gone.
 
 import Glibc
-package import NucleusCompositorServer
-package import NucleusCompositorWindowManager
+internal import NucleusCompositorServer
+internal import NucleusCompositorWindowManager
+internal import NucleusCompositorWindowScene
 import NucleusDiagnostics
 import WaylandServer
+
+/// The compositor state every part of the router graph reads: the window
+/// model, the window manager, and the router's own shared state. It retains
+/// nothing that is built on it.
+@MainActor
+final class RouterModel {
+    let server: NucleusCompositorServer
+    let windowManager: WindowManager
+    let diagnostics: WaylandRuntimeDiagnostics
+    /// Window-manager layout changes waiting for their clients, applied at the
+    /// next latch once ready.
+    let transactions = WindowTransactions()
+    let pointerCursorSurface: PointerCursorSurface
+    /// Whether the session is locked, and which surfaces it lets through.
+    let sessionLockGate: SessionLockGate
+
+    init(
+        server: NucleusCompositorServer,
+        windowManager: WindowManager,
+        diagnostics: WaylandRuntimeDiagnostics = WaylandRuntimeDiagnostics()
+    ) {
+        self.server = server
+        self.windowManager = windowManager
+        self.diagnostics = diagnostics
+        pointerCursorSurface = PointerCursorSurface(server: server)
+        sessionLockGate = SessionLockGate(server: server)
+    }
+
+    func traceProtocol(_ message: String) {
+        guard diagnostics.traceProtocolEffects else { return }
+        NucleusLogger(subsystem: "wayland-protocol").debug(message)
+    }
+}
 
 @MainActor
 package final class RouterHost {
@@ -14,77 +55,62 @@ package final class RouterHost {
         "zwlr_virtual_pointer_manager_v1",
         "zwp_virtual_keyboard_manager_v1",
     ]
-    /// The model the router graph drives. The graph owns its dependencies,
-    /// so clients' destroy handlers reach them however the owner is released.
-    let server: NucleusCompositorServer
-    let windowManager: WindowManager
-    let diagnostics: WaylandRuntimeDiagnostics
 
-    /// The live router, nil before compositor bring-up constructs it.
-    var router: NucleusWaylandRouter?
-
-    /// The scene feeder (drives `WindowSceneAuthor` from the Swift window
-    /// model). nil before router activation constructs it; the latch publishes
-    /// through it.
-    var feeder: SceneFeeder?
-
-    /// The constructed router graph (every protocol impl + driver), held here for
-    /// the compositor's lifetime. nil before compositor bring-up.
-    var runtime: WaylandRouterRuntime?
-
-    /// The Xwayland integration manager (display sockets + subprocess + in-process
-    /// XWM). nil until the reactor loop brings it up; reached by the router's reverse
-    /// xwayland crossings (configure, set_serial) to drive the live XWM.
-    var xwaylandHost: XwaylandHost?
-
+    let model: RouterModel
+    /// The router graph: every protocol implementation and driver.
+    let runtime: WaylandRouterRuntime
     /// Input routing: the keymap, the pointer and keyboard model, and
     /// delivery. Nil until input is configured; every input source feeds it.
-    var input: InputDispatch?
+    private(set) var input: InputDispatch?
     /// The input devices: the libseat session, libinput, and udev. Nil
-    /// before the seat opens; the loop's seat and libinput handlers drive it
-    /// and the DRM bring-up borrows its seat for device opens.
-    var inputHost: InputHost?
-    var xwaylandClientID: WaylandClientID?
+    /// before the seat opens.
+    private(set) var inputHost: InputHost?
+    /// The Xwayland integration: display sockets, the X server, and the
+    /// window manager. Nil until it is brought up.
+    private(set) var xwaylandHost: XwaylandHost?
     private var trustedSyntheticInputClient: WaylandManagedClient?
 
-    lazy var sessionLockGate = SessionLockGate(host: self)
-    /// Window-manager layout changes waiting for their clients, applied at the
-    /// next latch once ready.
-    let transactions = WindowTransactions()
-    lazy var pointerCursorSurface = PointerCursorSurface(server: server)
+    var server: NucleusCompositorServer { model.server }
 
-    private var presentationSequence: UInt64 = 0
-
-    package init(
-        server: NucleusCompositorServer,
-        windowManager: WindowManager,
-        diagnostics: WaylandRuntimeDiagnostics = WaylandRuntimeDiagnostics()
-    ) {
-        self.server = server
-        self.windowManager = windowManager
-        self.diagnostics = diagnostics
+    init?(model: RouterModel, author: WindowSceneAuthor) {
+        self.model = model
+        var filter: ((WaylandClientID, String) -> Bool)?
+        guard
+            let runtime = WaylandRouterRuntime(
+                author: author, model: model,
+                allowsGlobal: { client, interface in filter?(client, interface) ?? false })
+        else { return nil }
+        self.runtime = runtime
+        filter = { [weak self] client, interface in
+            self?.allowsGlobal(client: client, interfaceName: interface) ?? false
+        }
     }
 
     /// Destroys every connected client while the graph their resources'
     /// destroy handlers reach is alive. Idempotent.
     func disconnectClients() {
-        router?.display.destroyClients()
+        runtime.router.display.destroyClients()
     }
 
-    func traceProtocol(_ message: String) {
-        guard diagnostics.traceProtocolEffects else { return }
-        NucleusLogger(subsystem: "wayland-protocol").debug(message)
+    /// Start routing input through `input`, or stop with nil.
+    func attach(input: InputDispatch?) {
+        self.input = input
+        runtime.attach(input: input)
+        input?.attach(inputHost: inputHost)
+        input?.attach(xwayland: xwaylandHost)
     }
 
-    package func install(_ runtime: WaylandRouterRuntime) {
-        self.runtime = runtime
-        router = runtime.router
-        feeder = runtime.feeder
+    /// Adopt the input devices, or release them with nil.
+    func attach(inputHost: InputHost?) {
+        self.inputHost = inputHost
+        input?.attach(inputHost: inputHost)
     }
 
-    func nextPresentationSequence() -> UInt64 {
-        presentationSequence &+= 1
-        return presentationSequence
+    /// Adopt the running Xwayland integration, or release it with nil.
+    func attach(xwayland: XwaylandHost?) {
+        xwaylandHost = xwayland
+        runtime.attach(xwayland: xwayland)
+        input?.attach(xwayland: xwayland)
     }
 
     func allowsGlobal(
@@ -98,16 +124,15 @@ package final class RouterHost {
         // Xwayland's protocol is scoped to one client; everything else is
         // visible unless the client connected through a security context.
         guard interfaceName == Self.xwaylandOnlyGlobal else {
-            return runtime?.securityContext.allows(
-                client: client, interface: interfaceName) ?? true
+            return runtime.securityContext.allows(client: client, interface: interfaceName)
         }
-        return client == xwaylandClientID
+        return client == xwaylandHost?.clientID
     }
 
     func installTrustedSyntheticInputClient(fileDescriptor: Int32) -> Bool {
         revokeTrustedSyntheticInputClient()
         guard
-            let client = runtime?.router.display.createManagedClient(
+            let client = runtime.router.display.createManagedClient(
                 fd: fileDescriptor)
         else {
             _ = close(fileDescriptor)
@@ -123,7 +148,3 @@ package final class RouterHost {
         client?.destroy()
     }
 }
-
-// The public verbs the composition root drives against this holder — activation, per-frame authoring,
-// event-loop dispatch, presentation, and the session-lock gate — live on the `WaylandRuntime` facade
-// (WaylandRuntime.swift), the module's only public entry point.

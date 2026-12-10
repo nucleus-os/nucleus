@@ -8,7 +8,7 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class XdgSurface: WlSurfaceRole {
-    unowned let shell: XdgShell
+    let shell: XdgShell
     weak var surface: WlSurface?
     private let resource: WaylandResourceHandle<XdgSurfaceServer>
     private let wmBaseResource: WaylandResourceHandle<XdgWmBaseServer>

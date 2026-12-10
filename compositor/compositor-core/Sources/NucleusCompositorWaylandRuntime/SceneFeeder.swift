@@ -34,7 +34,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
 
     /// A closed window's scene, fading out over a snapshot of its content.
     private struct Departure {
-        let snapshotHandle: UInt64?
+        /// Released with the departure, after its layers are removed.
+        let snapshot: RenderSnapshot?
         let outputID: UInt64?
     }
 
@@ -43,8 +44,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// the compositor-root hosting; the feeder supplies only the surface id,
     /// geometry, content, and order.
     private let author: WindowSceneAuthor
-    private unowned let host: RouterHost
-    private var server: NucleusCompositorServer { host.server }
+    private let model: RouterModel
+    private var server: NucleusCompositorServer { model.server }
     private let injectedRenderService: (any CompositorRenderService)?
     private var reportedAuthorFailures: Set<String> = []
 
@@ -54,7 +55,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     private var departedEarly: Set<UInt64> = []
     /// Snapshots covering a window's content through a resize, by root
     /// surface id, until they dissolve into the client's new content.
-    private var resizeSnapshots: [UInt32: UInt64] = [:]
+    private var resizeSnapshots: [UInt32: RenderSnapshot] = [:]
     /// Windows mapped since the last flush, which open with a fade.
     private var opening: Set<WindowID> = []
     /// Minimized windows still animating out, by window id, with their root
@@ -72,11 +73,11 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
 
     init(
         author: WindowSceneAuthor,
-        host: RouterHost,
+        model: RouterModel,
         renderService: (any CompositorRenderService)? = nil
     ) {
         self.author = author
-        self.host = host
+        self.model = model
         self.injectedRenderService = renderService
     }
 
@@ -142,7 +143,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// lock surfaces. The author-time lock filter is an efficiency measure; the
     /// render-time locked composition (`lockSurfaceContexts`) is the boundary.
     private func sceneWindows() -> [Window] {
-        let locked = host.sessionLockGate.isActive()
+        let locked = model.sessionLockGate.isActive()
         return server.windows.windows.filter {
             $0.surfaceObjectId != 0
                 && ($0.visibleInScene() || minimizing[$0.id] != nil)
@@ -156,7 +157,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func shownRootSurfaceIDs(outputID: UInt64) -> Set<UInt32> {
         guard let output = server.layout.display(id: outputID) else { return [] }
         let occluded = server.fullscreenOccludedWindowIDs()
-        let locked = host.sessionLockGate.isActive()
+        let locked = model.sessionLockGate.isActive()
         let rect = output.logicalRect
         var shown: Set<UInt32> = []
         for window in server.windows.windows
@@ -241,10 +242,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                         try author.beginContentCrossfade(
                             surfaceID: UInt64(surfaceID), snapshotHandle: snapshot.handle)
                     })
-            else {
-                renderService?.releaseSnapshot(snapshot.handle)
-                return false
-            }
+            else { return false }
             releaseResizeSnapshot(surfaceID: surfaceID, overlayReplaced: true)
         }
         // The departing scene shows only the snapshot: stop retaining the
@@ -262,12 +260,8 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                 }
             }
         }
-        guard departed, let key else {
-            if let snapshot { renderService?.releaseSnapshot(snapshot.handle) }
-            return false
-        }
-        departures[key] = Departure(
-            snapshotHandle: snapshot?.handle, outputID: window.currentOutputID)
+        guard departed, let key else { return false }
+        departures[key] = Departure(snapshot: snapshot, outputID: window.currentOutputID)
         publishedOrder = publishedOrder.map { $0 == UInt64(surfaceID) ? key : $0 }
         opening.remove(window.id)
         minimizing[window.id] = nil
@@ -277,11 +271,10 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     }
 
     private func removeDeparture(_ key: UInt64) {
-        guard let departure = departures.removeValue(forKey: key) else { return }
+        guard departures.removeValue(forKey: key) != nil else { return }
         authoring("remove departed window", surfaceID: key) {
             try author.surfaceDestroyed(surfaceID: key)
         }
-        if let handle = departure.snapshotHandle { renderService?.releaseSnapshot(handle) }
         publishedOrder.removeAll { $0 == key }
     }
 
@@ -293,10 +286,9 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         let surfaceID = window.surfaceObjectId
         guard surfaceID != 0, window.visibleInScene(),
             author.scene(for: UInt64(surfaceID)) != nil,
-            let service = renderService,
             let iosurfaceID = compositor?.surface(id: surfaceID)?.renderIosurfaceId,
             iosurfaceID != 0,
-            let snapshot = service.captureSurfaceSnapshot(iosurfaceID: iosurfaceID)
+            let snapshot = renderService?.captureSurfaceSnapshot(iosurfaceID: iosurfaceID)
         else { return }
         guard
             authoring(
@@ -305,25 +297,22 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                     try author.beginContentCrossfade(
                         surfaceID: UInt64(surfaceID), snapshotHandle: snapshot.handle)
                 })
-        else {
-            service.releaseSnapshot(snapshot.handle)
-            return
-        }
+        else { return }
         releaseResizeSnapshot(surfaceID: surfaceID, overlayReplaced: true)
-        resizeSnapshots[surfaceID] = snapshot.handle
+        resizeSnapshots[surfaceID] = snapshot
     }
 
     /// The client's content for the window's new frame landed: the snapshot
     /// covering the old content dissolves into it on the tiling spring.
     func contentLanded(_ window: Window) {
         let surfaceID = window.surfaceObjectId
-        guard let handle = resizeSnapshots[surfaceID] else { return }
+        guard let snapshot = resizeSnapshots[surfaceID] else { return }
         authoring("dissolve resize snapshot", surfaceID: UInt64(surfaceID)) {
             try author.dissolveSnapshot(surfaceID: UInt64(surfaceID), spring: Self.spring) {
-                [weak self] in
-                guard let self, self.resizeSnapshots[surfaceID] == handle else { return }
+                [weak self, weak snapshot] in
+                guard let self, let snapshot, self.resizeSnapshots[surfaceID] === snapshot
+                else { return }
                 self.resizeSnapshots[surfaceID] = nil
-                self.renderService?.releaseSnapshot(handle)
             }
         }
     }
@@ -331,13 +320,12 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// Release the window's resize snapshot. Unless a newer overlay already
     /// replaced it, its overlay is removed too.
     private func releaseResizeSnapshot(surfaceID: UInt32, overlayReplaced: Bool = false) {
-        guard let handle = resizeSnapshots.removeValue(forKey: surfaceID) else { return }
+        guard resizeSnapshots.removeValue(forKey: surfaceID) != nil else { return }
         if !overlayReplaced {
             authoring("remove resize snapshot", surfaceID: UInt64(surfaceID)) {
                 try author.endContentCrossfade(surfaceID: UInt64(surfaceID))
             }
         }
-        renderService?.releaseSnapshot(handle)
     }
 
     /// Direct manipulation takes the window: its frame motion stops at what it
@@ -372,19 +360,6 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func outputRemoved(_ outputID: UInt64) {
         for (key, departure) in departures where departure.outputID == outputID {
             removeDeparture(key)
-        }
-    }
-
-    /// Tear down retained scene state while the renderer service is still
-    /// alive. Compositor shutdown calls this before renderer shutdown so
-    /// snapshot handles retire through their owner.
-    func shutdown() {
-        for key in departures.keys.sorted() { removeDeparture(key) }
-        for window in server.windows.windows where window.surfaceObjectId != 0 {
-            windowUnmapped(surfaceID: window.surfaceObjectId)
-        }
-        for surfaceID in resizeSnapshots.keys.sorted() {
-            releaseResizeSnapshot(surfaceID: surfaceID)
         }
     }
 
@@ -706,7 +681,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     }
 
     func backgroundBlurRegionUpdated(surfaceID: UInt32, region: RegionSnapshot?) {
-        host.traceProtocol(
+        model.traceProtocol(
             "ext-background-effect surface=\(surfaceID) "
                 + "rectangles=\(region?.rectangleCount ?? 0)")
         authoring("update background effect", surfaceID: UInt64(surfaceID)) {
@@ -723,7 +698,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         wholeSurface: Bool
     ) {
         let surfaceID = surface.objectId
-        host.traceProtocol(
+        model.traceProtocol(
             "kde-blur surface=\(surfaceID) whole=\(wholeSurface) "
                 + "rectangles=\(region?.rectangleCount ?? 0)")
         authoring("update KDE blur", surfaceID: UInt64(surfaceID)) {
@@ -739,7 +714,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
 
     func kdeBlurCleared(_ surface: WlSurface) {
         let surfaceID = surface.objectId
-        host.traceProtocol("kde-blur-clear surface=\(surfaceID)")
+        model.traceProtocol("kde-blur-clear surface=\(surfaceID)")
         authoring("clear KDE blur", surfaceID: UInt64(surfaceID)) {
             try author.setBackgroundEffect(
                 surfaceID: UInt64(surfaceID),

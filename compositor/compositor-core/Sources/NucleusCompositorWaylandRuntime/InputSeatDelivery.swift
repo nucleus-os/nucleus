@@ -14,15 +14,15 @@ import WaylandServerC
 
 @MainActor
 final class SeatDelivery {
-    private unowned let host: RouterHost
-    private var seat: WlSeat? { host.runtime?.seat }
+    private let graph: WaylandRouterRuntime
+    private var seat: WlSeat? { graph.seat }
 
-    init(host: RouterHost) {
-        self.host = host
+    init(graph: WaylandRouterRuntime) {
+        self.graph = graph
     }
 
     private func surface(_ id: UInt64) -> WlSurface? {
-        host.runtime?.compositor.surface(id: UInt32(truncatingIfNeeded: id))
+        graph.compositor.surface(id: UInt32(truncatingIfNeeded: id))
     }
 
     private func clientKey(_ surface: WlSurface) -> WaylandClientID? {
@@ -99,8 +99,8 @@ final class SeatDelivery {
 
     /// The active pointer-constraint kind on `surfaceID` (0 none, 1 locked, 2 confined).
     func pointerConstraintKind(surfaceID: UInt64) -> UInt32 {
-        guard let s = surface(surfaceID), let constraints = host.runtime?.pointerConstraints
-        else { return 0 }
+        guard let s = surface(surfaceID) else { return 0 }
+        let constraints = graph.pointerConstraints
         switch constraints.activeConstraintKind(for: s) {
         case .locked: return 1
         case .confined: return 2

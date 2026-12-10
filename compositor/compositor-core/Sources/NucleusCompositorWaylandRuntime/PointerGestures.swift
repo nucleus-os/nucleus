@@ -4,7 +4,7 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class PointerGestureManager: ZwpPointerGesturesV1Requests {
-    private unowned let seat: WlSeat
+    private let seat: WlSeat
     private var swipes = WeakObjectList<PointerSwipeGesture>()
     private var pinches = WeakObjectList<PointerPinchGesture>()
     private var holds = WeakObjectList<PointerHoldGesture>()

@@ -4,15 +4,17 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class TabletManager: ZwpTabletManagerV2Requests {
-    unowned let host: RouterHost
-    private unowned let seat: WlSeat
+    let model: RouterModel
+    private let hitTester: RouterHitTester
+    private let seat: WlSeat
     private var bindings = WeakObjectList<TabletSeatBinding>()
     private var tablets: [TabletDeviceID: TabletDeviceDescriptor] = [:]
     private var pads: [TabletDeviceID: TabletPadDescriptor] = [:]
     private var tools: [TabletToolID: (TabletDeviceID, TabletToolDescriptor)] = [:]
 
-    init(host: RouterHost, seat: WlSeat) {
-        self.host = host
+    init(model: RouterModel, hitTester: RouterHitTester, seat: WlSeat) {
+        self.model = model
+        self.hitTester = hitTester
         self.seat = seat
     }
 
@@ -176,9 +178,9 @@ import WaylandServerDispatch
 
     private func target(for axes: TabletAxes) -> Target? {
         guard let x = axes.x, let y = axes.y else { return nil }
-        let hit = routerHitTest(host: host, sx: x, sy: y)
+        let hit = hitTester.hitTest(sx: x, sy: y)
         guard hit.surfaceId != 0,
-            let surface = host.runtime?.compositor.surface(id: UInt32(hit.surfaceId))
+            let surface = hitTester.compositor.surface(id: UInt32(hit.surfaceId))
         else { return nil }
         return Target(surface: surface, localX: hit.localX, localY: hit.localY)
     }
@@ -545,9 +547,9 @@ import WaylandServerDispatch
             let manager
         else { return }
         guard let surfaceObject = surface?.owner(as: WlSurface.self) else {
-            RenderBridge.requestCursorFrame(server: manager.host.server)
-            manager.host.pointerCursorSurface.clear()
-            manager.host.server.cursor.hide()
+            RenderBridge.requestCursorFrame(server: manager.model.server)
+            manager.model.pointerCursorSurface.clear()
+            manager.model.server.cursor.hide()
             return
         }
         guard surface?.clientID == resource.clientID else { return }
@@ -555,10 +557,10 @@ import WaylandServerDispatch
             request.postError(.role, message: "cursor surface already has an incompatible role")
             return
         }
-        manager.host.pointerCursorSurface.bind(
+        manager.model.pointerCursorSurface.bind(
             surfaceId: surfaceObject.objectId, hotspotX: hotspot_x, hotspotY: hotspot_y)
-        manager.host.pointerCursorSurface.applyCommittedImage(surfaceObject)
-        RenderBridge.requestCursorFrame(server: manager.host.server)
+        manager.model.pointerCursorSurface.applyCommittedImage(surfaceObject)
+        RenderBridge.requestCursorFrame(server: manager.model.server)
     }
 
     private func sendAxes(_ axes: TabletAxes) {

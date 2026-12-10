@@ -54,7 +54,7 @@ extension XdgDecorationManager: ZxdgDecorationManagerV1Requests {
 
 @MainActor
 @safe final class XdgToplevelDecoration {
-    private unowned let manager: XdgDecorationManager
+    private let manager: XdgDecorationManager
     private weak var toplevel: XdgToplevel?
     private let resource: WaylandResourceHandle<ZxdgToplevelDecorationV1Server>
     private var clientRequested: UInt32?

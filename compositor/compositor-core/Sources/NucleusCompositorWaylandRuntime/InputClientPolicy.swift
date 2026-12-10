@@ -18,15 +18,15 @@ enum ClientKeyPolicy {
 
 @MainActor
 final class InputClientPolicy {
-    private unowned let host: RouterHost
+    private let graph: WaylandRouterRuntime
     private let seatDelivery: SeatDelivery
     /// Bitset of evdev keycodes < 128 whose press we translated, so the matching
     /// release is translated identically.
     private var translatedKeysLow: UInt128 = 0
     private var logCount: UInt32 = 0
 
-    init(host: RouterHost, seatDelivery: SeatDelivery) {
-        self.host = host
+    init(graph: WaylandRouterRuntime, seatDelivery: SeatDelivery) {
+        self.graph = graph
         self.seatDelivery = seatDelivery
     }
 
@@ -36,10 +36,10 @@ final class InputClientPolicy {
     /// windows (shell layers, matched app identities) get raw chords; everyone else
     /// gets Command→Control translation.
     func policy(forSurfaceID surfaceID: UInt64) -> ClientKeyPolicy {
-        guard let windowDriver = host.runtime?.windowDriver else { return .nativeCommand }
+        let windowDriver = graph.windowDriver
         let windowID = windowDriver.windowId(forSurfaceId: UInt32(truncatingIfNeeded: surfaceID))
         if windowID == 0 { return .nativeCommand }
-        return host.windowManager.nativeCommandPolicy(windowID: windowID)
+        return graph.model.windowManager.nativeCommandPolicy(windowID: windowID)
             ? .nativeCommand : .commandToControl
     }
 

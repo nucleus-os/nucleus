@@ -6,7 +6,7 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class XdgWmBaseBinding {
-    unowned let shell: XdgShell
+    let shell: XdgShell
     let resource: WaylandResourceHandle<XdgWmBaseServer>
 
     init(

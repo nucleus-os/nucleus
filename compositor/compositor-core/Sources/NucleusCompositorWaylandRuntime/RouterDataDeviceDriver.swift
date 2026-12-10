@@ -21,7 +21,7 @@ import WaylandServerC
 @MainActor
 final class RouterDataDeviceDriver {
     private let compositor: WlCompositor
-    private unowned let server: NucleusCompositorServer
+    private let server: NucleusCompositorServer
 
     init(compositor: WlCompositor, server: NucleusCompositorServer) {
         self.compositor = compositor

@@ -175,9 +175,8 @@ extension CompositorRuntime {
     }
 
     /// Tear down in reverse acquisition order. Wayland clients end first, while
-    /// the router graph and scene their resources reach are live; retained
-    /// Wayland scene resources then retire while their renderer owner is
-    /// live; the render runtime then releases, closing the primary node
+    /// the router graph and scene their resources reach are live; the render
+    /// runtime then releases, closing the primary node
     /// through the seat after its last user, followed by Xwayland, app hosts,
     /// and seat/libinput.
     func teardown() async {
@@ -185,8 +184,6 @@ extension CompositorRuntime {
         revokeShellSession()
         logRuntime("shutdown: Wayland clients")
         desktop.wayland.disconnectClients()
-        logRuntime("shutdown: Wayland scene")
-        desktop.wayland.prepareShutdown()
         switch shutdownDisposition {
         case .outputsDisabled:
             logRuntime("shutdown: render runtime")

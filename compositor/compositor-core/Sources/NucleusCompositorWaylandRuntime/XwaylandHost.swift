@@ -10,10 +10,11 @@
 
 import Glibc
 internal import NucleusCompositorServer
+import WaylandServer
 
 @MainActor
 final class XwaylandHost {
-    private unowned let host: RouterHost
+    private let graph: WaylandRouterRuntime
     private let executablePath: String
     private let traceEnabled: Bool
     private let runtimeDirectory: XwaylandRuntimeDirectory
@@ -23,12 +24,12 @@ final class XwaylandHost {
     private var processActive = false
 
     init(
-        host: RouterHost,
+        graph: WaylandRouterRuntime,
         executablePath: String,
         traceEnabled: Bool,
         runtimeDirectory: XwaylandRuntimeDirectory
     ) {
-        self.host = host
+        self.graph = graph
         self.executablePath = executablePath
         self.traceEnabled = traceEnabled
         self.runtimeDirectory = runtimeDirectory
@@ -53,7 +54,7 @@ final class XwaylandHost {
         guard let d = display, d.isFirstClient(fd) else { return false }
         guard !processActive else { return true }
         let p = XwaylandProcess(
-            host: host,
+            display: graph.router.display,
             executablePath: executablePath,
             runtimeDirectory: runtimeDirectory,
             traceEnabled: traceEnabled)
@@ -77,7 +78,7 @@ final class XwaylandHost {
         guard let p = process else { return }
         let wmFd = p.takeWmFdOnReady()
         guard wmFd >= 0 else { return }
-        guard let x = XwaylandXWM(wmFd: wmFd, host: host) else { return }
+        guard let x = XwaylandXWM(wmFd: wmFd, graph: graph) else { return }
         xwm = x
         x.refreshDesktopState()
     }
@@ -88,16 +89,18 @@ final class XwaylandHost {
     /// Pump XCB events. Returns false on a fatal connection error (drop the token).
     func dispatch() -> Bool { xwm?.dispatchReadable() ?? false }
 
+    /// The Wayland client the X server connected as, while it runs.
+    var clientID: WaylandClientID? { process?.clientID }
+
     /// Re-publish DPI/desktop state after a fractional-scale or layout change.
     func updateScale() { xwm?.refreshDesktopState() }
 
-    func shutdown() {
-        xwm?.shutdown()
+    /// The parts release in reverse order of bring-up: the window manager
+    /// disconnects from the X server before the server is terminated, and the
+    /// display number is given up last.
+    isolated deinit {
         xwm = nil
-        process?.shutdown()
         process = nil
-        processActive = false
-        display?.shutdown()
         display = nil
     }
 }
@@ -117,12 +120,12 @@ extension WaylandRuntime {
             return false
         }
         let xwaylandHost = XwaylandHost(
-            host: host,
+            graph: host.runtime,
             executablePath: executablePath,
             traceEnabled: traceEnabled,
             runtimeDirectory: runtimeDirectory)
         guard xwaylandHost.bringUp() else { return false }
-        host.xwaylandHost = xwaylandHost
+        host.attach(xwayland: xwaylandHost)
         return true
     }
 
@@ -166,8 +169,9 @@ extension WaylandRuntime {
         host.xwaylandHost?.dispatch() ?? false
     }
 
+    /// End X11 support: the window manager disconnects, the X server is
+    /// terminated, and the display number is released.
     package func shutdownXwayland() {
-        host.xwaylandHost?.shutdown()
-        host.xwaylandHost = nil
+        host.attach(xwayland: nil)
     }
 }

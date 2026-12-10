@@ -12,7 +12,8 @@ import WaylandServer
 
 @MainActor
 final class XwaylandProcess {
-    private unowned let host: RouterHost
+    /// The router's display, which Xwayland connects to as a client.
+    private let display: WaylandDisplay
     private let launchConfiguration: XwaylandLaunchConfiguration
     private let runtimeDirectory: XwaylandRuntimeDirectory
     private let traceEnabled: Bool
@@ -28,12 +29,12 @@ final class XwaylandProcess {
     private var nonblock: Int32 { Int32(SOCK_NONBLOCK.rawValue) }
 
     init(
-        host: RouterHost,
+        display: WaylandDisplay,
         executablePath: String,
         runtimeDirectory: XwaylandRuntimeDirectory,
         traceEnabled: Bool
     ) {
-        self.host = host
+        self.display = display
         self.launchConfiguration = XwaylandLaunchConfiguration(
             executablePath: executablePath,
             displayNumber: 0)
@@ -212,14 +213,13 @@ final class XwaylandProcess {
         // descriptor-only and prevents a failed launch from leaving a live
         // server-side Wayland client behind.
         guard
-            let waylandClient = host.runtime?.router.display.createManagedClient(
+            let waylandClient = display.createManagedClient(
                 fd: wlPair[0])
         else {
             terminateFailedSpawn(child)
             return false
         }
         self.waylandClient = waylandClient
-        host.xwaylandClientID = waylandClient.identity
         ownedDescriptors.relinquish(wlPair[0])
 
         // Parent: close child-only ends, keep the WM parent + readiness read.
@@ -272,8 +272,12 @@ final class XwaylandProcess {
         return fd
     }
 
-    func shutdown() {
-        host.xwaylandClientID = nil
+    /// The Wayland client Xwayland connected as, while it runs.
+    var clientID: WaylandClientID? { waylandClient?.identity }
+
+    /// Releasing the process destroys Xwayland's Wayland client, closes the
+    /// pipes, and terminates the X server.
+    isolated deinit {
         waylandClient?.destroy()
         waylandClient = nil
         if displayPipeRd >= 0 {

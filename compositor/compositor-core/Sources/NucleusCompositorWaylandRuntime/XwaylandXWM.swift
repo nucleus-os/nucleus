@@ -27,7 +27,7 @@ private func xwmLog(_ s: String) {
 
 @MainActor
 @safe final class XwaylandXWM {
-    private unowned let host: RouterHost
+    private let graph: WaylandRouterRuntime
     let conn: OpaquePointer
     /// XCB connection fd, polled by the compositor loop (xwayland_xwm token).
     let pollFd: Int32
@@ -53,7 +53,7 @@ private func xwmLog(_ s: String) {
 
     /// Take ownership of `wmFd`, connect via XCB, claim the WM role + EWMH, enable
     /// Composite redirect, and expose the XCB fd. Returns nil on any bring-up failure.
-    init?(wmFd: Int32, host: RouterHost) {
+    init?(wmFd: Int32, graph: WaylandRouterRuntime) {
         guard let c = unsafe xcb_connect_to_fd(wmFd, nil) else {
             close(wmFd)
             return nil
@@ -76,7 +76,7 @@ private func xwmLog(_ s: String) {
         let screen = unsafe screenPtr.pointee
         let interned = unsafe internAllAtoms(c)
 
-        self.host = host
+        self.graph = graph
         unsafe self.conn = c
         self.pollFd = unsafe xcb_get_file_descriptor(c)
         self.rootWindow = screen.root
@@ -98,9 +98,10 @@ private func xwmLog(_ s: String) {
         )
     }
 
-    /// Full teardown. The Xwayland wl connection is a router client (the router
-    /// destroys it on disconnect); this drops the X11 side.
-    func shutdown() {
+    /// Releasing the window manager drops the X11 side: it destroys the paired
+    /// windows and its own, then disconnects xcb. Xwayland's Wayland
+    /// connection is a router client the process owner destroys.
+    isolated deinit {
         for (_, surface) in windowMap {
             destroyPairedWindow(surface)
             dissociate(surface)
@@ -118,7 +119,7 @@ private func xwmLog(_ s: String) {
     }
 
     // ── router driver / window model access ──────────────────────────────────
-    private var driver: RouterXwaylandDriver? { host.runtime?.xwaylandDriver }
+    private var driver: RouterXwaylandDriver? { graph.xwaylandDriver }
 
     // ── bring-up ──────────────────────────────────────────────────────────────
 
@@ -200,7 +201,7 @@ private func xwmLog(_ s: String) {
     func updateScale() { refreshDesktopState() }
 
     private func shellFractionalScale() -> Double {
-        let layout = host.server.layout
+        let layout = graph.model.server.layout
         guard let id = layout.primaryDisplayID(), let display = layout.display(id: id) else {
             return layout.displays.first?.fractionalScale ?? 1.0
         }
@@ -208,7 +209,7 @@ private func xwmLog(_ s: String) {
     }
 
     private func desktopBounds() -> (x: Double, y: Double, w: Double, h: Double) {
-        guard let bounds = host.server.layout.desktopBounds() else { return (0, 0, 0, 0) }
+        guard let bounds = graph.model.server.layout.desktopBounds() else { return (0, 0, 0, 0) }
         return (bounds.x, bounds.y, bounds.width, bounds.height)
     }
 
@@ -238,7 +239,7 @@ private func xwmLog(_ s: String) {
     private func desktopWorkarea() -> (
         x: Double, y: Double, w: Double, h: Double
     ) {
-        let layout = host.server.layout
+        let layout = graph.model.server.layout
         guard !layout.displays.isEmpty else {
             return desktopBounds()
         }
@@ -249,7 +250,7 @@ private func xwmLog(_ s: String) {
         for display in layout.displays {
             let frame = display.logicalRect
             let zones =
-                host.windowManager.layerShellPolicy
+                graph.model.windowManager.layerShellPolicy
                 .recalcZones(outputID: display.id)
                 ?? LayerExclusiveZones()
             let x = frame.x + Double(zones.left)
@@ -277,7 +278,7 @@ private func xwmLog(_ s: String) {
     /// Re-publish the EWMH managed-client lists in the window model's current
     /// back-to-front stacking order, plus the active Xwayland window.
     func refreshClientLists() {
-        let clients = host.windowManager
+        let clients = graph.model.windowManager
             .xwaylandClientXIDs()
         clients.withUnsafeBytes { raw in
             _ = unsafe xcb_change_property(
@@ -293,7 +294,9 @@ private func xwmLog(_ s: String) {
                 UInt32(clamping: clients.count),
                 raw.baseAddress)
         }
-        let active: [UInt32] = [UInt32(truncatingIfNeeded: host.windowManager.activeXwaylandXID())]
+        let active: [UInt32] = [
+            UInt32(truncatingIfNeeded: graph.model.windowManager.activeXwaylandXID())
+        ]
         active.withUnsafeBytes { raw in
             _ = unsafe xcb_change_property(
                 conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), rootWindow,
@@ -361,13 +364,13 @@ private func xwmLog(_ s: String) {
     @discardableResult
     func applyCurrentCursor() -> Bool {
         guard cursorHas else { return false }
-        let cursor = host.server.cursor
+        let cursor = graph.model.server.cursor
         cursor.imageHandle = 0
         cursor.width = cursorW
         cursor.height = cursorH
         cursor.hotSpotX = Int32(cursorHX)
         cursor.hotSpotY = Int32(cursorHY)
-        RenderBridge.requestCursorFrame(server: host.server)
+        RenderBridge.requestCursorFrame(server: graph.model.server)
         return true
     }
 
@@ -436,7 +439,7 @@ private func xwmLog(_ s: String) {
     private func onDestroyNotify(_ ev: UnsafeMutablePointer<xcb_destroy_notify_event_t>) {
         let window = unsafe ev.pointee.window
         guard let surface = windowMap.removeValue(forKey: window) else { return }
-        if host.windowManager.activeXwaylandXID() == UInt64(window) { clearFocus() }
+        if graph.model.windowManager.activeXwaylandXID() == UInt64(window) { clearFocus() }
         destroyPairedWindow(surface)
         dissociate(surface)
         refreshClientLists()
@@ -467,7 +470,7 @@ private func xwmLog(_ s: String) {
         if surface.routerWindowID != 0 {
             driver?.setMapped(windowID: surface.routerWindowID, mapped: false)
         }
-        if unsafe host.windowManager.activeXwaylandXID() == UInt64(ev.pointee.window) {
+        if unsafe graph.model.windowManager.activeXwaylandXID() == UInt64(ev.pointee.window) {
             clearFocus()
         }
         syncWindowNetState(surface)
@@ -572,7 +575,7 @@ private func xwmLog(_ s: String) {
         else { return }
         let d = unsafe ev.pointee.data.data32
         let stateMask = netStateMask(for: [d.1, d.2], atoms)
-        let plan = host.windowManager.xwaylandHandleStateRequest(
+        let plan = graph.model.windowManager.xwaylandHandleStateRequest(
             XwaylandStateRequest(
                 windowID: surface.routerWindowID, action: d.0,
                 stateMask: stateMask.rawValue, sourceIndication: d.3))
@@ -596,11 +599,12 @@ private func xwmLog(_ s: String) {
 
     func setFocus(_ surface: XwaylandSurface) {
         guard surface.routerWindowID != 0 else { return }
-        applyFocusPlan(host.windowManager.xwaylandFocusPlan(windowID: surface.routerWindowID))
+        applyFocusPlan(
+            graph.model.windowManager.xwaylandFocusPlan(windowID: surface.routerWindowID))
     }
 
     func clearFocus() {
-        applyFocusPlan(host.windowManager.xwaylandClearFocusPlan())
+        applyFocusPlan(graph.model.windowManager.xwaylandClearFocusPlan())
     }
 
     private func applyFocusPlan(_ plan: XwaylandFocusPlan) {
@@ -651,7 +655,8 @@ private func xwmLog(_ s: String) {
 
     func closeWindow(_ surface: XwaylandSurface) {
         guard surface.routerWindowID != 0 else { return }
-        switch host.windowManager.xwaylandClosePlan(windowID: surface.routerWindowID).action {
+        switch graph.model.windowManager.xwaylandClosePlan(windowID: surface.routerWindowID).action
+        {
         case UInt32(xwaylandCloseDeleteWindow): sendDeleteWindow(surface.windowID)
         case UInt32(xwaylandCloseDestroy):
             _ = unsafe xcb_kill_client(conn, surface.windowID)
@@ -662,7 +667,8 @@ private func xwmLog(_ s: String) {
 
     func syncWindowNetState(_ surface: XwaylandSurface) {
         guard surface.routerWindowID != 0 else { return }
-        let mask = host.windowManager.xwaylandNetStateSnapshot(windowID: surface.routerWindowID)
+        let mask = graph.model.windowManager.xwaylandNetStateSnapshot(
+            windowID: surface.routerWindowID)
         unsafe writeNetWmStateMask(conn, atoms, surface, mask)
     }
 
@@ -789,7 +795,7 @@ private func xwmLog(_ s: String) {
     }
 
     private func syncMetadata(_ windowID: UInt64, _ surface: XwaylandSurface) {
-        let wm = host.windowManager
+        let wm = graph.model.windowManager
         if let title = surface.title { wm.xwaylandSetTitle(windowID: windowID, title: title) }
         if let cls = surface.className {
             wm.xwaylandSetClass(

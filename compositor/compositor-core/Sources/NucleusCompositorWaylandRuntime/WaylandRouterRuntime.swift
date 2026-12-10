@@ -5,29 +5,33 @@
 //
 // Lifetime: the router retains each protocol impl (its `impls` array is the bind
 // data owner). The protocol impls hold their delegates WEAKLY, so this type
-// strong-holds the five drivers + the scene feeder; the window driver in turn
-// strong-holds the feeder. `compositor` and `seat` are kept for activation-time
-// refresh (live outputs + the xkb keymap fd land on them at activation).
+// strong-holds the drivers + the scene feeder; each driver retains the model and
+// the siblings it was built from. Input dispatch and Xwayland are built on this
+// graph later; `attach` hands the graph weak references to them.
 //
-// Construction and activation are deliberately separate: construction assembles
-// the protocol graph; compositor bring-up then publishes the socket, seeds outputs
-// and seat state, and registers the display event-loop fd with the reactor.
+// Construction assembles the protocol graph; compositor bring-up then publishes
+// the socket, seeds outputs and seat state, and registers the display event-loop
+// fd with the reactor.
 //
 // SHM is libwayland-owned (WaylandDisplay calls wl_display_init_shm), so there is
 // no wl_shm impl here — committed SHM pixels are read back through
 // wl_shm_buffer_get at commit time.
 
 internal import NucleusCompositorServer
-package import NucleusCompositorWindowScene
+internal import NucleusCompositorWindowScene
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
 
 @MainActor
 package final class WaylandRouterRuntime {
-    private unowned let host: RouterHost
+    let model: RouterModel
     let router: NucleusWaylandRouter
     let feeder: SceneFeeder
+    /// Resolves the surface under a point against the window model.
+    let hitTester: RouterHitTester
+    /// The running Xwayland integration, attached once it is brought up.
+    private weak var xwaylandHost: XwaylandHost?
 
     // Drivers — strong-held (the protocol impls reference them weakly). The window
     // driver is reachable so the input-bridge crossings can drive imperative window
@@ -40,7 +44,7 @@ package final class WaylandRouterRuntime {
     let xwaylandDriver: RouterXwaylandDriver
     private let renderDriver: RouterRenderDriver
     private let dataDeviceDriver: RouterDataDeviceDriver
-    private let sessionLockDriver: RouterSessionLockDriver
+    let sessionLockDriver: RouterSessionLockDriver
 
     // Impls needing post-construction access (live outputs refresh on `seat`/outputs;
     // the lock manager emits `locked` from the present path; the rest are retained by
@@ -64,20 +68,28 @@ package final class WaylandRouterRuntime {
     let outputManagement: OutputManagement
     /// Sandbox identities. Consulted by the host's single display filter.
     let securityContext: SecurityContextManager
+    private let virtualKeyboard: VirtualKeyboardManager
+    private let virtualPointer: VirtualPointerManager
+    private let xwaylandShell: XwaylandShellManager
 
-    package init?(author: WindowSceneAuthor, host: RouterHost) {
+    /// - Parameter allowsGlobal: Whether a client may see a global, by
+    ///   interface name; the display consults it for every client.
+    init?(
+        author: WindowSceneAuthor,
+        model: RouterModel,
+        allowsGlobal: @escaping @MainActor (WaylandClientID, String) -> Bool
+    ) {
         guard let router = NucleusWaylandRouter() else { return nil }
-        router.display.setGlobalFilter { [weak host] client, interface in
-            host?.allowsGlobal(
-                client: client,
-                interfaceName: interface) ?? false
-        }
-        let feeder = SceneFeeder(author: author, host: host)
+        router.display.setGlobalFilter(allowsGlobal)
+        let server = model.server
+        let feeder = SceneFeeder(author: author, model: model)
 
         // Protocol impls.
-        let compositor = WlCompositor(host: host)
+        let compositor = WlCompositor(model: model, feeder: feeder)
+        let hitTester = RouterHitTester(
+            server: server, compositor: compositor, gate: model.sessionLockGate)
         let subcompositor = WlSubcompositor()
-        let seat = WlSeat(host: host, display: router.display)
+        let seat = WlSeat(model: model, display: router.display)
         let xdgShell = XdgShell(display: router.display)
         let layerShell = ZwlrLayerShell(display: router.display)
         let xdgOutput = XdgOutputManager()
@@ -100,8 +112,8 @@ package final class WaylandRouterRuntime {
         let gamma = ZwlrGammaControlManager()
         let dataDevice = WlDataDeviceManager(
             compositor: compositor,
-            host: host,
-            dataExchange: host.server.dataExchange,
+            hitTester: hitTester,
+            dataExchange: server.dataExchange,
             display: router.display)
         seat.dataDeviceManager = dataDevice
         let textInputSeat = TextInputSeat(seat: seat)
@@ -110,37 +122,39 @@ package final class WaylandRouterRuntime {
             display: router.display)
         let relativePointer = RelativePointerManager()
         let pointerGestures = PointerGestureManager(seat: seat)
-        let tablet = TabletManager(host: host, seat: seat)
-        let virtualKeyboard = VirtualKeyboardManager(host: host, seat: seat)
-        let virtualPointer = VirtualPointerManager(host: host, seat: seat)
+        let tablet = TabletManager(model: model, hitTester: hitTester, seat: seat)
+        let virtualKeyboard = VirtualKeyboardManager(seat: seat)
+        let virtualPointer = VirtualPointerManager(seat: seat)
         let pointerConstraints = PointerConstraintsManager()
         // Xwayland surface association. Dormant until Xwayland attaches to the
         // router at the socket handover; reports pairings to the Swift XWM directly.
-        let xwaylandShell = XwaylandShellManager(host: host)
+        let xwaylandShell = XwaylandShellManager()
         // Taskbar / window-list projection of the Swift window model.
         let foreignToplevel = ZwlrForeignToplevelManager(
-            compositor: compositor, server: host.server)
+            compositor: compositor, server: server)
         // Workspace / virtual-desktop pager projection of the Spaces model.
         let extWorkspace = ExtWorkspaceManager(
-            compositor: compositor, server: host.server)
+            compositor: compositor, server: server)
         // Privileged clipboard manager — shares the wl_data_device selection.
         let extDataControl = ExtDataControlManager(dataDevice: dataDevice)
 
         // Drivers.
         let seatDriver = RouterSeatDriver(
-            seat: seat, compositor: compositor, host: host)
+            seat: seat, compositor: compositor, model: model)
         let windowDriver = RouterWindowDriver(
             seatDriver: seatDriver, compositor: compositor, feeder: feeder,
-            host: host)
+            model: model)
+        seatDriver.windowDriver = windowDriver
         let xwaylandDriver = RouterXwaylandDriver(
             seatDriver: seatDriver, compositor: compositor, feeder: feeder,
-            sceneDriver: windowDriver.sceneDriver,
-            host: host)
-        let renderDriver = RouterRenderDriver(server: host.server)
+            sceneDriver: windowDriver.sceneDriver, windowDriver: windowDriver,
+            model: model)
+        let renderDriver = RouterRenderDriver(server: server)
         let dataDeviceDriver = RouterDataDeviceDriver(
-            compositor: compositor, server: host.server)
+            compositor: compositor, server: server)
         let sessionLockDriver = RouterSessionLockDriver(
-            gate: host.sessionLockGate)
+            gate: model.sessionLockGate, feeder: feeder, seatDriver: seatDriver,
+            sessionLock: sessionLock)
 
         // Wire delegates. The window driver answers every shell/scene/decoration/
         // activation/foreign/cursor seam; the render driver every render/DRM seam.
@@ -369,9 +383,13 @@ package final class WaylandRouterRuntime {
         // completion crossings iterate.
         router.compositor = compositor
 
-        self.host = host
+        self.model = model
         self.router = router
         self.feeder = feeder
+        self.hitTester = hitTester
+        self.virtualKeyboard = virtualKeyboard
+        self.virtualPointer = virtualPointer
+        self.xwaylandShell = xwaylandShell
         self.seatDriver = seatDriver
         self.windowDriver = windowDriver
         self.xwaylandDriver = xwaylandDriver
@@ -468,6 +486,56 @@ package final class WaylandRouterRuntime {
 
     private func outputTopologyChangedForXwayland() {
         xwaylandDriver.outputTopologyChanged()
-        host.xwaylandHost?.updateScale()
+        xwaylandHost?.updateScale()
+    }
+
+    /// Route the graph's input-side requests (interactive grabs, virtual
+    /// devices, drag targets) to `input`, or drop them with nil.
+    func attach(input: InputDispatch?) {
+        windowDriver.input = input
+        dataDevice.input = input
+        sessionLockDriver.input = input
+        virtualKeyboard.input = input
+        virtualPointer.input = input
+    }
+
+    /// Route window configuration and surface association to the running
+    /// Xwayland integration, or drop them with nil.
+    func attach(xwayland: XwaylandHost?) {
+        xwaylandHost = xwayland
+        windowDriver.attach(xwayland: xwayland)
+        xwaylandDriver.xwaylandHost = xwayland
+        xwaylandShell.xwaylandHost = xwayland
+    }
+
+    /// Apply the content updates and layout transactions ready at `nowNs`,
+    /// then publish the scene. `targets` holds the presentation each output
+    /// composing now aims at. A transaction still waiting keeps a wake armed
+    /// for its timeout on every output, so the latch comes even when nothing
+    /// else redraws. Once the outputs have sampled the frame,
+    /// `finishContentLatch` releases what the latch held.
+    func latchScene(nowNs: UInt64, targets: [UInt64: UInt64]) {
+        let server = model.server
+        let transactions = model.transactions
+        compositor.latchContentUpdates(ContentLatch(nowNs: nowNs, targets: targets))
+        for applied in transactions.latch(nowNs: nowNs) {
+            guard let window = server.window(id: applied.windowID) else { continue }
+            window.setFrame(applied.frame, motion: applied.animated ? .animated : .immediate)
+            if applied.contentLanded { feeder.contentLanded(window) }
+        }
+        for windowID in transactions.takeAbandonedContent(nowNs: nowNs) {
+            if let window = server.window(id: windowID) { feeder.contentLanded(window) }
+        }
+        if let deadline = transactions.nextDeadlineNs {
+            for display in server.layout.displays { display.wake(atNanoseconds: deadline) }
+        }
+        feeder.flush()
+    }
+
+    /// The outputs composing at the latch sampled their frames: the content
+    /// they latched is active for the refresh, so its FIFO barriers clear,
+    /// and the updates they held apply for the next frame.
+    func finishContentLatch(nowNs: UInt64, targets: [UInt64: UInt64]) {
+        compositor.finishContentLatch(ContentLatch(nowNs: nowNs, targets: targets))
     }
 }

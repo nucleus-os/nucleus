@@ -23,7 +23,7 @@ import WaylandServerDispatch
 @MainActor
 @safe final class ExtDataControlManager: SelectionObserver {
     /// The shared clipboard owner both protocols project + set.
-    private unowned let dataDevice: WlDataDeviceManager
+    private let dataDevice: WlDataDeviceManager
 
     private var devices = WeakObjectList<ExtDataControlDevice>()
 

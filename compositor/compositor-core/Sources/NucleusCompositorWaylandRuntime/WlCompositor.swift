@@ -66,7 +66,10 @@ private final class WeakSurface {
 
 @MainActor
 final class WlCompositor {
-    unowned let host: RouterHost
+    let model: RouterModel
+    /// The scene feeder, which knows the surfaces each output shows. Nil in
+    /// protocol-only fixtures, which publish no scene.
+    let feeder: SceneFeeder?
     private struct SubmittedFrameKey: Hashable {
         let outputID: UInt64
         let outputGeneration: UInt64
@@ -100,8 +103,9 @@ final class WlCompositor {
     }
     private var deferredBufferReleases: [UInt32: [DeferredBufferRelease]] = [:]
 
-    init(host: RouterHost) {
-        self.host = host
+    init(model: RouterModel, feeder: SceneFeeder? = nil) {
+        self.model = model
+        self.feeder = feeder
     }
 
     func deferBufferRelease(
@@ -322,7 +326,7 @@ final class WlCompositor {
     /// unrelated redraw.
     func requestFrames(showing surface: WlSurface) {
         for outputID in rootSurface(of: surface).enteredOutputIDs {
-            RenderBridge.requestFrame(server: host.server, outputId: outputID)
+            RenderBridge.requestFrame(server: model.server, outputId: outputID)
         }
     }
 
@@ -567,7 +571,7 @@ final class WlCompositor {
         if surface.hasKnownOutputMembership {
             return surface.overlapsOutput(outputID)
         }
-        if let window = host.server.windows.window(bySurfaceObjectId: surface.objectId),
+        if let window = model.server.windows.window(bySurfaceObjectId: surface.objectId),
             let currentOutputID = window.currentOutputID
         {
             return currentOutputID == outputID

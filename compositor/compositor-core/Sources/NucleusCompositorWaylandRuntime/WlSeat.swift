@@ -43,7 +43,7 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class WlSeat {
-    unowned let host: RouterHost
+    let model: RouterModel
 
     private let display: WaylandDisplay
 
@@ -80,7 +80,7 @@ import WaylandServerDispatch
     // pointer-focused surface drives the constraint active/inactive transitions.
     var relativePointer: RelativePointerManager?
     var pointerConstraints: PointerConstraintsManager?
-    var pointerGestures: PointerGestureManager?
+    weak var pointerGestures: PointerGestureManager?
     weak var dataDeviceManager: WlDataDeviceManager?
     weak var textInputSeat: TextInputSeat?
     private weak var pointerFocusSurface: WlSurface?
@@ -110,8 +110,8 @@ import WaylandServerDispatch
         let objectId: UInt32
     }
 
-    init(host: RouterHost, display: WaylandDisplay) {
-        self.host = host
+    init(model: RouterModel, display: WaylandDisplay) {
+        self.model = model
         self.display = display
     }
 
@@ -619,7 +619,7 @@ import WaylandServerDispatch
         // set (which desyncs the client's repeat/stuck-key handling). keyboardEnter is
         // set from the same compositor turn that emits the enter event.
         let pressed =
-            host.server.inputControl?.currentPressedEvdevKeys() ?? []
+            model.server.inputControl?.currentPressedEvdevKeys() ?? []
         let serial = nextSerial()
         keyboardFocusSurface = surface
         for keyboard in resources {
@@ -896,23 +896,23 @@ extension WlPointer: WlPointerRequests {
         else { return }
         guard let surfaceObject = surface?.owner(as: WlSurface.self)
         else {
-            RenderBridge.requestCursorFrame(server: seat.host.server)
-            seat.host.pointerCursorSurface.clear()
-            seat.host.server.cursor.hide()
+            RenderBridge.requestCursorFrame(server: seat.model.server)
+            seat.model.pointerCursorSurface.clear()
+            seat.model.server.cursor.hide()
             return
         }
         guard surfaceObject.claimCursorRole() else {
             request.postError(.role, message: "cursor surface already has an incompatible role")
             return
         }
-        seat.host.pointerCursorSurface.bind(
+        seat.model.pointerCursorSurface.bind(
             surfaceId: surfaceObject.objectId,
             hotspotX: hotspot_x,
             hotspotY: hotspot_y)
         // Realize the surface's current buffer immediately (client may have committed
         // it before set_cursor); later commits refresh it via the commit hook.
-        seat.host.pointerCursorSurface.applyCommittedImage(surfaceObject)
-        RenderBridge.requestCursorFrame(server: seat.host.server)
+        seat.model.pointerCursorSurface.applyCommittedImage(surfaceObject)
+        RenderBridge.requestCursorFrame(server: seat.model.server)
     }
 }
 

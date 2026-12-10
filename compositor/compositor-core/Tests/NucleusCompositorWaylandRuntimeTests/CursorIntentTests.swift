@@ -24,7 +24,7 @@ import Testing
     @MainActor
     @Test func committedSurfaceOffsetMovesHotspotByInverseDelta() {
         let graph = WaylandTestGraph()
-        let cursor = graph.host.pointerCursorSurface
+        let cursor = graph.model.pointerCursorSurface
         cursor.bind(
             surfaceId: 42, hotspotX: 10, hotspotY: 20)
         cursor.applyCommittedOffset(

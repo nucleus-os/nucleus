@@ -81,7 +81,7 @@ extension XdgActivationManager: XdgActivationV1Requests {
 @MainActor
 @safe final class XdgActivationToken {
     private let resource: WaylandResourceHandle<XdgActivationTokenV1Server>
-    private unowned let manager: XdgActivationManager
+    private let manager: XdgActivationManager
     private var used = false
     private var serial: UInt32?
     private weak var seat: WlSeat?

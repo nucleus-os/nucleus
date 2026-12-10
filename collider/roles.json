@@ -41,6 +41,7 @@
       "patch": "2.8",
       "pkgconf": "2.5.1",
       "vulkan-validationlayers": "1.4.341.0",
+      "xwayland": "2:24.1.10",
       "xz-utils": "5.8.3",
       "zlib1g-dev": "1:1.3.dfsg+really1.3.1"
     }

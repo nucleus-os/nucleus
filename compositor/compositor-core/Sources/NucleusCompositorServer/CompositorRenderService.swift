@@ -191,18 +191,32 @@ package struct RenderPixelCapture: Equatable, Sendable {
     }
 }
 
-/// An immutable renderer-owned surface capture. `handle` is a snapshot handle
-/// suitable for retained `.snapshot` layer content, not a client IOSurface id.
-package struct RenderSnapshotResource: Equatable, Sendable {
+/// An immutable renderer-owned surface capture. `handle` names it as retained
+/// `.snapshot` layer content, not a client IOSurface id.
+///
+/// Releasing the last reference releases the capture. The release retains the
+/// renderer that holds the capture, so a holder may drop its snapshots in any
+/// order relative to the renderer's other owners.
+@MainActor
+package final class RenderSnapshot {
     package let handle: UInt64
     package let width: UInt32
     package let height: UInt32
+    private let release: @MainActor (UInt64) -> Void
 
-    package init(handle: UInt64, width: UInt32, height: UInt32) {
+    /// - Parameter release: Releases the capture named by `handle`; it retains
+    ///   whatever holds the capture.
+    package init(
+        handle: UInt64, width: UInt32, height: UInt32,
+        release: @escaping @MainActor (UInt64) -> Void
+    ) {
         self.handle = handle
         self.width = width
         self.height = height
+        self.release = release
     }
+
+    isolated deinit { release(handle) }
 }
 
 /// The required render service used by the Wayland substrate. All ownership stays
@@ -262,7 +276,6 @@ package protocol CompositorRenderService: AnyObject {
     func pollCaptureWork()
     func cancelCapture(_ requestID: UInt64)
 
-    func captureSurfaceSnapshot(iosurfaceID: UInt32) -> RenderSnapshotResource?
-    func releaseSnapshot(_ handle: UInt64)
+    func captureSurfaceSnapshot(iosurfaceID: UInt32) -> RenderSnapshot?
     var liveSnapshotCount: Int { get }
 }

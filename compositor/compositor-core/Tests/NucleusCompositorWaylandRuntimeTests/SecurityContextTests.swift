@@ -130,7 +130,6 @@ import Testing
     @Test func acceptingReturnsNilWhenNothingIsQueued() {
         let (listener, path, closeWrite) = makeListener()
         defer {
-            listener.stop()
             _ = Glibc.close(closeWrite)
             _ = unsafe unlink(path)
         }
@@ -143,7 +142,6 @@ import Testing
     @Test func aQueuedConnectionIsAccepted() {
         let (listener, path, closeWrite) = makeListener()
         defer {
-            listener.stop()
             _ = Glibc.close(closeWrite)
             _ = unsafe unlink(path)
         }
@@ -159,7 +157,6 @@ import Testing
     @Test func anOpenCloseFdIsNotTreatedAsClosure() {
         let (listener, path, closeWrite) = makeListener()
         defer {
-            listener.stop()
             _ = Glibc.close(closeWrite)
             _ = unsafe unlink(path)
         }
@@ -171,32 +168,35 @@ import Testing
     @Test func closingTheCloseFdRetiresTheListener() {
         let (listener, path, closeWrite) = makeListener()
         defer {
-            listener.stop()
             _ = unsafe unlink(path)
         }
         _ = Glibc.close(closeWrite)
         #expect(listener.isClosedByPeer())
     }
 
-    @Test func stoppingIsIdempotentAndReleasesBothDescriptors() {
-        let (listener, path, closeWrite) = makeListener()
+    @Test func releasingTheListenerClosesBothDescriptors() {
+        var (listener, path, closeWrite): (SecurityContextListener?, String, Int32) =
+            makeListener()
         defer {
             _ = Glibc.close(closeWrite)
             _ = unsafe unlink(path)
         }
-        listener.stop()
-        #expect(listener.listenFD == -1)
-        #expect(listener.closeFD == -1)
-        // A second stop must not double-close, which would risk closing a
-        // descriptor another part of the compositor has since been handed.
-        listener.stop()
-        #expect(listener.listenFD == -1)
+        listener = nil
+        #expect(listener == nil)
+        // Observed from the peers, so a descriptor number reused elsewhere in
+        // the process cannot pass for one still open: the socket refuses
+        // connections, and the close pipe has lost its reader.
+        let client = connect(to: path)
+        #expect(client < 0)
+        if client >= 0 { _ = Glibc.close(client) }
+        var poll = pollfd(fd: closeWrite, events: Int16(POLLOUT), revents: 0)
+        #expect(unsafe Glibc.poll(&poll, 1, 0) == 1)
+        #expect(poll.revents & Int16(POLLERR) != 0)
     }
 
     @Test func theIdentityIsCarriedByTheSocketRatherThanTheClient() {
         let (listener, path, closeWrite) = makeListener(engine: "org.snap")
         defer {
-            listener.stop()
             _ = Glibc.close(closeWrite)
             _ = unsafe unlink(path)
         }

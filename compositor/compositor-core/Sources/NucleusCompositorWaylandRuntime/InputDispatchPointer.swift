@@ -9,7 +9,7 @@ import NucleusLinuxPrimitives
 extension InputDispatch {
     package func processCursorMotion(_ event: WireEventRecord) {
         // An active interactive move/resize grab owns motion until release.
-        if host.windowManager.interactiveGrabActive() {
+        if windowManager.interactiveGrabActive() {
             updateInteractiveGrab()
             return
         }
@@ -21,7 +21,7 @@ extension InputDispatch {
     /// and the traffic-light highlight follow the new hit. No motion is
     /// delivered; a newly entered surface learns the position from its enter.
     package func retargetPointer() {
-        guard !host.windowManager.interactiveGrabActive(), seatFocus.buttonCount == 0
+        guard !windowManager.interactiveGrabActive(), seatFocus.buttonCount == 0
         else { return }
         targetPointer(
             WireEventRecord(timestampNs: LinuxMonotonicClock.nowNanoseconds()),
@@ -31,9 +31,9 @@ extension InputDispatch {
     private func targetPointer(_ event: WireEventRecord, deliverMotion: Bool) {
         let sx = cursorX
         let sy = cursorY
-        let hit = routerHitTest(host: host, sx: sx, sy: sy)
+        let hit = graph.hitTester.hitTest(sx: sx, sy: sy)
         if deliverMotion,
-            host.runtime?.dataDevice.dragMotion(
+            graph.dataDevice.dragMotion(
                 surfaceID: hit.surfaceId,
                 x: hit.localX,
                 y: hit.localY,
@@ -70,13 +70,13 @@ extension InputDispatch {
 
         // Cursor-image swap on an xwayland<->client transition (device crossing).
         if decision.shouldApplyXwaylandCursor {
-            cursorFromXwayland = host.xwaylandHost?.xwm?.applyCurrentCursor() ?? false
+            cursorFromXwayland = xwaylandHost?.xwm?.applyCurrentCursor() ?? false
             appliedCursorIntent = cursorFromXwayland ? .client : nil
         } else if decision.shouldRestoreDefaultCursor {
             // Pointer focus left the client: drop its set_cursor binding so its later
             // surface commits no longer control the cursor, then restore the default.
-            host.pointerCursorSurface.clear()
-            host.server.policy?.cursorApplyDefault()
+            model.pointerCursorSurface.clear()
+            server.policy?.cursorApplyDefault()
             requestCursorFrame()
             cursorFromXwayland = false
             appliedCursorIntent = .named("default")
@@ -95,7 +95,7 @@ extension InputDispatch {
             applyCursorIntent(
                 resolveCursorIntent(
                     resizeName: resizeName,
-                    clientOwnsCursor: host.pointerCursorSurface.surfaceId != 0
+                    clientOwnsCursor: model.pointerCursorSurface.surfaceId != 0
                         || cursorFromXwayland,
                     shellControl: false))
             updateChromeButtonVisual(
@@ -132,16 +132,16 @@ extension InputDispatch {
             return
         }
 
-        if host.runtime?.dataDevice.dragActive == true {
+        if graph.dataDevice.dragActive == true {
             deliverPointerButton(event, button: button, down: down)
             if !down, seatFocus.buttonCount == 0 {
-                _ = host.runtime?.dataDevice.dropActiveDrag()
+                _ = graph.dataDevice.dropActiveDrag()
             }
             return
         }
 
         // An active interactive grab consumes the button; the last release finishes it.
-        if host.windowManager.interactiveGrabActive() {
+        if windowManager.interactiveGrabActive() {
             deliverPointerButton(event, button: button, down: down)
             if !down && seatFocus.buttonCount == 0 { finishInteractiveGrab(timeMsec: timeMsec) }
             return
@@ -235,7 +235,7 @@ extension InputDispatch {
             event.y = cursorY
         case 2:  // confined
             guard
-                let rect = host.server.windows.window(
+                let rect = server.windows.window(
                     bySurfaceObjectId: UInt32(truncatingIfNeeded: surfaceID))?.frame
             else { return }
             event.x = min(max(event.x, rect.x), rect.x + Double(rect.width) - 1)

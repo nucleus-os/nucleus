@@ -30,9 +30,13 @@ package final class WaylandRouterTestFixture {
         configuredOutputs: [OutputConfig] = [],
         startNs: UInt64? = nil
     ) {
-        let desktop = Desktop(defaultScale: 1) { server, store in
-            VirtualOutputBackend(server: server, store: store, startNs: startNs)
-        }
+        guard
+            let desktop = Desktop(
+                defaultScale: 1,
+                makeBackend: { server, store in
+                    VirtualOutputBackend(server: server, store: store, startNs: startNs)
+                })
+        else { return nil }
         if let renderNode {
             guard
                 desktop.backend.bringUp(renderNode: renderNode, resourceHost: desktop.resourceHost)
@@ -45,7 +49,6 @@ package final class WaylandRouterTestFixture {
         for output in outputs { desktop.backend.connect(output) }
         // Input routes without a seat: a test feeds events as devices do.
         guard desktop.activate(configuredOutputs: configuredOutputs),
-            desktop.wayland.routerRuntime != nil,
             desktop.wayland.configureInput()
         else {
             desktop.backend.shutdown()
@@ -69,12 +72,7 @@ package final class WaylandRouterTestFixture {
 
     /// The router graph, which the Wayland runtime owns; the fixture holds no
     /// reference of its own, so the graph never outlives its owner.
-    package var runtime: WaylandRouterRuntime {
-        guard let runtime = desktop.wayland.routerRuntime else {
-            preconditionFailure("the fixture activated the router")
-        }
-        return runtime
-    }
+    package var runtime: WaylandRouterRuntime { desktop.wayland.routerRuntime }
 
     /// The virtual output backend.
     package var backend: VirtualOutputBackend { desktop.backend }

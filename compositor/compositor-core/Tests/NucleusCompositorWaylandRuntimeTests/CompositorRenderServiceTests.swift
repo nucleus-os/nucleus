@@ -27,6 +27,8 @@ final class RenderServiceSpy: CompositorRenderService {
     var importedTimelineDescriptors: [Int32] = []
     var dmabufCapture: RenderDmabufCapture?
     var releasedSnapshotHandles: [UInt64] = []
+    /// Observes each release, for a test that outlives the spy's own state.
+    var onSnapshotRelease: (@MainActor (UInt64) -> Void)?
     var capturedSnapshotIOSurfaceIDs: [UInt32] = []
 
     var presentationClockID: UInt32 = 7
@@ -139,18 +141,20 @@ final class RenderServiceSpy: CompositorRenderService {
 
     func captureSurfaceSnapshot(
         iosurfaceID: UInt32
-    ) -> RenderSnapshotResource? {
+    ) -> RenderSnapshot? {
         guard iosurfaceID != 0 else { return nil }
         capturedSnapshotIOSurfaceIDs.append(iosurfaceID)
         liveSnapshotCount += 1
-        return RenderSnapshotResource(
+        return RenderSnapshot(
             handle: UInt64(iosurfaceID) + 1_000,
             width: 10,
-            height: 20)
+            height: 20,
+            release: { [self] in releaseSnapshot($0) })
     }
 
     func releaseSnapshot(_ handle: UInt64) {
         releasedSnapshotHandles.append(handle)
+        onSnapshotRelease?(handle)
         liveSnapshotCount -= 1
     }
 }

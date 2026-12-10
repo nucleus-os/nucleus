@@ -170,15 +170,16 @@ extension CompositorRenderer: CompositorRenderService {
 
     package func captureSurfaceSnapshot(
         iosurfaceID: UInt32
-    ) -> RenderSnapshotResource? {
+    ) -> RenderSnapshot? {
         guard
             let capture = captureSurfaceSnapshot(
                 iosurfaceID: UInt64(iosurfaceID))
         else { return nil }
-        return RenderSnapshotResource(
+        return RenderSnapshot(
             handle: capture.handle,
             width: capture.width,
-            height: capture.height)
+            height: capture.height,
+            release: { [self] in releaseSnapshot($0) })
     }
 
     package func beginCaptureOutput(

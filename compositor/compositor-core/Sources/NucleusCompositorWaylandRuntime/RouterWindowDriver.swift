@@ -49,9 +49,9 @@ func xdgCommittedContentSize(
 
 @MainActor
 final class RouterWindowDriver {
-    private unowned let host: RouterHost
-    private var windowManager: WindowManager { host.windowManager }
-    private var server: NucleusCompositorServer { host.server }
+    private let model: RouterModel
+    private var windowManager: WindowManager { model.windowManager }
+    private var server: NucleusCompositorServer { model.server }
     private let seatDriver: RouterSeatDriver
     /// Re-resolves surfaces by nominal ID at the model/indexing boundary.
     private let compositor: WlCompositor
@@ -76,19 +76,31 @@ final class RouterWindowDriver {
     /// composed helper (rather than reassigning `compositor.sceneDelegate`) lets the
     /// coupled `surfaceDestroyed` (scene teardown + seat unmap) stay coherent here.
     let sceneDriver: RouterSurfaceSceneDriver
+    /// Input routing, attached once input is configured: interactive moves,
+    /// resizes, and window menus start there.
+    weak var input: InputDispatch?
+    /// The running Xwayland integration, attached once it is brought up.
+    private weak var xwaylandHost: XwaylandHost?
 
     init(
         seatDriver: RouterSeatDriver,
         compositor: WlCompositor,
         feeder: SceneFeeder? = nil,
-        host: RouterHost
+        model: RouterModel
     ) {
-        self.host = host
+        self.model = model
         self.seatDriver = seatDriver
         self.compositor = compositor
         self.feeder = feeder
         self.sceneDriver = RouterSurfaceSceneDriver(
-            compositor: compositor, feeder: feeder, host: host)
+            compositor: compositor, feeder: feeder, model: model)
+    }
+
+    /// Scale Xwayland's outputs through the running integration, or stop with
+    /// nil.
+    func attach(xwayland: XwaylandHost?) {
+        xwaylandHost = xwayland
+        sceneDriver.xwaylandHost = xwayland
     }
 
     // MARK: - configure helpers
@@ -229,7 +241,7 @@ final class RouterWindowDriver {
         window: Window, target: WindowRect, animated: Bool,
         wait: WindowTransactions.Wait, interactive: Bool = false
     ) {
-        let transactions = host.transactions
+        let transactions = model.transactions
         guard target != window.frame || transactions.hasEntry(window.id) else { return }
         let frame = window.frame
         let resizes = target.width != frame.width || target.height != frame.height
@@ -281,7 +293,7 @@ final class RouterWindowDriver {
                 // The scene departed when the null buffer's commit imported;
                 // without a departure it tears down here.
                 window.mapped = false
-                host.transactions.cancel(window.id)
+                model.transactions.cancel(window.id)
                 seatDriver.surfaceUnmapped(surfaceId: surfaceID)
                 feeder?.windowUnmapped(surfaceID: surfaceID)
             }
@@ -324,7 +336,7 @@ final class RouterWindowDriver {
                 x = rect.x
                 y = rect.y
             }
-            host.transactions.cancel(window.id)
+            model.transactions.cancel(window.id)
             window.mapped = true
             window.setFrame(WindowRect(x: x, y: y, width: frameW, height: frameH))
             // A freshly-mapped toplevel takes keyboard focus.
@@ -345,7 +357,7 @@ final class RouterWindowDriver {
                 height: Double(frameH))
             return
         }
-        let answer = host.transactions.clientCommitted(
+        let answer = model.transactions.clientCommitted(
             window.id, ackedSerial: ackedSerial.rawValue, x11Size: nil, frameSize: frameSize)
         switch answer {
         case .answered:
@@ -356,7 +368,7 @@ final class RouterWindowDriver {
             adoptCommittedSize(window, width: frameW, height: frameH)
         case .none:
             // Between transactions the frame follows the client's own size.
-            if !host.transactions.hasEntry(window.id) {
+            if !model.transactions.hasEntry(window.id) {
                 adoptCommittedSize(window, width: frameW, height: frameH)
             }
         }
@@ -424,7 +436,7 @@ final class RouterWindowDriver {
         if feeder?.windowClosed(window) != true {
             feeder?.windowUnmapped(surfaceID: surfaceID)
         }
-        host.transactions.cancel(window.id)
+        model.transactions.cancel(window.id)
         window.mapped = false
         wm.server.destroyWindow(id: entry.windowID)
     }
@@ -636,7 +648,7 @@ final class RouterWindowDriver {
         {
             seatDriver.setKeyboardFocus(toSurfaceId: nextFocusSurface())
         }
-        host.input?.retargetPointer()
+        input?.retargetPointer()
         RenderBridge.requestFrame(server: server, forWindowID: id)
         return true
     }
@@ -682,7 +694,7 @@ final class RouterWindowDriver {
     )? {
         guard let window = server.window(id: id) else { return nil }
         let rect = feeder?.presentedFrame(of: window) ?? window.frame
-        host.transactions.cancel(id)
+        model.transactions.cancel(id)
         feeder?.endMotion(window, at: rect)
         window.setFrame(rect)
         return (rect.x, rect.y, Double(rect.width), Double(rect.height))
@@ -800,14 +812,14 @@ extension RouterWindowDriver: XdgShellDelegate {
             break
         case .move:
             guard let id = toplevelState[toplevel.id]?.windowID else { return }
-            host.input?.beginInteractiveMove(windowID: id)
+            input?.beginInteractiveMove(windowID: id)
         case .resize(_, let edges):
             guard let id = toplevelState[toplevel.id]?.windowID else { return }
-            host.input?.beginInteractiveResize(
+            input?.beginInteractiveResize(
                 windowID: id, edges: edges)
         case .showWindowMenu:
             guard let id = toplevelState[toplevel.id]?.windowID else { return }
-            host.input?.showWindowMenu(windowID: id)
+            input?.showWindowMenu(windowID: id)
         }
     }
 
@@ -967,6 +979,6 @@ extension RouterWindowDriver: LayerShellDelegate {
             keyboardInteractivity: Int32(arrangement.keyboardInteractivity),
             mapped: true)
         windowManager.layerShellPolicy.register(record)
-        host.xwaylandHost?.updateScale()
+        xwaylandHost?.updateScale()
     }
 }

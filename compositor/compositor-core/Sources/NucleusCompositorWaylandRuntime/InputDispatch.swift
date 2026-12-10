@@ -63,7 +63,16 @@ final class InputDispatch {
     }
 
     let xkb: XkbKeyboard
-    unowned let host: RouterHost
+    /// The router graph input is delivered through.
+    let graph: WaylandRouterRuntime
+    var model: RouterModel { graph.model }
+    var server: NucleusCompositorServer { graph.model.server }
+    var windowManager: WindowManager { graph.model.windowManager }
+    /// The input devices, attached once the seat opens; VT switches go there.
+    private(set) weak var inputHost: InputHost?
+    /// The running Xwayland integration, attached once it is brought up; an X
+    /// client's cursor is applied through it.
+    private(set) weak var xwaylandHost: XwaylandHost?
     package let seatDelivery: SeatDelivery
     package let clientPolicy: InputClientPolicy
 
@@ -103,9 +112,8 @@ final class InputDispatch {
     /// relays `wl_keyboard.keymap` and `repeat_info` to clients. Re-callable
     /// at router activation, the first moment a client could bind a keyboard.
     func publishKeymap() {
-        guard let descriptor = xkb.duplicateKeymapDescriptor(),
-            let seat = host.runtime?.seat
-        else { return }
+        guard let descriptor = xkb.duplicateKeymapDescriptor() else { return }
+        let seat = graph.seat
         seat.updateKeymap(descriptor: consume descriptor, size: xkb.keymapSize)
         seat.updateRepeatInfo(rate: keyboardRepeat.rate, delay: keyboardRepeat.delay)
     }
@@ -115,7 +123,7 @@ final class InputDispatch {
         keyboardRepeat = (
             Int32(clamping: keyboard.repeatRate), Int32(clamping: keyboard.repeatDelay)
         )
-        host.runtime?.seat.updateRepeatInfo(rate: keyboardRepeat.rate, delay: keyboardRepeat.delay)
+        graph.seat.updateRepeatInfo(rate: keyboardRepeat.rate, delay: keyboardRepeat.delay)
     }
 
     /// Run one input device's event, applying an exit or VT switch it
@@ -123,10 +131,10 @@ final class InputDispatch {
     func dispatchHID(_ record: WireEventRecord) -> Bool {
         switch dispatch(record, location: .hid) {
         case .exitRequested:
-            host.server.sessionControl?.requestExit()
+            server.sessionControl?.requestExit()
             return false
         case .switchVT(let vt):
-            host.inputHost?.switchSession(to: vt)
+            inputHost?.switchSession(to: vt)
         default:
             break
         }
@@ -140,14 +148,18 @@ final class InputDispatch {
         return true
     }
 
-    init(xkb: XkbKeyboard, host: RouterHost) {
+    init(xkb: XkbKeyboard, graph: WaylandRouterRuntime) {
         self.xkb = xkb
-        self.host = host
-        let seatDelivery = SeatDelivery(host: host)
+        self.graph = graph
+        let seatDelivery = SeatDelivery(graph: graph)
         self.seatDelivery = seatDelivery
         self.clientPolicy = InputClientPolicy(
-            host: host, seatDelivery: seatDelivery)
+            graph: graph, seatDelivery: seatDelivery)
     }
+
+    func attach(inputHost: InputHost?) { self.inputHost = inputHost }
+
+    func attach(xwayland: XwaylandHost?) { xwaylandHost = xwayland }
 
     // MARK: - entry
 
@@ -155,7 +167,7 @@ final class InputDispatch {
     func dispatch(_ record: WireEventRecord, location: TapLocation = .hid) -> Result {
         var submitted = record
         InputLatencyMetrics.beginHidEvent()
-        host.runtime?.idle.noteUserInput(
+        graph.idle.noteUserInput(
             atMs: Self.monotonicNowNs() / 1_000_000)
 
         if isKey(submitted.kind) { updateKeyboardStateForEvent(&submitted) }
@@ -172,7 +184,7 @@ final class InputDispatch {
 
         let previousCursorX = cursorX
         let previousCursorY = cursorY
-        let decision = host.server.events.dispatch(submitted, bounds: pointerBounds())
+        let decision = server.events.dispatch(submitted, bounds: pointerBounds())
         cacheState(decision.state)
         if decision.change.cursorMoved {
             requestCursorFrame(
@@ -194,9 +206,9 @@ final class InputDispatch {
     /// owns or forwards the complete sequence before pointer-gestures delivery,
     /// so libinput is never decoded twice and ownership cannot change midway.
     func dispatch(_ gesture: NormalizedGestureEvent) {
-        host.runtime?.idle.noteUserInput(
+        graph.idle.noteUserInput(
             atMs: gesture.timestampNs / 1_000_000)
-        guard let policy = host.server.policy else {
+        guard let policy = server.policy else {
             seatDelivery.pointerGesture(gesture)
             return
         }
@@ -206,7 +218,7 @@ final class InputDispatch {
         case .compositor(let redrawOutputID):
             if let redrawOutputID {
                 RenderBridge.requestFrame(
-                    server: host.server,
+                    server: server,
                     outputId: redrawOutputID)
             }
         }
@@ -224,12 +236,12 @@ final class InputDispatch {
             : windowDriver?.windowOutput(
                 forSurfaceId: UInt32(truncatingIfNeeded: focusedSurface)) ?? 0
         if outputID == 0 {
-            outputID = host.server.displayOutputForPoint(x: cursorX, y: cursorY)
+            outputID = server.displayOutputForPoint(x: cursorX, y: cursorY)
         }
         if outputID == 0 {
             outputID =
-                host.server.layout.primaryDisplayID()
-                ?? host.server.layout.displays.first?.id ?? 0
+                server.layout.primaryDisplayID()
+                ?? server.layout.displays.first?.id ?? 0
         }
         guard outputID != 0 else { return nil }
         return GesturePolicyTarget(surfaceID: surfaceID, outputID: outputID)

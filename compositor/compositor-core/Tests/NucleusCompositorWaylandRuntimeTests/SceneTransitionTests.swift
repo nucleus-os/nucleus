@@ -15,7 +15,7 @@ struct NucleusCompositorTransitionStressTests {
         let graph = WaylandTestGraph()
         let sink = InMemoryCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
-        let feeder = SceneFeeder(author: author, host: graph.host)
+        let feeder = SceneFeeder(author: author, model: graph.model)
         let sample = ContentSample(
             sourceSurfaceID: 76,
             srcWidth: 1280,
@@ -50,7 +50,7 @@ struct NucleusCompositorTransitionStressTests {
         let sink = InMemoryCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
         let renderService = RenderServiceSpy()
-        let feeder = SceneFeeder(author: author, host: graph.host, renderService: renderService)
+        let feeder = SceneFeeder(author: author, model: graph.model, renderService: renderService)
         let window = Self.mappedWindow(graph: graph, feeder: feeder, id: 9001, surfaceID: 77)
 
         // The in-memory sink completes every animation at its commit, so the
@@ -75,26 +75,46 @@ struct NucleusCompositorTransitionStressTests {
     }
 
     @MainActor
-    @Test func theSessionLockAndShutdownRemoveDepartingScenesAndTheirSnapshots() throws {
+    @Test func theSessionLockRemovesDepartingScenesAndTheirSnapshots() throws {
         let graph = WaylandTestGraph()
         let sink = HeldCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
         let renderService = RenderServiceSpy()
-        let feeder = SceneFeeder(author: author, host: graph.host, renderService: renderService)
+        let feeder = SceneFeeder(author: author, model: graph.model, renderService: renderService)
 
-        let first = Self.mappedWindow(graph: graph, feeder: feeder, id: 9003, surfaceID: 79)
-        #expect(feeder.windowClosed(first, iosurfaceID: 12))
+        let window = Self.mappedWindow(graph: graph, feeder: feeder, id: 9003, surfaceID: 79)
+        #expect(feeder.windowClosed(window, iosurfaceID: 12))
         #expect(renderService.liveSnapshotCount == 1)
         feeder.sessionLocked()
         #expect(renderService.releasedSnapshotHandles == [1_012])
         #expect(renderService.liveSnapshotCount == 0)
+    }
 
-        let second = Self.mappedWindow(graph: graph, feeder: feeder, id: 9004, surfaceID: 80)
-        #expect(feeder.windowClosed(second, iosurfaceID: 13))
-        #expect(renderService.liveSnapshotCount == 1)
-        feeder.shutdown()
-        #expect(renderService.releasedSnapshotHandles == [1_012, 1_013])
-        #expect(renderService.liveSnapshotCount == 0)
+    /// The server holds its render service weakly, so a departing window's
+    /// snapshot must keep the service that holds it alive: releasing the
+    /// feeder after the service's owner let go still releases the capture
+    /// through it.
+    @MainActor
+    @Test func releasingTheFeederReleasesDepartingSnapshotsAfterTheirServiceOwnerLetGo() throws {
+        let graph = WaylandTestGraph()
+        let sink = HeldCommitSink()
+        let author = WindowSceneAuthor(commitSinkFactory: { sink })
+        var renderService: RenderServiceSpy? = RenderServiceSpy()
+        weak let releasedService = renderService
+        var released: [UInt64] = []
+        renderService?.onSnapshotRelease = { released.append($0) }
+        graph.server.renderService = renderService
+        var feeder: SceneFeeder? = SceneFeeder(author: author, model: graph.model)
+
+        let window = Self.mappedWindow(graph: graph, feeder: feeder!, id: 9004, surfaceID: 80)
+        #expect(feeder?.windowClosed(window, iosurfaceID: 13) == true)
+        renderService = nil
+        #expect(releasedService != nil)
+        #expect(released.isEmpty)
+
+        feeder = nil
+        #expect(released == [1_013])
+        #expect(releasedService == nil)
     }
 
     @MainActor
@@ -102,7 +122,7 @@ struct NucleusCompositorTransitionStressTests {
         let graph = WaylandTestGraph()
         let sink = InMemoryCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
-        let feeder = SceneFeeder(author: author, host: graph.host)
+        let feeder = SceneFeeder(author: author, model: graph.model)
         let mark = sink.transactions.count
         _ = Self.mappedWindow(graph: graph, feeder: feeder, id: 9005, surfaceID: 81)
         let root = try #require(author.scene(for: 81)).rootLayer
@@ -124,7 +144,7 @@ struct NucleusCompositorTransitionStressTests {
         let graph = WaylandTestGraph()
         let sink = HeldCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
-        let feeder = SceneFeeder(author: author, host: graph.host)
+        let feeder = SceneFeeder(author: author, model: graph.model)
         let window = Self.mappedWindow(graph: graph, feeder: feeder, id: 9006, surfaceID: 82)
         let mark = sink.transactions.count
 

@@ -134,7 +134,7 @@ extension WlCompositor {
                 WlSurface(
                     resource: handle,
                     compositor: self,
-                    pointerCursorSurface: self.host.pointerCursorSurface,
+                    pointerCursorSurface: self.model.pointerCursorSurface,
                     version: id.version,
                     stableObjectId: self.allocateSurfaceIdentity(
                         preferred: id.id))

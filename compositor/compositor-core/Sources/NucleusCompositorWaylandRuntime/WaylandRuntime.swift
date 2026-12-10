@@ -29,31 +29,23 @@ package struct WaylandRuntimeDiagnostics: Sendable, Equatable {
 package final class WaylandRuntime {
     let host: RouterHost
 
-    package init(
+    /// Build the router graph over `server`, authoring its scene through
+    /// `author`. Returns nil when the Wayland display cannot be created.
+    package init?(
         server: NucleusCompositorServer,
         windowManager: WindowManager,
+        author: WindowSceneAuthor,
         diagnostics: WaylandRuntimeDiagnostics = WaylandRuntimeDiagnostics()
     ) {
-        self.host = RouterHost(
-            server: server,
-            windowManager: windowManager,
-            diagnostics: diagnostics)
+        let model = RouterModel(
+            server: server, windowManager: windowManager, diagnostics: diagnostics)
+        guard let host = RouterHost(model: model, author: author) else { return nil }
+        self.host = host
+        host.runtime.idle.noteUserInput(atMs: LinuxMonotonicClock.nowNanoseconds() / 1_000_000)
     }
 
-    // MARK: - Router lifecycle
-
-    /// Construct the router graph. Idempotent.
-    package func activateRouter(author: WindowSceneAuthor) {
-        guard host.runtime == nil,
-            let runtime = WaylandRouterRuntime(author: author, host: host)
-        else { return }
-        host.install(runtime)
-        runtime.idle.noteUserInput(atMs: monotonicNowNs() / 1_000_000)
-    }
-
-    /// The router graph `activateRouter(author:)` constructed, or nil before it
-    /// ran or when construction failed.
-    package var routerRuntime: WaylandRouterRuntime? { host.runtime }
+    /// The router graph: every protocol implementation and driver.
+    package var routerRuntime: WaylandRouterRuntime { host.runtime }
 
     /// Destroy every connected Wayland client. Their resources' destroy
     /// handlers reach the whole router graph, so clients end while it is
@@ -63,27 +55,17 @@ package final class WaylandRuntime {
         host.disconnectClients()
     }
 
-    isolated deinit {
-        host.disconnectClients()
-    }
-
-    /// Retire scene-owned transition resources before the render service tears
-    /// down. Idempotent and safe when router bring-up never completed.
-    package func prepareShutdown() {
-        host.feeder?.shutdown()
-    }
-
     /// Advertise an enabled output, or apply its new state to the advertised
     /// one: its `wl_output` global, the roles pinned to it, and the scale
     /// advice of the surfaces on it.
     package func applyOutput(_ state: OutputState) {
-        host.runtime?.applyOutput(state)
+        host.runtime.applyOutput(state)
     }
 
     /// Withdraw an output global after emitting surface leaves and cleaning up
     /// output-bound protocol state.
     package func removeOutput(_ outputID: UInt64) {
-        host.runtime?.removeOutput(outputID)
+        host.runtime.removeOutput(outputID)
     }
 
     /// Emit output-bound teardown while the output remains available to window
@@ -92,22 +74,21 @@ package final class WaylandRuntime {
     package func prepareOutputRemoval(
         _ outputID: UInt64
     ) -> Bool {
-        host.runtime?.prepareOutputRemoval(
-            outputID) ?? false
+        host.runtime.prepareOutputRemoval(outputID)
     }
 
     /// Withdraw the prepared output global after window/focus migration.
     package func finishOutputRemoval(
         _ outputID: UInt64
     ) {
-        host.runtime?.finishOutputRemoval(
+        host.runtime.finishOutputRemoval(
             outputID)
     }
 
     /// Add the listen socket and export WAYLAND_DISPLAY/XDG_SESSION_TYPE. Returns true on success.
     /// (Xwayland's parent socket fd is adopted directly through `router.display.createClient(fd:)`.)
     package func addSocket() -> Bool {
-        guard let runtime = host.runtime else { return false }
+        let runtime = host.runtime
         let name: String
         if let configured = unsafe getenv("WAYLAND_DISPLAY"),
             unsafe configured.pointee != 0
@@ -132,21 +113,21 @@ package final class WaylandRuntime {
     /// The router's aggregate event-loop epoll fd, for the reactor's one multishot poll registration
     /// (the `wayland_loop` token). -1 before the router exists.
     package func eventLoopFd() -> Int32 {
-        host.router?.eventLoopFd ?? -1
+        host.runtime.router.eventLoopFd
     }
 
     /// The router's aggregate `wl_event_loop` epoll fd became readable: dispatch queued client requests
     /// into the Swift protocol impls, project window-model changes to the external-shell observers, and
     /// flush the resulting events back.
     package func dispatch() {
-        guard let router = host.router else { return }
+        let router = host.runtime.router
         router.dispatch()
         host.server.drainChanges()
         router.flushClients()
     }
 
     package func flushClients() {
-        host.router?.flushClients()
+        host.runtime.router.flushClients()
     }
 
     /// Run one input device's event as a libinput event arrives: through the
@@ -183,28 +164,28 @@ package final class WaylandRuntime {
     package func installOutputManagementDelegate(
         _ delegate: any OutputManagementDelegate
     ) {
-        host.runtime?.outputManagement.delegate = delegate
+        host.runtime.outputManagement.delegate = delegate
     }
 
     /// Publish every connected output, enabled or not, as an
     /// output-management head. Called whenever output topology or state
     /// changes, which is also what invalidates outstanding configurations.
     package func publishOutputHeads(_ heads: [OutputState]) {
-        host.runtime?.outputManagement.publish(heads)
+        host.runtime.outputManagement.publish(heads)
     }
 
     /// Listening sockets committed by sandbox managers. Each is registered as
     /// its own reactor interest so a confined application's first connection is
     /// accepted on arrival rather than on the next unrelated wake.
     package var securityContextListenerFileDescriptors: [Int32] {
-        host.runtime?.securityContext.listeners.map(\.listenFD) ?? []
+        host.runtime.securityContext.listeners.map(\.listenFD)
     }
 
     /// Accept every queued connection on every committed listener, tagging each
     /// new client with the identity of the socket it arrived on.
     @discardableResult
     package func acceptSecurityContextClients() -> Bool {
-        host.runtime?.securityContext.acceptPendingClients() ?? false
+        host.runtime.securityContext.acceptPendingClients()
     }
 
     package func executeDeferredAction(
@@ -221,23 +202,19 @@ package final class WaylandRuntime {
     /// The next protocol idle deadline in the monotonic clock domain. A nil
     /// deadline contributes no wakeup to the compositor loop.
     package func nextIdleDeadlineNs() -> UInt64? {
-        guard let milliseconds = host.runtime?.idle.nextDeadlineMs
+        guard let milliseconds = host.runtime.idle.nextDeadlineMs
         else { return nil }
         let result = milliseconds.multipliedReportingOverflow(by: 1_000_000)
         return result.overflow ? UInt64.max : result.partialValue
     }
 
     package func idleTick(nowNs: UInt64) {
-        host.runtime?.idle.idleTick(nowMs: nowNs / 1_000_000)
+        host.runtime.idle.idleTick(nowMs: nowNs / 1_000_000)
     }
 
     package func noteUserInput(nowNs: UInt64) {
-        host.runtime?.idle.noteUserInput(
+        host.runtime.idle.noteUserInput(
             atMs: nowNs / 1_000_000)
-    }
-
-    private func monotonicNowNs() -> UInt64 {
-        LinuxMonotonicClock.nowNanoseconds()
     }
 
     // MARK: - Per-frame authoring + presentation
@@ -249,26 +226,26 @@ package final class WaylandRuntime {
     /// changed since the last latch. Animation runs in the renderer from
     /// there; nothing here re-authors a window per frame.
     package func latchScene(nowNs: UInt64, targets: [UInt64: UInt64]) {
-        host.latchScene(nowNs: nowNs, targets: targets)
+        host.runtime.latchScene(nowNs: nowNs, targets: targets)
     }
 
     /// The outputs composing at the latch at `nowNs` sampled their frames:
     /// release the content updates the latch held for the next frame.
     package func finishContentLatch(nowNs: UInt64, targets: [UInt64: UInt64]) {
-        host.finishContentLatch(nowNs: nowNs, targets: targets)
+        host.runtime.finishContentLatch(nowNs: nowNs, targets: targets)
     }
 
     /// Releases content updates held for surfaces no output shows: a
     /// `wp_fifo_v1` barrier clears once a second, and a timestamp applies
     /// when its time comes.
     package func serviceContentUpdates(nowNs: UInt64) {
-        host.runtime?.compositor.serviceContentUpdates(nowNs: nowNs)
+        host.runtime.compositor.serviceContentUpdates(nowNs: nowNs)
     }
 
     /// When a surface no output shows next releases a content update, nil
     /// when none waits.
     package func nextContentDeadlineNs() -> UInt64? {
-        host.runtime?.compositor.nextContentDeadlineNs
+        host.runtime.compositor.nextContentDeadlineNs
     }
 
     /// An atomic KMS commit was accepted. Freeze the exact surface commits sampled
@@ -281,14 +258,14 @@ package final class WaylandRuntime {
         sampledIOSurfaceIDs: [UInt64],
         directScanout: Bool
     ) {
-        host.runtime?.compositor.submitFrame(
+        host.runtime.compositor.submitFrame(
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             sampledIOSurfaceIDs: sampledIOSurfaceIDs,
-            shownRootSurfaceIDs: host.feeder?.shownRootSurfaceIDs(outputID: outputID) ?? [],
+            shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
             zeroCopy: directScanout)
-        host.runtime?.screencopy.outputSubmitted(
+        host.runtime.screencopy.outputSubmitted(
             outputID)
     }
 
@@ -308,7 +285,7 @@ package final class WaylandRuntime {
         // showed as soon as it was ready after it.
         var flags: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion]
         flags.insert(variableRefresh ? .variableRate : .fixedRate)
-        host.runtime?.compositor.presentSubmittedFrame(
+        host.runtime.compositor.presentSubmittedFrame(
             outputID: outputId,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
@@ -323,7 +300,7 @@ package final class WaylandRuntime {
         outputGeneration: UInt64,
         submissionID: UInt64
     ) {
-        host.runtime?.compositor.discardSubmittedFrames(
+        host.runtime.compositor.discardSubmittedFrames(
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID)
@@ -332,7 +309,7 @@ package final class WaylandRuntime {
     /// A renderer-imported client generation is no longer referenced by Vulkan or
     /// KMS. Complete the corresponding wl_buffer and wl_surface.get_release events.
     package func noteSurfaceBufferRetired(_ iosurfaceID: UInt32) {
-        host.runtime?.compositor.retireBuffer(iosurfaceID: iosurfaceID)
+        host.runtime.compositor.retireBuffer(iosurfaceID: iosurfaceID)
     }
 
     // MARK: - Session lock (the security gate)
@@ -342,7 +319,7 @@ package final class WaylandRuntime {
     /// threshold), the gate emits `locked` — the security invariant confirmed by a real present, not
     /// asserted at author time. No-op unless a lock is active. Called after the DisplayLink ack.
     package func noteSessionLockPresented(_ outputId: UInt64) {
-        host.sessionLockGate.noteOutputPresented(outputID: outputId)
+        host.runtime.sessionLockDriver.noteOutputPresented(outputID: outputId)
     }
 
     /// The session-lock composition the render core enforces this frame: per output, the layer-context
@@ -350,7 +327,8 @@ package final class WaylandRuntime {
     /// lock is active (the render core composes normally); a locked output with no lock surface yet
     /// maps to an empty set (fully blank). Recomputed each frame from the authoritative window model.
     package func sessionLockComposition() -> [UInt64: Set<UInt32>]? {
-        guard host.sessionLockGate.isActive(), let feeder = host.feeder else { return nil }
+        guard host.model.sessionLockGate.isActive() else { return nil }
+        let feeder = host.runtime.feeder
         var perOutput: [UInt64: Set<UInt32>] = [:]
         for display in host.server.layout.displays {
             perOutput[display.id] = feeder.lockSurfaceContexts(outputID: display.id)

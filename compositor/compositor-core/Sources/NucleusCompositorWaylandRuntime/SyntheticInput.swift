@@ -6,11 +6,11 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class VirtualKeyboardManager: ZwpVirtualKeyboardManagerV1Requests {
-    private unowned let host: RouterHost
-    private unowned let seat: WlSeat
+    private let seat: WlSeat
+    /// Input routing, attached once input is configured.
+    weak var input: InputDispatch?
 
-    init(host: RouterHost, seat: WlSeat) {
-        self.host = host
+    init(seat: WlSeat) {
         self.seat = seat
     }
 
@@ -27,7 +27,7 @@ import WaylandServerDispatch
         }
         _ = id.create(
             owner: { handle in
-                VirtualKeyboard(resource: handle, host: self.host)
+                VirtualKeyboard(resource: handle, manager: self)
             })
     }
 }
@@ -35,20 +35,19 @@ import WaylandServerDispatch
 @MainActor
 @safe final class VirtualKeyboard: ZwpVirtualKeyboardV1Requests {
     private let resource: WaylandResourceHandle<ZwpVirtualKeyboardV1Server>
-    // Weak: an `isolated deinit` released off the main actor runs later, as a
-    // queued job, possibly after the object it reports to has been freed. Every
-    // reference a deinit reads must survive that.
-    private weak var host: RouterHost?
+    // Strong: an `isolated deinit` released off the main actor runs later, as a
+    // queued job, and reads the manager's input then.
+    private let manager: VirtualKeyboardManager
     private var hasKeymap = false
     private var pressedKeys: Set<UInt32> = []
     private var retired = false
 
     init(
         resource: WaylandResourceHandle<ZwpVirtualKeyboardV1Server>,
-        host: RouterHost
+        manager: VirtualKeyboardManager
     ) {
         self.resource = resource
-        self.host = host
+        self.manager = manager
     }
 
     isolated deinit { retire() }
@@ -64,7 +63,7 @@ import WaylandServerDispatch
         // client, preserving one interpretation of subsequent key codes.
         hasKeymap =
             format == 1
-            && host?.input?.installVirtualKeymap(
+            && manager.input?.installVirtualKeymap(
                 descriptor: fd.rawValue,
                 size: size) == true
         if !hasKeymap {
@@ -99,7 +98,7 @@ import WaylandServerDispatch
         group: UInt32
     ) {
         guard requireKeymap(request) else { return }
-        host?.input?.applySyntheticModifiers(
+        manager.input?.applySyntheticModifiers(
             depressed: mods_depressed,
             latched: mods_latched,
             locked: mods_locked,
@@ -122,7 +121,7 @@ import WaylandServerDispatch
     }
 
     private func dispatchKey(_ key: UInt32, pressed: Bool, time: UInt32) {
-        guard let dispatch = host?.input else { return }
+        guard let dispatch = manager.input else { return }
         var event = WireEventRecord(
             kind: pressed ? .keyDown : .keyUp,
             flags: dispatch.streamFlags,
@@ -147,11 +146,11 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class VirtualPointerManager: ZwlrVirtualPointerManagerV1Requests {
-    private unowned let host: RouterHost
-    private unowned let seat: WlSeat
+    private let seat: WlSeat
+    /// Input routing, attached once input is configured.
+    weak var input: InputDispatch?
 
-    init(host: RouterHost, seat: WlSeat) {
-        self.host = host
+    init(seat: WlSeat) {
         self.seat = seat
     }
 
@@ -194,7 +193,7 @@ import WaylandServerDispatch
         else { return }
         _ = id.create(
             owner: { handle in
-                VirtualPointer(resource: handle, host: self.host, output: output)
+                VirtualPointer(resource: handle, manager: self, output: output)
             })
     }
 }
@@ -202,10 +201,9 @@ import WaylandServerDispatch
 @MainActor
 @safe final class VirtualPointer: ZwlrVirtualPointerV1Requests {
     private let resource: WaylandResourceHandle<ZwlrVirtualPointerV1Server>
-    // Weak: an `isolated deinit` released off the main actor runs later, as a
-    // queued job, possibly after the object it reports to has been freed. Every
-    // reference a deinit reads must survive that.
-    private weak var host: RouterHost?
+    // Strong: an `isolated deinit` released off the main actor runs later, as a
+    // queued job, and reads the manager's input then.
+    private let manager: VirtualPointerManager
     private weak var output: WlOutput?
     private var pressedButtons: Set<UInt32> = []
     private var currentAxisSource: UInt32 = 0
@@ -213,11 +211,11 @@ import WaylandServerDispatch
 
     init(
         resource: WaylandResourceHandle<ZwlrVirtualPointerV1Server>,
-        host: RouterHost,
+        manager: VirtualPointerManager,
         output: WlOutput?
     ) {
         self.resource = resource
-        self.host = host
+        self.manager = manager
         self.output = output
     }
 
@@ -229,7 +227,7 @@ import WaylandServerDispatch
         dx: Double,
         dy: Double
     ) {
-        guard dx.isFinite, dy.isFinite, let dispatch = host?.input else { return }
+        guard dx.isFinite, dy.isFinite, let dispatch = manager.input else { return }
         let snapshot = dispatch.currentSnapshot()
         var event = pointerRecord(
             kind: snapshot.dragKind,
@@ -254,7 +252,7 @@ import WaylandServerDispatch
     ) {
         guard x_extent > 0, y_extent > 0,
             x <= x_extent, y <= y_extent,
-            let dispatch = host?.input
+            let dispatch = manager.input
         else { return }
         let bounds = absoluteBounds(dispatch: dispatch)
         let width = max(0, bounds.maxX - bounds.minX)
@@ -339,7 +337,7 @@ import WaylandServerDispatch
     }
 
     func frame(_ request: WaylandRequest<ZwlrVirtualPointerV1Server>) {
-        host?.input?.deliverPointerFrame()
+        manager.input?.deliverPointerFrame()
     }
 
     func destroy(_ request: WaylandRequest<ZwlrVirtualPointerV1Server>) {
@@ -358,7 +356,7 @@ import WaylandServerDispatch
             request.postError(.invalidAxis, message: "invalid virtual-pointer axis")
             return
         }
-        guard let dispatch = host?.input else { return }
+        guard let dispatch = manager.input else { return }
         var event = pointerRecord(
             kind: .scrollWheel,
             time: time,
@@ -373,7 +371,7 @@ import WaylandServerDispatch
     }
 
     private func dispatchButton(_ button: UInt32, pressed: Bool, time: UInt32) {
-        guard let dispatch = host?.input else { return }
+        guard let dispatch = manager.input else { return }
         let kind: WireEventKind
         switch button {
         case btnLeft: kind = pressed ? .leftMouseDown : .leftMouseUp

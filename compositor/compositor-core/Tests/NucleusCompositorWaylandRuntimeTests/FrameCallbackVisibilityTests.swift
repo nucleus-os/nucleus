@@ -155,12 +155,12 @@ private final class FrameCallbackScene {
         clock += 16_666_666
         let submissionID = nextSubmissionID
         nextSubmissionID += 1
-        graph.host.latchScene(nowNs: clock, targets: [outputID: clock])
+        graph.host.runtime.latchScene(nowNs: clock, targets: [outputID: clock])
         runtime.compositor.submitFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
             sampledIOSurfaceIDs: iosurfaceIDs,
             shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
-        graph.host.finishContentLatch(nowNs: clock, targets: [outputID: clock])
+        graph.host.runtime.finishContentLatch(nowNs: clock, targets: [outputID: clock])
         return submissionID
     }
 
@@ -291,7 +291,7 @@ struct FrameCallbackVisibilityTests {
         let (lockWire, lockSurface) = try scene.makeSurface()
         scene.mapWindow(
             lockSurface, source: .lock, at: WindowRect(x: 0, y: 0, width: 640, height: 480))
-        scene.graph.host.sessionLockGate.begin()
+        _ = scene.graph.host.runtime.sessionLockDriver.sessionLockBegin()
 
         let callback = scene.requestFrame(wire)
         let lockCallback = scene.requestFrame(lockWire)
@@ -299,7 +299,7 @@ struct FrameCallbackVisibilityTests {
         #expect(done(locked, lockCallback))
         #expect(!done(locked, callback))
 
-        scene.graph.host.sessionLockGate.end()
+        scene.graph.host.runtime.sessionLockDriver.sessionLockEnd()
         #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
     }
 

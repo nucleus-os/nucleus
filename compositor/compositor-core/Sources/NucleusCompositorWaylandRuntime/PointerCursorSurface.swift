@@ -21,7 +21,7 @@ import WaylandServerDispatch
 /// Main-actor: set/read on the single compositor thread.
 @MainActor
 final class PointerCursorSurface {
-    private unowned let server: NucleusCompositorServer
+    private let server: NucleusCompositorServer
     /// The wire id of the surface acting as the cursor, or 0 when none is bound.
     private(set) var surfaceId: UInt32 = 0
     private(set) var hotspotX: Int32 = 0

@@ -8,7 +8,7 @@ extension InputDispatch {
     package func chromeHitUnderCursor() -> (
         windowID: UInt64, surfaceID: UInt64, region: ChromeRegion, edges: UInt32
     )? {
-        let hit = routerHitTest(host: host, sx: cursorX, sy: cursorY)
+        let hit = graph.hitTester.hitTest(sx: cursorX, sy: cursorY)
         let region = ChromeRegion(rawValue: hit.chromeRegion) ?? .content
         if region == .content || hit.windowId == 0 { return nil }
         let surfaceID = windowDriver?.rootSurface(forWindowId: hit.windowId) ?? 0
@@ -117,7 +117,7 @@ extension InputDispatch {
                 return
             }
             if prev.windowID != targetID && (prev.hovered != 0 || prev.pressed != 0) {
-                host.feeder?.setChromeButtonState(
+                graph.feeder.setChromeButtonState(
                     rootSurfaceID: prev.rootSurface, hovered: 0, pressed: 0)
             }
         }
@@ -125,7 +125,7 @@ extension InputDispatch {
             chromeButtonVisual = nil
             return
         }
-        host.feeder?.setChromeButtonState(
+        graph.feeder.setChromeButtonState(
             rootSurfaceID: targetRoot, hovered: hovered, pressed: pressed)
         chromeButtonVisual = (targetID, targetRoot, hovered, pressed)
     }
@@ -133,11 +133,11 @@ extension InputDispatch {
     /// Open the per-window menu at the cursor (right-click titlebar / menu keybind).
     package func showWindowMenuForWindow(_ windowID: UInt64) {
         guard windowID != 0 else { return }
-        host.server.policy?.showWindowMenu(
+        server.policy?.showWindowMenu(
             windowID: windowID,
             x: cursorX,
             y: cursorY,
-            capabilities: host.server.windowCapabilities(id: windowID))
+            capabilities: server.windowCapabilities(id: windowID))
     }
 
     package func isTitlebarDoubleClick(windowID: UInt64, timeMsec: UInt32) -> Bool {
@@ -169,7 +169,7 @@ extension InputDispatch {
     }
 
     package func applyNamedCursor(_ name: String) {
-        host.server.policy?.cursorApplyNamed(name)
+        server.policy?.cursorApplyNamed(name)
         requestCursorFrame()
     }
 
@@ -180,9 +180,9 @@ extension InputDispatch {
             applyNamedCursor(name)
         case .client:
             if cursorFromXwayland {
-                _ = host.xwaylandHost?.xwm?.applyCurrentCursor()
-            } else if let compositor = host.runtime?.compositor {
-                _ = host.pointerCursorSurface.reapplyCurrent(from: compositor)
+                _ = xwaylandHost?.xwm?.applyCurrentCursor()
+            } else {
+                _ = model.pointerCursorSurface.reapplyCurrent(from: graph.compositor)
             }
             requestCursorFrame()
         }
@@ -194,7 +194,7 @@ extension InputDispatch {
         previousY: Double? = nil
     ) {
         RenderBridge.requestCursorFrame(
-            server: host.server,
+            server: server,
             previousX: previousX,
             previousY: previousY)
     }
@@ -215,14 +215,14 @@ extension InputDispatch {
             return
         }
         raiseWindow(windowID)
-        let tile = host.server.window(id: windowID)?.tileEdges
+        let tile = server.window(id: windowID)?.tileEdges
         let hadTile = tile.map { $0.left || $0.right || $0.top || $0.bottom } ?? false
         guard let r = wd.beginDirectManipulation(windowId: windowID) else { return }
         // Drag start un-tiles so the client redraws full decorations.
         if hadTile { wd.configureInteractive(windowId: windowID, resizing: false) }
-        host.windowManager.seedInteractiveStartContext(
+        windowManager.seedInteractiveStartContext(
             windowID: windowID, cursorX: cursorX, cursorY: cursorY, startRect: startRect(from: r))
-        host.windowManager.beginInteractiveMove(windowID: windowID, serial: 0)
+        windowManager.beginInteractiveMove(windowID: windowID, serial: 0)
         clearPointerFocusSurface()
         applyNamedCursor("grabbing")
     }
@@ -237,21 +237,22 @@ extension InputDispatch {
         re.right = edges & 2 != 0
         re.top = edges & 4 != 0
         re.bottom = edges & 8 != 0
-        host.windowManager.seedInteractiveStartContext(
+        windowManager.seedInteractiveStartContext(
             windowID: windowID, cursorX: cursorX, cursorY: cursorY, startRect: startRect(from: r))
-        host.windowManager.beginInteractiveResize(windowID: windowID, serial: 0, edges: re)
+        windowManager.beginInteractiveResize(windowID: windowID, serial: 0, edges: re)
         wd.configureInteractive(windowId: windowID, resizing: true)
         clearPointerFocusSurface()
     }
 
     package func updateInteractiveGrab() {
         guard
-            let update = host.windowManager.updateInteractiveGrab(
+            let update = windowManager.updateInteractiveGrab(
                 cursorX: cursorX,
                 cursorY: cursorY)
         else { return }
         let windowID = update.windowId
-        let previousRect = host.server
+        let previousRect =
+            server
             .window(id: windowID)?.frame
         if update.needsResizeConfigure {
             // Each step of a resize is a layout transaction: the frame changes
@@ -266,15 +267,15 @@ extension InputDispatch {
                 w: Double(update.rect.width), h: Double(update.rect.height))
         }
         RenderBridge.requestFrame(
-            server: host.server,
+            server: server,
             forWindowID: windowID,
             includingPreviousRect: previousRect)
     }
 
     package func finishInteractiveGrab(timeMsec: UInt32) {
-        let finalResize = host.windowManager.updateInteractiveGrab(
+        let finalResize = windowManager.updateInteractiveGrab(
             cursorX: cursorX, cursorY: cursorY)
-        host.windowManager.endInteractiveGrab()
+        windowManager.endInteractiveGrab()
         if let finalResize, finalResize.needsResizeConfigure {
             // Clear xdg_toplevel.state.resizing and carry the final requested
             // geometry in the same configure cycle.

@@ -23,7 +23,6 @@ package import NucleusConfig
 
 @MainActor
 final class InputHost {
-    private unowned let host: RouterHost
     private struct DeviceCapabilities: Equatable {
         var pointer = false
         var keyboard = false
@@ -70,13 +69,14 @@ final class InputHost {
     /// until the composition root loads a configuration file.
     private var inputConfiguration = InputConfig.defaults
 
+    private var graph: WaylandRouterRuntime { dispatch.graph }
+    private var server: NucleusCompositorServer { dispatch.server }
+
     private init(
-        host: RouterHost,
         seat: SeatSession,
         dispatch: InputDispatch,
         configuration: InputConfig
     ) {
-        self.host = host
         self.seat = seat
         self.dispatch = dispatch
         self.inputConfiguration = configuration
@@ -86,11 +86,11 @@ final class InputHost {
     /// until libseat fires enable; `waitForActivation` pumps the FD until it
     /// does. Returns nil if seatd or logind is unavailable.
     static func open(
-        host: RouterHost, dispatch: InputDispatch, configuration: InputConfig = .defaults
+        dispatch: InputDispatch, configuration: InputConfig = .defaults
     ) -> InputHost? {
         guard let seat = SeatSession.open() else { return nil }
         let inputHost = InputHost(
-            host: host, seat: seat, dispatch: dispatch, configuration: configuration)
+            seat: seat, dispatch: dispatch, configuration: configuration)
         seat.onEnable = { [weak inputHost] in inputHost?.handleSeatEnable() }
         seat.onDisable = { [weak inputHost] in inputHost?.handleSeatDisable() ?? true }
         return inputHost
@@ -107,14 +107,14 @@ final class InputHost {
 
     private func handleSeatEnable() {
         active = true
-        if let sessionControl = host.server.sessionControl,
+        if let sessionControl = server.sessionControl,
             !sessionControl.sessionResume()
         {
             active = false
             return
         }
         // Modifier keys, focus, or implicit grabs may have changed on the other VT.
-        host.runtime?.seat.invalidateSerialsForSessionTransition()
+        graph.seat.invalidateSerialsForSessionTransition()
         cancelGestureSequences()
         cancelTabletSequences()
         dispatch.resetSessionState()
@@ -124,12 +124,12 @@ final class InputHost {
 
     private func handleSeatDisable() -> Bool {
         active = false
-        host.runtime?.seat.invalidateSerialsForSessionTransition()
+        graph.seat.invalidateSerialsForSessionTransition()
         cancelGestureSequences()
         cancelTabletSequences()
         dispatch.resetSessionState()
         let canAcknowledge =
-            host.server.sessionControl?.sessionPause()
+            server.sessionControl?.sessionPause()
             ?? true
         libinput?.suspend()
         return canAcknowledge
@@ -234,13 +234,13 @@ final class InputHost {
             {
                 let events = tabletNormalizer.normalize(sample)
                 unsafe libinput_event_destroy(event)
-                events.forEach { host.runtime?.tablet.handle($0) }
+                events.forEach { graph.tablet.handle($0) }
                 continue
             }
             let snapshot = dispatch.currentSnapshot()
-            let scale = host.server.displayFractionalScaleAt(
+            let scale = server.displayFractionalScaleAt(
                 x: snapshot.cursorX, y: snapshot.cursorY)
-            let touchSpace = host.server.layout.displays.first.map {
+            let touchSpace = server.layout.displays.first.map {
                 TouchCoordinateSpace(
                     x: $0.logicalRect.x, y: $0.logicalRect.y,
                     width: UInt32(max(1, $0.logicalRect.width.rounded())),
@@ -288,10 +288,10 @@ final class InputHost {
                 device: device)
             let tabletDescriptor = unsafe InputTabletNormalize.deviceDescriptor(device)
             if devices[key]?.capabilities.tabletTool == true {
-                host.runtime?.tablet.addTablet(tabletDescriptor)
+                graph.tablet.addTablet(tabletDescriptor)
             }
             if devices[key]?.capabilities.tabletPad == true {
-                host.runtime?.tablet.addPad(
+                graph.tablet.addPad(
                     unsafe InputTabletNormalize.padDescriptor(device))
             }
         } else {
@@ -300,9 +300,9 @@ final class InputHost {
             }
             let tabletID = TabletDeviceID(rawValue: key.rawValue)
             tabletNormalizer.deviceRemoved(tabletID).forEach {
-                host.runtime?.tablet.handle($0)
+                graph.tablet.handle($0)
             }
-            host.runtime?.tablet.removeDevice(tabletID)
+            graph.tablet.removeDevice(tabletID)
             if let record = devices.removeValue(forKey: key) {
                 _ = unsafe libinput_device_unref(record.device)
             }
@@ -321,7 +321,7 @@ final class InputHost {
             dispatch.resetSessionState()
         }
         advertisedCapabilities = next
-        host.runtime?.seat.updateCapabilities(
+        graph.seat.updateCapabilities(
             pointer: next.pointer, keyboard: next.keyboard, touch: next.touch)
         return true
     }
@@ -331,12 +331,12 @@ final class InputHost {
     }
 
     fileprivate func cancelTabletSequences() {
-        tabletNormalizer.cancelAll().forEach { host.runtime?.tablet.handle($0) }
-        host.runtime?.tablet.cancelAll()
+        tabletNormalizer.cancelAll().forEach { graph.tablet.handle($0) }
+        graph.tablet.cancelAll()
     }
 
     private func tabletCoordinateSpace() -> TabletCoordinateSpace? {
-        let displays = host.server.layout.displays
+        let displays = server.layout.displays
         guard let first = displays.first else { return nil }
         var minX = first.logicalRect.x
         var minY = first.logicalRect.y
@@ -373,10 +373,9 @@ extension WaylandRuntime {
     package func openSeat(configuration: InputConfig = .defaults) -> Bool {
         guard host.input != nil || configureInput(configuration),
             let dispatch = host.input,
-            let inputHost = InputHost.open(
-                host: host, dispatch: dispatch, configuration: configuration)
+            let inputHost = InputHost.open(dispatch: dispatch, configuration: configuration)
         else { return false }
-        host.inputHost = inputHost
+        host.attach(inputHost: inputHost)
         inputHost.waitForActivation()
         return inputHost.active
     }
@@ -389,9 +388,9 @@ extension WaylandRuntime {
         guard let xkb = XkbKeyboard(rules: InputHost.xkbRules(for: configuration)) else {
             return false
         }
-        let dispatch = InputDispatch(xkb: xkb, host: host)
+        let dispatch = InputDispatch(xkb: xkb, graph: host.runtime)
         dispatch.updateKeyboardRepeat(configuration.keyboard)
-        host.input = dispatch
+        host.attach(input: dispatch)
         host.server.inputControl = dispatch
         dispatch.publishKeymap()
         return true
@@ -430,8 +429,8 @@ extension WaylandRuntime {
         }
         host.inputHost?.cancelGestureSequences()
         host.inputHost?.cancelTabletSequences()
-        host.inputHost = nil
-        host.input = nil
+        host.attach(inputHost: nil)
+        host.attach(input: nil)
     }
 
     package func completeSessionPause() {

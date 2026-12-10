@@ -101,10 +101,10 @@ var groups = map[string]string{
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a
-// test product, or harness executables.
+// test product, or harness executables, with the role's packages they run.
 var sanitized = []struct {
 	sanitizer, name, product, suite string
-	executables                     []string
+	executables, tools              []string
 }{
 	{sanitizer: "address", name: "wayland-resource-failure", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
 	{sanitizer: "address", name: "core-runtime-graph", product: "NucleusRuntimeGraphTests", suite: "NucleusRuntimeGraphTests"},
@@ -112,6 +112,7 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "linux-dbus", product: "NucleusLinuxDBusTests", suite: "DBusConnectionTests"},
 	{sanitizer: "address", name: "linux-accessibility-wire", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "address", name: "compositor-wayland-lifetime", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandProtocolConformanceTests"},
+	{sanitizer: "address", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland"}},
 	{sanitizer: "address", name: "compositor-seat-open-failure", product: "NucleusCompositorWaylandRuntimeTests", suite: "SeatSessionOwnershipTests"},
 	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "NucleusCompositorRenderRuntimeTests", suite: "RendererRetirementCoordinatorTests"},
 	{sanitizer: "address", name: "shell-transfer-lifetime", product: "NucleusWindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
@@ -119,6 +120,7 @@ var sanitized = []struct {
 	{sanitizer: "undefined", name: "core-pixel-boundaries", product: "NucleusRenderModelTests", suite: "RawPixelBufferTests"},
 	{sanitizer: "undefined", name: "linux-accessibility-numeric-boundaries", product: "NucleusLinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "undefined", name: "compositor-layout-boundaries", product: "NucleusCompositorWaylandRuntimeTests", suite: "DmabufLayoutValidatorTests"},
+	{sanitizer: "undefined", name: "compositor-wayland-release", product: "NucleusCompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests", tools: []string{"xwayland"}},
 	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "NucleusWindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
 	{sanitizer: "thread", name: "harnesses", executables: []string{
 		"NucleusCoreThreadSanitizerHarness", "NucleusLinuxThreadSanitizerHarness",
@@ -182,7 +184,7 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		lanes = append(lanes, framework.Lane{
 			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
 			Selection: task.TestSelection{Skips: []string{"gpu(DRM|Loader|Headless)_"}},
-			Tools:     []string{"at-spi2-core", "dbus-daemon"},
+			Tools:     []string{"at-spi2-core", "dbus-daemon", "xwayland"},
 		})
 	}
 	lanes = append(lanes,
@@ -226,6 +228,7 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		lane := framework.Lane{
 			Name:  "sanitize." + workload.sanitizer + "." + workload.name + "." + role.Linux,
 			Build: linux(configurations[workload.sanitizer]), Executables: workload.executables,
+			Tools: workload.tools,
 		}
 		if workload.product != "" {
 			lane.Suites = []string{workload.product}

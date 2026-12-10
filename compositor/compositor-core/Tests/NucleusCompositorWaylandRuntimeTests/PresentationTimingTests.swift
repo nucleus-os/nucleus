@@ -210,13 +210,13 @@ private final class TimingScene {
         clock = max(clock, target - 2_000_000)
         let submissionID = nextSubmissionID
         nextSubmissionID += 1
-        graph.host.latchScene(nowNs: clock, targets: [outputID: target])
+        graph.host.runtime.latchScene(nowNs: clock, targets: [outputID: target])
         sampling()
         compositor.submitFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
             sampledIOSurfaceIDs: [],
             shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
-        graph.host.finishContentLatch(nowNs: clock, targets: [outputID: target])
+        graph.host.runtime.finishContentLatch(nowNs: clock, targets: [outputID: target])
         clock = max(clock, target)
         // The flip phases the output's grid, as the backend's presentation
         // does.

@@ -80,7 +80,7 @@ struct TextInputServerEventBatch: Sendable {
 /// enabled object and provides the input-method event projection.
 @MainActor
 @safe final class TextInputSeat {
-    unowned let seat: WlSeat
+    let seat: WlSeat
     private var inputs = WeakObjectList<TextInputV3>()
     private weak var enabledInput: TextInputV3?
     private weak var focusedSurface: WlSurface?

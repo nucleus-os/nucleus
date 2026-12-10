@@ -14,20 +14,22 @@ import WaylandServer
 
 @MainActor
 final class RouterSeatDriver {
-    private unowned let host: RouterHost
+    private let model: RouterModel
     private let seat: WlSeat
+    /// The window driver, built on this one; it publishes keyboard focus.
+    weak var windowDriver: RouterWindowDriver?
     private let compositor: WlCompositor
     /// The surface that held focus when the session locked, restored on unlock.
     private var focusBeforeLock: UInt32 = 0
 
-    private var server: NucleusCompositorServer { host.server }
+    private var server: NucleusCompositorServer { model.server }
 
     init(
         seat: WlSeat,
         compositor: WlCompositor,
-        host: RouterHost
+        model: RouterModel
     ) {
-        self.host = host
+        self.model = model
         self.seat = seat
         self.compositor = compositor
     }
@@ -61,7 +63,7 @@ final class RouterSeatDriver {
     /// `NucleusCompositorServer.seatFocus`, focuses the owning window in the model, and
     /// reconfigures the toplevels whose `activated` state changed.
     func setKeyboardFocus(toSurfaceId newId: UInt32) {
-        if newId != 0, host.sessionLockGate.blocksSurface(surfaceID: UInt64(newId)) { return }
+        if newId != 0, model.sessionLockGate.blocksSurface(surfaceID: UInt64(newId)) { return }
         let oldId = focusedSurfaceId
         if oldId == newId { return }
         if oldId != 0, let previous = compositor.surface(id: oldId) {
@@ -73,7 +75,7 @@ final class RouterSeatDriver {
         } else {
             server.seatFocus.clearKeyboardFocus()
         }
-        host.runtime?.windowDriver.publishKeyboardFocus(
+        windowDriver?.publishKeyboardFocus(
             oldSurfaceId: oldId, newSurfaceId: focusedSurfaceId)
     }
 

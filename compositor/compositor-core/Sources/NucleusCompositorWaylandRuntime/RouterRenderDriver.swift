@@ -17,7 +17,7 @@ import WaylandServerDispatch
 
 @MainActor
 final class RouterRenderDriver {
-    private unowned let server: NucleusCompositorServer
+    private let server: NucleusCompositorServer
 
     init(server: NucleusCompositorServer) {
         self.server = server

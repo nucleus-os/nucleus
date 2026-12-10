@@ -27,20 +27,22 @@ import WaylandServerC
 
 @MainActor
 final class RouterSurfaceSceneDriver {
-    private unowned let host: RouterHost
-    private var windowManager: WindowManager { host.windowManager }
-    private var server: NucleusCompositorServer { host.server }
+    private let model: RouterModel
+    private var windowManager: WindowManager { model.windowManager }
+    private var server: NucleusCompositorServer { model.server }
     /// Re-resolves surfaces by nominal ID at the model/indexing boundary.
     private let compositor: WlCompositor
     /// Scene author sink: per-commit content publish + layer-surface window authoring.
     /// nil in protocol-only fixtures, where scene publication is intentionally inert.
     private let feeder: SceneFeeder?
+    /// The running Xwayland integration, attached once it is brought up.
+    weak var xwaylandHost: XwaylandHost?
     private var reportedImports: Set<UInt32> = []
     private var reportedLayerMaps: Set<UInt32> = []
     private var reportedRootMaps: Set<UInt32> = []
 
-    init(compositor: WlCompositor, feeder: SceneFeeder?, host: RouterHost) {
-        self.host = host
+    init(compositor: WlCompositor, feeder: SceneFeeder?, model: RouterModel) {
+        self.model = model
         self.compositor = compositor
         self.feeder = feeder
     }
@@ -67,9 +69,9 @@ final class RouterSurfaceSceneDriver {
         guard let surface = compositor.surface(id: surfaceId) else { return }
         // A client cursor surface (wl_pointer.set_cursor): its committed buffer is the
         // cursor image, not window content — route it to the cursor model and stop.
-        if surfaceId == host.pointerCursorSurface.surfaceId {
+        if surfaceId == model.pointerCursorSurface.surfaceId {
             if commit.bufferAttached {
-                host.pointerCursorSurface.applyCommittedImage(
+                model.pointerCursorSurface.applyCommittedImage(
                     surface)
             }
             RenderBridge.requestCursorFrame(server: server)
@@ -292,7 +294,7 @@ final class RouterSurfaceSceneDriver {
             if feeder?.windowClosed(window, iosurfaceID: iosurfaceId) != true {
                 feeder?.windowUnmapped(surfaceID: surfaceId)
             }
-            host.transactions.cancel(windowID)
+            model.transactions.cancel(windowID)
             window.mapped = false
             _ = server.destroyWindow(id: windowID)
         } else {
@@ -319,7 +321,7 @@ final class RouterSurfaceSceneDriver {
         let insets = window.chromeInsets
         let frameSize = RenderSize(
             w: Double(width) + insets.horizontal, h: Double(height) + insets.vertical)
-        switch host.transactions.clientCommitted(
+        switch model.transactions.clientCommitted(
             window.id, ackedSerial: nil, x11Size: (width, height), frameSize: frameSize)
         {
         case .answered:
@@ -518,7 +520,7 @@ final class RouterSurfaceSceneDriver {
         else { return }
         feeder?.windowUnmapped(surfaceID: surfaceId)
         wm.layerShellPolicy.unregister(id: UInt64(surfaceId))
-        host.xwaylandHost?.updateScale()
+        xwaylandHost?.updateScale()
         _ = wm.server.destroyWindow(id: window.id)
     }
 

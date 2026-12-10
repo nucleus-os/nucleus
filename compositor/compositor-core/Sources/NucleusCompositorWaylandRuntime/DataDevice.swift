@@ -74,9 +74,12 @@ private final class WeakSelectionObserver {
 @MainActor
 @safe final class WlDataDeviceManager {
     weak var delegate: (any DataDeviceDelegate)?
-    private unowned let compositor: WlCompositor
-    fileprivate unowned let host: RouterHost
-    fileprivate unowned let dataExchange: DataExchangeService
+    private let compositor: WlCompositor
+    fileprivate let hitTester: RouterHitTester
+    /// Input routing, attached once input is configured; a drag starts at its
+    /// cursor.
+    weak var input: InputDispatch?
+    fileprivate let dataExchange: DataExchangeService
 
     private var devices = WeakObjectList<WlDataDevice>()
     private let display: WaylandDisplay
@@ -98,12 +101,12 @@ private final class WeakSelectionObserver {
 
     init(
         compositor: WlCompositor,
-        host: RouterHost,
+        hitTester: RouterHitTester,
         dataExchange: DataExchangeService,
         display: WaylandDisplay
     ) {
         self.compositor = compositor
-        self.host = host
+        self.hitTester = hitTester
         self.dataExchange = dataExchange
         self.display = display
     }
@@ -756,10 +759,9 @@ extension WlDataDevice: WlDataDeviceRequests {
             return
         }
         guard let manager else { return }
-        let initialTarget = manager.host.input.map { input in
+        let initialTarget = manager.input.map { input in
             let snapshot = input.currentSnapshot()
-            let hit = routerHitTest(
-                host: manager.host,
+            let hit = manager.hitTester.hitTest(
                 sx: snapshot.cursorX,
                 sy: snapshot.cursorY)
             return (

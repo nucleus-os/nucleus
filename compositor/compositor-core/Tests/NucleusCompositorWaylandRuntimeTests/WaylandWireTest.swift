@@ -192,15 +192,19 @@ final class WaylandTestClient {
         return n == bytes.count
     }
 
-    /// Send a request stream with one ancillary file descriptor (SCM_RIGHTS) — the
-    /// wire encoding for an `fd` argument (e.g. wl_shm.create_pool). The fd occupies
-    /// no wire bytes; it travels in the control message.
-    func send(_ builder: WireBuilder, fd: OwnedTestFD) throws {
+    /// Send a request stream with ancillary file descriptors (SCM_RIGHTS), the
+    /// wire encoding for `fd` arguments such as wl_shm.create_pool's. The
+    /// descriptors occupy no wire bytes; they travel in the control message, in
+    /// the order the stream's `fd` arguments consume them.
+    func send(_ builder: WireBuilder, fds: OwnedTestFD...) throws {
         let bytes = builder.bytes
         guard !bytes.isEmpty else { throw WaylandWireError.emptyMessage }
-        let code = bytes.withUnsafeBytes {
-            unsafe swift_wayland_test_send_fd(
-                testFd, $0.baseAddress, $0.count, fd.rawValue)
+        let descriptors = fds.map(\.rawValue)
+        let code = bytes.withUnsafeBytes { bytes in
+            descriptors.withUnsafeBufferPointer {
+                unsafe swift_wayland_test_send_fds(
+                    testFd, bytes.baseAddress, bytes.count, $0.baseAddress, $0.count)
+            }
         }
         guard code == 0 else { throw WaylandWireError.systemCall("sendmsg", code) }
     }
@@ -244,6 +248,19 @@ final class WaylandTestClient {
             all.append(contentsOf: buf[0..<Int(n)])
         }
         return WireMessage.parse(all)
+    }
+
+    /// Whether the server closed this client's connection, discarding any
+    /// events still unread.
+    func serverClosedConnection() -> Bool {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = buffer.withUnsafeMutableBytes {
+                unsafe recv(testFd, $0.baseAddress, $0.count, Int32(MSG_DONTWAIT))
+            }
+            if count > 0 { continue }
+            return count == 0 || errno == ECONNRESET
+        }
     }
 
     isolated deinit {

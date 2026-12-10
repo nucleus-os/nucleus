@@ -40,8 +40,8 @@ protocol ForeignToplevelActions: AnyObject {
 @safe final class ZwlrForeignToplevelManager {
     weak var actions: (any ForeignToplevelActions)?
     /// Resolves a client's bound wl_output for a display id (output_enter/leave).
-    private unowned let compositor: WlCompositor
-    fileprivate unowned let server: NucleusCompositorServer
+    private let compositor: WlCompositor
+    fileprivate let server: NucleusCompositorServer
 
     init(compositor: WlCompositor, server: NucleusCompositorServer) {
         self.compositor = compositor
@@ -72,7 +72,7 @@ extension ForeignToplevelClient: ZwlrForeignToplevelManagerV1Requests {
 /// A single client's taskbar projection (Rule 9: owned by its manager wl_resource).
 @MainActor
 @safe final class ForeignToplevelClient: DesktopModelObserver {
-    private unowned let manager: ZwlrForeignToplevelManager
+    private let manager: ZwlrForeignToplevelManager
     private let version: Int32
     private let resource: WaylandResourceHandle<ZwlrForeignToplevelManagerV1Server>
     /// Per-window wire handle, held weakly (the wl_resource owns it). A destroyed
@@ -257,7 +257,7 @@ extension ForeignToplevelClient: ZwlrForeignToplevelManagerV1Requests {
 /// verbs funnel through the actions delegate.
 @MainActor
 @safe final class ForeignToplevelHandle {
-    private unowned let manager: ZwlrForeignToplevelManager
+    private let manager: ZwlrForeignToplevelManager
     let windowID: UInt64
     let resource: WaylandResourceHandle<ZwlrForeignToplevelHandleV1Server>
     /// Whether the client has been told this window is activated (mirrors focus).

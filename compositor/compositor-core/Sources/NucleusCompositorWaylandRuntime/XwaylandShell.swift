@@ -19,12 +19,8 @@ import WaylandServerDispatch
 
 @MainActor
 @safe final class XwaylandShellManager {
-    private unowned let host: RouterHost
-
-    init(host: RouterHost) {
-        self.host = host
-    }
-
+    /// The running Xwayland integration, attached once it is brought up.
+    weak var xwaylandHost: XwaylandHost?
 }
 
 extension XwaylandShellManager: XwaylandShellV1Requests {
@@ -43,7 +39,7 @@ extension XwaylandShellManager: XwaylandShellV1Requests {
         _ = id.create(
             owner: { handle in
                 XwaylandSurfaceRole(
-                    resource: handle, surface: surface, host: host)
+                    resource: handle, surface: surface, manager: self)
             },
             installed: { role in
                 precondition(surface.assignRole(role))
@@ -56,7 +52,7 @@ extension XwaylandShellManager: XwaylandShellV1Requests {
 /// post-serial commit.
 @MainActor
 @safe final class XwaylandSurfaceRole: WlSurfaceRole {
-    private unowned let host: RouterHost
+    private let manager: XwaylandShellManager
     private weak var surface: WlSurface?
     private let resource: WaylandResourceHandle<XwaylandSurfaceV1Server>
     /// Serial set since the last commit, latched into `serial` on commit.
@@ -69,11 +65,11 @@ extension XwaylandShellManager: XwaylandShellV1Requests {
     init(
         resource: WaylandResourceHandle<XwaylandSurfaceV1Server>,
         surface: WlSurface,
-        host: RouterHost
+        manager: XwaylandShellManager
     ) {
         self.resource = resource
         self.surface = surface
-        self.host = host
+        self.manager = manager
     }
     func captureCommitState(_ surface: WlSurface) -> SurfaceRoleState {
         defer { pendingSerial = nil }
@@ -94,7 +90,7 @@ extension XwaylandShellManager: XwaylandShellV1Requests {
         serial = pending
         serialCommitted = true
         let surfaceObjectId = UInt64(surface.objectId)
-        _ = host.xwaylandHost?.xwm?.tryAssociateRouterSurfaceBySerial(
+        _ = manager.xwaylandHost?.xwm?.tryAssociateRouterSurfaceBySerial(
             pending, surfaceObjectId)
     }
 

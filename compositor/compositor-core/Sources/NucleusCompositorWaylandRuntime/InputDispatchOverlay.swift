@@ -12,15 +12,15 @@ extension InputDispatch {
                 windowDriver?.windowOutput(forSurfaceId: UInt32(truncatingIfNeeded: surface)) ?? 0
             if output != 0 { return output }
         }
-        let layout = host.server.layout
+        let layout = server.layout
         return layout.primaryDisplayID() ?? layout.displays.first?.id ?? 0
     }
 
     package func raiseWindow(_ windowID: UInt64) {
         guard windowID != 0 else { return }
-        if host.server.windows.raise(id: windowID) {
+        if server.windows.raise(id: windowID) {
             RenderBridge.requestFrame(
-                server: host.server,
+                server: server,
                 forWindowID: windowID)
         }
     }
@@ -29,7 +29,7 @@ extension InputDispatch {
         guard index != 0 else { return }
         let outputID = workspaceTargetOutput()
         guard outputID != 0 else { return }
-        let server = host.server
+        let server = server
         let spaceID = server.spaces.ensureWorkspace(onOutput: outputID, index: Int(index))
         guard spaceID != 0 else { return }
         if server.spaces.setActiveSpace(spaceID, forDisplay: outputID) {
@@ -48,7 +48,7 @@ extension InputDispatch {
             windowDriver?.windowOutput(forSurfaceId: UInt32(truncatingIfNeeded: surface)) ?? 0
         if outputID == 0 { outputID = workspaceTargetOutput() }
         guard outputID != 0 else { return }
-        let server = host.server
+        let server = server
         let spaceID = server.spaces.ensureWorkspace(onOutput: outputID, index: Int(index))
         guard spaceID != 0 else { return }
         if server.spaces.assign(window: windowID, toSpace: spaceID) {

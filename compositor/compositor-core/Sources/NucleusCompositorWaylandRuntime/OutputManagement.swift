@@ -97,7 +97,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
 @MainActor
 @safe final class OutputManagement {
     package weak var delegate: (any OutputManagementDelegate)?
-    private unowned let compositor: WlCompositor
+    private let compositor: WlCompositor
     private var managers = WeakObjectList<OutputManagementClient>()
     /// Bumped whenever advertised head state changes. A configuration built
     /// against an older serial is `cancelled` rather than applied, because the
@@ -145,7 +145,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
 @MainActor
 @safe final class OutputManagementClient: ZwlrOutputManagerV1Requests {
     private let resource: WaylandResourceHandle<ZwlrOutputManagerV1Server>
-    private unowned let manager: OutputManagement
+    private let manager: OutputManagement
     /// Published heads keyed by output, so a configuration can resolve a head
     /// object back to the output it stands for.
     private(set) var heads: [ObjectIdentifier: UInt64] = [:]
@@ -312,8 +312,8 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
 @MainActor
 @safe final class OutputConfiguration: ZwlrOutputConfigurationV1Requests {
     private let resource: WaylandResourceHandle<ZwlrOutputConfigurationV1Server>
-    private unowned let manager: OutputManagement
-    private unowned let client: OutputManagementClient
+    private let manager: OutputManagement
+    private let client: OutputManagementClient
     private let isStale: Bool
     private var configured: [UInt64: OutputConfigurationHead] = [:]
     private var disabled: Set<UInt64> = []
@@ -468,7 +468,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
 final class OutputConfigurationHead:
     ZwlrOutputConfigurationHeadV1Requests
 {
-    private unowned let configuration: OutputConfiguration
+    private let configuration: OutputConfiguration
     private let head: OutputHead?
     private(set) var scale: Double?
     private(set) var positionX: Int32?

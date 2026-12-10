@@ -7,42 +7,40 @@ import WaylandServer
 
 /// The server-side graph a Wayland runtime test drives.
 ///
-/// This is the only strong reference to the `RouterHost`, which the router's
-/// drivers and scene feeder hold `unowned` -- correctly, since production has
-/// the host own them and outlive the session. Tests once had to pin this with
-/// `withExtendedLifetime` so an optimized build would not release it after its
-/// last read and leave a driver reading a destroyed object. They no longer do:
-/// the host owns the router runtime, as production's does, and the graph
-/// destroys every display's clients in its own deinit, while the host their
-/// resources reach is alive. Nothing else reaches outward from a `deinit`, so
-/// the order ARC releases the rest in cannot matter.
+/// Protocol objects a test builds alone share `model`; `routerRuntime(author:)`
+/// builds the whole router graph over it under a composition root this graph
+/// owns, as production's Wayland runtime does. The graph destroys every
+/// display's clients in its own deinit, while everything their resources'
+/// destroy handlers reach is alive.
 @MainActor
 final class WaylandTestGraph {
     let server: NucleusCompositorServer
     let windowManager: WindowManager
-    let host: RouterHost
+    let model: RouterModel
     let display: WaylandDisplay
+    /// The composition root `routerRuntime(author:)` built.
+    private(set) var host: RouterHost!
 
     init() {
         let server = NucleusCompositorServer()
         let windowManager = WindowManager(server: server)
         self.server = server
         self.windowManager = windowManager
-        self.host = RouterHost(server: server, windowManager: windowManager)
+        self.model = RouterModel(server: server, windowManager: windowManager)
         self.display = WaylandDisplay()!
     }
 
     isolated deinit {
-        host.disconnectClients()
+        host?.disconnectClients()
         display.destroyClients()
     }
 
     func compositor() -> WlCompositor {
-        WlCompositor(host: host)
+        WlCompositor(model: model)
     }
 
     func seat(display: WaylandDisplay) -> WlSeat {
-        WlSeat(host: host, display: display)
+        WlSeat(model: model, display: display)
     }
 
     func surface(
@@ -52,16 +50,15 @@ final class WaylandTestGraph {
     ) -> WlSurface {
         WlSurface(
             compositor: compositor,
-            pointerCursorSurface: host.pointerCursorSurface,
+            pointerCursorSurface: model.pointerCursorSurface,
             version: version,
             stableObjectId: stableObjectId)
     }
 
-    /// Constructs the router graph and installs it in the host, as
-    /// production's router activation does.
+    /// Builds the router graph under a composition root, as production's
+    /// Wayland runtime does.
     func routerRuntime(author: WindowSceneAuthor) -> WaylandRouterRuntime? {
-        guard let runtime = WaylandRouterRuntime(author: author, host: host) else { return nil }
-        host.install(runtime)
-        return runtime
+        host = RouterHost(model: model, author: author)
+        return host?.runtime
     }
 }

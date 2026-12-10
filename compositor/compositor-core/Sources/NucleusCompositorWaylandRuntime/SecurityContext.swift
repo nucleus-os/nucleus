@@ -75,7 +75,7 @@ package enum PrivilegedGlobals {
 
 @MainActor
 @safe final class SecurityContextManager: WpSecurityContextManagerV1Requests {
-    private unowned let display: WaylandDisplay
+    private let display: WaylandDisplay
     /// Committed listeners, each accepting for one identity.
     private(set) var listeners: [SecurityContextListener] = []
     /// Identity per connected client. Cleared when the client goes away.
@@ -146,10 +146,6 @@ package enum PrivilegedGlobals {
         listeners.append(listener)
     }
 
-    fileprivate func retire(_ listener: SecurityContextListener) {
-        listeners.removeAll { $0 === listener }
-    }
-
     /// Accept everything queued on every committed listener, tagging each new
     /// client with the identity of the socket it arrived on.
     ///
@@ -173,10 +169,7 @@ package enum PrivilegedGlobals {
         // A closed close_fd is the sandbox manager saying it is done handing
         // out this socket; the listener stops accepting but existing clients
         // keep their identity for as long as they live.
-        for listener in listeners where listener.isClosedByPeer() {
-            listener.stop()
-            retire(listener)
-        }
+        listeners.removeAll { $0.isClosedByPeer() }
         return adopted
     }
 
@@ -195,9 +188,10 @@ package enum PrivilegedGlobals {
 @MainActor
 @safe final class SecurityContextListener {
     let identity: SecurityContextIdentity
-    private(set) var listenFD: Int32
-    private(set) var closeFD: Int32
+    let listenFD: Int32
+    let closeFD: Int32
 
+    /// Takes ownership of both descriptors; releasing the listener closes them.
     init(identity: SecurityContextIdentity, listenFD: Int32, closeFD: Int32) {
         self.identity = identity
         self.listenFD = listenFD
@@ -209,6 +203,11 @@ package enum PrivilegedGlobals {
         Self.makeNonBlocking(closeFD)
     }
 
+    isolated deinit {
+        _ = Glibc.close(listenFD)
+        _ = Glibc.close(closeFD)
+    }
+
     private static func makeNonBlocking(_ descriptor: Int32) {
         let flags = fcntl(descriptor, F_GETFL, 0)
         guard flags >= 0 else { return }
@@ -216,7 +215,6 @@ package enum PrivilegedGlobals {
     }
 
     func acceptOne() -> Int32? {
-        guard listenFD >= 0 else { return nil }
         while true {
             let connection = accept(listenFD, nil, nil)
             if connection >= 0 { return connection }
@@ -227,7 +225,6 @@ package enum PrivilegedGlobals {
 
     /// True once the sandbox manager closes its end of close_fd.
     func isClosedByPeer() -> Bool {
-        guard closeFD >= 0 else { return false }
         var byte: UInt8 = 0
         while true {
             let count = withUnsafeMutablePointer(to: &byte) {
@@ -244,19 +241,12 @@ package enum PrivilegedGlobals {
             return false
         }
     }
-
-    func stop() {
-        if listenFD >= 0 { _ = Glibc.close(listenFD) }
-        if closeFD >= 0 { _ = Glibc.close(closeFD) }
-        listenFD = -1
-        closeFD = -1
-    }
 }
 
 /// One uncommitted security context: metadata being assembled.
 @MainActor
 @safe final class SecurityContext: WpSecurityContextV1Requests {
-    private unowned let manager: SecurityContextManager
+    private let manager: SecurityContextManager
     private var listenFD: Int32
     private var closeFD: Int32
     private var sandboxEngine: String?

@@ -23,8 +23,8 @@ import WaylandServerDispatch
 
 @MainActor
 final class ExtWorkspaceManager {
-    private unowned let compositor: WlCompositor
-    fileprivate unowned let server: NucleusCompositorServer
+    private let compositor: WlCompositor
+    fileprivate let server: NucleusCompositorServer
 
     init(compositor: WlCompositor, server: NucleusCompositorServer) {
         self.compositor = compositor
@@ -44,7 +44,7 @@ final class ExtWorkspaceManager {
 /// A single client's pager projection (Rule 9: owned by its manager wl_resource).
 @MainActor
 @safe final class ExtWorkspaceClient: DesktopModelObserver {
-    fileprivate unowned let manager: ExtWorkspaceManager
+    fileprivate let manager: ExtWorkspaceManager
     fileprivate let version: Int32
     private let resource: WaylandResourceHandle<ExtWorkspaceManagerV1Server>
 
@@ -284,7 +284,7 @@ extension ExtWorkspaceClient: ExtWorkspaceManagerV1Requests {
 /// ext_workspace_group_handle_v1 owner (Rule 9): one output's wire group.
 @MainActor
 @safe final class ExtWorkspaceGroup {
-    private unowned let client: ExtWorkspaceClient
+    private let client: ExtWorkspaceClient
     let outputID: DisplayID
     fileprivate let resource: WaylandResourceHandle<ExtWorkspaceGroupHandleV1Server>
     var outputAdvertised = false
@@ -313,7 +313,7 @@ extension ExtWorkspaceGroup: ExtWorkspaceGroupHandleV1Requests {
 /// ext_workspace_handle_v1 owner (Rule 9): one Space's wire workspace.
 @MainActor
 @safe final class ExtWorkspaceHandle {
-    private unowned let client: ExtWorkspaceClient
+    private let client: ExtWorkspaceClient
     let spaceID: SpaceID
     let outputID: DisplayID
     fileprivate let resource: WaylandResourceHandle<ExtWorkspaceHandleV1Server>

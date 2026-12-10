@@ -24,13 +24,13 @@ extension WlCompositor {
     static func timestampSlack(refreshNs: UInt64) -> UInt64 { refreshNs / 4 }
 
     /// The time the outputs' clocks read.
-    func contentClockNow() -> UInt64 { host.server.layout.now() }
+    func contentClockNow() -> UInt64 { model.server.layout.now() }
 
     /// The outputs whose frames show `surface`'s window.
     func displaysShowing(_ surface: WlSurface) -> [Display] {
-        guard let feeder = host.feeder else { return [] }
+        guard let feeder else { return [] }
         let root = rootSurface(of: surface).objectId
-        return host.server.layout.displays.filter {
+        return model.server.layout.displays.filter {
             feeder.shownRootSurfaceIDs(outputID: $0.id).contains(root)
         }
     }

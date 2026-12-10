@@ -1,6 +1,6 @@
 # Structural resource lifetime plan
 
-Status: active. Phase 4 is next.
+Status: active. Phase 5 is next.
 
 ## Invariant
 
@@ -29,18 +29,19 @@ against that direction is `weak` and handles absence.
 
 ## State today
 
-Vulkan, Graphite, GBM, DRM, window-client, and shell lifetimes are structural
-(Phases 1 to 3). The compositor still manages lifetime by convention:
+Vulkan, Graphite, GBM, DRM, window-client, shell, and compositor Wayland
+runtime lifetimes are structural (Phases 1 to 4). The compositor's composition
+roots still manage lifetime by convention:
 
-- **Ordered teardown in its composition root.** `CompositorBringup.teardown()`
-  only logs and releases the backend, but `CompositorRuntime` still encodes a
-  release order.
-- **`unowned` back-references.** 57 remain in the compositor's Wayland
-  runtime:
-  - 21 drivers hold `unowned let host: RouterHost`;
-  - about 25 protocol objects reference their manager or global this way;
-  - siblings such as `DRMOutputBackend`, `DisplayFrameDemand`, and
-    `OutputTopology` hold `unowned` references to the server.
+- **Ordered teardown.** `CompositorBringup.teardown()` sequences client
+  disconnection, backend shutdown, Xwayland, app hosts, and input, and
+  `CompositorRuntime` still encodes a release order.
+- **`unowned` references.** 14 remain outside the Wayland runtime: in
+  `NucleusRenderServerRuntime`, in `DRMOutputBackend` and the virtual
+  backend, in the server, and in the policy's binding resolver and cursor
+  theme service.
+- **Weak render service.** The server holds its render service weakly, so a
+  syncobj or buffer release after the backend let go silently does nothing.
 - **Defects so far.** This model produced the window-client teardown trap and
   NVIDIA's crash on a recorder that outlived its device.
 
@@ -195,40 +196,55 @@ Gate evidence:
   through it, so the swapchain's retention of its surface has no failing
   test. The shell host's release is checked by its log line in a seat run.
 
-## Phase 4 — Give the compositor's Wayland runtime dependencies, not a root
+## Phase 4 — Give the compositor's Wayland runtime dependencies, not a root (complete)
 
-- **Drivers.** Each of the 21 drivers that holds `unowned host: RouterHost`
-  receives the objects it uses as strong constructor dependencies: server,
-  compositor, seat, scene feeder, input host, or Xwayland host.
-  - Their dependency graph is a DAG. A driver that must call against it, such
-    as input dispatch calling into the seat that dispatches to it, holds a
-    `weak` reference and treats absence as shutdown.
-  - `RouterHost` becomes a composition root with no back-references, and its
-    release order follows from the DAG.
-- **Protocol objects.** Each protocol object retains the manager or global
-  that created it, as `WaylandGlobal` retains its display. Managers track
-  their resources weakly or remove them on destroy, as they do today.
-  - This covers about 25 references: xdg surfaces, output management,
-    foreign toplevel, workspaces, security context, decoration, cursor shape,
-    activation, foreign, and data control.
-  - A client destroyed after its global's owner was released is then safe by
-    construction.
-- **Xwayland and the listeners.** `XwaylandXWM` disconnects xcb in its deinit.
-  `XwaylandHost` and `XwaylandDisplay` release theirs the same way, and
-  `SecurityContextListener` closes its descriptors in its deinit. Their
-  explicit `shutdown()` calls remain only where the X server's process
-  lifecycle requires them.
-- **The scene feeder.** `SceneFeeder` stops needing `shutdown()` before the
-  renderer goes away: the render service it uses is a strong dependency.
+Achieved:
 
-Gate:
+- **One model, one root.** `RouterModel` holds the server, window manager,
+  diagnostics, window transactions, cursor surface, and session-lock gate,
+  and retains nothing built on it. `RouterHost` is the composition root: it
+  owns the model, the router graph, and the input and Xwayland hosts it
+  attaches, and nothing references it back. `WaylandRuntime` builds the
+  graph at initialization from the scene author, so `activateRouter` and the
+  optional graph are gone; `Desktop` creates its scene author first.
+- **Drivers and protocol objects.** Every driver and protocol object retains
+  what it uses: the model, the compositor, the seat, the feeder, the hit
+  tester, or its manager. A reference against that direction, such as a
+  manager's input dispatch or Xwayland host, is `weak` and absence is
+  shutdown. Input dispatch, `InputHost`, the Xwayland window manager, and the
+  Xwayland host retain the graph. The runtime has no `unowned` reference.
+- **Session lock.** `SessionLockGate` is pure security state;
+  `RouterSessionLockDriver` sequences lock and unlock across the feeder, the
+  gate, and the seat. `RouterHitTester` replaces the free hit-test function.
+- **Xwayland and listeners.** `XwaylandXWM` disconnects xcb,
+  `XwaylandProcess` destroys its client and terminates the X server,
+  `XwaylandDisplay` closes and unlinks its sockets, and
+  `SecurityContextListener` closes its descriptors, each in its deinit. The
+  Xwayland host releases them window manager first. The Xwayland client's
+  identity, which the global filter reads, comes from the running process.
+- **Scene snapshots.** `RenderSnapshot` is a lifetime type: capturing returns
+  one that retains the renderer holding the capture and releases it in its
+  deinit. `SceneFeeder.shutdown()` and the runtime's `prepareShutdown()` are
+  gone; the router's own deinit destroys clients before its globals.
 
-- **Release mid-operation.** Tests release the Wayland runtime with clients
-  connected mid-drag, mid-selection-transfer, mid-lock, with Xwayland running,
-  and with security contexts listening.
-- **Sanitizers.** These tests run under the address and undefined-behavior
-  sanitizer lanes, with no trap and no sanitizer report.
-- The Wayland conformance and integration suites pass.
+Gate evidence:
+
+- `WaylandRuntimeReleaseTests` release the runtime mid-drag, mid-selection
+  transfer (an owner and a data-control reader holding the pipe), mid-lock
+  with a lock surface, with a security context listening, and with real
+  Xwayland running with a connected X client and its window manager up. Each
+  checks that the graph and model are freed and every client disconnected;
+  the listener's socket refuses connections and its close pipe lost its
+  reader; the X server is reaped and its lock and socket files removed.
+  Removing the router's client destruction fails four of them; removing the
+  X server's termination fails the Xwayland one.
+- They pass under `sanitize.address.compositor-wayland-release` and
+  `sanitize.undefined.compositor-wayland-release`, whose lanes declare the
+  role's new `xwayland` package. `sanitize.address.compositor-wayland-lifetime`
+  passes.
+- Every `NucleusCompositor*` and `NucleusRenderServerRuntimeTests` lane, the
+  window-client pasteboard and input integration lanes, the shell product
+  lane, and `gpu-drm` on an RTX 4070 Ti pass.
 
 ## Phase 5 — Reduce the composition roots to protocol actions
 

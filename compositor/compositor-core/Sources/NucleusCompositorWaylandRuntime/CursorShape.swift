@@ -77,7 +77,7 @@ func cursorShapeName(_ shape: WpCursorShapeDeviceV1Shape) -> String? {
 @MainActor
 final class CursorShapeDevice {
     private let resource: WaylandResourceHandle<WpCursorShapeDeviceV1Server>
-    private unowned let manager: CursorShapeManager
+    private let manager: CursorShapeManager
     private weak var authorizationSource: (any CursorShapeAuthorizationSource)?
     init(
         resource: WaylandResourceHandle<WpCursorShapeDeviceV1Server>,

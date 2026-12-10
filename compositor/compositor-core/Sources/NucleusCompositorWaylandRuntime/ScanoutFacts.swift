@@ -98,7 +98,7 @@ extension WaylandRuntime {
     /// fullscreen root — so surface feedback offers those surfaces their
     /// output's scanout tranche, and drops it once they stop being one.
     package func refreshDmabufScanoutCandidates(_ facts: [UInt64: OutputScanoutFacts]) {
-        guard let runtime = host.runtime else { return }
+        let runtime = host.runtime
         var candidates: [UInt32: UInt64] = [:]
         for (outputID, output) in facts {
             if let root = output.fullscreenRoot {
@@ -113,9 +113,9 @@ extension WaylandRuntime {
     /// the main thread each frame, before the render pass.
     package func scanoutFacts() -> [UInt64: OutputScanoutFacts] {
         let server = host.server
-        guard let runtime = host.runtime else { return [:] }
+        let runtime = host.runtime
         let compositor = runtime.compositor
-        let locked = host.sessionLockGate.isActive()
+        let locked = host.model.sessionLockGate.isActive()
         guard !server.layout.displays.isEmpty else { return [:] }
         let shellOutputID = server.spaces.overlayDisplayID(layout: server.layout)
 
@@ -138,7 +138,7 @@ extension WaylandRuntime {
             var animating = false
             var fullscreenWindow: Window?
             for window in server.windows.windows where window.currentOutputID == outputID {
-                if host.feeder?.isAnimating(window) == true { animating = true }
+                if runtime.feeder.isAnimating(window) == true { animating = true }
                 if window.activeFullscreen, fullscreenWindow == nil { fullscreenWindow = window }
             }
             facts.toplevelAnimationActiveOnOutput = animating
@@ -149,9 +149,9 @@ extension WaylandRuntime {
             if let window = fullscreenWindow,
                 let surface = compositor.surface(id: window.surfaceObjectId),
                 compositor.popupCount(forParentSurfaceId: window.surfaceObjectId) == 0,
-                surface.subsurfaceChildren.isEmpty,
-                let presented = host.feeder?.presentedFrame(of: window)
+                surface.subsurfaceChildren.isEmpty
             {
+                let presented = runtime.feeder.presentedFrame(of: window)
                 facts.fullscreenRoot = Self.fullscreenRootFacts(
                     window: window, surface: surface, presented: presented)
             }

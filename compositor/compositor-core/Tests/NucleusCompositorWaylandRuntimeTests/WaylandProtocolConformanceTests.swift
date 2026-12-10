@@ -456,7 +456,7 @@ struct WaylandProtocolConformanceTests {
             object: parentID,
             opcode: WlSurfaceRequestOpcode.commit
         ) { _ in }
-        try client.send(request, fd: fd)
+        try client.send(request, fds: fd)
         client.pump()
 
         let child = try #require(
@@ -715,7 +715,9 @@ struct WaylandProtocolConformanceTests {
         let seat = graph.seat(display: router.display)
         let dataDevice = WlDataDeviceManager(
             compositor: compositor,
-            host: graph.host,
+            hitTester: RouterHitTester(
+                server: graph.server, compositor: compositor,
+                gate: graph.model.sessionLockGate),
             dataExchange: graph.server.dataExchange,
             display: router.display)
         compositor.register(in: router)
@@ -1002,7 +1004,7 @@ struct WaylandProtocolConformanceTests {
             &create,
             shmId: shmID, poolId: poolID, bufId: bufferID,
             width: 4, height: 4, stride: 16, format: 0)
-        try client.send(create, fd: fd)
+        try client.send(create, fds: fd)
         client.pump()
 
         var map = WireBuilder()
@@ -1248,7 +1250,7 @@ struct WaylandProtocolConformanceTests {
             &shm, shmId: shmID, poolId: poolID,
             bufId: bufferID, width: 4, height: 4,
             stride: 16, format: 1)
-        try client.send(shm, fd: fd)
+        try client.send(shm, fds: fd)
         client.pump()
         _ = client.drainEvents()
 
@@ -1368,7 +1370,7 @@ struct WaylandProtocolConformanceTests {
         let fd = try appendShmBuffer(
             &shm, shmId: shmId, poolId: poolId, bufId: bufId,
             width: 4, height: 4, stride: 16, format: 0)
-        try client.send(shm, fd: fd)
+        try client.send(shm, fds: fd)
         client.pump()
 
         var capture = WireBuilder()
@@ -1554,7 +1556,7 @@ struct WaylandProtocolConformanceTests {
             $0.uint(testDrmFormatXrgb8888)
             $0.uint(0)
         }
-        try client.send(createBuffer, fd: dmabufFD)
+        try client.send(createBuffer, fds: dmabufFD)
         client.pump()
         _ = client.drainEvents()
 
@@ -1564,7 +1566,7 @@ struct WaylandProtocolConformanceTests {
             let fd = OwnedTestFD(value)
             var request = WireBuilder()
             request.message(object: syncobjManagerID, opcode: 2) { $0.newId(id) }
-            try client.send(request, fd: fd)
+            try client.send(request, fds: fd)
             client.pump()
             _ = client.drainEvents()
         }
@@ -1686,7 +1688,7 @@ struct WaylandProtocolConformanceTests {
         setup.message(object: compositorID, opcode: 0) {
             $0.newId(surfaceID)
         }
-        try client.send(setup, fd: fd)
+        try client.send(setup, fds: fd)
         client.pump()
         _ = client.drainEvents()
 
@@ -1885,13 +1887,13 @@ struct WaylandProtocolConformanceTests {
         let fdA = try appendShmBuffer(
             &createA, shmId: shmId, poolId: poolA, bufId: bufA,
             width: 4, height: 4, stride: 16, format: 0)
-        try client.send(createA, fd: fdA)
+        try client.send(createA, fds: fdA)
 
         var createB = WireBuilder()
         let fdB = try appendShmBuffer(
             &createB, shmId: shmId, poolId: poolB, bufId: bufB,
             width: 4, height: 4, stride: 16, format: 0)
-        try client.send(createB, fd: fdB)
+        try client.send(createB, fds: fdB)
         client.pump()
 
         var firstCommit = WireBuilder()
@@ -1956,12 +1958,12 @@ struct WaylandProtocolConformanceTests {
         let fdA = try appendShmBuffer(
             &createA, shmId: shmID, poolId: poolA, bufId: bufferA,
             width: 4, height: 4, stride: 16, format: 0)
-        try client.send(createA, fd: fdA)
+        try client.send(createA, fds: fdA)
         var createB = WireBuilder()
         let fdB = try appendShmBuffer(
             &createB, shmId: shmID, poolId: poolB, bufId: bufferB,
             width: 4, height: 4, stride: 16, format: 0)
-        try client.send(createB, fd: fdB)
+        try client.send(createB, fds: fdB)
         client.pump()
         _ = client.drainEvents()
 
@@ -2044,7 +2046,7 @@ struct WaylandProtocolConformanceTests {
                 $0.uint(testDrmFormatXrgb8888)
                 $0.uint(0)
             }
-            try client.send(request, fd: ownedFD)
+            try client.send(request, fds: ownedFD)
             client.pump()
             _ = client.drainEvents()
         }
@@ -2120,7 +2122,7 @@ struct WaylandProtocolConformanceTests {
             $0.int(0)
         }  // attach
         a.message(object: surfId, opcode: 6) { _ in }  // commit → surface has a buffer
-        try client.send(a, fd: fd)
+        try client.send(a, fds: fd)
         client.pump()
         _ = client.drainEvents()
 
@@ -2151,9 +2153,9 @@ struct WaylandProtocolConformanceTests {
         let seat = graph.seat(display: graph.display)
         let driver = RouterWindowDriver(
             seatDriver: RouterSeatDriver(
-                seat: seat, compositor: compositor, host: graph.host),
+                seat: seat, compositor: compositor, model: graph.model),
             compositor: compositor,
-            host: graph.host)
+            model: graph.model)
         let server = graph.server
 
         let window = server.createWindow(source: .xdg)
@@ -2289,7 +2291,7 @@ struct WaylandProtocolConformanceTests {
             $0.object(surfId)
             $0.object(outId)
         }  // get_lock_surface
-        try client.send(a, fd: fd)
+        try client.send(a, fds: fd)
         client.pump()
         let configured = client.drainEvents()
 

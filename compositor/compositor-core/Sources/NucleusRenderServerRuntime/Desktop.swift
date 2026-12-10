@@ -38,7 +38,9 @@ package final class Desktop<Backend: OutputBackend> {
     ///   - waylandDiagnostics: What the Wayland runtime traces.
     ///   - makeBackend: The output backend, given the server and the tree it
     ///     presents.
-    package init(
+    ///
+    /// Returns nil when the Wayland display cannot be created.
+    package init?(
         defaultScale: Double,
         waylandDiagnostics: WaylandRuntimeDiagnostics = WaylandRuntimeDiagnostics(),
         makeBackend: (NucleusCompositorServer, RetainedTreeStore) -> Backend
@@ -48,8 +50,6 @@ package final class Desktop<Backend: OutputBackend> {
         let hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
         let server = NucleusCompositorServer()
         let windowManager = WindowManager(server: server)
-        let wayland = WaylandRuntime(
-            server: server, windowManager: windowManager, diagnostics: waylandDiagnostics)
         let backend = makeBackend(server, store)
         let frameDemand = DisplayFrameDemand(server: server, store: store)
         self.resourceHost = resourceHost
@@ -57,10 +57,9 @@ package final class Desktop<Backend: OutputBackend> {
         self.hostBundle = hostBundle
         self.server = server
         self.windowManager = windowManager
-        self.wayland = wayland
         self.backend = backend
         self.frameDemand = frameDemand
-        sceneAuthor = WindowSceneAuthor(
+        let sceneAuthor = WindowSceneAuthor(
             commitSinkFactory: {
                 RenderCommitSink(
                     store: store,
@@ -84,6 +83,13 @@ package final class Desktop<Backend: OutputBackend> {
                 else { return nil }
                 return Double(value)
             })
+        self.sceneAuthor = sceneAuthor
+        guard
+            let wayland = WaylandRuntime(
+                server: server, windowManager: windowManager, author: sceneAuthor,
+                diagnostics: waylandDiagnostics)
+        else { return nil }
+        self.wayland = wayland
         outputs = OutputTopology(
             defaultScale: defaultScale, server: server, windowManager: windowManager,
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
@@ -92,11 +98,9 @@ package final class Desktop<Backend: OutputBackend> {
         server.layout.now = { [unowned backend] in backend.nowNs }
     }
 
-    /// Activate the Wayland router and attach every connected output under
-    /// `configuredOutputs`, advertising each as it attaches. Returns false
-    /// when output discovery fails.
+    /// Attach every connected output under `configuredOutputs`, advertising
+    /// each as it attaches. Returns false when output discovery fails.
     package func activate(configuredOutputs: [OutputConfig]) -> Bool {
-        wayland.activateRouter(author: sceneAuthor)
         wayland.installOutputManagementDelegate(self)
         return outputs.adoptConfiguration(configuredOutputs)
     }

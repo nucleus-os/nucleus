@@ -26,13 +26,16 @@ import WaylandServerC
 
 @MainActor
 final class RouterXwaylandDriver {
-    private unowned let host: RouterHost
-    private var windowManager: WindowManager { host.windowManager }
-    private var server: NucleusCompositorServer { host.server }
+    private let model: RouterModel
+    private var windowManager: WindowManager { model.windowManager }
+    private var server: NucleusCompositorServer { model.server }
     private let seatDriver: RouterSeatDriver
     private let compositor: WlCompositor
     private let feeder: SceneFeeder?
     private let sceneDriver: RouterSurfaceSceneDriver
+    private let windowDriver: RouterWindowDriver
+    /// The running Xwayland integration, attached once it is brought up.
+    weak var xwaylandHost: XwaylandHost?
 
     /// model window id → X11 window id, for the reverse configure crossing.
     private var x11ByWindow: [UInt64: UInt64] = [:]
@@ -42,9 +45,11 @@ final class RouterXwaylandDriver {
         compositor: WlCompositor,
         feeder: SceneFeeder? = nil,
         sceneDriver: RouterSurfaceSceneDriver,
-        host: RouterHost
+        windowDriver: RouterWindowDriver,
+        model: RouterModel
     ) {
-        self.host = host
+        self.model = model
+        self.windowDriver = windowDriver
         self.seatDriver = seatDriver
         self.compositor = compositor
         self.feeder = feeder
@@ -94,7 +99,7 @@ final class RouterXwaylandDriver {
         let cw = UInt32(max(1, w))
         let ch = UInt32(max(1, h))
         window.committedLogicalSize = RenderSize(w: Double(cw), h: Double(ch))
-        guard !host.transactions.hasEntry(windowID) else { return }
+        guard !model.transactions.hasEntry(windowID) else { return }
         let insets = window.chromeInsets
         let fw = UInt32(max(1, Double(cw) + insets.horizontal))
         let fh = UInt32(max(1, Double(ch) + insets.vertical))
@@ -142,7 +147,7 @@ final class RouterXwaylandDriver {
             if feeder?.windowClosed(window) != true {
                 feeder?.windowUnmapped(surfaceID: surfaceId)
             }
-            host.transactions.cancel(windowID)
+            model.transactions.cancel(windowID)
             window.mapped = false
             seatDriver.surfaceUnmapped(surfaceId: surfaceId)
             RenderBridge.requestFrame(
@@ -164,7 +169,7 @@ final class RouterXwaylandDriver {
             window.mapped = false
             seatDriver.surfaceUnmapped(surfaceId: surfaceId)
         }
-        host.transactions.cancel(windowID)
+        model.transactions.cancel(windowID)
         x11ByWindow[windowID] = nil
         wm.xwaylandDestroyed(windowID: windowID)
         wm.server.destroyWindow(id: windowID)
@@ -179,7 +184,7 @@ final class RouterXwaylandDriver {
         else { return }
         let content = window.contentRect(forFrameRect: frame ?? window.frame)
         // The Swift XWM owns the X-side ConfigureNotify emission, keyed by X11 id.
-        host.xwaylandHost?.xwm?.configureWindowById(
+        xwaylandHost?.xwm?.configureWindowById(
             xcb_window_t(truncatingIfNeeded: x11WindowID),
             Int16(clamping: Int(content.x.rounded())), Int16(clamping: Int(content.y.rounded())),
             UInt16(clamping: Int(max(1, content.width))),
@@ -207,7 +212,7 @@ final class RouterXwaylandDriver {
         }
         // The same layout transaction as a Wayland window's: it is ready at the
         // X client's first commit at the new size.
-        if window.mapped, let windowDriver = host.runtime?.windowDriver {
+        if window.mapped {
             let content = window.contentRect(forFrameRect: plan.targetRect)
             windowDriver.recordTransaction(
                 window: window, target: plan.targetRect,

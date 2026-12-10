@@ -6,8 +6,8 @@ import NucleusDiagnostics
 
 @MainActor
 extension InputDispatch {
-    package var seatFocus: SeatFocus { host.server.seatFocus }
-    package var windowDriver: RouterWindowDriver? { host.runtime?.windowDriver }
+    package var seatFocus: SeatFocus { server.seatFocus }
+    package var windowDriver: RouterWindowDriver? { graph.windowDriver }
 
     package func pointerFocusID() -> UInt64 { seatFocus.pointerSurfaceID }
     package func keyboardFocusID() -> UInt64 { seatFocus.keyboardSurfaceID }
@@ -15,7 +15,7 @@ extension InputDispatch {
     // MARK: - session-lock gate
 
     package func lockActive() -> Bool {
-        host.sessionLockGate.isActive()
+        model.sessionLockGate.isActive()
     }
 
     /// While locked, focus/events may only land on a lock surface (source 4); an
@@ -34,7 +34,7 @@ extension InputDispatch {
         if lockBlocks(surfaceID) { return }
         let old = pointerFocusID()
         if old == surfaceID { return }
-        host.server.policy?.cancelActiveGesture()
+        server.policy?.cancelActiveGesture()
         seatFocus.setPointerFocus(surfaceID: surfaceID)
         if inputRouteDiagnosticsRemaining > 0 {
             inputRouteDiagnosticsRemaining -= 1
@@ -50,13 +50,13 @@ extension InputDispatch {
     package func clearPointerFocusSurface() {
         let old = pointerFocusID()
         if old == 0 { return }
-        host.server.policy?.cancelActiveGesture()
+        server.policy?.cancelActiveGesture()
         seatFocus.clearPointerFocus()
         seatDelivery.pointerLeave(surfaceID: old)
     }
 
     package func setKeyboardFocusSurface(_ surfaceID: UInt64) {
-        host.runtime?.seatDriver.setKeyboardFocus(
+        graph.seatDriver.setKeyboardFocus(
             toSurfaceId: UInt32(truncatingIfNeeded: surfaceID))
     }
 

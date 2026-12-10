@@ -48,60 +48,67 @@ struct HitResult {
 /// region/edges on a chrome hit. The single Swift-native walk both the input
 /// dispatch and the `nucleus_runtime_hit_test` crossing share.
 @MainActor
-func routerHitTest(host: RouterHost, sx: Double, sy: Double) -> HitResult {
-    guard let runtime = host.runtime else { return HitResult() }
-    let compositor = runtime.compositor
-    let server = host.server
-    guard host.feeder != nil else { return HitResult() }
+final class RouterHitTester {
+    let server: NucleusCompositorServer
+    let compositor: WlCompositor
+    private let gate: SessionLockGate
 
-    // Input reads model frames, front to back: a window in motion takes input
-    // where it is going, as a Core Animation layer hit-tests its model.
-    let occluded = server.fullscreenOccludedWindowIDs()
-    let locked = host.sessionLockGate.isActive()
-    for window in server.windows.windowsFrontToBack {
-        guard window.surfaceObjectId != 0, window.eligibleForInput(),
-            !locked || window.source == .lock, !occluded.contains(window.id)
-        else { continue }
-        let presented = (windowID: window.id, source: window.source.rawValue)
-        let frame = (
-            x: window.frame.x, y: window.frame.y, w: Double(window.frame.width),
-            h: Double(window.frame.height)
-        )
-        // The frame claim is widened by the resize-grab outset so the band just
-        // outside the edge is still classified (as a resize edge).
-        guard sx >= frame.x - chromeGrabOutset, sx < frame.x + frame.w + chromeGrabOutset,
-            sy >= frame.y - chromeGrabOutset, sy < frame.y + frame.h + chromeGrabOutset
-        else { continue }
-
-        // Chrome wins at the frame boundary: classify the frame-local point before
-        // consulting the client surface tree.
-        let chrome = window.frameView.classify(
-            x: sx - frame.x, y: sy - frame.y, frameWidth: frame.w, frameHeight: frame.h)
-        if chrome.region != .content {
-            return HitResult(
-                windowId: presented.windowID, windowSource: presented.source,
-                chromeRegion: chrome.region.rawValue, chromeEdges: chrome.edges.rawValue)
-        }
-
-        // Content: resolve to a client surface in the subsurface tree. A point over
-        // the content area covered by no surface falls through to the window below
-        // (matching the substrate scene walk).
-        guard let root = compositor.surface(id: window.surfaceObjectId) else { continue }
-        let insets = window.chromeInsets
-        let rootLocalX = sx - (frame.x + insets.left)
-        let rootLocalY = sy - (frame.y + insets.top)
-        if let hit = hitTestSurfaceTree(root, localX: rootLocalX, localY: rootLocalY) {
-            return HitResult(
-                surfaceId: UInt64(hit.surfaceId), windowId: presented.windowID,
-                windowSource: presented.source, localX: hit.localX, localY: hit.localY)
-        }
+    init(server: NucleusCompositorServer, compositor: WlCompositor, gate: SessionLockGate) {
+        self.server = server
+        self.compositor = compositor
+        self.gate = gate
     }
-    return HitResult()
+
+    func hitTest(sx: Double, sy: Double) -> HitResult {
+        // Input reads model frames, front to back: a window in motion takes input
+        // where it is going, as a Core Animation layer hit-tests its model.
+        let occluded = server.fullscreenOccludedWindowIDs()
+        let locked = gate.isActive()
+        for window in server.windows.windowsFrontToBack {
+            guard window.surfaceObjectId != 0, window.eligibleForInput(),
+                !locked || window.source == .lock, !occluded.contains(window.id)
+            else { continue }
+            let presented = (windowID: window.id, source: window.source.rawValue)
+            let frame = (
+                x: window.frame.x, y: window.frame.y, w: Double(window.frame.width),
+                h: Double(window.frame.height)
+            )
+            // The frame claim is widened by the resize-grab outset so the band just
+            // outside the edge is still classified (as a resize edge).
+            guard sx >= frame.x - chromeGrabOutset, sx < frame.x + frame.w + chromeGrabOutset,
+                sy >= frame.y - chromeGrabOutset, sy < frame.y + frame.h + chromeGrabOutset
+            else { continue }
+
+            // Chrome wins at the frame boundary: classify the frame-local point before
+            // consulting the client surface tree.
+            let chrome = window.frameView.classify(
+                x: sx - frame.x, y: sy - frame.y, frameWidth: frame.w, frameHeight: frame.h)
+            if chrome.region != .content {
+                return HitResult(
+                    windowId: presented.windowID, windowSource: presented.source,
+                    chromeRegion: chrome.region.rawValue, chromeEdges: chrome.edges.rawValue)
+            }
+
+            // Content: resolve to a client surface in the subsurface tree. A point over
+            // the content area covered by no surface falls through to the window below
+            // (matching the substrate scene walk).
+            guard let root = compositor.surface(id: window.surfaceObjectId) else { continue }
+            let insets = window.chromeInsets
+            let rootLocalX = sx - (frame.x + insets.left)
+            let rootLocalY = sy - (frame.y + insets.top)
+            if let hit = hitTestSurfaceTree(root, localX: rootLocalX, localY: rootLocalY) {
+                return HitResult(
+                    surfaceId: UInt64(hit.surfaceId), windowId: presented.windowID,
+                    windowSource: presented.source, localX: hit.localX, localY: hit.localY)
+            }
+        }
+        return HitResult()
+    }
 }
 
-// The Swift input dispatch calls `routerHitTest` directly
+// The Swift input dispatch calls `RouterHitTester.hitTest` directly
 // (InputDispatch.swift) and the popup-grab dismissal is
-// Swift-direct. The `routerHitTest` walk + its surface-tree helpers run in-process.
+// Swift-direct. The walk + its surface-tree helpers run in-process.
 
 /// Recursively resolve the topmost surface in `surface`'s subsurface tree that
 /// accepts input at parent-local (`localX`, `localY`). Children stack above the
