@@ -61,7 +61,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "NucleusCompositorRendererLinuxTests"
-        ) { _, _, context, recorder in
+        ) { _, context, recorder in
             // A 16×16 solid-green source image for the textured quad.
             var pixels = [UInt8](repeating: 0, count: 16 * 16 * 4)
             for i in 0..<(16 * 16) {

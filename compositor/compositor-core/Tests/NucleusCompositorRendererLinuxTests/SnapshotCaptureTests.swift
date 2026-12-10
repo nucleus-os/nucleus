@@ -21,7 +21,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "SnapshotCaptureTests"
-        ) { _, _, context, recorder in
+        ) { _, context, recorder in
             let registry = TextureRegistry()
 
             // A 32×32 source to capture a 16×16 sub-rect from.

@@ -117,7 +117,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "TextureRegistryTests"
-        ) { _, _, _, recorder in
+        ) { _, _, recorder in
             // A descriptor with no image wraps to an invalid image (fail-closed).
             var nullDesc = unsafe nucleus.skia.VulkanImageDescriptor()
             unsafe nullDesc.width = 64

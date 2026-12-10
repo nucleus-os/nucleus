@@ -90,7 +90,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "NucleusSkiaGraphiteTests"
-        ) { _, _, context, recorder in
+        ) { _, context, recorder in
             // CPU decode results cross onto the Graphite recorder before draw;
             // Graphite's default image provider deliberately drops raster images.
             let textureImage = unsafe recorder.makeTextureImage(rasterImage)
@@ -246,7 +246,7 @@ import VulkanC
             try unsafe withRequiredVulkanGraphite(
                 presentation: .headless,
                 applicationName: "Nucleus insert-status \(simulated.rawValue)"
-            ) { _, _, context, recorder in
+            ) { _, context, recorder in
                 let surface = unsafe recorder.makeOffscreenSurface(2, 2)
                 let surfaceIsValid = unsafe surface.isValid()
                 try requireTrue(
@@ -304,7 +304,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "Nucleus timing-ring"
-        ) { _, _, context, recorder in
+        ) { _, context, recorder in
             let waits: [UInt] = []
             for serial in 1...257 {
                 let surface = unsafe recorder.makeOffscreenSurface(1, 1)

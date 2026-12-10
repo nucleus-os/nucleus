@@ -1,5 +1,5 @@
-// The Vulkan render GPU: the instance and device owners, the graphics queue, the
-// Graphite context over them, and every Vulkan resource the render core's client
+// The Vulkan render GPU: the device and its graphics queue, the Graphite context
+// over them, and every Vulkan resource the render core's client
 // surfaces need — imported DMA-BUF images and the acquire semaphores imported
 // from their producers' sync_files. Linux (DRM/KMS, Wayland clients) and Android
 // render through it.
@@ -9,7 +9,7 @@ import NucleusDiagnostics
 internal import NucleusRenderer
 import NucleusSkiaGraphiteBridge
 package import Vulkan
-package import VulkanC
+import VulkanC
 
 #if canImport(Glibc)
 import Glibc
@@ -33,33 +33,25 @@ import Android
 
 /// The Vulkan device every Linux and Android renderer records on.
 ///
-/// Main-actor isolation serializes every raw handle and C++ RAII value.
-/// `teardown()` releases Graphite before the device and instance owners.
+/// Main-actor isolation serializes every raw handle and C++ RAII value. Every
+/// resource it owns retains the device, and Graphite's context retains it too,
+/// so releasing them in any order never reaches a destroyed device.
 @MainActor
 @safe package final class VulkanRenderGPU: RenderGPU {
     package typealias FrameTarget = VulkanFrameTarget
     package typealias ClientImage = VulkanClientImage
 
-    // Boxed noncopyable owners stay alive here; their Copyable handles and
-    // dispatch tables are copied out for per-frame use.
-    private var instanceLifetime: VulkanInstanceLifetime?
-    private var deviceBox: DeviceOwner?
-    package let instanceHandle: VkInstance
-    package let physicalDevice: VkPhysicalDevice
-    package let instanceDispatch: VK.InstanceDispatch
-    package let deviceHandle: VkDevice
-    package let deviceDispatch: VK.DeviceDispatch
-    package let graphicsFamily: UInt32
+    /// The device, its graphics queue, and the instance it was created on. A
+    /// presentation backend that shares this device (the WSI swapchain
+    /// presenter, DRM scanout) creates its resources on it and submits and
+    /// presents on its queue.
+    package let device: VulkanDeviceLifetime
     /// The selected device and its driver, recorded as qualification evidence.
     package let deviceIdentity: VulkanDeviceIdentity
     /// Whether the device presents a swapchain's images at an absolute time
     /// (`VK_EXT_present_timing`), so a frame can wait for the presentation
     /// it was rendered for.
     package let presentsAtAbsoluteTime: Bool
-    /// The graphics+present queue (borrowed from the device). A presentation
-    /// backend that shares this device (the WSI swapchain presenter) submits and
-    /// presents on it.
-    package let graphicsQueue: VkQueue
     private let vulkanContract: VkRequirements.Contract
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
     /// The DMA-BUF formats and modifiers the device imports as sampled client
@@ -72,8 +64,7 @@ import Android
     // Imported client-surface DMA-BUF images, keyed by IOSurface id. The texture
     // registry wraps these as sampleable Graphite images but does NOT own the
     // backing `VkImage` — the box keeps it alive while the registry entry lives,
-    // released on content swap / surface destroy / shutdown (before the Graphite
-    // context, per the GPU-lifetime invariant).
+    // released on content swap, surface destroy, or release of the GPU.
     private var importedSurfaceImages: [UInt64: VkOwnedImageBox] = [:]
 
     /// One client-surface image whose replacement was recorded but whose GPU work
@@ -91,36 +82,21 @@ import Android
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
 
     private init(
-        instanceLifetime: VulkanInstanceLifetime, device: consuming DeviceOwner,
-        queue: VkQueue, physicalDevice: VkPhysicalDevice, graphicsFamily: UInt32,
-        deviceIdentity: VulkanDeviceIdentity, presentsAtAbsoluteTime: Bool,
+        device: VulkanDeviceLifetime, deviceIdentity: VulkanDeviceIdentity,
+        presentsAtAbsoluteTime: Bool,
         context: nucleus.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
     ) {
-        // Copy the Copyable handles/dispatch out (borrow) before boxing the owners.
-        guard let ownedInstanceHandle = unsafe instanceLifetime.owner?.handle,
-            let ownedInstanceDispatch = instanceLifetime.owner?.dispatch
-        else {
-            preconditionFailure("finalized Vulkan bootstrap lost its instance")
-        }
-        unsafe self.instanceHandle = unsafe ownedInstanceHandle
-        unsafe self.physicalDevice = unsafe physicalDevice
-        self.instanceDispatch = ownedInstanceDispatch
-        unsafe self.deviceHandle = unsafe device.handle
-        self.deviceDispatch = device.dispatch
-        self.graphicsFamily = graphicsFamily
+        self.device = device
         self.deviceIdentity = deviceIdentity
         self.presentsAtAbsoluteTime = presentsAtAbsoluteTime
-        unsafe self.graphicsQueue = unsafe queue
         self.vulkanContract = vulkanContract
         unsafe self.graphiteContext = unsafe context
         self.sampledDmaBufFormats = unsafe queryDmaBufFormats(
-            physicalDevice: physicalDevice, instanceDispatch: ownedInstanceDispatch,
+            physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
             use: .sampled)
         self.renderTargetDmaBufFormats = unsafe queryDmaBufFormats(
-            physicalDevice: physicalDevice, instanceDispatch: ownedInstanceDispatch,
+            physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
             use: .renderTarget)
-        self.instanceLifetime = instanceLifetime
-        self.deviceBox = consume device
     }
 
     /// Select the physical device `bootstrap`'s contract and `qualification`
@@ -133,9 +109,7 @@ import Android
     ) -> VulkanRenderGPU? {
         guard !bootstrap.finalized else { return nil }
         let contract = bootstrap.contract
-        guard let instanceHandle = unsafe bootstrap.instanceLifetime.owner?.handle,
-            let instanceDispatch = bootstrap.instanceLifetime.owner?.dispatch
-        else { return nil }
+        let instance = bootstrap.instance
         let requiredSurface: VkSurfaceKHR?
         let probe: ((VkInstance, VkPhysicalDevice, UInt32) -> Bool)?
         switch qualification {
@@ -149,84 +123,41 @@ import Android
                     VulkanInstanceHandle(instance), VulkanPhysicalDeviceHandle(device), family)
             }
         case .surface(let surface):
-            guard unsafe surface.instance == instanceHandle else { return nil }
+            guard surface.instance === instance else { return nil }
             unsafe requiredSurface = surface.handle
             unsafe probe = nil
         }
         guard
-            let selection = unsafe DeviceOwner.selectPhysicalDevice(
-                instance: instanceHandle, dispatch: instanceDispatch, contract: contract,
+            let selection = unsafe VulkanDeviceLifetime.selectPhysicalDevice(
+                instance: instance, contract: contract,
                 requiredPresentationSurface: requiredSurface,
                 queueFamilyPresentationSupport: probe
             )
         else { return nil }
         guard
-            let device = unsafe DeviceOwner.create(
-                selection: selection, instanceDispatch: instanceDispatch,
-                contract: contract
-            )
+            let device = unsafe VulkanDeviceLifetime.create(
+                selection: selection, instance: instance, contract: contract)
         else { return nil }
-        guard let queue = unsafe device.queue(family: selection.graphicsQueueFamily) else {
-            return nil
-        }
-        let context = unsafe makeGraphiteContext(
-            instance: instanceHandle, physicalDevice: selection.physicalDevice,
-            device: device.handle, queue: queue,
-            graphicsFamily: selection.graphicsQueueFamily, contract: contract)
+        let context = unsafe device.makeGraphiteContext(contract: contract)
         guard unsafe context.isValid() else { return nil }
         NucleusLogger(subsystem: "vulkan-device").info(
             "selected \(selection.identity)")
         return unsafe VulkanRenderGPU(
-            instanceLifetime: bootstrap.instanceLifetime, device: consume device, queue: queue,
-            physicalDevice: selection.physicalDevice,
-            graphicsFamily: selection.graphicsQueueFamily,
-            deviceIdentity: selection.identity,
+            device: device, deviceIdentity: selection.identity,
             presentsAtAbsoluteTime: !selection.presentTimingExtensions.isEmpty,
             context: context, vulkanContract: contract)
     }
 
-    /// Build a Graphite context over borrowed device handles. The
-    /// device-extension pointer is needed only for the make call, so the context
-    /// is created inside the C-string scope and its value copied out.
-    private static func makeGraphiteContext(
-        instance: VkInstance, physicalDevice: VkPhysicalDevice, device: VkDevice,
-        queue: VkQueue, graphicsFamily: UInt32, contract: VkRequirements.Contract
-    ) -> nucleus.skia.GraphiteContext {
-        unsafe withCStringArray(contract.deviceExtensions) { extPtr, extCount in
-            var descriptor = unsafe nucleus.skia.VulkanContextDescriptor()
-            unsafe descriptor.instance = UnsafeMutableRawPointer(instance)
-            unsafe descriptor.physicalDevice = UnsafeMutableRawPointer(physicalDevice)
-            unsafe descriptor.device = UnsafeMutableRawPointer(device)
-            unsafe descriptor.queue = UnsafeMutableRawPointer(queue)
-            unsafe descriptor.graphicsQueueIndex = graphicsFamily
-            unsafe descriptor.maxApiVersion = contract.minimumApiVersion.raw
-            unsafe descriptor.deviceExtensions = extPtr
-            unsafe descriptor.deviceExtensionCount = extCount
-            return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
-        }
-    }
-
     package func recreateGraphiteContext() -> Bool {
-        unsafe graphiteContext.reset()
-        var replacement = unsafe Self.makeGraphiteContext(
-            instance: instanceHandle, physicalDevice: physicalDevice, device: deviceHandle,
-            queue: graphicsQueue, graphicsFamily: graphicsFamily, contract: vulkanContract)
-        guard unsafe replacement.isValid() else {
-            unsafe replacement.reset()
-            return false
-        }
-        unsafe graphiteContext = replacement
-        return true
+        unsafe graphiteContext = unsafe device.makeGraphiteContext(contract: vulkanContract)
+        return unsafe graphiteContext.isValid()
     }
 
     /// Create a platform `VkSurfaceKHR` on this device's instance.
     package func createSurface(_ factory: VulkanSurfaceFactory) -> VulkanSurface? {
-        guard let instanceLifetime,
-            let token = unsafe factory(VulkanInstanceHandle(instanceHandle))
+        guard let token = unsafe factory(VulkanInstanceHandle(device.instance.handle))
         else { return nil }
-        return unsafe VulkanSurface(
-            lifetime: instanceLifetime, instance: instanceHandle, dispatch: instanceDispatch,
-            handle: token.vkSurface)
+        return unsafe VulkanSurface(instance: device.instance, handle: token.vkSurface)
     }
 
     // MARK: - Frame targets and submission
@@ -332,8 +263,7 @@ import Android
     /// Import the producer's sync_file as a binary semaphore. The fd is consumed
     /// on every path.
     func importClientAcquire(consumingSyncFd fd: Int32) -> ClientAcquireSemaphore? {
-        unsafe ClientAcquireSemaphore(
-            device: deviceHandle, dispatch: deviceDispatch, consumingSyncFd: fd)
+        ClientAcquireSemaphore(device: device, consumingSyncFd: fd)
     }
 
     package func importClientImage(
@@ -361,9 +291,7 @@ import Android
             return nil
         }
         guard
-            let imported = unsafe importDmaBufImage(
-                device: deviceHandle, dispatch: deviceDispatch, descriptor: descriptor
-            )
+            let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
         else {
             logFailure("vulkan-import")
             return nil
@@ -375,7 +303,7 @@ import Android
             format: vulkanFormatForDrm(image.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: graphicsFamily,
+            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: device.graphicsQueueFamily,
             hasAlpha: true)
         let wrapped = unsafe recorder.wrapBackendImage(ScanoutSurface.descriptor(params))
         // The imported VkImage drops here (VkOwned deinit) when the wrap failed.
@@ -409,10 +337,7 @@ import Android
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
                 modifier: modifier, planes: planes)
         else { return false }
-        return unsafe importDmaBufImage(
-            device: deviceHandle,
-            dispatch: deviceDispatch,
-            descriptor: descriptor) != nil
+        return unsafe importDmaBufImage(device: device, descriptor: descriptor) != nil
     }
 
     /// A sampled-image import descriptor over duplicates of the caller's fds,
@@ -473,9 +398,7 @@ import Android
                 modifier: modifier, planes: planes, use: .renderTarget)
         else { return nil }
         guard
-            let imported = unsafe importDmaBufImage(
-                device: deviceHandle, dispatch: deviceDispatch, descriptor: descriptor
-            )
+            let imported = unsafe importDmaBufImage(device: device, descriptor: descriptor)
         else { return nil }
         let target = unsafe VulkanFrameTarget(
             image: imported.handle,
@@ -485,7 +408,7 @@ import Android
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: graphicsFamily,
+            queueFamily: device.graphicsQueueFamily,
             hasAlpha: false,
             kind: .clientBackingStore)
         return unsafe (target, VkOwnedImageBox(consuming: imported))
@@ -561,23 +484,43 @@ import Android
     }
 
     package func waitForIdle() {
-        _ = unsafe deviceDispatch.vkQueueWaitIdle?(graphicsQueue)
+        _ = unsafe device.dispatch.vkQueueWaitIdle?(device.graphicsQueue)
     }
 
-    /// A GPU released without `teardown()` still releases in dependency
-    /// order: client images and semaphores, then Graphite, then the device and
-    /// instance its stored properties would otherwise release first.
+    /// Waits for the queue before its stored properties release: client
+    /// images and acquire semaphores may still be in use by submitted work.
+    /// Each of them, and the Graphite context, retains the device, which is
+    /// destroyed after the last of them.
     isolated deinit {
-        _ = releaseAllClientResources()
-        teardown()
+        waitForIdle()
     }
+}
 
-    /// Drop Graphite first, then the device and instance. Graphite borrows the
-    /// Vulkan handles and must never survive `vkDestroyDevice`.
-    package func teardown() {
-        unsafe graphiteContext.reset()
-        deviceBox = nil
-        instanceLifetime = nil
+extension VulkanDeviceLifetime {
+    /// Build a Graphite context over the device, which the context retains for
+    /// as long as any of its objects lives. The device-extension pointer is
+    /// needed only for the make call, so the context is created inside the
+    /// C-string scope and its value copied out.
+    package func makeGraphiteContext(
+        contract: VkRequirements.Contract
+    ) -> nucleus.skia.GraphiteContext {
+        unsafe withCStringArray(contract.deviceExtensions) { extPtr, extCount in
+            var descriptor = unsafe nucleus.skia.VulkanContextDescriptor()
+            unsafe descriptor.deviceOwner = Unmanaged.passRetained(self).toOpaque()
+            unsafe descriptor.releaseDeviceOwner = { owner in
+                guard let owner = unsafe owner else { return }
+                unsafe Unmanaged<VulkanDeviceLifetime>.fromOpaque(owner).release()
+            }
+            unsafe descriptor.instance = UnsafeMutableRawPointer(instance.handle)
+            unsafe descriptor.physicalDevice = UnsafeMutableRawPointer(physicalDevice)
+            unsafe descriptor.device = UnsafeMutableRawPointer(handle)
+            unsafe descriptor.queue = UnsafeMutableRawPointer(graphicsQueue)
+            unsafe descriptor.graphicsQueueIndex = graphicsQueueFamily
+            unsafe descriptor.maxApiVersion = contract.minimumApiVersion.raw
+            unsafe descriptor.deviceExtensions = extPtr
+            unsafe descriptor.deviceExtensionCount = extCount
+            return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+        }
     }
 }
 #endif

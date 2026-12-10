@@ -117,12 +117,6 @@ private final class Producer {
             fractionalScale: scale)
     }
 
-    private func teardown() {
-        core.waitForGpuIdle()
-        core.shutdownRenderResources()
-        core.teardownDevice()
-    }
-
     /// A blue background, the external surface at `frame`, and a red square
     /// above it at (40, 40, 16, 16), all in logical points.
     private func commitTree(external frame: (x: Float, y: Float, w: Float, h: Float)) throws {
@@ -188,7 +182,6 @@ private final class Producer {
     private static let magenta: [UInt8] = [255, 0, 255, 255]
 
     @Test func theFrameCompositesBetweenItsSiblings() throws {
-        defer { teardown() }
         attachOutput(scale: 1)
         let texture = try producer.makeTexture(width: 32, height: 32)
         try producer.clear(
@@ -205,7 +198,6 @@ private final class Producer {
     }
 
     @Test func compositionWaitsForTheReadyValue() async throws {
-        defer { teardown() }
         attachOutput(scale: 1)
         let texture = try producer.makeTexture(width: 32, height: 32)
         try producer.clear(
@@ -236,7 +228,6 @@ private final class Producer {
     }
 
     @Test func aReplacedFrameIsReleasedOnceItsCompositionCompletes() throws {
-        defer { teardown() }
         attachOutput(scale: 1)
         let first = try producer.makeTexture(width: 32, height: 32)
         let second = try producer.makeTexture(width: 32, height: 32)
@@ -267,7 +258,6 @@ private final class Producer {
     }
 
     @Test func theFirstReleaseWaitsForTheCompositionThatSampledIt() throws {
-        defer { teardown() }
         attachOutput(scale: 1)
         let first = try producer.makeTexture(width: 32, height: 32)
         let second = try producer.makeTexture(width: 32, height: 32)
@@ -293,7 +283,6 @@ private final class Producer {
     }
 
     @Test func pixelsArriveExactlyAtAnIntegerBackingScale() throws {
-        defer { teardown() }
         attachOutput(scale: 2)
         // 16 logical points at scale 2 is 32 backing pixels.
         let width = 32
@@ -316,7 +305,6 @@ private final class Producer {
     }
 
     @Test func aResizedViewCompositesTheResizedFrame() throws {
-        defer { teardown() }
         attachOutput(scale: 1)
         let small = try producer.makeTexture(width: 16, height: 16)
         try producer.clear(

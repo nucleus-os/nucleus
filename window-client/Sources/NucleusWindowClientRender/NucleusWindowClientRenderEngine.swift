@@ -239,7 +239,6 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         else {
             Self.log(
                 "window-client-render: output=\(id) swapchain configuration failed")
-            presenter.teardown()
             return nil
         }
         Self.log(
@@ -329,7 +328,6 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     }
 
     package func removeSurface(_ id: UInt64) {
-        presenters[id]?.teardown()
         presenters[id] = nil
         frameClocks[id]?.disarm()
         frameClocks[id] = nil
@@ -463,16 +461,12 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         NucleusLogger(subsystem: "window-client-render").info(message)
     }
 
-    /// Ordered teardown: presenters (their swapchains/surfaces live on the core's device) →
-    /// core render resources → device.
-    package func shutdown() {
-        for (_, p) in presenters { p.teardown() }
-        presenters.removeAll()
+    /// Releasing the engine stops its frame clocks and hands every external
+    /// image back to its producer. Its presenters, the core, and the device
+    /// release by ownership: each GPU object retains the device.
+    isolated deinit {
         for clock in frameClocks.values { clock.disarm() }
-        frameClocks.removeAll()
-        core.shutdownRenderResources()
         externalImages.invalidate()
-        core.teardownDevice()
     }
 
     static func monotonicNanoseconds() -> UInt64 {

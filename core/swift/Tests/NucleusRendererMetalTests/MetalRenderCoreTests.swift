@@ -69,14 +69,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         }
     }
 
-    private func teardown() {
-        core.waitForGpuIdle()
-        core.shutdownRenderResources()
-        core.teardownDevice()
-    }
-
     @Test func aRetainedTreeRendersIntoAnOffscreenMetalTarget() throws {
-        defer { teardown() }
         try commitSolidAndRoundedRect()
         try #require(core.renderReady(backend: presenter))
         presenter.waitForPresentation()
@@ -99,7 +92,6 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
     }
 
     @Test func theCompositedAccumulatorReadsBackThroughGraphite() throws {
-        defer { teardown() }
         try commitSolidAndRoundedRect()
         try #require(core.renderReady(backend: presenter))
 
@@ -121,7 +113,6 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
     }
 
     @Test func theOffscreenBackendSatisfiesThePresentationContract() {
-        defer { teardown() }
         let adapter = MetalOffscreenContractAdapter(
             core: core, presenter: presenter, outputID: Self.outputID)
         #expect(validatePresentationBackendContract(adapter).isEmpty)

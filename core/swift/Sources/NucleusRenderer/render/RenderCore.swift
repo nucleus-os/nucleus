@@ -17,9 +17,8 @@ import Tracy
 // which wraps a Graphite surface over it for exactly one frame and drops it before
 // returning, so no long-lived Skia surface outlives its backing image. The only
 // long-lived GPU objects the core owns are the frame driver's accumulators/
-// registry; imported client images belong to the GPU. `shutdownRenderResources()`
-// drops those before device teardown, and `teardownDevice()` has the GPU release
-// Graphite before its device.
+// registry; imported client images belong to the GPU. Every one of them keeps
+// the device alive, so they release in any order.
 
 /// The agnostic render core. Constructed once at bring-up over its GPU (no
 /// platform fd); a `PresentationBackend` is supplied per render pass. `store` is the shared
@@ -27,8 +26,7 @@ import Tracy
 /// path runs on the main-loop thread (the layers commit sink and retained store
 /// are already main-actor-isolated).
 @MainActor
-/// Main-actor isolation serializes every C++ RAII value; teardown releases child
-/// resources before the GPU releases the Graphite context and its device.
+/// Main-actor isolation serializes every C++ RAII value.
 @safe package final class RenderCore<GPU: RenderGPU> {
     /// The authoritative retained tree; the commit sink folds transactions in.
     package let store: RetainedTreeStore
@@ -41,9 +39,8 @@ import Tracy
     var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
     var frameDriver: FrameDriver?
 
-    /// A core released without its explicit teardown still releases every
-    /// resource that borrows the GPU, such as the frame driver's Graphite
-    /// recorders, before the GPU it declares first.
+    /// Releasing the core releases its render resources and reports each
+    /// client surface whose import released.
     isolated deinit {
         shutdownRenderResources()
     }

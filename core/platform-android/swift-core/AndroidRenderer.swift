@@ -174,8 +174,7 @@ struct AndroidRenderer {
         attached = false
         surface = SurfaceBinding()
         last_render_status = .none
-        if let engine { MainActor.assumeIsolated { engine.shutdown() } }
-        engine = nil  // releases the render core + swapchain presenter
+        engine = nil  // releases the swapchain presenter, the render core, and the device
         retainedStore = nil
         resourceHost?.invalidate()
         resourceHost = nil
@@ -237,8 +236,7 @@ struct AndroidRenderer {
                 else {
                     return (.no_surface, 0, 0)
                 }
-                if previousGeneration != generation, let oldEngine = localEngine {
-                    oldEngine.shutdown()
+                if previousGeneration != generation {
                     localEngine = nil
                 }
                 if localEngine == nil {

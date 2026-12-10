@@ -69,7 +69,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "BackdropTests"
-        ) { _, _, context, recorder in
+        ) { _, context, recorder in
             let surface = unsafe recorder.makeOffscreenSurface(200, 120)
             let surfaceIsValid = unsafe surface.isValid()
             try requireTrue(

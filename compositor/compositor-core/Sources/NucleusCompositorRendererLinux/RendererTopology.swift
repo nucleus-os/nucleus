@@ -108,7 +108,7 @@ extension DRMScanoutPresenter {
             drm: drm,
             slots: slots,
             format: vulkanFormatForDrm(scanoutFormat.format),
-            queueFamily: core.gpu.graphicsFamily,
+            queueFamily: core.gpu.device.graphicsQueueFamily,
             width: Int32(pixelWidth),
             height: Int32(pixelHeight),
             logicalRect: OutputRect(
@@ -148,8 +148,7 @@ extension DRMScanoutPresenter {
                 height: height,
                 modifiers: format.modifiers,
                 usage: .scanout,
-                device: core.gpu.deviceHandle,
-                dispatch: core.gpu.deviceDispatch
+                device: core.gpu.device
             )
         else {
             logRendererDrm(

@@ -1,0 +1,133 @@
+// Retained owners for the two Vulkan parents. Every object created from an
+// instance or device retains the lifetime of its parent, so the parent is
+// destroyed only after the last child: no order of releases can reach a
+// destroyed parent.
+
+#if os(Linux) || os(Android)
+import Synchronization
+package import VulkanC
+
+/// Owns one `VkInstance` and destroys it when the last object built on it,
+/// a device or a surface, releases it.
+///
+/// Its fields never change, so it may be released from any thread.
+@safe package final class VulkanInstanceLifetime: @unchecked Sendable {
+    package let handle: VkInstance
+    package let dispatch: VK.InstanceDispatch
+    /// What the Khronos validation layer reported; nil when the instance runs
+    /// without it.
+    package let validation: VulkanValidationReport?
+    private let messenger: VkDebugUtilsMessengerEXT?
+
+    /// Takes ownership of `handle`, created with entry points `dispatch`
+    /// resolves, and of `messenger`, which reports to `validation`.
+    @unsafe package init(
+        adopting handle: VkInstance, dispatch: VK.InstanceDispatch,
+        validation: VulkanValidationReport? = nil, messenger: VkDebugUtilsMessengerEXT? = nil
+    ) {
+        unsafe self.handle = handle
+        self.dispatch = dispatch
+        self.validation = validation
+        unsafe self.messenger = messenger
+    }
+
+    deinit {
+        if let messenger = unsafe messenger {
+            unsafe dispatch.vkDestroyDebugUtilsMessengerEXT?(handle, messenger, nil)
+        }
+        unsafe dispatch.vkDestroyInstance?(handle, nil)
+    }
+}
+
+/// Counts what the Khronos validation layer reports for one instance and
+/// hands each message to a sink. The layer may report from any thread.
+@safe package final class VulkanValidationReport: Sendable {
+    /// One validation message's severity.
+    package enum Severity: Sendable { case warning, error }
+
+    private let errors = Atomic<Int>(0)
+    private let warnings = Atomic<Int>(0)
+    private let sink: @Sendable (Severity, String) -> Void
+
+    package init(sink: @escaping @Sendable (Severity, String) -> Void) {
+        self.sink = sink
+    }
+
+    /// Errors reported so far.
+    package var errorCount: Int { errors.load(ordering: .acquiring) }
+    /// Warnings reported so far.
+    package var warningCount: Int { warnings.load(ordering: .acquiring) }
+
+    package func record(_ severity: Severity, _ message: String) {
+        switch severity {
+        case .error: errors.add(1, ordering: .releasing)
+        case .warning: warnings.add(1, ordering: .releasing)
+        }
+        sink(severity, message)
+    }
+
+    /// Messenger create info whose callback records the layer's warnings and
+    /// errors to this report, which must outlive the messenger.
+    package var messengerCreateInfo: VkDebugUtilsMessengerCreateInfoEXT {
+        var info = unsafe VkDebugUtilsMessengerCreateInfoEXT()
+        unsafe info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
+        unsafe info.messageSeverity =
+            VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT.rawValue
+            | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT.rawValue
+        // The layer's own findings; the loader's general messages about the
+        // drivers it scans are not validation results.
+        unsafe info.messageType =
+            VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT.rawValue
+            | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT.rawValue
+        unsafe info.pfnUserCallback = { severity, _, data, user in
+            guard let user = unsafe user else { return 0 }
+            let report = unsafe Unmanaged<VulkanValidationReport>.fromOpaque(user)
+                .takeUnretainedValue()
+            let message = unsafe data?.pointee.pMessage.map { unsafe String(cString: $0) } ?? ""
+            let isError =
+                severity.rawValue & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT.rawValue != 0
+            report.record(isError ? .error : .warning, message)
+            return 0
+        }
+        unsafe info.pUserData = Unmanaged.passUnretained(self).toOpaque()
+        return unsafe info
+    }
+}
+
+/// Owns one `VkDevice` and its graphics queue, and retains the instance the
+/// device was created on.
+///
+/// Every device child retains it: `VkOwned`, imported images and semaphores,
+/// swapchains, and Graphite's context. Its deinit waits for the device to go
+/// idle, then destroys it; that wait is the device's one release barrier. Its
+/// fields never change, so it may be released from any thread.
+@safe package final class VulkanDeviceLifetime: @unchecked Sendable {
+    package let instance: VulkanInstanceLifetime
+    package let physicalDevice: VkPhysicalDevice
+    package let handle: VkDevice
+    package let dispatch: VK.DeviceDispatch
+    /// The queue every submission and present uses, borrowed from the device.
+    package let graphicsQueue: VkQueue
+    package let graphicsQueueFamily: UInt32
+
+    /// Takes ownership of `handle`, created on `physicalDevice` of `instance`
+    /// with `graphicsQueue` in `graphicsQueueFamily`.
+    @unsafe package init(
+        adopting handle: VkDevice, dispatch: VK.DeviceDispatch,
+        instance: VulkanInstanceLifetime, physicalDevice: VkPhysicalDevice,
+        graphicsQueue: VkQueue, graphicsQueueFamily: UInt32
+    ) {
+        self.instance = instance
+        unsafe self.physicalDevice = physicalDevice
+        unsafe self.handle = handle
+        self.dispatch = dispatch
+        unsafe self.graphicsQueue = graphicsQueue
+        self.graphicsQueueFamily = graphicsQueueFamily
+    }
+
+    deinit {
+        _ = unsafe dispatch.vkDeviceWaitIdle?(handle)
+        unsafe dispatch.vkDestroyDevice?(handle, nil)
+    }
+}
+#endif

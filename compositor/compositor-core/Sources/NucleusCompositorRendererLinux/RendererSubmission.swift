@@ -238,9 +238,7 @@ extension DRMScanoutPresenter {
             binding.drm.lifecycleState.admitsScanoutCommit
         else { return nil }
         guard
-            let renderSync = unsafe DrmRenderSync(
-                device: core.gpu.deviceHandle,
-                dispatch: core.gpu.deviceDispatch)
+            let renderSync = DrmRenderSync(device: core.gpu.device)
         else {
             logScanout(
                 "output \(outputID): failed to allocate required explicit render fence")

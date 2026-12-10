@@ -266,8 +266,18 @@ private enum FakeDmaBufImporter {
         #expect(fcntl(pipes[1][0], F_GETFD) == -1)
     }
 
-    private var fakeDevice: VkDevice {
-        unsafe OpaquePointer(bitPattern: 0x3333)!
+    /// A device lifetime over fake handles whose dispatch resolves no entry
+    /// point, so releasing it calls nothing: the fake operations stand in for
+    /// the device.
+    private var fakeDevice: VulkanDeviceLifetime {
+        let instance = unsafe VulkanInstanceLifetime(
+            adopting: OpaquePointer(bitPattern: 0x1111)!,
+            dispatch: VK.InstanceDispatch(nil, loader: { _, _ in nil }))
+        return unsafe VulkanDeviceLifetime(
+            adopting: OpaquePointer(bitPattern: 0x3333)!,
+            dispatch: VK.DeviceDispatch(nil, loader: { _, _ in nil }),
+            instance: instance, physicalDevice: OpaquePointer(bitPattern: 0x2222)!,
+            graphicsQueue: OpaquePointer(bitPattern: 0x4444)!, graphicsQueueFamily: 0)
     }
 
     private func descriptorWithPipe() -> (

@@ -25,11 +25,16 @@ private final class VulkanGraphiteTestGate: Sendable {
     }
 }
 
+/// Run `body` while no other suite in this product initializes the Vulkan
+/// loader or holds a device.
+func withExclusiveVulkan<Result>(_ body: () throws -> Result) rethrows -> Result {
+    try requiredVulkanGraphiteGate.withLock(body)
+}
+
 enum VulkanLaneTestFailure: Error, CustomStringConvertible {
     case instance(VkRequirements.PresentationMode)
     case physicalDevice(VkRequirements.PresentationMode)
     case logicalDevice(VkRequirements.PresentationMode)
-    case graphicsQueue
     case graphiteContext
     case graphiteRecorder
     case requirement(String)
@@ -42,8 +47,6 @@ enum VulkanLaneTestFailure: Error, CustomStringConvertible {
             "no physical device satisfies the required \(mode) Vulkan contract"
         case .logicalDevice(let mode):
             "could not create the required \(mode) Vulkan device"
-        case .graphicsQueue:
-            "the selected Vulkan graphics queue is unavailable"
         case .graphiteContext:
             "Skia Graphite rejected the required Vulkan device"
         case .graphiteRecorder:
@@ -93,20 +96,17 @@ func requireTrue(
 
 func keepAlive<T: ~Copyable>(_ value: borrowing T) {}
 
-/// The physical device a lane's Vulkan device was created on, with the
-/// instance dispatch that queries it.
-@unsafe struct VulkanLaneSelection {
-    let physicalDevice: VkPhysicalDevice
-    let graphicsQueueFamily: UInt32
-    let instanceDispatch: VK.InstanceDispatch
-
+extension VulkanDeviceLifetime {
     /// The DMA-BUF formats and modifiers the device imports for `use`.
     func dmaBufFormats(_ use: DmaBufImageUse) -> [DmaBufFormatModifier] {
         unsafe queryDmaBufFormats(
-            physicalDevice: physicalDevice, instanceDispatch: instanceDispatch, use: use)
+            physicalDevice: physicalDevice, instanceDispatch: instance.dispatch, use: use)
     }
 }
 
+/// Bring up the required Vulkan device and a Graphite context and recorder
+/// over it, and run `body` with them. The context and recorder retain the
+/// device; each lane's whole lifetime is exclusive.
 func withRequiredVulkanGraphite<Result>(
     presentation: VkRequirements.PresentationMode,
     applicationName: String,
@@ -116,114 +116,46 @@ func withRequiredVulkanGraphite<Result>(
         ) -> Bool
     )? = nil,
     _ body: (
-        borrowing DeviceOwner,
-        VulkanLaneSelection,
+        VulkanDeviceLifetime,
         nucleus.skia.GraphiteContext,
         nucleus.skia.Recorder
     ) throws -> Result
 ) throws -> Result {
     try requiredVulkanGraphiteGate.withLock {
-        try unsafe withExclusiveRequiredVulkanGraphite(
-            presentation: presentation,
-            applicationName: applicationName,
-            queueFamilyQualification: queueFamilyQualification,
-            body)
-    }
-}
-
-private func withExclusiveRequiredVulkanGraphite<Result>(
-    presentation: VkRequirements.PresentationMode,
-    applicationName: String,
-    queueFamilyQualification: (
-        (
-            VkInstance, VkPhysicalDevice, UInt32
-        ) -> Bool
-    )?,
-    _ body: (
-        borrowing DeviceOwner,
-        VulkanLaneSelection,
-        nucleus.skia.GraphiteContext,
-        nucleus.skia.Recorder
-    ) throws -> Result
-) throws -> Result {
-    let contract = VkRequirements.contract(for: presentation)
-    guard
-        let instance = unsafe InstanceOwner.create(
-            base: VK.loadBaseDispatch(),
-            applicationName: applicationName,
-            contract: contract,
-            enableValidation: false
-        )
-    else {
-        throw VulkanLaneTestFailure.instance(presentation)
-    }
-    guard
-        let selection = unsafe DeviceOwner.selectPhysicalDevice(
-            instance: instance.handle,
-            dispatch: instance.dispatch,
-            contract: contract,
-            queueFamilyPresentationSupport: queueFamilyQualification
-        )
-    else {
-        throw VulkanLaneTestFailure.physicalDevice(presentation)
-    }
-    guard
-        let device = unsafe DeviceOwner.create(
-            selection: selection,
-            instanceDispatch: instance.dispatch,
-            contract: contract
-        )
-    else {
-        throw VulkanLaneTestFailure.logicalDevice(presentation)
-    }
-    guard let queue = unsafe device.queue(family: selection.graphicsQueueFamily) else {
-        throw VulkanLaneTestFailure.graphicsQueue
-    }
-
-    var context = unsafe withCStringArray(contract.deviceExtensions) { extensions, count in
-        var descriptor = unsafe nucleus.skia.VulkanContextDescriptor()
-        unsafe descriptor.instance = UnsafeMutableRawPointer(instance.handle)
-        unsafe descriptor.physicalDevice =
-            UnsafeMutableRawPointer(selection.physicalDevice)
-        unsafe descriptor.device = UnsafeMutableRawPointer(device.handle)
-        unsafe descriptor.queue = UnsafeMutableRawPointer(queue)
-        unsafe descriptor.graphicsQueueIndex = selection.graphicsQueueFamily
-        unsafe descriptor.maxApiVersion = contract.minimumApiVersion.raw
-        unsafe descriptor.deviceExtensions = extensions
-        unsafe descriptor.deviceExtensionCount = count
-        return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
-    }
-    guard unsafe context.isValid() else {
-        throw VulkanLaneTestFailure.graphiteContext
-    }
-
-    func useRecorder(
-        _ body: (
-            borrowing DeviceOwner,
-            VulkanLaneSelection,
-            nucleus.skia.GraphiteContext,
-            nucleus.skia.Recorder
-        ) throws -> Result
-    ) throws -> Result {
+        let contract = VkRequirements.contract(for: presentation)
+        guard
+            let instance = unsafe VulkanInstanceLifetime.create(
+                base: VK.loadBaseDispatch(),
+                applicationName: applicationName,
+                contract: contract,
+                enableValidation: false
+            )
+        else {
+            throw VulkanLaneTestFailure.instance(presentation)
+        }
+        guard
+            let selection = unsafe VulkanDeviceLifetime.selectPhysicalDevice(
+                instance: instance,
+                contract: contract,
+                queueFamilyPresentationSupport: queueFamilyQualification
+            )
+        else {
+            throw VulkanLaneTestFailure.physicalDevice(presentation)
+        }
+        guard
+            let device = unsafe VulkanDeviceLifetime.create(
+                selection: selection, instance: instance, contract: contract)
+        else {
+            throw VulkanLaneTestFailure.logicalDevice(presentation)
+        }
+        let context = unsafe device.makeGraphiteContext(contract: contract)
+        guard unsafe context.isValid() else {
+            throw VulkanLaneTestFailure.graphiteContext
+        }
         let recorder = unsafe context.makeRecorder()
         guard unsafe recorder.isValid() else {
             throw VulkanLaneTestFailure.graphiteRecorder
         }
-        return try unsafe body(
-            device,
-            unsafe VulkanLaneSelection(
-                physicalDevice: selection.physicalDevice,
-                graphicsQueueFamily: selection.graphicsQueueFamily,
-                instanceDispatch: instance.dispatch),
-            context, recorder)
-    }
-
-    do {
-        let result = try unsafe useRecorder(body)
-        unsafe context.reset()
-        return result
-    } catch {
-        unsafe context.reset()
-        throw error
+        return try unsafe body(device, context, recorder)
     }
 }

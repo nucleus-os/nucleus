@@ -12,12 +12,13 @@ import NucleusSkiaGraphiteBridge
 /// One GPU device, its presentation queue, and the Graphite context over them.
 ///
 /// The core holds the backend by reference for its whole lifetime: the backend
-/// owns noncopyable device state and per-client resources that outlive any one
-/// frame, and the presentation backends built on the same device share it.
+/// owns device state and per-client resources that outlive any one frame, and
+/// the presentation backends built on the same device share it.
 ///
-/// LIFETIME CONTRACT: the core drops every Graphite object (frame driver,
-/// registry images, snapshots, captures) before it calls `teardown()`, and the
-/// presentation backend tears down its own targets between those two steps.
+/// LIFETIME CONTRACT: every object built on the device, the Graphite context
+/// and each of its recorders, surfaces, and images included, keeps the device
+/// alive, so objects release in any order. Releasing the backend waits for its
+/// queue before the resources it owns release.
 @MainActor
 package protocol RenderGPU: AnyObject {
     /// The image one frame records into. The presentation backend owns it and
@@ -102,8 +103,4 @@ package protocol RenderGPU: AnyObject {
 
     /// Block until every submitted command on the queue has completed.
     func waitForIdle()
-
-    /// Release the Graphite context, then the device. Runs after the core and
-    /// the presentation backend have released every object that uses either.
-    func teardown()
 }

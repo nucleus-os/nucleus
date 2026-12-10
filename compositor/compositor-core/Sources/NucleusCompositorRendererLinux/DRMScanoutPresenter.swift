@@ -7,12 +7,11 @@
 // it to acquire the next ring slot's image, records the retained tree into it,
 // and asks it to flip.
 //
-// LIFETIME INVARIANT (mirrors the GPU teardown contract): the only long-lived GPU
-// objects this backend owns are the ring buffers' imported images (held by their
-// `OutputBufferOwner`s). `shutdown()` enforces the order: the core drops its
-// render resources first (accumulators + registry + imported client images), then
-// every binding's ring (scanout images + BOs + KMS fbs), then the renderer drops
-// the Graphite context and then the Vulkan device.
+// LIFETIME: the only long-lived GPU objects this backend owns are the ring
+// buffers' imported images, held by their `OutputBufferOwner`s; each retains the
+// Vulkan device. `shutdown()` disables scanout, waits for the GPU, signals the
+// release point of every client buffer, and releases the rings; the device ends
+// after the last object that retains it.
 
 import Glibc
 import NucleusCompositorDrmC
@@ -306,7 +305,6 @@ internal import VulkanC
         for buffer in clientScanoutBuffers.values { buffer.destroy() }
         clientScanoutBuffers.removeAll()
         gbmBox = nil
-        renderer.teardownDevice()
         logRendererDrm("shutdown: complete")
     }
 }

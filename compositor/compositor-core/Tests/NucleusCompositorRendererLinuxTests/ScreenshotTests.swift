@@ -21,7 +21,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "ScreenshotTests"
-        ) { _, _, context, recorder in
+        ) { _, context, recorder in
             let surface = unsafe recorder.makeOffscreenSurface(8, 8)
             let surfaceIsValid = unsafe surface.isValid()
             try requireTrue(surfaceIsValid, "could not create the screenshot surface")

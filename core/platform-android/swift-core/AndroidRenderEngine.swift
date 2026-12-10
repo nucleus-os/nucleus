@@ -83,8 +83,6 @@ final class AndroidRenderEngine {
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else { return nil }
         guard let presenter = AndroidVulkanPresenter(gpu: core.gpu, surface: surface) else {
-            core.shutdownRenderResources()
-            core.teardownDevice()
             return nil
         }
         self.core = core
@@ -122,14 +120,5 @@ final class AndroidRenderEngine {
         defer { presenter.targetPresentationNanoseconds = nil }
         if core.renderReady(backend: presenter) { return .posted }
         return .none
-    }
-
-    /// Tear down in GPU-lifetime order: the presenter's swapchain/sync objects
-    /// (created on the core's device) first, then the core's render resources, then
-    /// the core's device. The Graphite context drops when the core deinits.
-    func shutdown() {
-        presenter.teardown()
-        core.shutdownRenderResources()
-        core.teardownDevice()
     }
 }

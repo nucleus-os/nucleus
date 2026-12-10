@@ -260,8 +260,8 @@ package final class NucleusMacHost: PlatformAppHost {
         return mainMenu
     }
 
-    /// Close every scene and release the GPU in order: frames finish, outputs
-    /// detach, render resources drop, then the device.
+    /// Close every scene and hand every external image back to its producer.
+    /// The render core and the GPU release by ownership.
     func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
@@ -273,15 +273,12 @@ package final class NucleusMacHost: PlatformAppHost {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
         notificationObservers.removeAll()
-        core.waitForGpuIdle()
-        core.shutdownRenderResources()
-        core.teardownDevice()
         hostBundle.invalidate()
     }
 }
 
 /// Activates the application at launch, ends it with its last window, and
-/// releases the GPU before the process exits.
+/// shuts the host down before the process exits.
 @MainActor
 final class MacApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var host: NucleusMacHost?

@@ -72,7 +72,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
             desktop.capability(for: $0)?.isValid != true
         }
         guard missing.isEmpty else {
-            desktop.renderer.shutdown()
             close(exitSignalFileDescriptor)
             log.error(
                 "the compositor lacks "
@@ -300,13 +299,11 @@ package final class NucleusLinuxHost: PlatformAppHost {
         }
     }
 
-    /// Close every scene and release the GPU in order: windows close, their
-    /// swapchains go, then render resources and the device. Idempotent.
+    /// Close every scene, which releases its swapchain. Idempotent.
     package func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
         for controller in Array(controllers.values) { controller.close() }
-        desktop.renderer.shutdown()
         desktop.applicationHost.invalidate()
         renderWake.shutdown()
         _ = desktop.wayland.flush()

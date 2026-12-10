@@ -74,7 +74,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "ScanoutSurfaceTests"
-        ) { device, selection, context, recorder in
+        ) { device, context, recorder in
             // A descriptor with a null image wraps to an invalid Surface
             // (fail-closed) — mirrors the registry's wrap-null check.
             var nullDesc = unsafe nucleus.skia.VulkanImageDescriptor()
@@ -87,20 +87,19 @@ import VulkanC
             #expect(!nullSurfaceIsValid)
 
             try unsafe Self.runScanoutGPU(
-                device: device, dispatch: device.dispatch,
-                graphicsFamily: selection.graphicsQueueFamily,
-                context: context, recorder: recorder)
+                device: device, context: context, recorder: recorder)
         }
     }
 
     /// Create a borrowed color-attachment VkImage, wrap it as a render-target
-    /// Surface, draw + submit + read back, then tear down in the correct order:
-    /// the Surface's scope ends before the image/memory `VkOwned`, which in turn
-    /// are destroyed before the Graphite context (the enclosing closure).
+    /// Surface, draw + submit + read back. The Surface's scope ends before the
+    /// image and memory `VkOwned`; every one of them retains the device.
     static func runScanoutGPU(
-        device: borrowing DeviceOwner, dispatch: VK.DeviceDispatch, graphicsFamily: UInt32,
+        device: VulkanDeviceLifetime,
         context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder
     ) throws {
+        let dispatch = device.dispatch
+        let graphicsFamily = device.graphicsQueueFamily
         let width: Int32 = 64
         let height: Int32 = 64
 
@@ -126,8 +125,7 @@ import VulkanC
         unsafe imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
 
         guard
-            let imageOwned = unsafe dispatch.createImage(
-                device.handle, info: imageInfo)
+            let imageOwned = unsafe device.createImage(info: imageInfo)
         else {
             throw VulkanLaneTestFailure.requirement(
                 "could not create the borrowed scanout test image")
@@ -153,8 +151,7 @@ import VulkanC
         unsafe allocInfo.allocationSize = requirements.size
         unsafe allocInfo.memoryTypeIndex = memoryTypeIndex
         guard
-            let memoryOwned = unsafe dispatch.allocateMemory(
-                device.handle, info: allocInfo)
+            let memoryOwned = unsafe device.allocateMemory(info: allocInfo)
         else {
             throw VulkanLaneTestFailure.requirement(
                 "could not allocate scanout test image memory")

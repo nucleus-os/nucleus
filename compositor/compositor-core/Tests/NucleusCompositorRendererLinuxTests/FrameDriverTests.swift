@@ -313,7 +313,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "FrameDriverTests"
-        ) { _, _, context, _ in
+        ) { _, context, _ in
             let driver = try requireValue(
                 unsafe FrameDriver(
                     context: context,
@@ -399,7 +399,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "FrameDriver upload rollback"
-        ) { _, _, context, _ in
+        ) { _, context, _ in
             let driver = try requireValue(
                 unsafe FrameDriver(
                     context: context,

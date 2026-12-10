@@ -93,7 +93,6 @@ extension ShellHost {
         toplevels = nil
         nativePublicationContext = nil
         pasteboardAdapter = nil
-        engine.shutdown()
         renderWake.shutdown()
         hostBundle.invalidate()
     }

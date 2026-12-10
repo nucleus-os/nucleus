@@ -92,7 +92,7 @@ import VulkanC
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "TextureProducerTests"
-        ) { _, _, context, recorder in
+        ) { _, context, recorder in
             var shadowColor = nucleus.skia.Color()
             shadowColor.a = 0.6
             let shadow = ShadowDecoration(

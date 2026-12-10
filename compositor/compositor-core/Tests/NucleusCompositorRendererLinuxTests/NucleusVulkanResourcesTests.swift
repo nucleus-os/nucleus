@@ -95,9 +95,9 @@ import VulkanC
     }
 
     @Test func ownerSemantics() {
-        // Owner semantics, proven with a counter and a fabricated (never-deref'd)
-        // device pointer — no Vulkan calls.
-        let fakeDevice = unsafe OpaquePointer(bitPattern: 0xDEAD_BEEF)!
+        // Owner semantics, proven with a counter and a device lifetime over
+        // fabricated handles whose dispatch resolves nothing — no Vulkan calls.
+        let fakeDevice = inertDeviceLifetime()
         final class Counter { var n = 0 }
         let destroyed = Counter()
         do {
@@ -122,26 +122,43 @@ import VulkanC
         #expect(movedOnce.n == 1, "owner-move-destroys-once")
     }
 
+    @Test func aDeviceChildKeepsItsDeviceAlive() {
+        weak var released: VulkanDeviceLifetime?
+        let destroyed: Bool = {
+            var destroyedBeforeDevice = false
+            do {
+                var device: VulkanDeviceLifetime? = inertDeviceLifetime()
+                released = device
+                let child = unsafe VkOwned<Int>(
+                    adopting: 1, device: device!,
+                    destroy: { _, _ in destroyedBeforeDevice = released != nil })
+                device = nil
+                #expect(released != nil, "the child retains its device")
+                _ = consume child
+            }
+            return destroyedBeforeDevice
+        }()
+        #expect(destroyed, "the child is destroyed while its device is alive")
+        #expect(released == nil, "the device ends with its last child")
+    }
+
     @Test func gpuHeadless_liveResources() throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "NucleusVulkanResourcesTests"
-        ) { device, selection, context, recorder in
+        ) { device, context, recorder in
             // Each leaf owner is consumed by the binding and destroyed by its
             // deinit at block end (exactly once).
-            guard let fence = unsafe device.dispatch.createFence(device.handle) else {
+            guard let fence = unsafe device.createFence() else {
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan fence")
             }
-            guard let semaphore = unsafe device.dispatch.createSemaphore(device.handle) else {
+            guard let semaphore = unsafe device.createSemaphore() else {
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan semaphore")
             }
             guard
-                let pool = unsafe device.dispatch.createCommandPool(
-                    device.handle,
-                    queueFamily: selection.graphicsQueueFamily
-                )
+                let pool = unsafe device.createCommandPool(queueFamily: device.graphicsQueueFamily)
             else {
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan command pool")
@@ -161,4 +178,17 @@ import VulkanC
             unsafe keepAlive(pool)
         }
     }
+}
+
+/// A device lifetime over fabricated handles whose dispatch resolves no entry
+/// point, so creating and releasing it calls nothing.
+private func inertDeviceLifetime() -> VulkanDeviceLifetime {
+    let instance = unsafe VulkanInstanceLifetime(
+        adopting: OpaquePointer(bitPattern: 0x1111)!,
+        dispatch: VK.InstanceDispatch(nil, loader: { _, _ in nil }))
+    return unsafe VulkanDeviceLifetime(
+        adopting: OpaquePointer(bitPattern: 0xDEAD_BEEF)!,
+        dispatch: VK.DeviceDispatch(nil, loader: { _, _ in nil }),
+        instance: instance, physicalDevice: OpaquePointer(bitPattern: 0x2222)!,
+        graphicsQueue: OpaquePointer(bitPattern: 0x4444)!, graphicsQueueFamily: 0)
 }

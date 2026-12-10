@@ -66,7 +66,8 @@ package struct MetalClientImage {
 /// The Metal device every Apple renderer records on.
 ///
 /// Main-actor isolation serializes the C++ RAII context value and the client
-/// texture tables. `teardown()` releases Graphite before the device.
+/// texture tables. Graphite's context retains the device and queue, so they
+/// outlive it.
 @MainActor
 @safe package final class MetalRenderGPU: RenderGPU {
     package typealias FrameTarget = MetalFrameTarget
@@ -111,14 +112,8 @@ package struct MetalClientImage {
     }
 
     package func recreateGraphiteContext() -> Bool {
-        unsafe graphiteContext.reset()
-        var replacement = unsafe Self.makeGraphiteContext(device: device, queue: queue)
-        guard unsafe replacement.isValid() else {
-            unsafe replacement.reset()
-            return false
-        }
-        unsafe graphiteContext = replacement
-        return true
+        unsafe graphiteContext = unsafe Self.makeGraphiteContext(device: device, queue: queue)
+        return unsafe graphiteContext.isValid()
     }
 
     /// The façade descriptor for a borrowed texture. The façade never retains
@@ -286,8 +281,11 @@ package struct MetalClientImage {
         marker.waitUntilCompleted()
     }
 
-    package func teardown() {
-        unsafe graphiteContext.reset()
+    /// Waits for the queue, then hands every client frame back to its
+    /// producer: no composition can still sample them. The context releases
+    /// after them.
+    isolated deinit {
+        waitForIdle()
         _ = releaseAllClientResources()
     }
 }

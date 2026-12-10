@@ -122,8 +122,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         height: UInt32,
         modifiers: [UInt64],
         usage: Usage,
-        device: VkDevice,
-        dispatch: VK.DeviceDispatch,
+        device: VulkanDeviceLifetime,
         keepDmaBufFdForKms: Bool = false
     ) -> DRMScanoutBufferAllocation? {
         guard width > 0,
@@ -210,8 +209,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             use: .renderTarget)
 
         guard
-            let image = unsafe importDmaBufImage(
-                device: device, dispatch: dispatch, descriptor: descriptor)
+            let image = unsafe importDmaBufImage(device: device, descriptor: descriptor)
         else {
             logRendererDrm(
                 "Vulkan DMA-BUF import failed modifier=\(importModifier) planes=\(planeCount)")

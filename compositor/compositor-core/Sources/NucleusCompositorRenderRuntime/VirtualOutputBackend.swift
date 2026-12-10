@@ -170,8 +170,6 @@ package final class VirtualOutputBackend: OutputBackend {
                 resourceHost: resourceHost, asyncRenderWakeSink: PolledRenderWork())
         else { return false }
         guard let presenter = OffscreenPresenter.create(renderer: renderer) else {
-            renderer.shutdownRenderResources()
-            renderer.teardownDevice()
             return false
         }
         var device = stat()
@@ -210,15 +208,13 @@ package final class VirtualOutputBackend: OutputBackend {
         return result
     }
 
-    /// Release the renderer: its targets first, then its device. Clients
-    /// have released their buffers.
+    /// Release the renderer, signaling the release point of every client
+    /// buffer it still holds.
     package func shutdown() {
         guard let presenter else { return }
         server.renderService = nil
-        let renderer = presenter.renderer
         presenter.shutdown()
-        renderer.shutdownRenderResources()
-        renderer.teardownDevice()
+        presenter.renderer.shutdownRenderResources()
         self.presenter = nil
     }
 

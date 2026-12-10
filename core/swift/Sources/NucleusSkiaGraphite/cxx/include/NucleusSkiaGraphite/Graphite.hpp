@@ -46,10 +46,17 @@ struct MetalContextDescriptor {
     const void *queue = nullptr;
 };
 #else
-/// Borrowed Vulkan handles for Graphite context creation. Every pointer is
-/// borrowed: the façade never destroys the instance, device, or queue. The
-/// extension name arrays must outlive the `makeGraphiteVulkanContext` call only.
+/// Vulkan handles for Graphite context creation. The handles are borrowed: the
+/// façade never destroys the instance, device, or queue, and keeps them alive
+/// by retaining `deviceOwner`. The extension name arrays must outlive the
+/// `makeGraphiteVulkanContext` call only.
 struct VulkanContextDescriptor {
+    /// A retained reference to the owner of the device. The context takes it
+    /// on every path, keeps it while any object of the context lives, and
+    /// then passes it to `releaseDeviceOwner`, so the device outlives every
+    /// Graphite object built on it. Required.
+    void *deviceOwner = nullptr;
+    void (*releaseDeviceOwner)(void *) = nullptr;
     void *instance = nullptr;        // VkInstance
     void *physicalDevice = nullptr;  // VkPhysicalDevice
     void *device = nullptr;          // VkDevice
@@ -669,9 +676,6 @@ public:
     struct Impl;
     explicit GraphiteContext(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
-    /// Release Skia's Graphite context, Vulkan allocator, and interface while the
-    /// borrowed Vulkan device is still alive. Idempotent.
-    void reset() noexcept;
     Recorder makeRecorder() const noexcept;
 #if !defined(__APPLE__)
     /// Insert exactly one recording, signal the borrowed Vulkan binary

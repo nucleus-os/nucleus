@@ -5,9 +5,10 @@
 // `OffscreenPresenter` renders virtual outputs into offscreen targets, both
 // over this renderer's core.
 //
-// LIFETIME: the renderer outlives its presenter. A presenter releases its own
-// GPU images first; `shutdownRenderResources()` then drops the core's render
-// resources, and `teardownDevice()` ends the Graphite context and the device.
+// LIFETIME: every GPU object retains the Vulkan device it was created on, so
+// the device ends after the last of them whatever order they release in. At
+// shutdown, `shutdownRenderResources()` drops the core's render resources and
+// signals the release point of every client buffer the renderer still holds.
 
 import Glibc
 import NucleusCompositorDrmC
@@ -80,9 +81,9 @@ package struct ImportedClientBuffer {
     /// The DRM node that selected the device. Its syncobj timelines carry the
     /// clients' acquire and release points.
     let device: DrmDeviceLifetime
-    /// A descriptor this renderer opened and closes at teardown; nil when the
-    /// node is borrowed from the session.
-    private var ownedDescriptor: Int32?
+    /// A descriptor this renderer opened and closes when it is released; nil
+    /// when the node is borrowed from the session.
+    private let ownedDescriptor: Int32?
     package weak var presenter: (any RendererPresenter)?
     /// Called once a client buffer the renderer held is no longer referenced.
     package var onSurfaceBufferRetired: (@MainActor (UInt64) -> Void)?
@@ -116,6 +117,13 @@ package struct ImportedClientBuffer {
         self.ownedDescriptor = ownedDescriptor
         core.onSurfaceReleaseSync = { [weak self] id in
             self?.retiredCompositeBacking(iosurfaceID: id)
+        }
+    }
+
+    isolated deinit {
+        if let ownedDescriptor {
+            device.revoke()
+            close(ownedDescriptor)
         }
     }
 
@@ -515,16 +523,5 @@ package struct ImportedClientBuffer {
         let retired = retiredCompositeReleaseSync.values.flatMap { $0 }
         retiredCompositeReleaseSync.removeAll()
         for release in retired { signalSyncPoint(release) }
-    }
-
-    /// End the Graphite context and the Vulkan device, then close a node the
-    /// renderer opened.
-    package func teardownDevice() {
-        core.teardownDevice()
-        if let descriptor = ownedDescriptor {
-            device.revoke()
-            close(descriptor)
-            ownedDescriptor = nil
-        }
     }
 }

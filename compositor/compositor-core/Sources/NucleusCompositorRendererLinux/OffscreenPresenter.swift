@@ -5,8 +5,8 @@
 // once the GPU completes it; the caller decides when that counts as the
 // output's presentation.
 //
-// LIFETIME: the targets are released before the renderer's device, in
-// `shutdown()`, which leaves the renderer ready to tear down.
+// LIFETIME: each target retains the Vulkan device; `shutdown()` waits for the
+// GPU and releases them.
 
 import Glibc
 import NucleusCompositorDrmC
@@ -87,7 +87,7 @@ internal import VulkanC
             let buffer = unsafe DRMScanoutBufferAllocation.allocate(
                 gbmDevice: gbmHandle, drmFormat: format, width: pixelWidth,
                 height: pixelHeight, modifiers: modifiers, usage: .renderableOnly,
-                device: core.gpu.deviceHandle, dispatch: core.gpu.deviceDispatch)
+                device: core.gpu.device)
         else {
             logRendererDrm("virtual output \(outputID): render target allocation failed")
             return false
@@ -176,7 +176,7 @@ internal import VulkanC
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: core.gpu.graphicsFamily,
+            queueFamily: core.gpu.device.graphicsQueueFamily,
             hasAlpha: false,
             kind: .offscreen)
     }
@@ -202,8 +202,7 @@ internal import VulkanC
 
     // MARK: Teardown
 
-    /// Release every target after the GPU finishes with them. The renderer
-    /// can then shut down.
+    /// Release every target after the GPU finishes with them.
     package func shutdown() {
         core.waitForGpuIdle()
         for outputID in targets.keys { core.detachOutputGeometry(outputID: outputID) }

@@ -54,10 +54,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
             let core = RenderCore(
                 gpu: gpu, store: store, resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
-        else {
-            gpu.teardown()
-            return nil
-        }
+        else { return nil }
         bootstrap.finalized = true
         return core
     }

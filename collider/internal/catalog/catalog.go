@@ -194,7 +194,8 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		// Rendering on Mesa's software Vulkan driver.
 		framework.Lane{
 			Name: "test.gpu-headless." + role.Linux, Build: linux(test), Suites: []string{"NucleusCompositorRendererLinuxTests"},
-			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}}, Tools: []string{"mesa-vulkan-drivers"},
+			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}},
+			Tools:     []string{"mesa-vulkan-drivers", "vulkan-validationlayers"},
 		},
 		// GBM allocation and dma-buf import on a GPU's DRM render node, which
 		// hosted runners lack: it runs on hardware.
@@ -202,7 +203,7 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
 			Suites:    []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, Hardware: "a GPU's DRM render node",
-			Tools: []string{"mesa-vulkan-drivers"},
+			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers"},
 		},
 		// The Wayland loopback suites again against the newest libwayland, so
 		// the messages newer than the distribution's run rather than compile.

@@ -49,33 +49,21 @@ package enum VulkanPresentationQualification {
     case surface(VulkanSurface)
 }
 
-final class VulkanInstanceLifetime {
-    var owner: InstanceOwner?
-    init(instance: consuming InstanceOwner) { owner = consume instance }
-}
-
-/// Owns one platform VkSurfaceKHR. It is created through the same factory path
-/// on every WSI platform and must be released before its originating instance.
+/// Owns one platform `VkSurfaceKHR`, created through the same factory path on
+/// every WSI platform. It retains the instance it was created on, which
+/// outlives it.
 @MainActor
-/// Encapsulates a surface handle while retaining its originating instance owner.
 @safe package final class VulkanSurface {
-    let instance: VkInstance
-    let dispatch: VK.InstanceDispatch
+    let instance: VulkanInstanceLifetime
     let handle: VkSurfaceKHR
-    private let lifetime: VulkanInstanceLifetime
 
-    init(
-        lifetime: VulkanInstanceLifetime, instance: VkInstance,
-        dispatch: VK.InstanceDispatch, handle: VkSurfaceKHR
-    ) {
-        self.lifetime = lifetime
-        unsafe self.instance = instance
-        self.dispatch = dispatch
+    init(instance: VulkanInstanceLifetime, handle: VkSurfaceKHR) {
+        self.instance = instance
         unsafe self.handle = handle
     }
 
     isolated deinit {
-        unsafe dispatch.vkDestroySurfaceKHR?(instance, handle, nil)
+        unsafe instance.dispatch.vkDestroySurfaceKHR?(instance.handle, handle, nil)
     }
 }
 
@@ -84,12 +72,12 @@ final class VulkanInstanceLifetime {
 @MainActor
 package final class VulkanBootstrap {
     let contract: VkRequirements.Contract
-    let instanceLifetime: VulkanInstanceLifetime
+    let instance: VulkanInstanceLifetime
     var finalized = false
 
-    private init(contract: VkRequirements.Contract, instance: consuming InstanceOwner) {
+    private init(contract: VkRequirements.Contract, instance: VulkanInstanceLifetime) {
         self.contract = contract
-        self.instanceLifetime = VulkanInstanceLifetime(instance: consume instance)
+        self.instance = instance
     }
 
     package static func create(
@@ -99,25 +87,19 @@ package final class VulkanBootstrap {
     ) -> VulkanBootstrap? {
         let contract = VkRequirements.contract(for: presentation)
         guard
-            let instance = unsafe InstanceOwner.create(
+            let instance = unsafe VulkanInstanceLifetime.create(
                 base: VK.loadBaseDispatch(), applicationName: applicationName,
                 contract: contract, enableValidation: enableValidation
             )
         else { return nil }
-        return VulkanBootstrap(contract: contract, instance: consume instance)
+        return VulkanBootstrap(contract: contract, instance: instance)
     }
 
     package func createSurface(_ factory: VulkanSurfaceFactory) -> VulkanSurface? {
-        guard !finalized else { return nil }
-        guard let instance = unsafe instanceLifetime.owner?.handle,
-            let dispatch = instanceLifetime.owner?.dispatch
+        guard !finalized,
+            let token = unsafe factory(VulkanInstanceHandle(instance.handle))
         else { return nil }
-        guard let token = unsafe factory(VulkanInstanceHandle(instance)) else {
-            return nil
-        }
-        return unsafe VulkanSurface(
-            lifetime: instanceLifetime, instance: instance, dispatch: dispatch,
-            handle: token.vkSurface)
+        return unsafe VulkanSurface(instance: instance, handle: token.vkSurface)
     }
 }
 #endif

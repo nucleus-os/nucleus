@@ -4,6 +4,7 @@
 // are available via the re-export in NucleusVulkanSupport.
 
 #if os(Linux) || os(Android)
+import NucleusDiagnostics
 package import Vulkan
 package import VulkanC
 
@@ -211,29 +212,19 @@ package import VulkanC
     return supported
 }
 
-// MARK: - Instance owner
+// MARK: - Instance
 
-/// Owns the instance handle and destroys it exactly once after all child
-/// devices and surfaces have been released.
-@safe package struct InstanceOwner: ~Copyable {
-    package let handle: VkInstance
-    package let dispatch: VK.InstanceDispatch
-
-    @unsafe package init(adopting handle: VkInstance, dispatch: VK.InstanceDispatch) {
-        unsafe self.handle = unsafe handle
-        self.dispatch = dispatch
-    }
-
-    @unsafe deinit { unsafe dispatch.vkDestroyInstance?(handle, nil) }
-
-    /// Create the Nucleus instance with the given extensions (and optionally the
-    /// Khronos validation layer). Returns nil on any failure.
+extension VulkanInstanceLifetime {
+    /// Create the Nucleus instance with the contract's extensions. With
+    /// `enableValidation` it also enables the Khronos validation layer and
+    /// counts what the layer reports in `validation`, logging each message.
+    /// Returns nil on any failure.
     @unsafe package static func create(
         base: VK.BaseDispatch,
         applicationName: String,
         contract: VkRequirements.Contract,
         enableValidation: Bool
-    ) -> InstanceOwner? {
+    ) -> VulkanInstanceLifetime? {
         guard let createFn = unsafe base.vkCreateInstance,
             let enumerateVersion = unsafe base.vkEnumerateInstanceVersion,
             let enumerateExtensions = unsafe base.vkEnumerateInstanceExtensionProperties
@@ -248,6 +239,18 @@ package import VulkanC
                 })
         else { return nil }
         let layers = enableValidation ? ["VK_LAYER_KHRONOS_validation"] : []
+        let extensions =
+            contract.instanceExtensions + (enableValidation ? [VK.Ext.extDebugUtils] : [])
+        let validation =
+            enableValidation
+            ? VulkanValidationReport { severity, message in
+                let log = NucleusLogger(subsystem: "vulkan-validation")
+                switch severity {
+                case .error: log.error(message)
+                case .warning: log.warning(message)
+                }
+            } : nil
+        var messengerInfo = unsafe validation?.messengerCreateInfo
 
         // Create inside the borrowed-CString scopes, but capture only the
         // (copyable) handle out — a noncopyable owner cannot be returned through
@@ -259,7 +262,7 @@ package import VulkanC
             unsafe app.pApplicationName = unsafe appName
             unsafe app.apiVersion = contract.minimumApiVersion.raw
 
-            unsafe withCStringArray(contract.instanceExtensions) { extPtr, extCount in
+            unsafe withCStringArray(extensions) { extPtr, extCount in
                 unsafe withCStringArray(layers) { layerPtr, layerCount in
                     withUnsafePointer(to: &app) { appPtr in
                         var ci = unsafe VkInstanceCreateInfo()
@@ -270,9 +273,18 @@ package import VulkanC
                         unsafe ci.enabledLayerCount = layerCount
                         unsafe ci.ppEnabledLayerNames = unsafe layerPtr
 
-                        var inst: VkInstance? = nil
-                        if unsafe createFn(&ci, nil, &inst) == VK_SUCCESS {
-                            unsafe created = unsafe inst
+                        func create() {
+                            var inst: VkInstance? = nil
+                            if unsafe createFn(&ci, nil, &inst) == VK_SUCCESS {
+                                unsafe created = unsafe inst
+                            }
+                        }
+                        // A messenger chained here reports while the instance
+                        // itself is created and destroyed.
+                        guard unsafe messengerInfo != nil else { return create() }
+                        unsafe withUnsafePointer(to: &messengerInfo!) { messenger in
+                            unsafe ci.pNext = UnsafeRawPointer(messenger)
+                            create()
                         }
                     }
                 }
@@ -288,33 +300,26 @@ package import VulkanC
             return nil
         }
         let dispatch = unsafe VK.InstanceDispatch(inst, loader: base.vkGetInstanceProcAddr)
-        return unsafe InstanceOwner(adopting: inst, dispatch: dispatch)
+        guard var messengerInfo = unsafe messengerInfo else {
+            return unsafe VulkanInstanceLifetime(adopting: inst, dispatch: dispatch)
+        }
+        var messenger: VkDebugUtilsMessengerEXT? = nil
+        guard
+            let createMessenger = unsafe dispatch.vkCreateDebugUtilsMessengerEXT,
+            unsafe createMessenger(inst, &messengerInfo, nil, &messenger) == VK_SUCCESS,
+            let messenger = unsafe messenger
+        else {
+            unsafe dispatch.vkDestroyInstance?(inst, nil)
+            return nil
+        }
+        return unsafe VulkanInstanceLifetime(
+            adopting: inst, dispatch: dispatch, validation: validation, messenger: messenger)
     }
 }
 
-// MARK: - Device owner
+// MARK: - Device
 
-/// Owns the device handle and destroys it exactly once; borrowed queues remain
-/// valid only while this owner is alive.
-@safe package struct DeviceOwner: ~Copyable {
-    package let handle: VkDevice
-    package let dispatch: VK.DeviceDispatch
-
-    @unsafe package init(adopting handle: VkDevice, dispatch: VK.DeviceDispatch) {
-        unsafe self.handle = unsafe handle
-        self.dispatch = dispatch
-    }
-
-    @unsafe deinit { unsafe dispatch.vkDestroyDevice?(handle, nil) }
-
-    /// Fetch a queue from a created device (handle is borrowed from the device).
-    @unsafe package func queue(family: UInt32, index: UInt32 = 0) -> VkQueue? {
-        guard let get = unsafe dispatch.vkGetDeviceQueue else { return nil }
-        var q: VkQueue? = nil
-        unsafe get(handle, family, index, &q)
-        return unsafe q
-    }
-
+extension VulkanDeviceLifetime {
     /// A physical device plus the graphics queue family chosen for it.
     /// Borrows a physical-device handle from the instance supplied to
     /// `selectPhysicalDevice`; that instance must outlive every use.
@@ -332,12 +337,13 @@ package import VulkanC
     /// Incompatible devices are never returned and are not retried through a
     /// reduced extension/feature set.
     @unsafe package static func selectPhysicalDevice(
-        instance: VkInstance,
-        dispatch: VK.InstanceDispatch,
+        instance: VulkanInstanceLifetime,
         contract: VkRequirements.Contract,
         requiredPresentationSurface: VkSurfaceKHR? = nil,
         queueFamilyPresentationSupport: ((VkInstance, VkPhysicalDevice, UInt32) -> Bool)? = nil
     ) -> PhysicalSelection? {
+        let dispatch = instance.dispatch
+        let instance = unsafe instance.handle
         guard let enumerate = unsafe dispatch.vkEnumeratePhysicalDevices,
             let queueProps = unsafe dispatch.vkGetPhysicalDeviceQueueFamilyProperties,
             let getProperties = unsafe dispatch.vkGetPhysicalDeviceProperties,
@@ -416,13 +422,16 @@ package import VulkanC
     /// Create a logical device on `selection` with the required extensions and
     /// modern feature chain. Returns nil on failure (e.g. a required extension or
     /// feature is unsupported) — fail-closed, no fallback.
+    /// Create the device `selection` names with the contract's extensions and
+    /// features, and present timing's when it offers them. Returns nil on any
+    /// failure.
     @unsafe package static func create(
         selection: PhysicalSelection,
-        instanceDispatch: VK.InstanceDispatch,
+        instance: VulkanInstanceLifetime,
         contract: VkRequirements.Contract
-    ) -> DeviceOwner? {
-        guard let createFn = unsafe instanceDispatch.vkCreateDevice,
-            let deviceLoader = unsafe instanceDispatch.vkGetDeviceProcAddr
+    ) -> VulkanDeviceLifetime? {
+        guard let createFn = unsafe instance.dispatch.vkCreateDevice,
+            let deviceLoader = unsafe instance.dispatch.vkGetDeviceProcAddr
         else { return nil }
 
         var created: VkDevice? = nil
@@ -489,7 +498,16 @@ package import VulkanC
             unsafe dispatch.vkDestroyDevice?(device, nil)
             return nil
         }
-        return unsafe DeviceOwner(adopting: device, dispatch: dispatch)
+        var queue: VkQueue? = nil
+        unsafe dispatch.vkGetDeviceQueue?(device, selection.graphicsQueueFamily, 0, &queue)
+        guard let queue = unsafe queue else {
+            unsafe dispatch.vkDestroyDevice?(device, nil)
+            return nil
+        }
+        return unsafe VulkanDeviceLifetime(
+            adopting: device, dispatch: dispatch, instance: instance,
+            physicalDevice: selection.physicalDevice,
+            graphicsQueue: queue, graphicsQueueFamily: selection.graphicsQueueFamily)
     }
 }
 #endif

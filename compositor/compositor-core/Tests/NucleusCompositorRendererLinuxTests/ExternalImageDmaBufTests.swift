@@ -102,16 +102,16 @@ private final class ReleaseLog {
             guard
                 let firstBuffer = unsafe DRMScanoutBufferAllocation.allocate(
                     gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 48, height: 48,
-                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.deviceHandle,
-                    dispatch: core.gpu.deviceDispatch, keepDmaBufFdForKms: true),
+                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.device,
+                    keepDmaBufFdForKms: true),
                 let outputBuffer = unsafe DRMScanoutBufferAllocation.allocate(
                     gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
-                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.deviceHandle,
-                    dispatch: core.gpu.deviceDispatch, keepDmaBufFdForKms: false),
+                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.device,
+                    keepDmaBufFdForKms: false),
                 let secondBuffer = unsafe DRMScanoutBufferAllocation.allocate(
                     gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 32, height: 32,
-                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.deviceHandle,
-                    dispatch: core.gpu.deviceDispatch, keepDmaBufFdForKms: true)
+                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.device,
+                    keepDmaBufFdForKms: true)
             else {
                 throw VulkanLaneTestFailure.requirement(
                     "GBM allocation or DMA-BUF import failed")
@@ -150,7 +150,6 @@ private final class ReleaseLog {
         core.shutdownRenderResources()
         images.invalidate()
         #expect(log.released == ["first", "second", "held"], "shutdown releases held frames")
-        core.teardownDevice()
     }
 
     private func checkFrames(
@@ -205,7 +204,8 @@ private final class ReleaseLog {
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: core.gpu.graphicsFamily, hasAlpha: true, kind: .clientBackingStore)
+            queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+            kind: .clientBackingStore)
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         try checkComposition(core: core, surface: surface, target: target)
         #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
@@ -262,13 +262,13 @@ private final class ReleaseLog {
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamilyIndex: core.gpu.graphicsFamily, hasAlpha: true)
+            queueFamilyIndex: core.gpu.device.graphicsQueueFamily, hasAlpha: true)
         let producerSurface = unsafe ScanoutSurface.wrap(
             recorder: recorder, params: producerParams)
         try requireTrue(unsafe producerSurface.isValid(), "GBM producer surface is invalid")
         unsafe producerSurface.getCanvas().clear(color)
         let ready = try requireValue(
-            unsafe DrmRenderSync(device: core.gpu.deviceHandle, dispatch: core.gpu.deviceDispatch),
+            DrmRenderSync(device: core.gpu.device),
             "could not create an exportable producer semaphore")
         core.frameSerial += 1
         let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(ready.semaphore))

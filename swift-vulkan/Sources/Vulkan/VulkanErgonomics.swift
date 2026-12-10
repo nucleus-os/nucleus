@@ -85,24 +85,26 @@ package enum VkEnumerate {
 
 // MARK: - Owned device-child handle
 
-/// A noncopyable owner for a device-child handle. The destroy closure wraps the
-/// typed `PFN_vkDestroy*`; `deinit` runs it once, `take()` suppresses it.
-/// The owner never dereferences either opaque handle. Its caller must arrange
-/// Vulkan-required external synchronization while constructing or destroying it.
+/// A noncopyable owner for a device-child handle. It retains the device it was
+/// created on, so the device outlives it; the destroy closure wraps the typed
+/// `PFN_vkDestroy*`, and `deinit` runs it once. The owner never dereferences
+/// the opaque handle. Its caller must arrange Vulkan-required external
+/// synchronization while constructing or destroying it.
 @safe package struct VkOwned<Handle>: ~Copyable {
     package let handle: Handle
-    private let device: VkDevice
+    package let device: VulkanDeviceLifetime
     private let destroyer: (VkDevice, Handle) -> Void
 
     package init(
-        adopting handle: Handle, device: VkDevice, destroy: @escaping (VkDevice, Handle) -> Void
+        adopting handle: Handle, device: VulkanDeviceLifetime,
+        destroy: @escaping (VkDevice, Handle) -> Void
     ) {
         self.handle = handle
-        unsafe self.device = device
+        self.device = device
         unsafe self.destroyer = destroy
     }
 
-    deinit { unsafe destroyer(device, handle) }
+    deinit { unsafe destroyer(device.handle, handle) }
 }
 
 // MARK: - Owned-image box
@@ -133,152 +135,152 @@ package enum VkEnumerate {
 
 // MARK: - Device-child resource constructors
 
-extension VK.DeviceDispatch {
-    package func createFence(_ device: VkDevice, signaled: Bool = false) -> VkOwned<VkFence>? {
-        guard let create = unsafe vkCreateFence,
-            let destroy = unsafe vkDestroyFence
+extension VulkanDeviceLifetime {
+    package func createFence(signaled: Bool = false) -> VkOwned<VkFence>? {
+        guard let create = unsafe dispatch.vkCreateFence,
+            let destroy = unsafe dispatch.vkDestroyFence
         else { return nil }
         var ci = unsafe VkFenceCreateInfo()
         unsafe ci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
         unsafe ci.flags = signaled ? VK.FenceCreateFlags.signaledBit.rawValue : 0
         var h: VkFence? = nil
-        guard unsafe create(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 
-    package func createSemaphore(_ device: VkDevice) -> VkOwned<VkSemaphore>? {
-        guard let create = unsafe vkCreateSemaphore,
-            let destroy = unsafe vkDestroySemaphore
+    package func createSemaphore() -> VkOwned<VkSemaphore>? {
+        guard let create = unsafe dispatch.vkCreateSemaphore,
+            let destroy = unsafe dispatch.vkDestroySemaphore
         else { return nil }
         var ci = unsafe VkSemaphoreCreateInfo()
         unsafe ci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
         var h: VkSemaphore? = nil
-        guard unsafe create(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 
-    package func createCommandPool(_ device: VkDevice, queueFamily: UInt32) -> VkOwned<
+    package func createCommandPool(queueFamily: UInt32) -> VkOwned<
         VkCommandPool
     >? {
-        guard let create = unsafe vkCreateCommandPool,
-            let destroy = unsafe vkDestroyCommandPool
+        guard let create = unsafe dispatch.vkCreateCommandPool,
+            let destroy = unsafe dispatch.vkDestroyCommandPool
         else { return nil }
         var ci = unsafe VkCommandPoolCreateInfo()
         unsafe ci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
         unsafe ci.queueFamilyIndex = queueFamily
         unsafe ci.flags = VK.CommandPoolCreateFlags.resetCommandBufferBit.rawValue
         var h: VkCommandPool? = nil
-        guard unsafe create(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 
-    package func allocateMemory(_ device: VkDevice, info: VkMemoryAllocateInfo) -> VkOwned<
+    package func allocateMemory(info: VkMemoryAllocateInfo) -> VkOwned<
         VkDeviceMemory
     >? {
-        guard let allocate = unsafe vkAllocateMemory,
-            let free = unsafe vkFreeMemory
+        guard let allocate = unsafe dispatch.vkAllocateMemory,
+            let free = unsafe dispatch.vkFreeMemory
         else { return nil }
         var ci = unsafe info
         unsafe ci.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
         var h: VkDeviceMemory? = nil
-        guard unsafe allocate(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe allocate(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe free(d, x, nil) })
     }
 
-    package func createBuffer(_ device: VkDevice, info: VkBufferCreateInfo) -> VkOwned<VkBuffer>? {
-        guard let create = unsafe vkCreateBuffer,
-            let destroy = unsafe vkDestroyBuffer
+    package func createBuffer(info: VkBufferCreateInfo) -> VkOwned<VkBuffer>? {
+        guard let create = unsafe dispatch.vkCreateBuffer,
+            let destroy = unsafe dispatch.vkDestroyBuffer
         else { return nil }
         var ci = unsafe info
         unsafe ci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
         var h: VkBuffer? = nil
-        guard unsafe create(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 
-    package func createImage(_ device: VkDevice, info: VkImageCreateInfo) -> VkOwned<VkImage>? {
-        guard let create = unsafe vkCreateImage,
-            let destroy = unsafe vkDestroyImage
+    package func createImage(info: VkImageCreateInfo) -> VkOwned<VkImage>? {
+        guard let create = unsafe dispatch.vkCreateImage,
+            let destroy = unsafe dispatch.vkDestroyImage
         else { return nil }
         var ci = unsafe info
         unsafe ci.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
         var h: VkImage? = nil
-        guard unsafe create(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 
-    package func createImageView(_ device: VkDevice, info: VkImageViewCreateInfo) -> VkOwned<
+    package func createImageView(info: VkImageViewCreateInfo) -> VkOwned<
         VkImageView
     >? {
-        guard let create = unsafe vkCreateImageView,
-            let destroy = unsafe vkDestroyImageView
+        guard let create = unsafe dispatch.vkCreateImageView,
+            let destroy = unsafe dispatch.vkDestroyImageView
         else { return nil }
         var ci = unsafe info
         unsafe ci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
         var h: VkImageView? = nil
-        guard unsafe create(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 
-    package func createDescriptorPool(_ device: VkDevice, info: VkDescriptorPoolCreateInfo)
+    package func createDescriptorPool(info: VkDescriptorPoolCreateInfo)
         -> VkOwned<VkDescriptorPool>?
     {
-        guard let create = unsafe vkCreateDescriptorPool,
-            let destroy = unsafe vkDestroyDescriptorPool
+        guard let create = unsafe dispatch.vkCreateDescriptorPool,
+            let destroy = unsafe dispatch.vkDestroyDescriptorPool
         else { return nil }
         var ci = unsafe info
         unsafe ci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
         var h: VkDescriptorPool? = nil
-        guard unsafe create(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 
-    package func createPipelineLayout(_ device: VkDevice, info: VkPipelineLayoutCreateInfo)
+    package func createPipelineLayout(info: VkPipelineLayoutCreateInfo)
         -> VkOwned<VkPipelineLayout>?
     {
-        guard let create = unsafe vkCreatePipelineLayout,
-            let destroy = unsafe vkDestroyPipelineLayout
+        guard let create = unsafe dispatch.vkCreatePipelineLayout,
+            let destroy = unsafe dispatch.vkDestroyPipelineLayout
         else { return nil }
         var ci = unsafe info
         unsafe ci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO
         var h: VkPipelineLayout? = nil
-        guard unsafe create(device, &ci, nil, &h) == VK_SUCCESS else { return nil }
+        guard unsafe create(handle, &ci, nil, &h) == VK_SUCCESS else { return nil }
         guard let h = unsafe h else { return nil }
         return unsafe VkOwned(
             adopting: h,
-            device: device,
+            device: self,
             destroy: { d, x in unsafe destroy(d, x, nil) })
     }
 }

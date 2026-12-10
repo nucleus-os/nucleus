@@ -6,7 +6,8 @@ internal import VulkanC
 // (in NucleusRendererVulkan). Android surface creation and physical-device qualification happen
 // during render-engine bootstrap; this adapter supplies only opaque composite alpha. All the
 // swapchain machinery (create/acquire/present/recreate and teardown) lives
-// once in `SwapchainPresenter`, shared with the Nucleus shell's Wayland client. It conforms to
+// once in `SwapchainPresenter`, shared with the Nucleus shell's Wayland client, and
+// releases when the presenter does. It conforms to
 // `PresentationBackend` by forwarding to the shared presenter, and maps the shared
 // `SwapchainStatus` to the JNI-boundary `RenderStatus`.
 //
@@ -33,10 +34,6 @@ final class AndroidVulkanPresenter: PresentationBackend {
         }
         self.swapchain = swapchain
     }
-
-    isolated deinit { swapchain.teardown() }
-
-    func teardown() { swapchain.teardown() }
 
     /// The presentation the next frame was rendered for; see
     /// `SwapchainPresenter.targetPresentationNanoseconds`.
@@ -72,7 +69,6 @@ final class AndroidVulkanPresenter: PresentationBackend {
         switch s {
         case .none: return .none
         case .posted: return .posted
-        case .noSurface: return .no_surface
         case .invalidSurface: return .invalid_surface
         case .recreated: return .recreated
         case .acquireFailed: return .acquire_failed

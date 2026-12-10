@@ -483,6 +483,9 @@ bool setPaintStrokeJoin(Paint &paint, int32_t raw) noexcept {
 
 struct GraphiteContext::Impl {
 #if !defined(__APPLE__)
+    // Declared first, so it is destroyed last: the device outlives the
+    // context, its allocator, and its interface.
+    std::shared_ptr<void> deviceOwner;
     skgpu::VulkanExtensions extensions;
     sk_sp<skgpu::VulkanInterface> interface;
     sk_sp<skgpu::VulkanMemoryAllocator> allocator;
@@ -512,9 +515,11 @@ struct RasterImage::Impl {
 };
 
 struct Image::Impl {
-    sk_sp<SkImage> image;
-    // Optional owner for images that wrap a facade-owned backend allocation.
+    // What the image was made through: an upload texture, recorder, or surface.
+    // It keeps the context, and through it the device, alive. Declared first,
+    // so it is destroyed after the image.
     std::shared_ptr<void> owner;
+    sk_sp<SkImage> image;
 };
 
 struct UploadTexture::Impl {
@@ -546,6 +551,9 @@ struct RuntimeEffect::Impl {
 };
 
 struct Recording::Impl {
+    // The recorder the recording was snapped from, which keeps the context and
+    // the device alive. Declared first, so it is destroyed after the recording.
+    std::shared_ptr<Recorder::Impl> recorder;
     std::unique_ptr<skgpu::graphite::Recording> recording;
 };
 
@@ -908,10 +916,13 @@ RasterImage makeRasterImageRGBA(
 
 namespace {
 
-Image wrapImage(sk_sp<SkImage> image) {
+/// Wraps a Graphite image made through `owner`, a recorder or surface, which it
+/// retains so the context and device outlive it.
+Image wrapImage(sk_sp<SkImage> image, std::shared_ptr<void> owner) {
     if (!image) return Image(nullptr);
     auto impl = std::make_shared<Image::Impl>();
     impl->image = std::move(image);
+    impl->owner = std::move(owner);
     return Image(std::move(impl));
 }
 
@@ -1700,9 +1711,7 @@ Canvas Surface::getCanvas() const noexcept {
 Image Surface::snapshotImage() const noexcept {
     return interopOr(Image(nullptr), [&] {
         if (!isValid()) return Image(nullptr);
-        auto impl = std::make_shared<Image::Impl>();
-        impl->image = impl_->surface->makeImageSnapshot();
-        return Image(std::move(impl));
+        return wrapImage(impl_->surface->makeImageSnapshot(), impl_);
     });
 }
 
@@ -1763,8 +1772,10 @@ Image Recorder::makeTextureImage(const RasterImage &image) const noexcept {
         if (!isValid()) return Image(nullptr);
         RasterImage::Impl *source = GraphiteInternalAccess::get(image);
         if (source == nullptr || source->image == nullptr) return Image(nullptr);
-        return wrapImage(SkImages::TextureFromImage(
-            impl_->recorder.get(), source->image.get(), {/*fMipmapped=*/false}));
+        return wrapImage(
+            SkImages::TextureFromImage(
+                impl_->recorder.get(), source->image.get(), {/*fMipmapped=*/false}),
+            impl_);
     });
 }
 
@@ -1852,11 +1863,10 @@ Image Recorder::wrapBackendImage(const MetalTextureDescriptor &desc) const noexc
         if (colorType == kUnknown_SkColorType) return Image(nullptr);
         const SkAlphaType alphaType =
             desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
-        auto impl = std::make_shared<Image::Impl>();
-        impl->image = SkImages::WrapTexture(
-            impl_->recorder.get(), backend, colorType, alphaType, nullptr);
-        if (!impl->image) return Image(nullptr);
-        return Image(std::move(impl));
+        return wrapImage(
+            SkImages::WrapTexture(
+                impl_->recorder.get(), backend, colorType, alphaType, nullptr),
+            impl_);
     });
 }
 
@@ -1918,10 +1928,8 @@ Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexce
     if (!backend.isValid()) return Image(nullptr);
 
     const SkAlphaType alphaType = desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
-    auto impl = std::make_shared<Image::Impl>();
-    impl->image = SkImages::WrapTexture(impl_->recorder.get(), backend, alphaType, nullptr);
-    if (!impl->image) return Image(nullptr);
-    return Image(std::move(impl));
+    return wrapImage(
+        SkImages::WrapTexture(impl_->recorder.get(), backend, alphaType, nullptr), impl_);
     });
 }
 
@@ -1991,6 +1999,7 @@ Recording Recorder::snapRecording() const noexcept {
     return interopOr(Recording(nullptr), [&] {
         if (!isValid()) return Recording(nullptr);
         auto impl = std::make_shared<Recording::Impl>();
+        impl->recorder = impl_;
         impl->recording = impl_->recorder->snap();
         return Recording(std::move(impl));
     });
@@ -2000,7 +2009,6 @@ Recording Recorder::snapRecording() const noexcept {
 
 GraphiteContext::GraphiteContext(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool GraphiteContext::isValid() const noexcept { return impl_ && impl_->context != nullptr; }
-void GraphiteContext::reset() noexcept { impl_.reset(); }
 
 Recorder GraphiteContext::makeRecorder() const noexcept {
     return interopOr(Recorder(nullptr), [&] {
@@ -2502,8 +2510,14 @@ GraphiteContext makeGraphiteMetalContext(
 #else
 GraphiteContext makeGraphiteVulkanContext(
     const VulkanContextDescriptor &descriptor) noexcept {
+    if (descriptor.deviceOwner == nullptr || descriptor.releaseDeviceOwner == nullptr) {
+        return GraphiteContext(nullptr);
+    }
+    // Adopted before anything can fail, so every path releases it once.
+    std::shared_ptr<void> deviceOwner(descriptor.deviceOwner, descriptor.releaseDeviceOwner);
     return interopOr(GraphiteContext(nullptr), [&] {
         auto impl = std::make_shared<GraphiteContext::Impl>();
+        impl->deviceOwner = deviceOwner;
 
     auto getProc = makeVulkanGetProc();
     auto instance = static_cast<VkInstance>(descriptor.instance);

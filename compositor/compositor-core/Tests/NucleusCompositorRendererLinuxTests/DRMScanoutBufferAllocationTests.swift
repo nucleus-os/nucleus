@@ -78,30 +78,28 @@ import VulkanC
                     belongsToRenderNode: renderIdentity,
                     instance: instance)
             }
-        ) { device, selection, context, recorder in
+        ) { device, context, recorder in
             try unsafe runGbmImport(
-                gbmHandle: gbmHandle, device: device, selection: selection,
-                context: context, recorder: recorder)
+                gbmHandle: gbmHandle, device: device, context: context, recorder: recorder)
         }
     }
 
     /// Allocate a renderable GBM BO, import it as a Vulkan image, wrap + draw +
     /// read back over the live Graphite context, then build the `OutputBufferOwner`
-    /// and let it deinit. The surface scope ends before the owner is built; the
-    /// owner deinit (image + BO) runs before the context (the caller's closure).
+    /// and let it deinit. The surface scope ends before the owner is built.
     static func runGbmImport(
-        gbmHandle: OpaquePointer, device: borrowing DeviceOwner, selection: VulkanLaneSelection,
+        gbmHandle: OpaquePointer, device: VulkanDeviceLifetime,
         context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder
     ) throws {
         let width: UInt32 = 64
         let height: UInt32 = 64
-        let graphicsFamily = unsafe selection.graphicsQueueFamily
+        let graphicsFamily = device.graphicsQueueFamily
 
         // Allocate the scanout buffer from the device's render-target modifiers,
         // as an output does. A render node has no DRM master, so the buffer is
         // renderable only (no GBM_BO_USE_SCANOUT); the GPU half is fully
         // exercised without KMS master.
-        let modifiers = unsafe selection.dmaBufFormats(.renderTarget)
+        let modifiers = device.dmaBufFormats(.renderTarget)
             .filter { $0.format == DrmFourcc.xrgb8888 }
             .map(\.modifier)
         try requireTrue(!modifiers.isEmpty, "the device renders into no XRGB8888 dma-buf")
@@ -112,7 +110,7 @@ import VulkanC
                 width: width, height: height,
                 modifiers: modifiers,
                 usage: .renderableOnly,
-                device: device.handle, dispatch: device.dispatch
+                device: device
             )
         else {
             throw VulkanLaneTestFailure.requirement(

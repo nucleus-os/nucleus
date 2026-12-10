@@ -108,7 +108,7 @@ import Testing
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
             applicationName: "AnimationPixelTests"
-        ) { _, _, context, _ in
+        ) { _, context, _ in
             let driver = try requireValue(
                 unsafe FrameDriver(
                     context: context,

@@ -6,9 +6,11 @@ import Tracy
 extension RenderCore {
     // MARK: - Teardown
 
-    /// Drop the render resources (snapshots, frame driver accumulators + registry
-    /// images, the GPU's client imports) — step one of GPU-lifetime teardown,
-    /// run BEFORE the backend tears down its own scanout/swapchain images.
+    /// Drop the render resources (snapshots, frame driver accumulators and
+    /// registry images, the GPU's client imports) and report each client
+    /// surface whose import released. A caller that must release client
+    /// buffers before the core itself goes runs it; releasing the core runs it
+    /// too.
     package func shutdownRenderResources() {
         pendingPixelCaptureJobs.removeAll()
         pixelCaptureJobByKey.removeAll()
@@ -77,12 +79,5 @@ extension RenderCore {
     /// objects are destroyed during shutdown or exceptional presentation recovery.
     package func waitForGpuIdle() {
         gpu.waitForIdle()
-    }
-
-    /// Drop Graphite first, then the GPU device — step two of teardown, run AFTER
-    /// the backend tears down its images. Graphite borrows the device and must
-    /// never survive it.
-    package func teardownDevice() {
-        gpu.teardown()
     }
 }

@@ -55,17 +55,17 @@ final class DiagnosticSyncFile {
 }
 
 /// Exportable Vulkan completion semaphore retained through KMS presentation.
+/// It retains the device it was created on, which outlives it.
 @safe final class DrmRenderSync {
     let semaphore: VkSemaphore
-    private let device: VkDevice
-    private let dispatch: VK.DeviceDispatch
+    private let device: VulkanDeviceLifetime
     private(set) var syncFd: Int32 = -1
     var submissionSerial: UInt64 = 0
     private var renderFenceDiagnostic: DiagnosticSyncFile?
     private var clientAcquireFenceDiagnostics: [DiagnosticSyncFile] = []
 
-    init?(device: VkDevice, dispatch: VK.DeviceDispatch) {
-        guard let create = unsafe dispatch.vkCreateSemaphore else { return nil }
+    init?(device: VulkanDeviceLifetime) {
+        guard let create = unsafe device.dispatch.vkCreateSemaphore else { return nil }
         var export = unsafe VkExportSemaphoreCreateInfo()
         unsafe export.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO
         unsafe export.handleTypes = VkExternalSemaphoreHandleTypeFlags(
@@ -75,17 +75,16 @@ final class DiagnosticSyncFile {
         var created: VkSemaphore? = nil
         let result = withUnsafePointer(to: &export) { exportPointer in
             unsafe info.pNext = UnsafeRawPointer(exportPointer)
-            return unsafe create(device, &info, nil, &created)
+            return unsafe create(device.handle, &info, nil, &created)
         }
         guard result == VK_SUCCESS, let created = unsafe created else { return nil }
-        unsafe self.device = device
-        self.dispatch = dispatch
+        self.device = device
         unsafe self.semaphore = created
     }
 
     func exportSyncFd() -> Bool {
         guard syncFd < 0,
-            let getFd = unsafe dispatch.vkGetSemaphoreFdKHR
+            let getFd = unsafe device.dispatch.vkGetSemaphoreFdKHR
         else {
             return false
         }
@@ -94,7 +93,7 @@ final class DiagnosticSyncFile {
         unsafe info.semaphore = semaphore
         unsafe info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT
         var fd: Int32 = -1
-        guard unsafe getFd(device, &info, &fd) == VK_SUCCESS, fd >= 0 else {
+        guard unsafe getFd(device.handle, &info, &fd) == VK_SUCCESS, fd >= 0 else {
             return false
         }
         syncFd = fd
@@ -131,7 +130,7 @@ final class DiagnosticSyncFile {
 
     deinit {
         closeSyncFd()
-        unsafe dispatch.vkDestroySemaphore?(device, semaphore, nil)
+        unsafe device.dispatch.vkDestroySemaphore?(device.handle, semaphore, nil)
     }
 }
 

@@ -1,6 +1,6 @@
 # Structural resource lifetime plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 2 is next.
 
 ## Invariant
 
@@ -29,34 +29,19 @@ against that direction is `weak` and handles absence.
 
 ## State today
 
-The renderer, compositor, window client, and shell manage lifetime by
-convention:
+Vulkan and Graphite lifetimes are structural (Phase 1). The rest of the
+compositor, window client, and shell manage lifetime by convention:
 
-- **Raw parent handles.** Device children hold the raw `VkDevice`:
-  - `VkOwned`, `VkOwnedImageBox`, and `ClientAcquireSemaphore`, whose doc
-    claims it keeps the device alive;
-  - `SwapchainPresenter`'s frame slots and generations;
-  - DRM render syncs, scanout slot images, and capture backings.
-
-  Graphite's objects retain the Graphite context's implementation, and nothing
-  retains the device under it. GBM buffer objects hold the raw `gbm_device`,
-  and DRM framebuffers and syncobjs hold the raw DRM descriptor.
-  `VulkanSurface` retains the Vulkan instance but not the Wayland surface it
-  was created over.
+- **Raw parent handles.** GBM buffer objects hold the raw `gbm_device`, and
+  DRM framebuffers and syncobjs hold the raw DRM descriptor. `VulkanSurface`
+  retains the Vulkan instance but not the Wayland surface it was created over.
 - **Ordered teardown in composition roots.** These roots each encode a release
   order as a sequence of calls, a precondition, or stored-property declaration
   order:
   - `CompositorBringup.teardown()`;
-  - `DRMScanoutPresenter.shutdown()` and `OffscreenPresenter.shutdown()`,
-    each followed by `CompositorRenderer`'s resource and device teardown;
-  - `RenderGPU`'s three-step protocol;
-  - the window-client render engine's `shutdown()`;
-  - `NucleusDesktopHost`;
+  - `DRMScanoutPresenter.shutdown()` and `OffscreenPresenter.shutdown()`;
+  - `NucleusDesktopHost` and `NucleusLinuxHost.shutdown()`;
   - the shell's roughly twenty-five steps in `ShellHost+Lifecycle`.
-
-  About fifteen classes need an explicit teardown call, and seven of them
-  have no deinit that does that work. After `teardown()`, `VulkanRenderGPU`
-  still exposes its device and queue handles.
 - **`unowned` back-references.** There are 68, 57 of them in the compositor's
   Wayland runtime:
   - 21 drivers hold `unowned let host: RouterHost`;
@@ -64,57 +49,64 @@ convention:
   - siblings such as `DRMOutputBackend`, `DisplayFrameDemand`, and
     `OutputTopology` hold `unowned` references to the server.
 - **Defects so far.** This model produced the window-client teardown trap and
-  NVIDIA's crash on a recorder that outlived its device. It also leaves the
-  window-client engine able to destroy the device before its swapchains.
+  NVIDIA's crash on a recorder that outlived its device.
 
 The pattern the invariant generalizes already exists in places:
 
 - `WaylandClientConnectionLifetime`, which every client proxy retains;
 - `WaylandGlobal`'s display owner;
-- `VulkanInstanceLifetime`, which `VulkanSurface` retains;
-- Graphite's internal `shared_ptr` chain;
+- `VulkanInstanceLifetime` and `VulkanDeviceLifetime`, which every Vulkan
+  and Graphite object retains;
 - the `~Copyable` leaf owners.
 
-## Phase 1 — Make the Vulkan device a retained lifetime
+## Phase 1 — Make the Vulkan device a retained lifetime (complete)
 
-- **Lifetime types.** `VulkanInstanceLifetime` and a new
-  `VulkanDeviceLifetime` live in `swift-vulkan` beside `VkOwned`.
-  - The device lifetime owns the `~Copyable` `DeviceOwner` and retains the
-    instance lifetime.
-  - Its deinit waits for the device to go idle, then destroys it. That idle
-    wait is the device's one release barrier.
-- **Device children.** `VkOwned` and `VkOwnedImageBox` retain the device
-  lifetime in place of a raw `VkDevice`, and so do `ClientAcquireSemaphore`,
-  `SwapchainPresenter`, its frame slots and generations, DRM render syncs,
-  scanout and capture images, and imported client images.
+Achieved state:
+
+- **Lifetime types.** `swift-vulkan` owns `VulkanInstanceLifetime` and
+  `VulkanDeviceLifetime`; `InstanceOwner` and `DeviceOwner` are gone. The
+  device lifetime owns the device and its graphics queue and retains the
+  instance; its deinit waits for the device to go idle, then destroys it.
+  With validation on, the instance also owns a debug-utils messenger that
+  counts the layer's errors and warnings in a `VulkanValidationReport` and
+  logs each one.
+- **Device children.** `VkOwned` retains the device lifetime, and the
+  device-child constructors are its methods. `ClientAcquireSemaphore`,
+  `DrmRenderSync`, imported client, scanout, and capture images, and the
+  swapchain presenter's frame slots retain it; each swapchain generation
+  retains the device and its `VulkanSurface`.
 - **Graphite.** `GraphiteContext::Impl` holds the device lifetime as a
-  retained reference passed from Swift with its release function, so the
-  `skgpu::graphite::Context` and every recorder, surface, upload texture, and
-  wrapped image that shares the implementation keep the device alive. An
-  image that wraps a façade-owned backend allocation retains that allocation
-  through `Image::Impl::owner`.
-- **`VulkanRenderGPU`.** It loses `teardown()`, `teardownDevice()`, and its
-  stored copies of device, queue, and instance handles; it reads them through
-  the lifetimes. `RenderGPU`'s ordered-teardown requirement is deleted.
-  `RenderCore` releases its frame driver, image resources, and client images
-  in its deinit, and its `shutdown` entry points survive only where a caller
-  needs a GPU-idle point before continuing.
-- **The window client.** The engine's `shutdown()` is deleted, and releasing
-  the engine releases presenters, then images, then Graphite, then the
-  device, by ownership.
-- **Metal.** `MetalRenderGPU` signals its producers' release events in its
-  deinit and keeps the same order Vulkan does: client resources, then the
-  context.
+  retained owner, declared first so it is destroyed last; `reset()` is
+  deleted. An image retains the upload texture, recorder, or surface it was
+  made through, and a recording retains its recorder, each declared before
+  the Skia object it guards.
+- **Teardown APIs.** `VulkanRenderGPU` holds one `device` and its deinit only
+  waits for its queue. `RenderGPU.teardown()`, `RenderCore.teardownDevice()`,
+  `CompositorRenderer.teardownDevice()`, `SwapchainPresenter.teardown()`, the
+  window-client engine's and Android's `shutdown()` are deleted. The engine's
+  deinit stops its frame clocks and returns external images to their
+  producers. `RenderCore.shutdownRenderResources()` survives for the
+  compositor, which signals every client buffer's release point at shutdown.
+- **Metal.** `MetalRenderGPU`'s deinit waits for its queue and returns every
+  client frame to its producer; Graphite's context retains the device and
+  queue.
 
-Gate:
-
-- **Adversarial release order.** Tests drop a GPU owner first while swapchain
-  presenters, imported client images, Graphite recorders, surfaces, upload
-  textures, and acquire semaphores are alive, then drop the rest in each
-  order. They also drop a `RenderCore` after a thrown frame error. Each runs
-  with the Khronos validation layer reporting zero errors.
-- `collider test gpu-headless`, `collider test gpu-drm.linux-x86_64`, and the
-  macOS renderer lanes pass.
+Gate evidence: `GPUReleaseOrderTests` brings up a render core with the
+Khronos validation layer, leaves Graphite work in flight, and releases the
+core, a recorder, surface, upload texture, snapshot image, and device fence in
+six orders, with the GPU's owner first, last, and interleaved. On the RTX 4070
+Ti (`gpu-drm`) it adds a render semaphore and the acquire semaphore imported
+from its sync_file, which lavapipe cannot export. Two more orders release
+after the core replaces its Graphite context, the core's failure path: it has
+no thrown frame error. Every case reports zero validation errors and sees the
+device and instance end with the last object; a companion test proves the
+report counts an error the layer finds. The test found that an image released
+last freed its texture after its owner had destroyed the allocator, now fixed
+by the member order above. Swapchain presenters need a WSI surface and are
+covered by the window-client lanes. `vulkan-validationlayers` is declared in
+the Linux role and provided to both GPU lanes. `gpu-headless`, `gpu-drm`, the
+renderer, compositor, window-client, shell, and Linux host lanes, the Android
+host build, and the macOS `apple-gpu` and renderer lanes pass.
 
 ## Phase 2 — Make GBM and DRM objects retain their devices
 
@@ -149,10 +141,10 @@ Gate:
 
 - **Surfaces retain what they're built on.** A `VulkanSurface` created over a
   Wayland surface retains that surface's proxy, and through it the client
-  connection's lifetime. A `SwapchainPresenter` retains its `VulkanSurface`
-  and the device lifetime. Releasing a scene controller, a layer surface, or
-  a lock surface destroys its swapchain, then its `VkSurfaceKHR`, then its
-  Wayland objects, by ownership.
+  connection's lifetime; the swapchain presenter already retains its
+  `VulkanSurface` and the device. Releasing a scene controller, a layer
+  surface, or a lock surface destroys its swapchain, then its `VkSurfaceKHR`,
+  then its Wayland objects, by ownership.
 - **Ordered teardown goes.** `NucleusDesktopHost`'s ordered teardown and
   `NucleusLinuxHost.shutdown()` are deleted. `ShellHost+Lifecycle`'s steps
   reduce to its protocol actions: ending the session lock and releasing

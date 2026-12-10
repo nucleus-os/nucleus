@@ -382,13 +382,12 @@ package func withDmaBufImportImageInfo<R>(
 }
 
 package func importDmaBufImage(
-    device: VkDevice,
-    dispatch: VK.DeviceDispatch,
+    device: VulkanDeviceLifetime,
     descriptor: DmaBufImageDescriptor
 ) -> VkOwned<VkImage>? {
     unsafe importDmaBufImage(
         device: device,
-        operations: DmaBufImportOperations(dispatch),
+        operations: DmaBufImportOperations(device.dispatch),
         descriptor: descriptor)
 }
 
@@ -396,10 +395,11 @@ package func importDmaBufImage(
 /// failures through it without a loader, while production always constructs the
 /// table from the generated device dispatch above.
 func importDmaBufImage(
-    device: VkDevice,
+    device owner: VulkanDeviceLifetime,
     operations: DmaBufImportOperations?,
     descriptor: DmaBufImageDescriptor
 ) -> VkOwned<VkImage>? {
+    let device = unsafe owner.handle
     var ownedPlaneFds = descriptor.planes.map { $0.fd >= 0 ? $0.fd : descriptor.fd }
     if ownedPlaneFds.isEmpty { ownedPlaneFds = [descriptor.fd] }
     // Ownership is per *unique fd value*: several planes of one buffer can share a
@@ -590,7 +590,7 @@ func importDmaBufImage(
 
     ok = true
     return unsafe VkOwned(
-        adopting: image, device: device,
+        adopting: image, device: owner,
         destroy: { d, img in
             unsafe destroyImage(d, img, nil)
             for unsafe memory in unsafe memories { unsafe freeMemory(d, memory, nil) }
