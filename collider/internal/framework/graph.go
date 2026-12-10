@@ -136,11 +136,3 @@ func (graph Graph) members(unit string) []string {
 	}
 	return names
 }
-
-// usesSkia reports whether a module or anything it imports on platform
-// reads Skia's headers.
-func (graph Graph) usesSkia(name string, platform Platform) bool {
-	return slices.ContainsFunc(graph.Closure([]string{name}, platform), func(name string) bool {
-		return graph.Module(name).Skia
-	})
-}

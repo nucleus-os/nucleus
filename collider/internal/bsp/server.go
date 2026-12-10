@@ -88,9 +88,7 @@ func (server *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) er
 		if request.ID == nil {
 			continue // Notifications need no answer.
 		}
-		pending.Add(1)
-		go func() {
-			defer pending.Done()
+		pending.Go(func() {
 			result, err := server.handle(ctx, request)
 			if err != nil {
 				fmt.Fprintf(server.Log, "bsp: %s: %v\n", request.Method, err)
@@ -105,7 +103,7 @@ func (server *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) er
 			if err := server.send(response); err != nil {
 				fmt.Fprintf(server.Log, "bsp: %v\n", err)
 			}
-		}()
+		})
 	}
 }
 

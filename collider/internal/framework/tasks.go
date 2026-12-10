@@ -465,7 +465,7 @@ func (build Build) compile(module Module) task.Task {
 			}
 			switch module.Kind {
 			case SystemLibrary:
-				return build.compileSystem(module, root, directory)
+				return build.compileSystem(root, directory)
 			case CLibrary:
 				return build.compileC(ctx, env, chain, module, root, directory, dependencies, paths, skia)
 			default:
@@ -475,7 +475,7 @@ func (build Build) compile(module Module) task.Task {
 	}
 }
 
-func (build Build) compileSystem(module Module, root, directory string) (map[string]string, error) {
+func (build Build) compileSystem(root, directory string) (map[string]string, error) {
 	output := filepath.Join(directory, "interface.tar")
 	return map[string]string{"interface": output}, archive.Write(root, output)
 }
