@@ -178,16 +178,31 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   with it. While the session is locked only a lock surface takes focus, and unlocking
   returns focus to the window that held it.
 - **One minimize verb.** The traffic light, the window menu, a client's `set_minimized`,
-  and a taskbar all call `RouterWindowDriver.minimize`. It hides the window on the next
-  frame, hands keyboard focus to the frontmost application window that can take it,
-  and re-targets the pointer where it rests.
-- **A tile moves once the client has drawn it.** A tile configures the client for the new
-  frame and holds a snapshot of the old content over the window. The motion starts when the
-  client commits a buffer that applies that configure, aimed at the size the client chose,
-  or after 0.15 s without one. During the motion the live buffer scales with the eased frame
-  and lands at identity; the snapshot scales from exactly the pixels it was taken from and
-  dissolves into the new buffer once it lands. The tile settles when its springs rest and
-  the dissolve ends.
+  and a taskbar all call `RouterWindowDriver.minimize`. It takes the window out of input at
+  once, hands keyboard focus to the frontmost application window that can take it, and
+  re-targets the pointer where it rests. The window scales and fades into the rectangle the
+  taskbar set for it with `zwlr_foreign_toplevel_handle_v1.set_rectangle`, else the bottom
+  center of its output, and leaves the scene when the animation ends; a restore reverses it.
+- **One frame per window.** A window's frame is its model rectangle. Input, focus, output
+  membership, and the protocols read it; a window in motion takes input where it is going,
+  as a Core Animation layer hit-tests its model. Its layers ease to the frame in the
+  renderer's store, which each output evaluates at its own presentation target; nothing
+  re-authors a window per frame. A motion that starts while another runs continues from
+  what the window presents.
+- **Layout changes are transactions.** A window-manager action that changes frames (a tile,
+  maximize, fullscreen, restore, a step of an interactive resize) records each window's new
+  frame. What is recorded between two latches is one transaction, and it applies at one
+  latch once every window it changes is ready. A move at the same size is ready at once and
+  needs nothing from the client. A resize is ready when the client commits a buffer that
+  applies the configure, at the size the client chose, or after 0.15 s; an animated resize
+  covers the window with a snapshot of its old content first. While the window eases, the
+  live buffer scales with the frame and lands at identity; the snapshot scales from exactly
+  the pixels it was taken from and dissolves into the client's content when that lands.
+  Direct manipulation stops a window's motion where it shows and drops its waiting entry.
+- **Windows open and close on layers.** An application window fades in from 0.95 scale as
+  it maps. A closing one leaves the model at once; its scene departs over a snapshot of its
+  last content, fading out to 0.95 scale, and is removed when the fade ends, when the
+  session locks, when its output goes away, or at shutdown.
 
 ## What the compositor keeps drawing
 

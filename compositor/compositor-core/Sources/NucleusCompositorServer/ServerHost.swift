@@ -37,7 +37,6 @@ package protocol ServerHost: AnyObject {
     func windowGetCurrentOutput(id: UInt64) -> UInt64
     func windowGetLevel(id: UInt64) -> Int32
     func windowGetTileEdges(id: UInt64) throws(HostCallError) -> WireResizeEdges
-    func windowAllocSlotGeneration(id: UInt64) -> UInt64
     func windowSetMapped(id: UInt64, mapped: Bool)
     func windowNoteSurfaceOutput(id: UInt64, outputID: UInt64)
     func windowClearRequestedSpecial(id: UInt64)
@@ -213,12 +212,12 @@ extension NucleusCompositorServer: ServerHost {
 
     package func windowSetGeometry(id: UInt64, rect: WireWindowRect) throws(HostCallError) {
         guard let window = window(id: id) else { throw .failed }
-        window.setGeometry(WindowRect(wireValue: rect))
+        window.setFrame(WindowRect(wireValue: rect))
     }
 
     package func windowGetGeometry(id: UInt64) throws(HostCallError) -> WireWindowRect {
         guard let window = window(id: id) else { throw .failed }
-        return window.currentRect().wireValue
+        return window.frame.wireValue
     }
 
     package func windowGetRequestedMaximized(id: UInt64) -> Bool {
@@ -261,11 +260,6 @@ extension NucleusCompositorServer: ServerHost {
         edges.top = window.tileEdges.top
         edges.bottom = window.tileEdges.bottom
         return edges
-    }
-
-    package func windowAllocSlotGeneration(id: UInt64) -> UInt64 {
-        guard let window = window(id: id) else { return 0 }
-        return window.protocolState.allocateSlotGeneration()
     }
 
     package func windowSetMapped(id: UInt64, mapped: Bool) {

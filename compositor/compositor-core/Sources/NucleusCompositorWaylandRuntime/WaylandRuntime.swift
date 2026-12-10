@@ -242,14 +242,13 @@ package final class WaylandRuntime {
 
     // MARK: - Per-frame authoring + presentation
 
-    /// One presentation frame for `outputId` (predicted to present at `predictedPresentNs`): advance +
-    /// author each scene-visible window's eased tiling layout, model z-stack, output membership, and
-    /// session-lock blank into the retained tree, ahead of the render pass. Returns whether any tile
-    /// animation is still in flight, so the loop keeps requesting frames. No-op (false) until the
-    /// feeder is constructed at router activation.
-    package func authorSceneFrame(outputId: UInt64, predictedPresentNs: UInt64) -> Bool {
-        host.feeder?.authorFrame(
-            outputID: outputId, predictedPresentNs: predictedPresentNs) ?? false
+    /// The latch, at `nowNs`, ahead of composing outputs whose repaint
+    /// deadline came: every layout transaction that is ready applies, so the
+    /// windows it changes move in the same publication, and the scene feeder
+    /// publishes everything that changed since the last latch. Animation runs
+    /// in the renderer from there; nothing here re-authors a window per frame.
+    package func latchScene(nowNs: UInt64) {
+        host.latchScene(nowNs: nowNs)
     }
 
     /// An atomic KMS commit was accepted. Freeze the exact surface commits sampled
@@ -289,7 +288,6 @@ package final class WaylandRuntime {
         // showed as soon as it was ready after it.
         var flags: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion]
         flags.insert(variableRefresh ? .variableRate : .fixedRate)
-        host.feeder?.outputPresented(outputId)
         host.runtime?.compositor.presentSubmittedFrame(
             outputID: outputId,
             outputGeneration: outputGeneration,

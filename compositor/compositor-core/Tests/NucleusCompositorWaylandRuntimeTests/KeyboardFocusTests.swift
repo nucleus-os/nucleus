@@ -73,7 +73,7 @@ private final class FocusScene {
         nextWindowID += 1
         window.managedAppWindow = true
         window.surfaceObjectId = surface.objectId
-        window.setGeometry(WindowRect(x: 40, y: 40, width: 200, height: 100))
+        window.setFrame(WindowRect(x: 40, y: 40, width: 200, height: 100))
         window.mapped = true
         return (surface.objectId, wire, window)
     }

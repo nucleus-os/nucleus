@@ -86,20 +86,20 @@ final class RouterSurfaceSceneDriver {
             }
             return
         }
-        defer { requestRedraw(for: surface) }
+        defer {
+            answerXwaylandTransaction(surface)
+            requestRedraw(for: surface)
+        }
         guard let buffer = commit.buffer, buffer.isLive
         else {
-            // Capture before releasing the renderer texture. The role callback
-            // that follows this scene commit flips `mapped` off and clears input;
-            // this preserves only immutable visual content for the close fade.
+            // The scene departs over a snapshot taken before the renderer
+            // texture is released. The role callback that follows this scene
+            // commit flips `mapped` off and clears input.
             if let windowID = windowID(forSurfaceId: surfaceId),
                 let window = server.window(id: windowID),
                 window.mapped
             {
-                _ = feeder?.beginClosing(
-                    window: window,
-                    iosurfaceID: surface.renderIosurfaceId,
-                    destroyWindowOnCompletion: false)
+                feeder?.windowClosed(window, iosurfaceID: surface.renderIosurfaceId)
             }
             if surface.renderIosurfaceId != 0 {
                 server.renderService?
@@ -287,38 +287,51 @@ final class RouterSurfaceSceneDriver {
     /// model window + scene. The seat/model unmap stays on RouterWindowDriver.
     func surfaceDestroyed(surfaceId: UInt32, iosurfaceId: UInt32) {
         // A client may destroy wl_surface without first issuing the ordinary
-        // null-buffer unmap. Capture while the IOSurface is still registered;
-        // root app-window topology is retained by the close transition.
-        var retainedRootWindow = false
+        // null-buffer unmap. The window leaves the model at once; its scene
+        // departs over a snapshot taken while the IOSurface is still registered.
         if let windowID = windowID(forSurfaceId: surfaceId),
             let window = server.window(id: windowID),
             window.source == .xdg || window.source == .xwayland
         {
-            retainedRootWindow =
-                feeder?.beginClosing(
-                    window: window,
-                    iosurfaceID: iosurfaceId,
-                    destroyWindowOnCompletion: true) ?? false
+            if feeder?.windowClosed(window, iosurfaceID: iosurfaceId) != true {
+                feeder?.windowUnmapped(surfaceID: surfaceId)
+            }
+            host.transactions.cancel(windowID)
             window.mapped = false
+            _ = server.destroyWindow(id: windowID)
+        } else {
+            // A layer surface is its own window (no toplevelWillDestroy), so its
+            // model window and scene tear down here.
+            destroyLayerSurface(surfaceId: surfaceId)
         }
         server.renderService?
             .releaseIOSurface(iosurfaceId)
         // Tear down a child-surface (subsurface/popup) scene layer; no-ops for a
         // window or unknown id. xdg-toplevel teardown runs through `willDestroyImpl`.
         feeder?.childSurfaceDestroyed(surfaceID: surfaceId)
-        if !retainedRootWindow {
-            // A layer surface is its own window (no toplevelWillDestroy), so its
-            // model window + scene tear down here. A failed app-window capture
-            // takes this immediate path too.
-            if let windowID = windowID(forSurfaceId: surfaceId),
-                let window = server.window(id: windowID),
-                window.source == .xdg || window.source == .xwayland
-            {
-                feeder?.windowUnmapped(surfaceID: surfaceId)
-                _ = server.destroyWindow(id: windowID)
-            } else {
-                destroyLayerSurface(surfaceId: surfaceId)
-            }
+    }
+
+    /// An Xwayland window's content committed at the size its transaction
+    /// asked the X client for: the transaction is ready to latch.
+    private func answerXwaylandTransaction(_ surface: WlSurface) {
+        guard surface.renderIosurfaceId != 0,
+            let window = server.windows.window(bySurfaceObjectId: surface.objectId),
+            window.source == .xwayland, window.mapped
+        else { return }
+        let width = UInt32(max(1, surface.committedLogicalWidth.rounded()))
+        let height = UInt32(max(1, surface.committedLogicalHeight.rounded()))
+        let insets = window.chromeInsets
+        let frameSize = RenderSize(
+            w: Double(width) + insets.horizontal, h: Double(height) + insets.vertical)
+        switch host.transactions.clientCommitted(
+            window.id, ackedSerial: nil, x11Size: (width, height), frameSize: frameSize)
+        {
+        case .answered:
+            RenderBridge.requestFrame(server: server, forWindowID: window.id)
+        case .landedLate:
+            feeder?.contentLanded(window)
+        case .none:
+            break
         }
     }
 
@@ -478,14 +491,11 @@ final class RouterSurfaceSceneDriver {
         window.committedBufferSize = RenderSize(w: Double(bufferWidth), h: Double(bufferHeight))
         window.committedLogicalSize = RenderSize(w: max(1, w), h: max(1, h))
         window.currentOutputID = layerSurface.outputID
-        window.setGeometry(
+        window.setFrame(
             WindowRect(
                 x: x, y: y, width: UInt32(max(1, w)), height: UInt32(max(1, h))))
         if !window.mapped {
             window.mapped = true
-            window.seedPresentationActorToRect(
-                PresentationRect(x: x, y: y, w: max(1, w), h: max(1, h)),
-                slotGeneration: window.presentationActor.currentSlotGeneration)
             feeder?.windowMapped(
                 surfaceID: surface.objectId,
                 x: x,

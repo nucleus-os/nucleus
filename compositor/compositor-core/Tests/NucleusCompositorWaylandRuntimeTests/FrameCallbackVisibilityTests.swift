@@ -132,12 +132,7 @@ private final class FrameCallbackScene {
         let size = RenderSize(w: Double(rect.width), h: Double(rect.height))
         window.committedLogicalSize = size
         window.committedBufferSize = size
-        window.setGeometry(rect)
-        window.seedPresentationActorToRect(
-            PresentationRect(
-                x: Double(rect.x), y: Double(rect.y),
-                w: Double(rect.width), h: Double(rect.height)),
-            slotGeneration: 1)
+        window.setFrame(rect)
         window.mapped = true
         runtime.feeder.windowMapped(
             surfaceID: surface.objectId,
@@ -153,7 +148,7 @@ private final class FrameCallbackScene {
         clock += 16_666_666
         let submissionID = nextSubmissionID
         nextSubmissionID += 1
-        _ = runtime.feeder.authorFrame(outputID: outputID, predictedPresentNs: clock)
+        graph.host.latchScene(nowNs: clock)
         runtime.compositor.submitFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
             sampledIOSurfaceIDs: iosurfaceIDs,
@@ -161,7 +156,6 @@ private final class FrameCallbackScene {
         runtime.compositor.presentSubmittedFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
             timestampNs: clock, refreshNs: 16_666_666, sequence: submissionID, flags: 0)
-        runtime.feeder.outputPresented(outputID)
         return client.drainEvents()
     }
 

@@ -217,9 +217,7 @@ extension InputDispatch {
         raiseWindow(windowID)
         let tile = host.server.window(id: windowID)?.tileEdges
         let hadTile = tile.map { $0.left || $0.right || $0.top || $0.bottom } ?? false
-        guard let presented = host.feeder?.presentedWindow(windowID: windowID)?.frame,
-            let r = wd.beginDirectManipulation(windowId: windowID, presented: presented)
-        else { return }
+        guard let r = wd.beginDirectManipulation(windowId: windowID) else { return }
         // Drag start un-tiles so the client redraws full decorations.
         if hadTile { wd.configureInteractive(windowId: windowID, resizing: false) }
         host.windowManager.seedInteractiveStartContext(
@@ -233,9 +231,7 @@ extension InputDispatch {
         guard edges != 0, windowID != 0, let wd = windowDriver, wd.canInteract(windowId: windowID)
         else { return }
         raiseWindow(windowID)
-        guard let presented = host.feeder?.presentedWindow(windowID: windowID)?.frame,
-            let r = wd.beginDirectManipulation(windowId: windowID, presented: presented)
-        else { return }
+        guard let r = wd.beginDirectManipulation(windowId: windowID) else { return }
         var re = WireResizeEdges()
         re.left = edges & 1 != 0
         re.right = edges & 2 != 0
@@ -256,17 +252,19 @@ extension InputDispatch {
         else { return }
         let windowID = update.windowId
         let previousRect = host.server
-            .window(id: windowID)?.currentRect()
+            .window(id: windowID)?.frame
         if update.needsResizeConfigure {
+            // Each step of a resize is a layout transaction: the frame changes
+            // when the client's buffer at the new size latches, so a drag never
+            // shows stretched content.
             windowDriver?.configureInteractive(
                 windowId: windowID, resizing: true, targetRect: update.rect)
+        } else {
+            // A move is compositor-owned: the frame follows the pointer at once.
+            windowDriver?.previewInteractiveRect(
+                windowId: windowID, x: update.rect.x, y: update.rect.y,
+                w: Double(update.rect.width), h: Double(update.rect.height))
         }
-        // Pointer-to-window geometry is compositor-owned during a direct
-        // manipulation. Present the requested rect immediately; the client
-        // configure/ack/redraw path converges asynchronously behind it.
-        windowDriver?.previewInteractiveRect(
-            windowId: windowID, x: update.rect.x, y: update.rect.y,
-            w: Double(update.rect.width), h: Double(update.rect.height))
         RenderBridge.requestFrame(
             server: host.server,
             forWindowID: windowID,

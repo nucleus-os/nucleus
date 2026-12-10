@@ -133,17 +133,12 @@ extension WaylandRuntime {
             // composition root supplies the runtime-owned shell overlay activity
             // when it builds the candidate (they gate only the shell output).
 
-            // The topmost fullscreen toplevel on this output + whether any toplevel on
-            // it is mid-tile-animation (the per-window animation state, output-scoped —
-            // the feeder's frame Bool is scene-global).
+            // The topmost fullscreen toplevel on this output, and whether the
+            // scene author has any window on it in motion.
             var animating = false
             var fullscreenWindow: Window?
             for window in server.windows.windows where window.currentOutputID == outputID {
-                if window.hasActiveTileMotion()
-                    || window.presentationActor.transition != nil
-                {
-                    animating = true
-                }
+                if host.feeder?.isAnimating(window) == true { animating = true }
                 if window.activeFullscreen, fullscreenWindow == nil { fullscreenWindow = window }
             }
             facts.toplevelAnimationActiveOnOutput = animating
@@ -155,11 +150,10 @@ extension WaylandRuntime {
                 let surface = compositor.surface(id: window.surfaceObjectId),
                 compositor.popupCount(forParentSurfaceId: window.surfaceObjectId) == 0,
                 surface.subsurfaceChildren.isEmpty,
-                let authored = host.feeder?.pendingWindow(
-                    surfaceID: surface.objectId, outputID: outputID)
+                let presented = host.feeder?.presentedFrame(of: window)
             {
                 facts.fullscreenRoot = Self.fullscreenRootFacts(
-                    window: window, surface: surface, authored: authored)
+                    window: window, surface: surface, presented: presented)
             }
             result[outputID] = facts
         }
@@ -167,10 +161,9 @@ extension WaylandRuntime {
     }
 
     @MainActor private static func fullscreenRootFacts(
-        window: Window, surface: WlSurface, authored: SceneFeeder.PresentedWindow
+        window: Window, surface: WlSurface, presented: WindowRect
     ) -> FullscreenRootFacts {
-        let layout = window.currentRect()
-        let presented = authored.frame
+        let layout = window.frame
         let hasViewport =
             surface.aux.viewportSource != nil || surface.aux.viewportDestination != nil
 

@@ -23,9 +23,9 @@ package final class RouterHost {
     /// The live router, nil before compositor bring-up constructs it.
     var router: NucleusWaylandRouter?
 
-    /// The per-frame scene feeder (drives `WindowSceneAuthor` from the Swift
-    /// window model). nil before router activation constructs it; the compositor
-    /// loop's per-output `WaylandRuntime.authorSceneFrame` call forwards here.
+    /// The scene feeder (drives `WindowSceneAuthor` from the Swift window
+    /// model). nil before router activation constructs it; the latch publishes
+    /// through it.
     var feeder: SceneFeeder?
 
     /// The constructed router graph (every protocol impl + driver), held here for
@@ -48,6 +48,9 @@ package final class RouterHost {
     private var trustedSyntheticInputClient: WaylandManagedClient?
 
     lazy var sessionLockGate = SessionLockGate(host: self)
+    /// Window-manager layout changes waiting for their clients, applied at the
+    /// next latch once ready.
+    let transactions = WindowTransactions()
     lazy var pointerCursorSurface = PointerCursorSurface(server: server)
 
     private var presentationSequence: UInt64 = 0

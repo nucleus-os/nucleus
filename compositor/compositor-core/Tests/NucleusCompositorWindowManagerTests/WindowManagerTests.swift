@@ -162,9 +162,6 @@ struct WindowManagerBehaviorTests {
     @Test func interactionStateHostMethodsRoundTrip() throws {
         windowManager.reset()
 
-        #expect(windowManager.nextLayoutTransitionID() == 1)
-        #expect(windowManager.nextLayoutTransitionID() == 2)
-
         var rect = WireWindowRect()
         rect.x = 10
         rect.y = 20
@@ -500,7 +497,7 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
-    @Test func configureQueueSlotGenerationIsWindowManagerOwned() throws {
+    @Test func eachSentConfigureQueuesUntilItsAck() throws {
         server.serverReset()
         windowManager.reset()
 
@@ -517,18 +514,16 @@ struct WindowManagerBehaviorTests {
             activeFullscreen: false,
             specialOutputID: nil,
             layoutOutputID: nil,
-            layoutTransitionID: 0,
+            animates: false,
             clearRequestedSpecial: false
         )
 
         let queued1 = try #require(
             nucleus_compositor_window_manager_record_configure_sent(windowID, 101, plan))
-        #expect(queued1.slotGeneration == 1)
         #expect(queued1.serial == 101)
-
         let queued2 = try #require(
             nucleus_compositor_window_manager_record_configure_sent(windowID, 102, plan))
-        #expect(queued2.slotGeneration == 2)
+        #expect(queued2.serial == 102)
         #expect(server.windowPendingConfigureCount(id: windowID) == 2)
     }
 
@@ -550,7 +545,6 @@ struct WindowManagerBehaviorTests {
         let pending = try #require(
             nucleus_compositor_window_manager_record_configure_sent(windowID, 101, plan))
         #expect(pending.serial == 101)
-        #expect(pending.slotGeneration == 1)
         #expect(server.windowPendingConfigureCount(id: windowID) == 1)
 
         #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 101) != nil)
@@ -606,7 +600,7 @@ struct WindowManagerBehaviorTests {
         }
         parent.currentOutputID = 7
         parent.mapped = true
-        parent.setGeometry(WindowRect(x: 200, y: 100, width: 1000, height: 700))
+        parent.setFrame(WindowRect(x: 200, y: 100, width: 1000, height: 700))
         dialog.parentWindowID = parentID
 
         // A dialog is centered over its parent's rect, not its output:
@@ -871,7 +865,7 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
-    @Test func configureAckAppliesCanonicalWindowGeometryAndState() throws {
+    @Test func configureAckAppliesTheConfiguredStatesAndLeavesTheFrame() throws {
         server.serverReset()
         windowManager.reset()
 
@@ -888,24 +882,21 @@ struct WindowManagerBehaviorTests {
             activeFullscreen: false,
             specialOutputID: 7,
             layoutOutputID: nil,
-            layoutTransitionID: 0,
+            animates: false,
             clearRequestedSpecial: false
         )
 
+        let before = try server.windowGetGeometry(id: windowID)
         #expect(nucleus_compositor_window_manager_record_configure_sent(windowID, 501, plan) != nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 1)
         #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 501) != nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 0)
 
+        // The ack latches the configure's states. The frame is the layout
+        // transaction's: it changes when the client's buffer for the configure
+        // latches, not at the ack.
         let geometry = try server.windowGetGeometry(id: windowID)
-        // Placement comes from the configure; size does not. The client owns its
-        // size (a fixed-size window acks a configure it won't honor), so the
-        // configured 640x480 is intentionally ignored and the window keeps its
-        // committed size — here the 1x1 default, since this test commits no buffer.
-        #expect(geometry.x == 40)
-        #expect(geometry.y == 50)
-        #expect(geometry.width == 1)
-        #expect(geometry.height == 1)
+        #expect(geometry == before)
         #expect(server.windowGetActiveMaximized(id: windowID))
         #expect(!server.windowGetActiveFullscreen(id: windowID))
         #expect(server.window(id: windowID)?.specialOutputID == 7)
@@ -1025,7 +1016,7 @@ struct WindowManagerBehaviorTests {
             activeFullscreen: true,
             specialOutputID: 7,
             layoutOutputID: nil,
-            layoutTransitionID: 0,
+            animates: false,
             clearRequestedSpecial: false
         )
         #expect(

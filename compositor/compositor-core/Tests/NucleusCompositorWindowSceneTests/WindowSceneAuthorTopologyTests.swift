@@ -134,7 +134,7 @@ final class RejectingCommitSink: CommitSink {
         #expect(registry.allTransactions.count == transactionCount)
     }
 
-    @Test func snapshotOverlayReplacementAndWindowOpacityAreRetainedMutations() throws {
+    @Test func snapshotOverlayReplacementIsARetainedMutationTheNextLayoutPlaces() throws {
         let (author, registry) = makeAuthor()
         try author.surfaceAttached(
             surfaceID: 60,
@@ -160,19 +160,26 @@ final class RejectingCommitSink: CommitSink {
         }
         #expect(replacementHandle.handle == 202)
 
-        let layoutMark = registry.allTransactions.count
+        // A layout after the replacement places the new overlay, though the
+        // window's layout itself is unchanged.
         try author.applyLayout(
             surfaceID: 60,
             frame: GeometryRect(x: 10, y: 20, width: 800, height: 600),
             backingFrame: GeometryRect(x: 0, y: 0, width: 400, height: 300),
-            windowOpacity: 0.5,
-            overlayOpacity: 0.75)
-        let opacityUpdates = registry.allTransactions
+            transition: .model)
+        let layoutMark = registry.allTransactions.count
+        try author.beginContentCrossfade(surfaceID: 60, snapshotHandle: 303)
+        try author.applyLayout(
+            surfaceID: 60,
+            frame: GeometryRect(x: 10, y: 20, width: 800, height: 600),
+            backingFrame: GeometryRect(x: 0, y: 0, width: 400, height: 300),
+            transition: .model)
+        let overlayID = try #require(author.scene(for: 60)?.overlaySnapshotLayer)
+        let overlayUpdates = registry.allTransactions
             .dropFirst(layoutMark)
             .flatMap(\.propertyUpdates)
-            .compactMap(\.properties.opacity)
-        #expect(opacityUpdates.contains(0.5))
-        #expect(opacityUpdates.contains(0.75))
+            .filter { $0.layer == overlayID }
+        #expect(!overlayUpdates.isEmpty)
 
         let removalMark = registry.allTransactions.count
         try author.endContentCrossfade(surfaceID: 60)

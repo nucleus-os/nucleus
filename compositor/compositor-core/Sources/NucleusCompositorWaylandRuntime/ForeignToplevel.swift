@@ -33,6 +33,7 @@ protocol ForeignToplevelActions: AnyObject {
     func foreignSetMinimized(windowID: UInt64, _ on: Bool)
     func foreignSetFullscreen(
         windowID: UInt64, _ on: Bool, outputID: UInt64?)
+    func foreignSetRectangle(windowID: UInt64, _ rectangle: WindowIconRectangle?)
 }
 
 @MainActor
@@ -316,13 +317,22 @@ extension ForeignToplevelHandle: ZwlrForeignToplevelHandleV1Requests {
     func close(_ request: WaylandRequest<ZwlrForeignToplevelHandleV1Server>) {
         act { $0.foreignClose(windowID: $1) }
     }
-    // set_rectangle(surface, x, y, w, h): the taskbar minimize-animation source rect;
-    // advisory, ignored.
+    /// set_rectangle(surface, x, y, w, h): where the taskbar shows the
+    /// window, local to its surface; the minimize animation heads there. An
+    /// empty rectangle unsets it.
     func setRectangle(
         _ request: WaylandRequest<ZwlrForeignToplevelHandleV1Server>,
         surface: WaylandBorrowedObject<WlSurfaceServer>,
         x: Int32, y: Int32, width: Int32, height: Int32
-    ) {}
+    ) {
+        let surfaceID = surface.owner(as: WlSurface.self)?.objectId ?? 0
+        let rectangle =
+            surfaceID != 0 && width > 0 && height > 0
+            ? WindowIconRectangle(
+                surfaceObjectId: surfaceID, x: x, y: y, width: width, height: height)
+            : nil
+        act { $0.foreignSetRectangle(windowID: $1, rectangle) }
+    }
     func setFullscreen(
         _ request: WaylandRequest<ZwlrForeignToplevelHandleV1Server>,
         output: WaylandBorrowedObject<WlOutputServer>?

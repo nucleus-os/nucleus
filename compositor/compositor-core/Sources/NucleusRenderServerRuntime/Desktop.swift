@@ -60,13 +60,30 @@ package final class Desktop<Backend: OutputBackend> {
         self.wayland = wayland
         self.backend = backend
         self.frameDemand = frameDemand
-        sceneAuthor = WindowSceneAuthor {
-            RenderCommitSink(
-                store: store,
-                resourceHost: resourceHost,
-                runtimeHost: hostBundle.layersHost,
-                requestFrame: { frameDemand.requestFrame() })
-        }
+        sceneAuthor = WindowSceneAuthor(
+            commitSinkFactory: {
+                RenderCommitSink(
+                    store: store,
+                    resourceHost: resourceHost,
+                    runtimeHost: hostBundle.layersHost,
+                    requestFrame: { frameDemand.requestFrame() })
+            },
+            presentedValue: { layerID, keyPath in
+                let path: RenderAnimationKeyPath
+                switch keyPath {
+                case .positionX: path = .positionX
+                case .positionY: path = .positionY
+                case .boundsW: path = .boundsWidth
+                case .boundsH: path = .boundsHeight
+                case .opacity: path = .opacity
+                default: return nil
+                }
+                guard
+                    case .scalar(let value)? = store.presentationValue(
+                        layerID: layerID, keyPath: path)
+                else { return nil }
+                return Double(value)
+            })
         outputs = OutputTopology(
             defaultScale: defaultScale, server: server, windowManager: windowManager,
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
@@ -130,12 +147,10 @@ package final class Desktop<Backend: OutputBackend> {
             }
         }
         guard !due.isEmpty else { return false }
-        for display in due {
-            let target = presentations[display.id] ?? nowNs
-            if wayland.authorSceneFrame(outputId: display.id, predictedPresentNs: target) {
-                display.requestRedraw(.animation)
-            }
-        }
+        // The latch: layout transactions that are ready apply, and the scene
+        // publishes what changed since the last frame, once for every output
+        // composing now.
+        wayland.latchScene(nowNs: nowNs)
         backend.setLockComposition(wayland.sessionLockComposition())
         prepare(backend)
         let submitted = backend.renderOutputs(presentations)

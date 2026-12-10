@@ -20,7 +20,7 @@ final class SessionLockGate {
     func begin() {
         // Retained pre-lock client pixels are forbidden once the security gate
         // activates, even though render-time context filtering would hide them.
-        host.feeder?.cancelTransitionsForSessionLock()
+        host.feeder?.sessionLocked()
         active = true
         lockedSent = false
         awaiting.removeAll(keepingCapacity: true)

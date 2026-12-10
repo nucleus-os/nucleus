@@ -153,7 +153,7 @@ extension WindowManager {
                     layout: server.layout),
             let output = server.layout.display(id: outputID)
         else { return nil }
-        let parentRect = parent.currentRect()
+        let parentRect = parent.frame
         return PopupRect(
             x: Int32((output.logicalRect.x - parentRect.x).rounded()),
             y: Int32((output.logicalRect.y - parentRect.y).rounded()),

@@ -1,7 +1,7 @@
 # Presentation clock plan
 
-Status: active. Phases 1 through 4 are complete. Phase 5 is in progress: 5.1 is
-complete, and 5.2 is next.
+Status: active. Phases 1 through 4 are complete. Phase 5 is in progress: 5.1 and
+5.2 are complete, and 5.3 is next.
 
 ## Invariant
 
@@ -537,6 +537,39 @@ as Wayland windows. `applyGeometry` stops snapping the frame on every
 
 `SceneFeeder` reduces to translating driver and model events into author
 events.
+
+**Complete.** `Window.frame` with a `WindowFrameMotion` is the one frame;
+the presentation actor, tile motion, crossfade, closing-fade, and transition
+types, slot generations, and layout transition ids are deleted.
+`WindowTransactions` in the Wayland runtime holds the entries;
+`WaylandRuntime.latchScene(nowNs:)` applies the ready ones and flushes the
+feeder once for the outputs composing, and a waiting entry arms every
+output's clock for its timeout. `SceneFeeder` translates map, close,
+minimize, restore, resize capture, content landing, and order into author
+events, and publishes frame and layout changes at the flush.
+`WindowSceneAuthor.applyLayout` remains the one layout entry: the flush
+calls it per window, and it issues a transaction only when the layout, the
+motion, or the snapshot overlay changed. Its transition is `.model`,
+`.immediate`, or `.spring`. The author reads presented values from the
+renderer's store, so a retarget, a departure, and direct manipulation start
+from what shows. The shell's `set_rectangle` is recorded on the window and
+aims the minimize animation.
+Gate evidence: `WindowTransactionsTests` covers moves, resizes answered and
+timed out, atomicity across windows, replacement, late and abandoned
+content, Xwayland answers, and cancellation. The scene tests cover the open
+fade, minimize keeping the window in the order until its animation ends,
+departures removed at their end, at session lock, and at shutdown, and the
+author's springs against the real store. `WindowMotionTests` in the
+`gpu-drm` lane tiles a real shm client on the RTX 4070 Ti: a same-size move
+lands at the next frame with no client round trip and no snapshot, eases,
+and settles; a resize waits for the client's buffer, then eases while the
+snapshot dissolves and is released; a resize the client does not answer
+lands at its timeout and dissolves when the buffer comes. Every Linux
+compositor, render-server, window-client, Linux host, and shell lane passes,
+with `gpu-drm` and `gpu-headless`. The first frame drawing a window opaque
+after its open fade costs about 13 ms on that GPU, a first-use pipeline
+compile that render-concurrency Phase 7 takes off the frame's path. How the
+motion looks remains for the seat checks.
 
 ### 5.3 Client scenes and frame-aligned input
 

@@ -72,7 +72,7 @@ import Testing
         let start = GeometryRect(x: 0, y: 0, width: 400, height: 300)
         let target = GeometryRect(x: 1000, y: 100, width: 800, height: 600)
         let fixture = try fixture(frame: start)
-        try layout(fixture.author, target, transition: .spring(Self.spring, onRest: { _ in }))
+        try layout(fixture.author, target, transition: .spring(Self.spring))
 
         // The model is the target at once; only the presentation eases.
         #expect(
@@ -99,51 +99,54 @@ import Testing
                 > Float(expected(from: 0, to: 1000, elapsed: 1 / 144.0)))
     }
 
-    @Test func motionReportsRestOnceItsLastFramePresents() throws {
+    @Test func aMotionEndsOnceItsLastFramePresents() throws {
         let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
-        var results: [PresentationCompletionResult] = []
         try layout(
             fixture.author, GeometryRect(x: 500, y: 0, width: 400, height: 300),
-            transition: .spring(Self.spring, onRest: { results.append($0) }))
+            transition: .spring(Self.spring))
+        #expect(fixture.author.isAnimating(surfaceID: Self.surfaceID))
+        #expect(
+            fixture.author.motionExtent(surfaceID: Self.surfaceID)
+                == GeometryRect(x: 0, y: 0, width: 900, height: 300))
 
         fixture.store.evaluateAnimations(atPresentationNs: ns(10))
         fixture.store.markPresented()
-        #expect(results.isEmpty)
+        #expect(fixture.author.isAnimating(surfaceID: Self.surfaceID))
         fixture.store.evaluateAnimations(atPresentationNs: ns(12))
-        #expect(results.isEmpty)
         fixture.store.markPresented()
-        #expect(results == [.completed])
+        #expect(!fixture.author.isAnimating(surfaceID: Self.surfaceID))
+        #expect(fixture.author.motionExtent(surfaceID: Self.surfaceID) == nil)
         #expect(presented(fixture.store, fixture.root, .positionX) == 500)
     }
 
-    @Test func aRetargetContinuesFromThePresentedFrameAndSupersedesTheFirst() throws {
+    @Test func aRetargetContinuesFromThePresentedFrameAndSweepsBothMotions() throws {
         let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
-        var first: [PresentationCompletionResult] = []
-        var second: [PresentationCompletionResult] = []
         try layout(
             fixture.author, GeometryRect(x: 1000, y: 0, width: 400, height: 300),
-            transition: .spring(Self.spring, onRest: { first.append($0) }))
+            transition: .spring(Self.spring))
         fixture.store.evaluateAnimations(atPresentationNs: ns(10))
         fixture.store.evaluateAnimations(atPresentationNs: ns(10.05))
         let before = presented(fixture.store, fixture.root, .positionX)
 
         try layout(
-            fixture.author, GeometryRect(x: 0, y: 0, width: 400, height: 300),
-            transition: .spring(Self.spring, onRest: { second.append($0) }))
+            fixture.author, GeometryRect(x: 0, y: 500, width: 400, height: 300),
+            transition: .spring(Self.spring))
         fixture.store.evaluateAnimations(atPresentationNs: ns(10.05))
         let after = presented(fixture.store, fixture.root, .positionX)
         #expect(abs(after - before) < 0.01, "before \(before) after \(after)")
+        // The first motion's completion is superseded; the window still moves.
         fixture.store.markPresented()
-        #expect(first == [.superseded])
-        #expect(second.isEmpty)
+        #expect(fixture.author.isAnimating(surfaceID: Self.surfaceID))
+        #expect(
+            fixture.author.motionExtent(surfaceID: Self.surfaceID)
+                == GeometryRect(x: 0, y: 0, width: 1400, height: 800))
     }
 
     @Test func anImmediateLayoutEndsTheMotionInFlight() throws {
         let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
-        var results: [PresentationCompletionResult] = []
         try layout(
             fixture.author, GeometryRect(x: 1000, y: 0, width: 400, height: 300),
-            transition: .spring(Self.spring, onRest: { results.append($0) }))
+            transition: .spring(Self.spring))
         fixture.store.evaluateAnimations(atPresentationNs: ns(10))
         fixture.store.evaluateAnimations(atPresentationNs: ns(10.05))
 
@@ -154,25 +157,34 @@ import Testing
         fixture.store.evaluateAnimations(atPresentationNs: ns(10.06))
         #expect(presented(fixture.store, fixture.root, .positionX) == 200)
         fixture.store.markPresented()
-        #expect(results == [.cancelled])
+        #expect(!fixture.author.isAnimating(surfaceID: Self.surfaceID))
         #expect(!fixture.store.hasActiveAnimations)
     }
 
-    @Test func aCloseFadesWithSmoothstepAndReportsItsEnd() throws {
+    @Test func aDepartingSceneFadesAndShrinksAboutItsCenterThenReportsItsEnd() throws {
         let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
-        var results: [PresentationCompletionResult] = []
-        try fixture.author.fadeOut(
-            surfaceID: Self.surfaceID, duration: 0.18, onFinish: { results.append($0) })
+        var finished: [UInt64] = []
+        let key = try #require(
+            try fixture.author.depart(
+                surfaceID: Self.surfaceID, spring: Self.spring, onFinish: { finished.append($0) }))
+        #expect(fixture.author.scene(for: Self.surfaceID) == nil)
+        #expect(fixture.author.scene(for: key) != nil)
         #expect(
             scalar(fixture.store.modelValue(layerID: fixture.root, keyPath: .opacity)) == 0)
 
         fixture.store.evaluateAnimations(atPresentationNs: ns(10))
-        fixture.store.evaluateAnimations(atPresentationNs: ns(10.09))
-        // Smoothstep crosses one half at the midpoint.
-        #expect(abs(presented(fixture.store, fixture.root, .opacity) - 0.5) < 0.01)
-        fixture.store.evaluateAnimations(atPresentationNs: ns(10.2))
+        fixture.store.evaluateAnimations(atPresentationNs: ns(10.05))
+        let opacity = Double(presented(fixture.store, fixture.root, .opacity))
+        #expect(abs(opacity - expected(from: 1, to: 0, elapsed: 0.05)) < 0.001)
+        let (sx, _) = presentedScale(fixture.store, fixture.root)
+        #expect(abs(Double(sx) - expected(from: 1, to: 0.95, elapsed: 0.05)) < 0.001)
+        // Scaling about the center keeps the scaled frame centered.
+        let x = Double(presented(fixture.store, fixture.root, .positionX))
+        #expect(abs(x - 200 * (1 - Double(sx))) < 0.01)
+
+        fixture.store.evaluateAnimations(atPresentationNs: ns(12))
         fixture.store.markPresented()
-        #expect(results == [.completed])
+        #expect(finished == [key])
         #expect(presented(fixture.store, fixture.root, .opacity) == 0)
     }
 
@@ -195,7 +207,7 @@ import Testing
         try fixture.author.applyLayout(
             surfaceID: Self.surfaceID, frame: GeometryRect(x: 0, y: 0, width: 800, height: 600),
             backingFrame: GeometryRect(x: -10, y: -10, width: 820, height: 620),
-            transition: .spring(Self.spring, onRest: { _ in }))
+            transition: .spring(Self.spring))
 
         let begin = 10.0
         for elapsed in [0.0, 0.05, 2.0] {

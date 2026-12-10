@@ -157,11 +157,9 @@ struct LinuxHostPresentationTests {
             app.fixture.desktop.server.windows.windows.first {
                 $0.title == "Linux host fixture"
             })
-        // Where the compositor shows the window, without its titlebar.
-        let shown = window.targetRenderRect()
-        let content = window.contentRect(
-            forFrameRect: WindowRect(
-                x: shown.x, y: shown.y, width: UInt32(shown.w), height: UInt32(shown.h)))
+        // The window has settled, so it shows at its frame; its content is
+        // the frame without the titlebar.
+        let content = window.contentRect(forFrameRect: window.frame)
         let capture = try #require(app.fixture.capture(outputID: 7))
         app.terminate()
         app.run(until: { app.exitStatus != nil }) {}

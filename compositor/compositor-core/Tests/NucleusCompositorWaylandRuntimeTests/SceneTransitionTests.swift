@@ -45,278 +45,128 @@ struct NucleusCompositorTransitionStressTests {
     }
 
     @MainActor
-    @Test func closingTransitionRetainsSnapshotAndDestroysExactlyOnce() throws {
+    @Test func aClosedWindowDepartsOverOneSnapshotAndIsRemovedWhenItsFadeEnds() throws {
         let graph = WaylandTestGraph()
-        let server = graph.server
-
         let sink = InMemoryCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
         let renderService = RenderServiceSpy()
-        let feeder = SceneFeeder(
-            author: author,
-            host: graph.host,
-            renderService: renderService)
+        let feeder = SceneFeeder(author: author, host: graph.host, renderService: renderService)
+        let window = Self.mappedWindow(graph: graph, feeder: feeder, id: 9001, surfaceID: 77)
 
-        let window = server.createWindow(source: .xdg, id: 9001)
-        window.surfaceObjectId = 77
-        window.committedLogicalSize = RenderSize(w: 640, h: 480)
-        window.committedBufferSize = RenderSize(w: 640, h: 480)
-        window.setGeometry(
-            WindowRect(x: 20, y: 30, width: 640, height: 480))
-        window.seedPresentationActorToRect(
-            PresentationRect(x: 20, y: 30, w: 640, h: 480),
-            slotGeneration: 1)
-        window.mapped = true
-        feeder.windowMapped(
-            surfaceID: 77,
-            x: 20,
-            y: 30,
-            width: 640,
-            height: 480)
-        feeder.surfaceContent(surfaceID: 77, iosurfaceID: 9)
-
-        #expect(
-            feeder.beginClosing(
-                window: window,
-                iosurfaceID: 9,
-                destroyWindowOnCompletion: false))
+        // The in-memory sink completes every animation at its commit, so the
+        // departure ends within the close.
+        #expect(feeder.windowClosed(window, iosurfaceID: 9))
         #expect(renderService.capturedSnapshotIOSurfaceIDs == [9])
-        #expect(renderService.liveSnapshotCount == 1)
-        // A newer client buffer may replace the live backing, but the overlay remains
-        // the immutable capture from the close boundary.
-        feeder.surfaceContent(surfaceID: 77, iosurfaceID: 99)
-        #expect(renderService.capturedSnapshotIOSurfaceIDs == [9])
-        window.mapped = false
+        #expect(renderService.releasedSnapshotHandles == [1_009])
+        #expect(renderService.liveSnapshotCount == 0)
+        #expect(author.scene(for: 77) == nil)
 
-        // Role destruction upgrades the same immutable transition. It neither
-        // recaptures nor creates a second generation.
-        let generation = try #require(window.activeTransitionGeneration())
-        #expect(
-            feeder.beginClosing(
-                window: window,
-                iosurfaceID: 9,
-                destroyWindowOnCompletion: true))
-        #expect(window.activeTransitionGeneration() == generation)
-        #expect(renderService.capturedSnapshotIOSurfaceIDs == [9])
-
-        // The close authors one fade, which the renderer runs; the main thread
-        // has nothing to wait for until it ends.
-        #expect(
-            !feeder.authorFrame(
-                outputID: 1,
-                predictedPresentNs: 10_000_000_000))
         let fades = sink.transactions.flatMap(\.animationsAdded).filter {
             $0.animation.keyPath == .opacity
         }
-        #expect(fades.count == 1)
-        #expect(fades.first?.animation.duration == PresentationTiming.closingFadeSeconds)
-        #expect(fades.first?.animation.toEndpoint == .scalar(0))
-        // The in-memory sink reports every animation presented at commit; the
-        // next frame retires the close.
-        #expect(window.closingFadeFinished())
-        #expect(
-            !feeder.authorFrame(
-                outputID: 1,
-                predictedPresentNs: 10_016_000_000))
-
-        #expect(server.window(id: 9001) == nil)
-        #expect(renderService.releasedSnapshotHandles == [1_009])
-        #expect(renderService.liveSnapshotCount == 0)
-        #expect(
-            feeder.transitionMetrics
-                == .init(
-                    acceptedRemovals: 1,
-                    snapshotRetirements: 1))
-        #expect(
-            window.takePresentationTransition(
-                generation: generation) == nil)
-
+        #expect(fades.contains { $0.animation.toEndpoint == .scalar(0) })
         let snapshotCreates = sink.transactions
             .flatMap(\.created)
             .compactMap {
                 if case .snapshot(let content) = $0.1.initialContent { return content }
                 return nil
             }
-        #expect(snapshotCreates.count == 1)
-        #expect(snapshotCreates.first?.handle == 1_009)
-        #expect(sink.transactions.flatMap(\.removed).count > 0)
+        #expect(snapshotCreates.map(\.handle) == [1_009])
     }
 
     @MainActor
-    @Test func secondTileAtomicallySupersedesAndRetiresFirstSnapshot() throws {
+    @Test func theSessionLockAndShutdownRemoveDepartingScenesAndTheirSnapshots() throws {
         let graph = WaylandTestGraph()
-        let server = graph.server
-
-        let sink = InMemoryCommitSink()
+        let sink = HeldCommitSink()
         let author = WindowSceneAuthor(commitSinkFactory: { sink })
         let renderService = RenderServiceSpy()
-        let feeder = SceneFeeder(
-            author: author,
-            host: graph.host,
-            renderService: renderService)
-        let window = server.createWindow(source: .xdg, id: 9002)
-        window.surfaceObjectId = 78
-        window.committedLogicalSize = RenderSize(w: 400, h: 300)
-        window.committedBufferSize = RenderSize(w: 400, h: 300)
-        window.setGeometry(
-            WindowRect(x: 0, y: 0, width: 400, height: 300))
-        window.seedPresentationActorToRect(
-            PresentationRect(x: 0, y: 0, w: 400, h: 300),
-            slotGeneration: 1)
-        window.mapped = true
-        feeder.windowMapped(
-            surfaceID: 78,
-            x: 0,
-            y: 0,
-            width: 400,
-            height: 300)
-        feeder.surfaceContent(surfaceID: 78, iosurfaceID: 9)
+        let feeder = SceneFeeder(author: author, host: graph.host, renderService: renderService)
 
-        feeder.beginTileTransition(
-            window: window,
-            finalRect: PresentationRect(x: 0, y: 0, w: 800, h: 600),
-            slotGeneration: 2,
-            iosurfaceID: 9)
-        let firstGeneration = try #require(
-            window.activeTransitionGeneration())
+        let first = Self.mappedWindow(graph: graph, feeder: feeder, id: 9003, surfaceID: 79)
+        #expect(feeder.windowClosed(first, iosurfaceID: 12))
         #expect(renderService.liveSnapshotCount == 1)
-        // Until the client answers, the tile waits and nothing moves.
-        #expect(
-            feeder.authorFrame(
-                outputID: 1,
-                predictedPresentNs: 20_000_000_000))
-        #expect(
-            sink.transactions.flatMap(\.animationsAdded).allSatisfy {
-                $0.animation.keyPath != .boundsW
-            })
-        // The client commits its buffer at the new size: the motion starts.
-        window.committedLogicalSize = RenderSize(w: 800, h: 600)
-        #expect(window.noteContentCommitted(acknowledgingSlot: 2))
-        #expect(
-            feeder.authorFrame(
-                outputID: 1,
-                predictedPresentNs: 20_050_000_000))
-        let springs = sink.transactions.flatMap(\.animationsAdded).filter {
-            $0.animation.keyPath == .boundsW
-        }
-        #expect(springs.contains { $0.animation.toEndpoint == .scalar(800) })
-        #expect(
-            springs.allSatisfy {
-                $0.animation.curve
-                    == .spring(stiffness: 676, damping: 52, mass: 1, initialVelocity: 0)
-            })
-
-        feeder.beginTileTransition(
-            window: window,
-            finalRect: PresentationRect(x: 100, y: 50, w: 600, h: 450),
-            slotGeneration: 3,
-            iosurfaceID: 10)
-        let secondGeneration = try #require(
-            window.activeTransitionGeneration())
-        #expect(secondGeneration != firstGeneration)
-        #expect(renderService.capturedSnapshotIOSurfaceIDs == [9, 10])
-        #expect(renderService.releasedSnapshotHandles == [1_009])
-        #expect(renderService.liveSnapshotCount == 1)
-        #expect(
-            window.takePresentationTransition(
-                generation: firstGeneration) == nil)
-
-        window.committedLogicalSize = RenderSize(w: 600, h: 450)
-        #expect(window.noteContentCommitted(acknowledgingSlot: 3))
-        var predicted = UInt64(20_100_000_000)
-        var inFlight = true
-        while inFlight {
-            inFlight = feeder.authorFrame(
-                outputID: 1,
-                predictedPresentNs: predicted)
-            predicted += 50_000_000
-            #expect(predicted < 22_000_000_000)
-        }
-        #expect(window.activeTransitionGeneration() == nil)
-        #expect(renderService.releasedSnapshotHandles == [1_009, 1_010])
-        #expect(renderService.liveSnapshotCount == 0)
-        #expect(
-            feeder.transitionMetrics
-                == .init(
-                    acceptedRemovals: 1,
-                    snapshotRetirements: 2))
-
-        let replacementTransactions = sink.transactions.filter {
-            $0.created.contains {
-                if case .snapshot(let content) = $0.1.initialContent {
-                    return content.handle == 1_010
-                }
-                return false
-            }
-        }
-        #expect(replacementTransactions.count == 1)
-        #expect(replacementTransactions.first?.removed.count == 1)
-    }
-
-    @MainActor
-    @Test func sessionLockCancellationRetiresTileSnapshotAndMotion() {
-        let graph = WaylandTestGraph()
-        let server = graph.server
-
-        let author = WindowSceneAuthor(
-            commitSinkFactory: { InMemoryCommitSink() })
-        let renderService = RenderServiceSpy()
-        let feeder = SceneFeeder(
-            author: author,
-            host: graph.host,
-            renderService: renderService)
-        let window = server.createWindow(source: .xdg, id: 9003)
-        window.surfaceObjectId = 79
-        window.committedLogicalSize = RenderSize(w: 400, h: 300)
-        window.committedBufferSize = RenderSize(w: 400, h: 300)
-        window.setGeometry(
-            WindowRect(x: 0, y: 0, width: 400, height: 300))
-        window.seedPresentationActorToRect(
-            PresentationRect(x: 0, y: 0, w: 400, h: 300),
-            slotGeneration: 1)
-        window.mapped = true
-        feeder.windowMapped(
-            surfaceID: 79,
-            x: 0,
-            y: 0,
-            width: 400,
-            height: 300)
-
-        feeder.beginTileTransition(
-            window: window,
-            finalRect: PresentationRect(x: 0, y: 0, w: 800, h: 600),
-            slotGeneration: 2,
-            iosurfaceID: 12)
-        #expect(window.hasActiveTileMotion())
-        #expect(window.activeTransitionGeneration() != nil)
-
-        feeder.cancelTransitionsForSessionLock()
-
-        #expect(!window.hasActiveTileMotion())
-        #expect(window.activeTransitionGeneration() == nil)
+        feeder.sessionLocked()
         #expect(renderService.releasedSnapshotHandles == [1_012])
         #expect(renderService.liveSnapshotCount == 0)
-        #expect(
-            feeder.transitionMetrics
-                == .init(
-                    acceptedRemovals: 1,
-                    snapshotRetirements: 1))
-        #expect(window.mapped)
 
-        feeder.beginTileTransition(
-            window: window,
-            finalRect: PresentationRect(x: 10, y: 10, w: 700, h: 500),
-            slotGeneration: 3,
-            iosurfaceID: 13)
+        let second = Self.mappedWindow(graph: graph, feeder: feeder, id: 9004, surfaceID: 80)
+        #expect(feeder.windowClosed(second, iosurfaceID: 13))
         #expect(renderService.liveSnapshotCount == 1)
         feeder.shutdown()
         #expect(renderService.releasedSnapshotHandles == [1_012, 1_013])
         #expect(renderService.liveSnapshotCount == 0)
-        #expect(
-            feeder.transitionMetrics
-                == .init(
-                    acceptedRemovals: 2,
-                    snapshotRetirements: 2))
     }
 
+    @MainActor
+    @Test func anApplicationWindowOpensWithAFadeFromTransparent() throws {
+        let graph = WaylandTestGraph()
+        let sink = InMemoryCommitSink()
+        let author = WindowSceneAuthor(commitSinkFactory: { sink })
+        let feeder = SceneFeeder(author: author, host: graph.host)
+        let mark = sink.transactions.count
+        _ = Self.mappedWindow(graph: graph, feeder: feeder, id: 9005, surfaceID: 81)
+        let root = try #require(author.scene(for: 81)).rootLayer
+        let fades = sink.transactions.dropFirst(mark).flatMap(\.animationsAdded).filter {
+            $0.layer == root && $0.animation.keyPath == .opacity
+        }
+        #expect(fades.count == 1)
+        #expect(fades.first?.animation.fromEndpoint == .scalar(0))
+        #expect(fades.first?.animation.toEndpoint == .scalar(1))
+        // The fade is published once, not on every flush.
+        let later = sink.transactions.count
+        feeder.flush()
+        #expect(
+            sink.transactions.dropFirst(later).flatMap(\.animationsAdded).isEmpty)
+    }
+
+    @MainActor
+    @Test func aMinimizedWindowStaysInTheOrderUntilItsAnimationEnds() throws {
+        let graph = WaylandTestGraph()
+        let sink = HeldCommitSink()
+        let author = WindowSceneAuthor(commitSinkFactory: { sink })
+        let feeder = SceneFeeder(author: author, host: graph.host)
+        let window = Self.mappedWindow(graph: graph, feeder: feeder, id: 9006, surfaceID: 82)
+        let mark = sink.transactions.count
+
+        window.minimized = true
+        feeder.flush()
+        // Animating out: still in the scene's order, no longer an input target.
+        #expect(author.isAnimating(surfaceID: 82))
+        #expect(!window.eligibleForInput())
+        #expect(sink.transactions.dropFirst(mark).flatMap(\.detached).isEmpty)
+
+        // Restored before the animation ends: it eases back from where it went.
+        window.minimized = false
+        feeder.flush()
+        #expect(author.scene(for: 82) != nil)
+        #expect(window.visibleInScene())
+    }
+
+    @MainActor
+    private static func mappedWindow(
+        graph: WaylandTestGraph, feeder: SceneFeeder, id: UInt64, surfaceID: UInt32
+    ) -> Window {
+        let window = graph.server.createWindow(source: .xdg, id: id)
+        window.surfaceObjectId = surfaceID
+        window.committedLogicalSize = RenderSize(w: 640, h: 480)
+        window.committedBufferSize = RenderSize(w: 640, h: 480)
+        window.setFrame(WindowRect(x: 20, y: 30, width: 640, height: 480))
+        window.mapped = true
+        feeder.windowMapped(surfaceID: surfaceID, x: 20, y: 30, width: 640, height: 480)
+        feeder.flush()
+        return window
+    }
+}
+
+/// A commit sink that keeps animations running: nothing it receives completes.
+@MainActor
+private final class HeldCommitSink: CommitSink {
+    let resourceHostHandle: UInt64 = 0
+    let runtimeHost: LayerRuntimeHost = .inMemory()
+
+    private(set) var transactions: [LayerTransactionBatch] = []
+
+    func commit(_ transaction: LayerTransactionBatch) throws(LayerError) {
+        transactions.append(transaction)
+    }
 }

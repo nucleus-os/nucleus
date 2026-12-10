@@ -1,0 +1,178 @@
+#if os(Linux)
+import Glibc
+import NucleusCompositorRenderRuntime
+import NucleusCompositorServer
+import NucleusCompositorWindowScene
+import NucleusRenderServerTestSupport
+import Testing
+
+/// Window layout changes as a session shows them: a tile is a layout
+/// transaction that lands at an output's latch, and the window eases to its
+/// new frame in the renderer's store. A move needs nothing from the client; a
+/// resize waits for the client's buffer at the new size, or for its timeout.
+@MainActor
+@Suite(.serialized)
+struct WindowMotionTests {
+    private static let outputID: UInt64 = 7
+    private static let color: [UInt8] = [0x30, 0x90, 0xE0, 0xFF]
+    private static let tileAction: UInt8 = 6
+
+    private enum Tile: UInt32 {
+        case left = 1, right = 2, topLeft = 5, topRight = 6
+    }
+
+    /// A fixture with one 1920×1080 output and one shm window that opened,
+    /// presented 400×300, and settled.
+    private struct Scene {
+        let fixture: WaylandRouterTestFixture
+        let client: ShmClient
+        let window: Window
+        let surfaceID: UInt64
+        /// The content size of the latest configure.
+        var configured: () -> (width: Int32, height: Int32)?
+    }
+
+    private func scene() throws -> Scene {
+        let node = try requireRenderNode()
+        let fixture = try #require(
+            WaylandRouterTestFixture(
+                renderNode: node,
+                outputs: [
+                    VirtualOutputBackend.Output(
+                        id: Self.outputID, name: "DP-1", pixelWidth: 1920, pixelHeight: 1080)
+                ]))
+        let client = try ShmClient(fixture: fixture, title: "motion")
+        let latest = Latest()
+        client.window.onEvent = { event in
+            if case .configured(let width, let height, _) = event {
+                latest.size = (width, height)
+            }
+        }
+        client.pump(fixture, until: { latest.size != nil })
+        try client.present(
+            width: 400, height: 300, logicalWidth: 400, logicalHeight: 300, color: Self.color)
+        let window = try #require(
+            fixture.desktop.server.windows.windows.first { $0.title == "motion" })
+        let scene = Scene(
+            fixture: fixture, client: client, window: window,
+            surfaceID: UInt64(window.surfaceObjectId), configured: { latest.size })
+        settle(scene)
+        #expect(window.frame.width >= 400 && window.frame.height >= 300)
+        return scene
+    }
+
+    @MainActor private final class Latest {
+        var size: (width: Int32, height: Int32)?
+    }
+
+    /// Run a second of frames, serving the client between them.
+    private func settle(_ scene: Scene) {
+        let end = scene.fixture.nowNs + 1_000_000_000
+        while scene.fixture.nowNs < end {
+            scene.client.pump(scene.fixture)
+            if !scene.fixture.presentFrame() {
+                scene.fixture.run(untilNanoseconds: min(end, scene.fixture.nowNs + 16_000_000))
+            }
+        }
+        scene.client.pump(scene.fixture)
+    }
+
+    private func tile(_ scene: Scene, _ tile: Tile) {
+        scene.fixture.desktop.wayland.executeDeferredAction(
+            kind: Self.tileAction, value: tile.rawValue)
+        scene.client.pump(scene.fixture)
+    }
+
+    /// Present a buffer at the size of the latest configure.
+    private func answer(_ scene: Scene) throws {
+        let size = try #require(scene.configured())
+        try scene.client.present(
+            width: size.width, height: size.height, logicalWidth: size.width,
+            logicalHeight: size.height, color: Self.color)
+        scene.client.pump(scene.fixture)
+    }
+
+    private var author: (Scene) -> WindowSceneAuthor { { $0.fixture.desktop.sceneAuthor } }
+
+    private func liveSnapshots(_ scene: Scene) -> Int {
+        scene.fixture.desktop.server.renderService?.liveSnapshotCount ?? -1
+    }
+
+    /// A tile that keeps the window's size moves it at the next frame, with
+    /// no round trip to the client, easing from where it showed.
+    @Test func gpuDRM_aMoveAtTheSameSizeEasesAtOnceWithoutTheClient() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        tile(scene, .topLeft)
+        try answer(scene)
+        settle(scene)
+        let left = scene.window.frame
+        #expect(left.x == 0 && left.y == 0)
+        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
+
+        tile(scene, .topRight)
+        #expect(scene.fixture.presentFrame())
+        #expect(scene.window.frame.x == 960)
+        #expect(scene.window.frame.width == left.width && scene.window.frame.height == left.height)
+        #expect(author(scene).isAnimating(surfaceID: scene.surfaceID))
+        #expect(liveSnapshots(scene) == 0, "a move takes no snapshot")
+        #expect(scene.fixture.presentFrame())
+        let shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
+        #expect(shown.x > 0 && shown.x < 960, "shows at x \(shown.x) mid-motion")
+
+        settle(scene)
+        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
+        #expect(author(scene).presentedFrame(surfaceID: scene.surfaceID)?.x == 960)
+    }
+
+    /// A tile that resizes the window waits for the client's buffer at the
+    /// new size; when it lands, the window eases to its new frame while a
+    /// snapshot of its old content dissolves into the new.
+    @Test func gpuDRM_aResizeLandsWhenTheClientAnswers() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        let before = scene.window.frame
+        tile(scene, .left)
+        scene.fixture.run(untilNanoseconds: scene.fixture.nowNs + 100_000_000)
+        #expect(scene.window.frame == before, "the frame waits for the client")
+        #expect(liveSnapshots(scene) == 1)
+
+        try answer(scene)
+        #expect(scene.fixture.presentFrame())
+        #expect(scene.window.frame.x == 0 && scene.window.frame.height == 1080)
+        #expect(author(scene).isAnimating(surfaceID: scene.surfaceID))
+
+        settle(scene)
+        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
+        #expect(liveSnapshots(scene) == 0)
+    }
+
+    /// A client that does not answer a resize within its timeout gets its
+    /// new frame anyway, its old content scaled into it; its buffer, when it
+    /// comes, dissolves in.
+    @Test func gpuDRM_aResizeLandsAtItsTimeoutWithoutTheClient() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        tile(scene, .right)
+        scene.fixture.run(untilNanoseconds: scene.fixture.nowNs + 200_000_000)
+        #expect(scene.window.frame.x == 960 && scene.window.frame.height == 1080)
+        #expect(liveSnapshots(scene) == 1)
+
+        try answer(scene)
+        settle(scene)
+        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
+        #expect(liveSnapshots(scene) == 0)
+    }
+
+    private func requireRenderNode() throws -> String {
+        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+            case let node = unsafe String(cString: variable), !node.isEmpty
+        else {
+            try Test.cancel(
+                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+            )
+        }
+        return node
+    }
+}
+#endif

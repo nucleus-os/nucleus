@@ -234,7 +234,10 @@ context and Vulkan queue remain owned by the render executor.
 
 Configure Graphite's supported worker executor for pipeline compilation and
 other internal work. Move runtime-effect and pipeline precompilation off the
-deadline-critical recording path where Graphite's API permits it. Establish
+deadline-critical recording path where Graphite's API permits it. The gap is
+measurable today: in the `gpu-drm` lane on an RTX 4070 Ti, the first frame
+that draws a window's content opaque after its open fade costs about 13 ms
+against about 0.3 ms for its neighbors, and misses its presentation. Establish
 explicit cache and memory budgets for every recorder so additional concurrency
 cannot multiply transient GPU memory without a bound.
 

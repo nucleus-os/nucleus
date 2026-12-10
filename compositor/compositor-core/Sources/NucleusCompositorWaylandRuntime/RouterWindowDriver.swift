@@ -203,37 +203,53 @@ final class RouterWindowDriver {
             let window = wm.server.window(id: entry.windowID)
         else { return }
         if initial {
-            _ = window.protocolState.queueConfigure(
-                rect: WindowRect(), activeMaximized: false, activeFullscreen: false,
-                resizing: false, specialOutputID: nil, layoutTransitionID: 0,
-                serial: serial.rawValue)
+            window.protocolState.queueConfigure(
+                WindowPendingConfigure(
+                    serial: serial.rawValue, rect: WindowRect(), activeMaximized: false,
+                    activeFullscreen: false, resizing: false, specialOutputID: nil))
         } else if let plan = entry.pendingPlan {
-            let pending = wm.recordConfigureSent(
-                windowID: entry.windowID,
-                serial: serial.rawValue,
-                plan: plan)
-            // The compositor has committed to a new slot: begin a tiling spring toward
-            // the configured frame. The presented frame eases there at the display rate
-            // while the client renders its new-size buffer (scaled onto the eased frame),
-            // settling once that buffer commits. A redundant configure toward the current
-            // presented frame leaves the curve untouched (no stutter / no 1-frame no-op).
-            if plan.shouldPresent, plan.layoutTransitionID != 0,
-                let slot = pending?.slotGeneration
-            {
-                let finalRect = PresentationRect(
-                    x: plan.targetRect.x, y: plan.targetRect.y,
-                    w: Double(plan.targetRect.width), h: Double(plan.targetRect.height))
-                if let feeder {
-                    feeder.beginTileTransition(
-                        window: window,
-                        finalRect: finalRect,
-                        slotGeneration: slot)
-                } else {
-                    window.requestTileMotion(finalRect: finalRect, slotGeneration: slot)
-                }
+            wm.recordConfigureSent(windowID: entry.windowID, serial: serial.rawValue, plan: plan)
+            if window.mapped {
+                recordTransaction(
+                    window: window, target: plan.targetRect, animated: plan.animates,
+                    wait: .configure(serial: serial.rawValue))
             }
             toplevelState[toplevel.id]?.pendingPlan = nil
         }
+    }
+
+    /// Record the window's move to `target` in the open layout transaction. A
+    /// size change waits for the client's answer to `wait`, or its timeout,
+    /// with a snapshot covering the content when it animates; a move is ready
+    /// at once. A configure that leaves the frame as it is changes nothing.
+    func recordTransaction(
+        window: Window, target: WindowRect, animated: Bool,
+        wait: WindowTransactions.Wait
+    ) {
+        let transactions = host.transactions
+        guard target != window.frame || transactions.hasEntry(window.id) else { return }
+        let resizes = target.width != window.frame.width || target.height != window.frame.height
+        let nowNs = server.layout.now()
+        let deadlineNs = nowNs + WindowTransactions.clientTimeoutNs
+        if resizes, animated { feeder?.captureForResize(window) }
+        transactions.add(
+            WindowTransactions.Entry(
+                windowID: window.id, target: target, animated: animated,
+                wait: resizes ? wait : .none, deadlineNs: deadlineNs))
+        // The latch that applies the transaction comes at the next frame of
+        // each output the window covers; a waiting one at its timeout too.
+        for display in server.layout.displays
+        where intersects(target, display.logicalRect)
+            || intersects(window.frame, display.logicalRect)
+        {
+            display.requestRedraw(.surfaceDamage)
+            if resizes { display.wake(atNanoseconds: deadlineNs) }
+        }
+    }
+
+    private func intersects(_ rect: WindowRect, _ output: LogicalRect) -> Bool {
+        rect.x < output.x + output.width && rect.x + Double(rect.width) > output.x
+            && rect.y < output.y + output.height && rect.y + Double(rect.height) > output.y
     }
 
     func toplevelDidCommit(
@@ -251,17 +267,17 @@ final class RouterWindowDriver {
             let window = wm.server.window(id: entry.windowID)
         else { return }
         guard hasBuffer else {
-            if window.mapped || window.hasActiveClosingFade() {
+            if window.mapped {
+                // The scene departed when the null buffer's commit imported;
+                // without a departure it tears down here.
                 window.mapped = false
+                host.transactions.cancel(window.id)
                 seatDriver.surfaceUnmapped(surfaceId: surfaceID)
-                if !window.hasActiveClosingFade() {
-                    feeder?.windowUnmapped(surfaceID: surfaceID)
-                }
+                feeder?.windowUnmapped(surfaceID: surfaceID)
             }
             return
         }
-        // Latch the configure the client acked (active maximize/fullscreen + the
-        // layout position from the configured rect).
+        // Latch the states of the configure the client acked.
         let acceptedConfigure = window.consumeAckedConfigure(
             serial: ackedSerial.rawValue)
         // Visible content is the declared window geometry (a sub-rect of the buffer);
@@ -273,24 +289,6 @@ final class RouterWindowDriver {
         let contentW = contentSize.width
         let contentH = contentSize.height
         window.committedLogicalSize = RenderSize(w: Double(contentW), h: Double(contentH))
-
-        let firstMap = !window.mapped
-        var x = window.policyState.x
-        var y = window.policyState.y
-        if firstMap {
-            feeder?.cancelClosingForRemap(window: window)
-            window.mapped = true
-            // Floating first-map centering (over a mapped parent, else on the output);
-            // nil for special modes, which keep their configured origin.
-            if let rect = wm.centeredFirstMapRect(
-                windowID: entry.windowID, contentWidth: contentW, contentHeight: contentH)
-            {
-                x = rect.x
-                y = rect.y
-            }
-            // A freshly-mapped toplevel takes keyboard focus.
-            seatDriver.setKeyboardFocus(toSurfaceId: surfaceID)
-        }
         // The visible content sits at the negated xdg window-geometry origin within
         // the buffer (clients wrap the window in invisible margins); the scene feeder
         // shifts the backing by this so the geometry sub-rect aligns with the content
@@ -299,54 +297,68 @@ final class RouterWindowDriver {
             geometry.map {
                 WindowContentOffset(x: -Double($0.x), y: -Double($0.y))
             } ?? .init()
-        // The frame rect is the outer rectangle: visible content expanded by the
-        // chrome insets, positioned at the latched / first-map origin.
-        let insets = window.chromeInsets
-        let frameW = UInt32(max(1, Double(contentW) + insets.horizontal))
-        let frameH = UInt32(max(1, Double(contentH) + insets.vertical))
-        let committedFrame = WindowRect(x: x, y: y, width: frameW, height: frameH)
-        window.acceptCommittedFrame(committedFrame)
-        // A buffer answering a tile starts its motion, or dissolves the pre-tile
-        // snapshot of a motion already under way.
-        if let acceptedConfigure,
-            window.noteContentCommitted(acknowledgingSlot: acceptedConfigure.slotGeneration)
-        {
-            RenderBridge.requestFrame(server: server, forWindowID: window.id)
-        }
-        // Do not let an older acknowledged commit erase a newer configure request.
-        // Requested and committed geometry converge only once the configure queue
-        // has drained; presentation remains a third, independently sampled state.
-        if !window.protocolState.hasPending {
-            window.setRequestedFrame(committedFrame)
-        }
-        if firstMap {
+        // The frame is the outer rectangle: visible content expanded by the
+        // chrome insets.
+        let frameSize = window.committedFrameSize()
+        let frameW = UInt32(max(1, frameSize.w.rounded(.up)))
+        let frameH = UInt32(max(1, frameSize.h.rounded(.up)))
+
+        guard window.mapped else {
+            // First map: floating windows center over a mapped parent, else on
+            // the output; special modes keep the configured origin.
+            var x = acceptedConfigure?.rect.x ?? window.frame.x
+            var y = acceptedConfigure?.rect.y ?? window.frame.y
+            if let rect = wm.centeredFirstMapRect(
+                windowID: entry.windowID, contentWidth: contentW, contentHeight: contentH)
+            {
+                x = rect.x
+                y = rect.y
+            }
+            host.transactions.cancel(window.id)
+            window.mapped = true
+            window.setFrame(WindowRect(x: x, y: y, width: frameW, height: frameH))
+            // A freshly-mapped toplevel takes keyboard focus.
+            seatDriver.setKeyboardFocus(toSurfaceId: surfaceID)
             diagnostic(
                 "map surface=\(surfaceID) content=\(contentW)x\(contentH) "
                     + "surface=\(surfaceLogicalWidth)x\(surfaceLogicalHeight) "
                     + "frame=\(frameW)x\(frameH) "
                     + "geometry=\(geometry == nil ? "implicit" : "explicit")")
-            // Snap the presentation actor to the first presented frame — no animation
-            // on first appearance (the open fade covers that); subsequent re-tiles ease
-            // from here. Hand the freshly-mapped window to the scene author: it self-
-            // allocates the window's scene tree (root/content/popup/backing) and hosts
-            // it beneath the compositor root at the window's outer frame.
-            window.seedPresentationActorToRect(
-                PresentationRect(x: x, y: y, w: Double(frameW), h: Double(frameH)),
-                slotGeneration: window.presentationActor.currentSlotGeneration)
+            // The scene author allocates the window's scene tree and hosts it
+            // beneath the compositor root at the window's frame; the window
+            // opens with a fade.
             sceneDriver.mapRootSurface(
                 surfaceID: surfaceID,
                 x: x,
                 y: y,
                 width: Double(frameW),
                 height: Double(frameH))
-        } else if acceptedConfigure?.layoutTransitionID == 0, !window.hasActiveTileMotion() {
-            // A configure without a layout transition lands its frame at once; a
-            // state-only configure acked during a tile leaves the tile's motion.
-            window.seedPresentationActorToRect(
-                PresentationRect(x: x, y: y, w: Double(frameW), h: Double(frameH)),
-                slotGeneration: acceptedConfigure?.slotGeneration
-                    ?? window.presentationActor.currentSlotGeneration)
+            return
         }
+        let answer = host.transactions.clientCommitted(
+            window.id, ackedSerial: ackedSerial.rawValue, x11Size: nil, frameSize: frameSize)
+        switch answer {
+        case .answered:
+            // The window's transaction may now be ready: latch at the next frame.
+            RenderBridge.requestFrame(server: server, forWindowID: window.id)
+        case .landedLate:
+            feeder?.contentLanded(window)
+            adoptCommittedSize(window, width: frameW, height: frameH)
+        case .none:
+            // Between transactions the frame follows the client's own size.
+            if !host.transactions.hasEntry(window.id) {
+                adoptCommittedSize(window, width: frameW, height: frameH)
+            }
+        }
+    }
+
+    /// The window's frame takes the size its client committed, at its origin.
+    private func adoptCommittedSize(_ window: Window, width: UInt32, height: UInt32) {
+        let frame = window.frame
+        guard frame.width != width || frame.height != height else { return }
+        window.setFrame(
+            WindowRect(x: frame.x, y: frame.y, width: width, height: height), motion: .follow)
+        RenderBridge.requestFrame(server: server, forWindowID: window.id)
     }
 
     /// A client names its toplevel before the first commit, so naming it
@@ -398,19 +410,13 @@ final class RouterWindowDriver {
         seatDriver.surfaceUnmapped(surfaceId: surfaceID)
         wm.xdgDestroyed(windowID: entry.windowID)
         guard let window = wm.server.window(id: entry.windowID) else { return }
-        let closing =
-            feeder?.beginClosing(
-                window: window,
-                destroyWindowOnCompletion: true) ?? false
-        window.mapped = false
-        if !closing {
+        // The window leaves the model at once; its scene departs.
+        if feeder?.windowClosed(window) != true {
             feeder?.windowUnmapped(surfaceID: surfaceID)
-            wm.server.destroyWindow(id: entry.windowID)
-        } else {
-            // The immutable snapshot now owns the visual lifetime; stop the scene
-            // from retaining the client's live buffer.
-            feeder?.surfaceContentDetached(surfaceID: surfaceID)
         }
+        host.transactions.cancel(window.id)
+        window.mapped = false
+        wm.server.destroyWindow(id: entry.windowID)
     }
 
     func activateSurfaceImpl(surfaceId: UInt32) {
@@ -658,33 +664,26 @@ final class RouterWindowDriver {
             && !window.activeFullscreen && !window.activeMaximized
     }
 
-    /// Begin direct manipulation of `windowId`: snap the presentation actor to the
-    /// live animated rect (clearing any in-flight tile spring) and adopt it as the
-    /// layout rect, returning that start rect. Returns nil if no such window.
-    func beginDirectManipulation(
-        windowId id: UInt64, presented: PresentationRect
-    ) -> (x: Double, y: Double, w: Double, h: Double)? {
+    /// Begin direct manipulation of `windowId`: its frame motion stops at the
+    /// frame it presents, which becomes its frame, and a layout change waiting
+    /// on its client is dropped. Returns that frame, the grab's start.
+    func beginDirectManipulation(windowId id: UInt64) -> (
+        x: Double, y: Double, w: Double, h: Double
+    )? {
         guard let window = server.window(id: id) else { return nil }
-        let w = max(1.0, presented.w.rounded(.up)).rounded(.towardZero)
-        let h = max(1.0, presented.h.rounded(.up)).rounded(.towardZero)
-        let rect = WindowRect(x: presented.x, y: presented.y, width: UInt32(w), height: UInt32(h))
-        window.moveRequestedAndCommittedFrame(to: rect)
-        window.seedPresentationActorToRect(
-            PresentationRect(x: rect.x, y: rect.y, w: Double(rect.width), h: Double(rect.height)),
-            slotGeneration: window.presentationActor.currentSlotGeneration)
+        let rect = feeder?.presentedFrame(of: window) ?? window.frame
+        host.transactions.cancel(id)
+        feeder?.endMotion(window, at: rect)
+        window.setFrame(rect)
         return (rect.x, rect.y, Double(rect.width), Double(rect.height))
     }
 
-    /// Apply the live grab preview rect to `windowId`: adopt it as the layout rect
-    /// and snap the presented frame to it (no animation), so the SceneFeeder authors
-    /// the window at the dragged position. Mirrors `InteractionRuntime.previewInteractiveRect`.
+    /// Move `windowId` with the pointer: its frame follows at once, with no
+    /// motion.
     func previewInteractiveRect(windowId id: UInt64, x: Double, y: Double, w: Double, h: Double) {
         guard let window = server.window(id: id) else { return }
-        let rect = WindowRect(x: x, y: y, width: UInt32(max(1.0, w)), height: UInt32(max(1.0, h)))
-        window.moveRequestedAndCommittedFrame(to: rect)
-        window.seedPresentationActorToRect(
-            PresentationRect(x: x, y: y, w: Double(rect.width), h: Double(rect.height)),
-            slotGeneration: window.presentationActor.currentSlotGeneration)
+        window.setFrame(
+            WindowRect(x: x, y: y, width: UInt32(max(1.0, w)), height: UInt32(max(1.0, h))))
     }
 
     /// Drive an interactive-grab configure for `windowId`'s toplevel at its current
@@ -701,8 +700,7 @@ final class RouterWindowDriver {
         let rect =
             targetRect.map {
                 WindowRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-            } ?? window.currentRect()
-        window.setRequestedFrame(rect)
+            } ?? window.frame
         let request = ConfigureRequest(
             windowID: id,
             reason: resizing ? .resize : .move,
@@ -755,6 +753,10 @@ final class RouterWindowDriver {
 
     func foreignSetMinimized(windowID: UInt64, _ on: Bool) {
         if on { minimize(windowId: windowID) } else { unminimize(windowId: windowID) }
+    }
+
+    func foreignSetRectangle(windowID: UInt64, _ rectangle: WindowIconRectangle?) {
+        server.window(id: windowID)?.minimizeRectangle = rectangle
     }
 }
 

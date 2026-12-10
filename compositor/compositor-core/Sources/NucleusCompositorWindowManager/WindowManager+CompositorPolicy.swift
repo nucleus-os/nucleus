@@ -7,10 +7,6 @@ extension WindowManager {
         interaction.hasGrab
     }
 
-    package func nextLayoutTransitionID() -> UInt64 {
-        interaction.allocLayoutTransitionID()
-    }
-
     package func evaluateFocusOnMap(windowID: UInt64) -> Bool {
         shouldFocusOnMap(windowID: windowID)
     }

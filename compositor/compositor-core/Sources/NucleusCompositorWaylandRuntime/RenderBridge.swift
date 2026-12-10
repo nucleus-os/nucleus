@@ -51,7 +51,7 @@ enum RenderBridge {
     ) {
         guard let window = server.window(id: windowID)
         else { return }
-        let rects = [previousRect, window.currentRect()]
+        let rects = [previousRect, window.frame]
             .compactMap { $0 }
         var outputIDs: Set<DisplayID> = []
         if let outputID = window.currentOutputID {

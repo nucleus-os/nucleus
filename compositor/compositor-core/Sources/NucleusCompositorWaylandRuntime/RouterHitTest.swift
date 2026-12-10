@@ -52,15 +52,21 @@ func routerHitTest(host: RouterHost, sx: Double, sy: Double) -> HitResult {
     guard let runtime = host.runtime else { return HitResult() }
     let compositor = runtime.compositor
     let server = host.server
-    guard let feeder = host.feeder else { return HitResult() }
+    guard host.feeder != nil else { return HitResult() }
 
+    // Input reads model frames, front to back: a window in motion takes input
+    // where it is going, as a Core Animation layer hit-tests its model.
     let occluded = server.fullscreenOccludedWindowIDs()
-    for presented in feeder.presentedWindows(atX: sx, y: sy) {
-        guard let window = server.window(id: presented.windowID) else { continue }
-        guard window.eligibleForInput() else { continue }
-        if occluded.contains(window.id) { continue }
-
-        let frame = presented.frame
+    let locked = host.sessionLockGate.isActive()
+    for window in server.windows.windowsFrontToBack {
+        guard window.surfaceObjectId != 0, window.eligibleForInput(),
+            !locked || window.source == .lock, !occluded.contains(window.id)
+        else { continue }
+        let presented = (windowID: window.id, source: window.source.rawValue)
+        let frame = (
+            x: window.frame.x, y: window.frame.y, w: Double(window.frame.width),
+            h: Double(window.frame.height)
+        )
         // The frame claim is widened by the resize-grab outset so the band just
         // outside the edge is still classified (as a resize edge).
         guard sx >= frame.x - chromeGrabOutset, sx < frame.x + frame.w + chromeGrabOutset,

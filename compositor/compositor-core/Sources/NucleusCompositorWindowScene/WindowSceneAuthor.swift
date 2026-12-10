@@ -44,18 +44,24 @@ package struct WindowSpring: Sendable, Equatable {
 }
 
 /// How a layout change reaches the window's layers.
-package enum WindowLayoutTransition {
-    /// Set the model. A motion in flight keeps running to its end, as a Core
-    /// Animation animation outlives a later model change.
+package enum WindowLayoutTransition: Sendable, Equatable {
+    /// Set the model. A frame motion in flight keeps running to its end, as a
+    /// Core Animation animation outlives a later model change.
     case model
-    /// Set the model and end any motion in flight: the layers show the new
-    /// layout at once.
+    /// Set the model and end any frame motion in flight: the layers show the
+    /// new layout at once.
     case immediate
-    /// Ease every geometric change with `spring`. A motion in flight is replaced
-    /// and the new one continues from what it presented. `onRest` runs once, with
-    /// the motion's terminal result, after its last frame presents.
-    case spring(WindowSpring, onRest: @MainActor (PresentationCompletionResult) -> Void)
+    /// Ease every geometric change with `spring`. A motion in flight is
+    /// replaced, and the new one continues from what it presented.
+    case spring(WindowSpring)
 }
+
+/// Reads the value a layer shows on screen, its animations included: the
+/// renderer's retained store answers for the compositor.
+package typealias PresentedLayerValue =
+    @MainActor (
+        _ layerID: UInt64, _ keyPath: LayerAnimationKeyPath
+    ) -> Double?
 
 /// The window geometry derived from one layout: the layers a window motion
 /// moves, as affine functions of the outer frame, so springs with one set of
@@ -97,8 +103,20 @@ private struct WindowMotionState {
     var geometry: WindowSceneGeometry?
     /// The capture of the snapshot overlay, while one exists.
     var snapshot: SnapshotCapture?
+    /// Whether the snapshot overlay is dissolving into the live content.
+    var snapshotDissolving = false
+    /// The frame motion in flight, by generation; a superseded motion's
+    /// completion is ignored.
+    var motionGeneration: UInt64 = 0
     var motionInFlight = false
-    var opacityFading = false
+    /// Everything the window's layers cover while its frame motion runs: the
+    /// frames of every motion it continued from, and its target.
+    var extent: GeometryRect?
+    /// Open, minimize, restore, and dissolve effects in flight.
+    var effectsInFlight = 0
+    /// The snapshot overlay changed since the last authored layout, which
+    /// must place it even when the layout itself is unchanged.
+    var overlayStale = false
 }
 
 private struct AuthoredWindowLayout: Equatable {
@@ -106,8 +124,18 @@ private struct AuthoredWindowLayout: Equatable {
     let backingFrame: GeometryRect?
     let chromeInsets: WindowEdgeInsets
     let chromeFocused: Bool
-    let windowOpacity: Double
-    let overlayOpacity: Double
+}
+
+extension GeometryRect {
+    /// The smallest rect containing both.
+    fileprivate func union(_ other: GeometryRect) -> GeometryRect {
+        let minX = min(x, other.x)
+        let minY = min(y, other.y)
+        return GeometryRect(
+            x: minX, y: minY,
+            width: max(x + width, other.x + other.width) - minX,
+            height: max(y + height, other.y + other.height) - minY)
+    }
 }
 
 @MainActor
@@ -117,6 +145,9 @@ package final class WindowSceneAuthor {
     private static let windowCornerRadius: Float = 10
 
     private let commitSinkFactory: CommitSinkFactory
+    private let presentedValue: PresentedLayerValue?
+    /// Keys for departing scenes, outside the surface id space.
+    private var nextDepartingKey: UInt64 = 1 << 63
     private var contexts: [UInt64: Context] = [:]
     private var contextsByID: [UInt32: Context] = [:]
     private var scenes: [UInt64: WindowScene] = [:]
@@ -153,8 +184,17 @@ package final class WindowSceneAuthor {
         let index: UInt32
     }
 
-    package init(commitSinkFactory: @escaping CommitSinkFactory) {
+    /// - Parameters:
+    ///   - commitSinkFactory: Makes the commit sink each context publishes to.
+    ///   - presentedValue: Reads what a layer shows on screen, so a motion can
+    ///     stop at its presented values. Without one, a stopped motion shows
+    ///     its model.
+    package init(
+        commitSinkFactory: @escaping CommitSinkFactory,
+        presentedValue: PresentedLayerValue? = nil
+    ) {
         self.commitSinkFactory = commitSinkFactory
+        self.presentedValue = presentedValue
     }
 
     private func captureTopology(
@@ -529,14 +569,15 @@ package final class WindowSceneAuthor {
         // The context belongs to the parent window — never cleared here.
     }
 
+    /// Author the window's layout. A `.spring` transition eases the frame from
+    /// what it presents to `frame`; `.immediate` ends a frame motion in flight
+    /// at `frame`; `.model` sets the model and leaves a motion running.
     package func applyLayout(
         surfaceID: UInt64,
         frame: GeometryRect,
         backingFrame: GeometryRect?,
         chromeInsets: WindowEdgeInsets = .zero,
         chromeFocused: Bool = false,
-        windowOpacity: Double = 1,
-        overlayOpacity: Double = 1,
         transition: WindowLayoutTransition = .model
     ) throws {
         guard let context = contexts[surfaceID], var scene = scenes[surfaceID] else {
@@ -544,47 +585,55 @@ package final class WindowSceneAuthor {
         }
         let layout = AuthoredWindowLayout(
             frame: frame, backingFrame: backingFrame,
-            chromeInsets: chromeInsets, chromeFocused: chromeFocused,
-            windowOpacity: windowOpacity,
-            overlayOpacity: overlayOpacity)
+            chromeInsets: chromeInsets, chromeFocused: chromeFocused)
+        var state = motionStates[surfaceID] ?? WindowMotionState()
         let springing: Bool
         switch transition {
         case .spring: springing = true
-        case .model, .immediate: springing = false
+        case .immediate: springing = state.motionInFlight
+        case .model: springing = false
         }
-        guard springing || authoredLayouts[surfaceID] != layout else { return }
+        guard springing || state.overlayStale || authoredLayouts[surfaceID] != layout else {
+            return
+        }
         let geometry = WindowSceneGeometry(frame: frame, chromeInsets: chromeInsets)
-        var state = motionStates[surfaceID] ?? WindowMotionState()
         var motion: GeometryMotion = .none
         switch transition {
         case .model:
             break
         case .immediate:
             if state.motionInFlight { motion = .end }
-        case .spring(let spring, let onRest):
-            let token = context.runtimeHost.presentationCompletions.register(onRest)
-            motion = .spring(spring, token: token.rawValue, from: state.geometry ?? geometry)
+        case .spring(let spring):
+            state.motionGeneration &+= 1
+            let generation = state.motionGeneration
+            let token = context.runtimeHost.presentationCompletions.register {
+                [weak self] _ in
+                guard let self, self.motionStates[surfaceID]?.motionGeneration == generation
+                else { return }
+                self.motionStates[surfaceID]?.motionInFlight = false
+                self.motionStates[surfaceID]?.extent = nil
+            }
+            let from = state.geometry ?? geometry
+            state.extent =
+                (state.motionInFlight ? state.extent : nil).map {
+                    $0.union(frame)
+                } ?? from.frame.union(frame)
+            motion = .spring(spring, token: token.rawValue, from: from)
         }
-        // A window opacity the layout changes outright ends a fade in flight.
-        let endFade =
-            state.opacityFading
-            && authoredLayouts[surfaceID].map { $0.windowOpacity != windowOpacity } == true
         try context.transaction { transaction in
             try applyGeometry(
                 geometry,
                 snapshot: state.snapshot, backingFrame: backingFrame,
                 chromeInsets: chromeInsets, chromeFocused: chromeFocused,
-                windowOpacity: windowOpacity, overlayOpacity: overlayOpacity,
+                overlayOpacity: state.snapshotDissolving ? 0 : 1,
                 motion: motion, scene: &scene,
                 context: context, transaction: &transaction)
-            if endFade, let root = context.layers[scene.rootLayer] {
-                try transaction.removeAnimation(for: .opacity, from: root)
-            }
         }
-        if endFade { state.opacityFading = false }
         switch motion {
         case .none: break
-        case .end: state.motionInFlight = false
+        case .end:
+            state.motionInFlight = false
+            state.extent = nil
         case .spring: state.motionInFlight = true
         }
         state.geometry = geometry
@@ -592,44 +641,206 @@ package final class WindowSceneAuthor {
         scene.frame = frame
         scenes[surfaceID] = scene
         authoredLayouts[surfaceID] = layout
+        motionStates[surfaceID]?.overlayStale = false
     }
 
-    /// Fade the whole window out over `duration` seconds with a smoothstep
-    /// curve. Its model opacity becomes zero at once; `onFinish` runs once, with
-    /// the fade's terminal result, after its last frame presents.
-    package func fadeOut(
+    /// What the window's frame shows on screen: its presented values while a
+    /// motion runs, else its model.
+    package func presentedFrame(surfaceID: UInt64) -> GeometryRect? {
+        guard let scene = scenes[surfaceID], let model = authoredLayouts[surfaceID]?.frame
+        else { return nil }
+        guard let presentedValue, motionStates[surfaceID]?.motionInFlight == true else {
+            return model
+        }
+        let root = scene.rootLayer.rawValue
+        return GeometryRect(
+            x: presentedValue(root, .positionX) ?? model.x,
+            y: presentedValue(root, .positionY) ?? model.y,
+            width: presentedValue(root, .boundsW) ?? model.width,
+            height: presentedValue(root, .boundsH) ?? model.height)
+    }
+
+    /// What the window's layers may cover while its frame motion runs: the
+    /// union of every frame the motion continued from and its target. Nil at
+    /// rest.
+    package func motionExtent(surfaceID: UInt64) -> GeometryRect? {
+        motionStates[surfaceID]?.extent
+    }
+
+    /// Whether any of the window's motions or effects is in flight.
+    package func isAnimating(surfaceID: UInt64) -> Bool {
+        guard let state = motionStates[surfaceID] else { return false }
+        return state.motionInFlight || state.effectsInFlight > 0
+    }
+
+    /// Register a completion that ends one effect of `surfaceID`'s window,
+    /// then runs `then`.
+    private func effectCompletion(
+        surfaceID: UInt64, context: Context,
+        then: (@MainActor () -> Void)? = nil
+    ) -> UInt64 {
+        motionStates[surfaceID, default: WindowMotionState()].effectsInFlight += 1
+        return context.runtimeHost.presentationCompletions.register { [weak self] _ in
+            if let self, self.motionStates[surfaceID] != nil {
+                self.motionStates[surfaceID]?.effectsInFlight -= 1
+            }
+            then?()
+        }.rawValue
+    }
+
+    /// Animate the root between `from` and `to`, with every channel on
+    /// `spring`: its origin, its scale (the root is anchored at its top-left
+    /// corner), and its opacity. The model takes the `to` values.
+    private func animateRoot(
         surfaceID: UInt64,
-        duration: Double,
-        onFinish: @escaping @MainActor (PresentationCompletionResult) -> Void
+        from: (origin: GeometryPoint, scale: GeometryPoint, opacity: Double),
+        to: (origin: GeometryPoint, scale: GeometryPoint, opacity: Double),
+        spring: WindowSpring, token: UInt64
     ) throws {
         guard let context = contexts[surfaceID], let scene = scenes[surfaceID],
             let root = context.layers[scene.rootLayer]
-        else {
-            onFinish(.cancelled)
-            return
-        }
-        let token = context.runtimeHost.presentationCompletions.register(onFinish)
-        let from = authoredLayouts[surfaceID]?.windowOpacity ?? 1
+        else { return }
         try context.transaction { transaction in
-            try transaction.setProperties(LayerPropertyUpdate(opacity: 0), for: root)
+            var update = LayerPropertyUpdate(
+                actionPolicy: .none, position: to.origin,
+                transform: GeometryTransform.scale(x: to.scale.x, y: to.scale.y))
+            update.opacity = to.opacity
+            try transaction.setProperties(update, for: root)
+            try Self.addSprings(
+                [
+                    (.positionX, from.origin.x, to.origin.x),
+                    (.positionY, from.origin.y, to.origin.y),
+                    (.opacity, from.opacity, to.opacity),
+                ], spring: spring, token: token, to: root, transaction: &transaction)
             try transaction.add(
-                .scalar(
-                    keyPath: .opacity, from: from, to: 0, duration: duration,
-                    curve: .bezier(Self.smoothstep), completionToken: token.rawValue),
+                .transform(
+                    from: .scale(x: from.scale.x, y: from.scale.y),
+                    to: .scale(x: to.scale.x, y: to.scale.y), duration: 0,
+                    curve: .spring(
+                        stiffness: spring.stiffness, damping: spring.damping,
+                        mass: spring.mass, initialVelocity: 0),
+                    completionToken: token),
                 to: root)
-        }
-        motionStates[surfaceID, default: WindowMotionState()].opacityFading = true
-        if var layout = authoredLayouts[surfaceID] {
-            layout = AuthoredWindowLayout(
-                frame: layout.frame, backingFrame: layout.backingFrame,
-                chromeInsets: layout.chromeInsets, chromeFocused: layout.chromeFocused,
-                windowOpacity: 0, overlayOpacity: layout.overlayOpacity)
-            authoredLayouts[surfaceID] = layout
         }
     }
 
-    /// `3t² − 2t³` as a cubic Bézier timing function.
-    private static let smoothstep = BezierCurve(1.0 / 3.0, 0, 2.0 / 3.0, 1)
+    /// The root's origin when it shows `frame` scaled by `scale` about the
+    /// frame's center.
+    private static func origin(
+        of frame: GeometryRect, scaledAboutCenterBy scale: Double
+    ) -> GeometryPoint {
+        GeometryPoint(
+            x: frame.x + frame.width * (1 - scale) / 2,
+            y: frame.y + frame.height * (1 - scale) / 2)
+    }
+
+    /// The scale an opening or departing window shows at its far end.
+    private static let presenceScale = 0.95
+
+    /// A window that maps fades in from transparent and scales up from 0.95
+    /// about its center, on `spring`.
+    package func opened(surfaceID: UInt64, spring: WindowSpring) throws {
+        guard let context = contexts[surfaceID], let frame = authoredLayouts[surfaceID]?.frame
+        else { return }
+        let token = effectCompletion(surfaceID: surfaceID, context: context)
+        let scale = Self.presenceScale
+        try animateRoot(
+            surfaceID: surfaceID,
+            from: (
+                Self.origin(of: frame, scaledAboutCenterBy: scale),
+                GeometryPoint(x: scale, y: scale), 0
+            ),
+            to: (GeometryPoint(x: frame.x, y: frame.y), GeometryPoint(x: 1, y: 1), 1),
+            spring: spring, token: token)
+    }
+
+    /// Scale and fade the window into `target`, ending its frame motion.
+    /// `onFinish` runs once the animation ends, for the caller to detach the
+    /// window.
+    package func minimize(
+        surfaceID: UInt64, toward target: GeometryRect, spring: WindowSpring,
+        onFinish: @escaping @MainActor () -> Void
+    ) throws {
+        guard let context = contexts[surfaceID],
+            let frame = presentedFrame(surfaceID: surfaceID)
+        else {
+            onFinish()
+            return
+        }
+        try endFrameMotion(surfaceID: surfaceID, at: frame)
+        let token = effectCompletion(surfaceID: surfaceID, context: context, then: onFinish)
+        let scale = GeometryPoint(
+            x: target.width / max(1, frame.width), y: target.height / max(1, frame.height))
+        try animateRoot(
+            surfaceID: surfaceID,
+            from: (GeometryPoint(x: frame.x, y: frame.y), GeometryPoint(x: 1, y: 1), 1),
+            to: (GeometryPoint(x: target.x, y: target.y), scale, 0),
+            spring: spring, token: token)
+    }
+
+    /// The reverse of `minimize`: the window grows out of `source` back to its
+    /// frame.
+    package func restore(
+        surfaceID: UInt64, from source: GeometryRect, spring: WindowSpring
+    ) throws {
+        guard let context = contexts[surfaceID], let frame = authoredLayouts[surfaceID]?.frame
+        else { return }
+        let token = effectCompletion(surfaceID: surfaceID, context: context)
+        let scale = GeometryPoint(
+            x: source.width / max(1, frame.width), y: source.height / max(1, frame.height))
+        try animateRoot(
+            surfaceID: surfaceID,
+            from: (GeometryPoint(x: source.x, y: source.y), scale, 0),
+            to: (GeometryPoint(x: frame.x, y: frame.y), GeometryPoint(x: 1, y: 1), 1),
+            spring: spring, token: token)
+    }
+
+    /// End the window's frame motion at `frame`, which becomes its model.
+    package func endFrameMotion(surfaceID: UInt64, at frame: GeometryRect) throws {
+        guard let layout = authoredLayouts[surfaceID] else { return }
+        try applyLayout(
+            surfaceID: surfaceID, frame: frame, backingFrame: layout.backingFrame,
+            chromeInsets: layout.chromeInsets, chromeFocused: layout.chromeFocused,
+            transition: .immediate)
+    }
+
+    /// Turn the window's scene into a departing scene: it leaves the surface's
+    /// identity, keeps its layers over the snapshot already covering its
+    /// content, and fades out while scaling to 0.95 about its center on
+    /// `spring`. Returns the departing scene's key, the id `setWindowOrder`
+    /// and `surfaceDestroyed` take for it; `onFinish` runs with that key once
+    /// the fade ends.
+    package func depart(
+        surfaceID: UInt64, spring: WindowSpring,
+        onFinish: @escaping @MainActor (UInt64) -> Void
+    ) throws -> UInt64? {
+        guard let context = contexts[surfaceID], scenes[surfaceID] != nil,
+            let frame = presentedFrame(surfaceID: surfaceID)
+        else { return nil }
+        try endFrameMotion(surfaceID: surfaceID, at: frame)
+        let key = nextDepartingKey
+        nextDepartingKey &+= 1
+        contexts[key] = contexts.removeValue(forKey: surfaceID)
+        scenes[key] = scenes.removeValue(forKey: surfaceID)
+        hostingBySurface[key] = hostingBySurface.removeValue(forKey: surfaceID)
+        authoredLayouts[key] = authoredLayouts.removeValue(forKey: surfaceID)
+        motionStates[key] = motionStates.removeValue(forKey: surfaceID)
+        if let order = lastWindowOrder {
+            let renamed = order.map { $0 == surfaceID ? key : $0 }
+            try setWindowOrder(renamed)
+        }
+        let token = effectCompletion(surfaceID: key, context: context) { onFinish(key) }
+        let scale = Self.presenceScale
+        try animateRoot(
+            surfaceID: key,
+            from: (GeometryPoint(x: frame.x, y: frame.y), GeometryPoint(x: 1, y: 1), 1),
+            to: (
+                Self.origin(of: frame, scaledAboutCenterBy: scale),
+                GeometryPoint(x: scale, y: scale), 0
+            ),
+            spring: spring, token: token)
+        return key
+    }
 
     /// Begin a tiling content crossfade: create a transient snapshot-overlay layer (a
     /// sibling above the backing under `content`) showing the frozen pre-tile snapshot,
@@ -695,7 +906,8 @@ package final class WindowSceneAuthor {
                     viewport: GeometrySize(width: viewport.width, height: viewport.height))
             }
             motionStates[surfaceID, default: WindowMotionState()].snapshot = capture
-            authoredLayouts[surfaceID] = nil
+            motionStates[surfaceID]?.snapshotDissolving = false
+            motionStates[surfaceID]?.overlayStale = true
         } catch {
             throw .failed
         }
@@ -722,31 +934,39 @@ package final class WindowSceneAuthor {
             scene.overlaySnapshotLayer = nil
             scenes[surfaceID] = scene
             motionStates[surfaceID]?.snapshot = nil
-            authoredLayouts[surfaceID] = nil
+            motionStates[surfaceID]?.snapshotDissolving = false
+            motionStates[surfaceID]?.overlayStale = true
         } catch {
             throw .failed
         }
     }
 
-    /// Fade the snapshot overlay into the live buffer beneath it with `spring`.
-    /// Its model opacity becomes zero at once; `onFinish` runs once, with the
-    /// fade's terminal result, after its last frame presents.
+    /// Dissolve the snapshot overlay into the live content beneath it on
+    /// `spring`, then remove it. `onFinish` runs once the overlay is gone, for
+    /// the caller to release the snapshot.
     package func dissolveSnapshot(
         surfaceID: UInt64,
         spring: WindowSpring,
-        onFinish: @escaping @MainActor (PresentationCompletionResult) -> Void
+        onFinish: @escaping @MainActor () -> Void
     ) throws {
         guard let context = contexts[surfaceID], let scene = scenes[surfaceID],
-            let overlayID = scene.overlaySnapshotLayer, let overlay = context.layers[overlayID]
-        else {
-            onFinish(.cancelled)
-            return
+            let overlayID = scene.overlaySnapshotLayer, let overlay = context.layers[overlayID],
+            motionStates[surfaceID]?.snapshotDissolving != true
+        else { return }
+        let token = effectCompletion(surfaceID: surfaceID, context: context) {
+            [weak self] in
+            guard let self else { return }
+            // A newer capture replaced the overlay this dissolve faded.
+            if self.scenes[surfaceID]?.overlaySnapshotLayer == overlayID {
+                try? self.endContentCrossfade(surfaceID: surfaceID)
+            }
+            onFinish()
         }
-        let token = context.runtimeHost.presentationCompletions.register(onFinish)
+        motionStates[surfaceID]?.snapshotDissolving = true
         try context.transaction { transaction in
             try transaction.setProperties(LayerPropertyUpdate(opacity: 0), for: overlay)
             try Self.addSprings(
-                [(.opacity, 1, 0)], spring: spring, token: token.rawValue, to: overlay,
+                [(.opacity, 1, 0)], spring: spring, token: token, to: overlay,
                 transaction: &transaction)
         }
     }
@@ -955,7 +1175,6 @@ package final class WindowSceneAuthor {
         backingFrame: GeometryRect?,
         chromeInsets: WindowEdgeInsets,
         chromeFocused: Bool,
-        windowOpacity: Double,
         overlayOpacity: Double,
         motion: GeometryMotion,
         scene: inout WindowScene,
@@ -980,8 +1199,9 @@ package final class WindowSceneAuthor {
         // true size. A decorated window also gets a hairline border — the visible
         // window outline.
         if let root = context.layers[scene.rootLayer] {
+            // The root's transform and opacity belong to the open, minimize,
+            // and close effects.
             var update = LayerPropertyUpdate.decomposedFrame(frame, actionPolicy: .none)
-            update.transform = GeometryTransform.identity
             update.shadow = Self.defaultWindowShadow
             update.cornerRadii = Self.windowCornerRadii
             let border: BorderEdge =
@@ -992,7 +1212,6 @@ package final class WindowSceneAuthor {
             update.borderRight = border
             update.borderBottom = border
             update.borderLeft = border
-            update.opacity = windowOpacity
             try transaction.setProperties(update, for: root)
             switch motion {
             case .none: break

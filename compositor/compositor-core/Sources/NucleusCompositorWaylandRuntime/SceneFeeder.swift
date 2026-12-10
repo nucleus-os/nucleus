@@ -1,22 +1,18 @@
-// The scene feeder: the per-frame + per-event bridge from the authoritative
-// Swift window model (`NucleusCompositorServer`) to the scene author
-// (`WindowSceneAuthor` in `NucleusCompositorWindowScene`). This is the live,
-// sole scene authority for managed windows.
+// The scene feeder: the bridge from the authoritative Swift window model
+// (`NucleusCompositorServer`) to the scene author (`WindowSceneAuthor` in
+// `NucleusCompositorWindowScene`). This is the live, sole scene authority for
+// managed windows.
 //
-// Division of labor: the feeder is a policy→scene translator — it knows
-// the window model, not layers; the author knows layers, not the model. The author
-// owns every layer-id allocation and the compositor-root hosting; the feeder only
-// supplies which windows exist, their back-to-front order, geometry, and the
-// snapshot handle owned by the current model transition. The feeder holds no
-// layer ids and never owns renderer resources independently of that transition.
-//
-// Lifecycle hooks (`windowMapped`/`windowUnmapped`/`surfaceContent`) are called by
-// `RouterWindowDriver`; `authorFrame` is called once per output per frame by the
-// compositor loop through `WaylandRuntime.authorSceneFrame`, Swift-direct. It
-// authors each window's model layout from the Swift model — the model frame and
-// tile motion (`Window.presentationActor`) and the committed buffer geometry
-// (`Window.committedBufferSize`/`contentOffsetInSlot`) — and hands motion to the
-// renderer as layer springs and fades.
+// The feeder knows the window model, not layers; the author knows layers, not
+// the model. The feeder translates driver and model events into author
+// events: a window opened, closed, minimized, or restored; its frame changed,
+// at once or animated; its client's content landed for a resize; the window
+// order changed. Lifecycle events reach the author when they happen. Frame,
+// layout, visibility, and order changes accumulate in the model, and `flush()`
+// publishes them at the frame, after the latch applies ready layout
+// transactions. Nothing re-authors a window every frame: the author issues a
+// layer transaction only for what changed, and motion is layer animation the
+// renderer evaluates at each output's target.
 
 import Glibc
 internal import NucleusCompositorServer
@@ -31,37 +27,45 @@ import struct NucleusTypes.BufferPixelSize
 
 @MainActor
 final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
-    struct PresentedWindow: Sendable, Equatable {
-        let windowID: UInt64
-        let surfaceID: UInt32
-        let source: UInt32
-        /// The model frame, which input hit-tests.
-        let frame: PresentationRect
-        /// What the window's layers may cover while a motion eases them.
-        let extent: PresentationRect
-    }
+    /// The tiling spring: critically damped at 26 rad/s, which settles a
+    /// typical move in about a quarter second. Every window motion and effect
+    /// runs on it.
+    static let spring = WindowSpring(mass: 1, stiffness: 676, damping: 52)
 
-    struct TransitionMetrics: Sendable, Equatable {
-        var acceptedRemovals: UInt64 = 0
-        var snapshotRetirements: UInt64 = 0
+    /// A closed window's scene, fading out over a snapshot of its content.
+    private struct Departure {
+        let snapshotHandle: UInt64?
+        let outputID: UInt64?
     }
 
     /// The live scene author (the installed `WindowSceneHost` conformer). The
-    /// feeder calls it directly, Swift→Swift, with no cross-language hop. The author owns
-    /// every layer id + the compositor-root hosting; the feeder supplies only the
-    /// surface id, geometry, content, and order.
+    /// feeder calls it directly, Swift→Swift. The author owns every layer id and
+    /// the compositor-root hosting; the feeder supplies only the surface id,
+    /// geometry, content, and order.
     private let author: WindowSceneAuthor
     private unowned let host: RouterHost
     private var server: NucleusCompositorServer { host.server }
     private let injectedRenderService: (any CompositorRenderService)?
     private var reportedAuthorFailures: Set<String> = []
-    /// Front-to-back input geometry from the same samples successfully authored
-    /// for each output. Input never re-samples the presentation animation.
-    private var presentedWindowsByOutput: [UInt64: [PresentedWindow]] = [:]
-    private var pendingWindowsByOutput: [UInt64: [PresentedWindow]] = [:]
-    private(set) var transitionMetrics = TransitionMetrics()
 
-    /// Resolves router surfaces by wire id so the per-frame walk can push output
+    /// Departing scenes by their author key.
+    private var departures: [UInt64: Departure] = [:]
+    /// Departures whose animation completed within the commit that began it.
+    private var departedEarly: Set<UInt64> = []
+    /// Snapshots covering a window's content through a resize, by root
+    /// surface id, until they dissolve into the client's new content.
+    private var resizeSnapshots: [UInt32: UInt64] = [:]
+    /// Windows mapped since the last flush, which open with a fade.
+    private var opening: Set<WindowID> = []
+    /// Minimized windows still animating out, by window id, with their root
+    /// surface: they stay in the order until the animation ends.
+    private var minimizing: [WindowID: UInt32] = [:]
+    /// The windows that were minimized at the last flush.
+    private var wereMinimized: Set<WindowID> = []
+    /// The order last published, departing scenes included.
+    private var publishedOrder: [UInt64] = []
+
+    /// Resolves router surfaces by wire id so the flush can push output
     /// membership (`wl_surface.enter`/`leave` + preferred scale) directly to the
     /// surface model. Weak: the runtime owns the compositor.
     weak var compositor: WlCompositor?
@@ -78,65 +82,6 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
 
     private var renderService: (any CompositorRenderService)? {
         injectedRenderService ?? server.renderService
-    }
-
-    func presentedWindows(atX x: Double, y: Double) -> [PresentedWindow] {
-        let layout = server.layout
-        let output = layout.displays.first { display in
-            let rect = display.logicalRect
-            return x >= Double(rect.x) && x < Double(rect.x + rect.width)
-                && y >= Double(rect.y) && y < Double(rect.y + rect.height)
-        }
-        guard let output else { return [] }
-        return presentedWindowsByOutput[output.id] ?? []
-    }
-
-    /// Geometry that actually reached a completed presentation. Input must not
-    /// resample an animation ahead of what is currently on glass.
-    func presentedWindow(surfaceID: UInt32) -> PresentedWindow? {
-        for windows in presentedWindowsByOutput.values {
-            if let window = windows.first(where: { $0.surfaceID == surfaceID }) { return window }
-        }
-        return nil
-    }
-
-    func presentedWindow(windowID: UInt64) -> PresentedWindow? {
-        for windows in presentedWindowsByOutput.values {
-            if let window = windows.first(where: { $0.windowID == windowID }) { return window }
-        }
-        return nil
-    }
-
-    /// Geometry authored for the frame currently being evaluated. Direct scanout
-    /// eligibility must use this snapshot, not independently sample the animation.
-    func pendingWindow(surfaceID: UInt32, outputID: UInt64) -> PresentedWindow? {
-        pendingWindowsByOutput[outputID]?.first { $0.surfaceID == surfaceID }
-    }
-
-    /// The window surfaces the frame authored for `outputID` shows there:
-    /// each authored window — visible in the scene, and a lock surface while
-    /// the session is locked — whose presented frame overlaps the output and
-    /// that no fullscreen window above it covers.
-    func shownRootSurfaceIDs(outputID: UInt64) -> Set<UInt32> {
-        guard let windows = pendingWindowsByOutput[outputID],
-            let output = server.layout.display(id: outputID)
-        else { return [] }
-        let occluded = server.fullscreenOccludedWindowIDs()
-        let rect = output.logicalRect
-        var shown: Set<UInt32> = []
-        for window in windows where !occluded.contains(window.windowID) {
-            let frame = window.extent
-            let overlap = Self.overlapArea(
-                x: frame.x, y: frame.y, w: frame.w, h: frame.h,
-                rx: rect.x, ry: rect.y, rw: rect.width, rh: rect.height)
-            if overlap > 0 { shown.insert(window.surfaceID) }
-        }
-        return shown
-    }
-
-    func outputPresented(_ outputID: UInt64) {
-        guard let pending = pendingWindowsByOutput.removeValue(forKey: outputID) else { return }
-        presentedWindowsByOutput[outputID] = pending
     }
 
     @discardableResult
@@ -156,11 +101,84 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         }
     }
 
-    /// A window's surface mapped: create its scene tree (self-allocating
-    /// `surfaceAttached`, which also hosts it beneath the compositor root) and
-    /// publish any content imported before the role's map callback. Wayland latches
-    /// scene content before role state, so first-map content must land as part of
-    /// this operation rather than waiting for a second client commit.
+    // MARK: - Queries
+
+    /// What the window's layers may cover: its frame, widened while a frame
+    /// motion runs to everything the motion sweeps.
+    func extent(of window: Window) -> WindowRect {
+        let frame = window.frame
+        guard window.surfaceObjectId != 0,
+            let swept = author.motionExtent(surfaceID: UInt64(window.surfaceObjectId))
+        else { return frame }
+        let minX = min(frame.x, swept.x)
+        let minY = min(frame.y, swept.y)
+        let maxX = max(frame.x + Double(frame.width), swept.x + swept.width)
+        let maxY = max(frame.y + Double(frame.height), swept.y + swept.height)
+        return WindowRect(
+            x: minX, y: minY, width: UInt32((maxX - minX).rounded(.up)),
+            height: UInt32((maxY - minY).rounded(.up)))
+    }
+
+    /// Where the window's frame shows on screen: its presented values while a
+    /// motion runs, else its frame.
+    func presentedFrame(of window: Window) -> WindowRect {
+        guard window.surfaceObjectId != 0,
+            let presented = author.presentedFrame(surfaceID: UInt64(window.surfaceObjectId))
+        else { return window.frame }
+        return WindowRect(
+            x: presented.x, y: presented.y,
+            width: UInt32(max(1, presented.width.rounded())),
+            height: UInt32(max(1, presented.height.rounded())))
+    }
+
+    /// Whether any of the window's motions or effects is in flight.
+    func isAnimating(_ window: Window) -> Bool {
+        window.surfaceObjectId != 0
+            && author.isAnimating(surfaceID: UInt64(window.surfaceObjectId))
+    }
+
+    /// The windows in the scene, back to front: mapped and visible ones, and
+    /// minimized ones still animating out. While the session is locked, only
+    /// lock surfaces. The author-time lock filter is an efficiency measure; the
+    /// render-time locked composition (`lockSurfaceContexts`) is the boundary.
+    private func sceneWindows() -> [Window] {
+        let locked = host.sessionLockGate.isActive()
+        return server.windows.windows.filter {
+            $0.surfaceObjectId != 0
+                && ($0.visibleInScene() || minimizing[$0.id] != nil)
+                && (!locked || $0.source == .lock)
+        }
+    }
+
+    /// The window surfaces a frame of `outputID` shows: each scene-visible
+    /// window that covers the output and that no fullscreen window above it
+    /// covers.
+    func shownRootSurfaceIDs(outputID: UInt64) -> Set<UInt32> {
+        guard let output = server.layout.display(id: outputID) else { return [] }
+        let occluded = server.fullscreenOccludedWindowIDs()
+        let locked = host.sessionLockGate.isActive()
+        let rect = output.logicalRect
+        var shown: Set<UInt32> = []
+        for window in server.windows.windows
+        where window.surfaceObjectId != 0 && window.visibleInScene()
+            && (!locked || window.source == .lock) && !occluded.contains(window.id)
+        {
+            let extent = extent(of: window)
+            let overlap = Self.overlapArea(
+                x: extent.x, y: extent.y, w: Double(extent.width), h: Double(extent.height),
+                rx: rect.x, ry: rect.y, rw: rect.width, rh: rect.height)
+            if overlap > 0 { shown.insert(window.surfaceObjectId) }
+        }
+        return shown
+    }
+
+    // MARK: - Lifecycle events
+
+    /// A window's surface mapped: create its scene tree, hosted beneath the
+    /// compositor root, and publish content imported before the role's map
+    /// callback. Wayland latches scene content before role state, so first-map
+    /// content lands as part of this operation. An application window opens
+    /// with a fade at the next flush.
     func windowMapped(
         surfaceID: UInt32,
         x: Double,
@@ -181,237 +199,338 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                     contentSample: sample)
             }
         }
+        if let window = server.windows.window(bySurfaceObjectId: surfaceID),
+            Self.isApplicationWindow(window)
+        {
+            opening.insert(window.id)
+        }
     }
 
-    /// Tear a window scene down immediately. Normal app-window unmap/close first
-    /// goes through `beginClosing`; this is the failure, security, and special-
-    /// surface path.
+    /// Tear a window scene down at once: the failure, security, and special-
+    /// surface path. A closing application window departs instead.
     func windowUnmapped(surfaceID: UInt32) {
+        releaseResizeSnapshot(surfaceID: surfaceID)
         authoring("destroy window", surfaceID: UInt64(surfaceID)) {
             try author.surfaceDestroyed(surfaceID: UInt64(surfaceID))
         }
     }
 
-    /// Capture the accepted live content, atomically replace any old overlay,
-    /// install the new model generation, and request the tile: its spring
-    /// starts once the client's buffer at the new size lands, or at the
-    /// response deadline. Capture is synchronous and renderer-owned, so a
-    /// client-content replacement after this call cannot mutate the transition
-    /// image.
-    func beginTileTransition(
-        window: Window,
-        finalRect: PresentationRect,
-        slotGeneration: UInt64,
-        iosurfaceID explicitIOSurfaceID: UInt32? = nil
-    ) {
-        guard window.requestTileMotion(finalRect: finalRect, slotGeneration: slotGeneration)
-        else { return }
+    /// A window closed or unmapped. Its scene departs: the author keeps its
+    /// layers over a snapshot of its last content, fades them out while
+    /// scaling them to 0.95, and removes them when the animation ends. The
+    /// snapshot is taken while the client's content is still registered.
+    /// Returns false, changing nothing, when no departure is possible; the
+    /// caller then tears the scene down with `windowUnmapped`.
+    @discardableResult
+    func windowClosed(_ window: Window, iosurfaceID explicitIOSurfaceID: UInt32? = nil) -> Bool {
+        let surfaceID = window.surfaceObjectId
+        guard window.source == .xdg || window.source == .xwayland,
+            surfaceID != 0, window.visibleInScene(),
+            author.scene(for: UInt64(surfaceID)) != nil
+        else { return false }
+        let iosurfaceID =
+            explicitIOSurfaceID ?? compositor?.surface(id: surfaceID)?.renderIosurfaceId ?? 0
+        let snapshot =
+            iosurfaceID != 0
+            ? renderService?.captureSurfaceSnapshot(iosurfaceID: iosurfaceID) : nil
+        if let snapshot {
+            guard
+                authoring(
+                    "cover closing window", surfaceID: UInt64(surfaceID),
+                    {
+                        try author.beginContentCrossfade(
+                            surfaceID: UInt64(surfaceID), snapshotHandle: snapshot.handle)
+                    })
+            else {
+                renderService?.releaseSnapshot(snapshot.handle)
+                return false
+            }
+            releaseResizeSnapshot(surfaceID: surfaceID, overlayReplaced: true)
+        }
+        // The departing scene shows only the snapshot: stop retaining the
+        // client's live buffer.
+        surfaceContentDetached(surfaceID: surfaceID)
+        var key: UInt64?
+        let departed = authoring("depart window", surfaceID: UInt64(surfaceID)) {
+            key = try author.depart(surfaceID: UInt64(surfaceID), spring: Self.spring) {
+                [weak self] key in
+                guard let self else { return }
+                if self.departures[key] == nil {
+                    self.departedEarly.insert(key)
+                } else {
+                    self.removeDeparture(key)
+                }
+            }
+        }
+        guard departed, let key else {
+            if let snapshot { renderService?.releaseSnapshot(snapshot.handle) }
+            return false
+        }
+        departures[key] = Departure(
+            snapshotHandle: snapshot?.handle, outputID: window.currentOutputID)
+        publishedOrder = publishedOrder.map { $0 == UInt64(surfaceID) ? key : $0 }
+        opening.remove(window.id)
+        minimizing[window.id] = nil
+        if departedEarly.remove(key) != nil { removeDeparture(key) }
         RenderBridge.requestFrame(server: server, forWindowID: window.id)
-        guard window.surfaceObjectId != 0,
-            let service = renderService,
-            let iosurfaceID = explicitIOSurfaceID
-                ?? compositor?.surface(
-                    id: window.surfaceObjectId)?.renderIosurfaceId,
-            iosurfaceID != 0,
-            let snapshot = service.captureSurfaceSnapshot(
-                iosurfaceID: iosurfaceID)
-        else { return }
+        return true
+    }
 
-        let surfaceID = UInt64(window.surfaceObjectId)
+    private func removeDeparture(_ key: UInt64) {
+        guard let departure = departures.removeValue(forKey: key) else { return }
+        authoring("remove departed window", surfaceID: key) {
+            try author.surfaceDestroyed(surfaceID: key)
+        }
+        if let handle = departure.snapshotHandle { renderService?.releaseSnapshot(handle) }
+        publishedOrder.removeAll { $0 == key }
+    }
+
+    /// Cover the window's content with a snapshot before a configure asks its
+    /// client for a new size. The GPU copy is recorded into the next
+    /// submission. When the resize lands the snapshot scales with the frame
+    /// from where it was captured and dissolves into the client's new content.
+    func captureForResize(_ window: Window) {
+        let surfaceID = window.surfaceObjectId
+        guard surfaceID != 0, window.visibleInScene(),
+            author.scene(for: UInt64(surfaceID)) != nil,
+            let service = renderService,
+            let iosurfaceID = compositor?.surface(id: surfaceID)?.renderIosurfaceId,
+            iosurfaceID != 0,
+            let snapshot = service.captureSurfaceSnapshot(iosurfaceID: iosurfaceID)
+        else { return }
         guard
             authoring(
-                "begin tile crossfade", surfaceID: surfaceID,
+                "cover resizing window", surfaceID: UInt64(surfaceID),
                 {
                     try author.beginContentCrossfade(
-                        surfaceID: surfaceID,
-                        snapshotHandle: snapshot.handle)
+                        surfaceID: UInt64(surfaceID), snapshotHandle: snapshot.handle)
                 })
         else {
             service.releaseSnapshot(snapshot.handle)
             return
         }
-
-        let installed = window.installTileCrossfade(
-            snapshotHandle: snapshot.handle)
-        Trace.plot(
-            "swift.compositor.transition_generation",
-            installed.generation)
-        if let replaced = installed.replaced {
-            service.releaseSnapshot(replaced.snapshotHandle)
-            transitionMetrics.snapshotRetirements &+= 1
-            Trace.plot(
-                "swift.compositor.transition_snapshot_retirements",
-                transitionMetrics.snapshotRetirements)
-        }
+        releaseResizeSnapshot(surfaceID: surfaceID, overlayReplaced: true)
+        resizeSnapshots[surfaceID] = snapshot.handle
     }
 
-    /// Begin a frozen closing presentation before the client IOSurface is
-    /// detached. Returns false when no safe snapshot could be installed, in which
-    /// case the caller must perform immediate topology teardown.
-    @discardableResult
-    func beginClosing(
-        window: Window,
-        iosurfaceID explicitIOSurfaceID: UInt32? = nil,
-        destroyWindowOnCompletion: Bool
-    ) -> Bool {
-        if window.hasActiveClosingFade() {
-            if destroyWindowOnCompletion {
-                window.requireWindowDestructionAfterClosing()
+    /// The client's content for the window's new frame landed: the snapshot
+    /// covering the old content dissolves into it on the tiling spring.
+    func contentLanded(_ window: Window) {
+        let surfaceID = window.surfaceObjectId
+        guard let handle = resizeSnapshots[surfaceID] else { return }
+        authoring("dissolve resize snapshot", surfaceID: UInt64(surfaceID)) {
+            try author.dissolveSnapshot(surfaceID: UInt64(surfaceID), spring: Self.spring) {
+                [weak self] in
+                guard let self, self.resizeSnapshots[surfaceID] == handle else { return }
+                self.resizeSnapshots[surfaceID] = nil
+                self.renderService?.releaseSnapshot(handle)
             }
-            return true
-        }
-        guard window.visibleInScene(),
-            window.source == .xdg || window.source == .xwayland,
-            window.surfaceObjectId != 0,
-            let service = renderService
-        else { return false }
-        let iosurfaceID =
-            explicitIOSurfaceID
-            ?? compositor?.surface(id: window.surfaceObjectId)?.renderIosurfaceId
-            ?? 0
-        guard iosurfaceID != 0,
-            let snapshot = service.captureSurfaceSnapshot(
-                iosurfaceID: iosurfaceID)
-        else { return false }
-
-        let surfaceID = UInt64(window.surfaceObjectId)
-        guard
-            authoring(
-                "begin closing fade", surfaceID: surfaceID,
-                {
-                    try author.beginContentCrossfade(
-                        surfaceID: surfaceID,
-                        snapshotHandle: snapshot.handle)
-                })
-        else {
-            service.releaseSnapshot(snapshot.handle)
-            return false
-        }
-
-        let installed = window.installClosingFade(
-            snapshotHandle: snapshot.handle,
-            destroyWindowOnCompletion: destroyWindowOnCompletion)
-        Trace.plot(
-            "swift.compositor.transition_generation",
-            installed.generation)
-        if let replaced = installed.replaced {
-            service.releaseSnapshot(replaced.snapshotHandle)
-            transitionMetrics.snapshotRetirements &+= 1
-            Trace.plot(
-                "swift.compositor.transition_snapshot_retirements",
-                transitionMetrics.snapshotRetirements)
-        }
-        RenderBridge.requestFrame(server: server, forWindowID: window.id)
-        return true
-    }
-
-    /// Cancel a close because the same protocol object mapped again. The retained
-    /// scene stays attached; only the overlay resource and transition generation
-    /// are retired.
-    func cancelClosingForRemap(window: Window) {
-        guard window.hasActiveClosingFade() else { return }
-        _ = finishTransition(window: window, preserveScene: true)
-    }
-
-    /// Security transition: no non-lock snapshot may remain retained after the
-    /// lock gate activates. Mapped tile transitions keep their ordinary scene;
-    /// closing scenes are removed immediately.
-    func cancelTransitionsForSessionLock() {
-        for window in server.windows.windows
-        where window.source != .lock && window.presentationActor.transition != nil {
-            window.presentationActor.cancelTileMotion()
-            _ = finishTransition(
-                window: window,
-                preserveScene: !window.hasActiveClosingFade())
         }
     }
 
-    /// An output that owned the transition clock disappeared. Tile overlays are
-    /// cancelled and closing scenes complete immediately so no transition waits
-    /// forever for a presentation timestamp that can no longer arrive.
+    /// Release the window's resize snapshot. Unless a newer overlay already
+    /// replaced it, its overlay is removed too.
+    private func releaseResizeSnapshot(surfaceID: UInt32, overlayReplaced: Bool = false) {
+        guard let handle = resizeSnapshots.removeValue(forKey: surfaceID) else { return }
+        if !overlayReplaced {
+            authoring("remove resize snapshot", surfaceID: UInt64(surfaceID)) {
+                try author.endContentCrossfade(surfaceID: UInt64(surfaceID))
+            }
+        }
+        renderService?.releaseSnapshot(handle)
+    }
+
+    /// Direct manipulation takes the window: its frame motion stops at what it
+    /// presents, and any resize snapshot dissolves.
+    func endMotion(_ window: Window, at frame: WindowRect) {
+        let surfaceID = window.surfaceObjectId
+        guard surfaceID != 0 else { return }
+        authoring("end window motion", surfaceID: UInt64(surfaceID)) {
+            try author.endFrameMotion(
+                surfaceID: UInt64(surfaceID),
+                at: GeometryRect(
+                    x: frame.x, y: frame.y, width: Double(frame.width),
+                    height: Double(frame.height)))
+        }
+        contentLanded(window)
+    }
+
+    /// Security transition: no non-lock snapshot may stay retained once the
+    /// lock gate activates. Departing scenes are removed and resize overlays
+    /// end at once.
+    func sessionLocked() {
+        for key in departures.keys.sorted() { removeDeparture(key) }
+        for windowID in minimizing.keys.sorted() {
+            minimizing[windowID] = nil
+        }
+        for surfaceID in resizeSnapshots.keys.sorted() {
+            releaseResizeSnapshot(surfaceID: surfaceID)
+        }
+    }
+
+    /// An output went away: the departing scenes on it are removed at once.
     func outputRemoved(_ outputID: UInt64) {
-        for window in server.windows.windows
-        where window.currentOutputID == outputID
-            && window.presentationActor.transition != nil
-        {
-            window.presentationActor.cancelTileMotion()
-            _ = finishTransition(
-                window: window,
-                preserveScene: !window.hasActiveClosingFade())
+        for (key, departure) in departures where departure.outputID == outputID {
+            removeDeparture(key)
         }
-        presentedWindowsByOutput[outputID] = nil
-        pendingWindowsByOutput[outputID] = nil
     }
 
-    /// Tear down retained scene state while the renderer service is still alive.
-    /// Compositor shutdown calls this before renderer shutdown so snapshot handles
-    /// are retired through their normal owner instead of being orphaned by process
-    /// teardown order.
+    /// Tear down retained scene state while the renderer service is still
+    /// alive. Compositor shutdown calls this before renderer shutdown so
+    /// snapshot handles retire through their owner.
     func shutdown() {
-        let windows = server.windows.windows
-        for window in windows {
-            window.presentationActor.cancelTileMotion()
-            if window.presentationActor.transition != nil {
-                _ = finishTransition(
-                    window: window,
-                    preserveScene: false)
-            } else if window.surfaceObjectId != 0 {
-                windowUnmapped(
-                    surfaceID: window.surfaceObjectId)
+        for key in departures.keys.sorted() { removeDeparture(key) }
+        for window in server.windows.windows where window.surfaceObjectId != 0 {
+            windowUnmapped(surfaceID: window.surfaceObjectId)
+        }
+        for surfaceID in resizeSnapshots.keys.sorted() {
+            releaseResizeSnapshot(surfaceID: surfaceID)
+        }
+    }
+
+    // MARK: - The flush
+
+    /// Publish everything that changed since the last flush, at the frame:
+    /// each window's frame change with its motion, layout changes, minimize
+    /// and restore, open fades, the window order, and output membership.
+    func flush() {
+        Trace.zone("scene_feeder.flush", color: Trace.Color.blue) {
+            let focusedID = server.windows.focusedWindow?.id
+            var minimized: Set<WindowID> = []
+            for window in server.windows.windows {
+                let motion = window.takeFrameMotion()
+                let surfaceID = UInt64(window.surfaceObjectId)
+                guard surfaceID != 0 else { continue }
+                if window.mapped, window.minimized { minimized.insert(window.id) }
+                guard window.mapped, author.scene(for: surfaceID) != nil else { continue }
+                publishLayout(window, motion: motion, focused: window.id == focusedID)
+                if opening.remove(window.id) != nil {
+                    authoring("open window", surfaceID: surfaceID) {
+                        try author.opened(surfaceID: surfaceID, spring: Self.spring)
+                    }
+                }
+            }
+            for window in server.windows.windows where Self.isApplicationWindow(window) {
+                if minimized.contains(window.id), !wereMinimized.contains(window.id) {
+                    beginMinimize(window)
+                } else if !minimized.contains(window.id), wereMinimized.contains(window.id),
+                    window.visibleInScene()
+                {
+                    minimizing[window.id] = nil
+                    let surfaceID = UInt64(window.surfaceObjectId)
+                    authoring("restore window", surfaceID: surfaceID) {
+                        try author.restore(
+                            surfaceID: surfaceID, from: minimizeTarget(window), spring: Self.spring)
+                    }
+                }
+            }
+            wereMinimized = minimized
+            let windows = sceneWindows()
+            publishOrder(windows.map { UInt64($0.surfaceObjectId) })
+            for window in windows where window.visibleInScene() {
+                updateSurfaceMembership(window: window, extent: extent(of: window))
             }
         }
-        presentedWindowsByOutput.removeAll()
-        pendingWindowsByOutput.removeAll()
     }
 
-    /// Remove the currently-authored overlay/topology, then retire exactly the
-    /// matching model generation and renderer resource. Failed author commits
-    /// leave the model obligation live so the next frame can retry.
-    @discardableResult
-    private func finishTransition(
-        window: Window,
-        preserveScene: Bool
-    ) -> Bool {
-        guard let generation = window.activeTransitionGeneration(),
-            window.surfaceObjectId != 0
-        else { return true }
+    /// Author the window's layout from the model. A frame change carries its
+    /// motion; everything else sets the model and leaves a motion running.
+    private func publishLayout(_ window: Window, motion: WindowFrameMotion?, focused: Bool) {
         let surfaceID = UInt64(window.surfaceObjectId)
-        guard
-            authoring(
-                "end snapshot transition", surfaceID: surfaceID,
-                {
-                    try author.endContentCrossfade(surfaceID: surfaceID)
-                })
-        else { return false }
-        if !preserveScene {
-            guard
-                authoring(
-                    "remove closing scene", surfaceID: surfaceID,
-                    {
-                        try author.surfaceDestroyed(surfaceID: surfaceID)
-                    })
-            else { return false }
+        let transition: WindowLayoutTransition
+        switch motion {
+        case .animated?:
+            transition = .spring(Self.spring)
+        case .follow?:
+            transition =
+                author.motionExtent(surfaceID: surfaceID) != nil ? .spring(Self.spring) : .immediate
+        case .immediate?:
+            transition = .immediate
+        case nil:
+            transition = .model
         }
-        guard
-            let retirement = window.takePresentationTransition(
-                generation: generation)
-        else { return false }
-        transitionMetrics.acceptedRemovals &+= 1
-        Trace.plot(
-            "swift.compositor.transition_accepted_removals",
-            transitionMetrics.acceptedRemovals)
-        renderService?.releaseSnapshot(retirement.snapshotHandle)
-        transitionMetrics.snapshotRetirements &+= 1
-        Trace.plot(
-            "swift.compositor.transition_snapshot_retirements",
-            transitionMetrics.snapshotRetirements)
-        if retirement.wasClosing {
-            window.mapped = false
+        let frame = window.frame
+        let buffer = window.committedBufferSize
+        let offset = window.contentOffsetInSlot
+        let insets = window.chromeInsets
+        authoring("apply window layout", surfaceID: surfaceID) {
+            try author.applyLayout(
+                surfaceID: surfaceID,
+                frame: GeometryRect(
+                    x: frame.x, y: frame.y, width: Double(frame.width),
+                    height: Double(frame.height)),
+                // The full committed buffer, shifted by the negated geometry
+                // origin so the visible sub-rect aligns with the content viewport.
+                backingFrame: GeometryRect(
+                    x: offset.x, y: offset.y,
+                    width: max(1, buffer.w), height: max(1, buffer.h)),
+                chromeInsets: NucleusCompositorWindowScene.WindowEdgeInsets(
+                    top: insets.top, left: insets.left, bottom: insets.bottom,
+                    right: insets.right),
+                chromeFocused: focused,
+                transition: transition)
         }
-        if retirement.destroyWindow {
-            _ = server.destroyWindow(id: window.id)
+    }
+
+    /// Scale and fade a minimized window into its taskbar rectangle, else the
+    /// bottom center of its output; it leaves the order when the animation
+    /// ends.
+    private func beginMinimize(_ window: Window) {
+        let surfaceID = window.surfaceObjectId
+        let windowID = window.id
+        minimizing[windowID] = surfaceID
+        let target = minimizeTarget(window)
+        let animated = authoring("minimize window", surfaceID: UInt64(surfaceID)) {
+            try author.minimize(
+                surfaceID: UInt64(surfaceID), toward: target, spring: Self.spring
+            ) { [weak self] in
+                guard let self, self.minimizing[windowID] == surfaceID else { return }
+                self.minimizing[windowID] = nil
+                RenderBridge.requestFrame(server: self.server, forWindowID: windowID)
+            }
         }
-        return true
+        if !animated { minimizing[windowID] = nil }
+    }
+
+    /// Where a minimized window goes: the rectangle the shell set for it with
+    /// `zwlr_foreign_toplevel_handle_v1.set_rectangle`, else the bottom center
+    /// of its output.
+    private func minimizeTarget(_ window: Window) -> GeometryRect {
+        if let rectangle = window.minimizeRectangle,
+            let panel = server.windows.window(bySurfaceObjectId: rectangle.surfaceObjectId)
+        {
+            let content = panel.contentRect()
+            return GeometryRect(
+                x: content.x + Double(rectangle.x), y: content.y + Double(rectangle.y),
+                width: Double(max(1, rectangle.width)), height: Double(max(1, rectangle.height)))
+        }
+        let output =
+            window.currentOutputID.flatMap { server.layout.display(id: $0) }
+            ?? server.layout.displays.first
+        let rect = output?.logicalRect ?? LogicalRect(x: 0, y: 0, width: 1, height: 1)
+        return GeometryRect(
+            x: rect.x + rect.width / 2, y: rect.y + rect.height, width: 1, height: 1)
+    }
+
+    /// Publish the back-to-front order of `surfaceIDs`, keeping each departing
+    /// scene where it stood relative to the windows that remain.
+    private func publishOrder(_ surfaceIDs: [UInt64]) {
+        var order = surfaceIDs
+        for (index, key) in publishedOrder.enumerated() where departures[key] != nil {
+            let following = publishedOrder[(index + 1)...].first { order.contains($0) }
+            if let following, let position = order.firstIndex(of: following) {
+                order.insert(key, at: position)
+            } else {
+                order.append(key)
+            }
+        }
+        for key in departures.keys.sorted() where !order.contains(key) { order.append(key) }
+        publishedOrder = order
+        authoring("set window order") { try author.setWindowOrder(order) }
+    }
+
+    private static func isApplicationWindow(_ window: Window) -> Bool {
+        (window.source == .xdg || window.source == .xwayland) && window.isManagedAppWindow()
     }
 
     /// Repaint a window's traffic-light cluster (keyed by its root surface id) for a
@@ -544,21 +663,19 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         }
     }
 
-    /// Compute the displays `window`'s presented frame overlaps, update its router
-    /// surface's entered-output set (the surface owns the enter/leave diff + the
-    /// preferred-scale recompute), and record the dominant (largest-overlap) output
-    /// on a managed window — the Swift-side replacement for the substrate
-    /// `updateSurfaceOutputState` / `noteSurfaceOutput` affinity computation. A
-    /// layer-shell window keeps its pinned output (set at content publish).
-    private func updateSurfaceMembership(window: Window, x: Double, y: Double, w: Double, h: Double)
-    {
+    /// Compute the displays `extent` overlaps, update the window's router
+    /// surface's entered-output set (the surface owns the enter/leave diff and
+    /// the preferred-scale recompute), and record the dominant (largest-overlap)
+    /// output on a managed window. A layer-shell window keeps its pinned output.
+    private func updateSurfaceMembership(window: Window, extent: WindowRect) {
         var ids: Set<UInt64> = []
         var dominantID: UInt64?
         var dominantArea = 0.0
         for display in server.layout.displays {
             let r = display.logicalRect
             let area = Self.overlapArea(
-                x: x, y: y, w: w, h: h, rx: r.x, ry: r.y, rw: r.width, rh: r.height)
+                x: extent.x, y: extent.y, w: Double(extent.width), h: Double(extent.height),
+                rx: r.x, ry: r.y, rw: r.width, rh: r.height)
             guard area > 0 else { continue }
             ids.insert(display.id)
             if area > dominantArea {
@@ -573,9 +690,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             }
         }
         if window.isManagedAppWindow() { window.currentOutputID = dominantID }
-        if window.surfaceObjectId != 0,
-            let surface = compositor?.surface(id: window.surfaceObjectId)
-        {
+        if let surface = compositor?.surface(id: window.surfaceObjectId) {
             surface.updateEnteredOutputs(ids)
         }
     }
@@ -644,143 +759,4 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         }
         return BackgroundEffectRegions(rects: rects, wholeSurface: false)
     }
-
-    /// One frame for `outputID`, aimed at `predictedPresentNs`: publish the
-    /// back-to-front z-order of the scene-visible windows, then author each
-    /// window's model layout. Motion is layer animation: a tile move authors its
-    /// springs once, a close authors its fade once, and every output's renderer
-    /// evaluates them at that output's own target. Returns whether a transition
-    /// still waits on the main thread — a rested motion on its client's buffer,
-    /// or a finished close on its retirement — so the frame loop keeps running.
-    @discardableResult
-    func authorFrame(outputID: UInt64, predictedPresentNs: UInt64) -> Bool {
-        // Session-lock filtering: while a lock is active, only ext-session-lock
-        // surfaces are authored into the window scene. This is an efficiency measure,
-        // NOT the security boundary — it covers only the window-scene authority, not
-        // the overlay/cursor/other authorities. The complete blank is the intended
-        // render-time locked composition (see `lockSurfaceLayers`). The `locked` event
-        // is emitted from the present-ack path (`SessionLockGate.noteOutputPresented`)
-        // once a post-lock frame has actually presented.
-        let locked = host.sessionLockGate.isActive()
-        let windows = server.windows.windows.filter {
-            $0.visibleInScene() && (!locked || $0.source == .lock)
-        }
-        let order = windows.map { UInt64($0.surfaceObjectId) }.filter { $0 != 0 }
-        authoring("set window order") { try author.setWindowOrder(order) }
-
-        let focusedID = server.windows.focusedWindow?.id
-        var anyInFlight = false
-        var authoredWindows: [PresentedWindow] = []
-        for window in windows {
-            let surfaceID = UInt64(window.surfaceObjectId)
-            guard surfaceID != 0 else { continue }
-            if window.hasActiveClosingFade() {
-                if window.closingFadeFinished() {
-                    if !finishTransition(window: window, preserveScene: false) {
-                        anyInFlight = true
-                    }
-                    continue
-                }
-                if let generation = window.unauthoredClosingFade() {
-                    window.markClosingFadeAuthored()
-                    authoring("fade out closing window", surfaceID: surfaceID) {
-                        try author.fadeOut(
-                            surfaceID: surfaceID,
-                            duration: PresentationTiming.closingFadeSeconds
-                        ) { [weak self, weak window] _ in
-                            guard let self, let window else { return }
-                            window.noteClosingFadeFinished(generation: generation)
-                            RenderBridge.requestFrame(server: self.server, forWindowID: window.id)
-                        }
-                    }
-                }
-            }
-            let hadTileTransition: Bool
-            if case .tile = window.presentationActor.transition {
-                hadTileTransition = true
-            } else {
-                hadTileTransition = false
-            }
-            window.startDueTileMotion(atNanoseconds: predictedPresentNs)
-            let tileInFlight = window.settleTileMotion(atNanoseconds: predictedPresentNs)
-            if tileInFlight { anyInFlight = true }
-            if let generation = window.takeTileSnapshotDissolve() {
-                authoring("dissolve tile snapshot", surfaceID: surfaceID) {
-                    try author.dissolveSnapshot(surfaceID: surfaceID, spring: Self.tileSpring) {
-                        [weak self, weak window] _ in
-                        guard let self, let window else { return }
-                        window.noteTileSnapshotDissolved(generation: generation)
-                        RenderBridge.requestFrame(server: self.server, forWindowID: window.id)
-                    }
-                }
-            }
-            let transition: WindowLayoutTransition
-            if let generation = window.unauthoredTileMotion() {
-                window.markTileMotionAuthored()
-                transition = .spring(
-                    Self.tileSpring,
-                    onRest: { [weak self, weak window] _ in
-                        guard let self, let window else { return }
-                        window.noteTileMotionRested(generation: generation)
-                        RenderBridge.requestFrame(server: self.server, forWindowID: window.id)
-                    })
-            } else if tileInFlight || window.hasActiveClosingFade() {
-                // A motion or a close in flight runs to its end.
-                transition = .model
-            } else {
-                transition = .immediate
-            }
-            let model = window.targetRenderRect()
-            let extent = window.sceneExtent()
-            // Push the surface's output membership from everything its layers may
-            // cover (the router emits wl_surface.enter/leave + preferred scale) and
-            // update the managed window's dominant output. Idempotent, so the
-            // redundant per-output calls of this walk collapse to one diff.
-            updateSurfaceMembership(
-                window: window, x: extent.x, y: extent.y, w: extent.w, h: extent.h)
-            let buffer = window.committedBufferSize
-            let offset = window.contentOffsetInSlot
-            let insets = window.chromeInsets
-            let authored = authoring("apply window layout", surfaceID: surfaceID) {
-                try author.applyLayout(
-                    surfaceID: surfaceID,
-                    // The model outer frame (root authored crisp at this size).
-                    frame: GeometryRect(x: model.x, y: model.y, width: model.w, height: model.h),
-                    // The full committed buffer, shifted by the negated geometry origin so
-                    // the visible sub-rect aligns with the content viewport.
-                    backingFrame: GeometryRect(
-                        x: offset.x, y: offset.y,
-                        width: max(1, buffer.w), height: max(1, buffer.h)),
-                    chromeInsets: NucleusCompositorWindowScene.WindowEdgeInsets(
-                        top: insets.top, left: insets.left, bottom: insets.bottom,
-                        right: insets.right),
-                    chromeFocused: window.id == focusedID,
-                    windowOpacity: window.windowPresentationOpacity(),
-                    overlayOpacity: window.transitionOverlayOpacity(),
-                    transition: transition)
-            }
-            if authored {
-                if hadTileTransition, !tileInFlight,
-                    !finishTransition(window: window, preserveScene: true)
-                {
-                    anyInFlight = true
-                }
-                authoredWindows.append(
-                    PresentedWindow(
-                        windowID: window.id,
-                        surfaceID: window.surfaceObjectId,
-                        source: window.source.rawValue,
-                        frame: model,
-                        extent: extent))
-            }
-        }
-        pendingWindowsByOutput[outputID] = authoredWindows.reversed()
-        return anyInFlight
-    }
-
-    /// The tiling spring as layer-animation parameters.
-    private static let tileSpring = WindowSpring(
-        mass: PresentationTiming.tileSpringMass,
-        stiffness: PresentationTiming.tileSpringStiffness,
-        damping: PresentationTiming.tileSpringDamping)
 }

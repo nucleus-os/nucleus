@@ -235,11 +235,11 @@ extension InputDispatch {
             event.y = cursorY
         case 2:  // confined
             guard
-                let rect = host.feeder?.presentedWindow(
-                    surfaceID: UInt32(truncatingIfNeeded: surfaceID))?.frame
+                let rect = host.server.windows.window(
+                    bySurfaceObjectId: UInt32(truncatingIfNeeded: surfaceID))?.frame
             else { return }
-            event.x = min(max(event.x, rect.x), rect.x + rect.w - 1)
-            event.y = min(max(event.y, rect.y), rect.y + rect.h - 1)
+            event.x = min(max(event.x, rect.x), rect.x + Double(rect.width) - 1)
+            event.y = min(max(event.y, rect.y), rect.y + Double(rect.height) - 1)
         default:
             break
         }

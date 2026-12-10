@@ -54,7 +54,9 @@ package struct ConfigurePlan: Sendable, Equatable {
     package var activeFullscreen: Bool
     package var specialOutputID: DisplayID?
     package var layoutOutputID: DisplayID?
-    package var layoutTransitionID: UInt64
+    /// Whether the window eases to the planned frame once the client answers.
+    /// Direct manipulation and redundant plans land without motion.
+    package var animates: Bool
     package var clearRequestedSpecial: Bool
 }
 
@@ -94,7 +96,7 @@ extension WindowManager {
             )
 
             if requested.willSpecial && !wasSpecial {
-                window.restoreRect = window.currentRect()
+                window.restoreRect = window.frame
                 window.restoreOutputID =
                     server.spaces.fallbackOutput(
                         for: window, layout: server.layout)?.id
@@ -148,35 +150,26 @@ extension WindowManager {
                 activeFullscreen: requested.activeFullscreen,
                 specialOutputID: requested.willSpecial ? specialOutputID : nil,
                 layoutOutputID: layoutOutputID,
-                layoutTransitionID: interaction.allocLayoutTransitionID(),
+                animates: true,
                 clearRequestedSpecial: false
             )
         }
     }
 
+    @discardableResult
     package func recordConfigureSent(windowID: UInt64, serial: UInt32, plan: ConfigurePlan)
         -> WindowPendingConfigure?
     {
         guard let window = server.window(id: windowID) else { return nil }
-        let slotGeneration = window.protocolState.queueConfigure(
-            rect: plan.targetRect,
-            activeMaximized: plan.activeMaximized,
-            activeFullscreen: plan.activeFullscreen,
-            resizing: plan.stateMask.contains(.resizing),
-            specialOutputID: plan.specialOutputID,
-            layoutTransitionID: plan.layoutTransitionID,
-            serial: serial
-        )
-        return WindowPendingConfigure(
+        let configure = WindowPendingConfigure(
             serial: serial,
             rect: plan.targetRect,
             activeMaximized: plan.activeMaximized,
             activeFullscreen: plan.activeFullscreen,
             resizing: plan.stateMask.contains(.resizing),
-            specialOutputID: plan.specialOutputID,
-            layoutTransitionID: plan.layoutTransitionID,
-            slotGeneration: slotGeneration
-        )
+            specialOutputID: plan.specialOutputID)
+        window.protocolState.queueConfigure(configure)
+        return configure
     }
 
     package func reportConfigureAck(windowID: UInt64, ackedSerial: UInt32)
@@ -188,7 +181,7 @@ extension WindowManager {
     package func reportConfigureCommit(_ report: ConfigureCommitReport) -> Bool {
         guard let window = server.window(id: report.windowID) else { return false }
         if !window.activeFullscreen && !window.activeMaximized {
-            window.restoreRect = window.currentRect()
+            window.restoreRect = window.frame
             window.restoreOutputID = window.currentOutputID ?? window.preferredOutputID
         }
         return true
@@ -201,7 +194,7 @@ extension WindowManager {
                 $0.rect == targetRect && !$0.activeMaximized && !$0.activeFullscreen
                     && $0.specialOutputID == nil
             } ?? false
-        let sameSettled = !window.protocolState.hasPending && window.currentRect() == targetRect
+        let sameSettled = !window.protocolState.hasPending && window.frame == targetRect
         let noRequestedSpecial =
             !window.requestedMaximized && !window.requestedFullscreen && !window.activeMaximized
             && !window.activeFullscreen
@@ -226,7 +219,7 @@ extension WindowManager {
                 specialOutputID: nil,
                 layoutOutputID: request.targetOutputID ?? window.currentOutputID
                     ?? window.preferredOutputID,
-                layoutTransitionID: 0,
+                animates: false,
                 clearRequestedSpecial: true
             )
         }
@@ -256,7 +249,7 @@ extension WindowManager {
             specialOutputID: nil,
             layoutOutputID: request.targetOutputID ?? window.currentOutputID
                 ?? window.preferredOutputID,
-            layoutTransitionID: interaction.allocLayoutTransitionID(),
+            animates: true,
             clearRequestedSpecial: true
         )
     }
@@ -291,7 +284,7 @@ extension WindowManager {
             specialOutputID: nil,
             layoutOutputID: request.targetOutputID ?? window.currentOutputID
                 ?? window.preferredOutputID,
-            layoutTransitionID: 0,
+            animates: false,
             clearRequestedSpecial: false
         )
     }
@@ -435,7 +428,7 @@ extension WindowManager {
             let parent = server.window(id: parentID),
             parent.mapped
         {
-            let p = parent.currentRect()
+            let p = parent.frame
             return WindowRect(
                 x: p.x + (Double(p.width) - Double(frameW)) / 2,
                 y: p.y + (Double(p.height) - Double(frameH)) / 2,

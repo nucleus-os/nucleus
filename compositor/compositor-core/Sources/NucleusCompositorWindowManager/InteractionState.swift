@@ -148,16 +148,8 @@ package enum WindowInteraction {
 @MainActor
 package struct InteractionState {
     package private(set) var windowInteraction: WindowInteraction = .idle
-    private var nextLayoutTransitionID: UInt64 = 1
 
     package init() {}
-
-    package mutating func allocLayoutTransitionID() -> UInt64 {
-        let id = nextLayoutTransitionID
-        nextLayoutTransitionID &+= 1
-        if nextLayoutTransitionID == 0 { nextLayoutTransitionID = 1 }
-        return id
-    }
 
     package mutating func beginInteractiveMove(
         windowID: UInt64,
@@ -215,6 +207,5 @@ package struct InteractionState {
 
     package mutating func reset() {
         windowInteraction = .idle
-        nextLayoutTransitionID = 1
     }
 }

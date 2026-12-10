@@ -74,10 +74,7 @@ final class RouterXwaylandDriver {
         let insets = window.chromeInsets
         let fw = UInt32(max(1, Double(cw) + insets.horizontal))
         let fh = UInt32(max(1, Double(ch) + insets.vertical))
-        window.setGeometry(WindowRect(x: Double(x), y: Double(y), width: fw, height: fh))
-        window.seedPresentationActorToRect(
-            PresentationRect(x: Double(x), y: Double(y), w: Double(fw), h: Double(fh)),
-            slotGeneration: window.presentationActor.currentSlotGeneration)
+        window.setFrame(WindowRect(x: Double(x), y: Double(y), width: fw, height: fh))
         assignOutput(
             window,
             centerX: Double(x) + Double(fw) * 0.5,
@@ -87,21 +84,22 @@ final class RouterXwaylandDriver {
     }
 
     /// Apply an X-imposed geometry (client-requested for override-redirect; the
-    /// XWM's authoritative rect for managed windows) to the model window: adopt it
-    /// as the layout rect and snap the presented frame to it.
+    /// XWM's authoritative rect for managed windows) to the model window. A
+    /// window with a layout transaction keeps its frame until the transaction
+    /// applies, when the X client commits at the new size; any other takes
+    /// the geometry as its frame.
     func applyGeometry(windowID: UInt64, x: Int32, y: Int32, w: UInt32, h: UInt32) {
         guard let window = server.window(id: windowID) else { return }
-        let previousRect = window.currentRect()
+        let previousRect = window.frame
         let cw = UInt32(max(1, w))
         let ch = UInt32(max(1, h))
         window.committedLogicalSize = RenderSize(w: Double(cw), h: Double(ch))
+        guard !host.transactions.hasEntry(windowID) else { return }
         let insets = window.chromeInsets
         let fw = UInt32(max(1, Double(cw) + insets.horizontal))
         let fh = UInt32(max(1, Double(ch) + insets.vertical))
-        window.setGeometry(WindowRect(x: Double(x), y: Double(y), width: fw, height: fh))
-        window.seedPresentationActorToRect(
-            PresentationRect(x: Double(x), y: Double(y), w: Double(fw), h: Double(fh)),
-            slotGeneration: window.presentationActor.currentSlotGeneration)
+        window.setFrame(
+            WindowRect(x: Double(x), y: Double(y), width: fw, height: fh), motion: .follow)
         assignOutput(
             window,
             centerX: Double(x) + Double(fw) * 0.5,
@@ -125,9 +123,8 @@ final class RouterXwaylandDriver {
         let surfaceId = UInt32(window.surfaceObjectId)
         if mapped {
             guard !window.mapped else { return }
-            feeder?.cancelClosingForRemap(window: window)
             window.mapped = true
-            let rect = window.currentRect()
+            let rect = window.frame
             sceneDriver.mapRootSurface(
                 surfaceID: surfaceId,
                 x: rect.x,
@@ -142,17 +139,12 @@ final class RouterXwaylandDriver {
                 forWindowID: windowID)
         } else {
             guard window.mapped else { return }
-            let closing =
-                feeder?.beginClosing(
-                    window: window,
-                    destroyWindowOnCompletion: false) ?? false
-            window.mapped = false
-            seatDriver.surfaceUnmapped(surfaceId: surfaceId)
-            if closing {
-                feeder?.surfaceContentDetached(surfaceID: surfaceId)
-            } else {
+            if feeder?.windowClosed(window) != true {
                 feeder?.windowUnmapped(surfaceID: surfaceId)
             }
+            host.transactions.cancel(windowID)
+            window.mapped = false
+            seatDriver.surfaceUnmapped(surfaceId: surfaceId)
             RenderBridge.requestFrame(
                 server: server,
                 forWindowID: windowID)
@@ -163,35 +155,29 @@ final class RouterXwaylandDriver {
     func destroy(windowID: UInt64) {
         let wm = windowManager
         guard let window = wm.server.window(id: windowID) else { return }
-        var closing = false
+        // The window leaves the model at once; its scene departs.
         if window.surfaceObjectId != 0 {
             let surfaceId = UInt32(window.surfaceObjectId)
-            closing =
-                feeder?.beginClosing(
-                    window: window,
-                    destroyWindowOnCompletion: true) ?? false
-            window.mapped = false
-            seatDriver.surfaceUnmapped(surfaceId: surfaceId)
-            if closing {
-                feeder?.surfaceContentDetached(surfaceID: surfaceId)
-            } else {
+            if feeder?.windowClosed(window) != true {
                 feeder?.windowUnmapped(surfaceID: surfaceId)
             }
+            window.mapped = false
+            seatDriver.surfaceUnmapped(surfaceId: surfaceId)
         }
+        host.transactions.cancel(windowID)
         x11ByWindow[windowID] = nil
         wm.xwaylandDestroyed(windowID: windowID)
-        if !closing {
-            wm.server.destroyWindow(id: windowID)
-        }
+        wm.server.destroyWindow(id: windowID)
     }
 
-    /// Emit an X11 configure for the model window's current rect (interactive
-    /// move/resize of a managed X window). The XWM owns the X-side ConfigureNotify.
-    func configureToX(windowID: UInt64) {
+    /// Emit an X11 configure for `frame`, else the model window's frame
+    /// (interactive move/resize of a managed X window). The XWM owns the
+    /// X-side ConfigureNotify.
+    func configureToX(windowID: UInt64, frame: WindowRect? = nil) {
         guard let window = server.window(id: windowID),
             let x11WindowID = x11ByWindow[windowID]
         else { return }
-        let content = window.contentRect(forFrameRect: window.currentRect())
+        let content = window.contentRect(forFrameRect: frame ?? window.frame)
         // The Swift XWM owns the X-side ConfigureNotify emission, keyed by X11 id.
         host.xwaylandHost?.xwm?.configureWindowById(
             xcb_window_t(truncatingIfNeeded: x11WindowID),
@@ -212,7 +198,6 @@ final class RouterXwaylandDriver {
                     activated: wm.server.windows.focusedWindow?.id == windowID,
                     tileEdges: window.tileEdges))
         else { return }
-        window.setGeometry(plan.targetRect)
         window.activeMaximized = plan.activeMaximized
         window.activeFullscreen = plan.activeFullscreen
         window.specialOutputID = plan.specialOutputID
@@ -220,22 +205,18 @@ final class RouterXwaylandDriver {
             window.currentOutputID = outputID
             window.preferredOutputID = outputID
         }
-        let finalRect = PresentationRect(
-            x: plan.targetRect.x, y: plan.targetRect.y,
-            w: Double(plan.targetRect.width), h: Double(plan.targetRect.height))
-        if window.mapped, plan.shouldPresent, plan.layoutTransitionID != 0,
-            let feeder
-        {
-            feeder.beginTileTransition(
-                window: window,
-                finalRect: finalRect,
-                slotGeneration: window.presentationActor.currentSlotGeneration)
+        // The same layout transaction as a Wayland window's: it is ready at the
+        // X client's first commit at the new size.
+        if window.mapped, let windowDriver = host.runtime?.windowDriver {
+            let content = window.contentRect(forFrameRect: plan.targetRect)
+            windowDriver.recordTransaction(
+                window: window, target: plan.targetRect,
+                animated: plan.shouldPresent && plan.animates,
+                wait: .x11(width: content.width, height: content.height))
         } else {
-            window.seedPresentationActorToRect(
-                finalRect,
-                slotGeneration: window.presentationActor.currentSlotGeneration)
+            window.setFrame(plan.targetRect)
         }
-        configureToX(windowID: windowID)
+        configureToX(windowID: windowID, frame: plan.targetRect)
         RenderBridge.requestFrame(
             server: server,
             forWindowID: windowID)

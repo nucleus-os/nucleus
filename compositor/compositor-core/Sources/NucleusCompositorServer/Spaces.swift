@@ -418,7 +418,7 @@ package final class Spaces {
         // sends 0x0 on the wire (it owns its size) and recenters the committed
         // size at first commit, so this rect's size is only a fallback.
         if !window.mapped { return rects.default }
-        return window.currentRect()
+        return window.frame
     }
 
     package func reset() {

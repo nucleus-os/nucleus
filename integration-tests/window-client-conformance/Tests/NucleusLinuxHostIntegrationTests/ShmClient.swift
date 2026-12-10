@@ -1,0 +1,98 @@
+#if os(Linux)
+import Glibc
+import NucleusRenderServerTestSupport
+import NucleusWindowClientContracts
+import NucleusWindowClientWayland
+import Testing
+import WaylandClientDispatch
+
+enum ShmClientFailure: Error { case mapping }
+
+/// An in-process client with one xdg_toplevel presenting wl_shm buffers.
+@MainActor
+@safe final class ShmClient {
+    let connection: NucleusDesktopConnection
+    let window: NucleusDesktopWindow
+    private var pool: WaylandProxy<WlShmPoolClient>?
+    private var buffer: WaylandProxy<WlBufferClient>?
+
+    init(fixture: WaylandRouterTestFixture, title: String = "shm-fractional") throws {
+        var sockets: [Int32] = [-1, -1]
+        try #require(
+            unsafe socketpair(
+                AF_UNIX,
+                Int32(SOCK_STREAM.rawValue) | O_NONBLOCK | Int32(SOCK_CLOEXEC.rawValue),
+                0, &sockets) == 0)
+        try #require(fixture.runtime.attachClient(fileDescriptor: sockets[0]))
+        connection = try #require(
+            NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        for _ in 0..<32 {
+            _ = Self.read(connection)
+            fixture.runtime.dispatchClientsNonBlocking()
+        }
+        window = try connection.createWindow(
+            configuration: NucleusDesktopWindowConfiguration(
+                title: title, applicationID: "dev.nucleus.\(title)"))
+    }
+
+    /// Fill a `width` × `height` XRGB8888 buffer with `color` (BGRA bytes),
+    /// attach it at `logicalWidth` × `logicalHeight`, and commit.
+    func present(
+        width: Int32, height: Int32, logicalWidth: Int32, logicalHeight: Int32,
+        color: [UInt8]
+    ) throws {
+        let shm = try #require(connection.shm)
+        let stride = width * 4
+        let size = Int(stride * height)
+        let descriptor = unsafe memfd_create("shm-fractional", UInt32(MFD_CLOEXEC))
+        try #require(descriptor >= 0)
+        try #require(ftruncate(descriptor, off_t(size)) == 0)
+        guard
+            let mapping = unsafe mmap(nil, size, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0),
+            unsafe mapping != MAP_FAILED
+        else { throw ShmClientFailure.mapping }
+        let bytes = unsafe mapping.bindMemory(to: UInt8.self, capacity: size)
+        for index in 0..<(size / 4) {
+            for channel in 0..<4 { unsafe bytes[index * 4 + channel] = color[channel] }
+        }
+        unsafe munmap(mapping, size)
+        let pool = try shm.createPool(
+            fd: WaylandClientOwnedFileDescriptor(descriptor), size: Int32(size))
+        let buffer = try pool.createBuffer(
+            offset: 0, width: width, height: height, stride: stride, format: .xrgb8888)
+        self.pool = pool
+        self.buffer = buffer
+        try window.setDestinationSize(width: logicalWidth, height: logicalHeight)
+        try window.surface.attach(buffer: buffer, x: 0, y: 0)
+        try window.surface.damageBuffer(x: 0, y: 0, width: width, height: height)
+        try window.surface.commit()
+    }
+
+    func pump(_ fixture: WaylandRouterTestFixture, until done: () -> Bool = { false }) {
+        for _ in 0..<64 {
+            _ = Self.read(connection)
+            fixture.runtime.dispatchClientsNonBlocking()
+            _ = Self.read(connection)
+            if done() { return }
+        }
+    }
+
+    func close(fixture: WaylandRouterTestFixture) {
+        try? buffer?.destroy()
+        try? pool?.destroy()
+        window.close()
+        pump(fixture)
+    }
+
+    private static func read(_ connection: NucleusDesktopConnection) -> Int32 {
+        guard let preparation = connection.prepareRead() else { return -1 }
+        if connection.flush() < 0, errno != EAGAIN {
+            preparation.read.cancel()
+            return -1
+        }
+        var descriptor = pollfd(fd: connection.fd, events: Int16(POLLIN), revents: 0)
+        let readable = unsafe poll(&descriptor, 1, 0) > 0 && descriptor.revents & Int16(POLLIN) != 0
+        return preparation.read.complete(readable: readable)
+    }
+}
+#endif

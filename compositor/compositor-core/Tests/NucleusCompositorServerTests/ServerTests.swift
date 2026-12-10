@@ -78,19 +78,17 @@ import Testing
         Issue.record("missing created window")
         return
     }
-    let slotGeneration = window.protocolState.queueConfigure(
-        rect: WindowRect(x: 30, y: 40, width: 800, height: 600),
-        activeMaximized: false,
-        activeFullscreen: false,
-        resizing: false,
-        specialOutputID: nil,
-        layoutTransitionID: 0,
-        serial: 44
-    )
-    #expect(slotGeneration == 1)
+    window.protocolState.queueConfigure(
+        WindowPendingConfigure(
+            serial: 44,
+            rect: WindowRect(x: 30, y: 40, width: 800, height: 600),
+            activeMaximized: false,
+            activeFullscreen: false,
+            resizing: false,
+            specialOutputID: nil))
     #expect(server.windowPendingConfigureCount(id: windowID) == 1)
     #expect(window.protocolState.latest?.serial == 44)
-    #expect(window.protocolState.configure(forAckSerial: 44)?.slotGeneration == 1)
+    #expect(window.protocolState.configure(forAckSerial: 44)?.rect.width == 800)
     #expect(window.consumeAckedConfigure(serial: 44) != nil)
     #expect(server.windowPendingConfigureCount(id: windowID) == 0)
 
@@ -548,317 +546,38 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     #expect(!server.isOccludedByFullscreen(back))
 }
 
-// MARK: - Compositor-owned presentation (the tiling motion)
+// MARK: - The window's frame
 
 @MainActor
-@Test func presentationActorUnseededReturnsModelRect() {
+@Test func aFrameChangeCarriesItsMotionToTheSceneOnce() {
     let window = Window(id: 1, source: .xdg)
-    window.setGeometry(WindowRect(x: 100, y: 200, width: 800, height: 600))
-    // Before the actor is seeded, the model frame IS the authorized rect, there
-    // is no motion, and no transition overlay is fading.
-    #expect(!window.hasActiveTileMotion())
-    let rect = window.targetRenderRect()
-    #expect(rect.x == 100 && rect.y == 200 && rect.w == 800 && rect.h == 600)
-    #expect(window.sceneExtent() == rect)
-    #expect(window.transitionOverlayOpacity() == 1)
+    window.setFrame(WindowRect(x: 0, y: 0, width: 400, height: 300))
+    #expect(window.takeFrameMotion() == .immediate)
+    #expect(window.takeFrameMotion() == nil)
+
+    // An animated change stays animated through later followed changes, so a
+    // client resizing during a tile does not cut the motion.
+    window.setFrame(WindowRect(x: 200, y: 0, width: 400, height: 300), motion: .animated)
+    window.setFrame(WindowRect(x: 200, y: 0, width: 420, height: 300), motion: .follow)
+    #expect(window.takeFrameMotion() == .animated)
+
+    // An immediate change ends it.
+    window.setFrame(WindowRect(x: 0, y: 0, width: 400, height: 300), motion: .animated)
+    window.setFrame(WindowRect(x: 10, y: 0, width: 400, height: 300))
+    #expect(window.takeFrameMotion() == .immediate)
+
+    // Setting the frame it has changes nothing.
+    window.setFrame(WindowRect(x: 10, y: 0, width: 400, height: 300), motion: .animated)
+    #expect(window.takeFrameMotion() == nil)
 }
 
 @MainActor
-@Test func tileMotionMovesTheModelAtOnceAndSettlesAfterItsSpringsRest() {
-    let window = Window(id: 1, source: .xdg)
-    let start = PresentationRect(x: 0, y: 0, w: 400, h: 300)
-    let final = PresentationRect(x: 200, y: 100, w: 800, h: 600)
-    window.seedPresentationActorToRect(start, slotGeneration: 1)
-    window.beginTileMotion(finalRect: final, slotGeneration: 2)
-
-    // Input and layout read the model, which leads the springs.
-    #expect(window.targetRenderRect() == final)
-    #expect(window.sceneExtent() == PresentationRect(x: 0, y: 0, w: 1000, h: 700))
-    let generation = window.unauthoredTileMotion()
-    #expect(generation != nil)
-    window.markTileMotionAuthored()
-    #expect(window.unauthoredTileMotion() == nil)
-
-    // The client answers the tile at the requested size; until the springs report
-    // rest, the motion is in flight.
-    window.committedLogicalSize = RenderSize(w: 800, h: 600)
-    #expect(window.noteContentCommitted(acknowledgingSlot: 2))
-    #expect(window.settleTileMotion(atNanoseconds: 1_000))
-    window.noteTileMotionRested(generation: generation!)
-    #expect(!window.settleTileMotion(atNanoseconds: 2_000))
-    #expect(!window.hasActiveTileMotion())
-    #expect(window.targetRenderRect() == final)
-    #expect(window.sceneExtent() == final)
-}
-
-@MainActor
-@Test func tileMotionInterruptionSweepsEveryTargetAndIgnoresStaleRest() {
-    let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    window.beginTileMotion(
-        finalRect: PresentationRect(x: 1000, y: 0, w: 400, h: 300), slotGeneration: 2)
-    let first = window.unauthoredTileMotion()!
-    window.markTileMotionAuthored()
-    // A re-tile mid-flight replaces the motion; the layers may still cover every
-    // rect the chain swept.
-    window.beginTileMotion(
-        finalRect: PresentationRect(x: 0, y: 500, w: 400, h: 300), slotGeneration: 3)
-    let second = window.unauthoredTileMotion()!
-    #expect(second != first)
-    #expect(window.sceneExtent() == PresentationRect(x: 0, y: 0, w: 1400, h: 800))
-
-    // The superseded motion's rest report cannot settle its replacement.
-    window.noteTileMotionRested(generation: first)
-    #expect(window.settleTileMotion(atNanoseconds: 1_000))
-    #expect(window.hasActiveTileMotion())
-}
-
-@MainActor
-@Test func tileMotionRedundantReTileLeavesMotionUntouched() {
-    let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    let final = PresentationRect(x: 10, y: 20, w: 800, h: 600)
-    window.beginTileMotion(finalRect: final, slotGeneration: 2)
-    let generation = window.unauthoredTileMotion()
-    window.markTileMotionAuthored()
-    // Re-issuing the SAME target (a focus-state configure, re-issued maximize)
-    // must not restart the springs — that would stutter or snap them short.
-    window.beginTileMotion(finalRect: final, slotGeneration: 3)
-    #expect(window.unauthoredTileMotion() == nil)
-    #expect(window.presentationActor.tileMotion?.generation == generation)
-    #expect(window.presentationActor.tileMotion?.slotGeneration == 2)
-}
-
-@MainActor
-@Test func aTileWaitsForTheClientsBufferAndMovesToTheSizeItChose() throws {
-    let window = Window(id: 1, source: .xdg)
-    let start = PresentationRect(x: 0, y: 0, w: 400, h: 300)
-    window.seedPresentationActorToRect(start, slotGeneration: 1)
-    let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
-    #expect(window.requestTileMotion(finalRect: final, slotGeneration: 2))
-    // Asked again for the same target, the waiting tile is left alone.
-    #expect(!window.requestTileMotion(finalRect: final, slotGeneration: 3))
-
-    // Nothing moves while the client renders the new size.
-    #expect(window.hasActiveTileMotion())
-    #expect(window.targetRenderRect() == start)
-    #expect(window.unauthoredTileMotion() == nil)
-    // A commit applying an older configure does not answer it.
-    #expect(!window.noteContentCommitted(acknowledgingSlot: 1))
-
-    // The client quantized its size; the motion aims at what it committed.
-    window.committedLogicalSize = RenderSize(w: 770, h: 600)
-    #expect(window.noteContentCommitted(acknowledgingSlot: 2))
-    #expect(window.targetRenderRect() == PresentationRect(x: 0, y: 0, w: 770, h: 600))
-    let generation = try #require(window.unauthoredTileMotion())
-    window.markTileMotionAuthored()
-
-    // No snapshot to dissolve: the motion settles as soon as its springs rest.
-    window.noteTileMotionRested(generation: generation)
-    #expect(!window.settleTileMotion(atNanoseconds: 1_000))
-    #expect(window.targetRenderRect() == PresentationRect(x: 0, y: 0, w: 770, h: 600))
-}
-
-@MainActor
-@Test func aTileStartsWithoutAnUnresponsiveClientAtTheDeadline() {
-    let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
-    window.requestTileMotion(finalRect: final, slotGeneration: 2)
-
-    let first: UInt64 = 5_000_000_000
-    #expect(window.startDueTileMotion(atNanoseconds: first))
-    // Another output's earlier target does not count as time passing.
-    #expect(window.startDueTileMotion(atNanoseconds: first - 8_000_000))
-    #expect(window.startDueTileMotion(atNanoseconds: first + 140_000_000))
-    #expect(window.unauthoredTileMotion() == nil)
-
-    #expect(!window.startDueTileMotion(atNanoseconds: first + 150_000_000))
-    #expect(window.targetRenderRect() == final)
-    #expect(window.unauthoredTileMotion() != nil)
-    #expect(window.presentationActor.tileMotion?.contentLanded == false)
-}
-
-@MainActor
-@Test func theSnapshotDissolvesOnceTheBufferLandsAndSettleWaitsForIt() throws {
-    let window = Window(id: 1, source: .xdg)
-    window.mapped = true
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
-    window.requestTileMotion(finalRect: final, slotGeneration: 2)
-    window.installTileCrossfade(snapshotHandle: 7)
-    // The snapshot covers the stale buffer until the client's new one lands.
-    #expect(window.transitionOverlayOpacity() == 1)
-    #expect(window.takeTileSnapshotDissolve() == nil)
-
-    window.committedLogicalSize = RenderSize(w: 800, h: 600)
-    window.noteContentCommitted(acknowledgingSlot: 2)
-    #expect(window.transitionOverlayOpacity() == 0)
-    let motion = try #require(window.unauthoredTileMotion())
-    window.markTileMotionAuthored()
-    #expect(window.takeTileSnapshotDissolve() == motion)
-    #expect(window.takeTileSnapshotDissolve() == nil)
-
-    // The springs rest before the dissolve ends: the motion waits for it.
-    window.noteTileMotionRested(generation: motion)
-    #expect(window.settleTileMotion(atNanoseconds: 1_000))
-    window.noteTileSnapshotDissolved(generation: motion)
-    #expect(!window.settleTileMotion(atNanoseconds: 2_000))
-}
-
-@MainActor
-@Test func aBufferLandingMidMotionDissolvesTheSnapshotThen() {
-    let window = Window(id: 1, source: .xdg)
-    window.mapped = true
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    window.requestTileMotion(
-        finalRect: PresentationRect(x: 0, y: 0, w: 800, h: 600), slotGeneration: 2)
-    window.installTileCrossfade(snapshotHandle: 7)
-    window.startDueTileMotion(atNanoseconds: 0)
-    window.startDueTileMotion(atNanoseconds: 200_000_000)
-    #expect(window.presentationActor.tileMotion != nil)
-    #expect(window.takeTileSnapshotDissolve() == nil)
-
-    window.committedLogicalSize = RenderSize(w: 800, h: 600)
-    #expect(window.noteContentCommitted(acknowledgingSlot: 2))
-    #expect(window.takeTileSnapshotDissolve() != nil)
-}
-
-@MainActor
-@Test func tileMotionUnresponsiveClientSettlesOnRequestedSize() {
-    let window = Window(id: 1, source: .xdg)
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 5)
-    // The client never re-commits: committed stays the stale pre-tile extent and the
-    // slot generation never advances past the motion's start.
-    window.committedLogicalSize = RenderSize(w: 400, h: 300)
-    let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
-    window.beginTileMotion(finalRect: final, slotGeneration: 5)
-    window.noteTileMotionRested(generation: window.unauthoredTileMotion()!)
-
-    let rest: UInt64 = 2_000_000_000
-    #expect(window.settleTileMotion(atNanoseconds: rest))
-    #expect(!window.settleTileMotion(atNanoseconds: rest + 600_000_000))
-    // No client response → stay on the requested final size, not the stale 400×300.
-    #expect(window.targetRenderRect() == final)
-}
-
-@MainActor
-@Test func snapshotTransitionGenerationRejectsLateCompletionAndRetiresOnce() {
-    let window = Window(id: 1, source: .xdg)
-    window.mapped = true
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 400, h: 300),
-        slotGeneration: 1)
-
-    let first = window.installTileCrossfade(snapshotHandle: 101)
-    #expect(first.replaced == nil)
-    let second = window.installTileCrossfade(snapshotHandle: 202)
-    #expect(second.generation != first.generation)
-    #expect(
-        second.replaced
-            == WindowTransitionRetirement(
-                generation: first.generation,
-                snapshotHandle: 101,
-                wasClosing: false,
-                destroyWindow: false))
-
-    // A completion racing the replacement cannot consume the new resource.
-    #expect(
-        window.takePresentationTransition(
-            generation: first.generation) == nil)
-    #expect(window.presentationActor.transition?.snapshotHandle == 202)
-    #expect(
-        window.takePresentationTransition(
-            generation: second.generation)?.snapshotHandle == 202)
-    #expect(
-        window.takePresentationTransition(
-            generation: second.generation) == nil)
-}
-
-@MainActor
-@Test func closingFadeFreezesTheModelDisablesInputAndFinishesOnItsOwnReport() {
-    let window = Window(id: 7, source: .xdg)
-    window.mapped = true
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 12, y: 34, w: 640, h: 480), slotGeneration: 1)
-    let final = PresentationRect(x: 100, y: 100, w: 900, h: 700)
-    window.beginTileMotion(finalRect: final, slotGeneration: 2)
-    let installed = window.installClosingFade(
-        snapshotHandle: 303,
-        destroyWindowOnCompletion: true)
-    window.mapped = false
-
-    // The close freezes the model where the motion was heading; the springs in
-    // flight carry the layers there while they fade.
-    #expect(!window.eligibleForInput())
-    #expect(window.visibleInScene())
-    #expect(!window.hasActiveTileMotion())
-    #expect(window.targetRenderRect() == final)
-    #expect(window.transitionOverlayOpacity() == 1)
-    #expect(window.windowPresentationOpacity() == 0)
-
-    #expect(window.unauthoredClosingFade() == installed.generation)
-    window.markClosingFadeAuthored()
-    #expect(window.unauthoredClosingFade() == nil)
-    #expect(!window.closingFadeFinished())
-    window.noteClosingFadeFinished(generation: installed.generation &+ 1)
-    #expect(!window.closingFadeFinished())
-    window.noteClosingFadeFinished(generation: installed.generation)
-    #expect(window.closingFadeFinished())
-
-    let retirement = window.takePresentationTransition(
-        generation: installed.generation)
-    #expect(retirement?.snapshotHandle == 303)
-    #expect(retirement?.wasClosing == true)
-    #expect(retirement?.destroyWindow == true)
-    #expect(!window.visibleInScene())
-    #expect(
-        window.takePresentationTransition(
-            generation: installed.generation) == nil)
-}
-
-@MainActor
-@Test func closingSupersedesTileAndCanUpgradeUnmapToDestruction() {
-    let window = Window(id: 9, source: .xdg)
-    window.mapped = true
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 0, y: 0, w: 800, h: 600),
-        slotGeneration: 1)
-    let tile = window.installTileCrossfade(snapshotHandle: 11)
-    let close = window.installClosingFade(
-        snapshotHandle: 22,
-        destroyWindowOnCompletion: false)
-    #expect(close.replaced?.generation == tile.generation)
-    #expect(close.replaced?.snapshotHandle == 11)
-    window.requireWindowDestructionAfterClosing()
-    #expect(
-        window.takePresentationTransition(
-            generation: close.generation)?.destroyWindow == true)
-}
-
-@MainActor
-@Test func requestedCommittedAndPresentedGeometryRemainIndependent() {
+@Test func theFrameAndTheClientsContentExtentStayIndependent() {
     let window = Window(id: 42, source: .xdg)
-    let committed = WindowRect(x: 10, y: 20, width: 640, height: 480)
     window.committedLogicalSize = RenderSize(w: 600, h: 440)
-    window.setGeometry(committed)
-    window.seedPresentationActorToRect(
-        PresentationRect(x: 10, y: 20, w: 640, h: 480), slotGeneration: 1)
-
-    let requested = WindowRect(x: 30, y: 40, width: 1000, height: 700)
-    window.setRequestedFrame(requested)
-    #expect(window.currentRect() == requested)
-    #expect(window.currentCommittedRect() == committed)
-    #expect(window.targetRenderRect() == PresentationRect(x: 10, y: 20, w: 640, h: 480))
-
-    window.acceptCommittedFrame(WindowRect(x: 30, y: 40, width: 980, height: 680))
+    window.setFrame(WindowRect(x: 30, y: 40, width: 1000, height: 700))
+    #expect(window.frame == WindowRect(x: 30, y: 40, width: 1000, height: 700))
     #expect(
         window.committedLogicalSize == RenderSize(w: 600, h: 440),
-        "outer-frame acceptance must not overwrite client content extent")
+        "a frame change must not overwrite the client's content extent")
 }
