@@ -53,9 +53,9 @@ func TestValidationLayerSearchesLikeTheLoader(t *testing.T) {
 
 func TestSelectionNamesItsVariant(t *testing.T) {
 	for selection, want := range map[Selection]string{
-		{}:                           "runtime.debug.linux-x86_64",
-		{Release: true, Tracy: true}: "runtime.release.tracy.linux-x86_64",
-		{Sanitizer: "address"}:       "runtime.debug.address.linux-x86_64",
+		{}:                         "runtime.linux-x86_64",
+		{Debug: true, Tracy: true}: "runtime.debug.tracy.linux-x86_64",
+		{Sanitizer: "address"}:     "runtime.address.linux-x86_64",
 	} {
 		if got := selection.Name(); got != want {
 			t.Errorf("%+v: %s, want %s", selection, got, want)

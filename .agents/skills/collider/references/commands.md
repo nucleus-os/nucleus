@@ -36,6 +36,7 @@ Usage: `collider build PATTERN... [flags]`
 Flags:
 
 - `--await` `<duration>`: Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it (default `0s`)
+- `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--fetch-only`: Fail instead of executing a miss
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
@@ -155,6 +156,7 @@ Usage: `collider plan PATTERN... [flags]`
 
 Flags:
 
+- `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
 - `--json`: Print the results as JSON instead of a table
@@ -171,12 +173,12 @@ Usage: `collider run [-- COMPOSITOR-ARGUMENTS...] [flags]`
 
 Flags:
 
+- `--debug`: Build the runtime without optimization, to step through it in a debugger; nothing published serves it
 - `--drm-device` `<string>`: DRM device to drive (default: the session's choice)
 - `--present-mode` `<string>`: Present mode: vsync or mailbox-latest-wins (default `vsync`)
 - `--profile`: Build with Tracy and record the session with Tracy's capture tool
 - `--profile-name` `<string>`: Profile directory name under .nucleus/profiles (default: the start time)
 - `--profile-port` `<int>`: First TCP port to try for the Tracy client (default `8086`)
-- `--release`: Build the runtime optimized
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--sanitize` `<string>`: Build the runtime with a SwiftPM sanitizer: address, undefined, or thread
 - `--scale` `<float64>`: Output scale (default `1`)
@@ -224,6 +226,7 @@ Usage: `collider test LANE... [flags]`
 Flags:
 
 - `--await` `<duration>`: Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it (default `0s`)
+- `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--fetch-only`: Fail instead of executing a miss
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)

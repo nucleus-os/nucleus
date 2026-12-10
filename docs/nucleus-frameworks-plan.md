@@ -135,11 +135,17 @@ A framework product for one configuration holds:
 - `tree`: the shared library under `lib/`, with debug information whose
   source paths map to the checkout.
 
-The configurations are debug, release, and one per sanitizer (address,
+The configurations are release, debug, and one per sanitizer (address,
 thread, undefined); a sanitized configuration links only sanitized
-frameworks, so ThreadSanitizer sees every access. Every configuration
-compiles for testing, since the release gate and the sanitizer workloads
-import their modules `@testable`.
+frameworks, so ThreadSanitizer sees every access. Release is the one every
+test lane, benchmark, editor, and the development runtime build in, and the
+one CI publishes: tests run against the optimized code that ships, and an
+unoptimized pass would add no checks, since Nucleus uses `precondition`,
+which optimized code keeps, and no `assert`. Debug compiles without
+optimization only when a developer asks for it with `--debug` to step
+through code, and nothing published serves it. Every configuration compiles
+for testing, since tests and the sanitizer workloads import their modules
+`@testable`.
 
 ## Phase 1 — Build frameworks with Collider
 
@@ -169,7 +175,7 @@ modules with their module maps and flags, the Skia bridge's C++
 interoperability, system libraries found through pkg-config on Linux, the
 third-party frameworks, swift-java's generated JNI sources, the engine's
 shader resources, executables, benchmarks, and sanitizer harnesses. Every test
-lane, the release gate, the sanitizer lanes, the development runtime, and the
+lane, the sanitizer lanes, the development runtime, and the
 Android library run from those frameworks, and the development runtime
 installs them as shared libraries under its prefix. The SDK's source slices
 and the consumer fixtures read a `Package.swift` Collider generates from the

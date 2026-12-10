@@ -32,11 +32,14 @@ type Configuration struct {
 	Group     string
 }
 
-// The configurations. Every one compiles for testing: the release gate and
-// the sanitizer workloads import their modules @testable too.
+// The configurations. Every one compiles for testing, since tests and the
+// sanitizer workloads import their modules @testable. Release is the one
+// tests, benchmarks, editors, and the development runtime build in, and the
+// one CI publishes; Debug compiles without optimization for a developer
+// stepping through code, only on request and never published.
 var (
+	Release   = Configuration{Name: "release", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "tests"}
 	Debug     = Configuration{Name: "debug", Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"}, Group: "tests"}
-	Release   = Configuration{Name: "release", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "release-gate"}
 	Address   = sanitized("address")
 	Thread    = sanitized("thread")
 	Undefined = sanitized("undefined")

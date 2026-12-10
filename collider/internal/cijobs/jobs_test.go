@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -66,7 +67,7 @@ func TestJobsDivideTheGraphAndRunOnlyWhatHasWork(t *testing.T) {
 // Every task of the catalog lands in exactly one job, or names the hardware
 // it needs.
 func TestTheCatalogDividesIntoJobs(t *testing.T) {
-	tasks := catalog.Tasks()
+	tasks := catalog.Tasks(framework.Release)
 	var results []plan.Result
 	for _, t := range tasks {
 		results = append(results, plan.Result{Task: t.Name, State: plan.StatePending})

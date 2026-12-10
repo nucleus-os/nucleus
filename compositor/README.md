@@ -10,7 +10,7 @@ Build and test through Collider from the repository root:
 
 ```sh
 collider setup
-collider build runtime.debug.linux-x86_64
+collider build runtime.linux-x86_64
 collider test 'core.linux-*' 'gpu-*'
 ```
 

@@ -85,7 +85,7 @@ func runCommand() *cobra.Command {
 				return err
 			}
 			runtimeTask := runtime[len(runtime)-1]
-			tasks := catalog.Merge(catalog.Tasks(), runtime)
+			tasks := catalog.Merge(catalog.Tasks(configuration(selection.Debug)), runtime)
 			selected := []string{runtimeTask.Name}
 			receivers := tracy.Task()
 			if profile {
@@ -146,7 +146,7 @@ func runCommand() *cobra.Command {
 		},
 	}
 	flags := command.Flags()
-	flags.BoolVar(&selection.Release, "release", false, "Build the runtime optimized")
+	flags.BoolVar(&selection.Debug, "debug", false, "Build the runtime without optimization, to step through it in a debugger; nothing published serves it")
 	flags.StringVar(&selection.Sanitizer, "sanitize", "", "Build the runtime with a SwiftPM sanitizer: address, undefined, or thread")
 	flags.Float64Var(&launch.Scale, "scale", 1, "Output scale")
 	flags.StringVar(&launch.PresentMode, "present-mode", "vsync", "Present mode: "+strings.Join(devruntime.PresentModes, " or "))

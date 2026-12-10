@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/runstore"
@@ -38,7 +39,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	var repositoryName, trustedRoot, resultsPath, expectPath string
 	var shareWithRun bool
 	var outputs []string
-	var asJSON bool
+	var asJSON, debug bool
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
 	switch mode {
 	case modeBuild:
@@ -110,7 +111,7 @@ func resolveCommand(mode mode) *cobra.Command {
 				patterns[i] = "test." + pattern
 			}
 		}
-		session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(), patterns)
+		session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(configuration(debug)), patterns)
 		if session == nil {
 			return runErr
 		}
@@ -148,6 +149,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.StringVar(&resultsPath, "results", "", "Write each task's result, with its key's canonical inputs, as JSON")
+	flags.BoolVar(&debug, "debug", false, "Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them")
 	flags.StringVar(&expectPath, "expect-keys", "", "Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them")
 	if mode == modePlan {
 		flags.BoolVar(&asJSON, "json", false, "Print the results as JSON instead of a table")
@@ -201,4 +203,13 @@ func copyFile(from, to string) error {
 		return err
 	}
 	return os.WriteFile(to, data, 0644)
+}
+
+// configuration is what the tests and the runtime build in: Release, which
+// CI publishes, or Debug when a developer asks to debug.
+func configuration(debug bool) framework.Configuration {
+	if debug {
+		return framework.Debug
+	}
+	return framework.Release
 }

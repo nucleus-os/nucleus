@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
@@ -70,7 +71,7 @@ func generateCommand() *cobra.Command {
 			for i, g := range selected {
 				producers[i] = g.Producer
 			}
-			session, err := plan.Run(cmd.Context(), options, catalog.Tasks(), producers)
+			session, err := plan.Run(cmd.Context(), options, catalog.Tasks(framework.Release), producers)
 			if session == nil {
 				return err
 			}

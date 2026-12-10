@@ -32,8 +32,10 @@ var Generators = []generated.Generator{
 	{Name: "swift-cxx-interop", Producer: "swift-cxx-interop.generate", Roots: []string{cxxinterop.Root}},
 }
 
-// Tasks returns the catalog in dependency order.
-func Tasks() []task.Task {
+// Tasks returns the catalog in dependency order, with the test lanes and
+// the default development runtime built in test: Release, which CI
+// publishes, or Debug for a developer debugging locally.
+func Tasks(test framework.Configuration) []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
 	androidPrebuilt := skia.Prebuilt(skia.Android)
@@ -66,7 +68,7 @@ func Tasks() []task.Task {
 		Generators[2].Check(),
 		wayland.Current("wayland.libwayland-current"),
 	}
-	lanes, err := Lanes(linuxPrebuilt.Name, macOSPrebuilt.Name)
+	lanes, err := Lanes(test, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	if err != nil {
 		// The declarations are constants, so an error in them is a
 		// programming error the catalog's tests catch.
@@ -75,7 +77,7 @@ func Tasks() []task.Task {
 	tasks = append(tasks, framework.Tasks(lanes)...)
 	// The default development runtime, so a change that breaks it fails
 	// before anyone runs it; collider run adds the other selections.
-	runtime, err := devruntime.Tasks(devruntime.Selection{}, linuxPrebuilt.Name, LinuxTools)
+	runtime, err := devruntime.Tasks(devruntime.Selection{Debug: test.Name == framework.Debug.Name}, linuxPrebuilt.Name, LinuxTools)
 	if err != nil {
 		panic(err)
 	}
@@ -90,12 +92,12 @@ func Tasks() []task.Task {
 }
 
 // groups place the tasks that build their own trees beside the lanes that
-// build the same: the Android host's toolchain, the debug test lanes, and
-// the development runtime's products.
+// build the same: the Android host's toolchain, the test lanes, and the
+// development runtime's products.
 var groups = map[string]string{
 	"skia.prebuilt.android-arm64": "android", "android.host": "android", "android.project": "android",
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-current": "tests",
-	"runtime.debug.linux-x86_64": "runtime", "tracy.receivers.linux-x86_64": "runtime",
+	"runtime.linux-x86_64": "runtime", "tracy.receivers.linux-x86_64": "runtime",
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a
@@ -138,13 +140,13 @@ var LinuxTools = []string{
 var appleGPUTests = []string{"EngineGPUMetalTests", "NucleusRendererMetalTests"}
 
 // EditorBuild is the build an editor on a host of the role works against:
-// the role's debug frameworks.
+// the role's release frameworks, which CI publishes.
 func EditorBuild(name string) (framework.Build, error) {
 	graph, err := framework.Declared()
 	if err != nil {
 		return framework.Build{}, err
 	}
-	build := framework.Build{Graph: graph, Configuration: framework.Debug, Role: name}
+	build := framework.Build{Graph: graph, Configuration: framework.Release, Role: name}
 	switch name {
 	case role.MacOS:
 		build.Skia = skia.Prebuilt(skia.MacOS).Name
@@ -156,13 +158,14 @@ func EditorBuild(name string) (framework.Build, error) {
 	return build, nil
 }
 
-// Lanes are every test, benchmark, and sanitizer run on both roles.
-func Lanes(linuxSkia, macOSSkia string) ([]framework.Lane, error) {
+// Lanes are every test, benchmark, and sanitizer run on both roles, with
+// the tests built in test: Release, or Debug for a developer debugging.
+func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framework.Lane, error) {
 	graph, err := framework.Declared()
 	if err != nil {
 		return nil, err
 	}
-	macOS := framework.Build{Graph: graph, Configuration: framework.Debug, Role: role.MacOS, Skia: macOSSkia}
+	macOS := framework.Build{Graph: graph, Configuration: test, Role: role.MacOS, Skia: macOSSkia}
 	linux := func(configuration framework.Configuration) framework.Build {
 		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia, Tools: LinuxTools}
 	}
@@ -177,7 +180,7 @@ func Lanes(linuxSkia, macOSSkia string) ([]framework.Lane, error) {
 	})
 	for _, suite := range suites(graph, framework.Linux) {
 		lanes = append(lanes, framework.Lane{
-			Name: "test." + suite + "." + role.Linux, Build: linux(framework.Debug), Suites: []string{suite},
+			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
 			Selection: task.TestSelection{Skips: []string{"gpu(DRM|Loader|Headless)_"}},
 			Tools:     []string{"at-spi2-core", "dbus-daemon"},
 		})
@@ -185,18 +188,18 @@ func Lanes(linuxSkia, macOSSkia string) ([]framework.Lane, error) {
 	lanes = append(lanes,
 		// The Vulkan loader, linked and dispatching without a device.
 		framework.Lane{
-			Name: "test.gpu-loader." + role.Linux, Build: linux(framework.Debug), Suites: []string{"NucleusCompositorRendererLinuxTests"},
+			Name: "test.gpu-loader." + role.Linux, Build: linux(test), Suites: []string{"NucleusCompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuLoader_"}},
 		},
 		// Rendering on Mesa's software Vulkan driver.
 		framework.Lane{
-			Name: "test.gpu-headless." + role.Linux, Build: linux(framework.Debug), Suites: []string{"NucleusCompositorRendererLinuxTests"},
+			Name: "test.gpu-headless." + role.Linux, Build: linux(test), Suites: []string{"NucleusCompositorRendererLinuxTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}}, Tools: []string{"mesa-vulkan-drivers"},
 		},
 		// GBM allocation and dma-buf import on a GPU's DRM render node, which
 		// hosted runners lack: it runs on hardware.
 		framework.Lane{
-			Name: "test.gpu-drm." + role.Linux, Build: linux(framework.Debug),
+			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
 			Suites:    []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, Hardware: "a GPU's DRM render node",
 			Tools: []string{"mesa-vulkan-drivers"},
@@ -204,18 +207,8 @@ func Lanes(linuxSkia, macOSSkia string) ([]framework.Lane, error) {
 		// The Wayland loopback suites again against the newest libwayland, so
 		// the messages newer than the distribution's run rather than compile.
 		framework.Lane{
-			Name: "test.libwayland-current." + role.Linux, Build: linux(framework.Debug), Suites: []string{"WaylandLoopbackTests"},
+			Name: "test.libwayland-current." + role.Linux, Build: linux(test), Suites: []string{"WaylandLoopbackTests"},
 			Libraries: "wayland.libwayland-current",
-		},
-		// The release gate's stress suites, against optimized code.
-		framework.Lane{
-			Name: "test.release-gate." + role.Linux, Build: linux(framework.Release),
-			Suites: []string{"NucleusUITests", "NucleusWindowClientPasteboardIntegrationTests", "NucleusCompositorWaylandRuntimeTests"},
-			Selection: task.TestSelection{Filters: []string{
-				"NucleusFoundationPublicationStressTests", "NucleusFoundationLifecycleStressTests",
-				"NucleusTextEditorStressTests", "NucleusCollectionStressTests",
-				"NucleusPlatformTransportStressTests", "NucleusCompositorTransitionStressTests",
-			}},
 		},
 	)
 	// Benchmarks: each run is recorded against the products it measured.

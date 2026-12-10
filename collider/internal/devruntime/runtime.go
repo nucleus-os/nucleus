@@ -50,7 +50,9 @@ var sessionFiles = []struct {
 
 // Selection is how a runtime is built.
 type Selection struct {
-	Release bool
+	// Debug builds the runtime without optimization, for stepping through
+	// it in a debugger.
+	Debug bool
 	// Tracy compiles the Tracy client in, so a profiler can connect.
 	Tracy bool
 	// Sanitizer instruments the runtime: address, thread, or undefined.
@@ -59,18 +61,18 @@ type Selection struct {
 
 // configuration is the framework configuration the selection builds in.
 func (s Selection) configuration() (framework.Configuration, error) {
-	configuration := framework.Debug
+	configuration := framework.Release
 	switch {
-	case s.Sanitizer != "" && s.Release:
-		return framework.Configuration{}, fmt.Errorf("a sanitized runtime builds only for debugging")
+	case s.Sanitizer != "" && s.Debug:
+		return framework.Configuration{}, fmt.Errorf("a sanitized runtime is already unoptimized")
 	case s.Sanitizer != "":
 		index := slices.IndexFunc(framework.Sanitized, func(c framework.Configuration) bool { return c.Sanitizer == s.Sanitizer })
 		if index < 0 {
 			return framework.Configuration{}, fmt.Errorf("no sanitizer %q", s.Sanitizer)
 		}
 		configuration = framework.Sanitized[index]
-	case s.Release:
-		configuration = framework.Release
+	case s.Debug:
+		configuration = framework.Debug
 	}
 	if s.Tracy {
 		configuration = configuration.Traced()
@@ -80,9 +82,9 @@ func (s Selection) configuration() (framework.Configuration, error) {
 
 // Name is the selection's task name.
 func (s Selection) Name() string {
-	parts := []string{"runtime", "debug"}
-	if s.Release {
-		parts[1] = "release"
+	parts := []string{"runtime"}
+	if s.Debug {
+		parts = append(parts, "debug")
 	}
 	if s.Tracy {
 		parts = append(parts, "tracy")
@@ -94,9 +96,9 @@ func (s Selection) Name() string {
 }
 
 func (s Selection) arguments() []string {
-	configuration := "debug"
-	if s.Release {
-		configuration = "release"
+	configuration := "release"
+	if s.Debug {
+		configuration = "debug"
 	}
 	arguments := []string{"configuration=" + configuration}
 	if s.Tracy {

@@ -7,7 +7,7 @@ The shell owns bars, lock-screen UI, notifications, application discovery, Linux
 Build, test, and install from the repository root:
 
 ```sh
-collider build runtime.debug.linux-x86_64
+collider build runtime.linux-x86_64
 collider test 'core.linux-*'
 ```
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
@@ -37,7 +38,7 @@ func jobsCommand() *cobra.Command {
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 				return err
 			}
-			tasks := catalog.Tasks()
+			tasks := catalog.Tasks(framework.Release)
 			var hosted []string
 			for _, t := range tasks {
 				if t.Hardware == "" {

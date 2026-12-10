@@ -8,6 +8,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/bsp"
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -47,7 +48,7 @@ func bspCommand() *cobra.Command {
 			log := cmd.ErrOrStderr()
 			resolve := func(ctx context.Context, patterns []string) (*task.Env, func(), error) {
 				options := plan.Options{Workspace: workspace, Log: log, Repository: repository, Verifier: verifier}
-				session, err := plan.Run(ctx, options, catalog.Tasks(), patterns)
+				session, err := plan.Run(ctx, options, catalog.Tasks(framework.Release), patterns)
 				if session == nil {
 					return nil, nil, err
 				}
