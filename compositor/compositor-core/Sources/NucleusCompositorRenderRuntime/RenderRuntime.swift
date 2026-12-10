@@ -87,6 +87,11 @@ package final class RenderRuntime {
         return true
     }
 
+    /// The render device and its driver, once brought up.
+    package var renderDeviceDescription: String? {
+        renderer?.deviceDescription
+    }
+
     /// Discover and globally allocate every connected DRM output without changing
     /// live KMS bindings. The composition root applies the returned proposal.
     package func proposeOutputTopology() -> OutputTopologyProposal? {

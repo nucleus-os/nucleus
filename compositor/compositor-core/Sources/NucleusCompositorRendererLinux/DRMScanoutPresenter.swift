@@ -37,6 +37,8 @@ internal import VulkanC
     /// The authoritative retained tree (the core owns it; exposed for the runtime
     /// owner's tick + animation reads).
     package var store: RetainedTreeStore { core.store }
+    /// The render device and its driver, as session evidence.
+    package var deviceDescription: String { String(describing: core.gpu.deviceIdentity) }
     package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
 
     var gbmBox: GbmDevice?

@@ -50,6 +50,8 @@ import Android
     package let deviceHandle: VkDevice
     package let deviceDispatch: VK.DeviceDispatch
     package let graphicsFamily: UInt32
+    /// The selected device and its driver, recorded as qualification evidence.
+    package let deviceIdentity: VulkanDeviceIdentity
     /// The graphics+present queue (borrowed from the device). A presentation
     /// backend that shares this device (the WSI swapchain presenter) submits and
     /// presents on it.
@@ -83,6 +85,7 @@ import Android
     private init(
         instanceLifetime: VulkanInstanceLifetime, device: consuming DeviceOwner,
         queue: VkQueue, physicalDevice: VkPhysicalDevice, graphicsFamily: UInt32,
+        deviceIdentity: VulkanDeviceIdentity,
         context: nucleus.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
     ) {
         // Copy the Copyable handles/dispatch out (borrow) before boxing the owners.
@@ -97,6 +100,7 @@ import Android
         unsafe self.deviceHandle = unsafe device.handle
         self.deviceDispatch = device.dispatch
         self.graphicsFamily = graphicsFamily
+        self.deviceIdentity = deviceIdentity
         unsafe self.graphicsQueue = unsafe queue
         self.vulkanContract = vulkanContract
         unsafe self.graphiteContext = unsafe context
@@ -157,10 +161,13 @@ import Android
             device: device.handle, queue: queue,
             graphicsFamily: selection.graphicsQueueFamily, contract: contract)
         guard unsafe context.isValid() else { return nil }
+        NucleusLogger(subsystem: "vulkan-device").info(
+            "selected \(selection.identity)")
         return unsafe VulkanRenderGPU(
             instanceLifetime: bootstrap.instanceLifetime, device: consume device, queue: queue,
             physicalDevice: selection.physicalDevice,
             graphicsFamily: selection.graphicsQueueFamily,
+            deviceIdentity: selection.identity,
             context: context, vulkanContract: contract)
     }
 

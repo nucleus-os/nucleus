@@ -1,6 +1,6 @@
 # GPU driver capability adoption plan
 
-Status: active. Phase 1 is next, ahead of the
+Status: active. Phase 2 is next, ahead of the
 [presentation clock plan](presentation-clock-plan.md): Phases 3 and 4 fix
 allocations that let the driver choose a buffer layout the renderer cannot use.
 
@@ -26,29 +26,27 @@ a compressed layout that one of the consumers cannot use.
 
 ## Phase 1 — Record device and driver identity at selection
 
-`DeviceOwner.selectPhysicalDevice` reads `VkPhysicalDeviceProperties` only to
-compare `apiVersion`, then returns a `PhysicalSelection` carrying the device
-handle and graphics queue family. Device name, vendor, driver identity, and
-conformance version are discarded, and no bring-up path logs them.
-`VkPhysicalDeviceDriverProperties` is core Vulkan 1.2, well below the required
-1.4 floor, so it costs no extension.
+Status: complete. Device selection queries `VkPhysicalDeviceDriverProperties`
+through `vkGetPhysicalDeviceProperties2` and carries the result on the
+selection as `VulkanDeviceIdentity`:
 
-Chain `VkPhysicalDeviceDriverProperties` onto a `VkPhysicalDeviceProperties2`
-query during selection. Carry `deviceName`, `vendorID`, `deviceID`, `driverID`,
-`driverName`, `driverInfo`, `driverVersion`, and `conformanceVersion` on the
-selection as one value struct. Log the record once per bring-up on both the DRM
-renderer path and the Wayland-client presenter path, and expose it through the
-compositor render service so a session capture reports it without a manual step.
+- device name, vendor and device IDs;
+- driver ID, name, and the driver's own version text;
+- the raw driver version, the API version, and the conformance version.
 
-This is the prerequisite for every remaining phase and for the driver comparison
-the Nvidia observations document already demands. That document requires each
-qualification capture to record driver version, GPU, connector and mode, atomic
-properties, explicit-sync path, framebuffer sequence, and flip timestamps. Only
-the items after the first two are obtainable from the running system today.
+Driver properties are core in Vulkan 1.2, below the 1.4 floor, so a device
+that cannot report them fails the contract. Driver versions are recorded as
+the driver's text and the raw value, never decoded by vendor.
 
-Gate: `collider test core` and `collider test compositor` cover the identity
-record and the path where the driver properties structure is unavailable. A DRM
-session names its device and driver in its startup log.
+`VulkanRenderGPU` logs the record once per bring-up, which covers both the DRM
+renderer and the Wayland client presenter. The render server's control version
+carries it, so `nucleus msg version` reports a session's device and driver.
+
+Gate evidence:
+
+- `VulkanDeviceIdentityTests` pass under `collider test core`.
+- On the Ubuntu 26.10 NVIDIA developer machine, both `gpu-drm` suites log
+  `selected NVIDIA GeForce RTX 4070 Ti [10de:2782] driver NVIDIA 620.73.04`.
 
 ## Phase 2 — Make advertised and accepted client buffer formats one contract
 

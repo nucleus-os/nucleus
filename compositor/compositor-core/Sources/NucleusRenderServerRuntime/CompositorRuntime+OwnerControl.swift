@@ -9,7 +9,7 @@ extension CompositorRuntime {
                 ownerEpoch: controlEpoch,
                 configurationEpoch: configurationEpoch,
                 appliedConfigurationGeneration: configurationGeneration,
-                version: Self.controlVersion))
+                version: controlVersion))
     }
 
     func receiveControlRequest() {
@@ -30,7 +30,7 @@ extension CompositorRuntime {
                 try sendControlResult(
                     requestID: envelope.requestID,
                     result: .completed,
-                    version: Self.controlVersion)
+                    version: controlVersion)
             case .outputs:
                 try sendControlResult(
                     requestID: envelope.requestID,
@@ -52,8 +52,11 @@ extension CompositorRuntime {
         }
     }
 
-    private static var controlVersion: String {
-        "nucleus-render-server 1"
+    /// The render server's version and the device it renders on, which
+    /// `nucleus msg version` reports as session evidence.
+    private var controlVersion: String {
+        let device = renderRuntime.renderDeviceDescription ?? "no render device"
+        return "nucleus-render-server 1; \(device)"
     }
 
     private func attachedControlOutputs() -> [RenderServerOutputSnapshot] {

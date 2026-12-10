@@ -281,6 +281,7 @@ package import VulkanC
     @safe package struct PhysicalSelection {
         package var physicalDevice: VkPhysicalDevice
         package var graphicsQueueFamily: UInt32
+        package var identity: VulkanDeviceIdentity
     }
 
     /// Pick the first physical device satisfying the complete Nucleus contract.
@@ -346,8 +347,16 @@ package import VulkanC
                 {
                     continue
                 }
+                // Driver properties are core in Vulkan 1.2, below the
+                // required floor, so a device that cannot report them fails
+                // the contract like any other missing requirement.
+                guard
+                    let identity = unsafe VulkanDeviceIdentity.query(
+                        physicalDevice: device, dispatch: dispatch)
+                else { break }
                 return unsafe PhysicalSelection(
-                    physicalDevice: device, graphicsQueueFamily: familyIndex)
+                    physicalDevice: device, graphicsQueueFamily: familyIndex,
+                    identity: identity)
             }
         }
         return nil
