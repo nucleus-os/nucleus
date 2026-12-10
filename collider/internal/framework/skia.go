@@ -40,14 +40,23 @@ func libraries(names []string) []string {
 func skiaLink(platform Platform, lib string) []string {
 	if platform == MacOS {
 		flags := []string{"-Xlinker", "-force_load", "-Xlinker", filepath.Join(lib, "lib"+skiaWhole+".a"), "-L", lib}
-		return append(append(append(flags, libraries(others())...), libraries(skiaThirdParty)...),
-			"-framework", "Metal", "-framework", "Foundation", "-framework", "CoreFoundation",
-			"-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "ApplicationServices",
-			"-framework", "AppKit")
+		return append(append(append(flags, libraries(others())...), libraries(skiaThirdParty)...), SkiaSystemLink(platform)...)
 	}
 	flags := []string{"-L", lib, "-Xlinker", "--whole-archive", "-l" + skiaWhole, "-Xlinker", "--no-whole-archive", "-Xlinker", "--start-group"}
 	flags = append(append(append(flags, libraries(others())...), "-lfreetype2"), libraries(skiaThirdParty)...)
-	return append(flags, "-Xlinker", "--end-group", "-lvulkan", "-lfontconfig", "-lfreetype", "-lz", "-ldl", "-lpthread", "-lm")
+	return append(append(flags, "-Xlinker", "--end-group"), SkiaSystemLink(platform)...)
+}
+
+// SkiaSystemLink is the system libraries and frameworks Skia's backends call
+// on platform, which whatever links Skia, a framework or an SDK client,
+// links too.
+func SkiaSystemLink(platform Platform) []string {
+	if platform == MacOS {
+		return []string{"-framework", "Metal", "-framework", "Foundation", "-framework", "CoreFoundation",
+			"-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "ApplicationServices",
+			"-framework", "AppKit"}
+	}
+	return []string{"-lvulkan", "-lfontconfig", "-lfreetype", "-lz", "-ldl", "-lpthread", "-lm"}
 }
 
 func others() []string {

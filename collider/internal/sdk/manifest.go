@@ -57,7 +57,9 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 			edges = append(edges, ".product(name: "+strconv.Quote(dependency.Name)+", package: "+strconv.Quote(dependency.Package)+")")
 		}
 	}
-	if module.Unit == framework.SkiaUnit {
+	// The SDK links Skia through its binary target; a root package links
+	// Skia's archives itself, so it has no such target.
+	if module.Unit == framework.SkiaUnit && !root {
 		binary := "NucleusSkia"
 		if platform == framework.Linux {
 			binary = "NucleusSkiaLinux"
@@ -113,6 +115,11 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 	flags := values(module.Link, platform)
 	if root && module.Unit == framework.SkiaUnit && module.Name == "NucleusSkiaGraphiteBridge" {
 		flags = append(flags, framework.SkiaPackageLink()...)
+	}
+	// The SDK's Skia binary carries Skia alone; its clients link the system
+	// libraries Skia calls.
+	if !root && module.Name == "NucleusSkiaGraphiteBridge" {
+		flags = append(flags, framework.SkiaSystemLink(platform)...)
 	}
 	for i := 0; i < len(flags); i++ {
 		switch {
