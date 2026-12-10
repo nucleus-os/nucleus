@@ -50,16 +50,20 @@ package enum VulkanPresentationQualification {
 }
 
 /// Owns one platform `VkSurfaceKHR`, created through the same factory path on
-/// every WSI platform. It retains the instance it was created on, which
-/// outlives it.
+/// every WSI platform. It retains the instance it was created on and the
+/// platform object its native surface belongs to, such as a Wayland surface
+/// or an Android window, and both outlive it.
 @MainActor
 @safe package final class VulkanSurface {
     let instance: VulkanInstanceLifetime
     let handle: VkSurfaceKHR
+    /// Released after the `VkSurfaceKHR` is destroyed.
+    private let nativeOwner: AnyObject
 
-    init(instance: VulkanInstanceLifetime, handle: VkSurfaceKHR) {
+    init(instance: VulkanInstanceLifetime, handle: VkSurfaceKHR, nativeOwner: AnyObject) {
         self.instance = instance
         unsafe self.handle = handle
+        self.nativeOwner = nativeOwner
     }
 
     isolated deinit {
@@ -95,11 +99,16 @@ package final class VulkanBootstrap {
         return VulkanBootstrap(contract: contract, instance: instance)
     }
 
-    package func createSurface(_ factory: VulkanSurfaceFactory) -> VulkanSurface? {
+    /// Create a platform `VkSurfaceKHR` over the native surface `nativeOwner`
+    /// owns; the surface retains it.
+    package func createSurface(
+        over nativeOwner: AnyObject, _ factory: VulkanSurfaceFactory
+    ) -> VulkanSurface? {
         guard !finalized,
             let token = unsafe factory(VulkanInstanceHandle(instance.handle))
         else { return nil }
-        return unsafe VulkanSurface(instance: instance, handle: token.vkSurface)
+        return unsafe VulkanSurface(
+            instance: instance, handle: token.vkSurface, nativeOwner: nativeOwner)
     }
 }
 #endif

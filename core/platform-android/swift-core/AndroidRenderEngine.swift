@@ -50,31 +50,33 @@ final class AndroidRenderEngine {
             return nil
         }
         guard let bootstrap = VulkanBootstrap.create(applicationName: "Nucleus Android"),
-            let surface = bootstrap.createSurface({ context in
-                let instance = unsafe context.vkInstance
-                guard
-                    let raw = unsafe vkGetInstanceProcAddr(
-                        instance,
-                        "vkCreateAndroidSurfaceKHR")
-                else {
-                    return nil
-                }
-                let function = unsafe unsafeBitCast(
-                    raw,
-                    to: UnsafeMutableRawPointer.self)
-                var surface: UnsafeMutableRawPointer?
-                let result = unsafe nucleus_vk_create_android_surface(
-                    function,
-                    UnsafeMutableRawPointer(instance),
-                    window,
-                    &surface)
-                guard result == VK_SUCCESS.rawValue,
-                    let surface = unsafe surface
-                else {
-                    return nil
-                }
-                return unsafe VulkanSurfaceHandle(OpaquePointer(surface))
-            }),
+            let surface = bootstrap.createSurface(
+                over: unsafe AndroidNativeWindowReference(acquiring: window),
+                { context in
+                    let instance = unsafe context.vkInstance
+                    guard
+                        let raw = unsafe vkGetInstanceProcAddr(
+                            instance,
+                            "vkCreateAndroidSurfaceKHR")
+                    else {
+                        return nil
+                    }
+                    let function = unsafe unsafeBitCast(
+                        raw,
+                        to: UnsafeMutableRawPointer.self)
+                    var surface: UnsafeMutableRawPointer?
+                    let result = unsafe nucleus_vk_create_android_surface(
+                        function,
+                        UnsafeMutableRawPointer(instance),
+                        window,
+                        &surface)
+                    guard result == VK_SUCCESS.rawValue,
+                        let surface = unsafe surface
+                    else {
+                        return nil
+                    }
+                    return unsafe VulkanSurfaceHandle(OpaquePointer(surface))
+                }),
             let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,
                 qualification: .surface(surface),
@@ -120,5 +122,20 @@ final class AndroidRenderEngine {
         defer { presenter.targetPresentationNanoseconds = nil }
         if core.renderReady(backend: presenter) { return .posted }
         return .none
+    }
+}
+
+/// One acquired reference to an `ANativeWindow`, released with its owner, so
+/// a Vulkan surface created over the window keeps it alive.
+@safe private final class AndroidNativeWindowReference {
+    private let window: UnsafeMutableRawPointer
+
+    init(acquiring window: UnsafeMutableRawPointer) {
+        unsafe self.window = window
+        unsafe nucleus_android_window_acquire(window)
+    }
+
+    deinit {
+        unsafe nucleus_android_window_release(window)
     }
 }

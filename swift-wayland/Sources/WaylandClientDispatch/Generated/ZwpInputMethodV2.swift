@@ -10,6 +10,10 @@ package enum ZwpInputMethodV2Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zwp_input_method_v2_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwpInputMethodV2Client {
     func commitString(text: String) throws(WaylandProxyError) {
@@ -43,7 +47,7 @@ package extension WaylandProxy where Interface == ZwpInputMethodV2Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpInputPopupSurfaceV2Client.self)
+            adopting: _created, ZwpInputPopupSurfaceV2Client.self, retaining: [surface])
     }
     func grabKeyboard() throws(WaylandProxyError) -> WaylandProxy<ZwpInputMethodKeyboardGrabV2Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -51,7 +55,7 @@ package extension WaylandProxy where Interface == ZwpInputMethodV2Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpInputMethodKeyboardGrabV2Client.self)
+            adopting: _created, ZwpInputMethodKeyboardGrabV2Client.self, retaining: [])
     }
     func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

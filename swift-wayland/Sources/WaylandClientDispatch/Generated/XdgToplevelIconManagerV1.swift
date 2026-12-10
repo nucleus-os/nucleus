@@ -9,6 +9,10 @@ package enum XdgToplevelIconManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_xdg_toplevel_icon_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == XdgToplevelIconManagerV1Client {
     func destroy() throws(WaylandProxyError) {
@@ -26,7 +30,7 @@ package extension WaylandProxy where Interface == XdgToplevelIconManagerV1Client
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, XdgToplevelIconV1Client.self)
+            adopting: _created, XdgToplevelIconV1Client.self, retaining: [])
     }
     func setIcon(toplevel: WaylandProxy<XdgToplevelClient>, icon: WaylandProxy<XdgToplevelIconV1Client>?) throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

@@ -9,6 +9,10 @@ package enum WlCompositorClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 7
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 7
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wl_compositor_release(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WlCompositorClient {
     func createSurface() throws(WaylandProxyError) -> WaylandProxy<WlSurfaceClient> {
@@ -17,7 +21,7 @@ package extension WaylandProxy where Interface == WlCompositorClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlSurfaceClient.self)
+            adopting: _created, WlSurfaceClient.self, retaining: [])
     }
     func createRegion() throws(WaylandProxyError) -> WaylandProxy<WlRegionClient> {
         let _proxy = try unsafe requireNativeProxy()
@@ -25,7 +29,7 @@ package extension WaylandProxy where Interface == WlCompositorClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlRegionClient.self)
+            adopting: _created, WlRegionClient.self, retaining: [])
     }
     func release() throws(WaylandProxyError) {
         guard version >= 7 else {

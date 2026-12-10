@@ -9,6 +9,10 @@ package enum ZwpTextInputManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = nil
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe wl_proxy_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwpTextInputManagerV1Client {
     func createTextInput() throws(WaylandProxyError) -> WaylandProxy<ZwpTextInputV1Client> {
@@ -17,7 +21,7 @@ package extension WaylandProxy where Interface == ZwpTextInputManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpTextInputV1Client.self)
+            adopting: _created, ZwpTextInputV1Client.self, retaining: [])
     }
 }
 #endif

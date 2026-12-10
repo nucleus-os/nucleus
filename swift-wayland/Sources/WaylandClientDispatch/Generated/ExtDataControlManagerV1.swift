@@ -9,6 +9,10 @@ package enum ExtDataControlManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_ext_data_control_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ExtDataControlManagerV1Client {
     func createDataSource() throws(WaylandProxyError) -> WaylandProxy<ExtDataControlSourceV1Client> {
@@ -17,7 +21,7 @@ package extension WaylandProxy where Interface == ExtDataControlManagerV1Client 
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ExtDataControlSourceV1Client.self)
+            adopting: _created, ExtDataControlSourceV1Client.self, retaining: [])
     }
     func getDataDevice(seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<ExtDataControlDeviceV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -26,7 +30,7 @@ package extension WaylandProxy where Interface == ExtDataControlManagerV1Client 
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ExtDataControlDeviceV1Client.self)
+            adopting: _created, ExtDataControlDeviceV1Client.self, retaining: [seat])
     }
     func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

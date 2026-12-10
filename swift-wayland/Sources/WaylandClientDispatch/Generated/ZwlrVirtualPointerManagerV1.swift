@@ -9,6 +9,10 @@ package enum ZwlrVirtualPointerManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 2
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zwlr_virtual_pointer_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwlrVirtualPointerManagerV1Client {
     func createVirtualPointer(seat: WaylandProxy<WlSeatClient>?) throws(WaylandProxyError) -> WaylandProxy<ZwlrVirtualPointerV1Client> {
@@ -18,7 +22,7 @@ package extension WaylandProxy where Interface == ZwlrVirtualPointerManagerV1Cli
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrVirtualPointerV1Client.self)
+            adopting: _created, ZwlrVirtualPointerV1Client.self, retaining: [seat])
     }
     func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()
@@ -41,7 +45,7 @@ package extension WaylandProxy where Interface == ZwlrVirtualPointerManagerV1Cli
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrVirtualPointerV1Client.self)
+            adopting: _created, ZwlrVirtualPointerV1Client.self, retaining: [seat, output])
     }
 }
 #endif

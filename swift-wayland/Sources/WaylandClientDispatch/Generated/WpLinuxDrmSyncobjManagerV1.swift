@@ -9,6 +9,10 @@ package enum WpLinuxDrmSyncobjManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wp_linux_drm_syncobj_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WpLinuxDrmSyncobjManagerV1Client {
     func destroy() throws(WaylandProxyError) {
@@ -27,7 +31,7 @@ package extension WaylandProxy where Interface == WpLinuxDrmSyncobjManagerV1Clie
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpLinuxDrmSyncobjSurfaceV1Client.self)
+            adopting: _created, WpLinuxDrmSyncobjSurfaceV1Client.self, retaining: [surface])
     }
     func importTimeline(fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) -> WaylandProxy<WpLinuxDrmSyncobjTimelineV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -40,7 +44,7 @@ package extension WaylandProxy where Interface == WpLinuxDrmSyncobjManagerV1Clie
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpLinuxDrmSyncobjTimelineV1Client.self)
+            adopting: _created, WpLinuxDrmSyncobjTimelineV1Client.self, retaining: [])
     }
 }
 #endif

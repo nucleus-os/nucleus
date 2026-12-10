@@ -10,6 +10,10 @@ package enum WlKeyboardClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 11
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 3
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wl_keyboard_release(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WlKeyboardClient {
     func release() throws(WaylandProxyError) {

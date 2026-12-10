@@ -209,7 +209,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                 try unsafe waylandSurface
                 .withUnsafeNativeProxy { nativeSurface in
                     unsafe connection.withUnsafeNativeDisplay { display in
-                        core.createSurface { instance in
+                        core.createSurface(over: waylandSurface) { instance in
                             unsafe createWaylandVulkanSurface(
                                 instance: instance,
                                 display: display,

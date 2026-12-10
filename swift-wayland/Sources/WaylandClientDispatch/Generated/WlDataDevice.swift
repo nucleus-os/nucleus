@@ -9,6 +9,10 @@ package enum WlDataDeviceClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 4
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 2
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wl_data_device_release(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WlDataDeviceClient {
     func startDrag(source: WaylandProxy<WlDataSourceClient>?, origin: WaylandProxy<WlSurfaceClient>, icon: WaylandProxy<WlSurfaceClient>?, serial: UInt32) throws(WaylandProxyError) {

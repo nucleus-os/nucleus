@@ -9,6 +9,10 @@ package enum ExtTransientSeatManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_ext_transient_seat_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ExtTransientSeatManagerV1Client {
     func create() throws(WaylandProxyError) -> WaylandProxy<ExtTransientSeatV1Client> {
@@ -17,7 +21,7 @@ package extension WaylandProxy where Interface == ExtTransientSeatManagerV1Clien
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ExtTransientSeatV1Client.self)
+            adopting: _created, ExtTransientSeatV1Client.self, retaining: [])
     }
     func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

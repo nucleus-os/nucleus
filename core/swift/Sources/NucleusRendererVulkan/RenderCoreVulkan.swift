@@ -59,9 +59,12 @@ extension RenderCore where GPU == VulkanRenderGPU {
         return core
     }
 
-    /// Create a platform `VkSurfaceKHR` on the core's instance.
-    package func createSurface(_ factory: VulkanSurfaceFactory) -> VulkanSurface? {
-        gpu.createSurface(factory)
+    /// Create a platform `VkSurfaceKHR` on the core's instance, over the
+    /// native surface `nativeOwner` owns; the surface retains it.
+    package func createSurface(
+        over nativeOwner: AnyObject, _ factory: VulkanSurfaceFactory
+    ) -> VulkanSurface? {
+        gpu.createSurface(over: nativeOwner, factory)
     }
 
     // MARK: - Client DMA-BUFs

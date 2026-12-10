@@ -10,6 +10,10 @@ package enum WpImageDescriptionInfoV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 3
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = nil
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe wl_proxy_destroy(proxy)
+    }
 }
 @MainActor
 package protocol WpImageDescriptionInfoV1Events: AnyObject {

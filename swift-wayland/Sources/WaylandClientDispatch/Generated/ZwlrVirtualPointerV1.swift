@@ -10,6 +10,10 @@ package enum ZwlrVirtualPointerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 2
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zwlr_virtual_pointer_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwlrVirtualPointerV1Client {
     func motion(time: UInt32, dx: Double, dy: Double) throws(WaylandProxyError) {

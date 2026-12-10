@@ -9,6 +9,10 @@ package enum ZwpPrimarySelectionOfferV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zwp_primary_selection_offer_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwpPrimarySelectionOfferV1Client {
     func receive(mime_type: String, fd: consuming WaylandClientOwnedFileDescriptor) throws(WaylandProxyError) {

@@ -22,6 +22,7 @@ void nucleus_jni_release_string_utf_chars(void *env, void *value, const char *ch
 
 // ANativeWindow: acquire from a Surface jobject, query geometry, and software-render.
 void *nucleus_android_window_from_surface(void *env, void *surface);
+void nucleus_android_window_acquire(void *window);
 void nucleus_android_window_release(void *window);
 int32_t nucleus_android_window_get_width(void *window);
 int32_t nucleus_android_window_get_height(void *window);

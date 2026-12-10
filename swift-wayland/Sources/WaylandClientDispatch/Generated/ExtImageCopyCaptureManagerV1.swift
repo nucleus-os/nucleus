@@ -10,6 +10,10 @@ package enum ExtImageCopyCaptureManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_ext_image_copy_capture_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ExtImageCopyCaptureManagerV1Client {
     func createSession(source: WaylandProxy<ExtImageCaptureSourceV1Client>, options: ExtImageCopyCaptureManagerV1Options) throws(WaylandProxyError) -> WaylandProxy<ExtImageCopyCaptureSessionV1Client> {
@@ -19,7 +23,7 @@ package extension WaylandProxy where Interface == ExtImageCopyCaptureManagerV1Cl
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ExtImageCopyCaptureSessionV1Client.self)
+            adopting: _created, ExtImageCopyCaptureSessionV1Client.self, retaining: [source])
     }
     func createPointerCursorSession(source: WaylandProxy<ExtImageCaptureSourceV1Client>, pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ExtImageCopyCaptureCursorSessionV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -29,7 +33,7 @@ package extension WaylandProxy where Interface == ExtImageCopyCaptureManagerV1Cl
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ExtImageCopyCaptureCursorSessionV1Client.self)
+            adopting: _created, ExtImageCopyCaptureCursorSessionV1Client.self, retaining: [source, pointer])
     }
     func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

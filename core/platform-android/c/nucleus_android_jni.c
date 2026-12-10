@@ -34,6 +34,12 @@ void *nucleus_android_window_from_surface(void *env, void *surface) {
     return ANativeWindow_fromSurface((JNIEnv *)env, (jobject)surface);
 }
 
+void nucleus_android_window_acquire(void *window) {
+    if (window) {
+        ANativeWindow_acquire((ANativeWindow *)window);
+    }
+}
+
 void nucleus_android_window_release(void *window) {
     if (window) {
         ANativeWindow_release((ANativeWindow *)window);

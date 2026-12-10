@@ -9,6 +9,10 @@ package enum ZwlrOutputManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 4
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = nil
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe wl_proxy_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwlrOutputManagerV1Client {
     func createConfiguration(serial: UInt32) throws(WaylandProxyError) -> WaylandProxy<ZwlrOutputConfigurationV1Client> {
@@ -17,7 +21,7 @@ package extension WaylandProxy where Interface == ZwlrOutputManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrOutputConfigurationV1Client.self)
+            adopting: _created, ZwlrOutputConfigurationV1Client.self, retaining: [])
     }
     func stop() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

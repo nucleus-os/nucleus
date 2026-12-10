@@ -9,6 +9,10 @@ package enum ZwlrScreencopyManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 3
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zwlr_screencopy_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwlrScreencopyManagerV1Client {
     func captureOutput(overlay_cursor: Int32, output: WaylandProxy<WlOutputClient>) throws(WaylandProxyError) -> WaylandProxy<ZwlrScreencopyFrameV1Client> {
@@ -18,7 +22,7 @@ package extension WaylandProxy where Interface == ZwlrScreencopyManagerV1Client 
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrScreencopyFrameV1Client.self)
+            adopting: _created, ZwlrScreencopyFrameV1Client.self, retaining: [output])
     }
     func captureOutputRegion(overlay_cursor: Int32, output: WaylandProxy<WlOutputClient>, x: Int32, y: Int32, width: Int32, height: Int32) throws(WaylandProxyError) -> WaylandProxy<ZwlrScreencopyFrameV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -27,7 +31,7 @@ package extension WaylandProxy where Interface == ZwlrScreencopyManagerV1Client 
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwlrScreencopyFrameV1Client.self)
+            adopting: _created, ZwlrScreencopyFrameV1Client.self, retaining: [output])
     }
     func destroy() throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

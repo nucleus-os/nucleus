@@ -9,6 +9,10 @@ package enum ZwpVirtualKeyboardManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = nil
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe wl_proxy_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwpVirtualKeyboardManagerV1Client {
     func createVirtualKeyboard(seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpVirtualKeyboardV1Client> {
@@ -18,7 +22,7 @@ package extension WaylandProxy where Interface == ZwpVirtualKeyboardManagerV1Cli
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpVirtualKeyboardV1Client.self)
+            adopting: _created, ZwpVirtualKeyboardV1Client.self, retaining: [seat])
     }
 }
 #endif

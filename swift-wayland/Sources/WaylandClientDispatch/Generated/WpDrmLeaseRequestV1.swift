@@ -9,6 +9,10 @@ package enum WpDrmLeaseRequestV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = nil
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe wl_proxy_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WpDrmLeaseRequestV1Client {
     func requestConnector(connector: WaylandProxy<WpDrmLeaseConnectorV1Client>) throws(WaylandProxyError) {
@@ -24,7 +28,7 @@ package extension WaylandProxy where Interface == WpDrmLeaseRequestV1Client {
                 throw WaylandProxyError.proxyCreationFailed
             }
             return unsafe makeOwnedProxy(
-                adopting: _created, WpDrmLeaseV1Client.self)
+                adopting: _created, WpDrmLeaseV1Client.self, retaining: [])
         }()
         try unsafe invalidateAfterProtocolDestructor()
         return _result

@@ -9,6 +9,10 @@ package enum WlDisplayClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = nil
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe wl_proxy_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WlDisplayClient {
     func sync() throws(WaylandProxyError) -> WaylandProxy<WlCallbackClient> {
@@ -17,7 +21,7 @@ package extension WaylandProxy where Interface == WlDisplayClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlCallbackClient.self)
+            adopting: _created, WlCallbackClient.self, retaining: [])
     }
     func getRegistry() throws(WaylandProxyError) -> WaylandProxy<WlRegistryClient> {
         let _proxy = try unsafe requireNativeProxy()
@@ -25,7 +29,7 @@ package extension WaylandProxy where Interface == WlDisplayClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlRegistryClient.self)
+            adopting: _created, WlRegistryClient.self, retaining: [])
     }
 }
 #endif

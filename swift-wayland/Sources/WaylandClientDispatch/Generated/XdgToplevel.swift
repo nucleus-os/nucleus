@@ -10,6 +10,10 @@ package enum XdgToplevelClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 7
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_xdg_toplevel_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == XdgToplevelClient {
     func destroy() throws(WaylandProxyError) {

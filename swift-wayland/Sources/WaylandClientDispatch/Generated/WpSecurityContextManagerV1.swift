@@ -9,6 +9,10 @@ package enum WpSecurityContextManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wp_security_context_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WpSecurityContextManagerV1Client {
     func destroy() throws(WaylandProxyError) {
@@ -36,7 +40,7 @@ package extension WaylandProxy where Interface == WpSecurityContextManagerV1Clie
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpSecurityContextV1Client.self)
+            adopting: _created, WpSecurityContextV1Client.self, retaining: [])
     }
 }
 #endif

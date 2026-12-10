@@ -10,6 +10,10 @@ package enum WpColorManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 3
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wp_color_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WpColorManagerV1Client {
     func destroy() throws(WaylandProxyError) {
@@ -28,7 +32,7 @@ package extension WaylandProxy where Interface == WpColorManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpColorManagementOutputV1Client.self)
+            adopting: _created, WpColorManagementOutputV1Client.self, retaining: [output])
     }
     func getSurface(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<WpColorManagementSurfaceV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -37,7 +41,7 @@ package extension WaylandProxy where Interface == WpColorManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpColorManagementSurfaceV1Client.self)
+            adopting: _created, WpColorManagementSurfaceV1Client.self, retaining: [surface])
     }
     func getSurfaceFeedback(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<WpColorManagementSurfaceFeedbackV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -46,7 +50,7 @@ package extension WaylandProxy where Interface == WpColorManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpColorManagementSurfaceFeedbackV1Client.self)
+            adopting: _created, WpColorManagementSurfaceFeedbackV1Client.self, retaining: [surface])
     }
     func createIccCreator() throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionCreatorIccV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -54,7 +58,7 @@ package extension WaylandProxy where Interface == WpColorManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpImageDescriptionCreatorIccV1Client.self)
+            adopting: _created, WpImageDescriptionCreatorIccV1Client.self, retaining: [])
     }
     func createParametricCreator() throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionCreatorParamsV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -62,7 +66,7 @@ package extension WaylandProxy where Interface == WpColorManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpImageDescriptionCreatorParamsV1Client.self)
+            adopting: _created, WpImageDescriptionCreatorParamsV1Client.self, retaining: [])
     }
     func createWindowsScrgb() throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -70,7 +74,7 @@ package extension WaylandProxy where Interface == WpColorManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpImageDescriptionV1Client.self)
+            adopting: _created, WpImageDescriptionV1Client.self, retaining: [])
     }
     func getImageDescription(reference: WaylandProxy<WpImageDescriptionReferenceV1Client>) throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionV1Client> {
         guard version >= 2 else {
@@ -83,7 +87,7 @@ package extension WaylandProxy where Interface == WpColorManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpImageDescriptionV1Client.self)
+            adopting: _created, WpImageDescriptionV1Client.self, retaining: [reference])
     }
     func createWindowsBt2100() throws(WaylandProxyError) -> WaylandProxy<WpImageDescriptionV1Client> {
         guard version >= 3 else {
@@ -95,7 +99,7 @@ package extension WaylandProxy where Interface == WpColorManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpImageDescriptionV1Client.self)
+            adopting: _created, WpImageDescriptionV1Client.self, retaining: [])
     }
 }
 @MainActor

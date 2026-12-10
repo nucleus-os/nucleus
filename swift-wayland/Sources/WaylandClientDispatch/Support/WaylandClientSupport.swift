@@ -46,6 +46,12 @@ package protocol WaylandClientInterface {
     /// loaded libwayland's version of a core interface if that is older,
     /// since libwayland decodes a core interface's events itself.
     static var maximumVersion: UInt32 { get }
+    /// The version from which releasing a proxy sends the interface's
+    /// destructor request; nil when releasing only destroys the local proxy,
+    /// because the interface has no destructor or the owner must choose one.
+    static var releaseDestructorSince: UInt32? { get }
+    /// Send the release destructor, which also destroys the native proxy.
+    @unsafe static func sendReleaseDestructor(_ proxy: OpaquePointer)
 }
 
 package enum WaylandProxyError: Error, Equatable {
@@ -111,6 +117,10 @@ package final class WaylandProxy<
     private let connectionLifetime: WaylandClientConnectionLifetime
     private let destroysNativeProxyLocally: Bool
     private var listenerContext: WaylandClientListenerContext?
+    /// The proxy that created this one and the objects its request named.
+    /// They are released after this proxy's destructor is sent, so a
+    /// protocol object never outlives what it was made from.
+    private let parents: [AnyObject]
     package let version: UInt32
     /// Stable native object identity for routing and dictionary keys.
     ///
@@ -121,11 +131,13 @@ package final class WaylandProxy<
     @unsafe package init(
         adopting nativeProxy: OpaquePointer,
         connectionLifetime: WaylandClientConnectionLifetime,
-        destroysNativeProxyLocally: Bool = true
+        destroysNativeProxyLocally: Bool = true,
+        retaining parents: [AnyObject] = []
     ) {
         unsafe self.nativeProxy = nativeProxy
         self.connectionLifetime = connectionLifetime
         self.destroysNativeProxyLocally = destroysNativeProxyLocally
+        self.parents = parents
         unsafe version = wl_proxy_get_version(nativeProxy)
         identity = UInt(bitPattern: nativeProxy)
     }
@@ -193,11 +205,13 @@ package final class WaylandProxy<
         Child: WaylandClientInterface
     >(
         adopting proxy: OpaquePointer,
-        _: Child.Type
+        _: Child.Type,
+        retaining arguments: [AnyObject?]
     ) -> WaylandProxy<Child> {
         unsafe WaylandProxy<Child>(
             adopting: proxy,
-            connectionLifetime: connectionLifetime)
+            connectionLifetime: connectionLifetime,
+            retaining: [self] + arguments.compactMap { $0 })
     }
 
     @unsafe package func requireNativeProxy()
@@ -226,9 +240,14 @@ package final class WaylandProxy<
         return unsafe nativeProxy
     }
 
+    /// Releasing an owned proxy sends its interface's destructor when the
+    /// bound version has one, so the compositor destroys the object too;
+    /// otherwise it destroys only the local proxy.
     isolated deinit {
-        if let proxy = unsafe takeNativeProxy() {
-            if destroysNativeProxyLocally {
+        if let proxy = unsafe takeNativeProxy(), destroysNativeProxyLocally {
+            if let since = Interface.releaseDestructorSince, version >= since {
+                unsafe Interface.sendReleaseDestructor(proxy)
+            } else {
                 unsafe wl_proxy_destroy(proxy)
             }
         }

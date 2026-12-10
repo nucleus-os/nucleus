@@ -10,6 +10,10 @@ package enum ZwpLinuxBufferParamsV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 6
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zwp_linux_buffer_params_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwpLinuxBufferParamsV1Client {
     func destroy() throws(WaylandProxyError) {
@@ -46,7 +50,7 @@ package extension WaylandProxy where Interface == ZwpLinuxBufferParamsV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlBufferClient.self)
+            adopting: _created, WlBufferClient.self, retaining: [])
     }
     func setSamplingDevice(device: WaylandClientArrayArgument) throws(WaylandProxyError) {
         guard version >= 6 else {

@@ -1540,7 +1540,7 @@ package enum SwiftWaylandGenerator {
                     "            _proxy, name, Bound.descriptor.nativeInterface, version)",
                     "    else { throw .proxyCreationFailed }",
                     "    return unsafe makeOwnedProxy(",
-                    "        adopting: OpaquePointer(created), Bound.self)",
+                    "        adopting: OpaquePointer(created), Bound.self, retaining: [])",
                     "}",
                 ]
             }
@@ -1594,12 +1594,15 @@ package enum SwiftWaylandGenerator {
             let base: [String]
             if let createdArgument {
                 let child = upperCamel(createdArgument.interface ?? "")
+                // The created object retains the objects its request named,
+                // as it retains the proxy that created it.
+                let retained = arguments.filter { $0.type == "object" }.map { esc($0.name) }
                 base = [
                     "guard let _created = unsafe \(function)(\(callArguments)) else {",
                     "    throw WaylandProxyError.proxyCreationFailed",
                     "}",
                     "return unsafe makeOwnedProxy(",
-                    "    adopting: _created, \(child)Client.self)",
+                    "    adopting: _created, \(child)Client.self, retaining: [\(retained.joined(separator: ", "))])",
                 ]
             } else {
                 base = [
@@ -1696,6 +1699,33 @@ package enum SwiftWaylandGenerator {
                             "package nonisolated static let maximumVersion: UInt32 = unsafe min(",
                             "    protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))",
                         ])
+                        // Releasing a proxy sends its destructor only when the
+                        // interface has exactly one and it takes no argument:
+                        // with a choice, as `ext_session_lock_v1` offers
+                        // between `destroy` and `unlock_and_destroy`, the
+                        // owner must choose.
+                        let destructors = iface.requests.filter(\.isDestructor)
+                        if destructors.count == 1, let destructor = destructors.first,
+                            destructor.args.isEmpty
+                        {
+                            clientDeclaration([
+                                "package nonisolated static let releaseDestructorSince: UInt32? = \(destructor.since)"
+                            ])
+                            clientDeclaration([
+                                "@unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {",
+                                "    unsafe \(clientRequestCFunction(interface: iface, request: destructor))(proxy)",
+                                "}",
+                            ])
+                        } else {
+                            clientDeclaration([
+                                "package nonisolated static let releaseDestructorSince: UInt32? = nil"
+                            ])
+                            clientDeclaration([
+                                "@unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {",
+                                "    unsafe wl_proxy_destroy(proxy)",
+                                "}",
+                            ])
+                        }
                     }
                     source.add(DeclSyntax(descriptor))
 

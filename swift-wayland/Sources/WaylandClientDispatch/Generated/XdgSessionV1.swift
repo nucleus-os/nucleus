@@ -9,6 +9,10 @@ package enum XdgSessionV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = nil
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe wl_proxy_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == XdgSessionV1Client {
     func destroy() throws(WaylandProxyError) {
@@ -37,7 +41,7 @@ package extension WaylandProxy where Interface == XdgSessionV1Client {
                 throw WaylandProxyError.proxyCreationFailed
             }
             return unsafe makeOwnedProxy(
-                adopting: _created, XdgToplevelSessionV1Client.self)
+                adopting: _created, XdgToplevelSessionV1Client.self, retaining: [toplevel])
         }
     }
     func restoreToplevel(toplevel: WaylandProxy<XdgToplevelClient>, name: String) throws(WaylandProxyError) -> WaylandProxy<XdgToplevelSessionV1Client> {
@@ -48,7 +52,7 @@ package extension WaylandProxy where Interface == XdgSessionV1Client {
                 throw WaylandProxyError.proxyCreationFailed
             }
             return unsafe makeOwnedProxy(
-                adopting: _created, XdgToplevelSessionV1Client.self)
+                adopting: _created, XdgToplevelSessionV1Client.self, retaining: [toplevel])
         }
     }
     func removeToplevel(name: String) throws(WaylandProxyError) {

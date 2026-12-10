@@ -9,6 +9,10 @@ package enum ZwpLinuxDmabufV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 6
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zwp_linux_dmabuf_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwpLinuxDmabufV1Client {
     func destroy() throws(WaylandProxyError) {
@@ -26,7 +30,7 @@ package extension WaylandProxy where Interface == ZwpLinuxDmabufV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpLinuxBufferParamsV1Client.self)
+            adopting: _created, ZwpLinuxBufferParamsV1Client.self, retaining: [])
     }
     func getDefaultFeedback() throws(WaylandProxyError) -> WaylandProxy<ZwpLinuxDmabufFeedbackV1Client> {
         guard version >= 4 else {
@@ -38,7 +42,7 @@ package extension WaylandProxy where Interface == ZwpLinuxDmabufV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpLinuxDmabufFeedbackV1Client.self)
+            adopting: _created, ZwpLinuxDmabufFeedbackV1Client.self, retaining: [])
     }
     func getSurfaceFeedback(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpLinuxDmabufFeedbackV1Client> {
         guard version >= 4 else {
@@ -51,7 +55,7 @@ package extension WaylandProxy where Interface == ZwpLinuxDmabufV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpLinuxDmabufFeedbackV1Client.self)
+            adopting: _created, ZwpLinuxDmabufFeedbackV1Client.self, retaining: [surface])
     }
 }
 @MainActor

@@ -10,6 +10,10 @@ package enum WlSeatClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 11
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 5
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wl_seat_release(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WlSeatClient {
     func getPointer() throws(WaylandProxyError) -> WaylandProxy<WlPointerClient> {
@@ -18,7 +22,7 @@ package extension WaylandProxy where Interface == WlSeatClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlPointerClient.self)
+            adopting: _created, WlPointerClient.self, retaining: [])
     }
     func getKeyboard() throws(WaylandProxyError) -> WaylandProxy<WlKeyboardClient> {
         let _proxy = try unsafe requireNativeProxy()
@@ -26,7 +30,7 @@ package extension WaylandProxy where Interface == WlSeatClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlKeyboardClient.self)
+            adopting: _created, WlKeyboardClient.self, retaining: [])
     }
     func getTouch() throws(WaylandProxyError) -> WaylandProxy<WlTouchClient> {
         let _proxy = try unsafe requireNativeProxy()
@@ -34,7 +38,7 @@ package extension WaylandProxy where Interface == WlSeatClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlTouchClient.self)
+            adopting: _created, WlTouchClient.self, retaining: [])
     }
     func release() throws(WaylandProxyError) {
         guard version >= 5 else {

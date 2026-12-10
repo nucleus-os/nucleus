@@ -153,11 +153,15 @@ import Android
         return unsafe graphiteContext.isValid()
     }
 
-    /// Create a platform `VkSurfaceKHR` on this device's instance.
-    package func createSurface(_ factory: VulkanSurfaceFactory) -> VulkanSurface? {
+    /// Create a platform `VkSurfaceKHR` on this device's instance, over the
+    /// native surface `nativeOwner` owns; the surface retains it.
+    package func createSurface(
+        over nativeOwner: AnyObject, _ factory: VulkanSurfaceFactory
+    ) -> VulkanSurface? {
         guard let token = unsafe factory(VulkanInstanceHandle(device.instance.handle))
         else { return nil }
-        return unsafe VulkanSurface(instance: device.instance, handle: token.vkSurface)
+        return unsafe VulkanSurface(
+            instance: device.instance, handle: token.vkSurface, nativeOwner: nativeOwner)
     }
 
     // MARK: - Frame targets and submission

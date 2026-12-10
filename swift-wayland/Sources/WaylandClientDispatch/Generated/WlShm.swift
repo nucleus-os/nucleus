@@ -10,6 +10,10 @@ package enum WlShmClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 3
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 2
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wl_shm_release(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WlShmClient {
     func createPool(fd: consuming WaylandClientOwnedFileDescriptor, size: Int32) throws(WaylandProxyError) -> WaylandProxy<WlShmPoolClient> {
@@ -23,7 +27,7 @@ package extension WaylandProxy where Interface == WlShmClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlShmPoolClient.self)
+            adopting: _created, WlShmPoolClient.self, retaining: [])
     }
     func release() throws(WaylandProxyError) {
         guard version >= 2 else {

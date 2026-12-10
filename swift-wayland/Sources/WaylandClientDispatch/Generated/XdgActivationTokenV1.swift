@@ -9,6 +9,10 @@ package enum XdgActivationTokenV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_xdg_activation_token_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == XdgActivationTokenV1Client {
     func setSerial(serial: UInt32, seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) {

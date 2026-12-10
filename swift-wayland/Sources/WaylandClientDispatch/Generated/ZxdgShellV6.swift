@@ -9,6 +9,10 @@ package enum ZxdgShellV6Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zxdg_shell_v6_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZxdgShellV6Client {
     func destroy() throws(WaylandProxyError) {
@@ -26,7 +30,7 @@ package extension WaylandProxy where Interface == ZxdgShellV6Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZxdgPositionerV6Client.self)
+            adopting: _created, ZxdgPositionerV6Client.self, retaining: [])
     }
     func getXdgSurface(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<ZxdgSurfaceV6Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -35,7 +39,7 @@ package extension WaylandProxy where Interface == ZxdgShellV6Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZxdgSurfaceV6Client.self)
+            adopting: _created, ZxdgSurfaceV6Client.self, retaining: [surface])
     }
     func pong(serial: UInt32) throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

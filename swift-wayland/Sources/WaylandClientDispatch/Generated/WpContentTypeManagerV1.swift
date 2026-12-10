@@ -9,6 +9,10 @@ package enum WpContentTypeManagerV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 1
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wp_content_type_manager_v1_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WpContentTypeManagerV1Client {
     func destroy() throws(WaylandProxyError) {
@@ -27,7 +31,7 @@ package extension WaylandProxy where Interface == WpContentTypeManagerV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WpContentTypeV1Client.self)
+            adopting: _created, WpContentTypeV1Client.self, retaining: [surface])
     }
 }
 #endif

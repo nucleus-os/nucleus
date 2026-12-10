@@ -227,4 +227,95 @@ private func makeOwnedRegistryProxy(
             try registry.destroyLocally()
         }
     }
+
+    /// Releasing a proxy sends its interface's destructor, after the
+    /// destructors of the objects made from it; an interface whose owner must
+    /// choose a destructor, or a version without one, sends nothing.
+    @Test
+    func releasingAProxySendsItsDestructorAfterItsChildren() throws {
+        var sockets: [Int32] = [0, 0]
+        try #require(
+            unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+        defer { _ = close(sockets[0]) }
+        let connection = try #require(WaylandConnection(fd: sockets[1]))
+        let registry = try connection.getRegistry()
+
+        /// The requests the compositor's end has received since the last call.
+        func sent() -> [Request] {
+            _ = connection.flush()
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            let count = unsafe recv(sockets[0], &bytes, bytes.count, Int32(MSG_DONTWAIT))
+            var requests: [Request] = []
+            var offset = 0
+            while count > 0, offset + 8 <= count {
+                let object = word(bytes, offset)
+                let header = word(bytes, offset + 4)
+                requests.append(Request(object: object, opcode: header & 0xffff))
+                offset += Int(header >> 16)
+            }
+            return requests
+        }
+        func id<Interface>(_ proxy: WaylandProxy<Interface>) throws -> UInt32 {
+            try unsafe proxy.withUnsafeNativeProxy { unsafe wl_proxy_get_id($0) }
+        }
+
+        let compositor = try registry.bind(name: 1, version: 6, as: WlCompositorClient.self)
+        var viewporter: WaylandProxy<WpViewporterClient>? = try registry.bind(
+            name: 2, version: 1, as: WpViewporterClient.self)
+        var surface: WaylandProxy<WlSurfaceClient>? = try compositor.createSurface()
+        var viewport: WaylandProxy<WpViewportClient>? = try viewporter?.getViewport(
+            surface: try #require(surface))
+        let ids = try (
+            viewporter: id(#require(viewporter)), surface: id(#require(surface)),
+            viewport: id(#require(viewport))
+        )
+        _ = sent()
+
+        // The viewport retains the surface and viewporter it was made from.
+        surface = nil
+        viewporter = nil
+        #expect(sent().isEmpty)
+        viewport = nil
+        let released = sent()
+        #expect(released.first == Request(object: ids.viewport, opcode: 0))
+        #expect(
+            Set(released.dropFirst())
+                == [
+                    Request(object: ids.surface, opcode: 0),
+                    Request(object: ids.viewporter, opcode: 0),
+                ])
+
+        // A session lock offers two destructors, so releasing it sends neither.
+        var manager: WaylandProxy<ExtSessionLockManagerV1Client>? = try registry.bind(
+            name: 3, version: 1, as: ExtSessionLockManagerV1Client.self)
+        var lock = try manager?.lock()
+        let managerID = try id(#require(manager))
+        _ = sent()
+        manager = nil
+        lock = nil
+        #expect(lock == nil)
+        #expect(sent() == [Request(object: managerID, opcode: 0)])
+
+        // `wl_output.release` exists from version 3.
+        var oldOutput: WaylandProxy<WlOutputClient>? = try registry.bind(
+            name: 4, version: 2, as: WlOutputClient.self)
+        var output: WaylandProxy<WlOutputClient>? = try registry.bind(
+            name: 5, version: 4, as: WlOutputClient.self)
+        let outputID = try id(#require(output))
+        _ = sent()
+        oldOutput = nil
+        output = nil
+        #expect(oldOutput == nil && output == nil)
+        #expect(sent() == [Request(object: outputID, opcode: 0)])
+    }
+}
+
+private struct Request: Hashable {
+    var object: UInt32
+    var opcode: UInt32
+}
+
+private func word(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
+    UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8
+        | UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
 }

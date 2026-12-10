@@ -9,6 +9,10 @@ package enum WlDataDeviceManagerClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 4
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 4
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_wl_data_device_manager_release(proxy)
+    }
 }
 package extension WaylandProxy where Interface == WlDataDeviceManagerClient {
     func createDataSource() throws(WaylandProxyError) -> WaylandProxy<WlDataSourceClient> {
@@ -17,7 +21,7 @@ package extension WaylandProxy where Interface == WlDataDeviceManagerClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlDataSourceClient.self)
+            adopting: _created, WlDataSourceClient.self, retaining: [])
     }
     func getDataDevice(seat: WaylandProxy<WlSeatClient>) throws(WaylandProxyError) -> WaylandProxy<WlDataDeviceClient> {
         let _proxy = try unsafe requireNativeProxy()
@@ -26,7 +30,7 @@ package extension WaylandProxy where Interface == WlDataDeviceManagerClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, WlDataDeviceClient.self)
+            adopting: _created, WlDataDeviceClient.self, retaining: [seat])
     }
     func release() throws(WaylandProxyError) {
         guard version >= 4 else {

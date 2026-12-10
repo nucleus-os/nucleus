@@ -9,6 +9,10 @@ package enum OrgKdeKwinBlurManagerClient: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 1
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = nil
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe wl_proxy_destroy(proxy)
+    }
 }
 package extension WaylandProxy where Interface == OrgKdeKwinBlurManagerClient {
     func create(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) -> WaylandProxy<OrgKdeKwinBlurClient> {
@@ -18,7 +22,7 @@ package extension WaylandProxy where Interface == OrgKdeKwinBlurManagerClient {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, OrgKdeKwinBlurClient.self)
+            adopting: _created, OrgKdeKwinBlurClient.self, retaining: [surface])
     }
     func unset(surface: WaylandProxy<WlSurfaceClient>) throws(WaylandProxyError) {
         let _proxy = try unsafe requireNativeProxy()

@@ -9,6 +9,10 @@ package enum ZwpPointerGesturesV1Client: WaylandClientInterface {
     package nonisolated static let protocolVersion: UInt32 = 3
     package nonisolated static let maximumVersion: UInt32 = unsafe min(
         protocolVersion, UInt32(descriptor.nativeInterface.pointee.version))
+    package nonisolated static let releaseDestructorSince: UInt32? = 2
+    @unsafe package nonisolated static func sendReleaseDestructor(_ proxy: OpaquePointer) {
+        unsafe swift_wayland_client_request_zwp_pointer_gestures_v1_release(proxy)
+    }
 }
 package extension WaylandProxy where Interface == ZwpPointerGesturesV1Client {
     func getSwipeGesture(pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpPointerGestureSwipeV1Client> {
@@ -18,7 +22,7 @@ package extension WaylandProxy where Interface == ZwpPointerGesturesV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpPointerGestureSwipeV1Client.self)
+            adopting: _created, ZwpPointerGestureSwipeV1Client.self, retaining: [pointer])
     }
     func getPinchGesture(pointer: WaylandProxy<WlPointerClient>) throws(WaylandProxyError) -> WaylandProxy<ZwpPointerGesturePinchV1Client> {
         let _proxy = try unsafe requireNativeProxy()
@@ -27,7 +31,7 @@ package extension WaylandProxy where Interface == ZwpPointerGesturesV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpPointerGesturePinchV1Client.self)
+            adopting: _created, ZwpPointerGesturePinchV1Client.self, retaining: [pointer])
     }
     func release() throws(WaylandProxyError) {
         guard version >= 2 else {
@@ -53,7 +57,7 @@ package extension WaylandProxy where Interface == ZwpPointerGesturesV1Client {
             throw WaylandProxyError.proxyCreationFailed
         }
         return unsafe makeOwnedProxy(
-            adopting: _created, ZwpPointerGestureHoldV1Client.self)
+            adopting: _created, ZwpPointerGestureHoldV1Client.self, retaining: [pointer])
     }
 }
 #endif
