@@ -5,6 +5,8 @@
 - The repository's `nucleus-lsp` plugin starts SourceKit-LSP for Swift, C, and
   C++ and gopls for Collider's Go. Use the `LSP` tool for symbols:
   definitions, references, callers, implementations, and types on hover.
+  When it is deferred, load it with `ToolSearch("select:LSP")` before the
+  first symbol query rather than falling back to grep.
   Grep for text: comments, documents, task names, and flags.
 - Fix the diagnostics reported after an edit before moving on. They cover the
   edited file only, so confirm a change other modules consume with
