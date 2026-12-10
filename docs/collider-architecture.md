@@ -90,6 +90,13 @@ package Collider generates because swift-java's JNI extraction runs as a
 SwiftPM plugin. The [Nucleus frameworks plan](nucleus-frameworks-plan.md)
 defines the public modules and the layer order.
 
+`collider bsp` serves the host role's debug frameworks to SourceKit-LSP over
+the Build Server Protocol, started through the checkout's
+`.bsp/collider.json`. Each module is a target; preparing one resolves its
+dependencies as `build` does, and each source's compiler arguments are the
+ones its compile passes, against the dependencies' extracted binary modules
+under `.nucleus/bsp`.
+
 ## Product store
 
 The store is the OCI repository `ghcr.io/nucleus-os/products`. A product is a

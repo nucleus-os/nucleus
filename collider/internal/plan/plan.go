@@ -173,6 +173,10 @@ func (session Session) Fetch(ctx context.Context, task, slot string) (string, er
 	return session.planner.fetch(ctx, task, slot)
 }
 
+// Env is the environment tasks of this resolution run in, reading its
+// resolved outputs.
+func (session Session) Env() *task.Env { return session.planner.env }
+
 // RunStore keeps files under names for the jobs of one run.
 type RunStore interface {
 	Put(ctx context.Context, name, path string) error

@@ -1,7 +1,7 @@
 # Nucleus frameworks plan
 
-Status: active. Phases 1 through 3 are implemented and pass on macOS; their
-Linux gates run in hosted CI. React Native left the repository ahead of this
+Status: active. Phases 1 through 4 are implemented and pass on macOS; their
+Linux gates run in hosted CI, and Phase 4's on a Linux host. React Native left the repository ahead of this
 plan, so no React Native target is declared. The NitroUI track follows this
 plan.
 
@@ -230,6 +230,11 @@ the repository's `.bsp` configuration points SourceKit-LSP at it.
 
 Gate: in a framework's source, SourceKit-LSP reports diagnostics, completes,
 and jumps to definitions in a lower framework, on both roles.
+
+Achieved on macOS: SourceKit-LSP, once the workspace is trusted, prepares
+`NucleusUI` through `collider bsp`, reports no diagnostics in `Button.swift`
+against its dependencies' binary modules, completes, and resolves `Control`
+and `Color`. Linux remains to be exercised on a Linux host.
 
 ## Phase 5 — Set the ABI and performance policy
 

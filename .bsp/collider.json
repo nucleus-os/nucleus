@@ -1,0 +1,7 @@
+{
+  "name": "collider",
+  "version": "1",
+  "bspVersion": "2.2.0",
+  "languages": ["swift", "c", "cpp", "objective-c", "objective-cpp"],
+  "argv": ["tools/collider", "bsp"]
+}

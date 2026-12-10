@@ -3,6 +3,7 @@
 package catalog
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
@@ -135,6 +136,25 @@ var LinuxTools = []string{
 
 // appleGPUTests need an Apple GPU family, which hosted runners lack.
 var appleGPUTests = []string{"EngineGPUMetalTests", "NucleusRendererMetalTests"}
+
+// EditorBuild is the build an editor on a host of the role works against:
+// the role's debug frameworks.
+func EditorBuild(name string) (framework.Build, error) {
+	graph, err := framework.Declared()
+	if err != nil {
+		return framework.Build{}, err
+	}
+	build := framework.Build{Graph: graph, Configuration: framework.Debug, Role: name}
+	switch name {
+	case role.MacOS:
+		build.Skia = skia.Prebuilt(skia.MacOS).Name
+	case role.Linux:
+		build.Skia, build.Tools = skia.Prebuilt(skia.Linux).Name, LinuxTools
+	default:
+		return framework.Build{}, fmt.Errorf("no editor build for role %s", name)
+	}
+	return build, nil
+}
 
 // Lanes are every test, benchmark, and sanitizer run on both roles.
 func Lanes(linuxSkia, macOSSkia string) ([]framework.Lane, error) {

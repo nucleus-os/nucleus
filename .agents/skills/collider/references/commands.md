@@ -8,6 +8,7 @@ Build, test, and operate the Nucleus repository
 
 Subcommands:
 
+- `bsp`: Serve this host's frameworks to SourceKit-LSP over the Build Server Protocol
 - `build`: Fetch, reuse, or build the tasks whose names match
 - `cache`: Inspect and reclaim the account cache
 - `ci`: Product and SDK plumbing for hosted CI
@@ -18,6 +19,12 @@ Subcommands:
 - `runs`: List recent Collider runs
 - `setup`: Compare this host with its declared role, and install what is missing
 - `test`: Run the test lanes whose names match, reusing passing records
+
+## `collider bsp`
+
+Answer an editor's Build Server Protocol requests on standard input and output. Each module of this host's debug configuration is a target; preparing one resolves its dependencies as build would, and each source's compiler arguments are the ones its compile passes. SourceKit-LSP starts it through .bsp/collider.json.
+
+Usage: `collider bsp`
 
 ## `collider build`
 
